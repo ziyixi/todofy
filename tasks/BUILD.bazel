@@ -38,6 +38,7 @@ test_suite(
     name = "check",
     tests = [
         "//tasks/deploy:check",
+        "//tasks/mac:check",
         "//tasks/parity:check",
         "//tasks/shared:check",
         "//tasks/tools:check",

@@ -46,6 +46,7 @@ import {
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
+import { RunReportStore } from './run-reports.ts';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
   DRILL_OBJECT,
@@ -94,6 +95,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
+  readonly runReports: RunReportStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -154,6 +156,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     });
     this.actions = new ActionNoticeStore(ctx.storage);
     this.newsletter = new NewsletterNotesStore(ctx.storage);
+    this.runReports = new RunReportStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(
       ctx.storage,

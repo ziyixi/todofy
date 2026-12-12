@@ -5,33 +5,40 @@ import TasksKit
 /// A ListTasks page (TaskWorkspace): Inbox, Today, Upcoming, a project, label, saved filter, Search and Completed.
 struct TaskListPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.compactPage) private var compactPage
     @AppStorage("tasks.upcoming-layout") private var layout = ""
     @State private var historyVisible = false
-    @FocusState private var searchFocused: Bool
+    @State private var displayAnchor = KitAnchorBox()
 
     private var board: Bool {
-        model.route.page == .upcoming && (layout.isEmpty ? (NSScreen.main?.frame.width ?? 0) >= 1200 : layout == "board")
+        model.route.page == .upcoming && layout == "board"
     }
 
     var body: some View {
         Group {
             if board {
-                VStack(alignment: .leading, spacing: 10) {
-                    top
-                    // feature: view.upcoming.board
-                    UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        top
+                        // feature: view.upcoming.board
+                        UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
+                    }
+                    .pageColumn(Theme.boardWidth)
                 }
-                .frame(maxWidth: Theme.boardWidth, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 32)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
-                .frame(maxWidth: .infinity)
+            } else if model.route.page == .upcoming {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        top
+                        UpcomingAgenda(start: model.effectiveUpcomingDate, context: context)
+                    }
+                    .pageColumn()
+                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         top
                         if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
-                            Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
+                            KitLoading(text: "Loading tasks…").padding(.vertical, 14)
                         }
                         groups
                         if !model.loading, model.listError.isEmpty, !model.catalogLoading, model.tasks.isEmpty { empty }
@@ -50,7 +57,8 @@ struct TaskListPage: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .padding(.leading, 32)
+                            .padding(.leading, 24)
+                            .padding(.top, 4)
                             .dropDestination(for: String.self) { ids, _ in
                                 // feature: task.drag.detach
                                 guard let id = ids.first, let task = model.tasks.first(where: { $0.id == id }) else { return false }
@@ -60,20 +68,21 @@ struct TaskListPage: View {
                         }
                         if !model.nextPage.isEmpty {
                             Button(model.loading ? "Loading…" : "Load more tasks") { Task { await model.read(pageToken: model.nextPage) } }
+                                .buttonStyle(.kit(.secondary, small: true))
                                 .disabled(model.loading)
                                 .padding(.vertical, 8)
                         }
                         if model.route.page == .project {
                             ForEach(model.catalog.sections.filter { $0.projectId == model.route.id && !$0.archived }, id: \.id) { section in
                                 Button("Edit section: \(section.title)") { model.editCatalog(.section, id: section.id) }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.kitLink)
                                     .padding(.vertical, 2)
                             }
                         }
                         if model.route.page == .completed {
                             // feature: view.completed.history
                             Button("\(historyVisible ? "Hide" : "Show") completion history") { historyVisible.toggle() }
-                                .buttonStyle(.link)
+                                .buttonStyle(.kitLink)
                                 .padding(.vertical, 8)
                             if historyVisible { CompletedHistory() }
                         }
@@ -93,26 +102,18 @@ struct TaskListPage: View {
             HStack(alignment: .top, spacing: 12) {
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
-                actions.padding(.top, 4)
+                if model.route.page == .upcoming { weekSwitcher.fixedSize().padding(.top, 4) }
+                actions.fixedSize().padding(.top, 4)
             }
             if model.route.page == .search {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain).focused($searchFocused)
-                }
-                .font(.system(size: 14))
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface2))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
-                .onAppear { searchFocused = true }
+                KitTextField(prompt: "Search tasks", text: $model.search, icon: "magnifyingglass", font: .system(size: 14), height: 36,
+                             autofocus: true)
             }
-            if model.route.page == .upcoming { weekSwitcher }
             if model.selecting { SelectionBar(visibleIds: visibleIds) }
             if !model.listError.isEmpty {
                 HStack {
                     Text(model.listError).foregroundStyle(Palette.danger)
-                    Button("Retry") { Task { await model.read() } }.buttonStyle(.link)
+                    Button("Retry") { Task { await model.read() } }.buttonStyle(.kitLink)
                 }
             }
         }
@@ -125,6 +126,7 @@ struct TaskListPage: View {
         let count = open == 1 ? "1 task" : "\(open) tasks"
         switch model.route.page {
         case .today: return "\(TaskDates.longDate(model.today)) · \(count)"
+        case .upcoming: return "\(TaskDates.weekRange(model.effectiveUpcomingDate)) · \(count)"
         case .project where model.catalog.projects.first(where: { $0.id == model.route.id })?.archived == true:
             return "Archived project"
         case .search, .completed: return ""
@@ -141,91 +143,95 @@ struct TaskListPage: View {
 
     /// The page's controls beside its title: Display (completed tasks, sort), Select, project edits, Refresh.
     private var actions: some View {
-        @Bindable var model = model
         let project = model.catalog.projects.first { $0.id == model.route.id }
         return HStack(spacing: 2) {
-            Menu {
-                if model.route.page != .completed {
-                    // feature: view.include-completed
-                    Toggle("Show completed tasks", isOn: $model.includeCompleted)
-                }
-                // feature: view.sort
-                Picker("Sort by", selection: $model.orderBy) {
-                    Text("Custom order").tag("sort_order")
-                    Text("Name").tag("title")
-                    Text("Priority").tag("priority")
-                    Text("Date").tag("due_date")
-                }
-                .pickerStyle(.inline)
+            Button {
+                openDisplay()
             } label: {
-                Label("Display", systemImage: "slider.horizontal.3").labelStyle(.titleAndIcon)
+                HStack(spacing: 5) {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
+                    if !compactPage { Text("Display") }
+                }
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(.kit(.quiet, small: true))
+            .kitAnchor(displayAnchor)
             .help("Display options")
             if model.route.page != .completed {
                 Button {
                     if model.selecting { model.stopSelecting() } else { model.selectMode = true }
                 } label: {
-                    Label("Select tasks", systemImage: model.selecting ? "checkmark.square.fill" : "checkmark.square")
+                    Image(systemName: model.selecting ? "checkmark.square.fill" : "checkmark.square")
                 }
+                .buttonStyle(.kitIcon(size: 30, on: model.selecting))
                 .help("Select tasks")
+                .accessibilityLabel("Select tasks")
             }
             if model.route.page == .project {
                 Button {
                     model.editCatalog(.project, id: model.route.id)
                 } label: {
-                    Label("Edit project", systemImage: "pencil")
+                    Image(systemName: "pencil")
                 }
+                .buttonStyle(.kitIcon(size: 30))
                 .help("Edit project")
+                .accessibilityLabel("Edit project")
                 .disabled(project == nil)
                 Button {
                     var request = CatalogEditorRequest(kind: .section)
                     request.projectId = model.route.id
                     model.catalogEditor = request
                 } label: {
-                    Label("Add section", systemImage: "rectangle.stack.badge.plus")
+                    Image(systemName: "rectangle.stack.badge.plus")
                 }
+                .buttonStyle(.kitIcon(size: 30))
                 .help("Add section")
+                .accessibilityLabel("Add section")
             }
             Button {
                 Task { await model.read() }
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Image(systemName: "arrow.clockwise")
             }
+            .buttonStyle(.kitIcon(size: 30))
             .help("Refresh tasks")
+            .accessibilityLabel("Refresh tasks")
             .disabled(model.loading)
         }
-        .buttonStyle(PageActionStyle())
-        .labelStyle(.iconOnly)
+    }
+
+    /// Display options in a glass popup: show completed tasks, and the sort order.
+    private func openDisplay() {
+        let overlays = Overlays.shared
+        let model = model
+        overlays.show("display", at: overlays.rect(of: displayAnchor.view)) {
+            DisplayPanel(model: model)
+        }
     }
 
     private var weekSwitcher: some View {
         @Bindable var model = model
-        return HStack {
-            Text(TaskDates.monthYear(model.effectiveUpcomingDate)).font(.system(size: 15, weight: .semibold))
-            Spacer()
-            Picker("Upcoming layout", selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 })) {
-                Text("List").tag("list")
-                Text("Board").tag("board")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 120)
+        return HStack(spacing: 4) {
+            KitSegmented(selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 }),
+                         options: [("list", "List"), ("board", "Board")], small: true)
+                .padding(.trailing, 6)
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: -7)
             } label: {
                 Image(systemName: "chevron.left")
             }
+            .buttonStyle(.kitIcon(size: 28))
             .help("Previous week")
+            .accessibilityLabel("Previous week")
             Button("Today") { model.upcomingDate = model.today }
+                .buttonStyle(.kit(.secondary, small: true))
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: 7)
             } label: {
                 Image(systemName: "chevron.right")
             }
+            .buttonStyle(.kitIcon(size: 28))
             .help("Next week")
+            .accessibilityLabel("Next week")
         }
     }
 
@@ -313,133 +319,391 @@ enum TaskGrouping {
     }
 }
 
+/// Upcoming's list layout on the Mac: a row of seven day cards (each with its first task and a count); the chosen day,
+/// today at first, opens below in full rows; the rest of the week follows as one line per task. A card or the open
+/// day takes dropped tasks.
+struct UpcomingAgenda: View {
+    @Environment(AppModel.self) private var model
+    let start: String
+    let context: RowContext
+    @State private var chosen = ""
+
+    var body: some View {
+        let days = (0..<7).map { TaskDates.shift(start, days: $0) }
+        let byDay = Dictionary(grouping: model.tasks) { TaskDates.due($0) }
+        let open = days.contains(chosen) ? chosen : (days.contains(model.today) ? model.today : start)
+        let openItems = byDay[open] ?? []
+        let rest = days.filter { $0 != open }.flatMap { byDay[$0] ?? [] }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach(days, id: \.self) { day in
+                    WeekDayCard(day: day, items: byDay[day] ?? [], selected: day == open) { chosen = day }
+                }
+            }
+            .padding(.top, 4)
+            if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
+                Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
+            }
+            heading(TaskDates.longDate(open),
+                    note: open == model.today ? "Today" : "", count: openItems.count)
+                .padding(.top, 22)
+            ForEach(openItems, id: \.id) { task in
+                TaskTreeRow(task: task, peers: openItems, context: dayContext)
+            }
+            if openItems.isEmpty, !model.loading {
+                Text("Nothing planned").font(.system(size: 13)).foregroundStyle(Palette.subtle).padding(.vertical, 10).padding(.leading, 24)
+            }
+            Button { model.addTask(on: open) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent)
+                        .frame(width: 18)
+                    Text("Add task").foregroundStyle(Palette.muted)
+                }
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 24)
+            .accessibilityLabel("Add task on \(TaskDates.longDate(open))")
+            .dropDestination(for: String.self) { ids, _ in drop(ids, on: open) }
+            if !rest.isEmpty {
+                heading("Rest of the week", note: "", count: rest.count).padding(.top, 18)
+                ForEach(rest, id: \.id) { task in
+                    LaterRow(task: task, peers: rest, context: laterContext)
+                }
+            }
+            Button {
+                model.upcomingDate = TaskDates.shift(start, days: 7)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Next week")
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var dayContext: RowContext {
+        var rows = context
+        rows.dayKnown = true
+        return rows
+    }
+
+    private var laterContext: RowContext {
+        var rows = context
+        rows.compact = true
+        rows.hairline = false
+        return rows
+    }
+
+    private func heading(_ title: String, note: String, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+            if !note.isEmpty { Text(note).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.accent) }
+            if count > 0 { Text("\(count)").font(.system(size: 11.5)).foregroundStyle(Palette.subtle) }
+            Spacer()
+        }
+        .padding(.bottom, 7)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.border).frame(height: 1) }
+    }
+
+    private func drop(_ ids: [String], on day: String) -> Bool {
+        Task {
+            for id in ids {
+                if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+            }
+        }
+        return !ids.isEmpty
+    }
+}
+
+/// A day card in Upcoming's week row: weekday and date, the first task, how many; the chosen day is filled.
+private struct WeekDayCard: View {
+    @Environment(AppModel.self) private var model
+    let day: String
+    let items: [TaskItem]
+    let selected: Bool
+    let choose: () -> Void
+    @State private var hover = false
+    @State private var dropping = false
+
+    var body: some View {
+        let today = day == model.today
+        Button(action: choose) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(today ? "Today" : TaskDates.shortWeekday(day))
+                        .font(.system(size: 11.5, weight: today || selected ? .semibold : .regular))
+                        .foregroundStyle(selected || today ? Palette.accent : Palette.muted)
+                    Spacer(minLength: 2)
+                    Text(TaskDates.dayNumber(day)).font(.system(size: 18, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(selected ? Palette.accent : Palette.fg)
+                }
+                Text(items.first?.title ?? "—")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(items.isEmpty ? Palette.subtle : (selected ? Palette.accentFg : Palette.fg2))
+                    .lineLimit(1)
+                    .padding(.top, 6)
+                Text(items.isEmpty ? "Free" : (items.count == 1 ? "1 task" : "\(items.count) tasks"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.subtle)
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(selected || dropping ? Palette.accentBg : (hover ? Palette.surface2 : Color.clear))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.clear : Palette.line))
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(TaskDates.longDate(day))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .dropDestination(for: String.self) { ids, _ in
+            Task {
+                for id in ids {
+                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                }
+            }
+            return !ids.isEmpty
+        } isTargeted: { dropping = $0 }
+    }
+}
+
+/// One line in "Rest of the week": its day (and time) on the left, then the compact row.
+private struct LaterRow: View {
+    @Environment(AppModel.self) private var model
+    let task: TaskItem
+    let peers: [TaskItem]
+    let context: RowContext
+
+    var body: some View {
+        let due = TaskDates.due(task)
+        let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
+        let time = task.dueDatetime.isEmpty ? "" : " · " + TaskDates.clock(task.dueDatetime, zone)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("\(TaskDates.shortWeekday(due)) \(TaskDates.dayNumber(due))\(time)")
+                .font(.system(size: 12)).monospacedDigit()
+                .foregroundStyle(Palette.muted)
+                .frame(width: 96, alignment: .leading)
+            TaskTreeRow(task: task, peers: peers, context: context)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+}
+
 /// Upcoming's week board (UpcomingBoard): one column per day from `start`, a day takes dropped tasks, Add task on it.
 struct UpcomingBoard: View {
     @Environment(AppModel.self) private var model
     let start: String
     let context: RowContext
 
+    /// Seven columns sharing the width, each at least 132 points; narrower windows scroll sideways (the web's
+    /// .upcoming-board grid). Columns are as tall as their cards, at least 220 points.
     var body: some View {
         let days = (0..<7).map { TaskDates.shift(start, days: $0) }
         let byDay = Dictionary(grouping: model.tasks) { TaskDates.due($0) }
         ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 ForEach(days, id: \.self) { day in
-                    let items = byDay[day] ?? []
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(day == model.today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12, weight: .semibold))
-                            Text(TaskDates.dayNumber(day)).font(.system(size: 16, weight: .bold))
-                            Spacer()
-                            if !items.isEmpty { Text("\(items.count)").font(.caption).foregroundStyle(Palette.muted) }
-                        }
-                        .foregroundStyle(day == model.today ? Palette.accent : Palette.fg)
-                        Divider()
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
-                                var columnContext = context
-                                let _ = columnContext.nested = true
-                                ForEach(items, id: \.id) { task in
-                                    TaskTreeRow(task: task, peers: items, context: columnContext)
-                                }
-                                Button {
-                                    model.addTask(on: day)
-                                } label: {
-                                    Label("Add task", systemImage: "plus").foregroundStyle(Palette.accent)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 8)
-                                .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(10)
-                    .frame(width: 264)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(day == model.today ? Palette.accentBg.opacity(0.4) : Palette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
-                    .dropDestination(for: String.self) { ids, _ in
-                        Task {
-                            for id in ids {
-                                if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
-                            }
-                        }
-                        return !ids.isEmpty
-                    }
+                    column(day, items: byDay[day] ?? [])
+                        .containerRelativeFrame(.horizontal) { length, _ in max(132, (length - 6 * 8) / 7) }
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    private func column(_ day: String, items: [TaskItem]) -> some View {
+        let today = day == model.today
+        var columnContext = context
+        columnContext.nested = true
+        columnContext.board = true
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(today ? "Today" : TaskDates.shortWeekday(day))
+                    .fontWeight(.medium)
+                    .foregroundStyle(today ? Palette.accent : Palette.muted)
+                Text(TaskDates.dayNumber(day)).fontWeight(.semibold).foregroundStyle(Palette.fg)
+                Spacer(minLength: 0)
+                if !items.isEmpty { Text("\(items.count)").font(.system(size: 11)).foregroundStyle(Palette.subtle) }
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 2)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            ForEach(items, id: \.id) { task in
+                TaskTreeRow(task: task, peers: items, context: columnContext)
+            }
+            Button {
+                model.addTask(on: day)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    Text("Add task")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.subtle)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
+        }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface2))
+        .dropDestination(for: String.self) { ids, _ in
+            Task {
+                for id in ids {
+                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                }
+            }
+            return !ids.isEmpty
         }
     }
 }
 
 // feature: task.bulk
-/// The selection bar (TaskSelectionBar): count, Select all, and the batch actions.
+/// The selection bar (TaskSelectionBar): count, Select all, and the batch actions, each list a glass popup.
 struct SelectionBar: View {
     @Environment(AppModel.self) private var model
     let visibleIds: [String]
-    @State private var date = ""
-    @State private var deadline = ""
-    @State private var confirmDelete = false
 
     var body: some View {
         let disabled = model.selected.isEmpty || !model.busyIds.isEmpty
-        HStack(spacing: 10) {
-            Text("\(model.selected.count) selected").font(.callout.bold())
-            Button("Select all") { model.selected = Set(visibleIds) }.buttonStyle(.link)
-            Divider().frame(height: 16)
-            Button("Complete") { Task { await model.batch(.complete) } }.disabled(disabled)
-            Menu("Date") {
-                Button("Today") { Task { await model.batch(.date, value: model.today) } }
-                Button("Tomorrow") { Task { await model.batch(.date, value: TaskDates.shift(model.today, days: 1)) } }
-                Button("Next week") { Task { await model.batch(.date, value: Vocabulary.nextWeek(model.today)) } }
-                Button("No date") { Task { await model.batch(.date, value: "") } }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Deadline") {
-                Button("Today") { Task { await model.batch(.deadline, value: model.today) } }
-                Button("Next week") { Task { await model.batch(.deadline, value: Vocabulary.nextWeek(model.today)) } }
-                Button("No deadline") { Task { await model.batch(.deadline, value: "") } }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Priority") {
-                ForEach(1...4, id: \.self) { value in
-                    Button("Priority \(value)") { Task { await model.batch(.priority, value: String(value)) } }
+        let today = model.today
+        HStack(alignment: .center, spacing: 10) {
+            Text("\(model.selected.count) selected").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accentFg)
+                .fixedSize()
+            Button("Select all") { model.selected = Set(visibleIds) }.buttonStyle(.kitLink).fixedSize()
+            Rectangle().fill(Palette.border).frame(width: 1, height: 18)
+            FlowLayout(spacing: 2, lineSpacing: 2) {
+                Button { Task { await model.batch(.complete) } } label: { barLabel("Complete", "checkmark.circle") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                BarMenu(title: "Date", icon: "calendar", items: [
+                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.date, value: today) } },
+                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksAmber) {
+                        Task { await model.batch(.date, value: TaskDates.shift(today, days: 1)) }
+                    },
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                        Task { await model.batch(.date, value: Vocabulary.nextWeek(today)) }
+                    },
+                    BarMenu.Item(title: "No date", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.date, value: "") } },
+                ])
+                BarMenu(title: "Deadline", icon: "flag.checkered", items: [
+                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.deadline, value: today) } },
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                        Task { await model.batch(.deadline, value: Vocabulary.nextWeek(today)) }
+                    },
+                    BarMenu.Item(title: "No deadline", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.deadline, value: "") } },
+                ])
+                BarMenu(title: "Priority", icon: "flag", items: (1...4).map { value in
+                    BarMenu.Item(title: "Priority \(value)", icon: value == 4 ? "flag" : "flag.fill", color: Theme.priority(value)) {
+                        Task { await model.batch(.priority, value: String(value)) }
+                    }
+                })
+                BarMenu(title: "Label", icon: "tag", items: model.catalog.labels.map { label in
+                    BarMenu.Item(title: label.title, icon: "tag", color: label.color.isEmpty ? nil : Theme.color(hex: label.color)) {
+                        Task { await model.batch(.label, value: label.id) }
+                    }
+                })
+                BarMenu(title: "Move", icon: "folder", items: [BarMenu.Item(title: "Inbox", icon: "tray") { Task { await model.batch(.move, value: "") } }]
+                    + model.catalog.projects.filter { !$0.inbox && !$0.archived }.map { project in
+                        BarMenu.Item(title: project.title, swatch: project.color.isEmpty ? "#a1a697" : project.color) {
+                            Task { await model.batch(.move, value: project.id) }
+                        }
+                    })
+                Button { Task { await model.batch(.duplicate) } } label: { barLabel("Duplicate", "plus.square.on.square") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                Button {
+                    let count = model.selected.count
+                    Overlays.shared.confirm("Delete \(count) tasks?", message: "The selected tasks and their subtasks will be deleted.",
+                                            action: "Delete \(count) tasks") { Task { await model.batch(.delete) } }
+                } label: {
+                    barLabel("Delete", "trash")
                 }
+                .buttonStyle(.kit(.dangerQuiet, small: true))
             }
             .disabled(disabled)
-            .fixedSize()
-            Menu("Add label") {
-                ForEach(model.catalog.labels, id: \.id) { label in
-                    Button(label.title) { Task { await model.batch(.label, value: label.id) } }
-                }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Move") {
-                Button("Inbox") { Task { await model.batch(.move, value: "") } }
-                ForEach(model.catalog.projects.filter { !$0.inbox && !$0.archived }, id: \.id) { project in
-                    Button(project.title) { Task { await model.batch(.move, value: project.id) } }
-                }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Button("Duplicate") { Task { await model.batch(.duplicate) } }.disabled(disabled)
-            Button("Delete", role: .destructive) { confirmDelete = true }.disabled(disabled)
-            Spacer()
-            Button("Done") { model.stopSelecting() }
+            Spacer(minLength: 4)
+            Button("Done") { model.stopSelecting() }.buttonStyle(.kit(.tint, small: true)).fixedSize()
         }
-        .controlSize(.small)
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accentBg.opacity(0.5)))
-        .confirmationDialog("Delete selected tasks", isPresented: $confirmDelete) {
-            Button("Delete \(model.selected.count) tasks", role: .destructive) { Task { await model.batch(.delete) } }
-        } message: {
-            Text("Delete the selected tasks and their subtasks?")
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentBg.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent.opacity(0.18)))
+    }
+
+    private func barLabel(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 11))
+            Text(title)
         }
+    }
+}
+
+/// A selection-bar button that opens a glass list of choices.
+private struct BarMenu: View {
+    struct Item: Identifiable {
+        let id = UUID()
+        var title: String
+        var icon = ""
+        var color: Color?
+        var swatch = ""
+        let action: () -> Void
+    }
+
+    let title: String
+    let icon: String
+    let items: [Item]
+    @State private var anchor = KitAnchorBox()
+    @State private var key = UUID().uuidString
+
+    var body: some View {
+        Button {
+            let overlays = Overlays.shared
+            let items = items
+            overlays.show(key, at: overlays.rect(of: anchor.view)) {
+                KitMenuPanel(width: 220) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(items) { item in
+                                KitMenuRow(title: item.title, icon: item.icon, iconColor: item.color, swatch: item.swatch) {
+                                    overlays.close()
+                                    item.action()
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: min(CGFloat(max(items.count, 1)) * 30, 320))
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Palette.tick)
+            }
+        }
+        .buttonStyle(.kit(.quiet, small: true))
+        .kitAnchor(anchor)
     }
 }
 
@@ -467,7 +731,7 @@ struct CompletedHistory: View {
             }
             if loading { Text("Loading history…").foregroundStyle(Palette.muted) }
             if !nextPage.isEmpty {
-                Button("Load more history") { Task { await load(nextPage) } }.buttonStyle(.link).disabled(loading)
+                Button("Load more history") { Task { await load(nextPage) } }.buttonStyle(.kitLink).disabled(loading)
             }
         }
         .task { await load("") }
@@ -482,6 +746,38 @@ struct CompletedHistory: View {
             nextPage = value.nextPageToken
         } catch {
             self.error = describeError(error)
+        }
+    }
+}
+
+/// The Display popup of a list page.
+private struct DisplayPanel: View {
+    let model: AppModel
+
+    var body: some View {
+        @Bindable var model = model
+        KitMenuPanel(width: 240) {
+            if model.route.page != .completed {
+                // feature: view.include-completed
+                HStack {
+                    Text("Show completed tasks").font(.system(size: 13)).foregroundStyle(Palette.fg)
+                    Spacer()
+                    KitSwitch(isOn: $model.includeCompleted)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                KitMenuDivider()
+            }
+            // feature: view.sort
+            KitMenuCaption(title: "Sort by")
+            ForEach(Vocabulary.orders, id: \.0) { order in
+                KitMenuRow(title: order.1, icon: ["sort_order": "line.3.horizontal", "title": "textformat", "priority": "flag",
+                                                  "due_date": "calendar"][order.0] ?? "",
+                           checked: model.orderBy == order.0) {
+                    model.orderBy = order.0
+                    Overlays.shared.close()
+                }
+            }
         }
     }
 }

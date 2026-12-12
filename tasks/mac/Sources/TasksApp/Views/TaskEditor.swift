@@ -34,9 +34,10 @@ struct TaskForm {
     }
 }
 
-/// Task details (TaskDialog with TaskFields, TaskPlanningFields, TaskChildren and TaskDependencyFields): every field
-/// a task has, Save changes / Add task, paste several lines as several tasks, Delete behind a confirmation, and the
-/// parent link. A step shows its parent's goal.
+/// Task details (TaskDialog with TaskFields, TaskPlanningFields, TaskChildren and TaskDependencyFields), drawn as the
+/// floating details panel: where the task sits, the title with its rendered Markdown description, property rows with
+/// kit controls, folded planning, steps and subtasks with progress, dependencies, and Delete / Cancel / Save. A paste
+/// of several lines into a new task's title offers one task per line. A step shows its parent's goal.
 struct TaskEditorSheet: View {
     @Environment(AppModel.self) private var model
     let request: EditorRequest
@@ -48,7 +49,9 @@ struct TaskEditorSheet: View {
     @State private var error = ""
     @State private var requestId = TasksConnection.requestId()
     @State private var pasted: [(title: String, requestId: String)]?
-    @State private var confirmDelete = false
+    @State private var editingDescription = false
+    @State private var moreAnchor = KitAnchorBox()
+    @AppStorage("tasks.details.planning-open") private var planningOpen = false
 
     init(request: EditorRequest, timeZone: String) {
         self.request = request
@@ -56,108 +59,150 @@ struct TaskEditorSheet: View {
         let form = TaskForm(task: request.task, defaults: request.defaults, timeZone: timeZone)
         _form = State(initialValue: form)
         _base = State(initialValue: PlanningDraft(request.task))
+        _editingDescription = State(initialValue: request.task == nil)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 0) {
                     if !error.isEmpty {
-                        Text(error).foregroundStyle(Palette.danger).font(.callout)
+                        Text(error).foregroundStyle(Palette.danger).font(.system(size: 12))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 10)
                     }
+                    if pasted != nil { pasteChoice.padding(.bottom, 12) }
                     titleFields
-                    Form { properties }
-                        .detailsForm()
+                    Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 16).padding(.bottom, 6)
+                    properties
                     if !form.isStep {
-                        Form { planningFields }
-                            .detailsForm()
+                        planningSection
                     } else if let goal = current?.effectiveKeyResultId, !goal.isEmpty {
-                        Text("Goal from parent: \(current?.keyResultTitle.isEmpty == false ? current!.keyResultTitle : "Linked goal")")
-                            .font(.callout).foregroundStyle(Palette.muted)
+                        PropertyRow(icon: "target", label: "Goal") {
+                            Text(current?.keyResultTitle.isEmpty == false ? current!.keyResultTitle : "Linked goal")
+                                .font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.leading, 8)
+                        }
                     }
                     if let current {
-                        if !form.isStep {
-                            // feature: task.children
-                            TaskChildrenSection(task: current)
-                        }
-                        // feature: task.dependencies
-                        TaskDependenciesSection(task: current) { updated in
-                            self.current = updated
-                            form.draft.etag = updated.etag
+                        Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8).padding(.bottom, 14)
+                        VStack(alignment: .leading, spacing: 16) {
+                            if !form.isStep {
+                                // feature: task.children
+                                TaskChildrenSection(task: current)
+                            }
+                            // feature: task.dependencies
+                            TaskDependenciesSection(task: current) { updated in
+                                self.current = updated
+                                form.draft.etag = updated.etag
+                            }
                         }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 22)
             }
-            Divider()
+            .scrollIndicators(.automatic)
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.surface2)
-        .confirmationDialog("Delete", isPresented: $confirmDelete) {
-            Button(form.isStep ? "Delete step" : "Delete task", role: .destructive) {
-                guard let current else { return }
-                Task {
-                    do {
-                        try await model.deleteTask(current)
-                        closeDetails()
-                    } catch {
-                        self.error = describeError(error)
-                    }
-                }
-            }
-        } message: {
-            Text("Delete this \(form.isStep ? "step" : "task and its children")?")
-        }
-        .sheet(isPresented: Binding(get: { pasted != nil }, set: { if !$0 { pasted = nil } })) { pasteChoice }
+        .background(Palette.surface)
     }
 
-    /// Closes the details beside the page (the web's dialog close).
+    /// Closes the details panel.
     private func closeDetails() {
         model.editor = nil
     }
 
+    /// Where the task sits (project › section, or its parent, or Back), More and Close.
     private var header: some View {
-        HStack {
+        HStack(spacing: 7) {
             if let parent = current?.parentId, !parent.isEmpty {
                 Button {
                     Task { await model.openTask(parent, previous: request.previous + [current?.id ?? ""]) }
                 } label: {
-                    Label(current?.parentTitle.isEmpty == false ? current!.parentTitle : "Parent task", systemImage: "arrow.turn.left.up")
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.turn.left.up").font(.system(size: 10.5))
+                        Text(current?.parentTitle.isEmpty == false ? current!.parentTitle : "Parent task").lineLimit(1)
+                    }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(KitHoverFill())
                 .help("Open parent task")
             } else if let previous = request.previous.last {
                 Button {
                     Task { await model.openTask(previous, previous: Array(request.previous.dropLast())) }
                 } label: {
-                    Label("Back", systemImage: "chevron.left")
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Text("Back")
+                    }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(KitHoverFill())
+            } else {
+                let project = model.catalog.projects.first { $0.id == form.draft.projectId }
+                let section = model.catalog.sections.first { $0.id == form.draft.sectionId }
+                Swatch(hex: project?.color.isEmpty == false ? project!.color : "#a1a697", size: 8)
+                Text(project?.title ?? "Inbox").lineLimit(1)
+                if let section {
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.tick)
+                    Text(section.title).lineLimit(1)
+                }
+                if current == nil { Text("· New task").foregroundStyle(Palette.tick) }
             }
-            Spacer()
-            Text(current == nil ? "Add task" : (form.isStep ? "Step details" : "Task details")).font(.headline)
-            Spacer()
+            Spacer(minLength: 6)
+            if let current {
+                Button {
+                    openMore(current)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .buttonStyle(.kitIcon(size: 30))
+                .kitAnchor(moreAnchor)
+                .accessibilityLabel("More actions")
+            }
             Button {
                 closeDetails()
             } label: {
                 Image(systemName: "xmark")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.kitIcon(size: 30))
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel("Close")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .font(.system(size: 12.5))
+        .foregroundStyle(Palette.subtle)
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(height: 46)
+    }
+
+    private func openMore(_ task: TaskItem) {
+        let overlays = Overlays.shared
+        let model = model
+        overlays.show("details-more", at: overlays.rect(of: moreAnchor.view)) {
+            KitMenuPanel(width: 220) {
+                KitMenuRow(title: "Duplicate", icon: "plus.square.on.square") {
+                    overlays.close()
+                    Task { await model.duplicateTask(task) }
+                }
+                KitMenuRow(title: "Copy link to task", icon: "link") {
+                    overlays.close()
+                    model.copyTaskLink(task)
+                }
+                KitMenuDivider()
+                KitMenuRow(title: task.kind == "step" ? "Delete step" : "Delete task", icon: "trash", destructive: true) {
+                    overlays.close()
+                    confirmDelete()
+                }
+            }
+        }
     }
 
     private var titleFields: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             if let current {
-                CompleteButton(task: current, busy: busy) {
+                CompleteButton(task: current, busy: busy, size: 20) {
                     Task {
                         if let failure = await model.complete(current) { error = failure; return }
                         if let fresh = try? await model.api.getTask(.with { $0.name = current.name }) {
@@ -167,9 +212,9 @@ struct TaskEditorSheet: View {
                         }
                     }
                 }
-                .padding(.top, 4)
+                .padding(.top, 3)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 PasteAwareTitleField(text: $form.draft.title, enabled: current == nil) { lines in
                     if lines.count > PastedTasks.max {
                         error = "Paste at most \(PastedTasks.max) lines at once."
@@ -177,110 +222,206 @@ struct TaskEditorSheet: View {
                         pasted = lines.map { ($0, TasksConnection.requestId()) }
                     }
                 }
-                .font(.system(size: 17, weight: .semibold))
-                TextField("Description", text: $form.draft.description, axis: .vertical)
-                    .lineLimit(3...12)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.fg2)
+                description
+            }
+        }
+    }
+
+    /// The description: rendered Markdown with "Edit description" (TaskDescription), or the editor.
+    @ViewBuilder
+    private var description: some View {
+        if editingDescription {
+            VStack(alignment: .leading, spacing: 6) {
+                KitTextField(prompt: "Description (Markdown)", text: $form.draft.description, axis: .vertical, lines: 3...14,
+                             font: .system(size: 13.5), autofocus: current != nil)
+                if current != nil {
+                    Button("Done") { editingDescription = false }.buttonStyle(.kitLink)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                if !form.draft.description.isEmpty {
+                    MarkdownText(text: form.draft.description)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button {
+                    editingDescription = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: form.draft.description.isEmpty ? "text.alignleft" : "pencil").font(.system(size: 11))
+                        Text(form.draft.description.isEmpty ? "Add description" : "Edit description")
+                    }
+                }
+                .buttonStyle(.kitLink)
             }
         }
     }
 
     @ViewBuilder
     private var properties: some View {
-        ProjectSectionPicker(projectId: $form.draft.projectId, sectionId: $form.draft.sectionId)
-        ScheduleField(label: "Date", date: $form.draft.dueDate, time: form.executable ? $form.time : nil,
+        PropertyRow(icon: "number", label: "Project") {
+            ProjectSectionPicker(projectId: $form.draft.projectId, sectionId: $form.draft.sectionId, plain: true)
+        }
+        PropertyRow(icon: "calendar", label: "Date") {
+            DateField(date: $form.draft.dueDate, time: form.executable ? $form.time : nil,
                       recurrence: $form.draft.recurrence) { result in
-            form.draft.dueDate = result.dueDate.isEmpty ? String(result.dueDatetime.prefix(10)) : result.dueDate
-            if form.executable, !result.dueDatetime.isEmpty {
-                form.draft.dueTimezone = result.dueTimezone
-                form.time = TaskDates.clock(result.dueDatetime, result.dueTimezone.isEmpty ? model.timeZone : result.dueTimezone)
-            }
-            form.draft.recurrence = result.recurrence
-        }
-        ScheduleField(label: "Deadline", date: Binding(get: { form.draft.deadline }, set: { value in
-            form.draft.deadline = value
-            if value.isEmpty { form.planning.leadDays = 0 }
-        }), deadline: true)
-        // feature: task.field.start-ahead
-        StartAheadField(days: $form.planning.leadDays, deadline: form.draft.deadline,
-                        disabled: current?.completed == true || form.draft.deadline.isEmpty)
-        PriorityPicker(priority: $form.draft.priority)
-        LabelsField(labelIds: $form.draft.labelIds)
-        Picker("Effort", selection: $form.draft.effort) {
-            ForEach(Vocabulary.efforts, id: \.0) { Text($0.1).tag($0.0) }
-        }
-        if form.executable {
-            LabeledContent("Estimate") {
-                HStack {
-                    TextField("Minutes", value: $form.draft.durationMinutes, format: .number).labelsHidden().frame(width: 70)
-                    Text("min").foregroundStyle(Palette.muted)
+                form.draft.dueDate = result.dueDate.isEmpty ? String(result.dueDatetime.prefix(10)) : result.dueDate
+                if form.executable, !result.dueDatetime.isEmpty {
+                    form.draft.dueTimezone = result.dueTimezone
+                    form.time = TaskDates.clock(result.dueDatetime, result.dueTimezone.isEmpty ? model.timeZone : result.dueTimezone)
                 }
+                form.draft.recurrence = result.recurrence
             }
         }
+        PropertyRow(icon: "flag.checkered", label: "Deadline") {
+            DateField(date: Binding(get: { form.draft.deadline }, set: { value in
+                form.draft.deadline = value
+                if value.isEmpty { form.planning.leadDays = 0 }
+            }), deadline: true)
+        }
+        if !form.draft.deadline.isEmpty {
+            // feature: task.field.start-ahead
+            PropertyRow(icon: "hourglass", label: "Start ahead") {
+                StartAheadField(days: $form.planning.leadDays, deadline: form.draft.deadline, disabled: current?.completed == true)
+            }
+        }
+        PropertyRow(icon: "flag", label: "Priority") { PriorityChips(priority: $form.draft.priority) }
+        PropertyRow(icon: "tag", label: "Labels") { LabelsField(labelIds: $form.draft.labelIds) }
+        if form.executable {
+            PropertyRow(icon: "timer", label: "Estimate") {
+                KitNumberField(value: $form.draft.durationMinutes, width: 56, range: 0...1440, suffix: "min").padding(.leading, 8)
+            }
+        }
+    }
+
+    /// The planning fields, folded to one summary line until opened (the web's TaskPlanningFields).
+    private var planningSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { planningOpen.toggle() }
+            } label: {
+                HStack(spacing: 0) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "square.grid.3x2").font(.system(size: 12)).frame(width: 15)
+                        Text("Planning").font(.system(size: 13))
+                    }
+                    .frame(width: 112, alignment: .leading)
+                    Text(planningSummary).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1).padding(.trailing, 6)
+                    Image(systemName: planningOpen ? "chevron.up" : "chevron.down").font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Palette.tick)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Palette.subtle)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if planningOpen {
+                VStack(alignment: .leading, spacing: 0) { planningFields }
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2).padding(.vertical, 4) }
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var planningSummary: String {
+        let stage = ["quarterly": "This quarter", "monthly": "This month", "weekly": "This week", "committed": "Committed"][form.planning.stage]
+        let area = Vocabulary.areas.first { $0.0 == form.planning.area && $0.0 != "unassigned" }?.1
+        let parts = [stage ?? "Not planned", area, form.planning.routine ? "Routine" : nil].compactMap { $0 }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
     private var planningFields: some View {
         // feature: task.planning
-        Picker("Planning", selection: Binding(get: { form.planning.stage }, set: { form.planning.set(\.stage, $0) })) {
-            Text("Not planned").tag("none")
-            Text("Quarter").tag("quarterly")
-            Text("Month").tag("monthly")
-            Text("Week").tag("weekly")
-            Text("Committed").tag("committed")
+        PropertyRow(icon: "calendar.day.timeline.left", label: "Stage") {
+            KitSelect(selection: Binding(get: { form.planning.stage }, set: { form.planning.set(\.stage, $0) }),
+                      options: Vocabulary.stages.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
         }
-        Picker("Context", selection: Binding(get: { form.planning.area }, set: { form.planning.set(\.area, $0) })) {
-            ForEach(Vocabulary.areas, id: \.0) { Text($0.1).tag($0.0) }
+        PropertyRow(icon: "briefcase", label: "Context") {
+            KitSelect(selection: Binding(get: { form.planning.area }, set: { form.planning.set(\.area, $0) }),
+                      options: Vocabulary.areas.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
         }
         if form.planning.waiting || form.planning.onHold {
-            HStack {
-                if form.planning.waiting { chip("Waiting") { form.planning.set(\.waiting, false) } }
-                if form.planning.onHold { chip("On hold") { form.planning.set(\.onHold, false) } }
+            PropertyRow(icon: "pause.circle", label: "Status") {
+                HStack(spacing: 5) {
+                    if form.planning.waiting { KitChip(title: "Waiting", tone: .warn) { form.planning.set(\.waiting, false) } }
+                    if form.planning.onHold { KitChip(title: "On hold", tone: .neutral) { form.planning.set(\.onHold, false) } }
+                }
+                .padding(.leading, 8)
             }
         }
         // feature: task.field.goal
-        GoalField(label: "Associated goal", keyResultId: $form.draft.keyResultId, title: current?.keyResultTitle ?? request.goalTitle)
-        Picker("Execution", selection: Binding(get: { form.planning.execution }, set: { form.planning.execution = $0 })) {
-            ForEach(ExecutionMode.allCases, id: \.self) { mode in
-                Text(mode.title).tag(mode)
-            }
+        PropertyRow(icon: "target", label: "Goal") {
+            GoalField(keyResultId: $form.draft.keyResultId, title: current?.keyResultTitle ?? request.goalTitle)
         }
-        .pickerStyle(.segmented)
-        Text(form.planning.execution.hint).font(.caption).foregroundStyle(Palette.muted)
-        Toggle("Routine", isOn: Binding(get: { form.planning.routine }, set: { form.planning.set(\.routine, $0) }))
+        PropertyRow(icon: "bolt", label: "Effort") {
+            KitSelect(selection: $form.draft.effort, options: Vocabulary.efforts.map { KitOption(value: $0.0, title: $0.1) },
+                      plain: true, width: 200)
+        }
+        PropertyRow(icon: "play.circle", label: "Execution") {
+            KitSegmented(selection: Binding(get: { form.planning.execution }, set: { form.planning.execution = $0 }),
+                         options: ExecutionMode.allCases.map { ($0, $0.title) }, small: true)
+                .help(form.planning.execution.hint)
+                .padding(.leading, 8)
+        }
+        PropertyRow(icon: "arrow.triangle.2.circlepath", label: "Routine") {
+            KitSwitch(isOn: Binding(get: { form.planning.routine }, set: { form.planning.set(\.routine, $0) }))
+                .padding(.leading, 8)
+        }
     }
 
-    private func chip(_ title: String, clear: @escaping () -> Void) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-            Button(action: clear) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear \(title)")
-        }
-        .font(.caption)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Palette.surface2))
-    }
-
+    /// The footer: Delete, then Saved, Cancel and the primary Save.
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             if current != nil {
-                Button("Delete", role: .destructive) { confirmDelete = true }.disabled(busy)
+                Button {
+                    confirmDelete()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "trash").font(.system(size: 11.5))
+                        Text("Delete")
+                    }
+                }
+                .buttonStyle(.kit(.dangerQuiet))
+                .disabled(busy)
             }
             Spacer()
-            if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Palette.ok).font(.callout) }
-            Button("Cancel") { closeDetails() }
-            Button(current == nil ? "Add task" : "Save changes") { Task { await save(close: true) } }
+            if saved {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                    Text("Saved")
+                }
+                .font(.system(size: 12)).foregroundStyle(Palette.ok)
+            }
+            Button("Cancel") { closeDetails() }.buttonStyle(.kit(.quiet))
+            Button(current == nil ? "Add task" : "Save") { Task { await save(close: true) } }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.accent)
+                .buttonStyle(.kit(.primary))
                 .disabled(busy || form.draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
+        .frame(height: 54)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private func confirmDelete() {
+        guard let current else { return }
+        let step = form.isStep
+        Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
+                                message: step ? "“\(current.title)” will be deleted." : "“\(current.title)” and its subtasks will be deleted.",
+                                action: step ? "Delete step" : "Delete task") {
+            Task {
+                do {
+                    try await model.deleteTask(current)
+                    closeDetails()
+                } catch {
+                    self.error = describeError(error)
+                }
+            }
+        }
     }
 
     private func save(close: Bool) async {
@@ -307,11 +448,14 @@ struct TaskEditorSheet: View {
         }
     }
 
+    /// Several pasted lines: one task per line, or the lines joined as one title.
     private var pasteChoice: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Add \(pasted?.count ?? 0) tasks, one for each pasted line? Each gets this form's project, date, labels and other values.")
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.accentFg)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Paste as one") {
                     let lines = pasted?.map(\.title) ?? []
@@ -319,13 +463,14 @@ struct TaskEditorSheet: View {
                         .filter { !$0.isEmpty }.joined(separator: " ").prefix(500))
                     pasted = nil
                 }
+                .buttonStyle(.kit(.secondary, small: true))
                 Button("Add \(pasted?.count ?? 0) tasks") { Task { await saveMany() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.kit(.primary, small: true))
                     .disabled(busy)
             }
         }
-        .padding(20)
-        .frame(width: 420)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.accentBg))
     }
 
     private func saveMany() async {
@@ -354,10 +499,11 @@ struct TaskEditorSheet: View {
 struct PasteAwareTitleField: View {
     @Binding var text: String
     let enabled: Bool
+    var font: Font = .system(size: 20, weight: .bold)
     let onLines: ([String]) -> Void
 
     var body: some View {
-        TextField("Task name", text: Binding(get: { text }, set: { value in
+        KitTextField(prompt: "Task name", text: Binding(get: { text }, set: { value in
             if enabled, value.contains(where: \.isNewline) {
                 let lines = PastedTasks.titles(value)
                 if lines.count >= 2 {
@@ -368,9 +514,7 @@ struct PasteAwareTitleField: View {
                 return
             }
             text = value
-        }), axis: .vertical)
-            .textFieldStyle(.plain)
-            .lineLimit(1...4)
+        }), axis: .vertical, lines: 1...4, font: font, bare: true, autofocus: enabled)
     }
 }
 
@@ -382,30 +526,19 @@ struct StartAheadField: View {
     @State private var weeks = false
 
     var body: some View {
-        LabeledContent("Start ahead") {
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack {
-                    TextField("0", value: Binding(get: { days == 0 ? 0 : days / (weeks ? 7 : 1) }, set: {
-                        days = min(365, max(0, $0) * (weeks ? 7 : 1))
-                    }), format: .number)
-                        .labelsHidden()
-                        .frame(width: 50)
-                    Picker("", selection: Binding(get: { weeks }, set: { value in
-                        let amount = Double(days) / (weeks ? 7 : 1)
-                        weeks = value
-                        days = min(365, max(0, Int((amount * (value ? 7 : 1)).rounded())))
-                    })) {
-                        Text("days").tag(false)
-                        Text("weeks").tag(true)
-                    }
-                    .labelsHidden()
-                    .frame(width: 90)
-                }
-                .disabled(disabled)
-                Text(deadline.isEmpty ? "Add a deadline to set its start window." : "Appears in Parked when the start window opens.")
-                    .font(.caption).foregroundStyle(Palette.muted)
-            }
+        HStack(spacing: 6) {
+            KitNumberField(value: Binding(get: { days == 0 ? 0 : days / (weeks ? 7 : 1) }, set: {
+                days = min(365, max(0, $0) * (weeks ? 7 : 1))
+            }), width: 46, range: 0...365)
+            KitSegmented(selection: Binding(get: { weeks }, set: { value in
+                let amount = Double(days) / (weeks ? 7 : 1)
+                weeks = value
+                days = min(365, max(0, Int((amount * (value ? 7 : 1)).rounded())))
+            }), options: [(false, "days"), (true, "weeks")], small: true)
         }
+        .padding(.leading, 8)
+        .disabled(disabled)
+        .help(deadline.isEmpty ? "Add a deadline to set its start window." : "Appears in Parked when the start window opens.")
         .onAppear { weeks = days > 0 && days % 7 == 0 }
     }
 }
@@ -424,63 +557,63 @@ struct TaskChildrenSection: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Palette.danger) }
-            ForEach(["task", "step"], id: \.self) { kind in
+        VStack(alignment: .leading, spacing: 16) {
+            if !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(Palette.danger) }
+            ForEach(["step", "task"], id: \.self) { kind in
                 let items = children.filter { ($0.kind == "step") == (kind == "step") }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(kind == "step" ? "Steps" : "Subtasks").font(.subheadline.bold())
-                        Text("\(items.filter(\.completed).count)/\(items.count)").font(.caption).foregroundStyle(Palette.muted)
+                let done = items.filter(\.completed).count
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        Text(kind == "step" ? "Steps" : "Subtasks").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                        if items.isEmpty {
+                            Text("None").font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                        } else {
+                            Text("\(done) of \(items.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                            KitProgressBar(value: Double(done) / Double(items.count)).frame(width: 72)
+                        }
                         Spacer()
-                        Button(kind == "step" ? "Add step" : "Add subtask") {
+                        Button {
                             adding = kind
                             title = ""
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                                Text(kind == "step" ? "Add step" : "Add subtask")
+                            }
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.kitLink)
                     }
+                    .frame(height: 28)
                     ForEach(items, id: \.id) { child in
-                        HStack(spacing: 8) {
-                            CompleteButton(task: child, busy: busy) { Task { await finish(child) } }
-                            Button(child.title) { Task { await model.openTask(child.id, previous: [task.id]) } }
-                                .buttonStyle(.plain)
-                                .strikethrough(child.completed)
-                                .foregroundStyle(child.completed ? Palette.muted : Palette.fg)
-                            if child.durationMinutes > 0 {
-                                Text(TaskDates.minutes(child.durationMinutes)).font(.caption).foregroundStyle(Palette.muted)
-                            }
-                            Spacer()
-                            Button {
-                                Task { await remove(child) }
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Delete \(kind == "step" ? "step" : "subtask") \(child.title)")
+                        ChildRow(child: child, kind: kind, busy: busy) {
+                            Task { await finish(child) }
+                        } open: {
+                            Task { await model.openTask(child.id, previous: [task.id]) }
+                        } remove: {
+                            Task { await remove(child) }
                         }
                     }
                     if adding == kind {
-                        HStack {
-                            TextField(kind == "step" ? "Add an executable step" : "Add subtask", text: $title)
-                                .onSubmit { Task { await add() } }
+                        HStack(spacing: 6) {
+                            KitTextField(prompt: kind == "step" ? "Add an executable step" : "Add subtask", text: $title, height: 30,
+                                         autofocus: true) { Task { await add() } }
                             if kind == "step" {
-                                Picker("", selection: $minutes) {
-                                    ForEach([15, 30, 60, 90], id: \.self) { Text(TaskDates.minutes($0)).tag($0) }
-                                }
-                                .labelsHidden()
-                                .frame(width: 80)
-                                .accessibilityLabel("Step estimate")
+                                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
+                                          width: 120)
+                                    .frame(width: 82)
+                                    .accessibilityLabel("Step estimate")
                             }
-                            Button("Add") { Task { await add() } }.disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
-                            Button("Cancel") { adding = nil }
+                            Button("Add") { Task { await add() } }
+                                .buttonStyle(.kit(.primary, small: true))
+                                .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                            Button("Cancel") { adding = nil }.buttonStyle(.kit(.quiet, small: true))
                         }
+                        .padding(.vertical, 6)
                     }
                 }
             }
-            if !nextPage.isEmpty { Button("Load more") { Task { await load(page: nextPage) } }.buttonStyle(.link) }
+            if !nextPage.isEmpty { Button("Load more") { Task { await load(page: nextPage) } }.buttonStyle(.kitLink) }
         }
-        .padding(12)
-        .card()
         .task(id: task.id) { await load(page: "") }
     }
 
@@ -550,6 +683,45 @@ struct TaskChildrenSection: View {
     }
 }
 
+/// One step or subtask in the details: a round check, the title (opens it), its estimate, Delete on hover.
+private struct ChildRow: View {
+    let child: TaskItem
+    let kind: String
+    let busy: Bool
+    let complete: () -> Void
+    let open: () -> Void
+    let remove: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            CompleteButton(task: child, busy: busy, size: 16, action: complete)
+            Button(action: open) {
+                Text(child.title)
+                    .font(.system(size: 13.5))
+                    .lineLimit(2)
+                    .strikethrough(child.completed, color: Palette.tick)
+                    .foregroundStyle(child.completed ? Palette.tick : Palette.fg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if child.durationMinutes > 0 {
+                Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+            }
+            Button(action: remove) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.kitIcon(size: 24))
+            .opacity(hover ? 1 : 0)
+            .accessibilityLabel("Delete \(kind == "step" ? "step" : "subtask") \(child.title)")
+        }
+        .frame(minHeight: 34)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .onHover { hover = $0 }
+    }
+}
+
 /// What a task waits for (TaskDependencyFields): each change writes the whole dependency list under the task's etag.
 struct TaskDependenciesSection: View {
     @Environment(AppModel.self) private var model
@@ -564,46 +736,71 @@ struct TaskDependenciesSection: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("Depends on", systemImage: "link").font(.subheadline.bold())
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text("Depends on").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 if edges.contains(where: { !$0.done }) {
-                    Text("Blocked").font(.caption.bold()).foregroundStyle(Palette.warn)
+                    KitChip(title: "Blocked", icon: "lock", tone: .warn)
+                } else if edges.isEmpty {
+                    Text("Nothing").font(.system(size: 12)).foregroundStyle(Palette.subtle)
                 }
                 Spacer()
-                Button(picking ? "Done" : "Add dependency") { picking.toggle() }.buttonStyle(.link)
+                Button {
+                    picking.toggle()
+                    query = ""
+                } label: {
+                    if picking {
+                        Text("Done")
+                    } else {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                            Text("Add")
+                        }
+                    }
+                }
+                .buttonStyle(.kitLink)
             }
-            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Palette.danger) }
+            .frame(height: 28)
+            if !error.isEmpty {
+                Text(error).font(.system(size: 12)).foregroundStyle(Palette.danger).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(edges, id: \.prerequisiteId) { edge in
-                HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: edge.done ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 12))
+                        .foregroundStyle(edge.done ? Palette.ok : Palette.tick)
                     Button(edge.title.isEmpty ? "Referenced task" : edge.title) {
                         Task { await model.openTask(edge.prerequisiteId, previous: [task.id]) }
                     }
-                    .buttonStyle(.link)
-                    if edge.done { Text("Done").font(.caption).foregroundStyle(Palette.muted) }
+                    .buttonStyle(.kitLink)
+                    .lineLimit(1)
+                    if edge.done { Text("Done").font(.system(size: 11.5)).foregroundStyle(Palette.subtle) }
                     Spacer()
                     Button {
                         Task { await write(edges.map(\.prerequisiteId).filter { $0 != edge.prerequisiteId }) }
                     } label: {
                         Image(systemName: "xmark")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.kitIcon(size: 24))
                     .accessibilityLabel("Remove dependency \(edge.title)")
                 }
+                .frame(minHeight: 30)
             }
             if picking {
-                TextField("Search tasks to wait for…", text: $query)
-                ForEach(results, id: \.id) { result in
-                    Button(result.title) { Task { await write(edges.map(\.prerequisiteId) + [result.id]) } }
-                        .buttonStyle(.plain)
+                KitTextField(prompt: "Search tasks to wait for…", text: $query, icon: "magnifyingglass", height: 30, autofocus: true)
+                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(results, id: \.id) { result in
+                        KitMenuRow(title: result.title, icon: "plus.circle") {
+                            Task { await write(edges.map(\.prerequisiteId) + [result.id]) }
+                        }
+                    }
                 }
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty, results.isEmpty {
-                    Text("No matching tasks.").font(.caption).foregroundStyle(Palette.muted)
+                    Text("No matching tasks.").font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.leading, 4)
                 }
             }
         }
-        .padding(12)
-        .card()
+        .font(.system(size: 13))
         .onAppear {
             edges = task.dependencies
             etag = task.etag
@@ -644,17 +841,5 @@ struct TaskDependenciesSection: View {
         } catch {
             self.error = describeError(error)
         }
-    }
-}
-
-extension View {
-    /// A grouped form laid straight on the details panel: no second backdrop, and its own inset taken back so its
-    /// rows line up with the title above.
-    func detailsForm() -> some View {
-        formStyle(.grouped)
-            .scrollDisabled(true)
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, -20)
-            .padding(.vertical, -14)
     }
 }

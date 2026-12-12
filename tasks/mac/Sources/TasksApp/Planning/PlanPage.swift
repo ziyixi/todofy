@@ -65,13 +65,6 @@ struct PlanPage: View {
         Dictionary(model.plan.laneOrders.map { ($0.lane, $0.taskIds) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func laneViews(_ lanes: [String: [TaskItem]], shown: @escaping ([TaskItem]) -> [TaskItem], width: CGFloat?) -> some View {
-        ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
-                 ("committed", "Committed")], id: \.0) { lane in
-            ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
-                .frame(minWidth: width ?? 180, idealWidth: width ?? 180, maxWidth: width ?? .infinity, alignment: .top)
-        }
-    }
 
     private var review: some View {
         let byId = model.byId
@@ -87,13 +80,15 @@ struct PlanPage: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Outcome area")
-            // Five lanes share the width; a narrow window scrolls them instead of squeezing the cards.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 14) { laneViews(lanes, shown: shown, width: nil) }
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 14) { laneViews(lanes, shown: shown, width: 220) }
+            // The web's review board: the candidate lanes side by side, and Committed in its own row below with its
+            // cards in the same columns.
+            HStack(alignment: .top, spacing: 12) {
+                ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week")], id: \.0) { lane in
+                    ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
                 }
             }
+            ReviewLane(lane: "committed", title: "Committed", tasks: shown(lanes["committed"] ?? []),
+                       laneTasks: lanes["committed"] ?? [], columns: 4)
         }
     }
 }
@@ -106,16 +101,23 @@ struct ReviewLane: View {
     let tasks: [TaskItem]
     /// The whole lane, which an area filter never shortens: a reorder writes its order.
     let laneTasks: [TaskItem]
+    /// Card columns: one in a candidate lane, the board's lane count in Committed.
+    var columns = 1
     @State private var targeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(Theme.sectionFont).foregroundStyle(lane == "committed" ? Palette.accentFg : Palette.fg)
-                Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.subtle).monospacedDigit()
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted).monospacedDigit()
             }
             .padding(.horizontal, 4)
-            .padding(.top, 2)
+            .padding(.top, 1)
+            .padding(.bottom, 9)
+            .overlay(alignment: .bottom) { if targeted { Rectangle().fill(Palette.accent).frame(height: 2) } }
+            .padding(.bottom, 7)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7, alignment: .top), count: columns),
+                      alignment: .leading, spacing: 7) {
             ForEach(tasks.prefix(100), id: \.id) { task in
                 OutcomeCard(task: task, lane: lane)
                     // feature: plan.board.lane-order
@@ -132,18 +134,18 @@ struct ReviewLane: View {
                         return true
                     }
             }
+            }
             if tasks.isEmpty {
-                Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here").font(.caption).foregroundStyle(Palette.muted)
+                Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here").font(.system(size: 12)).foregroundStyle(Palette.subtle)
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(targeted ? Palette.accentBg
-            : (lane == "committed" ? Palette.accentBg.opacity(0.55) : Palette.bg)))
-        .overlay {
-            if targeted { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent, lineWidth: 1.5) }
-        }
+        .padding(.top, 9)
+        .padding(.horizontal, 7)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, minHeight: columns > 1 ? 0 : 170, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 7).fill(targeted ? Palette.accentBg : Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(targeted ? Palette.accent : Palette.line))
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, let task = model.byId[id] else { return false }
             if laneTasks.contains(where: { $0.id == id }) { return false }
@@ -171,9 +173,9 @@ struct OutcomeCard: View {
     var body: some View {
         let byId = model.byId
         let area = PlanLogic.effectiveArea(task, byId)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(3)
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 14)).foregroundStyle(Palette.fg).lineLimit(2)
+            FlowLayout(spacing: 7) {
                 AreaChip(area: area)
                 if lane == "parked", PlanLogic.ready(task, today: model.today) {
                     Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundStyle(Palette.warn)
@@ -184,14 +186,17 @@ struct OutcomeCard: View {
                 }
                 if !task.keyResultTitle.isEmpty { Label(task.keyResultTitle, systemImage: "target").lineLimit(1) }
             }
-            .font(.caption)
+            .font(.system(size: 12))
             .foregroundStyle(Palette.muted)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(8)
+        .padding(.leading, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.bg))
+        .overlay(alignment: .leading) {
+            UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6).fill(AreaChip.color(area)).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
         .opacity(model.busy.contains(task.id) ? 0.5 : 1)
         .onTapGesture { Task { await app.openTask(task.id) } }
         .draggable(task.id)
@@ -517,6 +522,15 @@ struct PlanDay: View {
 /// A card's outcome area as a small tinted chip (Work, Personal, Not set).
 struct AreaChip: View {
     let area: String
+
+    /// The area's edge colour on an outcome card (the web's --area-color).
+    static func color(_ area: String) -> Color {
+        switch area {
+        case "work": Palette.hueBlueFg
+        case "personal": Palette.hueGreenFg
+        default: Palette.subtle
+        }
+    }
 
     var body: some View {
         let (title, fg, bg): (String, Color, Color) = switch area {

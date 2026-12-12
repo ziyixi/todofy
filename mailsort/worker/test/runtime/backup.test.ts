@@ -358,6 +358,9 @@ describe('a populated store backs itself up and restores into an empty one', () 
   });
 
   it('tools/backup-restore.ts downloads it with wrangler, checks every part and loads it into SQLite', async () => {
+    // Read before the tool runs: spawnSync blocks this process for tens of seconds, and the next request on a
+    // connection to workerd that idled through it fails (EPIPE, seen with workerd 1.20261207).
+    const names = await tables(source);
     const work = await mkdtemp(join(tmpdir(), 'mailsort-restore-'));
     try {
       const tool = (...args: string[]) =>
@@ -381,7 +384,7 @@ describe('a populated store backs itself up and restores into an empty one', () 
       const loaded = tool('sqlite', '--in', join(work, 'restore'), '--out', join(work, 'mailsort.sqlite'));
       expect(loaded.status, loaded.stderr).toBe(0);
       expect(loaded.stdout.trim().split('\n').at(-1)).toBe('sqlite PASS');
-      for (const table of await tables(source))
+      for (const table of names)
         expect(loaded.stdout).toContain(
           `PASS ${table} rows=${String(before[table]?.length)}/${String(before[table]?.length)}\n`,
         );

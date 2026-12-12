@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//tasks:__subpackages__"])
@@ -7,6 +8,24 @@ package(default_visibility = ["//tasks:__subpackages__"])
 filegroup(
     name = "sources",
     srcs = glob(["Sources/**/*.swift"]),
+)
+
+# The app draws its own controls (Sources/TasksApp/Views/Kit); stock pickers, menus, alerts and the like only shrink
+# from the ledger's counts (rule MAC-CONTROLS in tools/rules/rules.toml).
+py_test(
+    name = "native_controls_test",
+    srcs = ["scripts/check_native_controls.py"],
+    data = [
+        "native_controls_baseline.json",
+        ":sources",
+    ],
+    legacy_create_init = False,
+    main = "scripts/check_native_controls.py",
+)
+
+test_suite(
+    name = "check",
+    tests = [":native_controls_test"],
 )
 
 source_audit_files(patterns = ["**"])

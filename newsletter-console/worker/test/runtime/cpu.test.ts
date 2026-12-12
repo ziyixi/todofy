@@ -7,6 +7,9 @@
  * the transcoder's route and strict decode of the path and query, one fetch to Newsletter and its answer passed through
  * without being parsed (read into one buffer, checked to be UTF-8 and answered as those bytes, PreEncoded). So the
  * size and the script of the answer are what vary: CJK text, three bytes a character, costs the most to check.
+ * workerd 1.20261207's TextDecoder took about four times as long on CJK as 1.20260926's (the cap's first run 16-19,
+ * over its bound), so the check is node:buffer's isUtf8, which builds no string: the cap's first run 4.4-4.9 and the
+ * 256 KiB edition's 1.2-1.4 (2026-12-11, 3 runs on one machine).
  * Measured (2026-10-29), warm: up to about 1.5 ms per MiB of mostly CJK. When the check's text was also written again
  * as the answer it was up to about 3 ms per MiB (a 3.7 MiB answer took about 10.7 ms), which is why MAX_ANSWER_BYTES
  * is 2 MiB and not the 4 MiB first planned. Real answers are far smaller: an edition's rendering (its HTML with the

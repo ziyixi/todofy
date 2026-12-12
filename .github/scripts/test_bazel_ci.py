@@ -2916,6 +2916,9 @@ exec "$SYNTHETIC_GIT" "$@"
         source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
         self.assertIn("args+=(--resume)", source)
         self.assertIn("args+=(--gateway-only)", source)
+        # Every new release names the deployed source it replaces; a resume continues its own frozen release.
+        self.assertEqual(source.count("--expect-current)"), 2)
+        self.assertNotIn("--resume --expect-current", source)
 
     def test_artifact_producers_have_no_production_permissions(self):
         for name in ("changes", "checks", "artifacts", "gate"):

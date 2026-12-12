@@ -10,6 +10,13 @@ struct RowContext {
     var orderBy: String
     var nested = false
     var compact = false
+    /// A card in an Upcoming board column: smaller title; no description, project or date-only due (the column names
+    /// the day), as the web's .board-day rows.
+    var board = false
+    /// Rows under a day heading (the Upcoming agenda): a date-only due is the day's, so only a clock time shows.
+    var dayKnown = false
+    /// The row's bottom hairline; the agenda's last row of a day leaves it to the day's own.
+    var hairline = true
 }
 
 /// A task row with its expandable branch (TaskTreeRow): children are read when the row opens, Subtasks first, then
@@ -75,7 +82,7 @@ struct TaskTreeRow: View {
         if !error.isEmpty {
             HStack {
                 Text(error).foregroundStyle(Palette.danger)
-                Button("Retry") { Task { await load(page: "") } }.buttonStyle(.link)
+                Button("Retry") { Task { await load(page: "") } }.buttonStyle(.kitLink)
             }
             .font(Theme.metaFont)
         }
@@ -85,7 +92,7 @@ struct TaskTreeRow: View {
                 .font(Theme.metaFont).foregroundStyle(Palette.muted).padding(.vertical, 6)
         }
         if !nextPage.isEmpty {
-            Button("Load more subtasks") { Task { await load(page: nextPage) } }.buttonStyle(.link).disabled(pending)
+            Button("Load more subtasks") { Task { await load(page: nextPage) } }.buttonStyle(.kitLink).disabled(pending)
         }
     }
 
@@ -145,7 +152,7 @@ struct TaskRowView: View {
     @State private var size = CGSize.zero
     @State private var dropTarget: DropPosition?
     @State private var quickEdit = false
-    @State private var confirmDelete = false
+    @State private var moreAnchor = KitAnchorBox()
 
     var body: some View {
         if quickEdit {
@@ -156,9 +163,24 @@ struct TaskRowView: View {
         }
     }
 
+    private var moreMenu: some View {
+        Button {
+            TaskMenu.open(task, at: Overlays.shared.rect(of: moreAnchor.view)) { quickEdit = true }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .buttonStyle(.kitIcon(size: 26, on: menuOpen))
+        .kitAnchor(moreAnchor)
+        .opacity(hover || menuOpen ? 1 : 0)
+        .accessibilityLabel("More actions for \(task.title)")
+    }
+
+    /// The row's menu is open (it stays highlighted, as Todoist's rows do).
+    private var menuOpen: Bool { Overlays.shared.isShowing(TaskMenu.key(task)) }
+
     private var row: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if let expanded {
+        HStack(alignment: .top, spacing: context.board ? 6 : 8) {
+            if let expanded, !context.board {
                 Button(action: toggle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -174,32 +196,31 @@ struct TaskRowView: View {
             }
             if model.selecting {
                 // feature: task.select
-                Toggle("", isOn: Binding(
+                KitCheckbox(isOn: Binding(
                     get: { model.selected.contains(task.id) },
                     set: { _ in model.select(task.id, range: NSEvent.modifierFlags.contains(.shift), visible: context.visibleIds) }
                 ))
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+                .padding(.top, 1)
                 .accessibilityLabel("Select \(task.title)")
             }
             CompleteButton(task: task, busy: model.busyIds.contains(task.id), size: context.compact ? 15 : 18) {
                 Task { await model.complete(task) }
             }
-            .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
+            .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
-                    .font(context.compact ? .system(size: 13) : Theme.rowFont)
-                    .fontWeight(open ? .semibold : .regular)
+                    .font(context.compact || context.board ? .system(size: 13) : Theme.rowFont)
                     .foregroundStyle(task.completed ? Palette.muted : Palette.fg)
                     .strikethrough(task.completed, color: Palette.muted)
-                    .lineLimit(3)
-                    .lineSpacing(2)
+                    .lineLimit(context.board ? 4 : 3)
+                    .lineSpacing(context.board ? 2 : 3)
                 if !task.descriptionPreview.isEmpty, !context.nested {
-                    Text(task.descriptionPreview).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    Text(task.descriptionPreview).font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
                 }
-                if !context.compact { TaskMetadataView(task: task, today: model.today).padding(.top, 2) }
+                if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board || context.dayKnown) }
             }
-            Spacer(minLength: 12)
+            .frame(maxWidth: context.board ? .infinity : nil, alignment: .leading)
+            Spacer(minLength: context.board ? 0 : 12)
             if !context.nested {
                 HStack(spacing: 6) {
                     if !parentTitle.isEmpty {
@@ -215,23 +236,20 @@ struct TaskRowView: View {
                 .frame(maxWidth: 180, alignment: .trailing)
                 .padding(.top, 2)
             }
-            Menu {
-                TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true })
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .opacity(hover ? 1 : 0)
-            .accessibilityLabel("More actions for \(task.title)")
+            if !context.board { moreMenu }
         }
-        .padding(.vertical, context.compact ? 5 : 10)
-        .padding(.horizontal, 10)
+        // A board card is narrow: its menu floats over the corner instead of taking a column.
+        .overlay(alignment: .topTrailing) {
+            if context.board { moreMenu.background(Palette.surface, in: RoundedRectangle(cornerRadius: 7)).opacity(hover || menuOpen ? 1 : 0) }
+        }
+        .frame(minHeight: context.compact || context.nested || context.dayKnown ? 0 : 35, alignment: .topLeading)
+        .padding(.top, context.compact ? 5 : (context.board ? 8 : 10))
+        .padding(.bottom, context.compact ? 5 : (context.board ? 7 : 9))
+        .padding(.horizontal, context.board ? 2 : 4)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: context.board ? 6 : 9)
                 .fill(model.selected.contains(task.id) || open ? Palette.accentBg
-                    : (hover ? Palette.hover.opacity(0.7) : Color.clear))
+                    : (hover || menuOpen ? (context.board ? Palette.surface : Palette.surface2) : Color.clear))
         )
         .overlay(alignment: dropTarget == .after ? .bottom : .top) {
             if let dropTarget, dropTarget != .inside {
@@ -239,10 +257,10 @@ struct TaskRowView: View {
             }
         }
         .overlay {
-            if dropTarget == .inside { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.accent, lineWidth: 1.5) }
+            if dropTarget == .inside { Rectangle().strokeBorder(Palette.accent, lineWidth: 1.5) }
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 10).opacity(context.nested || open ? 0 : 1)
+            Rectangle().fill(Palette.line).frame(height: 1).opacity((context.nested && !context.board) || !context.hairline ? 0 : 1)
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -256,7 +274,7 @@ struct TaskRowView: View {
                 Task { await model.openTask(task.id) }
             }
         }
-        .contextMenu { TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true }) }
+        .onRightClick { TaskMenu.open(task, at: Overlays.shared.mouse()) { quickEdit = true } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // feature: task.drag.reorder
         .draggable(task.id)
@@ -277,15 +295,6 @@ struct TaskRowView: View {
         .onContinuousHover { phase in
             if case .ended = phase { dropTarget = nil }
         }
-        .confirmationDialog("Delete task", isPresented: $confirmDelete) {
-            Button("Delete task", role: .destructive) {
-                Task {
-                    do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
-                }
-            }
-        } message: {
-            Text("Delete \(task.title) and its subtasks?")
-        }
     }
 
     /// The row whose details are open beside the list.
@@ -305,19 +314,22 @@ struct TaskMetadataView: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     let today: String
+    /// In a board column the day is the column's: show the due only when it has a clock time.
+    var board = false
 
     var body: some View {
-        let due = TaskDates.due(task)
+        let due = board && task.dueDatetime.isEmpty ? "" : TaskDates.due(task)
         let tags = Vocabulary.properties(task, today: today)
         let labels = task.labelIds.compactMap { id in model.catalog.labels.first { $0.id == id } }
         if !due.isEmpty || !task.recurrence.isEmpty || task.childCount > 0 || task.durationMinutes > 0 || !tags.isEmpty
             || !labels.isEmpty
         {
-            FlowLayout(spacing: 12) {
+            FlowLayout(spacing: 10) {
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)
-                    Label(TaskDates.label(due, today: today) + time, systemImage: "calendar")
+                    // A board column already names the day, so its cards show only the time.
+                    Label(board ? String(time.dropFirst()) : TaskDates.label(due, today: today) + time, systemImage: board ? "clock" : "calendar")
                         .foregroundStyle(dueColor(due))
                 }
                 if !task.recurrence.isEmpty {

@@ -169,8 +169,7 @@ describe('pre-encoded answers', () => {
   });
 
   test('UTF-8 bytes are answered as they are, like the text', async () => {
-    // workers-types allows TextEncoder's bytes to be shared memory, which they never are and a Response cannot send.
-    const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+    const bytes = new TextEncoder().encode(text);
     const getBook = () => Promise.resolve(new PreEncoded(bytes));
     const passing = new HttpTranscoder(BookService, handlers({ getBook }), {
       domain: 'a.example.com',

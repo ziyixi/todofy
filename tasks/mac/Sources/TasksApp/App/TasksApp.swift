@@ -18,10 +18,11 @@ struct TasksApp: App {
                 .environment(model)
                 .environment(surfaces)
                 .onOpenURL { url in model.open(url) }
-                .frame(minWidth: 860, minHeight: 560)
+                .frame(minWidth: 720, minHeight: 520)
         }
         .defaultSize(width: 1320, height: 820)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        // The app draws the whole window; the system keeps only the window buttons (RootView, WindowDragArea).
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.available)
@@ -76,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// A credential file the owner's setup step left (Application Support/…/credential.json, mode 0600) moves into the
-/// app's own Keychain item on launch and is deleted, so no other process ever owns the Keychain item.
+/// Keychain (`CredentialStore`) on launch and is deleted.
 enum CredentialImport {
     static var url: URL {
         WidgetSnapshot.url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("credential.json")

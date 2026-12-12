@@ -158,7 +158,7 @@ struct CatalogPage: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.kitIcon(size: 26))
                 .help("Add \(kind.rawValue)")
             }
             Divider()
@@ -173,16 +173,16 @@ struct CatalogPage: View {
                     if let count = model.count(kind.rawValue, item.id), count > 0 {
                         Text("\(count)").foregroundStyle(Palette.muted).font(.caption).monospacedDigit()
                     }
-                    Menu {
-                        CatalogMenuItems(kind: kind, id: item.id)
+                    Button {
+                        CatalogMenu.open(kind: kind, id: item.id)
                     } label: {
                         Image(systemName: "ellipsis")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+                    .buttonStyle(.kitIcon(size: 26))
+                    .accessibilityLabel("More actions for \(item.title)")
                 }
                 .padding(.vertical, 4)
-                .contextMenu { CatalogMenuItems(kind: kind, id: item.id) }
+                .onRightClick { CatalogMenu.open(kind: kind, id: item.id) }
             }
         }
     }

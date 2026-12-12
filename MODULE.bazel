@@ -53,8 +53,10 @@ npm.npm_translate_lock(
         "react-dom": [""],
         # eslint-config-next loads Next's compiled parser through pnpm's hidden public link.
         "next": [""],
-        # jest-dom's module augmentation uses the hidden Vitest peer from the existing pnpm layout.
-        "vitest@5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.1)(tsx@4.23.15))": [""],
+        # jest-dom's module augmentation uses the hidden Vitest peer from the existing pnpm layout. By name, not by its
+        # pnpm key: the key changes with every Vite, Vitest, jsdom or @types/node bump, and a stale key hoisted nothing
+        # without failing. rules_js fails loudly if the lock ever holds two Vitest versions.
+        "vitest": [""],
     },
 )
 use_repo(npm, "npm")
