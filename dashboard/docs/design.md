@@ -327,7 +327,7 @@ Tile health belongs to that entry; a flow uses its worst monitored stage. Fresh 
 stages and never lower a worse observation. Newsletter content/delivery/backup are read in its console; Codex usage
 is read in Model Router. Home exposes their observation metadata and navigation, not private business content.
 
-API/body/read and CPU/bundle budgets are executable assertions in `worker/src/api-types.ts`, `idl.ts` and
+API/body/read and CPU budgets are executable assertions in `worker/src/api-types.ts`, `idl.ts` and
 unit/workerd suites. Ordinary and retained-decision stress cases have different regression budgets; neither is a
 universal platform limit. Over-budget logging contains counts, never the response body.
 

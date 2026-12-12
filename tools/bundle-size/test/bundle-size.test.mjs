@@ -7,9 +7,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
-  FREE_LIMIT_GZIP_BYTES,
+  UI_GUARD_GZIP_BYTES,
+  WORKER_GUARD_RAW_BYTES,
+  WORKER_LIMIT_RAW_BYTES,
   assetsJsSize,
   checkWorkerBundle,
+  jsBudgetProblem,
   uiProblem,
   workerBundleSize,
   workerProblem,
@@ -75,35 +78,39 @@ test('a UI counts the JavaScript directly in its assets directory only', () => {
   });
 });
 
-test('a Worker fails over its budget, over the Free limit and without a module', () => {
-  const budget = 100 * 1024;
-  assert.equal(workerProblem({ gzip: budget, files: ['index.js'] }, budget), null);
-  assert.match(workerProblem({ gzip: budget + 1, files: ['index.js'] }, budget) ?? '', /budget/);
-  // The limit holds whatever an app's budget says.
-  assert.match(
-    workerProblem({ gzip: FREE_LIMIT_GZIP_BYTES + 1, files: ['index.js'] }, 2 * FREE_LIMIT_GZIP_BYTES) ?? '',
-    /limit/,
-  );
-  assert.match(workerProblem({ gzip: 0, files: [] }, budget) ?? '', /no bundled module/);
+test('the guards are shared and far from the platform limit', () => {
+  assert.equal(WORKER_GUARD_RAW_BYTES, 16 * 1024 * 1024);
+  assert.ok(WORKER_GUARD_RAW_BYTES <= WORKER_LIMIT_RAW_BYTES / 4);
+  assert.equal(UI_GUARD_GZIP_BYTES, 2 * 1024 * 1024);
 });
 
-test('a UI fails over its budget and without JavaScript', () => {
-  assert.equal(uiProblem({ gzip: 10, files: ['a.js'] }, 10), null);
-  assert.match(uiProblem({ gzip: 11, files: ['a.js'] }, 10) ?? '', /over its budget/);
-  assert.match(uiProblem({ gzip: 0, files: [] }, 10) ?? '', /no JavaScript/);
+test('a Worker fails over the shared guard and without a module', () => {
+  assert.equal(workerProblem({ raw: WORKER_GUARD_RAW_BYTES, files: ['index.js'] }), null);
+  assert.match(workerProblem({ raw: WORKER_GUARD_RAW_BYTES + 1, files: ['index.js'] }) ?? '', /over the guard/);
+  assert.match(workerProblem({ raw: 0, files: [] }) ?? '', /no bundled module/);
 });
 
-test('the check prints the sizes and exits 0, 1 over the budget, 2 without a directory', () => {
+test('a UI fails over the shared guard and without JavaScript', () => {
+  assert.equal(uiProblem({ gzip: UI_GUARD_GZIP_BYTES, files: ['a.js'] }), null);
+  assert.match(uiProblem({ gzip: UI_GUARD_GZIP_BYTES + 1, files: ['a.js'] }) ?? '', /over the guard/);
+  assert.match(uiProblem({ gzip: 0, files: [] }) ?? '', /no JavaScript/);
+  assert.equal(jsBudgetProblem({ gzip: 10, files: ['a.js'] }), null);
+  assert.match(jsBudgetProblem({ gzip: UI_GUARD_GZIP_BYTES + 1, files: ['a.js'] }) ?? '', /^the UI's JavaScript is /);
+});
+
+test('the check prints the sizes and exits 0, 1 over the guard, 2 without a directory', () => {
   withDirectory({ 'index.js': 4096 }, (dir) => {
-    const fits = captured(() => checkWorkerBundle('App', dir, 64 * 1024));
+    const fits = captured(() => checkWorkerBundle('App', dir));
     assert.equal(fits.result, 0);
     assert.match(
       fits.log.join('\n'),
-      /^App's Worker bundle: 1 module\(s\), 4\.0 KiB raw, .* gzip \(budget 64\.0 KiB, limit 3072\.0 KiB gzip\)\.$/,
+      /^App's Worker bundle: 1 module\(s\), 4\.0 KiB raw, .* gzip \(guard 16384\.0 KiB raw\)\.$/,
     );
-    const over = captured(() => checkWorkerBundle('App', dir, 1024));
-    assert.equal(over.result, 1);
-    assert.match(over.error.join('\n'), /^App's Worker bundle is over its bundle budget/);
   });
-  assert.equal(captured(() => checkWorkerBundle('App', undefined, 1024)).result, 2);
+  withDirectory({ 'index.js': WORKER_GUARD_RAW_BYTES + 1 }, (dir) => {
+    const over = captured(() => checkWorkerBundle('App', dir));
+    assert.equal(over.result, 1);
+    assert.match(over.error.join('\n'), /^App's Worker bundle is .* over the guard/);
+  });
+  assert.equal(captured(() => checkWorkerBundle('App', undefined)).result, 2);
 });

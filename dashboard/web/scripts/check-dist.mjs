@@ -1,10 +1,10 @@
 // Checks the built UI (dist/) against the page rules of docs/design.md §8 and the Worker's CSP
 // (script-src 'self'): no absolute URL except inert identifiers, no inline script, no data: modules; and the
-// JavaScript against its size budget (js-budget.mjs).
+// JavaScript against the guard every UI shares (tools/bundle-size/bundle-size.mjs).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jsBudgetProblem, jsSize } from './js-budget.mjs';
+import { jsBudgetProblem, jsSize } from '../../../tools/bundle-size/bundle-size.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 
@@ -47,6 +47,4 @@ if (problems.length) {
   console.error(`dist/ breaks the same-origin page rules:\n${problems.join('\n')}`);
   process.exit(1);
 }
-console.log(
-  `dist/ makes no cross-origin references; its JavaScript is ${(js.gzip / 1024).toFixed(1)} KiB gzip (budget in js-budget.mjs).`,
-);
+console.log(`dist/ makes no cross-origin references; its JavaScript is ${(js.gzip / 1024).toFixed(1)} KiB gzip.`);

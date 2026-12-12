@@ -18,7 +18,7 @@ inputs:
     description: The application's directory of deploy-vars.mjs and bundle-size.mjs (deploy, or model-router's tools)
     required: true
   bundle-size:
-    description: "'true' holds the dry run's bundle to the app's budget and the Workers Free limit"
+    description: "'true' holds the dry run's bundle to the guard every Worker shares (tools/bundle-size)"
     required: true
   d1:
     description: "'true' applies the D1 migrations of binding DB before the deploy and checks none is pending"
@@ -45,8 +45,8 @@ runs:
   using: composite
   steps:
     # deploy-vars.mjs adds BUILD_SHA and the app's declared production switches as --var and refuses placeholder
-    # identities (an all-zeros D1 id or Access AUD); bundle-size.mjs holds the bundle that ships to the app's budget
-    # and the Workers Free limit.
+    # identities (an all-zeros D1 id or Access AUD); bundle-size.mjs prints the size of the bundle that ships and holds
+    # it to the guard every Worker shares.
     - name: Validate the bundle before changing production
       if: inputs.bundle-size == 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}
