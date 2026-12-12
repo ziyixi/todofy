@@ -518,7 +518,7 @@ describe('the second private caller', () => {
         app: 'private-jobs',
         started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
       });
-      await seedCost(harness, 30_000_000, { model: haiku, app: 'private-jobs' });
+      await seedCost(harness, 40_000_000, { model: haiku, app: 'private-jobs' });
       await expect(harness.forCaller('private-jobs').generate(request)).rejects.toMatchObject({
         status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_SPEND_LIMIT' },
       });
@@ -729,7 +729,7 @@ describe('private batches', () => {
       // With its own month at its limit less one such reservation, the next batch of the same size no longer fits.
       const fresh = await startHarness({ anthropic: true });
       try {
-        await seedCost(fresh, 30_000_000 - reservation, { model: haiku, app: 'private-jobs' });
+        await seedCost(fresh, 40_000_000 - reservation, { model: haiku, app: 'private-jobs' });
         await expect(
           fresh.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }),
         ).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_SPEND_LIMIT' } });

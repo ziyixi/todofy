@@ -449,6 +449,51 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "error-rate-evidence_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":backup_copy_link",
+        ":backup_kit_link",
+        ":ops_kit_link",
+        ":cloudflare-workers.ts",
+        ":fixtures/model-router-ok.json",
+        ":fixtures/newsletter-console-ok.json",
+        ":fixtures/personal-mcp-ok.json",
+        ":fixtures/storage-ok.json",
+        ":graphql-fixture.ts",
+        ":v2-fixtures.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":error-rate-evidence.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/OpsStatus/codex-gateway-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/fleet-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mailsort-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/newsletter-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/notion-publish-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/status-unavailable.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/tasks-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/todofy-ok.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:discovery",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//dashboard/worker/src:usage",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "evaluate_test",
     config = "//dashboard/worker:test_config",
     data = [

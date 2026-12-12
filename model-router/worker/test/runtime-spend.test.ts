@@ -189,10 +189,10 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   it('raises the spend and key signals from the request ledger', async () => {
     const haiku = 'claude-haiku-5-5';
     const started = Date.now() - 10_000;
-    // budget.json: Anthropic stops at $95 (80% is $76), OpenAI at $10; Newsletter's cap is $45, the private jobs' $30
+    // budget.json: Anthropic stops at $95 (80% is $76), OpenAI at $10; Newsletter's cap is $35, the private jobs' $40
     // and the console's $2, so all three of these callers are at their caps.
-    await seedCost(harness, 50_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter', started });
-    await seedCost(harness, 30_000_000, { model: haiku, app: 'private-jobs', started });
+    await seedCost(harness, 40_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter', started });
+    await seedCost(harness, 40_000_000, { model: haiku, app: 'private-jobs', started });
     await seedCost(harness, 10_000_000, { started });
     // A Gemini key refused once before a success is no longer refused; the Claude key's three refusals stand.
     await seedCost(harness, 0, { model: gemini, state: 'failed', reason: 'MODEL_AUTH', started: started + 1 });

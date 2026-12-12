@@ -24,6 +24,29 @@ struct PropertyRow<Value: View>: View {
     }
 }
 
+/// A property in the details dialog's right column (the web's .task-properties): a small heading over its value,
+/// the value's own padding hanging into the column's margin as in a PropertyRow.
+struct SideProperty<Value: View>: View {
+    let label: String
+    @ViewBuilder var value: () -> Value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 12)).foregroundStyle(Palette.muted)
+            value()
+                .padding(.leading, -8)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        }
+    }
+}
+
+/// The hairline between groups of the right column (.task-property-group + .task-property-group).
+struct SideDivider: View {
+    var body: some View {
+        Rectangle().fill(Palette.line).frame(height: 1).padding(.vertical, 18)
+    }
+}
+
 /// Project and section (ProjectPicker): Inbox first, then open projects with their sections, as a kit select.
 struct ProjectSectionPicker: View {
     @Environment(AppModel.self) private var model
@@ -200,13 +223,15 @@ struct GoalField: View {
     @Binding var keyResultId: String
     var title = ""
     var disabled = false
+    /// What an empty field says.
+    var placeholder = "None"
     @Environment(\.overlayLevel) private var level
     @State private var store = GoalStore.shared
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
 
     var body: some View {
-        let name = keyResultId.isEmpty ? "None" : (store.title(keyResultId).isEmpty ? (title.isEmpty ? "Linked goal" : title) : store.title(keyResultId))
+        let name = keyResultId.isEmpty ? placeholder : (store.title(keyResultId).isEmpty ? (title.isEmpty ? "Linked goal" : title) : store.title(keyResultId))
         Button {
             open()
         } label: {
