@@ -123,186 +123,265 @@ interface Frame {
   rows: number;
 }
 
+/** The HTML source a capture follows: its include and exclude selectors and whether landmarks count. */
+type HtmlCaptureSource = Extract<SourceConfig, { kind: 'html' }>;
+
 /**
- * HTMLRewriter supplies parsing and selector matching; this pass only emits bounded reading Markdown. It stays apart
- * from extract/html.ts (headings, lists, tables, images and metadata here; the rules' plain lines there), sharing its
- * element sets, so the rules' lines never depend on the evidence format.
+ * One capture pass, fed by HTMLRewriter's handlers: the open elements (`top`, and `current`: the frame of the element
+ * whose start tag the handlers are on), the Markdown written so far and its size, the links, metadata and title.
  */
-async function htmlCapture(html: string, finalUrl: string, source: SourceConfig | undefined): Promise<CaptureDocument> {
-  const config = source?.kind === 'html' ? source : null;
-  const parts: string[] = [];
-  const links: { text: string; url: string }[] = [];
-  const metadata: { name: string; content: string }[] = [];
-  let title = '';
-  let nodeText = '';
-  let top: Frame | null = null;
-  let current: Frame | null = null;
-  let depth = 0;
-  let elements = 0;
-  let size = 0;
-  const status = { failed: false, truncated: false, matched: config === null || config.include.length === 0 };
-  const append = (text: string) => {
-    if (!text || size >= CAPTURE_TEXT_MAX) {
-      if (text) status.truncated = true;
+class CaptureWriter {
+  readonly parts: string[] = [];
+  readonly links: { text: string; url: string }[] = [];
+  readonly metadata: { name: string; content: string }[] = [];
+  readonly config: HtmlCaptureSource | null;
+  readonly finalUrl: string;
+  title = '';
+  nodeText = '';
+  top: Frame | null = null;
+  current: Frame | null = null;
+  depth = 0;
+  elements = 0;
+  size = 0;
+  failed = false;
+  truncated = false;
+  matched: boolean;
+
+  constructor(config: HtmlCaptureSource | null, finalUrl: string) {
+    this.config = config;
+    this.finalUrl = finalUrl;
+    this.matched = config === null || config.include.length === 0;
+  }
+
+  append(text: string): void {
+    if (!text || this.size >= CAPTURE_TEXT_MAX) {
+      if (text) this.truncated = true;
       return;
     }
-    const kept = captureText(text, CAPTURE_TEXT_MAX - size);
-    parts.push(kept.text);
-    size += encoder.encode(kept.text).length;
-    status.truncated ||= kept.truncated;
-  };
-  const ancestor = (tag: string): Frame | null => {
-    for (let frame = top; frame !== null; frame = frame.parent) if (frame.tag === tag) return frame;
+    const kept = captureText(text, CAPTURE_TEXT_MAX - this.size);
+    this.parts.push(kept.text);
+    this.size += encoder.encode(kept.text).length;
+    this.truncated ||= kept.truncated;
+  }
+
+  ancestor(tag: string): Frame | null {
+    for (let frame = this.top; frame !== null; frame = frame.parent) if (frame.tag === tag) return frame;
     return null;
-  };
-  const counted = () => {
+  }
+
+  counted(): boolean {
+    const config = this.config;
     let included = config === null || config.include.length === 0;
     let landmark = false;
     let optIn = false;
-    for (let frame = top; frame !== null; frame = frame.parent) {
+    for (let frame = this.top; frame !== null; frame = frame.parent) {
       if (frame.skipped || frame.excluded) return false;
       included ||= frame.included;
       landmark ||= frame.landmark;
       optIn ||= frame.optIn;
     }
     return included && (config === null || config.keepLandmarks || !landmark || optIn);
-  };
-  const open = (frame: Frame) => {
+  }
+
+  open(frame: Frame): void {
     if (frame.opened) return;
-    if (frame.parent !== null) open(frame.parent);
+    if (frame.parent !== null) this.open(frame.parent);
     frame.opened = true;
-    if (/^h[1-6]$/.test(frame.tag)) append(`\n\n${'#'.repeat(Number(frame.tag[1]))} `);
-    else if (frame.tag === 'li') append('\n- ');
-    else if (frame.tag === 'tr') append('\n');
-    else if (frame.tag === 'td' || frame.tag === 'th') append('| ');
-    else if (frame.tag === 'pre') append('\n\n```\n');
-    else if (frame.tag === 'a' && frame.href !== null) append('[');
-    else if (BLOCK.has(frame.tag)) append(ancestor('td') !== null || ancestor('th') !== null ? ' ' : '\n\n');
-  };
-  const close = (frame: Frame) => {
+    if (/^h[1-6]$/.test(frame.tag)) this.append(`\n\n${'#'.repeat(Number(frame.tag[1]))} `);
+    else if (frame.tag === 'li') this.append('\n- ');
+    else if (frame.tag === 'tr') this.append('\n');
+    else if (frame.tag === 'td' || frame.tag === 'th') this.append('| ');
+    else if (frame.tag === 'pre') this.append('\n\n```\n');
+    else if (frame.tag === 'a' && frame.href !== null) this.append('[');
+    else if (BLOCK.has(frame.tag))
+      this.append(this.ancestor('td') !== null || this.ancestor('th') !== null ? ' ' : '\n\n');
+  }
+
+  close(frame: Frame): void {
     if (frame.closed) return;
     frame.closed = true;
     if (frame.opened) {
       if (frame.tag === 'a' && frame.href !== null) {
-        append(`](${frame.href})`);
-        if (links.length < LINKS_MAX) links.push({ text: frame.text.trim(), url: frame.href });
-        else status.truncated = true;
+        this.append(`](${frame.href})`);
+        if (this.links.length < LINKS_MAX) this.links.push({ text: frame.text.trim(), url: frame.href });
+        else this.truncated = true;
       } else if (frame.tag === 'td' || frame.tag === 'th') {
-        append(' ');
-        const row = ancestor('tr');
+        this.append(' ');
+        const row = this.ancestor('tr');
         if (row !== null) row.cells++;
       } else if (frame.tag === 'tr') {
-        append('|\n');
-        const table = ancestor('table');
-        if (table !== null && table.rows++ === 0) append(`${'| --- '.repeat(Math.min(frame.cells, 100))}|\n`);
-      } else if (frame.tag === 'pre') append('\n```\n\n');
-      else if (BLOCK.has(frame.tag) || /^h[1-6]$/.test(frame.tag)) append('\n\n');
+        this.append('|\n');
+        const table = this.ancestor('table');
+        if (table !== null && table.rows++ === 0) this.append(`${'| --- '.repeat(Math.min(frame.cells, 100))}|\n`);
+      } else if (frame.tag === 'pre') this.append('\n```\n\n');
+      else if (BLOCK.has(frame.tag) || /^h[1-6]$/.test(frame.tag)) this.append('\n\n');
     }
-    if (top === frame) {
-      top = frame.parent;
-      depth--;
+    if (this.top === frame) {
+      this.top = frame.parent;
+      this.depth--;
     }
-  };
+  }
+
+  element(element: Element): void {
+    this.current = null;
+    if (++this.elements > ELEMENTS_MAX || this.depth >= DEPTH_MAX) {
+      this.failed = true;
+      throw new Error('capture_structure_limit');
+    }
+    const tag = element.tagName.toLowerCase();
+    const top = this.top;
+    if (top?.tag === 'head' && !HEAD_CONTENT.has(tag)) this.close(top);
+    if (tag === 'meta') this.meta(element);
+    if (VOID.has(tag)) {
+      this.voidElement(tag, element);
+      return;
+    }
+    const frame = this.frameOf(element, tag);
+    try {
+      element.onEndTag(() => {
+        this.close(frame);
+      });
+    } catch {
+      return;
+    } // A self-closed foreign element has no matching end tag.
+    this.top = frame;
+    this.current = frame;
+    this.depth++;
+  }
+
+  /** A <meta> element's name (or property) and content, while there is room. */
+  meta(element: Element): void {
+    const name = element.getAttribute('name') ?? element.getAttribute('property');
+    const content = element.getAttribute('content');
+    if (!name || !content) return;
+    if (this.metadata.length >= METADATA_MAX) {
+      this.truncated = true;
+      return;
+    }
+    const kept = captureText(decodeEntities(content), 2048);
+    this.metadata.push({ name: name.slice(0, 100), content: kept.text });
+    this.truncated ||= kept.truncated || name.length > 100;
+  }
+
+  /** A void element where text counts: a line break for <br> and <hr>, an image link for <img>. */
+  voidElement(tag: string, element: Element): void {
+    if (!this.counted()) return;
+    if (this.top !== null) this.open(this.top);
+    if (tag === 'br' || tag === 'hr') this.append('\n');
+    if (tag === 'img') {
+      const url = linkUrl(element.getAttribute('src') ?? '', this.finalUrl);
+      const alt = decodeEntities(element.getAttribute('alt') ?? '').slice(0, 512);
+      if (url !== null) this.append(`![${alt}](${url})`);
+    }
+  }
+
+  frameOf(element: Element, tag: string): Frame {
+    const role = element.getAttribute('role');
+    return {
+      parent: this.top,
+      tag,
+      href: tag === 'a' ? linkUrl(element.getAttribute('href') ?? '', this.finalUrl) : null,
+      skipped:
+        SKIP.has(tag) || element.getAttribute('hidden') !== null || element.getAttribute('aria-hidden') === 'true',
+      landmark:
+        tag === 'nav' ||
+        role === 'navigation' ||
+        role === 'banner' ||
+        role === 'contentinfo' ||
+        ((tag === 'header' || tag === 'footer') && this.top?.tag === 'body'),
+      included: false,
+      excluded: false,
+      optIn: false,
+      opened: false,
+      closed: false,
+      text: '',
+      cells: 0,
+      rows: 0,
+    };
+  }
+
+  text(chunk: Text): void {
+    this.nodeText += chunk.text;
+    if (!chunk.lastInTextNode) return;
+    const raw = decodeEntities(this.nodeText);
+    this.nodeText = '';
+    if (!this.counted() || this.top === null) return;
+    this.open(this.top);
+    const text = this.ancestor('pre') === null ? raw.replace(/\s+/g, ' ') : raw;
+    this.append(text);
+    const anchor = this.ancestor('a');
+    if (anchor !== null && anchor.text.length < 512) anchor.text += text.slice(0, 512 - anchor.text.length);
+  }
+
+  titleText(chunk: Text): void {
+    if (this.title.length < 4096) this.title += chunk.text.slice(0, 4096 - this.title.length);
+    else this.truncated = true;
+  }
+
+  /** An include selector matched the current element: it counts, and opts in to the landmark it sits in. */
+  include(): void {
+    const current = this.current;
+    if (current === null) return;
+    this.matched = true;
+    current.included = true;
+    for (let frame = this.top; frame !== null; frame = frame.parent) if (frame.landmark) current.optIn = true;
+  }
+
+  exclude(): void {
+    if (this.current !== null) this.current.excluded = true;
+  }
+
+  document(): CaptureDocument {
+    const keptTitle = captureText(decodeEntities(this.title).trim(), 1024);
+    const errors = this.failed ? ['EVIDENCE_STRUCTURE_LIMIT'] : this.matched ? [] : ['SELECTOR_MISS'];
+    return {
+      ...emptyCapture(this.finalUrl),
+      title: keptTitle.text,
+      markdown: this.parts
+        .join('')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
+      links: this.links,
+      metadata: this.metadata,
+      truncated: this.truncated || this.failed || keptTitle.truncated,
+      errors,
+    };
+  }
+}
+
+/**
+ * HTMLRewriter supplies parsing and selector matching; this pass only emits bounded reading Markdown. It stays apart
+ * from extract/html.ts (headings, lists, tables, images and metadata here; the rules' plain lines there), sharing its
+ * element sets, so the rules' lines never depend on the evidence format.
+ */
+async function htmlCapture(html: string, finalUrl: string, source: SourceConfig | undefined): Promise<CaptureDocument> {
+  const writer = new CaptureWriter(source?.kind === 'html' ? source : null, finalUrl);
   const rewriter = new HTMLRewriter()
     .on('*', {
       element(element) {
-        current = null;
-        if (++elements > ELEMENTS_MAX || depth >= DEPTH_MAX) {
-          status.failed = true;
-          throw new Error('capture_structure_limit');
-        }
-        const tag = element.tagName.toLowerCase();
-        if (top?.tag === 'head' && !HEAD_CONTENT.has(tag)) close(top);
-        if (tag === 'meta') {
-          const name = element.getAttribute('name') ?? element.getAttribute('property');
-          const content = element.getAttribute('content');
-          if (name && content) {
-            if (metadata.length < METADATA_MAX) {
-              const kept = captureText(decodeEntities(content), 2048);
-              metadata.push({ name: name.slice(0, 100), content: kept.text });
-              status.truncated ||= kept.truncated || name.length > 100;
-            } else status.truncated = true;
-          }
-        }
-        if (VOID.has(tag)) {
-          if (counted()) {
-            if (top !== null) open(top);
-            if (tag === 'br' || tag === 'hr') append('\n');
-            if (tag === 'img') {
-              const url = linkUrl(element.getAttribute('src') ?? '', finalUrl);
-              const alt = decodeEntities(element.getAttribute('alt') ?? '').slice(0, 512);
-              if (url !== null) append(`![${alt}](${url})`);
-            }
-          }
-          return;
-        }
-        const role = element.getAttribute('role');
-        const frame: Frame = {
-          parent: top,
-          tag,
-          href: tag === 'a' ? linkUrl(element.getAttribute('href') ?? '', finalUrl) : null,
-          skipped:
-            SKIP.has(tag) || element.getAttribute('hidden') !== null || element.getAttribute('aria-hidden') === 'true',
-          landmark:
-            tag === 'nav' ||
-            role === 'navigation' ||
-            role === 'banner' ||
-            role === 'contentinfo' ||
-            ((tag === 'header' || tag === 'footer') && top?.tag === 'body'),
-          included: false,
-          excluded: false,
-          optIn: false,
-          opened: false,
-          closed: false,
-          text: '',
-          cells: 0,
-          rows: 0,
-        };
-        try {
-          element.onEndTag(() => {
-            close(frame);
-          });
-        } catch {
-          return;
-        } // A self-closed foreign element has no matching end tag.
-        top = frame;
-        current = frame;
-        depth++;
+        writer.element(element);
       },
     })
     .onDocument({
       text(chunk) {
-        nodeText += chunk.text;
-        if (!chunk.lastInTextNode) return;
-        const raw = decodeEntities(nodeText);
-        nodeText = '';
-        if (!counted() || top === null) return;
-        open(top);
-        const text = ancestor('pre') === null ? raw.replace(/\s+/g, ' ') : raw;
-        append(text);
-        const anchor = ancestor('a');
-        if (anchor !== null && anchor.text.length < 512) anchor.text += text.slice(0, 512 - anchor.text.length);
+        writer.text(chunk);
       },
     })
     .on('title', {
       text(chunk) {
-        if (title.length < 4096) title += chunk.text.slice(0, 4096 - title.length);
-        else status.truncated = true;
+        writer.titleText(chunk);
       },
     });
-  for (const selector of config?.include ?? [])
+  for (const selector of writer.config?.include ?? [])
     rewriter.on(selector, {
       element() {
-        if (current === null) return;
-        status.matched = true;
-        current.included = true;
-        for (let frame = top; frame !== null; frame = frame.parent) if (frame.landmark) current.optIn = true;
+        writer.include();
       },
     });
-  for (const selector of config?.exclude ?? [])
+  for (const selector of writer.config?.exclude ?? [])
     rewriter.on(selector, {
       element() {
-        if (current !== null) current.excluded = true;
+        writer.exclude();
       },
     });
   try {
@@ -310,22 +389,9 @@ async function htmlCapture(html: string, finalUrl: string, source: SourceConfig 
       .transform(new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }))
       .arrayBuffer();
   } catch {
-    status.failed = true;
+    writer.failed = true;
   }
-  const keptTitle = captureText(decodeEntities(title).trim(), 1024);
-  const errors = status.failed ? ['EVIDENCE_STRUCTURE_LIMIT'] : status.matched ? [] : ['SELECTOR_MISS'];
-  return {
-    ...emptyCapture(finalUrl),
-    title: keptTitle.text,
-    markdown: parts
-      .join('')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
-    links,
-    metadata,
-    truncated: status.truncated || status.failed || keptTitle.truncated,
-    errors,
-  };
+  return writer.document();
 }
 
 /** The capture of a feed, JSON or embedded source: its rule extraction's lines (the pipeline parses it once). */
