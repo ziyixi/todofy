@@ -124,6 +124,7 @@ enum PreviewSnapshots {
         }
         defaults.set(layout, forKey: "tasks.upcoming-layout")
         defaults.set(tab, forKey: "plan.tab")
+        statusItem(in: directory)
         await menuBar(model, in: directory)
         await settings(model, in: directory)
         NSApp.terminate(nil)
@@ -212,6 +213,30 @@ enum PreviewSnapshots {
         }
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
         try? bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("menu-bar-icons.png"))
+    }
+
+    /// The real status item as AppKit draws it in the menu bar (the label SwiftUI makes from MenuBarLabel) at the
+    /// screen's scale, and what its image holds (size, template, pixel representations) in menu-bar-item.txt.
+    private static func statusItem(in directory: URL) {
+        var notes: [String] = []
+        for window in NSApp.windows {
+            let kind = String(describing: type(of: window))
+            notes.append("\(kind) \(window.frame) visible=\(window.isVisible) scale=\(window.backingScaleFactor)")
+            guard kind.contains("StatusBar"), let content = window.contentView else { continue }
+            write(content.superview ?? content, name: "menu-bar-item", in: directory)
+            var stack: [NSView] = [content]
+            while let view = stack.popLast() {
+                stack.append(contentsOf: view.subviews)
+                notes.append("  \(type(of: view)) \(view.frame)")
+                guard let button = view as? NSButton else { continue }
+                notes.append("  button title '\(button.title)'")
+                if let image = button.image {
+                    let reps = image.representations.map { "\(type(of: $0)) \($0.pixelsWide)x\($0.pixelsHigh) \($0.size)" }
+                    notes.append("  button image \(image.size) template=\(image.isTemplate) reps=\(reps.joined(separator: ", "))")
+                }
+            }
+        }
+        try? notes.joined(separator: "\n").write(to: directory.appendingPathComponent("menu-bar-item.txt"), atomically: true, encoding: .utf8)
     }
 
     /// The Settings window's content, General and Account, in a plain window of its own.
