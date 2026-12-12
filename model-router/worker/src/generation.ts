@@ -83,6 +83,12 @@ export interface SpendHooks {
   adjustMonthCost?(provider: SpendProvider, monthSuffix: string, delta: number): void;
 }
 
+/**
+ * A private caller's output cap: a dense passage's reading, thinking included, runs past 8,192 tokens (owner
+ * 2026-12-12: the private jobs' claims-first reading).
+ */
+const PRIVATE_MAX_OUTPUT_TOKENS = 16_000;
+
 export function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
   const policy = privateCaller(app);
   if (policy) {
@@ -91,9 +97,12 @@ export function validateStandaloneGenerate(req: GenerateRequest, app: string): v
       req.allowFallback ||
       !Number.isInteger(req.maxOutputTokens) ||
       req.maxOutputTokens < 128 ||
-      req.maxOutputTokens > 8192
+      req.maxOutputTokens > PRIVATE_MAX_OUTPUT_TOKENS
     )
-      invalid('INVALID_PARAMETER', 'Use one independent generation with an output token cap between 128 and 8192.');
+      invalid(
+        'INVALID_PARAMETER',
+        `Use one independent generation with an output token cap between 128 and ${String(PRIVATE_MAX_OUTPUT_TOKENS)}.`,
+      );
     if (!policy.generateModels.has(req.model))
       throw new RpcError(
         Code.PERMISSION_DENIED,

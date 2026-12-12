@@ -464,7 +464,7 @@ describe('the second private caller', () => {
       }
       for (const override of [
         { maxOutputTokens: 0 },
-        { maxOutputTokens: 8193 },
+        { maxOutputTokens: 16_001 },
         { conversation: `conversations/${crypto.randomUUID()}` },
         { allowFallback: true },
       ]) {

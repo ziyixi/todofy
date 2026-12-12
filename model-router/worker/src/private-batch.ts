@@ -40,7 +40,7 @@ import type { Env, ProviderContext, ProviderResult } from './types.ts';
 
 /** One round of batch calls (check, results, the next submission) ends within this. */
 export const BATCH_CALL_MS = 120_000;
-/** A private batch's most entries: all their results fit one answer, each output capped at 8192 tokens. */
+/** A private batch's most entries: all their results fit one answer, each output capped at 16,000 tokens. */
 const MAX_BATCH_ENTRIES = 100;
 /** The provider's custom_id (https://platform.claude.com/docs/en/build-with-claude/batch-processing). */
 const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
