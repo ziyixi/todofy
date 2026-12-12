@@ -496,7 +496,7 @@ message ListEntityLinksRequest {
   // Only these relations; empty for all.
   repeated Predicate predicates = 3 [
     (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).max_items = 15,
+    (common.wire.v1.field).max_items = 25,
     (common.wire.v1.field).unique = true
   ];
   // Only links first seen at or after this time.
