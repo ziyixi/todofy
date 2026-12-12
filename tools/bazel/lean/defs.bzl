@@ -15,8 +15,8 @@ one's own test reads the cases and is listed in `implementations`, so the contra
 
 makes `<name>_proofs` (compiles with warnings as errors, refuses declared axioms and code that runs other than what
 was proved, and audits every theorem's axioms), the genrule `<cases>` writing `<cases>.json` (stamped with the
-SHA-256 of the statement), and the test suite `<name>` of the proofs and the implementations. The toolchain is
-Linux x86-64 only, so these targets are skipped elsewhere.
+SHA-256 of the statement), and the test suite `<name>` of the proofs and the implementations. Supported on Linux
+(x86-64/arm64) and macOS (arm64/x86-64); targets are skipped on other hosts.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -25,7 +25,14 @@ _LEAN = Label("@lean_toolchain//:bin/lean")
 _LEAN_FILES = Label("@lean_toolchain//:files")
 _CHECK = Label("//tools/bazel/lean:check_lean.py")
 _EXPORT = Label("//tools/bazel/lean:export_cases")
-_LINUX_X86_64 = [Label("@platforms//os:linux"), Label("@platforms//cpu:x86_64")]
+
+LEAN_COMPATIBLE_WITH = select({
+    Label("@lean_toolchain//:linux_x86_64"): [],
+    Label("@lean_toolchain//:linux_aarch64"): [],
+    Label("@lean_toolchain//:macos_aarch64"): [],
+    Label("@lean_toolchain//:macos_x86_64"): [],
+    "//conditions:default": [Label("@platforms//:incompatible")],
+})
 
 def lean_contract(
         name,
@@ -46,7 +53,7 @@ def lean_contract(
         args = ["$(rootpath %s)" % _LEAN, "$(rootpath %s)" % src] + ["--axiom=" + axiom for axiom in axioms],
         data = [src, _LEAN, _LEAN_FILES],
         legacy_create_init = False,
-        target_compatible_with = _LINUX_X86_64,
+        target_compatible_with = LEAN_COMPATIBLE_WITH,
         **kwargs
     )
     if cases:
@@ -58,7 +65,7 @@ def lean_contract(
                 ["$(execpath %s)" % _EXPORT, "$(execpath %s)" % _LEAN, "$(execpath %s)" % src, "$@"] + exporter_args,
             ),
             tools = [_EXPORT, _LEAN, _LEAN_FILES],
-            target_compatible_with = _LINUX_X86_64,
+            target_compatible_with = LEAN_COMPATIBLE_WITH,
             visibility = cases_visibility,
         )
     native.test_suite(
