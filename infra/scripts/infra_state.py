@@ -22,6 +22,9 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
   each further connection's <NAME>_ACCESS_AUDIENCE), D1 database_id and R2 bucket_name must equal what the managed
   objects hold (names only are printed); a map entry that only the apply decides (a new Access application's AUD)
   passes while no production config names it, and a connection's empty audience names none yet;
+- prints what config/resources.toml should record and lacks (also into the job summary): a created owner Access
+  application's id and AUD (from the plan after the apply, and every later plan), and the inference token's client
+  digest. All are public values the file commits;
 - `apply` (README.md "Apply"): runs only inside the "Infra apply" workflow dispatched on main (accident-proofing,
   not a security boundary). Copies the encrypted state object to a dated key in the same private bucket, plans,
   refuses before any write unless the plan passes every gate (no delete/replace/forget unless confirmed, only
@@ -931,6 +934,48 @@ def client_digest_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
     ]
 
 
+OWNER_APPLICATION = re.compile(r'cloudflare_zero_trust_access_application\.owner\["([a-z0-9-]+)"\]')
+APPLICATION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def read_access_records(repo: Path = REPO) -> tuple[dict[str, str], dict[str, str]]:
+    """config/resources.toml access_app_ids and access_audiences."""
+    resources = load_resources(repo)
+    return dict(resources.get("access_app_ids", {})), dict(resources.get("access_audiences", {}))
+
+
+def access_app_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
+    """What to record in config/resources.toml for an owner application "Infra apply" created (README.md "Adding an
+    app"): its id, once the state holds it (the plan after the apply, every later plan), and its AUD (access_aud), each
+    where the file lacks it or holds another. Both are public: the file commits every other application's, and the AUD
+    is the `kid` of the application's own login redirect. Only a well-formed id or AUD is ever printed."""
+    if tomllib is None:
+        return []
+    ids, audiences = read_access_records(repo)
+    planned = planned_outputs(plan_json).get("access_aud")
+    planned = planned if isinstance(planned, dict) else {}
+    notices = []
+    for item in (plan_json or {}).get("resource_changes") or []:
+        match = OWNER_APPLICATION.fullmatch(str(item.get("address", "")))
+        if not match:
+            continue
+        key = match[1]
+        after = (item.get("change") or {}).get("after")
+        object_id = after.get("id") if isinstance(after, dict) else None
+        if isinstance(object_id, str) and APPLICATION_ID.fullmatch(object_id) and ids.get(key) != object_id:
+            notices.append(f'record in config/resources.toml [access_app_ids]: "{key}" = "{object_id}"')
+        audience = planned.get(key)
+        if isinstance(audience, str) and re.fullmatch(r"[0-9a-f]{64}", audience) and audiences.get(key) != audience:
+            notices.append(f'record in config/resources.toml [access_audiences]: "{key}" = "{audience}"')
+    return notices
+
+
+def record_notices(plan_json: Any, env: dict[str, str]) -> None:
+    """Prints client_digest_notices() and access_app_notices(), also into the job summary."""
+    for notice in client_digest_notices(plan_json) + access_app_notices(plan_json):
+        report(f"infra_state: {notice}\n", env)
+
+
 def check_outputs(plan_json: Any, env: dict[str, str], repo: Path = REPO) -> list[str]:
     """output_problems() and client_digest_problems() for this plan, or [] with a notice when tomllib is missing
     outside a runner."""
@@ -1066,8 +1111,7 @@ def command_plan(args: argparse.Namespace, env: dict[str, str]) -> int:
         tofu_code, summary, rendered, plan_json = session.plan_full("drift")
         report(rendered, env)
         problems = check_outputs(plan_json, env)
-        for notice in client_digest_notices(plan_json):
-            print(f"infra_state: {notice}")
+        record_notices(plan_json, env)
         verdict = drift_exit(summary)
         if verdict == EXIT_OK and tofu_code != 0:
             verdict = EXIT_DRIFT  # tofu saw a change the summary does not classify: never call it clean
@@ -1413,8 +1457,7 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         code, summary, rendered, document = session.plan_full("reconcile")
         report(rendered, env)
         problems = check_outputs(document, env)
-        for notice in client_digest_notices(document):
-            print(f"infra_state: {notice}")
+        record_notices(document, env)
         profile = load_profile(REPO)
         team = profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com")
         reasons = manual_reasons(document, team, profile["vps"]["k3s_api_host"])
@@ -1507,6 +1550,7 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
         if tofu_code != 0 or drift_exit(summary) != EXIT_OK or problems:
             raise Refused('applied, but the plan after the apply is not "No changes" with matching outputs')
         print('apply: done. The plan after the apply is "No changes".')
+        record_notices(plan_json, env)
         export_platform_credentials(session, env)
         return EXIT_OK
     except Refused as error:

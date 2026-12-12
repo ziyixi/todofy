@@ -974,6 +974,35 @@ class Outputs(InfraTestCase):
         with mock.patch.object(infra_state, "read_client_digests", lambda repo=None: {}):
             self.assertEqual(infra_state.client_digest_notices(odd), [])
 
+    def test_a_created_applications_id_and_aud_to_record_are_printed_until_recorded(self):
+        app = 'cloudflare_zero_trust_access_application.owner["app"]'
+        object_id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        document = plan_at([(app, ["no-op"], False), (ADDRESSES[0], ["no-op"], False)])
+        document["resource_changes"][0]["change"]["after"]["id"] = object_id
+        id_notice = f'record in config/resources.toml [access_app_ids]: "app" = "{object_id}"'
+        aud_notice = f'record in config/resources.toml [access_audiences]: "app" = "{AUD}"'
+        cases = (
+            (({}, {}), [id_notice, aud_notice]),
+            (({"app": object_id}, {}), [aud_notice]),
+            (({"app": "f" * 8 + object_id[8:]}, {"app": AUD}), [id_notice]),
+            (({"app": object_id}, {"app": AUD}), []),
+        )
+        for recorded, notices in cases:
+            with (
+                self.subTest(recorded=recorded),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "read_access_records", lambda repo=None, value=recorded: value),
+            ):
+                self.assertEqual(infra_state.access_app_notices(document), notices)
+        # Before the apply a created application has no id yet; nothing but a well-formed id or AUD is ever printed.
+        odd_aud = dict(OUTPUTS, access_aud={"value": {"app": "x"}})
+        created = plan_at([(app, ["create"], False)], planned_outputs=odd_aud)
+        odd = plan_at([(app, ["no-op"], False)], planned_outputs=odd_aud)
+        odd["resource_changes"][0]["change"]["after"]["id"] = "not-an-id"
+        with synthetic_configs(), mock.patch.object(infra_state, "read_access_records", lambda repo=None: ({}, {})):
+            self.assertEqual(infra_state.access_app_notices(created), [])
+            self.assertEqual(infra_state.access_app_notices(odd), [])
+
     def test_without_tomllib_the_check_is_skipped_locally_and_refused_on_a_runner(self):
         with mock.patch.object(infra_state, "tomllib", None):
             with contextlib.redirect_stderr(io.StringIO()) as err:

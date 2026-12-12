@@ -14,10 +14,14 @@ Archived: 2026-12-12
   `tools/service-catalog/catalog.py`, `inventory.py --generate` and `.github/scripts/drift_desired.py` were rerun (the
   site's Worker gains its ACCESS_AUDIENCE binding in Home's desired state).
 - `ui/deploy/deploy-vars.mjs` refuses a deploy without a well-formed AUD (`'strict'`).
+- The next new app needs no dashboard login for this: `infra/scripts/infra_state.py` prints (also into the job
+  summary) a created owner application's id and AUD that `config/resources.toml` lacks, from the plan after the apply
+  and every later plan or reconcile, as it already did the inference token's client digest (`infra/README.md` "Adding
+  an app" step 2).
 
 ## Checks
 
-- The cloud-config, service-catalog, cloud-bootstrap, infra and `.github/scripts` tests, `test_infra_config.py`,
+- The cloud-config, service-catalog, cloud-bootstrap, infra (with the new notices' test) and `.github/scripts` tests, `test_infra_config.py`,
   `//todofy/deploy:test_wrangler_configs_test`, Home's Worker tests and the site's tests on the branch.
 - The full suite on the PR's `CI gate`.
 
