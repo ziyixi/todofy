@@ -423,14 +423,14 @@ condition's item records when (its evidence's `recovered` time, 恢复于). An i
 reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself
 needs no one to close it, and its return opens the item again with its own evidence. The brief names no such item
 (below), so that read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly,
-until the owner's next report has come. A security item stays the owner's, an item the owner returned with a note waits
-for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
-policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
-`conditionRecovered`) and that is not of the security class (`awaitsClose`; without a valid policy every item is) asks
-nothing of the owner, even in `needs_owner`: 首页 lists it after the others, quietly, neither the strip's count nor
-事项's badge includes it (§19), and the brief neither lists it nor speaks for it. A recovered security item waits for
-the owner on Home's pages as before, but the brief does not list or count it either: Duet asks nothing about a problem
-that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
+until the owner's next report has come. A security item closes this way too (since 2026-12-12: nobody need close a
+problem that went away by itself, and the brief listed it in full while it was present), an item the owner returned with
+a note waits for the round, an owner's question has no condition and never closes this way, and nothing closes without a
+valid policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
+`conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
+首页 lists it after the others, quietly, neither the strip's count nor 事项's badge includes it (§19), and the brief
+neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
+nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
 also when their facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy
 or when the backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and
 the digest goes on.
@@ -491,25 +491,27 @@ private fix-run gate (no guarded path, a bounded diff) before `CI gate` can pass
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the open critical items that opened or became critical in the window (`new_critical`, at
 most 20, with id, app, signal code, open state and age, so a light read can name what triggered `new_critical` before an
-ops round moves it to `needs_owner`, with security items counted only), the window's activity (at most 50 successful writes, their counts, and the refused ones
+ops round moves it to `needs_owner`), the window's activity (at most 50 successful writes, their counts, and the refused ones
 counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
 refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
 window's CI and infrastructure merges (§4.2, at most 20, newest first), the fix runs' work in the window (`fixes`: at
 most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, and the count of
-approved code changes still waiting; never a security item's), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+approved code changes still waiting), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
-when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, or of the
-security class, which Home never closes and keeps on its own page) is in neither list (nor in a security count) and is
-reason for neither, so Duet does not ask the owner to act on a problem that went away by itself, nor names a critical
+when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, of the
+security class too, or kept on Home's pages while no valid policy lets Home close it) is in neither list and is reason
+for neither, so Duet does not ask the owner to act on a problem that went away by itself, nor names a critical
 one that healed before the read. CI and infrastructure merges, approvals by the policy and
 explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so Duet names
 them only when a read speaks for a reason. The tick and unread thresholds are the policy's too. Without a valid policy a
 full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
-threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
-where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item, so that
-none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief carries no rule ids
-or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
+threshold and an unread brief is not judged. The brief is the owner's own read through Duet, so it lists every item in
+full: items of the security class (by their rule's `security`, by the code's name where no rule covers it: Access,
+credentials, tokens, permissions, auth gaps; without a valid policy every item) appear like any other, with their signal
+code, marked `security` because only Home decides them, and their writes are in the activity (the `security` counts a
+Home before 2026-12-12 filled are always 0). A failed round shows the agent's own failure code beside `failed`. The
+brief carries no secret: no rule ids, leases or decision tokens. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
 activity, then the oldest fix runs' work, then the changes, then the oldest merges, then the least urgent items give
 way, counted.
 
@@ -704,9 +706,10 @@ outlasts the lease, so keeping `/ops` out of the owner's own account stays the r
 Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's guarded
 paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it; a scope
 entry names a file, and one naming a directory on the way to an entry's fixed start, its segments before the first `**`,
-counts as touching it), and every decision on a security item (approval, rejection, shelving, closing, done: the owner's
-view never gives its etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/items`) and lower the
-command switch when the policy's triggers name such a request; on Home an approval takes the owner's passkey instead of a
+counts as touching it) answer only Home's path (`home_only`, with `/#/items`) and lower the command switch when the
+policy's triggers name such a request; every decision on a security item (approval, rejection, shelving, closing, done)
+answers Home's path too (`security_home_only`), but keeps the switch: the owner's view shows such an item in full, its
+etag included, so a decision on it is the owner asking in the wrong place, never a request brought from elsewhere; on Home an approval takes the owner's passkey instead of a
 token (§19). A cleanup by manifest also needs the latest verification of its namespace green, which
 nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
@@ -814,8 +817,9 @@ and, for what only Home takes, Home's relative path. Nothing calls it until Pers
 
 `readItem` answers each connection its own view: the agent the item with its evidence, the rule that applies, the
 attempts it leaves, its newest runs and the owner's note; the owner the plan (conclusion, cause, options), the options
-it may approve and, while the command switch allows an approval, a fresh decision token, or for a security item only
-its id and `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
+it may approve and, while the command switch allows an approval, a fresh decision token, and beside them `detail`, the
+item as the agent reads it (evidence, times, attempts, the rule that applies, the newest runs): every item in full, a
+security item too, which takes no token and each of whose options is `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
 of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
 and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
 runs' tools answer only inside a fix-run window (§11, approval by the policy).
@@ -996,9 +1000,10 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
   recommendation and one primary action. After them, under 条件已恢复, the items that need the owner but only wait for
-  Home to close them (§11, `awaitsClose`: the condition recovered, not of the security class): a quiet card each (a
-  neutral 已恢复 mark, no severity, no action, the decisions on its page) saying 「Home 会自动关闭」. A recovered
-  security item keeps its card among the others, noted 「条件已恢复，但 Home 不会自动关闭它」. GetOpsInbox lists those
+  Home to close them (§11, `awaitsClose`: the condition recovered, a security item's too, while Home has a valid
+  policy): a quiet card each (a neutral 已恢复 mark, no severity, no action, the decisions on its page) saying 「Home 会
+  自动关闭」. Without a valid policy a recovered item keeps its card among the others, noted 「条件已恢复；Home 读不到运维
+  策略，暂不自动关闭。」 GetOpsInbox lists those
   that await their close last (each group critical first), so the page reads what its 20 left out as awaiting their
   close once the list holds one, and as waiting otherwise; with nothing else waiting the section says so and points to
   them. Below it the two switches; on the right the agent's latest writes on
@@ -1039,7 +1044,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   app's page shows the same under 备份.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
-  items too (Duet sees only their count).
+  items too (Duet shows them in full, but decides none).
   An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
   So does closing or shelving an item of the security class, or a critical one whose condition is present (`decide`,
   for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the

@@ -190,8 +190,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         </div>
         {item.security ? (
           <p className="small text-warn">
-            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Duet 只看到条数和「详情只在
-            Home」。
+            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Duet 也能看到全部详情。
           </p>
         ) : null}
       </header>

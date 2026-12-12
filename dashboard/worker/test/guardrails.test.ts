@@ -2204,7 +2204,7 @@ describe("the owner's approval", () => {
     expect(fresh(h, item.number).state).toBe('needs_owner');
   });
 
-  it('keeps a security item to Home', async () => {
+  it('shows a security item to the owner in full, but keeps its decisions to Home', async () => {
     const h = await ready();
     const lease = await checkIn(h);
     const gap = await escalate(
@@ -2215,13 +2215,26 @@ describe("the owner's approval", () => {
       'R-home-42',
     );
     await end(h, lease, ROUND + 2 * MINUTE);
+    const item = fresh(h, gap.number);
+    const agent = h.guard.agentItem('ops', gap.id, ROUND + HOUR);
+    if (!agent.ok) throw new Error(agent.code);
+    const { plan_id, fingerprint } = planOf(gap).recommendation;
+    // Everything the agent reads and the plan, each option Home's only, and no decision token.
     expect(await h.guard.ownerItem('ops_owner', gap.id, ROUND + HOUR)).toEqual({
       ok: true,
       id: gap.id,
       security: true,
-      details: 'home_only',
+      etag: item.etag,
+      app: 'dashboard',
+      code: 'synthetic_gap',
+      severity: item.severity,
+      state: 'needs_owner',
+      plan: item.plan,
+      owner_note: null,
+      approvable: [{ plan_id, fingerprint, home_only: true }],
+      token: null,
+      detail: { item: agent.item, rule: agent.rule, attempts_left: agent.attempts_left, runs: agent.runs },
     });
-    const { plan_id, fingerprint } = planOf(gap).recommendation;
     expect(
       await h.guard.decide(
         'ops_owner',
@@ -2236,7 +2249,7 @@ describe("the owner's approval", () => {
     ).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
   });
 
-  it("shows every item only as Home's pointer without a valid policy, so none shows more than the policy let it", async () => {
+  it('shows every item in full without a valid policy, each as of the security class (only Home decides it)', async () => {
     const h = await ready();
     const lease = await checkIn(h);
     // A security item by its rule (its code has no security words) and a plain one.
@@ -2255,27 +2268,36 @@ describe("the owner's approval", () => {
       'R-mail-hero-47',
     );
     await end(h, lease, ROUND + 2 * MINUTE);
-    expect(await h.guard.ownerItem('ops_owner', gap.id, ROUND + HOUR)).toEqual({
+    expect(await h.guard.ownerItem('ops_owner', gap.id, ROUND + HOUR)).toMatchObject({
       ok: true,
       id: gap.id,
       security: true,
-      details: 'home_only',
+      code: 'synthetic_gap',
+      token: null,
     });
     expect(await h.guard.ownerItem('ops_owner', slow.id, ROUND + HOUR)).toMatchObject({ ok: true, security: false });
     for (const state of [POLICY_MISSING, POLICY_INVALID]) {
       h.state = state;
       for (const item of [gap, slow]) {
-        expect(await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR), `${state.status} ${item.code}`).toEqual({
+        expect(
+          await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR),
+          `${state.status} ${item.code}`,
+        ).toMatchObject({
           ok: true,
           id: item.id,
           security: true,
-          details: 'home_only',
+          code: item.code,
+          plan: fresh(h, item.number).plan,
+          approvable: [{ home_only: true }],
+          token: null,
+          // Without a policy no rule applies, and no attempts are left.
+          detail: { item: { id: item.id, code: item.code }, rule: null, attempts_left: 0 },
         });
       }
     }
   });
 
-  it("keeps every decision on a security item to Home, with the etag the agent's view gives", async () => {
+  it("keeps every decision on a security item to Home, with the etag the owner's view gives, and keeps the switch", async () => {
     const decisions = [
       { kind: 'shelve', until: ROUND + DAY },
       { kind: 'close', reason: 'synthetic_done' },
@@ -2293,23 +2315,24 @@ describe("the owner's approval", () => {
         'R-home-42',
       );
       await end(h, lease, ROUND + 2 * MINUTE);
-      const view = h.guard.agentItem('ops', gap.id, ROUND + HOUR);
+      const view = await h.guard.ownerItem('ops_owner', gap.id, ROUND + HOUR);
       if (!view.ok) throw new Error(view.code);
       expect(
         await h.guard.decide(
           'ops_owner',
-          { request_id: request(n + 1), item_id: gap.id, etag: view.item.etag, decision },
+          { request_id: request(n + 1), item_id: gap.id, etag: view.etag, decision },
           ROUND + HOUR,
         ),
         decision.kind,
       ).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
       expect(fresh(h, gap.number).state, decision.kind).toBe('needs_owner');
-      expect(switches(h).mcp_command, decision.kind).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+      // The owner asked in the wrong place: nothing suspicious, so the switch stays as it was.
+      expect(switches(h).mcp_command, decision.kind).toMatchObject({ value: 'allow' });
       // On Home the owner decides it: a close or shelve with the passkey's proof for exactly that decision, spent last.
       const home = (n: number, proof?: string) =>
         h.guard.decide(
           'home',
-          { request_id: request(n), item_id: gap.id, etag: view.item.etag, decision, ...(proof ? { proof } : {}) },
+          { request_id: request(n), item_id: gap.id, etag: view.etag, decision, ...(proof ? { proof } : {}) },
           ROUND + HOUR,
         );
       if (decision.kind === 'shelve' || decision.kind === 'close') {

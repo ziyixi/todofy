@@ -142,7 +142,6 @@ import {
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
 import { changesView, pollChanges, storedChanges } from './infra-changes.ts';
-import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
@@ -193,7 +192,6 @@ import {
   POLICY_INVALID_CODE,
   POLICY_MISSING,
   policyConditions,
-  securityOf,
   type OpsPolicy,
   type PolicyState,
 } from './ops-policy.ts';
@@ -539,13 +537,14 @@ interface AppliedRow extends Record<string, SqlStorageValue> {
 
 /**
  * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
- * policy, never a security item (the owner's, on Home), never one the owner returned with a note for a new diagnosis
- * (it waits for the round), and only once a full brief read came after it opened or turned critical. The brief names no
- * item that only waits for this close (items/brief.ts), so that read does not show it to the owner: it only keeps even an
- * incident of the night on Home's pages, quietly, until the owner's next report has come.
+ * policy, never one the owner returned with a note for a new diagnosis (it waits for the round), and only once a full
+ * brief read came after it opened or turned critical; a security item as any other, so that none waits on the owner
+ * for a problem that went away by itself. The brief names no item whose condition recovered (items/brief.ts), so that
+ * read does not show it to the owner: it only keeps even an incident of the night on Home's pages, quietly, until the
+ * owner's next report has come.
  */
 export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | null, item: Item): boolean {
-  if (policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code))) return false;
+  if (policy === null) return false;
   if (item.owner_note !== null && item.owner_note.at >= item.state_at) return false;
   return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }

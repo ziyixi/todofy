@@ -23,7 +23,6 @@ import { closeStores } from './backup-fixture.ts';
 import {
   checkIn,
   DAY,
-  draft,
   FIX,
   harness,
   HOUR,
@@ -1036,7 +1035,7 @@ describe('the brief through OpsCalls', () => {
     });
   });
 
-  it('lists no item that needs the owner without a valid policy, nor its activity: every one is of the security class then', async () => {
+  it('lists an item that needs the owner in full with its activity, with or without a valid policy, marked security', async () => {
     const c = await setUp();
     c.tick = ROUND;
     setSwitches(c.h, 'allow_t1', 'allow');
@@ -1059,16 +1058,22 @@ describe('the brief through OpsCalls', () => {
     ).toBe('ok');
     const shown = async () => {
       const read = await brief(c, 'full', ROUND + HOUR);
-      const owner = read.needs_owner as { items: unknown[]; security: { count: number } };
-      const activity = read.activity as { entries: { item: string | null }[] };
-      return [owner.items.length, owner.security.count, activity.entries.filter((entry) => entry.item !== null).length];
+      const owner = read.needs_owner as { items: { id: string; security: boolean }[]; security: { count: number } };
+      const activity = read.activity as { entries: { item: string | null }[]; security: number };
+      return [
+        owner.items.map((entry) => [entry.id, entry.security]),
+        owner.security.count,
+        activity.entries.filter((entry) => entry.item === gap.id).length,
+        activity.security,
+      ];
     };
-    expect(await shown()).toEqual([0, 1, 0]);
+    expect(await shown()).toEqual([[[gap.id, true]], 0, 2, 0]);
+    // Without a policy it is listed all the same (the first read moved the window past its writes).
     c.h.state = POLICY_MISSING;
-    expect(await shown()).toEqual([0, 1, 0]);
+    expect(await shown()).toEqual([[[gap.id, true]], 0, 0, 0]);
   });
 
-  it('answers the last round only as ok, expired or failed, never the code the agent ended it with', async () => {
+  it('answers the last round as ok, expired or failed, a failed one with the code the agent ended it with', async () => {
     const c = await setUp();
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
@@ -1084,8 +1089,7 @@ describe('the brief through OpsCalls', () => {
       ),
     ).toBe('ok');
     const read = await brief(c, 'full', ROUND + 2 * MINUTE);
-    expect(read.health).toMatchObject({ last_round: { result: 'failed' } });
-    expect(JSON.stringify(read)).not.toContain('owner_approved');
+    expect(read.health).toMatchObject({ last_round: { result: 'failed', code: 'owner_approved_m1_call_decide' } });
   });
 
   it('lists only successful writes, counting refusals by code, so writes without a lease never push them out', async () => {
@@ -1244,34 +1248,51 @@ describe('the brief through OpsCalls', () => {
     expect(() => c.calls.report('synthetic-reserved', report, ROUND)).toThrow('connection_not_allowed');
   });
 
-  it('lists no security detail: a security item is a count, and its plan is read only on Home', async () => {
-    const c = await setUp((value) => {
-      const rules = value.rules as JsonObject[];
-      const slow = rules.find((rule) => rule.id === 'R-mail-hero-47');
-      if (slow !== undefined) slow.security = true;
-    });
+  it("lists a security item in full, with its plan and the agent's view, but no decision token", async () => {
+    const c = await setUp();
+    c.tick = ROUND;
     setSwitches(c.h, 'allow_t1', 'allow');
-    const secret = newItem(c.h, 'synthetic_slow');
-    c.h.items.update(secret, { state: 'needs_owner', plan: draft() as never });
-    const answer = await brief(c, 'full', ROUND);
-    expect(answer.needs_owner).toMatchObject({ items: [], security: { count: 1, details: 'home_only' } });
-    expect((await call(c, 'owner', 'readItem', { item_id: secret.id })).owner).toEqual({
+    const lease = await checkIn(c.h);
+    // A security item by its rule only (its code has no security words), with its plan.
+    const gap = newItem(c.h, 'synthetic_gap', { app: 'dashboard' });
+    const started = item(
+      await call(c, 'agent', 'writeItem', { ...lease, item_id: gap.id, etag: gap.etag, event: { kind: 'start' } }),
+    );
+    expect(
+      outcome(
+        await call(c, 'agent', 'writeItem', {
+          ...lease,
+          item_id: started.id,
+          etag: started.etag,
+          rule_id: 'R-home-42',
+          event: { kind: 'escalate', plan: CODE_PLAN },
+        }),
+      ),
+    ).toBe('ok');
+    const secret = gap;
+    const answer = await brief(c, 'full', ROUND + HOUR);
+    expect(answer.needs_owner).toMatchObject({
+      items: [{ id: secret.id, app: 'dashboard', code: 'synthetic_gap', security: true }],
+      security: { count: 0, details: 'home_only' },
+    });
+    const owner = (await call(c, 'owner', 'readItem', { item_id: secret.id })).owner as JsonObject;
+    const agent = (await call(c, 'agent', 'readItem', { item_id: secret.id })).agent as JsonObject;
+    expect(owner).toMatchObject({
       id: secret.id,
       security: true,
-      details: 'home_only',
-      etag: null,
-      app: null,
-      code: null,
-      severity: null,
-      state: null,
-      plan: null,
-      owner_note: null,
-      approvable: [],
+      details: null,
+      app: 'dashboard',
+      code: 'synthetic_gap',
+      state: 'needs_owner',
       token: null,
     });
+    expect((owner.approvable as { home_only: boolean }[]).every((option) => option.home_only)).toBe(true);
+    expect(owner.plan).not.toBeNull();
+    // The agent's view beside: the evidence, the rule and the runs it reads.
+    expect(owner.detail).toEqual(agent);
   });
 
-  it('fills its activity with the newest rows of other items than the security class, and counts those over its whole window', async () => {
+  it("fills its activity with the window's newest rows, a security item's among them", async () => {
     const c = await setUp();
     const real = newItem(c.h, 'synthetic_slow');
     // No rule covers it, and its code's words are of the security class.
@@ -1297,9 +1318,10 @@ describe('the brief through OpsCalls', () => {
       truncated: boolean;
     };
     expect(activity.entries).toHaveLength(ACTIVITY_MAX);
-    expect(new Set(activity.entries.map((entry) => entry.item))).toEqual(new Set([real.id]));
-    expect(activity.entries[0]?.at).toBe(new Date(ROUND - 41 * MINUTE).toISOString());
-    expect(activity.security).toBe(20);
+    expect(new Set(activity.entries.map((entry) => entry.item))).toEqual(new Set([real.id, secret.id]));
+    expect(activity.entries.slice(0, 20).every((entry) => entry.item === secret.id)).toBe(true);
+    expect(activity.entries[0]?.at).toBe(new Date(ROUND - 11 * MINUTE).toISOString());
+    expect(activity.security).toBe(0);
     expect(activity.truncated).toBe(true);
   });
 });

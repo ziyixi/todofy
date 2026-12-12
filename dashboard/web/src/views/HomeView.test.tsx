@@ -236,7 +236,7 @@ describe('首页', () => {
     ).toBeInTheDocument();
   });
 
-  it('counts a security item whose condition recovered, as Home never closes it by itself: critical, among the cards that wait', async () => {
+  it('counts no security item whose condition recovered either: Home closes it by itself, so it waits quietly below', async () => {
     await showHome({
       ...healthy(),
       inbox: opsInbox({
@@ -246,18 +246,31 @@ describe('首页', () => {
         ],
       }),
     });
-    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
-    expect(
-      within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger'),
-    ).not.toBeNull();
+    expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
     const needs = screen.getByRole('region', { name: '需要你处理' });
-    expect(needs).not.toHaveTextContent('没有需要你处理的事');
+    expect(needs).toHaveTextContent('没有需要你处理的事；条件已恢复的事项列在下面。');
     const recovered = within(needs).getByRole('region', { name: '条件已恢复' });
     expect(
       within(recovered)
         .getAllByRole('article')
         .map((card) => card.getAttribute('aria-labelledby')),
-    ).toEqual(['card-M-20']);
+    ).toEqual(['card-M-19', 'card-M-20']);
+  });
+
+  it('counts a recovered item while Home has no policy it can use, as nothing closes it then', async () => {
+    await showHome({
+      ...healthy(),
+      inbox: opsInbox({
+        policy: 'missing',
+        needs_owner: [itemSummary({ name: 'opsItems/M-19', severity: 'critical', security: true, active: false })],
+      }),
+    });
+    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
+    expect(
+      within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger'),
+    ).not.toBeNull();
+    const needs = screen.getByRole('region', { name: '需要你处理' });
+    expect(within(needs).queryByRole('region', { name: '条件已恢复' })).toBeNull();
   });
 
   // The Worker lists the live items first: what it left out recovered too once its list holds a recovered item.

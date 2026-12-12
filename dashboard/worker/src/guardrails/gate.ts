@@ -17,7 +17,8 @@
  * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
  * condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what only
  * Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
- * security item) with Home's path. ops_command takes only tightening (command.ts).
+ * security item) with Home's path. ops_command takes only tightening (command.ts). Its item read shows every item in
+ * full, the security class's too, with the agent's view of it: the owner sees all, only Home decides a security item.
  *
  * Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): every decision on any item, an
  * approval with the owner's passkey proof for exactly it (`approve`, or `home_op` for what only Home takes:
@@ -238,27 +239,30 @@ export interface ExplainAssignment {
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
 }
 
-/** The owner's view of an item (`/ops-owner`'s ops_item_get): the plan and what may be approved, or only Home's pointer. */
-export type OwnerItemView =
-  | { readonly id: string; readonly security: true; readonly details: 'home_only' }
-  | {
-      readonly id: string;
-      readonly security: false;
-      readonly etag: string;
-      readonly app: string;
-      readonly code: string;
-      readonly severity: Item['severity'];
-      readonly state: Item['state'];
-      readonly plan: FixPlan | null;
-      readonly owner_note: Item['owner_note'];
-      /** The options the owner may approve; `home_only`: only on Home. */
-      readonly approvable: readonly {
-        readonly plan_id: string;
-        readonly fingerprint: string;
-        readonly home_only: boolean;
-      }[];
-      readonly token: { readonly token: string; readonly expires_at: number } | null;
-    };
+/**
+ * The owner's view of an item (`/ops-owner`'s ops_item_get): every item in full, the security class's too (`security`:
+ * only Home decides it, so each of its options is `home_only` and it takes no token), with the agent's view beside.
+ */
+export interface OwnerItemView {
+  readonly id: string;
+  readonly security: boolean;
+  readonly etag: string;
+  readonly app: string;
+  readonly code: string;
+  readonly severity: Item['severity'];
+  readonly state: Item['state'];
+  readonly plan: FixPlan | null;
+  readonly owner_note: Item['owner_note'];
+  /** The options the owner may approve; `home_only`: only on Home. */
+  readonly approvable: readonly {
+    readonly plan_id: string;
+    readonly fingerprint: string;
+    readonly home_only: boolean;
+  }[];
+  readonly token: { readonly token: string; readonly expires_at: number } | null;
+  /** The item as the agent reads it: its evidence, the rule that applies, the attempts it leaves and its newest runs. */
+  readonly detail: AgentItemView;
+}
 
 /** One of an item's runs as the agent reads it: how the queue (../op-queue.ts) left it, and its verification (verify.ts). */
 export interface AgentRunView {
@@ -1402,9 +1406,19 @@ export class Guardrails {
     if (policy === null) return refused('agent_off');
     const item = this.inbox.get(number);
     if (item === null) return refused('item_not_found');
-    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    return { ok: true, ...this.itemView(policy, item, now) };
+  }
+
+  /**
+   * An item as the agent reads it: the item, the rule that applies (none without a valid policy), the attempts it leaves
+   * and its newest runs with their verification. The owner's read carries the same beside its plan.
+   */
+  private itemView(policy: OpsPolicy | null, item: Item, now: number): AgentItemView {
+    const rule = policy === null ? null : ruleOf(policy, item, this.inbox.openCodes(item));
     const used =
-      rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
+      policy === null || rule === null
+        ? 0
+        : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
     const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
       run_id: run.run_id,
       app: sourceOf(run.app),
@@ -1415,21 +1429,29 @@ export class Guardrails {
       finished_at: run.finished_at,
       effect_until: run.effect_until,
       counters: run.counters,
-      verify: this.verdict(policy, run, item),
+      verify:
+        policy === null
+          ? runVerdict(
+              run,
+              item,
+              CLEARED,
+              observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
+            )
+          : this.verdict(policy, run, item),
     }));
     return {
-      ok: true,
       item,
       rule,
-      attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
+      attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
     };
   }
 
   /**
-   * `/ops-owner`'s ops_item_get: a security item only as Home's pointer; any other with its plan, what may be
-   * approved, and while the switch allows it (`read_only` on Home's self-test item) and something may be, a one-time
-   * decision token bound to this version.
+   * `/ops-owner`'s ops_item_get: every item in full, the security class's too, with its plan, what may be approved, the
+   * agent's view of it, and while the switch allows it (`read_only` on Home's self-test item) and something may be
+   * approved through Duet, a one-time decision token bound to this version. Only Home decides a security item: each of
+   * its options is `home_only`, and it takes no token.
    */
   async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
@@ -1444,8 +1466,7 @@ export class Guardrails {
     return this.storage.transactionSync((): Outcome<OwnerItemView> => {
       const item = this.inbox.get(number);
       if (item === null) return refused('item_not_found');
-      if (via === 'ops_owner' && this.security(policy, item))
-        return { ok: true, id: item.id, security: true, details: 'home_only' };
+      const security = this.security(policy, item);
       const approvable =
         item.state !== 'needs_owner'
           ? []
@@ -1454,18 +1475,19 @@ export class Guardrails {
               .map((option) => ({
                 plan_id: option.plan_id,
                 fingerprint: option.fingerprint,
-                home_only: this.approvalHomeOnly(policy, item, option),
+                home_only: security || this.approvalHomeOnly(policy, item, option),
               }));
       const issue =
         via === 'ops_owner' &&
         policy !== null &&
+        !security &&
         (command === 'allow' || (command === 'read_only' && isSelftest(item))) &&
         approvable.length > 0;
       if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
       return {
         ok: true,
         id: item.id,
-        security: false,
+        security,
         etag: item.etag,
         app: item.app,
         code: item.code,
@@ -1475,6 +1497,7 @@ export class Guardrails {
         owner_note: item.owner_note,
         approvable,
         token: issue ? { token, expires_at: now + policy.policy.decision_token_minutes * MINUTE_MS } : null,
+        detail: this.itemView(policy, item, now),
       };
     });
   }
@@ -1593,10 +1616,9 @@ export class Guardrails {
     const item = this.inbox.get(number);
     if (item === null) return this.refuse(ref, number, op, now, 'item_not_found');
     if (item.etag !== etag || before?.etag !== item.etag) return this.refuse(ref, number, op, now, 'item_changed');
-    // A security item is Home's for every decision: `/ops-owner` never reads its etag (ownerItem), so one that names it
-    // brought it from elsewhere.
+    // A security item is Home's for every decision. The owner reads it in full through Duet (ownerItem), its etag too,
+    // so a decision that names it is the owner asking in the wrong place: refused with Home's path, the switch kept.
     if (via === 'ops_owner' && this.security(policy, item)) {
-      this.forbidden('mcp_command', now);
       return this.refuse(ref, number, op, now, 'security_home_only', true);
     }
     if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), kind)) {
@@ -2012,7 +2034,7 @@ export class Guardrails {
       }));
   }
 
-  /** Whether `item` is of the security class, as `/ops-owner` judges it (on Home it is shown and decided in full). */
+  /** Whether `item` is of the security class: only Home decides it (Duet and Home both show it in full). */
   isSecurity(item: Item): boolean {
     return this.security(this.validPolicy(), item);
   }
