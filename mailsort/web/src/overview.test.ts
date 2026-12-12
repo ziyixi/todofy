@@ -272,7 +272,7 @@ describe('概览', () => {
       create(LabelCountSchema, { label: 'labels/p4', autoCount: 19, fallbackCount: 0 }),
     ];
     const root = await open(s, '/overview');
-    const report = [...root.querySelectorAll('.card')].find((card) => card.querySelector('table.report') !== null);
+    const report = [...root.querySelectorAll('.pc-card')].find((card) => card.querySelector('table.report') !== null);
     expect(report?.querySelector('.hint')?.textContent).toBe(note);
     expect(
       [...(report?.querySelectorAll('tbody tr') ?? [])].map((row) => [...row.children].map((cell) => cell.textContent)),
@@ -280,8 +280,13 @@ describe('概览', () => {
       ['P1', '81', '0'],
       ['P4', '19', '0'],
     ]);
-    expect([...root.querySelectorAll('.kpi-value')].map((node) => node.textContent)).toEqual(['14', '12', '2', '10']);
-    expect([...root.querySelectorAll('.kpi-sub')].map((node) => node.textContent)).toEqual([
+    expect([...root.querySelectorAll('.pc-stat-value')].map((node) => node.textContent)).toEqual([
+      '14',
+      '12',
+      '2',
+      '10',
+    ]);
+    expect([...root.querySelectorAll('.pc-stat-sub')].map((node) => node.textContent)).toEqual([
       '7 天 50',
       '7 天 40',
       '7 天 81',
@@ -316,10 +321,10 @@ describe('概览', () => {
       '影子：只判断和记录，不改 Gmail · 上次同步 2 分钟前 · 2 封待判断',
     );
     // Today from the flow (skips, deferrals and corrections are not decisions), the last 7 days from the label report.
-    const kpis = [...root.querySelectorAll('.kpi')].map((node) => [
-      node.querySelector('.kpi-label')?.textContent,
-      node.querySelector('.kpi-value')?.textContent,
-      node.querySelector('.kpi-sub')?.textContent,
+    const kpis = [...root.querySelectorAll('.pc-stat')].map((node) => [
+      node.querySelector('.pc-stat-label')?.textContent,
+      node.querySelector('.pc-stat-value')?.textContent,
+      node.querySelector('.pc-stat-sub')?.textContent,
     ]);
     expect(kpis).toEqual([
       ['处理', '18', '7 天 50'],
@@ -371,15 +376,15 @@ describe('概览', () => {
     expect(root.querySelector('svg.flow-svg')?.getAttribute('aria-label')).toBe('邮件流程：还没有邮件');
     expect(root.querySelectorAll('.flow-node.zero').length).toBe(9);
     expect(root.textContent).toContain('今天还没有邮件');
-    expect([...root.querySelectorAll('.kpi-value')].map((node) => node.textContent)).toEqual(['0', '0', '0', '0']);
+    expect([...root.querySelectorAll('.pc-stat-value')].map((node) => node.textContent)).toEqual(['0', '0', '0', '0']);
     expect(root.querySelector('table.report')).toBeNull();
     // The week had mail (7 天 50 above), just none on a label: the line says so, not that there was no mail.
-    expect(root.querySelector('.empty strong')?.textContent).toBe('最近 7 天还没有分级记录');
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('最近 7 天还没有分级记录');
     s.reportDecidedCount = 0;
     const quiet = await open(s, '/overview');
-    expect(quiet.querySelector('.empty strong')?.textContent).toBe('最近 7 天还没有邮件');
+    expect(quiet.querySelector('.pc-empty-title')?.textContent).toBe('最近 7 天还没有邮件');
     // Historical neuron fields cannot change the current model or its budget.
-    expect(root.querySelector('[role="meter"]')?.classList.contains('warn')).toBe(false);
+    expect(root.querySelector('[role="meter"]')?.getAttribute('data-tone')).toBeNull();
     expect(root.textContent).not.toContain('70%');
     expect(root.textContent).toContain('4 封暂缓，后台按额度或重试时间继续');
   });

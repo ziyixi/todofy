@@ -175,12 +175,12 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
   }
   return el(
     'article',
-    { class: 'card change', 'data-change': change.name },
+    { class: 'pc-card change', 'data-pad': true, 'data-change': change.name },
     el(
       'div',
-      { class: 'card-head' },
+      { class: 'pc-card-head' },
       title,
-      el('span', { class: 'time' }, relative(change.detectTime, ctx.host.now())),
+      el('span', { class: 'pc-card-meta' }, relative(change.detectTime, ctx.host.now())),
     ),
     el('p', { class: 'summary' }, change.summary),
     el('div', { class: 'chips' }, ...badges),

@@ -89,8 +89,8 @@ describe('the head', () => {
 describe('正文', () => {
   it('reads as paragraphs, says what was cut and what search sees, and how many captures there were', async () => {
     const root = await open(server(), `/pages/${ID}`);
-    const card = root.querySelector('.snapshot-content .card');
-    expect(card?.querySelector('.card-head')?.textContent).toBe('正文与截图10月9日 10:00 · MacBook · 工作');
+    const card = root.querySelector('.snapshot-content .pc-card');
+    expect(card?.querySelector('.pc-card-head')?.textContent).toBe('正文与截图10月9日 10:00 · MacBook · 工作');
     expect([...root.querySelectorAll('.reader p')].map((node) => node.textContent)).toEqual([
       'Durable Objects 的 alarm 在冷启动后重试。',
       '第二段：alarm 会再次运行。\n一行接着一行。',
@@ -235,7 +235,7 @@ describe('正文', () => {
     const fake = new FakeServer();
     fake.pages = [page('short')];
     const root = await open(fake, `/pages/${pageId('short')}`);
-    expect(root.querySelector('.card .hint')?.textContent).toBe('还没有保存这个页面的正文或截图。');
+    expect(root.querySelector('.pc-card .hint')?.textContent).toBe('还没有保存这个页面的正文或截图。');
     expect(fake.calls.some((call) => /\/documents\//u.test(call.path))).toBe(false);
   });
 });

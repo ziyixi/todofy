@@ -72,7 +72,6 @@ describe('nothing is wider than a phone', () => {
       '.picker ul',
       '.popover',
       '.gauge',
-      '.empty',
       '.page-head',
       'a.result-link',
     ]) {

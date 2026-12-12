@@ -191,7 +191,7 @@ describe('historical review', () => {
 
   it('reports empty historical records without promising an uncertainty fallback', async () => {
     const root = await open(new FakeServer(), '/review');
-    expect(root.querySelector('.empty strong')?.textContent).toBe('没有历史待审记录');
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('没有历史待审记录');
     expect(root.textContent).not.toContain('拿不准的邮件已归 P1');
     expect(root.querySelector('.tabs a .chip')).toBeNull();
   });
@@ -242,13 +242,13 @@ describe('设置', () => {
     const server = new FakeServer();
     Object.assign(server.settings, { mode: Mode.LIVE, effectiveMode: Mode.LIVE });
     const root = await open(server, '/settings');
-    const line = root.querySelector('.card p.hint');
+    const line = root.querySelector('.pc-card p.hint');
     expect(line?.textContent).toBe('Gmail 只读授权，还不会写入：在本机运行 mint-token.mjs --scope modify');
     expect(line?.classList.contains('warn')).toBe(true);
     // With the write grant, what live does.
     server.status = { writeScope: true };
     const again = await open(server, '/settings');
-    expect(again.querySelector('.card p.hint')?.textContent).toBe(
+    expect(again.querySelector('.pc-card p.hint')?.textContent).toBe(
       '按 P1、P2、P3、P4 分级；P1 留在收件箱，P2、P3、P4 归档，未读状态不变',
     );
   });

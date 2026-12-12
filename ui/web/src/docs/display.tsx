@@ -196,6 +196,12 @@ export const card: ComponentDoc = {
       rows: [
         { name: 'title / meta', type: 'ReactNode', note: '标题（h2）和右侧灰字。' },
         { name: 'padded', type: 'boolean', default: 'true', note: '关掉内边距，放满宽的表格或列表。' },
+        {
+          name: 'stack',
+          type: 'boolean',
+          default: 'false',
+          note: '里面的段落、行、进度条之间统一留 12 px（纯 DOM 页面的 card() 都开着）。',
+        },
         { name: 'as', type: "'section' | 'article' | 'div'", default: "'section'", note: '' },
       ],
     },

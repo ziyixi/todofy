@@ -8,7 +8,7 @@ import {
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
-import { button, el, fill } from '@ziyixi/ui-dom';
+import { button, card, el, fill } from '@ziyixi/ui-dom';
 import {
   classificationProvider,
   classificationProviderName,
@@ -101,10 +101,9 @@ function batchLines(batch: Batch | undefined): HTMLElement[] {
 }
 
 function cardSection(progress: HTMLElement, feedback: HTMLElement, actions: HTMLElement[]): HTMLElement {
-  return el(
-    'section',
-    { class: 'card unread-classification', 'aria-label': '批量分级' },
-    el('h2', {}, '批量分级'),
+  const section = card(
+    '批量分级',
+    '',
     el(
       'p',
       { class: 'hint' },
@@ -119,6 +118,9 @@ function cardSection(progress: HTMLElement, feedback: HTMLElement, actions: HTML
     feedback,
     el('div', { class: 'actions' }, ...actions),
   );
+  section.classList.add('unread-classification');
+  section.setAttribute('aria-label', '批量分级');
+  return section;
 }
 
 export function unreadClassificationCard(

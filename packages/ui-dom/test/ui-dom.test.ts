@@ -67,17 +67,28 @@ describe('the toast', () => {
 describe('components', () => {
   it('draws a card, a KPI and an empty state', () => {
     expect(card('今天', '3 封', el('p', {}, 'x')).outerHTML).toBe(
-      '<section class="card"><div class="card-head"><h2>今天</h2><span class="meta">3 封</span></div><p>x</p></section>',
+      '<section class="pc-card" data-pad="" data-stack=""><div class="pc-card-head">' +
+        '<h2 class="pc-card-title">今天</h2><span class="pc-card-meta">3 封</span></div><p>x</p></section>',
     );
-    expect(card('今天', '').querySelector('.meta')).toBeNull();
-    expect(kpi('分级', 12, '近 7 天').textContent).toBe('分级12近 7 天');
-    expect(kpi('占用', '1.2 MB').querySelector('.kpi-sub')).toBeNull();
-    expect(emptyState('没有邮件', '稍后再来').textContent).toBe('没有邮件稍后再来');
+    expect(card('今天', '').querySelector('.pc-card-meta')).toBeNull();
+    expect(card('', '', el('p', {}, 'x')).querySelector('.pc-card-head')).toBeNull();
+    expect(kpi('分级', 12, '近 7 天').outerHTML).toBe(
+      '<div class="pc-stat"><span class="pc-stat-label">分级</span><span class="pc-stat-value">12</span>' +
+        '<span class="pc-stat-sub">近 7 天</span></div>',
+    );
+    expect(kpi('占用', '1.2 MB').querySelector('.pc-stat-sub')).toBeNull();
+    const empty = emptyState('没有邮件', '稍后再来', el('button', {}, '刷新'));
+    expect(empty.className).toBe('pc-empty');
+    expect(empty.querySelector('.pc-empty-title')?.textContent).toBe('没有邮件');
+    expect(empty.textContent).toBe('没有邮件稍后再来刷新');
   });
 
   it('draws a bounded, named meter', () => {
     const full = meter(150, 100, '额度', 'warn');
-    expect(full.className).toBe('meter warn');
+    expect(full.className).toBe('pc-progress');
+    expect(full.dataset.tone).toBe('warn');
+    expect(meter(1, 2, '额度').hasAttribute('data-tone')).toBe(false);
+    expect((full.firstChild as HTMLElement).className).toBe('pc-progress-fill');
     expect(full.getAttribute('aria-valuenow')).toBe('150');
     expect((full.firstChild as HTMLElement).style.width).toBe('100%');
     expect((meter(1.4, 0, '空').firstChild as HTMLElement).style.width).toBe('0%');
@@ -100,6 +111,8 @@ describe('components', () => {
       'false',
       'true',
     ]);
+    expect(group.className).toBe('pc-seg');
+    expect([...group.querySelectorAll('button')].every((node) => node.className === 'pc-seg-option')).toBe(true);
     group.querySelector('button')?.click();
     expect(choose).toHaveBeenCalledWith('day');
     expect(segmented('范围', [['day', '日']] as const, null, choose).querySelector('[aria-pressed="true"]')).toBeNull();

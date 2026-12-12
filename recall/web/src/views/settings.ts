@@ -526,8 +526,8 @@ async function saveLists(
   shared.current = shown;
   paintDenylist(box, shared, keepFocus, view.list);
   box
-    .closest('.card')
-    ?.querySelector('.card-head .meta')
+    .closest('.pc-card')
+    ?.querySelector('.pc-card-meta')
     ?.replaceChildren(`${String(shown.siteOnlyPatterns.length + shown.denylistPatterns.length)} 条`);
 }
 

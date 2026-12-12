@@ -300,7 +300,7 @@ describe('an empty day', () => {
       visit('c', [['2026-10-09 08:00', '2026-10-09 08:10']]),
     ];
     const root = await open(fake, '/day/2026-10-05');
-    expect(root.querySelector('.empty strong')?.textContent).toBe('这天没有记录');
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('这天没有记录');
     const asked = fake.searches('/api/v1/pages/-/visits');
     expect(asked.map((url) => [url.searchParams.get('page_size'), url.searchParams.get('order_by')])).toEqual([
       ['500', 'start_time'],
@@ -320,7 +320,7 @@ describe('an empty day', () => {
     const fake = new FakeServer();
     fake.status = { devices: [], firstVisitTime: undefined };
     const root = await open(fake, '/');
-    expect(root.querySelector('.empty strong')?.textContent).toBe('还没有记录');
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('还没有记录');
     buttonNamed(root, '去设置里连接扩展').click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(window.location.pathname).toBe('/settings');

@@ -1,4 +1,4 @@
-# Component library: the site's Access application, and the plain apps' display components
+# Component library: the site's Access application, and the plain apps' text boxes
 
 Branch: none
 Status: follow-up
@@ -14,9 +14,8 @@ Updated: 2026-12-12
    `.github/scripts/drift_desired.py` (the site's Worker gains its ACCESS_AUDIENCE binding), raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
-2. `@ziyixi/ui-dom`'s `card`, `kpi`, `meter`, `segmented` and `emptyState` still draw each app's own classes, and the
-   apps' text boxes and form rows are their own: move them onto the kit's `.pc-*` markup so the framework-free apps
-   read like the React ones.
+2. The framework-free apps' text boxes, text areas and labelled form rows (Links, Watch, Recall, Mailsort) are still
+   their own: move them onto the kit's `.pc-field` and `.pc-form-row` (a ui-dom builder for them first).
 
 ## Done
 
@@ -25,4 +24,5 @@ Updated: 2026-12-12
   (`docs/history/handoff/2026-12-12-ui-kit-planning.md`), Tasks web on the kit
   (`docs/history/handoff/2026-12-12-ui-kit-tasks-web.md`), the plain-DOM builders with Links, Watch, Recall and
   Mailsort on them (`docs/history/handoff/2026-12-12-ui-kit-dom.md`), Storage's console on the kit with rule UI-KIT's
-  ledger empty (`docs/history/handoff/2026-12-12-ui-kit-storage.md`).
+  ledger empty (`docs/history/handoff/2026-12-12-ui-kit-storage.md`), the plain apps' cards, numbers, meters,
+  segmented controls and empty states on the kit (`docs/history/handoff/2026-12-12-ui-kit-display.md`).

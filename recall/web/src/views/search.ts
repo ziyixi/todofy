@@ -108,7 +108,7 @@ function siteLister(): (typed: string) => Promise<readonly PickerOption[]> {
 
 /** Marks 自定义 pressed among a popover's presets (its panel opens under them). */
 function pressCustom(popover: HTMLElement): void {
-  for (const node of popover.querySelectorAll('.segmented button'))
+  for (const node of popover.querySelectorAll('.pc-seg button'))
     node.setAttribute('aria-pressed', node.textContent === '自定义' ? 'true' : 'false');
 }
 

@@ -8,7 +8,7 @@
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, emptyState, fill, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
@@ -209,7 +209,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
           }),
         ),
       );
-      if (page.changes.length === 0) changes.append(el('p', { class: 'empty' }, '没有变化。'));
+      if (page.changes.length === 0) changes.append(emptyState('没有变化'));
     } catch (error) {
       changes.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
     }
