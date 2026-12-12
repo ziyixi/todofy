@@ -21,7 +21,8 @@
     .pc-check-box,
     .pc-toast,
     .pc-empty,
-    .pc-select-chevron
+    .pc-select-chevron,
+    .pc-menu-check
   )
   > svg {
   flex: none;
@@ -851,6 +852,8 @@
 .pc-menu-row {
   display: flex;
   align-items: center;
+  /* An app's page-wide button rule may centre a button's content; a row reads from the left. */
+  justify-content: flex-start;
   gap: 10px;
   box-sizing: border-box;
   width: 100%;
@@ -912,8 +915,10 @@
 }
 
 .pc-menu-check {
+  display: inline-flex;
   margin-left: auto;
   color: var(--pc-accent);
+  --pc-icon-color: var(--pc-accent);
 }
 
 .pc-menu-detail + .pc-menu-check {

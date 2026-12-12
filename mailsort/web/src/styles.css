@@ -153,7 +153,6 @@ a {
 
 /* Controls. A plain button is the ghost button: a hairline on the surface. */
 input,
-select,
 textarea,
 button {
   font: inherit;
@@ -161,7 +160,6 @@ button {
 }
 
 input,
-select,
 textarea {
   width: 100%;
   min-height: 40px;
@@ -342,11 +340,6 @@ button.link {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-
-.actions select {
-  width: auto;
-  flex: 1 1 10rem;
 }
 
 .actions input {
@@ -585,10 +578,17 @@ button.link {
   opacity: 0.8;
 }
 
-/* The undo's own range: two pickers side by side, stacked on a phone. */
+/* The undo's own range: its two ends side by side, stacked on a phone; each end a day and a time. */
 .range {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-2);
+}
+
+.range-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 

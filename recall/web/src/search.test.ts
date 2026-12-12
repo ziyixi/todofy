@@ -8,6 +8,7 @@
  * the sort; the keyboard; back from a page showing the results as they were.
  */
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { chooseDay, kitTrigger, shownValue } from '@ziyixi/ui-dom/testing';
 import { addDays, dayStart } from './day.ts';
 import { at, FakeServer, HOUR, NOW, page, pageId, site, textOf, visit } from './test/fakeServer.ts';
 import { buttonNamed, open, press, testHost, type, urlParams } from './test/helpers.ts';
@@ -230,11 +231,12 @@ describe('the chips', () => {
     const root = await open(fake, '/search');
     buttonNamed(root, '时间 ▾').click();
     buttonNamed(root, '自定义').click();
-    const [from, to] = [...root.querySelectorAll<HTMLInputElement>('.popover input[type="date"]')];
-    if (from === undefined || to === undefined) throw new Error('no dates');
-    expect(document.activeElement).toBe(from);
-    from.value = '2026-09-01';
-    to.value = '2026-09-30';
+    expect(document.activeElement).toBe(kitTrigger(root, '从'));
+    chooseDay(root, '从', '2026-09-01');
+    chooseDay(root, '到', '2026-09-30');
+    // The panels close on a pick, the filter's popover stays open.
+    expect(document.querySelector('.pc-pop')).toBeNull();
+    expect(root.querySelector<HTMLElement>('.popover')?.hidden).toBe(false);
     buttonNamed(root, '确定').click();
     await settled();
     expect(chips(root)[0]).toBe('[9月1日 至 9月30日]');
@@ -247,11 +249,8 @@ describe('the chips', () => {
     const root = await open(fake, '/search');
     buttonNamed(root, '时间 ▾').click();
     buttonNamed(root, '自定义').click();
-    const [from, to] = [...root.querySelectorAll<HTMLInputElement>('.popover input[type="date"]')];
-    if (from === undefined || to === undefined) throw new Error('no dates');
-    from.value = '2026-09-15';
-    from.dispatchEvent(new Event('change'));
-    expect(to.value).toBe('2026-09-15');
+    chooseDay(root, '从', '2026-09-15');
+    expect(shownValue(kitTrigger(root, '到'))).toContain('9月15日');
     buttonNamed(root, '确定').click();
     await settled();
     expect(chips(root)[0]).toBe('[9月15日]');

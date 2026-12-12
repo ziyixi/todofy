@@ -28,7 +28,10 @@ web_package(
         "//proto/ts:wire-json",
     ],
     kits = ["owner-client"],
-    npm = ["@ziyixi/ui-dom"],
+    npm = [
+        "@ziyixi/ui-dom",
+        "@ziyixi/ui-kit",
+    ],
     vite = vite.vite_binary,
 )
 

@@ -23,7 +23,7 @@ function rule(selector: string): Map<string, string> {
   );
 }
 
-const host: Host = { now: () => NOW, confirm: () => true };
+const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
 
 async function open(server: FakeServer, path: string): Promise<HTMLElement> {
   server.install();

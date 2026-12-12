@@ -18,7 +18,7 @@ import {
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 
-const host: Host = { now: () => NOW, confirm: () => true };
+const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
 
 async function open(server: FakeServer, path: string): Promise<HTMLElement> {
   server.install();

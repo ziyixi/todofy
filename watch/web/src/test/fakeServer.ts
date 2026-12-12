@@ -358,22 +358,3 @@ export function button(scope: ParentNode, label: string): HTMLButtonElement {
   if (found === undefined) throw new Error(`no button ${label}`);
   return found;
 }
-
-/** The kit select named `label` (its trigger reads "label：value"). */
-export function select(scope: ParentNode, label: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll<HTMLButtonElement>('button.pc-select')].find((candidate) =>
-    candidate.getAttribute('aria-label')?.startsWith(`${label}：`),
-  );
-  if (found === undefined) throw new Error(`no select ${label}`);
-  return found;
-}
-
-/** Picks `option` in the kit select named `label`. */
-export function choose(scope: ParentNode, label: string, option: string): void {
-  select(scope, label).click();
-  const row = [...document.querySelectorAll<HTMLButtonElement>('.pc-pop [role="option"]')].find(
-    (candidate) => candidate.textContent === option,
-  );
-  if (row === undefined) throw new Error(`no option ${option}`);
-  row.click();
-}

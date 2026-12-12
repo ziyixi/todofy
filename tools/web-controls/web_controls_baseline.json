@@ -1,27 +1,4 @@
 {
-  "mailsort/web/src/app.ts": {
-    "browser-dialog": 1
-  },
-  "mailsort/web/src/views/common.ts": {
-    "select": 1
-  },
-  "mailsort/web/src/views/settings.ts": {
-    "date-input": 2,
-    "select": 2
-  },
-  "recall/web/src/app.ts": {
-    "browser-dialog": 1
-  },
-  "recall/web/src/views/search.ts": {
-    "date-input": 2
-  },
-  "recall/web/src/views/settings.ts": {
-    "select": 1
-  },
-  "recall/web/src/views/timeline.ts": {
-    "date-input": 1,
-    "select": 1
-  },
   "storage/worker/src/ui.ts": {
     "checkbox": 1,
     "radio": 4

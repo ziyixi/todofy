@@ -7,7 +7,14 @@
 export { TOAST_MS, button, el, fill, toast, typing, type Attributes, type Child } from './dom.ts';
 export { card, emptyState, kpi, meter, segmented } from './components.ts';
 export { checkbox, type CheckboxOptions } from './checkbox.ts';
-export { confirmDialog, type ConfirmOptions } from './confirm.ts';
-export { dateField, timeField, type DateFieldOptions, type TimeFieldOptions } from './dates.ts';
+export { confirmDialog, confirmMessage, type ConfirmOptions } from './confirm.ts';
+export {
+  dateField,
+  openDatePanel,
+  timeField,
+  type DateFieldOptions,
+  type DatePanelOptions,
+  type TimeFieldOptions,
+} from './dates.ts';
 export { kitIcon, openPopover, type CloseReason, type Popover, type PopoverOptions } from './popover.ts';
 export { selectField, type DomOption, type SelectFieldOptions } from './select.ts';

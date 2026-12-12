@@ -47,17 +47,16 @@ export function dateField(options: DateFieldOptions): HTMLElement {
     trigger.show(text, value === '', value);
   };
   const pick = (day: string) => {
-    popover?.close('pick');
     if (day === value) return;
     value = day;
     show();
     options.onChange?.(day);
   };
   const open = () => {
-    const panel = datePanel({ ...options, value, words, onPick: pick });
-    popover = openPopover(trigger.button, panel, {
-      role: 'dialog',
-      label: options.label,
+    popover = openDatePanel(trigger.button, {
+      ...options,
+      value,
+      onPick: pick,
       onClose: (reason: CloseReason) => {
         popover = null;
         trigger.button.setAttribute('aria-expanded', 'false');
@@ -65,8 +64,6 @@ export function dateField(options: DateFieldOptions): HTMLElement {
       },
     });
     trigger.button.setAttribute('aria-expanded', 'true');
-    // The chosen day (or today) takes the focus as the panel opens, so the arrows work at once.
-    panel.querySelector<HTMLElement>('.pc-calendar-day[tabindex="0"]')?.focus({ preventScroll: true });
   };
   trigger.button.addEventListener('click', () => {
     if (popover !== null) popover.close('outside');
@@ -81,14 +78,46 @@ export function dateField(options: DateFieldOptions): HTMLElement {
   return trigger.element;
 }
 
-interface PanelOptions {
+export interface DatePanelOptions {
+  /** The chosen day (YYYY-MM-DD), or '' for none. */
   readonly value: string;
+  /** The panel's and the grid's name. */
   readonly label: string;
   readonly min?: string | undefined;
   readonly max?: string | undefined;
+  /** Offer 清除 (when a day is chosen). */
   readonly clearable?: boolean | undefined;
-  readonly words: KitWords;
+  readonly language?: KitLanguage | undefined;
+  /** A day was pressed (or 今天, or '' for 清除); the panel closes itself first. */
   readonly onPick: (day: string) => void;
+  readonly onClose?: (reason: CloseReason) => void;
+}
+
+/**
+ * The kit's date panel hung from `anchor` (a field's trigger, or a page's own button such as a day's title), with the
+ * chosen day (or today) focused so the arrows work at once.
+ */
+export function openDatePanel(anchor: HTMLElement, options: DatePanelOptions): Popover {
+  let popover: Popover | null = null;
+  const panel = datePanel({
+    ...options,
+    words: KIT_WORDS[options.language ?? 'zh'],
+    onPick: (day) => {
+      popover?.close('pick');
+      options.onPick(day);
+    },
+  });
+  popover = openPopover(anchor, panel, {
+    role: 'dialog',
+    label: options.label,
+    onClose: (reason) => options.onClose?.(reason),
+  });
+  panel.querySelector<HTMLElement>('.pc-calendar-day[tabindex="0"]')?.focus({ preventScroll: true });
+  return popover;
+}
+
+interface PanelOptions extends Omit<DatePanelOptions, 'language' | 'onClose'> {
+  readonly words: KitWords;
 }
 
 function linkButton(text: string, onClick: () => void, disabled = false): HTMLButtonElement {

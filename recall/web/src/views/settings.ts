@@ -24,7 +24,7 @@
 import type { ArchiveConsumer, DropboxBackup, ServiceStatus, Settings } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api } from '../api.ts';
 import { card, disclosure, kpi, meter, segmented } from '../components.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, fill, selectField, toast } from '@ziyixi/ui-dom';
 import { ago, compact, count, monthText, ms } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts';
@@ -209,7 +209,8 @@ function connectedBackup(ctx: ViewContext, backup: DropboxBackup, now: number): 
   const oldest = ms(backup.oldestPendingTime);
   const behind = backupLate(backup.oldestPendingTime, backup.connectTime, now);
   const disconnect = async () => {
-    if (!ctx.host.confirm('断开 Dropbox？已经备份的文件留在 Dropbox 里；之后的新记录不再上传，直到重新连接。')) return;
+    const question = '断开 Dropbox？已经备份的文件留在 Dropbox 里；之后的新记录不再上传，直到重新连接。';
+    if (!(await ctx.host.confirm(question, { confirmLabel: '断开', danger: true }))) return;
     await act(
       (requestId) => api.disconnectDropboxBackup({ name: 'dropboxBackup', requestId }),
       '已断开 Dropbox',
@@ -287,21 +288,22 @@ function retentionBlock(ctx: ViewContext, status: ServiceStatus, shared: Setting
     // A window set through the API that the list does not offer is shown as it is.
     const choices =
       days !== null && !RETENTION_CHOICES.includes(days) ? [days, ...RETENTION_CHOICES] : RETENTION_CHOICES;
-    const select = el(
-      'select',
-      { id: 'retention' },
-      ...choices.map((choice) =>
-        el('option', { value: choice === null ? 'off' : String(choice) }, retentionName(choice)),
-      ),
-    );
-    select.value = days === null ? 'off' : String(days);
-    select.addEventListener('change', () => void choose(select.value === 'off' ? null : Number(select.value)));
+    const select = selectField({
+      label: '正文和截图在云端保留',
+      value: days === null ? 'off' : String(days),
+      options: choices.map((choice) => ({
+        value: choice === null ? 'off' : String(choice),
+        label: retentionName(choice),
+      })),
+      onChange: (value) => void choose(value === 'off' ? null : Number(value)),
+    });
     const pause = days === null ? '' : (RETENTION_PAUSES[status.textRetentionPausedReason] ?? '');
     // A choice repaints the block: the focus stays on the choice.
     const focused = box.contains(document.activeElement);
     fill(
       box,
-      el('div', { class: 'retention' }, el('label', { for: 'retention' }, '正文和截图在云端保留'), select),
+      // The trigger's own name says what it is; the words before it say so to the eye.
+      el('div', { class: 'retention' }, el('span', { 'aria-hidden': 'true' }, '正文和截图在云端保留'), select),
       el(
         'p',
         { class: 'hint' },
@@ -324,12 +326,8 @@ function retentionBlock(ctx: ViewContext, status: ServiceStatus, shared: Setting
   const choose = async (next: number | null) => {
     const days = shared.current.textRetentionDays ?? null;
     const shorter = next !== null && (days === null || next < days);
-    if (
-      shorter &&
-      !ctx.host.confirm(
-        `改成保留 ${retentionName(next)}？更早的正文和截图在 Dropbox 确认备份后会从云端移除，打开时从归档读取；页面、访问记录和全文索引不变。`,
-      )
-    ) {
+    const question = `改成保留 ${retentionName(next)}？更早的正文和截图在 Dropbox 确认备份后会从云端移除，打开时从归档读取；页面、访问记录和全文索引不变。`;
+    if (shorter && !(await ctx.host.confirm(question, { confirmLabel: '改短' }))) {
       paint();
       return;
     }

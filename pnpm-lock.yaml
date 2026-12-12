@@ -661,6 +661,9 @@ importers:
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1342,6 +1345,9 @@ importers:
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell

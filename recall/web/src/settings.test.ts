@@ -17,8 +17,9 @@ import {
   DropboxBackupSchema,
   MachineTokenSchema,
 } from '@ziyixi/proto/recall/ui/v1/status_pb';
+import { chooseOption, kitTrigger, openOptions, shownValue } from '@ziyixi/ui-dom/testing';
 import { at, FakeServer, HOUR, MINUTE, NOW, settle, visit } from './test/fakeServer.ts';
-import { buttonNamed, open, testHost, toastText, type, urlParams } from './test/helpers.ts';
+import { buttonNamed, open, press, testHost, toastText, type, urlParams } from './test/helpers.ts';
 import { captureDiagnosticCard } from './views/diagnostic.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -492,16 +493,11 @@ describe('存储', () => {
 });
 
 describe('正文在云端保留', () => {
-  const retention = (root: HTMLElement) =>
-    card(root, '存储').querySelector<HTMLSelectElement>('[id="retention"]') ??
-    (() => {
-      throw new Error('no choice');
-    })();
-  const choose = async (root: HTMLElement, value: string) => {
-    const select = retention(root);
-    select.focus();
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+  const LABEL = '正文和截图在云端保留';
+  const retention = (root: HTMLElement) => kitTrigger(card(root, '存储'), LABEL);
+  const shown = (root: HTMLElement) => shownValue(retention(root));
+  const choose = async (root: HTMLElement, option: string) => {
+    chooseOption(card(root, '存储'), LABEL, option);
     await settled();
   };
 
@@ -510,9 +506,10 @@ describe('正文在云端保留', () => {
     fake.status = { documentCount: 345, archivedTextCount: 45, textRetentionPausedReason: 'dropbox_not_connected' };
     const root = await open(fake, '/settings');
     const storage = card(root, '存储');
-    expect(storage.querySelector('label[for="retention"]')?.textContent).toBe('正文和截图在云端保留');
-    expect(retention(root).value).toBe('7');
-    expect([...retention(root).options].map((node) => node.textContent)).toEqual([
+    expect(storage.querySelector('.retention > span')?.textContent).toBe('正文和截图在云端保留');
+    expect(shown(root)).toBe('7 天');
+    retention(root).click();
+    expect(openOptions()).toEqual([
       '7 天',
       '30 天',
       '90 天',
@@ -524,6 +521,7 @@ describe('正文在云端保留', () => {
       '10 年',
       '永久',
     ]);
+    press('Escape');
     expect(storage.querySelector('.retention + p.hint')?.textContent).toBe(
       '最近 7 天的正文和截图留在云端；更早的内容确认已备份后移到 Dropbox，打开快照时按需读取。页面、访问记录和预算范围内的全文索引继续保留。',
     );
@@ -543,8 +541,10 @@ describe('正文在云端保留', () => {
     fake.settings.textRetentionDays = 400;
     fake.status = { textRetentionPausedReason: 'dropbox_failing' };
     const root = await open(fake, '/settings');
-    expect(retention(root).value).toBe('400');
-    expect(retention(root).options[0]?.textContent).toBe('400 天');
+    expect(shown(root)).toBe('400 天');
+    retention(root).click();
+    expect(openOptions()[0]).toBe('400 天');
+    press('Escape');
     expect(card(root, '存储').querySelector('.stack p.hint.warn')?.textContent).toBe(
       'Dropbox 备份最近失败：暂不从云端移除正文和截图，备份恢复后自动继续',
     );
@@ -555,7 +555,7 @@ describe('正文在云端保留', () => {
     fake.settings.textRetentionDays = 365;
     const host = testHost();
     const root = await open(fake, '/settings', host);
-    await choose(root, '90');
+    await choose(root, '90 天');
     expect(host.asked).toEqual([
       '改成保留 90 天？更早的正文和截图在 Dropbox 确认备份后会从云端移除，打开时从归档读取；页面、访问记录和全文索引不变。',
     ]);
@@ -566,7 +566,7 @@ describe('正文在云端保留', () => {
     expect(update?.body).toEqual({ text_retention_days: 90, etag: 's1' });
     expect(fake.settings.textRetentionDays).toBe(90);
     expect(toastText(root)).toBe('正文和截图在云端保留 90 天');
-    expect(retention(root).value).toBe('90');
+    expect(shown(root)).toBe('90 天');
     expect(document.activeElement).toBe(retention(root));
     // The lists' next change carries the etag the window's change gave.
     const list = card(root, '网站名单');
@@ -578,7 +578,7 @@ describe('正文在云端保留', () => {
     expect(fake.calls.filter((call) => call.method === 'PATCH')[1]?.body).toMatchObject({ etag: 's1+' });
     expect(fake.settings.siteOnlyPatterns).toEqual(['wiki.example']);
     // A longer window asks nothing.
-    await choose(root, '730');
+    await choose(root, '2 年');
     expect(host.asked).toHaveLength(1);
     expect(fake.settings.textRetentionDays).toBe(730);
   });
@@ -589,13 +589,13 @@ describe('正文在云端保留', () => {
     fake.status = { textRetentionPausedReason: 'dropbox_not_connected' };
     const host = testHost(false);
     const root = await open(fake, '/settings', host);
-    await choose(root, '30');
-    expect([host.asked.length, retention(root).value, fake.calls.some((call) => call.method === 'PATCH')]).toEqual([
+    await choose(root, '30 天');
+    expect([host.asked.length, shown(root), fake.calls.some((call) => call.method === 'PATCH')]).toEqual([
       1,
-      '365',
+      '1 年',
       false,
     ]);
-    await choose(root, 'off');
+    await choose(root, '永久');
     expect(host.asked).toHaveLength(1);
     const update = fake.calls.find((call) => call.method === 'PATCH');
     expect(update?.path).toContain('update_mask=text_retention_days%2Cetag');
@@ -605,10 +605,10 @@ describe('正文在云端保留', () => {
     expect(toastText(root)).toBe('正文和截图会一直留在云端');
     const storage = card(root, '存储');
     expect([
-      retention(root).value,
+      shown(root),
       storage.querySelector('.retention + p.hint')?.textContent,
       storage.querySelector('.stack p.hint.warn'),
-    ]).toEqual(['off', '所有正文和截图都留在云端。', null]);
+    ]).toEqual(['永久', '所有正文和截图都留在云端。', null]);
   });
 });
 
@@ -842,15 +842,18 @@ describe('同名连接与移除空连接', () => {
     expect(oldLink).not.toBeNull();
     oldLink?.click();
     await settle();
-    expect(root.querySelector<HTMLSelectElement>('#timeline-device')?.value).toBe(OLD);
+    const devices = kitTrigger(root, '设备');
+    expect(shownValue(devices)).toBe('iPhone · Orion · 1 · 000002');
     expect(root.querySelector('.day-summary')?.textContent).toContain('1 个页面');
     expect(fake.searches('/api/v1/pages/-/visits').at(-1)?.searchParams.get('device_id')).toBe(OLD);
-    expect([...root.querySelectorAll('#timeline-device option')].map((node) => node.textContent)).toEqual([
+    devices.click();
+    expect(openOptions()).toEqual([
       '全部设备',
       'iPhone · Orion · 1 · 000002',
       'iPhone · Orion · 2',
       'iPhone · Orion · 1 · 000001',
     ]);
+    press('Escape');
   });
 
   it('removes an empty test connection without deleting another installation’s records', async () => {

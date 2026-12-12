@@ -21,7 +21,7 @@ import { quoteLiteral } from '@ziyixi/proto/filter';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts';
 import { addDays, dayKey, parseDay } from '../day.ts';
-import { button, el, fill, typing } from '@ziyixi/ui-dom';
+import { button, dateField, el, fill, typing } from '@ziyixi/ui-dom';
 import { duration, monthText, ms, shortWhen } from '../format.ts';
 import { highlightWords, loneCharactersHint, marked } from '../marks.ts';
 import {
@@ -245,9 +245,16 @@ class SearchView {
   }
 
   private readonly outside = (event: Event): void => {
-    const target = event.target;
-    if (target instanceof Node && (this.popover.contains(target) || this.chips.contains(target))) return;
-    this.closePopover();
+    // The path as the click was dispatched: a kit panel (从's calendar) floats in <body> and is gone after its pick.
+    const inside = event
+      .composedPath()
+      .some(
+        (node) =>
+          node === this.popover ||
+          node === this.chips ||
+          (node instanceof Element && node.classList.contains('pc-pop')),
+      );
+    if (!inside) this.closePopover();
   };
 
   /** Closes the open popover; the focus goes back to its chip unless the owner put it somewhere else. */
@@ -344,35 +351,50 @@ class SearchView {
     const preset =
       state.before === '' ? TIME_PRESETS.find(([days]) => presetStart(today, days) === state.after)?.[0] : undefined;
     const custom = el('div', { class: 'custom', hidden: true });
-    const from = el('input', { type: 'date', 'aria-label': '从', max: today, value: state.after });
-    const to = el('input', {
-      type: 'date',
-      'aria-label': '到',
-      max: today,
-      value: state.before === '' ? '' : addDays(state.before, -1),
-    });
+    let first = state.after;
+    let last = state.before === '' ? '' : addDays(state.before, -1);
+    const toField = () =>
+      dateField({
+        label: '到',
+        showLabel: true,
+        value: last,
+        max: today,
+        clearable: true,
+        onChange: (day) => {
+          last = day;
+        },
+      });
+    let to = toField();
     // One picked day is that day; picking 到 as well makes a range.
-    from.addEventListener('change', () => {
-      if (to.value === '' || to.value < from.value) to.value = from.value;
+    const from = dateField({
+      label: '从',
+      showLabel: true,
+      value: first,
+      max: today,
+      clearable: true,
+      onChange: (day) => {
+        first = day;
+        if (last === '' || last < first) {
+          last = first;
+          const next = toField();
+          to.replaceWith(next);
+          to = next;
+        }
+      },
     });
     const problem = el('p', { class: 'hint warn', hidden: true });
     const apply = () => {
-      const after = parseDay(from.value) ?? '';
-      const last = parseDay(to.value) ?? after;
-      if (after !== '' && last !== '' && last < after) {
+      const after = parseDay(first) ?? '';
+      const end = parseDay(last) ?? after;
+      if (after !== '' && end !== '' && end < after) {
         problem.textContent = '结束日期不能早于开始日期';
         problem.hidden = false;
         return;
       }
-      this.choose({ ...this.state, after, before: last === '' ? '' : addDays(last, 1) });
+      this.choose({ ...this.state, after, before: end === '' ? '' : addDays(end, 1) });
     };
     custom.append(
-      el(
-        'div',
-        { class: 'range' },
-        el('label', {}, el('span', { class: 'meta' }, '从'), from),
-        el('label', {}, el('span', { class: 'meta' }, '到'), to),
-      ),
+      el('div', { class: 'range' }, from, to),
       problem,
       el('div', { class: 'actions' }, button('确定', apply, { class: 'primary small' })),
     );
@@ -384,7 +406,7 @@ class SearchView {
         if (value === 'custom') {
           custom.hidden = false;
           pressCustom(this.popover);
-          from.focus();
+          from.querySelector('button')?.focus();
         } else this.choose({ ...this.state, after: presetStart(today, value), before: '' });
       }),
       custom,

@@ -9,7 +9,7 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
-import { checkbox, dateField, el, selectField } from '@ziyixi/ui-dom';
+import { checkbox, dateField, el, selectField, typing } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts';
 import {
@@ -552,11 +552,7 @@ class Launcher {
   }
 
   private onPageKey(event: KeyboardEvent): void {
-    const typing =
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLSelectElement ||
-      event.target instanceof HTMLTextAreaElement;
-    if (event.key === '/' && !typing) {
+    if (event.key === '/' && !typing(event)) {
       event.preventDefault();
       this.search.focus();
     } else if (event.key === 'Escape' && this.form !== null) {

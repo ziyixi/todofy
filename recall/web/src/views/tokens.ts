@@ -149,10 +149,10 @@ async function regenerate(row: TokenRow, revokePrevious: boolean): Promise<void>
 }
 
 /** Stop a credential after confirming; the two machine tokens stay listed without a secret. */
-function removeToken(row: TokenRow): void {
+async function removeToken(row: TokenRow): Promise<void> {
   const { ctx, token, shown, words, label, route, repaint } = row;
-  if (!ctx.host.confirm(words?.remove ?? `停用“${label}”的上传口令？使用这个口令的设备会停止上传，已记录内容保留。`))
-    return;
+  const question = words?.remove ?? `停用“${label}”的上传口令？使用这个口令的设备会停止上传，已记录内容保留。`;
+  if (!(await ctx.host.confirm(question, { confirmLabel: '停用', danger: true }))) return;
   void act(
     (requestId) => api.deleteMachineToken({ name: token.name, requestId }),
     '已停用口令',
@@ -263,8 +263,11 @@ function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElem
     actions.push([
       '生成可管理口令',
       () => {
-        if (ctx.host.confirm('生成一个可在此管理的新口令？当前 Worker 配置的口令继续有效。'))
-          void regenerate(row, false);
+        void ctx.host
+          .confirm('生成一个可在此管理的新口令？当前 Worker 配置的口令继续有效。', { confirmLabel: '生成' })
+          .then((yes) => {
+            if (yes) void regenerate(row, false);
+          });
       },
     ]);
   } else if (!row.configuredOnly) {
@@ -273,18 +276,22 @@ function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElem
         [
           '重新生成',
           () => {
-            if (ctx.host.confirm(words.regenerate)) void regenerate(row, false);
+            void ctx.host.confirm(words.regenerate, { confirmLabel: '重新生成' }).then((yes) => {
+              if (yes) void regenerate(row, false);
+            });
           },
         ],
         [
           '旧口令泄露：立即作废并重新生成',
           () => {
-            if (ctx.host.confirm(words.revoke)) void regenerate(row, true);
+            void ctx.host.confirm(words.revoke, { confirmLabel: '作废并重新生成', danger: true }).then((yes) => {
+              if (yes) void regenerate(row, true);
+            });
           },
           'danger',
         ],
       );
-    actions.push(['停用', () => removeToken(row), 'danger']);
+    actions.push(['停用', () => void removeToken(row), 'danger']);
   }
   return actions;
 }

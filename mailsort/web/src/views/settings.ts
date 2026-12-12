@@ -12,7 +12,7 @@ import {
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { card, segmented } from '../components.ts';
-import { button, el, toast } from '@ziyixi/ui-dom';
+import { button, dateField, el, selectField, timeField, toast, type DomOption } from '@ziyixi/ui-dom';
 import {
   classificationProvider,
   classificationProviderName,
@@ -88,16 +88,17 @@ function modeCard(
     ctx.refreshStatus();
     await reload();
   };
-  const choose = (mode: Mode) => {
+  const choose = async (mode: Mode) => {
     if (mode === settings.mode) return;
     if (
       mode === Mode.LIVE &&
-      !ctx.host.confirm(
+      !(await ctx.host.confirm(
         '切到正式？新邮件会打上 P1、P2、P3、P4 标签。P1 留在收件箱，P2、P3、P4 自动归档，未读状态保持不变。',
-      )
+        { confirmLabel: '切到正式' },
+      ))
     )
       return;
-    void act((requestId) => setMode(settings, mode, requestId), `已切到${MODE_NAMES[mode] ?? ''}`, after);
+    await act((requestId) => setMode(settings, mode, requestId), `已切到${MODE_NAMES[mode] ?? ''}`, after);
   };
   const effective = MODE_NAMES[settings.effectiveMode] ?? '—';
   const line =
@@ -110,9 +111,43 @@ function modeCard(
   return card(
     '模式',
     '',
-    segmented('模式', MODES, settings.mode, choose),
+    segmented('模式', MODES, settings.mode, (mode) => void choose(mode)),
     el('p', { class: warn ? 'hint warn' : 'hint' }, line),
   );
+}
+
+const PROVIDERS: Readonly<Record<string, string>> = {
+  codex: 'VPS Codex',
+  openai: 'OpenAI API',
+  anthropic: 'Claude API',
+  google: 'Gemini API',
+};
+
+/** The catalog's text models by provider, name and route; the saved one stays listed when the catalog lacks it. */
+function modelChoices(
+  models: Settings['availableModels'],
+  current: string,
+  provider: ClassificationProvider,
+): DomOption<string>[] {
+  const choices: DomOption<string>[] = models.map((item) => ({
+    value: item.id,
+    label: `${PROVIDERS[item.provider] ?? item.provider} · ${item.displayName || item.id} (${item.id})${item.configured ? '' : ' · 未配置'}`,
+    disabled: !item.configured,
+  }));
+  if (!models.some((item) => item.id === current))
+    choices.push({
+      value: current,
+      label: `${classificationProviderName(provider)} · ${current} · 目录不可用`,
+      disabled: true,
+    });
+  return choices;
+}
+
+/** The button of a kit select drawn with its label beside it. */
+function trigger(field: HTMLElement): HTMLButtonElement {
+  const found = field.querySelector<HTMLButtonElement>('button.pc-select');
+  if (found === null) throw new Error('not a kit select');
+  return found;
 }
 
 function providerCard(
@@ -126,47 +161,51 @@ function providerCard(
     settings.classificationModel || (selected === ClassificationProvider.CODEX ? 'gpt-6.1-sol' : 'claude-opus-5-5');
   const currentEffort = settings.classificationModel ? settings.classificationEffort : 'medium';
   const models = settings.availableModels.filter((model) => model.kind === 'text');
-  const providers: Readonly<Record<string, string>> = {
-    codex: 'VPS Codex',
-    openai: 'OpenAI API',
-    anthropic: 'Claude API',
-    google: 'Gemini API',
+  let chosenModel = currentModel;
+  let chosenEffort = currentEffort;
+  const model = selectField({
+    label: '分类模型',
+    showLabel: true,
+    name: 'classification_model',
+    value: currentModel,
+    options: modelChoices(models, currentModel, selected),
+    onChange: (value) => {
+      chosenModel = value;
+      paintEfforts(chosenEffort);
+      refresh();
+    },
+  });
+  // The efforts depend on the model: a new model draws the choice again.
+  let effort: HTMLElement = el('div');
+  let effortCount = 0;
+  const paintEfforts = (desired: string) => {
+    const offered = models.find((item) => item.id === chosenModel)?.efforts ?? [currentEffort];
+    const values = offered.length ? offered : [''];
+    chosenEffort = values.includes(desired) ? desired : values.includes('medium') ? 'medium' : (values[0] ?? '');
+    effortCount = values.length;
+    const next = selectField({
+      label: '推理强度',
+      showLabel: true,
+      name: 'classification_effort',
+      value: chosenEffort,
+      options: values.map((value) => ({ value, label: value || '默认' })),
+      onChange: (value) => {
+        chosenEffort = value;
+        refresh();
+      },
+    });
+    effort.replaceWith(next);
+    effort = next;
   };
-  const model = el(
-    'select',
-    { 'aria-label': '分类模型' },
-    ...models.map((item) =>
-      el(
-        'option',
-        { value: item.id, disabled: !item.configured },
-        `${providers[item.provider] ?? item.provider} · ${item.displayName || item.id} (${item.id})${item.configured ? '' : ' · 未配置'}`,
-      ),
-    ),
-  );
-  if (!models.some((item) => item.id === currentModel))
-    model.append(
-      el(
-        'option',
-        { value: currentModel, disabled: true },
-        `${classificationProviderName(selected)} · ${currentModel} · 目录不可用`,
-      ),
-    );
-  model.value = currentModel;
-  const effort = el('select', { 'aria-label': '推理强度' });
   const feedback = el('p', { class: 'hint warn', role: 'status', 'aria-live': 'polite' });
   let saving = false;
-  const paintEfforts = (desired: string) => {
-    const values = models.find((item) => item.id === model.value)?.efforts ?? [currentEffort];
-    effort.replaceChildren(...(values.length ? values : ['']).map((value) => el('option', { value }, value || '默认')));
-    effort.value = values.includes(desired) ? desired : values.includes('medium') ? 'medium' : (values[0] ?? '');
-  };
   const refresh = () => {
     save.disabled =
       saving ||
-      !models.find((item) => item.id === model.value)?.configured ||
-      (model.value === currentModel && effort.value === currentEffort);
-    model.disabled = saving || !models.length;
-    effort.disabled = saving || effort.options.length < 2;
+      !models.find((item) => item.id === chosenModel)?.configured ||
+      (chosenModel === currentModel && chosenEffort === currentEffort);
+    trigger(model).disabled = saving || !models.length;
+    trigger(effort).disabled = saving || effortCount < 2;
   };
   const save = button(
     '保存模型',
@@ -182,8 +221,8 @@ function providerCard(
             api.updateSettings({
               settings: create(SettingsSchema, {
                 name: 'settings',
-                classificationModel: model.value,
-                classificationEffort: effort.value,
+                classificationModel: chosenModel,
+                classificationEffort: chosenEffort,
                 etag: settings.etag,
               }),
               updateMask: { paths: ['classification_model', 'classification_effort', 'etag'] },
@@ -203,17 +242,12 @@ function providerCard(
     { class: 'primary' },
   );
   paintEfforts(currentEffort);
-  model.addEventListener('change', () => {
-    paintEfforts(effort.value);
-    refresh();
-  });
-  effort.addEventListener('change', refresh);
   refresh();
   return card(
     '分类引擎',
     '',
-    el('label', {}, '分类模型', model),
-    el('label', {}, '推理强度', effort),
+    model,
+    effort,
     save,
     el('p', { class: 'hint' }, '切换从下一批生效；已分类邮件不重判。'),
     models.length ? null : el('p', { class: 'hint warn' }, '模型目录暂不可用，请刷新重试。'),
@@ -326,15 +360,32 @@ async function undoAll(
 
 function undoCard(labels: readonly Label[], host: Host): HTMLElement {
   let range: Range = 'day';
-  const start = el('input', { type: 'datetime-local', 'aria-label': '开始' });
-  const end = el('input', { type: 'datetime-local', 'aria-label': '结束' });
-  const custom = el('div', { class: 'range', hidden: true }, start, end);
-  const label = labelSelect(labels, '', '全部分级', { 'aria-label': '分级' });
   const result = el('div', { class: 'actions', 'aria-live': 'polite' });
   const ranges = el('div');
   const clear = () => {
     result.replaceChildren();
   };
+  // The custom range: a day and a time (00:00 when left empty) at each end.
+  const chosen = { startDay: '', startTime: '', endDay: '', endTime: '', label: '' };
+  const pick = (key: keyof typeof chosen) => (value: string) => {
+    chosen[key] = value;
+    clear();
+  };
+  const end = (side: string, day: 'startDay' | 'endDay', time: 'startTime' | 'endTime') =>
+    el(
+      'div',
+      { class: 'range-end' },
+      dateField({ label: `${side}日期`, showLabel: true, value: '', clearable: true, onChange: pick(day) }),
+      timeField({ label: `${side}时间`, value: '', onChange: pick(time) }),
+    );
+  const custom = el(
+    'div',
+    { class: 'range', hidden: true },
+    end('开始', 'startDay', 'startTime'),
+    end('结束', 'endDay', 'endTime'),
+  );
+  const moment = (day: string, time: string) => (day === '' ? NaN : Date.parse(`${day}T${time || '00:00'}`));
+  const label = labelSelect(labels, '', '全部分级', pick('label'));
   const paintRanges = () => {
     ranges.replaceChildren(
       segmented('时间', RANGES, range, (value) => {
@@ -345,15 +396,14 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       }),
     );
   };
-  for (const input of [start, end, label]) input.addEventListener('change', clear);
 
   const bounds = (): [number, number] | string => {
     if (range !== 'custom') {
       const to = host.now() + CLOCK_SLACK;
       return [to - CLOCK_SLACK - SPANS[range], to];
     }
-    const from = Date.parse(start.value);
-    const to = Date.parse(end.value);
+    const from = moment(chosen.startDay, chosen.startTime);
+    const to = moment(chosen.endDay, chosen.endTime);
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return '请选择开始和结束时间';
     if (to - from > RANGE_MAX) return '最多 31 天';
     return [from, to];
@@ -377,7 +427,7 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       return;
     }
     const [from, to] = span;
-    const only = label.value;
+    const only = chosen.label;
     result.replaceChildren(el('span', { class: 'hint' }, '正在统计…'));
     try {
       const { count, capped } = await countUndoable(from, to, only);

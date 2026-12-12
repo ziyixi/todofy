@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dayLabel, dayOf, shiftDay } from '@ziyixi/ui-kit/plain';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as dom from '../src/index.ts';
-import { checkbox, confirmDialog, dateField, selectField, timeField } from '../src/index.ts';
+import { checkbox, confirmDialog, confirmMessage, dateField, selectField, timeField } from '../src/index.ts';
 
 beforeAll(() => {
   // jsdom has no top layer: a modal <dialog> is shown by its open attribute.
@@ -212,6 +212,19 @@ describe('confirm', () => {
     expect(document.querySelector('.pc-btn[data-kind="quiet"]')?.textContent).toBe('取消');
     document.querySelector('dialog')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await expect(scrim).resolves.toBe(false);
+  });
+
+  it('splits a one-sentence message into its question and what follows', async () => {
+    const yes = confirmMessage('断开 Dropbox？之后的新记录不再上传。', { confirmLabel: '断开', danger: true });
+    expect(document.querySelector('.pc-dialog-title')?.textContent).toBe('断开 Dropbox？');
+    expect(document.querySelector('.pc-dialog-body')?.textContent).toBe('之后的新记录不再上传。');
+    (document.activeElement as HTMLButtonElement).click();
+    await expect(yes).resolves.toBe(true);
+    const plain = confirmMessage('旧口令会立即失效。继续？');
+    expect(document.querySelector('.pc-dialog-title')?.textContent).toBe('旧口令会立即失效。继续？');
+    expect(document.querySelector('.pc-dialog-body')?.textContent).toBe('');
+    document.querySelector<HTMLButtonElement>('.pc-btn[data-kind="quiet"]')?.click();
+    await expect(plain).resolves.toBe(false);
   });
 });
 

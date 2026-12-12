@@ -4,7 +4,8 @@
  * visits, the sites' colors, back from a page to the session that was open, the day bar and its keys, an empty day with
  * the nearest days, and before any upload.
  */
-import { onTestFinished, vi } from 'vitest';
+import { chooseOption, kitTrigger, pickDay, shownValue } from '@ziyixi/ui-dom/testing';
+import { onTestFinished } from 'vitest';
 import { homeSlot } from './sessions.ts';
 import { FakeServer, page, pageId, visit, settle } from './test/fakeServer.ts';
 import { buttonNamed, open, press } from './test/helpers.ts';
@@ -78,7 +79,7 @@ describe('a day', () => {
       [phone, '500'],
     ]);
     expect(root.querySelector('.day-summary')?.textContent).toContain('501 个页面');
-    expect(root.querySelector<HTMLSelectElement>('#timeline-device')?.value).toBe(phone);
+    expect(shownValue(kitTrigger(root, '设备'))).toBe('iPhone');
     expect(root.querySelector('.session-device')?.textContent).toBe('iPhone');
     buttonNamed(root, '前一天').click();
     await settle();
@@ -86,9 +87,7 @@ describe('a day', () => {
     expect(
       fake.searches('/api/v1/pages/-/visits').every((request) => request.searchParams.get('device_id') === phone),
     ).toBe(true);
-    const select = root.querySelector<HTMLSelectElement>('#timeline-device')!;
-    select.value = '';
-    select.dispatchEvent(new Event('change'));
+    chooseOption(root, '设备', '全部设备');
     await settle();
     expect(window.location.search).toBe('');
   });
@@ -264,16 +263,19 @@ describe('the day bar', () => {
     expect(window.location.pathname).toBe('/');
   });
 
-  it('opens the browser’s date picker, from the first recorded day to today', async () => {
+  it('opens the kit’s date panel on the day shown, from the first recorded day to today', async () => {
     const root = await open(server(), '/');
-    const picker = root.querySelector<HTMLInputElement>('.day-pick input[type="date"]');
-    expect([picker?.min, picker?.max, picker?.value]).toEqual(['2026-09-01', '2026-10-09', '2026-10-09']);
-    const shown = vi.fn();
-    if (picker !== null) picker.showPicker = shown;
-    root.querySelector<HTMLButtonElement>('.day-title')?.click();
-    expect(shown).toHaveBeenCalledOnce();
-    if (picker !== null) picker.value = '2026-09-15';
-    picker?.dispatchEvent(new Event('change'));
+    const title = root.querySelector<HTMLButtonElement>('.day-title')!;
+    title.click();
+    expect(title.getAttribute('aria-expanded')).toBe('true');
+    const day = (key: string) => document.querySelector(`.pc-pop .pc-calendar-day[data-day="${key}"]`);
+    expect(day('2026-10-09')?.getAttribute('aria-selected')).toBe('true');
+    expect(day('2026-10-10')?.getAttribute('aria-disabled')).toBe('true');
+    pickDay('2026-08-31');
+    expect(window.location.pathname).toBe('/');
+    expect(day('2026-08-31')?.getAttribute('aria-disabled')).toBe('true');
+    expect(day('2026-09-01')?.hasAttribute('aria-disabled')).toBe(false);
+    pickDay('2026-09-15');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(window.location.pathname).toBe('/day/2026-09-15');
   });

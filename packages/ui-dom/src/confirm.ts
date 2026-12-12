@@ -74,3 +74,17 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
     confirm.focus();
   });
 }
+
+/**
+ * Asks a message that is a question and what follows from yes in one ("断开 Dropbox？之后的新记录不再上传。"): up to its
+ * first question mark is the dialog's title, the rest its body.
+ */
+export function confirmMessage(
+  message: string,
+  options: Omit<ConfirmOptions, 'title' | 'body'> = {},
+): Promise<boolean> {
+  const match = /^[^？?]*[？?]/u.exec(message);
+  const title = match?.[0] ?? message;
+  const body = message.slice(title.length).trim();
+  return confirmDialog({ ...options, title, ...(body === '' ? {} : { body }) });
+}

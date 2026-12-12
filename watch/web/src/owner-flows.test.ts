@@ -5,24 +5,13 @@
  * the diff read well with a screen reader. Synthetic data only.
  */
 import { create } from '@ziyixi/proto/protobuf';
+import { chooseOption, kitTrigger, openOptions } from '@ziyixi/ui-dom/testing';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_Fetcher, Watch_NotifyPolicy, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { mountApp } from './app.ts';
 import { draftOf, emptyDraft, watchOf } from './settings.ts';
-import {
-  button,
-  buttons,
-  change,
-  choose,
-  FakeServer,
-  mount,
-  NOW,
-  select,
-  settle,
-  until,
-  watch,
-} from './test/fakeServer.ts';
+import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
@@ -105,11 +94,11 @@ describe('the settings form', () => {
   it('saves one browser capture choice with an allowed interval', async () => {
     const server = new FakeServer([watch('news', { checkIntervalMinutes: 60 })]);
     const root = await mount(server, '/watches/news');
-    choose(root, '抓取方式', '浏览器（文字和截图）');
-    const interval = select(root, '检查频率');
+    chooseOption(root, '抓取方式', '浏览器（文字和截图）');
+    const interval = kitTrigger(root, '检查频率');
     expect(interval.getAttribute('aria-label')).toBe('检查频率：每 6 小时');
     interval.click();
-    const intervals = [...document.querySelectorAll('.pc-pop [role="option"]')].map((option) => option.textContent);
+    const intervals = openOptions();
     expect(intervals[0]).toBe('每 6 小时');
     expect(intervals).not.toContain('每小时');
     interval.click();

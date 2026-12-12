@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Plain-DOM helpers and components of the framework-free web UIs: elements, the toast, cards, meters and the kit's controls.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "bazel test //packages/ui-dom:typecheck_tests",

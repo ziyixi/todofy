@@ -1,5 +1,6 @@
 import { Link_Visibility } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { chooseOption } from '@ziyixi/ui-dom/testing';
 import { vi } from 'vitest';
 import { FakeServer, link, NOW } from './test/fakeServer.ts';
 import { mountLauncher, type Host } from './view.ts';
@@ -80,20 +81,6 @@ function fill(root: HTMLElement, values: Record<string, string>): void {
   }
 }
 
-/** Picks `option` in the kit select named `label` (its trigger reads "label：value"). */
-function choose(root: HTMLElement, label: string, option: string): void {
-  const trigger = [...root.querySelectorAll<HTMLButtonElement>('button.pc-select')].find((node) =>
-    node.getAttribute('aria-label')?.startsWith(`${label}：`),
-  );
-  if (trigger === undefined) throw new Error(`no select ${label}`);
-  trigger.click();
-  const row = [...document.querySelectorAll<HTMLButtonElement>('.pc-pop [role="option"]')].find(
-    (node) => node.textContent === option,
-  );
-  if (row === undefined) throw new Error(`no option ${option}`);
-  row.click();
-}
-
 function submit(root: HTMLElement): void {
   root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
 }
@@ -138,7 +125,7 @@ describe('the launcher', () => {
     button(root, '新建 s/new').click();
     expect(root.querySelector<HTMLInputElement>('[name="key"]')?.value).toBe('new');
     fill(root, { target: 'https://new.example.com/', tags: 'a, b' });
-    choose(root, '可见性', '公开：任何人可用');
+    chooseOption(root, '可见性', '公开：任何人可用');
     submit(root);
     await until(() => keys(root).includes('new'));
     const [call] = server.mutations('/_/api/v1/links');
