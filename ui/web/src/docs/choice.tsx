@@ -1,5 +1,5 @@
 /** 选择: segmented controls, tabs, pagers, check boxes, switches and selects. */
-import { Checkbox, ChoiceCards, Pager, Segmented, Select, Switch, Tabs } from '@ziyixi/ui-kit';
+import { Checkbox, ChoiceCards, Pager, Pills, Segmented, Select, Switch, Tabs } from '@ziyixi/ui-kit';
 import { Archive, CalendarDays, Flag, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { ComponentDoc } from './types.ts';
@@ -31,6 +31,21 @@ function Views() {
       />
     </>
   );
+}
+
+const WEEKDAYS = [
+  { value: 'MO', short: '一', label: '星期一' },
+  { value: 'TU', short: '二', label: '星期二' },
+  { value: 'WE', short: '三', label: '星期三' },
+  { value: 'TH', short: '四', label: '星期四' },
+  { value: 'FR', short: '五', label: '星期五' },
+  { value: 'SA', short: '六', label: '星期六' },
+  { value: 'SU', short: '日', label: '星期日' },
+] as const;
+
+function RepeatDays() {
+  const [days, setDays] = useState<string[]>(['MO', 'WE', 'FR']);
+  return <Pills label="重复的日子" options={WEEKDAYS} values={days} onChange={setDays} keepOne />;
 }
 
 const SECTIONS = [
@@ -194,6 +209,44 @@ export const segmented: ComponentDoc = {
   use: ['切换同一份内容的看法：列表 / 看板，周 / 月。', '选项少、短、互斥，并且切换立刻生效。'],
   avoid: ['五个以上的选项：用 Select。', '切换不同的页面区块：用 Tabs。', '开/关一个设置：用 Switch。'],
   access: ['一组按钮（role="group"，名字是 label），当前项 aria-pressed="true"；Tab 进入，空格或 Enter 选择。'],
+};
+
+export const pills: ComponentDoc = {
+  examples: [
+    {
+      title: '每周重复的日子',
+      note: '圆钮里一两个字，选中是强调色实心。keepOne 让最后一个选中的不能取消。',
+      Demo: RepeatDays,
+      code: `const [days, setDays] = useState<string[]>(['MO', 'WE', 'FR']);
+
+<Pills
+  label="重复的日子"
+  options={[
+    { value: 'MO', short: '一', label: '星期一' },
+    { value: 'TU', short: '二', label: '星期二' },
+    // …
+  ]}
+  values={days}
+  onChange={setDays}
+  keepOne
+/>`,
+    },
+  ],
+  props: [
+    {
+      component: 'Pills',
+      rows: [
+        { name: 'label', type: 'string', note: '在选什么（读屏的组名）。' },
+        { name: 'options', type: '{ value, short, label }[]', note: 'short 画在圆钮里，label 是读出来的全名。' },
+        { name: 'values / onChange', type: 'T[] / (values: T[]) => void', note: '受控；按 options 的顺序返回。' },
+        { name: 'keepOne', type: 'boolean', default: 'false', note: '至少留一个选中。' },
+        { name: 'disabled', type: 'boolean', default: 'false', note: '' },
+      ],
+    },
+  ],
+  use: ['同一件事的几个短选项可以同时选：每周的哪几天。'],
+  avoid: ['只能选一个：用 Segmented。', '选项是一句话或很多个：用一列 Checkbox。'],
+  access: ['一组按钮（role="group"，名字是 label），每个按钮的名字是全名，选中为 aria-pressed="true"。'],
 };
 
 export const tabs: ComponentDoc = {

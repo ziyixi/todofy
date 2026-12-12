@@ -280,6 +280,53 @@
   cursor: default;
 }
 
+/* Several short on/off choices, any number on (a weekly repeat's days): <div class="pc-pills" role="group"> of
+   <button class="pc-pill" aria-pressed aria-label="Monday">M</button>. */
+.pc-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pc-pill {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--pc-line);
+  color: var(--pc-muted);
+  font: inherit;
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pc-pill:hover {
+  color: var(--pc-fg);
+}
+
+.pc-pill:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-pill[aria-pressed='true'] {
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-pill:disabled {
+  cursor: default;
+}
+
+.pc-pill:disabled:not([aria-pressed='true']) {
+  opacity: 0.5;
+}
+
 /* Cards for one choice among a few that each need a sentence: <div class="pc-choice-cards" role="radiogroup"> of
    <button class="pc-choice-card" role="radio" aria-checked> with an icon, a title and a detail. */
 .pc-choice-cards {

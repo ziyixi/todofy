@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { choose, expectTime, fillTime, kitSelect, pick, selectValue, timeField } from './kit';
 import { seedTask, jsonBody, csrfToken } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -46,8 +47,7 @@ async function openTask(page: Page, id: string, kind = 'task') {
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  if (kind !== 'step')
-    await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toBeEnabled();
+  if (kind !== 'step') await expect(kitSelect(dialog, 'Planning stage')).toBeEnabled();
   return dialog;
 }
 
@@ -88,7 +88,7 @@ test('parent editors keep subtasks and executable steps separate and can delete 
   await expect(dialog).toBeVisible();
   await steps.getByRole('button', { name: 'Add step', exact: true }).click();
   await expect(steps.getByRole('textbox', { name: 'New step', exact: true })).toBeFocused();
-  await dialog.getByRole('combobox', { name: 'Step estimate', exact: true }).selectOption('45');
+  await pick(dialog, 'Step estimate', '45m');
   await dialog.getByRole('textbox', { name: 'New step', exact: true }).fill(stepTitle);
   await dialog.getByRole('textbox', { name: 'New step', exact: true }).press('Enter');
   await expect(steps.getByRole('button', { name: stepTitle, exact: true })).toBeVisible();
@@ -136,12 +136,12 @@ test('ordinary task planning, effort and deadline lead are visible and survive s
   });
   const dialog = await openTask(page, task.id);
   await expect(dialog.getByText('More details', { exact: true })).toHaveCount(0);
-  await dialog.getByRole('combobox', { name: 'Planning stage', exact: true }).selectOption('committed');
-  await dialog.getByRole('combobox', { name: 'Task context', exact: true }).selectOption('work');
+  await pick(dialog, 'Planning stage', 'Committed');
+  await pick(dialog, 'Task context', 'Work');
   await dialog.getByRole('group', { name: 'Execution', exact: true }).getByText('Standalone', { exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Effort', exact: true }).selectOption('deep');
+  await pick(dialog, 'Effort', 'Deep work');
   await dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true }).fill('2');
-  await dialog.getByRole('combobox', { name: 'Start ahead unit', exact: true }).selectOption('weeks');
+  await pick(dialog, 'Start ahead unit', 'weeks');
   await expect(dialog.getByRole('checkbox', { name: 'Blocked', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -158,12 +158,12 @@ test('ordinary task planning, effort and deadline lead are visible and survive s
   });
   // Closing the editor removes its task link, so reopen the task from a fresh page.
   await openTask(page, task.id);
-  await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toHaveValue('committed');
-  await expect(dialog.getByRole('combobox', { name: 'Task context', exact: true })).toHaveValue('work');
+  await expect(selectValue(dialog, 'Planning stage')).toHaveText('Committed');
+  await expect(selectValue(dialog, 'Task context')).toHaveText('Work');
   await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
-  await expect(dialog.getByRole('combobox', { name: 'Effort', exact: true })).toHaveValue('deep');
+  await expect(selectValue(dialog, 'Effort')).toHaveText('Deep work');
   await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveValue('2');
-  await expect(dialog.getByRole('combobox', { name: 'Start ahead unit', exact: true })).toHaveValue('weeks');
+  await expect(selectValue(dialog, 'Start ahead unit')).toHaveText('weeks');
 });
 
 test('Execution changes Quick to Standalone to Steps, preserving Routine and existing status flags', async ({
@@ -214,7 +214,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await date.click();
   await expect(timeOptions).toBeVisible();
   await timeOptions.click();
-  await dialog.getByLabel('Time', { exact: true }).fill('14:15');
+  await fillTime(dialog, '14:15');
   await dialog.locator('.schedule-popup').press('Escape');
   await save.click();
   await expect(dialog).not.toBeVisible();
@@ -250,7 +250,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await expect(estimate).toHaveCount(0);
   await date.click();
   await expect(timeOptions).toHaveCount(0);
-  await expect(dialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(dialog)).toHaveCount(0);
   await dialog.locator('.schedule-popup').press('Escape');
   await save.click();
   await expect(dialog).not.toBeVisible();
@@ -271,7 +271,7 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   const dialog = await openTask(page, task.id);
   const date = dialog.getByRole('button', { name: 'Date', exact: true });
   await date.click();
-  await expect(dialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(dialog)).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Time options', exact: true })).toHaveCount(0);
   const repeatOptions = dialog.getByRole('button', {
     name: 'Repeat options',
@@ -279,18 +279,19 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   });
   await expect(repeatOptions).toHaveAttribute('aria-expanded', 'false');
   await expect(repeatOptions).toHaveText('Repeat');
-  await expect(dialog.getByRole('combobox', { name: 'Repeat', exact: true })).toHaveCount(0);
+  await expect(kitSelect(dialog, 'Repeat')).toHaveCount(0);
   await repeatOptions.click();
-  await dialog.getByRole('combobox', { name: 'Repeat', exact: true }).selectOption('weekly');
+  await pick(dialog, 'Repeat', 'Weekly');
   const completionAnchor = dialog.getByRole('checkbox', {
     name: 'Count from completion',
     exact: true,
   });
   await expect(completionAnchor).toBeVisible();
+  const day = (name: string) => dialog.getByRole('group', { name: 'On', exact: true }).getByRole('button', { name });
   for (const weekday of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']) {
-    await expect(dialog.getByRole('checkbox', { name: weekday, exact: true })).toBeVisible();
+    await expect(day(weekday)).toBeVisible();
   }
-  for (const selector of ['.schedule-popup', '.repeat-days', '.repeat-anchor']) {
+  for (const selector of ['.schedule-popup', '.repeat-controls .pc-pills', '.repeat-anchor']) {
     const bounds = await dialog.locator(selector).evaluate((element) => ({
       width: element.clientWidth,
       contentWidth: element.scrollWidth,
@@ -300,9 +301,10 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   }
 
   await dialog.getByRole('spinbutton', { name: 'Repeat interval', exact: true }).fill('2');
-  await dialog.getByRole('checkbox', { name: 'Monday', exact: true }).check();
-  await dialog.getByRole('checkbox', { name: 'Friday', exact: true }).check();
-  await dialog.getByRole('checkbox', { name: 'Wednesday', exact: true }).uncheck();
+  await day('Monday').click();
+  await day('Friday').click();
+  await day('Wednesday').click();
+  await expect(day('Wednesday')).toHaveAttribute('aria-pressed', 'false');
   await date.click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -312,14 +314,14 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   await date.click();
   await expect(repeatOptions).toHaveAttribute('aria-expanded', 'false');
   await expect(repeatOptions).toHaveText('Every 2 weeks');
-  await expect(dialog.getByRole('combobox', { name: 'Repeat', exact: true })).toHaveCount(0);
+  await expect(kitSelect(dialog, 'Repeat')).toHaveCount(0);
   await repeatOptions.click();
-  await expect(dialog.getByRole('combobox', { name: 'Repeat', exact: true })).toHaveValue('weekly');
+  await expect(selectValue(dialog, 'Repeat')).toHaveText('Weekly');
   await expect(dialog.getByRole('spinbutton', { name: 'Repeat interval', exact: true })).toHaveValue('2');
-  await expect(dialog.getByRole('checkbox', { name: 'Monday', exact: true })).toBeChecked();
-  await expect(dialog.getByRole('checkbox', { name: 'Friday', exact: true })).toBeChecked();
+  await expect(day('Monday')).toHaveAttribute('aria-pressed', 'true');
+  await expect(day('Friday')).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('checkbox', { name: 'Count from completion', exact: true }).check();
-  await expect(dialog.getByRole('checkbox', { name: 'Monday', exact: true })).toHaveCount(0);
+  await expect(day('Monday')).toHaveCount(0);
   await date.click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -335,9 +337,9 @@ test('repeat controls save calendar rules while only steps expose a clock time',
     }),
   ).toBeChecked();
   await dialog.getByRole('checkbox', { name: 'Count from completion', exact: true }).uncheck();
-  await dialog.getByRole('combobox', { name: 'Repeat', exact: true }).selectOption('monthly');
+  await pick(dialog, 'Repeat', 'Monthly');
   await dialog.getByRole('spinbutton', { name: 'Repeat interval', exact: true }).fill('1');
-  await dialog.getByRole('combobox', { name: 'Day of month', exact: true }).selectOption('30');
+  await pick(dialog, 'Day of month', '30');
   await date.click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -368,14 +370,14 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   });
   await expect(timeOptions).toHaveAttribute('aria-expanded', 'false');
   await expect(timeOptions).toHaveText('Add time');
-  await expect(stepDialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(stepDialog)).toHaveCount(0);
   await timeOptions.click();
-  await stepDialog.getByLabel('Time', { exact: true }).fill('09:30');
+  await fillTime(stepDialog, '09:30');
   await timeOptions.click();
-  await expect(stepDialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(stepDialog)).toHaveCount(0);
   await expect(timeOptions).toHaveText('Time · 09:30');
   await timeOptions.click();
-  await expect(stepDialog.getByLabel('Time', { exact: true })).toHaveValue('09:30');
+  await expectTime(stepDialog, '09:30');
   const closeGeometry = await stepDate.evaluate(async (button) => {
     if (!(button instanceof HTMLButtonElement)) throw new Error('Date trigger is not a button');
     const popup = document.querySelector<HTMLElement>('.schedule-popup');
@@ -401,7 +403,7 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   await stepDate.click();
   await expect(timeOptions).toHaveAttribute('aria-expanded', 'false');
   await expect(timeOptions).toHaveText('Time · 09:30');
-  await expect(stepDialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(stepDialog)).toHaveCount(0);
   await stepDate.click();
   await stepDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(stepDialog).not.toBeVisible();
@@ -462,17 +464,14 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
     lead_days: 14,
   });
   const dialog = await openTask(page, task.id);
-  const stage = dialog.getByRole('combobox', {
-    name: 'Planning stage',
-    exact: true,
-  });
+  const stage = kitSelect(dialog, 'Planning stage');
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     await expect(dialog.getByRole('checkbox', { name, exact: true })).toHaveCount(0);
-  await expect(stage).toHaveValue('none');
+  await expect(stage.locator('.pc-select-value')).toHaveText('Not planned');
   for (const name of ['Clear Waiting', 'Clear On hold'])
     await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
-  await dialog.getByRole('combobox', { name: 'Task context', exact: true }).selectOption('personal');
+  await pick(dialog, 'Task context', 'Personal');
   await dialog.getByRole('group', { name: 'Execution', exact: true }).getByText('Standalone', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -485,7 +484,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   ]);
 
   await openTask(page, task.id);
-  await stage.selectOption('committed');
+  await choose(page, stage, 'Committed');
   await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
   await dialog.getByRole('button', { name: 'No deadline', exact: true }).click();
   const amount = dialog.getByRole('spinbutton', {
@@ -508,7 +507,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   });
   await expect(dialog).not.toBeVisible();
   await openTask(page, task.id);
-  await expect(stage).toHaveValue('committed');
+  await expect(stage.locator('.pc-select-value')).toHaveText('Committed');
   await expect(amount).toBeDisabled();
   await expect(amount).toHaveValue('');
   await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();

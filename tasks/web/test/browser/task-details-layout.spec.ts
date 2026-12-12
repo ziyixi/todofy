@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { kitSelect, pick, selectValue } from './kit';
 import { createResource, csrfToken, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1200 } });
@@ -43,7 +44,7 @@ test('details show Execution immediately and keep their controls fixed as childr
   const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
   await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(routine).toBeChecked();
-  await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toHaveValue('committed');
+  await expect(selectValue(dialog, 'Planning stage')).toHaveText('Committed');
   const before = await dialog.boundingBox();
   const executionBefore = await execution.boundingBox();
   const routineBefore = await routine.boundingBox();
@@ -224,7 +225,7 @@ test('property popups keep both task editors still on first open and reopen', as
     const dialog = page.getByRole('dialog', { name, exact: true });
     await expect(dialog).toBeVisible();
     if (name === 'Task details') {
-      await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toBeVisible();
+      await expect(kitSelect(dialog, 'Planning stage')).toBeVisible();
       await expect(
         dialog.getByRole('region', { name: 'Subtasks and steps', exact: true }).getByRole('status'),
       ).toHaveCount(0);
@@ -306,7 +307,7 @@ test('quick add keeps its compact frame while its one write, planning included, 
   await add
     .getByRole('textbox', { name: 'Task name', exact: true })
     .fill(`Synthetic pending add ${crypto.randomUUID()}`);
-  await add.getByRole('combobox', { name: 'Planning stage', exact: true }).selectOption('committed');
+  await pick(add, 'Planning stage', 'Committed');
   const before = await add.boundingBox();
   await add.getByRole('button', { name: 'Add task', exact: true }).click();
   await requested;

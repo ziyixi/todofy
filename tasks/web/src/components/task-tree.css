@@ -156,10 +156,6 @@
 .task-tree-composer input:focus-visible {
   outline: 0;
 }
-.task-tree-composer select {
-  padding: 3px 5px;
-  font-size: 12px;
-}
 .task-tree-composer .primary-button,
 .task-tree-composer .secondary-button {
   padding: 4px 10px;

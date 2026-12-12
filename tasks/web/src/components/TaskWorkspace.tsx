@@ -19,6 +19,7 @@ import {
   Search,
   SquareCheck,
 } from 'lucide-react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { Catalog, CatalogItem, CatalogKind } from '../api';
 import { shiftDate, todayDate } from '../dates';
 import type { Route } from '../routes';
@@ -29,6 +30,13 @@ import { CompletedHistory } from './CompletedHistory';
 import { TaskSelectionBar } from './TaskSelectionBar';
 import { UpcomingBoard } from './UpcomingBoard';
 import { rememberUpcomingLayout, upcomingLayout, type UpcomingLayout } from '../upcoming-layout';
+
+const SORT_ORDERS = [
+  { value: 'sort_order', label: 'Custom order' },
+  { value: 'title', label: 'Name' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'due_date', label: 'Date' },
+];
 
 interface Props {
   title: string;
@@ -190,14 +198,11 @@ function ViewHeader({
       </div>
       <div className="view-tools">
         {listPage && (
-          <label className="completed-toggle">
-            <input
-              type="checkbox"
-              checked={includeCompleted}
-              onChange={(event) => setIncludeCompleted(event.target.checked)}
-            />
-            Completed
-          </label>
+          <span className="completed-toggle">
+            <Checkbox checked={includeCompleted} onChange={setIncludeCompleted}>
+              Completed
+            </Checkbox>
+          </span>
         )}
         {listPage && (
           <button
@@ -211,17 +216,9 @@ function ViewHeader({
             <SquareCheck size={17} />
           </button>
         )}
-        <select
-          className="sort-select"
-          aria-label="Sort tasks"
-          value={orderBy}
-          onChange={(event) => setOrderBy(event.target.value)}
-        >
-          <option value="sort_order">Custom order</option>
-          <option value="title">Name</option>
-          <option value="priority">Priority</option>
-          <option value="due_date">Date</option>
-        </select>
+        <span className="sort-select">
+          <Select label="Sort tasks" size="s" value={orderBy} options={SORT_ORDERS} onChange={setOrderBy} />
+        </span>
         {route.page === 'project' && (
           <ProjectTools project={project} catalogLoading={props.catalogLoading} editCatalog={props.editCatalog} />
         )}

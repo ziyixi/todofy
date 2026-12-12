@@ -1,9 +1,10 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ChangeEvent, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
 
 export interface CheckboxProps {
   checked: boolean;
-  onChange: (checked: boolean) => void;
+  /** The new state, and the change itself (a click's shiftKey, say, for a range of rows). */
+  onChange: (checked: boolean, event: ChangeEvent<HTMLInputElement>) => void;
   /** The text beside the box; it is the box's name. */
   children?: ReactNode;
   /** A name for a box drawn without text (a row's own check). */
@@ -24,7 +25,7 @@ export function Checkbox({ checked, onChange, children, label, round, disabled, 
         disabled={disabled}
         name={name}
         aria-label={label}
-        onChange={(event) => onChange(event.currentTarget.checked)}
+        onChange={(event) => onChange(event.currentTarget.checked, event)}
       />
       <span className="pc-check-box" aria-hidden="true">
         <KitIcon name="check" strokeWidth={3} />

@@ -1,5 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { addDays, planningWeekStart, monthStart } from '@ziyixi/planning-ui/domain';
 import { api } from './api';
@@ -9,6 +10,12 @@ import { GtdOverview, GtdCompletion } from './gtd/GtdCompletion';
 import { GtdTime } from './gtd/GtdTime';
 import { dateRangeLabel, reportRange, type GtdPeriod, type GtdTab } from './gtd/model';
 import './gtd.css';
+
+const GTD_AREAS = [
+  { value: '', label: 'All areas' },
+  { value: 'work', label: 'Work' },
+  { value: 'personal', label: 'Personal' },
+];
 
 const TABS: readonly GtdTab[] = ['overview', 'completion', 'time'];
 const TITLES: Record<GtdTab, string> = {
@@ -167,11 +174,7 @@ function GtdToolbar({
             </button>
           ))}
         </div>
-        <select aria-label="GTD area" value={area} onChange={(event) => setArea(event.target.value)}>
-          <option value="">All areas</option>
-          <option value="work">Work</option>
-          <option value="personal">Personal</option>
-        </select>
+        <Select label="GTD area" size="s" value={area} options={GTD_AREAS} onChange={setArea} />
       </div>
     </div>
   );

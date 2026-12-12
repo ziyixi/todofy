@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, RefreshCw, Target } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import type { GoalProgress as Progress, KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
@@ -253,15 +254,16 @@ function GoalChooser({
       )}
       {objective && (
         <div className="goal-result-nav">
-          <label htmlFor="goal-result">Key result</label>
-          <select id="goal-result" value={chosenId} onChange={(event) => showGoal(event.target.value)}>
-            {results.map((result) => (
-              <option key={result.id} value={result.id}>
-                {result.title}
-                {result.archived || result.objectiveArchived ? ' · Archived' : ''}
-              </option>
-            ))}
-          </select>
+          <Select
+            label="Key result"
+            showLabel
+            value={chosenId}
+            options={results.map((result) => ({
+              value: result.id,
+              label: `${result.title}${result.archived || result.objectiveArchived ? ' · Archived' : ''}`,
+            }))}
+            onChange={showGoal}
+          />
           {selectedGoal && (
             <button
               className="icon-button"

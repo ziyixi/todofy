@@ -149,7 +149,6 @@
   color: var(--muted);
   pointer-events: none;
 }
-.task-properties .task-select-control > select,
 .task-properties .task-select-control > input {
   min-height: 34px;
   padding: 6px 26px 6px 32px;
@@ -169,10 +168,6 @@
   flex: 0 0 36px;
   width: 36px;
   padding: 5px 0;
-  font-size: 14px;
-}
-.task-detail-dialog .start-ahead-controls select {
-  padding-left: 0;
   font-size: 14px;
 }
 .task-detail-dialog .start-ahead-field small {

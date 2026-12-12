@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { Plus } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Task } from '../api';
 import { useLatestRead } from '../useLatestRead';
 import { todayDate } from '../dates';
@@ -212,18 +213,14 @@ function ChildComposer({
           }}
         />
         {kind === 'step' && (
-          <select
-            aria-label="Step estimate"
+          <Select
+            label="Step estimate"
+            size="s"
             value={minutes}
             disabled={busy}
-            onChange={(event) => draft.setMinutes(Number(event.target.value))}
-          >
-            {[15, 30, 45, 60, 90, 120].map((value) => (
-              <option value={value} key={value}>
-                {value}m
-              </option>
-            ))}
-          </select>
+            options={[15, 30, 45, 60, 90, 120].map((value) => ({ value, label: `${value}m` }))}
+            onChange={draft.setMinutes}
+          />
         )}
         <button type="button" className="text-button" disabled={busy || loading || !title.trim()} onClick={add}>
           Add

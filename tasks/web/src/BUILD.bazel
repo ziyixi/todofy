@@ -350,6 +350,8 @@ js_library(
         ":components/notifications.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__Dialog",
         ":src__push",
@@ -395,7 +397,11 @@ js_library(
         ":components/RecurrencePicker.tsx",
         ":components/recurrence-picker.css",
     ],
-    deps = [":src__recurrence-controls"],
+    deps = [
+        ":src__recurrence-controls",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
+        "//tasks/web:node_modules/react-dom",
+    ],
 )
 
 js_library(
@@ -405,6 +411,8 @@ js_library(
         ":components/property-pickers.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DateCalendar",
         ":src__components__RecurrencePicker",
@@ -457,6 +465,8 @@ js_library(
     name = "src__components__TaskRow",
     srcs = [":components/TaskRow.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DeleteChoice",
         ":src__components__Dialog",
@@ -488,8 +498,10 @@ js_library(
         ":src__expanded-tasks",
         ":src__useDeleteConfirmation",
         ":src__useLatestRead",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -543,6 +555,8 @@ js_library(
         ":components/task-selection.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DeleteChoice",
         ":src__components__Dialog",
@@ -558,6 +572,8 @@ js_library(
     name = "src__components__TaskWorkspace",
     srcs = [":components/TaskWorkspace.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
@@ -618,6 +634,8 @@ js_library(
         ":components/label-picker.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/lucide-react",
@@ -661,6 +679,8 @@ js_library(
     name = "src__components__StartAheadPicker",
     srcs = [":components/StartAheadPicker.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -670,6 +690,8 @@ js_library(
     name = "src__components__TaskFields",
     srcs = [":components/TaskFields.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__LabelPicker",
         ":src__components__PriorityPicker",
@@ -701,6 +723,8 @@ js_library(
         ":components/task-children.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DeleteChoice",
         ":src__components__TaskChildRow",
@@ -721,6 +745,8 @@ js_library(
         ":components/task-planning.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__task-planning",
         "//packages/planning-ui:lib",
         "//tasks/web:node_modules/lucide-react",
@@ -893,6 +919,8 @@ js_library(
     name = "src__gtd__GtdCompletion",
     srcs = [":gtd/GtdCompletion.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__gtd__GtdMetrics",
         ":src__gtd__GtdProgress",
         ":src__gtd__model",
@@ -924,6 +952,8 @@ js_library(
         ":gtd.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__dates",
         ":src__gtd__GtdCompletion",
@@ -941,6 +971,8 @@ js_library(
     name = "src__components__GoalEditor",
     srcs = [":components/GoalEditor.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__Dialog",
         "//proto/tasks/ui/v1:ts",
@@ -967,6 +999,8 @@ js_library(
     name = "src__components__GoalDefinition",
     srcs = [":components/GoalDefinition.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__components__DescriptionMarkdown",
         ":src__components__GoalProgress",
         "//proto/tasks/ui/v1:ts",
@@ -996,6 +1030,8 @@ js_library(
         ":goals.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__GoalDefinition",
         ":src__components__GoalEditor",
@@ -1029,6 +1065,8 @@ js_library(
     name = "src__components__CatalogEditor",
     srcs = [":components/CatalogEditor.tsx"],
     deps = [
+        "//tasks/web:node_modules/react-dom",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ColorPicker",
         ":src__components__Dialog",
@@ -1044,6 +1082,7 @@ js_library(
         ":styles.css",
     ],
     deps = [
+        "//tasks/web:node_modules/react-dom",
         ":src__GoalsPage",
         ":src__GtdPage",
         ":src__MailPage",

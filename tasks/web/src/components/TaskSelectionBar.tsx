@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Trash2, X } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import { api, type Catalog } from '../api';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
@@ -102,56 +103,41 @@ function DateButtons({
 function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabled: boolean; onBatch: Batch }) {
   return (
     <>
-      <select
-        aria-label="Set priority of selected tasks"
-        value=""
+      {/* Each list applies its choice to the selection and shows its prompt again. */}
+      <Select
+        label="Set priority of selected tasks"
+        size="s"
+        value={null}
+        placeholder="Priority…"
         disabled={disabled}
-        onChange={(event) => {
-          if (event.target.value) void onBatch('priority', Number(event.target.value));
-        }}
-      >
-        <option value="">Priority…</option>
-        {[1, 2, 3, 4].map((priority) => (
-          <option key={priority} value={priority}>
-            Priority {priority}
-          </option>
-        ))}
-      </select>
+        options={[1, 2, 3, 4].map((priority) => ({ value: priority, label: `Priority ${priority}` }))}
+        onChange={(priority) => void onBatch('priority', priority)}
+      />
       {catalog.labels.length > 0 && (
-        <select
-          aria-label="Add a label to selected tasks"
-          value=""
+        <Select
+          label="Add a label to selected tasks"
+          size="s"
+          value={null}
+          placeholder="Add label…"
           disabled={disabled}
-          onChange={(event) => {
-            if (event.target.value) void onBatch('label', event.target.value);
-          }}
-        >
-          <option value="">Add label…</option>
-          {catalog.labels.map((label) => (
-            <option key={label.id} value={label.id}>
-              {label.title}
-            </option>
-          ))}
-        </select>
+          options={catalog.labels.map((label) => ({ value: label.id, label: label.title }))}
+          onChange={(label) => void onBatch('label', label)}
+        />
       )}
-      <select
-        aria-label="Move selected tasks"
-        value=""
+      <Select
+        label="Move selected tasks"
+        size="s"
+        value={null}
+        placeholder="Move to…"
         disabled={disabled}
-        onChange={(event) => {
-          if (event.target.value) void onBatch('move', event.target.value === '__inbox' ? '' : event.target.value);
-        }}
-      >
-        <option value="">Move to…</option>
-        <option value="__inbox">Inbox</option>
-        {catalog.projects
-          .filter((item) => !item.archived && !item.inbox)
-          .map((item) => (
-            <option value={item.id} key={item.id}>
-              {item.title}
-            </option>
-          ))}
-      </select>
+        options={[
+          { value: '', label: 'Inbox' },
+          ...catalog.projects
+            .filter((item) => !item.archived && !item.inbox)
+            .map((item) => ({ value: item.id, label: item.title })),
+        ]}
+        onChange={(project) => void onBatch('move', project)}
+      />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } from '../api';
 import { Dialog } from './Dialog';
 import { ColorPicker } from './ColorPicker';
@@ -125,28 +126,26 @@ function ProjectFields({
 }) {
   return (
     <>
-      <label>
-        Parent project
-        <select value={fields.parentId} onChange={(event) => setField('parentId', event.target.value)}>
-          <option value="">No parent</option>
-          {catalog.projects
-            .filter((project) => project.id !== item?.id && !project.archived)
-            .map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.title}
-              </option>
-            ))}
-        </select>
-      </label>
+      <div className="catalog-field">
+        <Select
+          label="Parent project"
+          showLabel
+          value={fields.parentId}
+          options={[
+            { value: '', label: 'No parent' },
+            ...catalog.projects
+              .filter((project) => project.id !== item?.id && !project.archived)
+              .map((project) => ({ value: project.id, label: project.title })),
+          ]}
+          onChange={(parentId) => setField('parentId', parentId)}
+        />
+      </div>
       {item && (
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={fields.archived}
-            onChange={(event) => setField('archived', event.target.checked)}
-          />
-          Archived
-        </label>
+        <div className="catalog-check">
+          <Checkbox checked={fields.archived} onChange={(archived) => setField('archived', archived)}>
+            Archived
+          </Checkbox>
+        </div>
       )}
     </>
   );
@@ -163,25 +162,18 @@ function SectionProject({
   setField: SetField;
 }) {
   return (
-    <label>
-      Project
-      <select
-        required
-        value={fields.ownerProjectId}
-        onChange={(event) => setField('ownerProjectId', event.target.value)}
-      >
-        <option value="" disabled>
-          Select project
-        </option>
-        {catalog.projects
+    <div className="catalog-field">
+      <Select
+        label="Project"
+        showLabel
+        value={fields.ownerProjectId || null}
+        placeholder="Select project"
+        options={catalog.projects
           .filter((project) => !project.archived)
-          .map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.title}
-            </option>
-          ))}
-      </select>
-    </label>
+          .map((project) => ({ value: project.id, label: project.title }))}
+        onChange={(ownerProjectId) => setField('ownerProjectId', ownerProjectId)}
+      />
+    </div>
   );
 }
 
@@ -304,14 +296,11 @@ export function CatalogEditor({
         {kind === 'section' && <SectionProject catalog={catalog} fields={fields} setField={setField} />}
         {kind === 'filter' && <FilterQuery fields={fields} setField={setField} />}
         {kind !== 'section' && (
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={fields.favorite}
-              onChange={(event) => setField('favorite', event.target.checked)}
-            />
-            Add to favorites
-          </label>
+          <div className="catalog-check">
+            <Checkbox checked={fields.favorite} onChange={(favorite) => setField('favorite', favorite)}>
+              Add to favorites
+            </Checkbox>
+          </div>
         )}
         <footer className="dialog-footer">
           {item && (
@@ -323,7 +312,10 @@ export function CatalogEditor({
           <button type="button" className="secondary-button" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary-button" disabled={busy || !fields.title.trim()}>
+          <button
+            className="primary-button"
+            disabled={busy || !fields.title.trim() || (kind === 'section' && !fields.ownerProjectId)}
+          >
             {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>

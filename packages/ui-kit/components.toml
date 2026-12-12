@@ -76,6 +76,14 @@ mac = ["KitCheckbox", "KitCheckMark"]
 summary = "独立的是/否选项，或多选里的一项；圆形用于完成任务。"
 
 [[component]]
+id = "pills"
+name = "多选圆钮"
+group = "选择"
+css = [".pc-pills", ".pc-pill"]
+react = ["Pills"]
+summary = "一排可以同时选中的短选项（每周重复的星期几），每个一两个字，点一下开、再点一下关。"
+
+[[component]]
 id = "choice-cards"
 name = "选项卡片"
 group = "选择"

@@ -1,9 +1,16 @@
 import { useState } from 'react';
+import { Select } from '@ziyixi/ui-kit';
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { planningWeekStart } from '@ziyixi/planning-ui/domain';
 import { loggedTime, progressGroups, type GtdPeriod } from './model';
 import { CompletionMetrics } from './GtdMetrics';
 import { Routine, StepRow, TaskRow } from './GtdProgress';
+
+const ITEM_KINDS = [
+  { value: 'all', label: 'Tasks & Steps' },
+  { value: 'task', label: 'Tasks' },
+  { value: 'step', label: 'Steps' },
+];
 
 type ReportProps = {
   report: GtdReport;
@@ -133,11 +140,7 @@ export function GtdCompletion({ report, period, onOpenTask }: ReportProps) {
         <section>
           <div className="gtd-section-heading">
             <h2>Task progress</h2>
-            <select aria-label="Completion item type" value={kind} onChange={(event) => setKind(event.target.value)}>
-              <option value="all">Tasks &amp; Steps</option>
-              <option value="task">Tasks</option>
-              <option value="step">Steps</option>
-            </select>
+            <Select label="Completion item type" size="s" value={kind} options={ITEM_KINDS} onChange={setKind} />
           </div>
           <p className="gtd-note">Step progress shows current children; completion dates refer to this period.</p>
           <div className="gtd-progress-list">

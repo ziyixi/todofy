@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { pick, selectValue } from './kit';
 import { addRecord, stubPlanning, tasksToday, type Json, type PlanningState } from './planning-stub';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -31,7 +32,7 @@ test('GTD tabs keep the chosen month, date and area and reuse its report', async
   const period = page.getByRole('group', { name: 'GTD period' });
   await reportAfter(page, () => period.getByRole('button', { name: 'Month', exact: true }).click());
   await reportAfter(page, () => page.getByRole('button', { name: 'Previous month' }).click());
-  const selected = await reportAfter(page, () => page.getByRole('combobox', { name: 'GTD area' }).selectOption('work'));
+  const selected = await reportAfter(page, () => pick(page, 'GTD area', 'Work'));
   expect(selected.area).toBe('work');
   const dates = page.getByRole('navigation', { name: 'GTD date range' });
   const dateLabel = await dates.textContent();
@@ -48,7 +49,7 @@ test('GTD tabs keep the chosen month, date and area and reuse its report', async
     await expect(page).toHaveURL(new RegExp(`#/gtd/${name.toLowerCase()}$`, 'u'));
     await expect(dates).toHaveText(dateLabel!);
     await expect(period.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('combobox', { name: 'GTD area' })).toHaveValue('work');
+    await expect(selectValue(page, 'GTD area')).toHaveText('Work');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
     expect(reportReads(state)).toHaveLength(reads);
   }
@@ -138,7 +139,7 @@ test('a real Step completion keeps its parent context and recorded time in GTD',
     fullPage: true,
   });
 
-  await page.getByRole('combobox', { name: 'Completion item type' }).selectOption('step');
+  await pick(page, 'Completion item type', 'Steps');
   const flatStep = page.locator('.gtd-step-row').filter({
     has: page.getByRole('button', { name: 'Synthetic GTD completed Step' }),
   });

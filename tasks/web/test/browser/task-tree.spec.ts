@@ -1,6 +1,7 @@
 import { dragTask, beginTaskDrag, dropTaskOn } from './drag';
 import { createResource, readTask } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { kitSelect, pick } from './kit';
 
 function creator(request: APIRequestContext, resource = 'tasks') {
   return (task: Record<string, unknown>) => createResource(request, resource, task);
@@ -86,7 +87,7 @@ test('subtasks start folded and load only on expansion, with nested steps, editi
     name: 'Task details',
     exact: true,
   });
-  await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toBeVisible();
+  await expect(kitSelect(dialog, 'Planning stage')).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Task name', exact: true }).fill('Synthetic tree edited child');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -246,7 +247,7 @@ test('task details reorder both subtasks and steps by dragging and keep the save
     sort_order: 4,
   });
   await page.goto('/#/inbox');
-  await page.getByRole('combobox', { name: 'Sort tasks', exact: true }).selectOption({ label: 'Name' });
+  await pick(page, 'Sort tasks', 'Name');
   await page.getByText(parent.title, { exact: true }).click();
   const dialog = page.getByRole('dialog', {
     name: 'Task details',
@@ -501,7 +502,7 @@ test("an expanded branch deletes subtasks and steps at once, updates the parent'
   await input.press('Enter');
   await expect(list.getByText('Synthetic inline subtask', { exact: true })).toBeVisible();
   await expect(input).toHaveValue('');
-  await list.getByRole('combobox', { name: 'Child type', exact: true }).selectOption('step');
+  await pick(list, 'Child type', 'Step');
   await list.getByRole('textbox', { name: `New step of ${parent.title}`, exact: true }).fill('Synthetic inline step');
   await list.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(list.locator('.task-step-row').filter({ hasText: 'Synthetic inline step' })).toContainText('30m');

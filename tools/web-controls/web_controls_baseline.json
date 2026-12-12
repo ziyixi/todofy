@@ -31,67 +31,6 @@
     "checkbox": 1,
     "radio": 4
   },
-  "tasks/web/src/GoalsPage.tsx": {
-    "select": 1
-  },
-  "tasks/web/src/GtdPage.tsx": {
-    "select": 1
-  },
-  "tasks/web/src/components/CatalogEditor.tsx": {
-    "checkbox": 2,
-    "select": 2
-  },
-  "tasks/web/src/components/GoalDefinition.tsx": {
-    "checkbox": 1
-  },
-  "tasks/web/src/components/GoalEditor.tsx": {
-    "checkbox": 1,
-    "date-input": 2,
-    "select": 2
-  },
-  "tasks/web/src/components/LabelPicker.tsx": {
-    "checkbox": 1
-  },
-  "tasks/web/src/components/NotificationsDialog.tsx": {
-    "checkbox": 2,
-    "select": 2
-  },
-  "tasks/web/src/components/RecurrencePicker.tsx": {
-    "checkbox": 2,
-    "select": 3
-  },
-  "tasks/web/src/components/SchedulePicker.tsx": {
-    "date-input": 1
-  },
-  "tasks/web/src/components/StartAheadPicker.tsx": {
-    "select": 1
-  },
-  "tasks/web/src/components/TaskChildren.tsx": {
-    "select": 1
-  },
-  "tasks/web/src/components/TaskFields.tsx": {
-    "select": 1
-  },
-  "tasks/web/src/components/TaskPlanningFields.tsx": {
-    "select": 2
-  },
-  "tasks/web/src/components/TaskRow.tsx": {
-    "checkbox": 1
-  },
-  "tasks/web/src/components/TaskSelectionBar.tsx": {
-    "select": 3
-  },
-  "tasks/web/src/components/TaskTreeParts.tsx": {
-    "checkbox": 1,
-    "select": 2
-  },
-  "tasks/web/src/components/TaskWorkspace.tsx": {
-    "checkbox": 1,
-    "select": 1
-  },
-  "tasks/web/src/gtd/GtdCompletion.tsx": {
-    "select": 1
-  },
   "watch/web/src/app.ts": {
     "browser-dialog": 1
   },

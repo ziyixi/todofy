@@ -32,16 +32,12 @@
   gap: 12px;
   min-height: 40px;
 }
-.notifications-option .checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.notifications-option .pc-check {
   font-size: 14px;
 }
-.notifications-option select {
+.notifications-option .pc-select {
   width: 11rem;
   max-width: 55%;
-  font-size: 13px;
 }
 .notifications-devices {
   list-style: none;

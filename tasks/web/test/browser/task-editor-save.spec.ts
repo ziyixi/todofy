@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { kitSelect, pick } from './kit';
 import { seedTask, type SeededResource, csrfToken, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
@@ -67,7 +68,7 @@ test('description Done persists one task write and reopens as Markdown without a
   const markdown =
     '## Saved description\n\n**Complete draft** and [the guide](https://example.org/saved).\n\n- First saved item\n- Second saved item\n\nhttps://example.org/source\n\n![Omitted image](https://example.org/remote.png)';
   await input.fill(markdown);
-  await dialog.getByRole('combobox', { name: 'Planning stage', exact: true }).selectOption('weekly');
+  await pick(dialog, 'Planning stage', 'Week');
   const done = description.getByRole('button', { name: 'Done', exact: true });
   await done.click();
   await pending;
@@ -356,7 +357,7 @@ test('saving unchanged task and planning fields writes nothing and does not relo
     name: 'Task details',
     exact: true,
   });
-  await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toBeVisible();
+  await expect(kitSelect(dialog, 'Planning stage')).toBeVisible();
   await expect(page.locator('.category-count').first()).toBeVisible();
   const readsBefore = catalogReads;
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();

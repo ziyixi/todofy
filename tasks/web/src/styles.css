@@ -513,10 +513,8 @@ h1 {
   margin-bottom: 10px;
   font-size: 12px;
 }
-.selection-bar select {
+.selection-bar .pc-select {
   max-width: 170px;
-  padding: 4px;
-  font-size: 12px;
 }
 .error-message {
   background: var(--pc-danger-bg);
@@ -629,8 +627,9 @@ h1 {
   font-weight: 500;
   color: var(--muted);
 }
+/* The kit's own boxes (the time field's hours and minutes) draw themselves. */
 .task-properties select,
-.task-properties input {
+.task-properties input:not(.pc-time-part) {
   font-size: 13px;
   font-weight: 400;
   padding: 5px 6px;
@@ -798,28 +797,32 @@ h1 {
   width: min(430px, calc(100vw - 36px));
 }
 .catalog-form > label,
+.catalog-form > .catalog-field,
+.catalog-form > .catalog-check,
 .catalog-form > .field-hint {
   margin: 16px 20px;
 }
 .catalog-form input,
-.catalog-form textarea,
-.catalog-form select {
+.catalog-form textarea {
   color: var(--pc-fg-2);
   font-size: 13px;
+}
+/* The kit's fields take the form's own label look and its full width. */
+.catalog-form .pc-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.catalog-form .pc-select {
+  width: 100%;
+}
+.catalog-check .pc-check {
+  font-size: 12px;
 }
 .catalog-form input[type='color'] {
   width: 45px;
   height: 32px;
   padding: 3px;
-}
-.catalog-form .checkbox-label {
-  flex-direction: row;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-}
-.checkbox-label input {
-  accent-color: var(--accent);
 }
 .catalog-form .error-message {
   margin: 15px 20px;
@@ -948,11 +951,8 @@ h1 {
 }
 
 .sort-select {
-  padding: 4px 6px;
-  font-size: 11px;
-  color: var(--muted);
-  border-color: transparent;
-  max-width: 105px;
+  display: flex;
+  min-width: 0;
 }
 @media (max-width: 1100px) {
   .planning-ui {
@@ -1019,8 +1019,9 @@ h1 {
   color: var(--muted);
   white-space: nowrap;
 }
-.completed-toggle input {
-  accent-color: var(--accent);
+.completed-toggle .pc-check {
+  color: inherit;
+  font-size: inherit;
 }
 
 .advanced-properties > summary {

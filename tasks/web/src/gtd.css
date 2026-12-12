@@ -54,11 +54,6 @@
 .gtd-controls {
   gap: 18px;
 }
-.gtd-controls select,
-.gtd-section-heading select {
-  padding: 7px 10px;
-  font-size: 13px;
-}
 .gtd-period {
   border: 1px solid var(--line);
   border-radius: 5px;

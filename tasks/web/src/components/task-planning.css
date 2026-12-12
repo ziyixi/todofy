@@ -9,7 +9,7 @@
   gap: 20px;
   margin-bottom: 14px;
 }
-.task-planning-selects label {
+.task-planning-select {
   min-width: 0;
   display: grid;
   gap: 5px;
@@ -26,27 +26,12 @@
   stroke-width: 1.6;
 }
 .task-planning-select-control {
-  position: relative;
-  display: block;
+  display: flex;
   margin-left: 25px;
 }
-.task-planning-select-control select {
-  appearance: none;
-  width: 100%;
-  min-height: 34px;
-  padding: 6px 28px 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--pc-surface);
-  color: var(--pc-fg-2);
-  font-size: 14px;
-}
-.task-planning-select-control > svg {
-  position: absolute;
-  right: 10px;
-  top: 11px;
-  color: var(--muted);
-  pointer-events: none;
+.task-planning-select-control .pc-select {
+  flex: 1;
+  min-width: 0;
 }
 .task-planning-flags {
   margin: -6px 0 14px 25px;
@@ -61,8 +46,7 @@
   --plus-line: var(--line);
   padding-bottom: 16px;
 }
-.task-planning-fields .task-execution-mode legend,
-.task-planning-fields .task-execution-option > span,
+.task-planning-fields .task-execution-title,
 .task-planning-fields .task-execution-routine {
   font-size: 14px;
 }
@@ -78,10 +62,6 @@
   width: 50px;
   min-width: 0;
 }
-.start-ahead-controls select {
-  min-width: 0;
-  flex: 1;
-}
 .start-ahead-field small {
   font-size: 10px;
   line-height: 1.45;
@@ -91,7 +71,7 @@
   display: grid;
   gap: 5px;
 }
-.task-effort-field select {
+.task-effort-field .pc-select {
   min-width: 0;
 }
 .task-dependencies {

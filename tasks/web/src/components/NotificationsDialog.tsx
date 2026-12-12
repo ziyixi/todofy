@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { PushDevice, ReminderSettings } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { api, describeError } from '../api';
 import { pushState, thisDevice, turnOff, turnOn, type PushState } from '../push';
@@ -92,48 +93,28 @@ function ReminderOptions({ values, onChange }: { values: Values; onChange: (chan
       {/* feature: reminders.settings */}
       <h3>Reminders</h3>
       <div className="notifications-option">
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={values.timed}
-            onChange={(event) => onChange({ timed: event.target.checked })}
-          />
+        <Checkbox checked={values.timed} onChange={(timed) => onChange({ timed })}>
           Tasks with a time
-        </label>
-        <select
-          aria-label="When"
+        </Checkbox>
+        <Select
+          label="When"
           value={values.timedLeadMinutes}
           disabled={!values.timed}
-          onChange={(event) => onChange({ timedLeadMinutes: Number(event.target.value) })}
-        >
-          {LEADS.map(([minutes, label]) => (
-            <option key={minutes} value={minutes}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={LEADS.map(([value, label]) => ({ value, label }))}
+          onChange={(timedLeadMinutes) => onChange({ timedLeadMinutes })}
+        />
       </div>
       <div className="notifications-option">
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={values.dailySummary}
-            onChange={(event) => onChange({ dailySummary: event.target.checked })}
-          />
+        <Checkbox checked={values.dailySummary} onChange={(dailySummary) => onChange({ dailySummary })}>
           Summary of Today
-        </label>
-        <select
-          aria-label="Summary time"
+        </Checkbox>
+        <Select
+          label="Summary time"
           value={values.summaryHour}
           disabled={!values.dailySummary}
-          onChange={(event) => onChange({ summaryHour: Number(event.target.value) })}
-        >
-          {HOURS.map((hour) => (
-            <option key={hour} value={hour}>
-              {hourLabel(hour)}
-            </option>
-          ))}
-        </select>
+          options={HOURS.map((hour) => ({ value: hour, label: hourLabel(hour) }))}
+          onChange={(summaryHour) => onChange({ summaryHour })}
+        />
       </div>
     </section>
   );

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { kitSelect, pick, selectValue } from './kit';
 
 /**
  * Notifications on a phone (src/push.ts, NotificationsDialog): headless Chromium has no push service, so the page's
@@ -98,20 +99,20 @@ test('the reminder settings save each change and keep it', async ({ page }) => {
   let dialog = await openNotifications(page);
   const reminders = dialog.getByRole('region', { name: 'Reminders' });
   await expect(reminders.getByRole('checkbox', { name: 'Tasks with a time' })).toBeChecked();
-  await reminders.getByRole('combobox', { name: 'When' }).selectOption('15');
-  await reminders.getByRole('combobox', { name: 'Summary time' }).selectOption('7');
+  await pick(reminders, 'When', '15 minutes before');
+  await pick(reminders, 'Summary time', '7:00 AM');
   await reminders.getByRole('checkbox', { name: 'Summary of Today' }).uncheck();
-  await expect(reminders.getByRole('combobox', { name: 'Summary time' })).toBeDisabled();
+  await expect(kitSelect(reminders, 'Summary time')).toBeDisabled();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await page.reload();
   dialog = await openNotifications(page);
   const saved = dialog.getByRole('region', { name: 'Reminders' });
-  await expect(saved.getByRole('combobox', { name: 'When' })).toHaveValue('15');
-  await expect(saved.getByRole('combobox', { name: 'Summary time' })).toHaveValue('7');
+  await expect(selectValue(saved, 'When')).toHaveText('15 minutes before');
+  await expect(selectValue(saved, 'Summary time')).toHaveText('7:00 AM');
   await expect(saved.getByRole('checkbox', { name: 'Summary of Today' })).not.toBeChecked();
   await saved.getByRole('checkbox', { name: 'Summary of Today' }).check();
-  await saved.getByRole('combobox', { name: 'Summary time' }).selectOption('9');
-  await saved.getByRole('combobox', { name: 'When' }).selectOption('0');
+  await pick(saved, 'Summary time', '9:00 AM');
+  await pick(saved, 'When', 'At the time');
 });
 
 test('Safari in an iPhone tab explains the Home Screen step instead of a switch', async ({ browser }) => {

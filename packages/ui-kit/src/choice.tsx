@@ -55,6 +55,65 @@ export function Segmented<T extends string | number>({
   );
 }
 
+export interface Pill<T> {
+  value: T;
+  /** The pill's own text: a letter or two (M, Tu). */
+  short: string;
+  /** Its full name, read out (Monday). */
+  label: string;
+}
+
+export interface PillsProps<T> {
+  /** What is being chosen (the group's name). */
+  label: string;
+  options: readonly Pill<T>[];
+  /** The values that are on, in any order; onChange returns them in the options' order. */
+  values: readonly T[];
+  onChange: (values: T[]) => void;
+  /** At least one stays on: the last one on cannot be switched off. */
+  keepOne?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * Several short on/off choices in a row, any number on at once (a weekly repeat's days): round pills, accent when on.
+ */
+export function Pills<T extends string | number>({
+  label,
+  options,
+  values,
+  onChange,
+  keepOne,
+  disabled,
+}: PillsProps<T>) {
+  return (
+    <div className="pc-pills" role="group" aria-label={label}>
+      {options.map((option) => {
+        const on = values.includes(option.value);
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            className="pc-pill"
+            aria-label={option.label}
+            aria-pressed={on}
+            disabled={disabled || (keepOne === true && on && values.length === 1)}
+            onClick={() =>
+              onChange(
+                options
+                  .map((item) => item.value)
+                  .filter((value) => (value === option.value ? !on : values.includes(value))),
+              )
+            }
+          >
+            {option.short}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface ChoiceCard<T> {
   value: T;
   title: ReactNode;

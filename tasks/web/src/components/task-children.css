@@ -104,13 +104,6 @@
 .task-child-add .inline-add {
   padding: 4px 0;
 }
-.task-child-add .inline-add select {
-  padding: 4px;
-  max-width: 65px;
-  border: 1px solid var(--pc-border);
-  border-radius: 4px;
-  font-size: 11px;
-}
 
 .task-child-meta {
   display: flex;
