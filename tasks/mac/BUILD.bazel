@@ -23,9 +23,21 @@ py_test(
     main = "scripts/check_native_controls.py",
 )
 
+# Whatever lights up under the pointer takes the click on all of it, not only on its text (rule MAC-HIT-AREA).
+py_test(
+    name = "hit_areas_test",
+    srcs = ["scripts/check_hit_areas.py"],
+    data = [":sources"],
+    legacy_create_init = False,
+    main = "scripts/check_hit_areas.py",
+)
+
 test_suite(
     name = "check",
-    tests = [":native_controls_test"],
+    tests = [
+        ":hit_areas_test",
+        ":native_controls_test",
+    ],
 )
 
 source_audit_files(patterns = ["**"])

@@ -56,7 +56,7 @@ struct TaskListPage: View {
                                 .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.kitBare)
                             .padding(.leading, 24)
                             .padding(.top, 4)
                             .dropDestination(for: String.self) { ids, _ in
@@ -363,7 +363,7 @@ struct UpcomingAgenda: View {
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             .padding(.leading, 24)
             .accessibilityLabel("Add task on \(TaskDates.longDate(open))")
             .dropDestination(for: String.self) { ids, _ in drop(ids, on: open) }
@@ -385,7 +385,7 @@ struct UpcomingAgenda: View {
                 .padding(.vertical, 14)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
         }
     }
 
@@ -465,7 +465,7 @@ private struct WeekDayCard: View {
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.clear : Palette.line))
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .help(TaskDates.longDate(day))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -561,7 +561,7 @@ struct UpcomingBoard: View {
                 .padding(.horizontal, 2)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             .padding(.top, 4)
             .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
         }
@@ -721,7 +721,7 @@ struct CompletedHistory: View {
             if !error.isEmpty { Text(error).foregroundStyle(Palette.danger) }
             ForEach(items, id: \.id) { item in
                 HStack {
-                    Button(item.title) { Task { await model.openTask(item.taskId) } }.buttonStyle(.plain)
+                    Button(item.title) { Task { await model.openTask(item.taskId) } }.buttonStyle(.kitBare)
                     Spacer()
                     if let time = item.completeTime {
                         Text(time.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Palette.muted)

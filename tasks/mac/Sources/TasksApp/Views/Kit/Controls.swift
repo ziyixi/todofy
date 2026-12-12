@@ -142,6 +142,29 @@ private struct KitPlainBody: View {
     }
 }
 
+/// A button with no chrome of its own whose whole label, padding and spacers included, takes the click: the kit's
+/// replacement for `.plain`, which answers only on drawn pixels (rule MAC-HIT-AREA).
+struct KitBareStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        KitBareBody(configuration: configuration)
+    }
+}
+
+extension ButtonStyle where Self == KitBareStyle {
+    static var kitBare: KitBareStyle { KitBareStyle() }
+}
+
+private struct KitBareBody: View {
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+    }
+}
+
 /// A link-like text button in the accent colour ("Add step", "Retry").
 struct KitLinkStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -199,7 +222,7 @@ struct KitSegmented<Value: Hashable>: View {
                         }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -234,7 +257,7 @@ struct KitTabs<Value: Hashable>: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
             }
             Spacer(minLength: 0)
         }
@@ -258,7 +281,7 @@ struct KitCheckbox: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -302,7 +325,7 @@ struct KitSwitch: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .accessibilityLabel(label)
         .accessibilityValue(isOn ? "On" : "Off")
     }
@@ -325,7 +348,7 @@ struct KitChip: View {
                 Button(action: remove) {
                     Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold)).frame(width: 12, height: 12).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityLabel("Remove \(title)")
             }
         }

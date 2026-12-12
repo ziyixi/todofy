@@ -838,7 +838,7 @@ struct FilterPill: View {
             .overlay(Capsule().strokeBorder(selected ? Color.clear : Palette.line))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

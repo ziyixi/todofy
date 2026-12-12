@@ -213,7 +213,7 @@ struct SidebarItem: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             if let disclosure {
                 Button(action: toggle) {
                     Image(systemName: disclosure ? "chevron.down" : "chevron.right")
@@ -221,7 +221,7 @@ struct SidebarItem: View {
                         .frame(width: 18, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .foregroundStyle(Palette.subtle)
                 .accessibilityLabel("\(disclosure ? "Collapse" : "Expand") \(title)")
             }
@@ -233,6 +233,9 @@ struct SidebarItem: View {
         // The web uses 40px rows; a desktop window is shorter, so rows are a little tighter.
         .frame(height: small ? 28 : 32)
         .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
+        // The whole highlighted row opens it, not only the title: the padding around the buttons answers too.
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
         .onHover { hover = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -270,7 +273,7 @@ struct SidebarAddButton: View {
             .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Palette.hover : Color.clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .padding(.top, 4)
     }
@@ -294,7 +297,7 @@ struct SidebarGroup<Action: View>: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityLabel("\(open.wrappedValue ? "Collapse" : "Expand") \(title)")
             } else {
                 Text(title)
@@ -376,7 +379,7 @@ private struct SidebarRail: View {
                     .background(Circle().fill(Palette.accent))
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             .help("Add task")
             .accessibilityLabel("Add task")
             .padding(.bottom, 6)
