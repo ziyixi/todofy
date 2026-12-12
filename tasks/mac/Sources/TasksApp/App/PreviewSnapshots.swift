@@ -70,9 +70,11 @@ enum PreviewSnapshots {
             }
             // The date panel over the details, as the Date row opens it.
             if let root = Overlays.shared.root {
-                let width = root.bounds.width
+                // Beside the dialog's right column, where the Date property sits.
+                let dialog = DetailsDialog.size(in: root.bounds.size)
+                let column = (root.bounds.width + dialog.width) / 2 - 272
                 let today = model.today
-                Overlays.shared.show("snapshot-date", at: CGRect(x: max(8, width - 404 - 20 - 300), y: 150, width: 0, height: 0)) {
+                Overlays.shared.show("snapshot-date", at: CGRect(x: max(8, column - 300), y: 150, width: 0, height: 0)) {
                     DatePanel(value: DateChoice(date: today, time: "14:00", rule: "RRULE:FREQ=WEEKLY"), showsTime: true,
                               showsRepeat: true) { _, _ in }
                 }
