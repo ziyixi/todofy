@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button, Checkbox, IconButton, Pager, Segmented, Switch, Tabs, TextField, moveIndex } from '../src/index.ts';
 
@@ -19,6 +19,12 @@ describe('buttons', () => {
     const cancel = screen.getByRole('button', { name: '取消' });
     expect(cancel).not.toHaveAttribute('data-kind');
     expect(cancel).toHaveAttribute('data-size', 's');
+  });
+
+  it('hand their element to a ref, so a popover can hang from one', () => {
+    const anchor = createRef<HTMLButtonElement>();
+    render(<Button ref={anchor}>本周进度</Button>);
+    expect(anchor.current).toBe(screen.getByRole('button', { name: '本周进度' }));
   });
 
   it('name an icon button and mark it pressed', () => {

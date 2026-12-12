@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 export type ButtonKind = 'primary' | 'secondary' | 'tint' | 'quiet' | 'danger' | 'danger-quiet';
 
@@ -12,6 +12,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Fill the container's width (a dialog's single action on a phone). */
   wide?: boolean;
   children?: ReactNode;
+  /** The button element (a popover's anchor). */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** A button of the kit. It is `type="button"` unless a form submit is asked for. */

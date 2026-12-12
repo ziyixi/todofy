@@ -533,7 +533,7 @@
 
 .pc-field > input::placeholder,
 .pc-field > textarea::placeholder {
-  color: var(--pc-tick);
+  color: var(--pc-subtle);
 }
 
 .pc-field:focus-within {
@@ -586,8 +586,9 @@
   text-overflow: ellipsis;
 }
 
+/* The quietest word colour that still reads at 4.5:1; --pc-tick is for marks only. */
 .pc-select-value[data-empty] {
-  color: var(--pc-tick);
+  color: var(--pc-subtle);
 }
 
 .pc-select-chevron {
