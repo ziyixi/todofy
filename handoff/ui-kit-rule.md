@@ -16,6 +16,8 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
   `tools/rules/rules.toml`, cited in AGENTS.md, noted in the kit's README.
 - Fleet on the kit: the node choice is `Select`, the time range `Segmented` (the hand-drawn select and radio CSS
   is gone); Vite dedupes React because the kit is linked with React as a peer (as the site does).
+- Todofy on the kit: both model choices and the digest's top-N are `Select` (a test helper `choose` drives it);
+  the kit's `Select` gained `firstFocus` (a dialog's first focus, through `data-autofocus`).
 
 ## Next
 
@@ -28,4 +30,4 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
 ## Evidence
 
 - Local Bazel: `//tools/web-controls/...`, `//.github/scripts:audit_test`, `//.github/scripts:docs_test`,
-  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...` (with `ui_check`).
+  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...` and `//todofy/web/...` (with `ui_check`).

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { GetModelSettingsResponse } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
+import { Select, type SelectOption } from '@ziyixi/ui-kit';
 import { todofy, newRequestId } from '../api/client';
 import { Button, ErrorPanel, Loading, Section } from './ui';
 
@@ -30,36 +31,23 @@ function Choices({ data }: { data: GetModelSettingsResponse }) {
     },
   });
   const options = data.models.filter((model) => model.kind === 'text');
-  const choices = (selected: string) => (
-    <>
-      {!options.some((model) => model.id === selected) && (
-        <option value={selected} disabled>
-          {selected} · 目录不可用
-        </option>
-      )}
-      {options.map((model) => (
-        <option key={model.id} value={model.id} disabled={!model.configured}>
-          {model.displayName || model.id} · {PROVIDERS[model.provider] || model.provider} ({model.id})
-          {model.configured ? '' : ' · 未配置'}
-        </option>
-      ))}
-    </>
-  );
+  const choices = (selected: string): SelectOption<string>[] => [
+    ...(options.some((model) => model.id === selected)
+      ? []
+      : [{ value: selected, label: `${selected} · 目录不可用`, disabled: true }]),
+    ...options.map((model) => ({
+      value: model.id,
+      label:
+        `${model.displayName || model.id} · ${PROVIDERS[model.provider] || model.provider} (${model.id})` +
+        (model.configured ? '' : ' · 未配置'),
+      disabled: !model.configured,
+    })),
+  ];
   const configured = (selected: string) => options.some((model) => model.id === selected && model.configured);
   return (
     <div className="stack">
-      <label className="field">
-        逐封邮件摘要
-        <select value={email} onChange={(event) => setEmail(event.target.value)}>
-          {choices(email)}
-        </select>
-      </label>
-      <label className="field">
-        日报与推荐
-        <select value={report} onChange={(event) => setReport(event.target.value)}>
-          {choices(report)}
-        </select>
-      </label>
+      <Select label="逐封邮件摘要" showLabel value={email} options={choices(email)} onChange={setEmail} />
+      <Select label="日报与推荐" showLabel value={report} options={choices(report)} onChange={setReport} />
       <p className="muted small">
         只影响之后的新计算；已完成的邮件和日报保留。所有模型共用现有的每日 token 预算。 Codex 使用订阅，OpenAI、Claude
         和 Gemini 按 API 计费，费用见 Model Router。Codex 或 OpenAI API 失败时不会改用 Gemini。

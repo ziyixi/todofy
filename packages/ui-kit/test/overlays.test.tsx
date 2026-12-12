@@ -65,6 +65,22 @@ describe('select', () => {
     await userEvent.keyboard('{End}{Enter}');
     expect(onPick).toHaveBeenCalledWith('home');
   });
+
+  it('shows its label beside the trigger and can take the first focus in a dialog', () => {
+    render(
+      <Select
+        label="推荐数量"
+        showLabel
+        firstFocus
+        value="3"
+        options={[{ value: '3', label: '前 3 项' }]}
+        onChange={() => {}}
+      />,
+    );
+    const trigger = screen.getByLabelText('推荐数量');
+    expect(trigger).toHaveTextContent('前 3 项');
+    expect(trigger).toHaveAttribute('data-autofocus');
+  });
 });
 
 describe('menus', () => {

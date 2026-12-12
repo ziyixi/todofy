@@ -158,12 +158,6 @@
   "tasks/web/src/gtd/GtdCompletion.tsx": {
     "select": 1
   },
-  "todofy/web/src/components/ModelSettings.tsx": {
-    "select": 2
-  },
-  "todofy/web/src/pages/DigestPage.tsx": {
-    "select": 1
-  },
   "watch/web/src/app.ts": {
     "browser-dialog": 1
   },

@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { getByLabelText, render, screen } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
 import { createQueryClient } from '../queryClient';
@@ -122,6 +123,17 @@ export function mockApi(handlers: Record<string, Handler>) {
   vi.stubGlobal('fetch', fetchMock);
 
   return { calls, fetchMock };
+}
+
+/** Picks `option` in the kit's Select labelled `label`: its button opens a list of options outside the page flow. */
+export async function choose(
+  user: UserEvent,
+  label: string,
+  option: string | RegExp,
+  scope: HTMLElement = document.body,
+) {
+  await user.click(getByLabelText(scope, label));
+  await user.click(screen.getByRole('option', { name: option }));
 }
 
 export function renderApp(path: string) {
