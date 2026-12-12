@@ -250,6 +250,12 @@ function addSpend(key: string, monthSuffix: string, cost: number, recordedInD1: 
   });
 }
 
+/**
+ * A private caller's output cap: a dense passage's reading, thinking included, runs past 8,192 tokens (owner
+ * 2026-12-12: the private jobs' claims-first reading).
+ */
+const PRIVATE_MAX_OUTPUT_TOKENS = 16_000;
+
 function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
   const policy = privateCaller(app);
   if (policy) {
@@ -258,9 +264,12 @@ function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
       req.allowFallback ||
       !Number.isInteger(req.maxOutputTokens) ||
       req.maxOutputTokens < 128 ||
-      req.maxOutputTokens > 8192
+      req.maxOutputTokens > PRIVATE_MAX_OUTPUT_TOKENS
     )
-      invalid('INVALID_PARAMETER', 'Use one independent generation with an output token cap between 128 and 8192.');
+      invalid(
+        'INVALID_PARAMETER',
+        `Use one independent generation with an output token cap between 128 and ${String(PRIVATE_MAX_OUTPUT_TOKENS)}.`,
+      );
     if (!policy.generateModels.has(req.model))
       throw new RpcError(
         Code.PERMISSION_DENIED,
@@ -738,7 +747,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
   return result?.response ?? new Response(null, { status: 404 });
 }
 
-/** A private batch's most entries: all their results fit one answer, each output capped at 8192 tokens. */
+/** A private batch's most entries: all their results fit one answer, each output capped at 16,000 tokens. */
 const MAX_BATCH_ENTRIES = 100;
 /** The provider's custom_id (https://platform.claude.com/docs/en/build-with-claude/batch-processing). */
 const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
