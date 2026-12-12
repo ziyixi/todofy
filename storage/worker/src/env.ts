@@ -25,10 +25,14 @@ export interface Env {
   readonly VPS_BACKUP_KEY?: string;
   /** The code backup workflow's machine key (code-backup.ts), derived at deploy from the Fleet report key; absent, none. */
   readonly CODE_BACKUP_KEY?: string;
+  /** The KV store's backup key (kv-backup.ts), derived at deploy from the Fleet report key; create-only, absent none. */
+  readonly KV_BACKUP_KEY?: string;
   /** While the Fleet key changes: the key derived from the previous one, also accepted; one space (cleared) otherwise. */
   readonly VPS_BACKUP_KEY_PREVIOUS?: string;
   /** The same for the code backup's key. */
   readonly CODE_BACKUP_KEY_PREVIOUS?: string;
+  /** The same for the KV backup's key. */
+  readonly KV_BACKUP_KEY_PREVIOUS?: string;
   readonly PUBLIC_HOST?: string;
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;

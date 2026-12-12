@@ -6,7 +6,7 @@
  * calls to a scan run's 41 subrequests, and arms the Alarm for the earliest due time again.
  * A restore runs alone: while one is unfinished no other job is due.
  */
-export const JOBS = ['restore', 'backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy'] as const;
+export const JOBS = ['restore', 'backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy', 'kv_copy'] as const;
 export type Job = (typeof JOBS)[number];
 export type Dues = Readonly<Record<Job, number>>;
 

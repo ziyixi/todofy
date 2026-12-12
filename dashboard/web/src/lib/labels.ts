@@ -162,6 +162,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   restore_drill_stale: '恢复演练过期',
   vps_backup_stale: 'VPS 备份过旧',
   vps_copy_stale: 'VPS 备份副本过旧',
+  kv_backup_stale: 'KV 存储备份过旧',
+  kv_copy_stale: 'KV 存储备份副本过旧',
   code_backup_stale: '代码仓库备份过旧',
   code_drill_stale: '代码仓库恢复演练过期',
   machine_auth_refused: '存储拒绝了大量未知密钥',

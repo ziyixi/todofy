@@ -387,6 +387,7 @@ export async function harness(
   options: {
     readonly drills?: boolean;
     readonly vpsKey?: string;
+    readonly kvKey?: string;
     readonly codeKey?: string;
     readonly retention?: string;
   } = {},
@@ -445,6 +446,7 @@ export async function harness(
               BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}',
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
+              ...(options.kvKey === undefined ? {} : { KV_BACKUP_KEY: options.kvKey }),
               ...(options.codeKey === undefined ? {} : { CODE_BACKUP_KEY: options.codeKey }),
               ...(options.retention === undefined ? {} : { BACKUP_ROLLING_RETENTION: options.retention }),
             },
