@@ -166,6 +166,14 @@ check = ["tasks/mac/scripts/check_hit_areas.py"]
 fix = "Use .buttonStyle(.kitBare) for chrome-less buttons; give a hovered row .contentShape(Rectangle()) and .onTapGesture with its main action (inner buttons keep theirs), or mark a hover that only reveals buttons with // hit-area: <why>"
 
 [[rule]]
+id = "UI-KIT"
+rule = "网页界面的控件用组件库（@ziyixi/ui-kit，纯 TS 用 @ziyixi/ui-dom）画，不再新增浏览器自带的下拉框、日期/时间框、勾选框、单选框和 confirm/alert/prompt 窗口；旧的用量只减不增。组件库登记的 Mac 名字必须在 Swift 源码里真有声明。"
+config = ["packages/ui-kit/components.toml"]
+check = ["tools/web-controls/check_web_controls.py"]
+ledger = ["tools/web-controls/web_controls_baseline.json"]
+fix = "Use the kit (Select, Checkbox or Switch, Segmented for a radio group, useKit().confirm; @ziyixi/ui-dom builders in plain TypeScript); a control the kit lacks joins packages/ui-kit first. After removing old ones: python3 tools/web-controls/check_web_controls.py --write-baseline"
+
+[[rule]]
 id = "LEAN-CONTRACT"
 rule = "跨系统的接口规则写在 contracts/<名字>-vN/ 的 Lean 文件里：证明不靠 sorry 或新公理，导出用例前先抓住预设的坏实现，每个实现的测试每次都回放这些用例；改规则开新版本，豁免只减不增。"
 config = ["tools/bazel/lean/defs.bzl"]

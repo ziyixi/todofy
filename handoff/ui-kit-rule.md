@@ -1,0 +1,29 @@
+# Rule UI-KIT, and the component library site behind Access
+
+Branch: claude/project-thread-wdu6nt
+Status: in progress
+Updated: 2026-12-12
+
+Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.md`).
+
+## Done
+
+- Rule UI-KIT (`tools/web-controls/check_web_controls.py`, `//tools/web-controls:check`, in `//tools:check`):
+  counts the browser's own select boxes, date/time inputs, check boxes, radio buttons and
+  `window.confirm`/`alert`/`prompt` per file in every web interface's TypeScript and HTML (the kit, its site, the
+  website, tests and tooling are exempt); `web_controls_baseline.json` froze 109 uses in 51 files, counts only fall.
+  The same check holds every Mac name in `packages/ui-kit/components.toml` to a Swift declaration. Registered in
+  `tools/rules/rules.toml`, cited in AGENTS.md, noted in the kit's README.
+
+## Next
+
+1. After Infra apply creates the site's Access application: record its id and AUD in `config/resources.toml`
+   (`[access_app_ids]`, `[access_audiences]` "ui"), run the generators (`tools/cloud-config/generate.py`,
+   `tools/service-catalog/catalog.py`, `tools/service-catalog/inventory.py --generate`), raise
+   `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and check the site through Access.
+2. Move the apps onto the kit one by one; each lowers the ledger with `--write-baseline`.
+
+## Evidence
+
+- Local Bazel: `//tools/web-controls/...`, `//.github/scripts:audit_test`, `//.github/scripts:docs_test`,
+  `//packages/ui-kit:check`, `//ui:check`.

@@ -34,6 +34,8 @@ test_suite(
         "//tools/service-catalog:check",
         "//tools/vps-bootstrap:check",
         "//tools/vps-release:check",
+        "//tools/web-controls:check",
+        "//tools/web-controls:test_check_web_controls",
     ],
 )
 
@@ -116,6 +118,7 @@ source_audit_files(
         "//tools/ui-check:source_audit_files",
         "//tools/vps-bootstrap:source_audit_files",
         "//tools/vps-release:source_audit_files",
+        "//tools/web-controls:source_audit_files",
         "//tools/worker-test:source_audit_files",
         "//tools/workerd-cpu:source_audit_files",
     ],
