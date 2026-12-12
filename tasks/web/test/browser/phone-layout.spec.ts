@@ -87,7 +87,9 @@ test('on a phone the add button opens quick add above the page, which adds tasks
   await details.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  // Today in the app's time zone, not UTC: between their midnights the two dates differ.
+  const catalog = (await (await request.get('/api/tasks/v1/catalog')).json()) as { time_zone?: string };
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: catalog.time_zone || 'UTC' }).format(new Date());
   const found = await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(run)}`);
   const titles = ((await found.json()) as { tasks: { title: string; due_date: string }[] }).tasks
     .map((task) => `${task.title} ${task.due_date}`)
