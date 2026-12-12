@@ -157,6 +157,39 @@ class Kubernetes(unittest.TestCase):
                 self.client.patch(kind, name, change)
         self.assertEqual(self.calls, [])
 
+    def test_a_convergence_restart_owns_one_template_annotation_of_a_declared_deployment(self):
+        self.client.restart("newsletter", "2026-12-12T16:00:00Z")
+        ((path, method, options, _, _),) = self.calls
+        self.assertEqual((path, method), ("/apis/apps/v1/namespaces/{namespace}/deployments/{name}", "PATCH"))
+        self.assertEqual(options["path_params"], {"namespace": "personal-cloud", "name": "newsletter"})
+        self.assertEqual(options["query_params"], [("fieldManager", "personal-cloud-convergence"), ("force", "true")])
+        self.assertEqual(options["header_params"]["Content-Type"], "application/apply-patch+yaml")
+        self.assertEqual(
+            options["body"],
+            {
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "metadata": {"namespace": "personal-cloud", "name": "newsletter"},
+                "spec": {
+                    "template": {
+                        "metadata": {
+                            "annotations": {"personal-cloud.ziyixi.science/restarted-at": "2026-12-12T16:00:00Z"}
+                        }
+                    }
+                },
+            },
+        )
+        self.calls.clear()
+        for deployment, stamp in (
+            ("platform-runtime", "2026-12-12T16:00:00Z"),
+            ("newsletter-config-sync", "2026-12-12T16:00:00Z"),
+            ("newsletter", ""),
+            ("newsletter", "x" * 65),
+        ):
+            with self.subTest(deployment=deployment), self.assertRaises(ValueError):
+                self.client.restart(deployment, stamp)
+        self.assertEqual(self.calls, [])
+
     def test_host_origin_and_nodes_are_fixed_readonly_sdk_operations(self):
         host = Client(
             "personal-cloud",

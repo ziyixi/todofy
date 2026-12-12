@@ -17,7 +17,8 @@ traces Lean exports.
 - **checkpoint** (the controller, on the active release only): a new phase and checkpoint, the revision up by one;
   `ready` at `done` when verified.
 - **hold** (the controller): `held` or `failed`, at the checkpoint it reached.
-- **resume** (Actions, naming the revision it read as the etag): a retried continuation identity answers the same,
+- **resume** (Actions, or the controller itself after the retry time its intent declares, naming the revision it read
+  as the etag): a retried continuation identity answers the same,
   or `RESUME_CONFLICT` if it named another release or revision; then `RELEASE_NOT_FOUND`, `ETAG_MISMATCH`, and
   `RELEASE_NOT_HELD` unless the release is held or failed; it goes back to `accepted` at the same checkpoint.
 - **reconcile** (naming the newest release and its revision): a retried reconciliation answers the same, or

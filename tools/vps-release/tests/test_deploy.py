@@ -293,12 +293,88 @@ class ActionDeployment(unittest.TestCase):
                 raise httpx.ReadTimeout("synthetic response lost", request=request)
             return httpx.Response(200, json=to_wire(release("held", error_code="DRAIN_UNKNOWN")))
 
-        with self.assertRaisesRegex(ReleaseFailure, "DRAIN_UNKNOWN"):
+        # The daemon continues a stopped release by itself: the client observes it for the whole budget, and reports
+        # the code it is still stopped with at the end, never resuming it itself.
+        with self.assertRaisesRegex(ReleaseFailure, "^DRAIN_UNKNOWN$"):
             self.client(handler).execute(SHA, DIGESTS)
-        self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0].url, requests[1].url)
         self.assertEqual(requests[0].content, requests[1].content)
+        self.assertTrue(all(request.method == "GET" for request in requests[2:]))
         self.assertTrue(all(not request.url.path.endswith(":resume") for request in requests))
+
+    def test_a_release_the_daemon_continues_by_itself_is_observed_until_ready(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(node()))
+            stopped = len(requests) <= 20
+            return httpx.Response(
+                200, json=to_wire(release("held", error_code="RELEASE_HELD") if stopped else release())
+            )
+
+        self.assertEqual(self.client(handler).execute(SHA, DIGESTS), release())
+        self.assertTrue(all(not request.url.path.endswith(":resume") for request in requests))
+
+    def test_a_create_waits_while_an_earlier_release_holds_the_slot(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(node()))
+            if request.method == "POST" and len(requests) <= 3:
+                return httpx.Response(
+                    409,
+                    json={
+                        "error": {
+                            "code": 9,
+                            "message": "synthetic",
+                            "status": "FAILED_PRECONDITION",
+                            "details": [
+                                {
+                                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                                    "reason": "RELEASE_HELD",
+                                    "domain": "platform.ziyixi.science",
+                                }
+                            ],
+                        }
+                    },
+                )
+            return httpx.Response(200, json=to_wire(release()))
+
+        self.assertEqual(self.client(handler).execute(SHA, DIGESTS), release())
+        creates = [request for request in requests if request.method == "POST"]
+        self.assertEqual(len(creates), 4)
+        self.assertEqual({request.content for request in creates}, {creates[0].content})
+
+    def test_a_create_refused_for_another_reason_is_not_retried(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(
+                409,
+                json={
+                    "error": {
+                        "code": 10,
+                        "message": "synthetic",
+                        "status": "ABORTED",
+                        "details": [
+                            {
+                                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                                "reason": "RELEASE_CONFLICT",
+                                "domain": "platform.ziyixi.science",
+                            }
+                        ],
+                    }
+                },
+            )
+
+        with self.assertRaisesRegex(ReleaseFailure, "^RELEASE_CONFLICT$"):
+            self.client(handler).execute(SHA, DIGESTS)
+        self.assertEqual(len(requests), 1)
 
     def test_explicit_resume_uses_current_etag_stable_attempt_and_the_same_release(
         self,

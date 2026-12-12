@@ -27,6 +27,9 @@ uncertain，继续阻止 freeze。只有服务取得原有独占目录锁、确�
 启动恢复才把残留活动记为 interrupted（closing 活动在会话确认关闭后直接删除），并由原恢复逻辑保存供应商 unknown。
 这避免取消 `to_thread` 等操作后误称后台工作已结束。异常情况下须停止旧服务及其子进程（容器退出或受管理的进程组），在
 同一数据库重启并保持 gate，再重新核对冻结；不能删活动记录或另启第二进程绕过锁。
+这次重启由部署守护进程按 `platform/intent.toml` 自己做：drain 只剩这种残留活动（没有运行中的 edition、workflow
+attempt、packet、投递、Notion 写入或采集）持续 `drain.stale_seconds` 后，它依次滚动重启 Codex gateway 与 Newsletter
+的 Deployment，排空随后继续（平台部署 README 的 “Convergence”）。
 
 gate 与操作回执没有 TTL，不会因为请求超时、进程重启或一天过去自动恢复。
 `begin` 同键重复返回原操作；已 resumed 的旧键不会创建新一轮 drain。

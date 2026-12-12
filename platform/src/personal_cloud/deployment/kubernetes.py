@@ -9,6 +9,8 @@ from kubernetes import client
 from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import HTTPError
 
+from .intent import RESTARTABLE
+
 RESOURCES = {
     "Deployment": ("/apis/apps/v1", "deployments"),
     "CronJob": ("/apis/batch/v1", "cronjobs"),
@@ -19,6 +21,8 @@ RESOURCES = {
 }
 DEFAULT_TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 DEFAULT_CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+# The Pod template annotation a convergence restart sets (Kube.restart); a new value rolls the Deployment.
+RESTARTED_AT = "personal-cloud.ziyixi.science/restarted-at"
 
 
 class DependencyUnavailable(RuntimeError):
@@ -36,6 +40,7 @@ class Kube(Protocol):
     def apply(self, resource: dict) -> None: ...
     def dry_run(self, resource: dict, *, timeout: float = 10) -> dict: ...
     def patch(self, kind: str, name: str, change: dict) -> None: ...
+    def restart(self, deployment: str, stamp: str) -> None: ...
     def get(self, kind: str, name: str, *, timeout: float = 10) -> dict: ...
     def close(self) -> None: ...
 
@@ -197,6 +202,28 @@ class Client:
             },
             query=[
                 ("fieldManager", "personal-cloud-runtime-status"),
+                ("force", "true"),
+            ],
+            content_type="application/apply-patch+yaml",
+        )
+
+    def restart(self, deployment: str, stamp: str) -> None:
+        """Roll a declared Deployment (intent.RESTARTABLE) to new Pods, as `kubectl rollout restart` does: one Pod
+        template annotation owned by its own apply manager, which neither the manifests nor the status fields hold."""
+        if deployment not in RESTARTABLE or not isinstance(stamp, str) or not 1 <= len(stamp) <= 64:
+            raise ValueError("invalid_runtime_restart")
+        self._call(
+            "Deployment",
+            "PATCH",
+            name=deployment,
+            body={
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "metadata": {"namespace": self.namespace, "name": deployment},
+                "spec": {"template": {"metadata": {"annotations": {RESTARTED_AT: stamp}}}},
+            },
+            query=[
+                ("fieldManager", "personal-cloud-convergence"),
                 ("force", "true"),
             ],
             content_type="application/apply-patch+yaml",

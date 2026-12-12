@@ -1,0 +1,22 @@
+# The VPS runtime's declared desired state. The release daemon (platform-runtime) converges toward it on every tick: it
+# compares what it observes with this file and takes the next step itself. A blocked release continues by itself after
+# `retry_seconds`, and the remedies below run without a person; nothing waits for a manual resume. CI only names the
+# revision to converge to (each main release). The image bakes this file beside the package
+# (personal_cloud/intent.toml); src/personal_cloud/deployment/intent.py reads it, README "Convergence" explains it.
+version = 1
+
+[release]
+# A held or failed release continues by itself this long after it stopped, at the checkpoint it reached.
+retry_seconds = 300
+
+[drain]
+# How long a release waits for Newsletter's tracked work to finish before it stops (and, after retry_seconds,
+# continues waiting).
+wait_seconds = 600
+# Tracked activity with no running edition, workflow attempt, delivery, Notion write or collection run behind it is
+# left over from a process that lost track of it (an activity left uncertain); only a new process settles it. Once a
+# release has seen only such activity for this long, it restarts these Deployments in this order and keeps draining.
+# The Codex gateway goes first: it keeps execution contexts in memory, so its restart ends a turn its own close cannot,
+# and the Newsletter's startup close of that context is then answered.
+stale_seconds = 300
+restart = ["codex-gateway", "newsletter"]

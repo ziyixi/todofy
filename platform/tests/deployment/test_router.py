@@ -36,9 +36,10 @@ class StartupState(unittest.TestCase):
         )
         environment.start()
         self.addCleanup(environment.stop)
-        for name in ("Controller", "Client", "AdmissionClient", "Renderer"):
+        self.patched = {}
+        for name in ("Controller", "Client", "AdmissionClient", "Renderer", "load_intent"):
             replacement = patch("personal_cloud.deployment.router." + name)
-            replacement.start()
+            self.patched[name] = replacement.start()
             self.addCleanup(replacement.stop)
         self.config = SimpleNamespace(namespace="synthetic")
 
@@ -60,6 +61,11 @@ class StartupState(unittest.TestCase):
         self.assertEqual(marker.read_text(), "retained")
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
         self.assertEqual({item.name for item in directory.iterdir()}, {"synthetic-state"})
+
+    def test_the_controller_converges_toward_the_baked_intent(self):
+        create_router(self.config, object()).close()
+        self.patched["load_intent"].assert_called_once_with()
+        self.assertIs(self.patched["Controller"].call_args.kwargs["intent"], self.patched["load_intent"].return_value)
 
     def test_startup_preserves_an_existing_file_at_the_reserved_directory(self):
         self.state_dir.mkdir()

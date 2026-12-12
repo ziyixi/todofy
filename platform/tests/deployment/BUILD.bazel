@@ -273,6 +273,32 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "deployment_test_convergence",
+    size = "small",
+    srcs = ["test_convergence.py"],
+    data = [
+        "//platform:intent.toml",
+        "//platform:manifests",
+        "//platform:pyproject.toml",
+    ],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+        "../status_daemon",
+    ],
+    modules = ["tests.deployment.test_convergence"],
+    deps = [
+        ":fixtures",
+        ":package",
+        "//platform/src/personal_cloud/deployment:controller",
+        "//platform/src/personal_cloud/deployment:intent",
+        "//proto:python_runtime",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
 # store.py's ledger against contracts/release-ledger-v1's traces (built by Lean, so Linux x86-64 only).
 unittest_test(
     name = "deployment_test_release_ledger_contract",
@@ -322,6 +348,7 @@ test_suite(
     name = "tests",
     tests = [
         ":deployment_test_codex_gateway",
+        ":deployment_test_convergence",
         ":deployment_test_k3s_acceptance",
         ":deployment_test_kubernetes",
         ":deployment_test_ops_commands",

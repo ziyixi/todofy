@@ -17,6 +17,7 @@ from ziyixi_proto.wire_json import WireJsonError, to_wire
 from ..status_daemon.config import Configuration
 from .admission import Client as AdmissionClient
 from .controller import Controller, Reads
+from .intent import load as load_intent
 from .kubernetes import DEFAULT_CA, DEFAULT_TOKEN, Client
 from .resources import Renderer
 from .store import Store
@@ -147,6 +148,7 @@ def create_router(config: Configuration, read_service: Reads) -> Router:
         Renderer(config),
         reads=read_service,
         process_request_id=os.environ.get("PLATFORM_RELEASE_REQUEST_ID", ""),
+        intent=load_intent(),
     )
     controller.start()
     return Router(controller, token)
