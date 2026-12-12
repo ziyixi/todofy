@@ -381,7 +381,7 @@ function setup(
     effort: request.effort || (haiku && !conversation ? 'low' : 'medium'),
     maxOutputTokens: request.maxOutputTokens || (conversation ? 64_000 : haiku ? 4096 : 16_384),
     allowFallback: request.allowFallback ?? false,
-    thinkingOff: request.thinkingOff ?? false,
+    thinkingOff: request.thinkingOff,
   };
   if (
     !context.route.efforts.includes(parameters.effort) ||
