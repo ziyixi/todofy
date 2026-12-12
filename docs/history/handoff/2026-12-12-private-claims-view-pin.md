@@ -14,6 +14,10 @@ Archived: 2026-12-12
   ended weighs against it only when it is newer than every passage affirming it, and the conflict search no longer
   counts such an ending as a contradiction.
 
+- The pin also carries the private repository's lint and format parity and a fix to its backup manifest check: the
+  application's backup manifest may name up to 64 tables (was 32, which the claims tables passed, so the snapshot
+  after the previous release was refused).
+
 ## Remaining
 
 - Release with the application's next release run: its gateway and its batch jobs release together, since the
