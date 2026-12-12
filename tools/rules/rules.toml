@@ -137,6 +137,12 @@ check = ["tools/handoff/handoff_check.py"]
 fix = "python3 tools/handoff/handoff_check.py --repo . names each file, line and rule (R0–R8)."
 
 [[rule]]
+id = "DOCS"
+rule = "docs/history/ 之外的 Markdown 里，相对链接与图片指向仓库里的文件或目录，锚点是目标文件里的标题，代码块围栏单独成行且闭合；根 AGENTS.md 的索引链接每个 AGENTS.md 和每个没有 AGENTS.md 的应用的 README，每个 AGENTS.md 旁有一份只导入它的 CLAUDE.md。"
+check = [".github/scripts/doc_links.py", ".github/scripts/docs_audit.py"]
+fix = "Point the link at the moved file or heading (git log --follow names a renamed file), put the fence on its own line; link a new AGENTS.md from the root index and copy CLAUDE.md beside it unchanged. Then: python3 -m unittest discover -s .github/scripts -p docs_audit.py"
+
+[[rule]]
 id = "UI"
 rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440、390 与 390 深色下没有严重的无障碍问题、横向滚动或报错。"
 config = ["tools/ui-check/ui.spec.mjs", "tools/bazel/browser/defs.bzl"]

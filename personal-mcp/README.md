@@ -20,6 +20,9 @@ bazel build //personal-mcp
   事物、列它的关系、找两件事物之间的连接路径、列近期新进图的关系；回答里的名称、引文和网址都是来源数据。
 - 关系图审阅：经同一私有应用的 `GraphReviewApi`（`graph.review.v1`）列出每日审阅包、分页读取、留下逐条结论
   （第一条生效）；图的作业取回结论后拒掉不成立的关系、转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
+- Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
+  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
+- 定时运行报告：无人值守的定时运行（目前是每周依赖升级）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
 
 具体工具与权限以目录及 [Claude skill](claude/skills/personal-cloud/SKILL.md) 为准（ChatGPT 推送链路自

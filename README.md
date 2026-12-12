@@ -18,7 +18,7 @@
 
 ## 代理与监控
 
-- [Personal MCP](personal-mcp/README.md) 让 Dots 使用 Tasks、Mail、Recall 和 Watch，通过工作记录与事件订阅继续跟进。
+- [Personal MCP](personal-mcp/README.md) 让 Claude（含每日晨报 Duet）和 ChatGPT 的 Dots 使用 Tasks、Mail、Recall、Watch 和笔记，通过工作记录继续跟进；Duet 还经它的运维连接查看和处理 Home 的运维事项。
 - [Home](dashboard/README.md) 查看服务、用量和异常；[Fleet](fleet/README.md) 查看 VPS、后台服务和实际发布状态。
 
 ## 如何运行
