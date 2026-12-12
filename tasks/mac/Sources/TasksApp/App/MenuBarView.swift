@@ -33,7 +33,10 @@ struct MenuBarView: View {
     @State private var adding = false
     @State private var message = ""
     @State private var idle = IdleWatcher.shared
-    @FocusState private var fieldFocused: Bool
+    @State private var gearAnchor = KitAnchorBox()
+    @State private var projectAnchor = KitAnchorBox()
+    @State private var priorityAnchor = KitAnchorBox()
+    @Environment(\.openSettings) private var openSettings
 
     private var todayDate: String { TaskDates.today(surfaces.timeZone) }
     private var overdue: [TaskItem] {
@@ -59,6 +62,7 @@ struct MenuBarView: View {
         }
         .frame(width: 384)
         .background(Palette.surface)
+        .overlay { OverlayLayer() }
         .task {
             await surfaces.refreshToday()
             if model.catalog.projects.isEmpty { _ = await model.loadCatalog() }
@@ -80,19 +84,11 @@ struct MenuBarView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Palette.muted)
             .help("Open Tasks")
-            Menu {
-                SettingsLink { Text("Settings…") }
-                Button("Refresh") { Task { await surfaces.refreshToday() } }
-                Divider()
-                Button("Quit Tasks") { NSApp.terminate(nil) }
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .frame(width: 28, height: 28)
-            .help("Settings")
+            Button { openGear() } label: { Image(systemName: "gearshape") }
+                .buttonStyle(.kitIcon(on: Overlays.shared.isShowing("menu-bar-gear")))
+                .kitAnchor(gearAnchor)
+                .help("Settings")
+                .accessibilityLabel("Settings and more")
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -107,6 +103,38 @@ struct MenuBarView: View {
         return overdue.isEmpty ? "\(date) · \(left)" : "\(date) · \(left), \(overdue.count) overdue"
     }
 
+    private func openGear() {
+        let overlays = Overlays.shared
+        let surfaces = surfaces
+        let openSettings = openSettings
+        overlays.show("menu-bar-gear", at: overlays.rect(of: gearAnchor.view)) {
+            KitMenuPanel(width: 200) {
+                KitMenuRow(title: "Settings…", icon: "gearshape") {
+                    overlays.close()
+                    NSApp.activate(ignoringOtherApps: true)
+                    openSettings()
+                }
+                KitMenuRow(title: "Refresh", icon: "arrow.clockwise") {
+                    overlays.close()
+                    Task { await surfaces.refreshToday() }
+                }
+                KitMenuDivider()
+                KitMenuRow(title: "Quit Tasks", icon: "power") { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    /// A chip's choices in a glass list under the chip.
+    private func pick<Value: Hashable>(_ key: String, anchor: KitAnchorBox, selection: Binding<Value>, options: [KitOption<Value>]) {
+        let overlays = Overlays.shared
+        overlays.show(key, at: overlays.rect(of: anchor.view)) {
+            KitOptionList(options: options, selected: selection.wrappedValue, width: 230) { value in
+                selection.wrappedValue = value
+                overlays.close()
+            }
+        }
+    }
+
     // MARK: Quick add
 
     // feature: mac.quick-add
@@ -116,11 +144,7 @@ struct MenuBarView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent)
-                TextField("Add a task", text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5))
-                    .focused($fieldFocused)
-                    .onSubmit(add)
+                KitTextField(prompt: "Add a task", text: $title, font: .system(size: 13.5), bare: true, onSubmit: add)
             }
             HStack(spacing: 6) {
                 Button { today.toggle() } label: {
@@ -128,32 +152,31 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(today ? "Scheduled for today" : "No date")
-                Menu {
-                    Button("Inbox") { projectId = "" }
-                    ForEach(projects, id: \.id) { item in Button(item.title) { projectId = item.id } }
+                Button {
+                    pick("menu-bar-project", anchor: projectAnchor, selection: $projectId,
+                         options: [KitOption(value: "", title: "Inbox", icon: "tray")]
+                             + projects.map { KitOption(value: $0.id, title: $0.title, swatch: $0.color) })
                 } label: {
                     MenuChip(title: project?.title ?? "Inbox", dot: project?.color.isEmpty == false ? project!.color : "#a1a697")
                 }
-                .menuStyle(.button)
                 .buttonStyle(.plain)
-                .menuIndicator(.hidden)
+                .kitAnchor(projectAnchor)
                 .fixedSize()
                 .help("Project")
-                Menu {
-                    ForEach(1...4, id: \.self) { value in Button("Priority \(value)") { priority = value } }
+                Button {
+                    pick("menu-bar-priority", anchor: priorityAnchor, selection: $priority, options: (1...4).map { value in
+                        KitOption(value: value, title: "Priority \(value)", icon: value < 4 ? "flag.fill" : "flag", iconColor: Theme.priority(value))
+                    })
                 } label: {
                     MenuChip(title: "P\(priority)", icon: "flag", tint: priority < 4 ? Theme.priority(priority) : nil)
                 }
-                .menuStyle(.button)
                 .buttonStyle(.plain)
-                .menuIndicator(.hidden)
+                .kitAnchor(priorityAnchor)
                 .fixedSize()
                 .help("Priority")
                 Spacer()
                 Button("Add", action: add)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.accent)
-                    .controlSize(.small)
+                    .buttonStyle(.kit(.primary, small: true))
                     .disabled(adding || title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if !message.isEmpty { Text(message).font(.system(size: 11.5)).foregroundStyle(Palette.subtle) }
@@ -161,7 +184,7 @@ struct MenuBarView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 10).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(fieldFocused ? Palette.accent : Palette.border))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
     }
 
     // MARK: Focus
@@ -186,7 +209,7 @@ struct MenuBarView: View {
                             }
                         }
                         if let target = timer.targetSeconds, target > 0 {
-                            ProgressView(value: min(Double(elapsed) / Double(target), 1)).tint(Palette.accent)
+                            KitProgressBar(value: min(Double(elapsed) / Double(target), 1))
                         }
                     }
                 }
