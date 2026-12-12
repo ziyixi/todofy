@@ -1,0 +1,4 @@
+{
+  "extends": "../../tools/config/tsconfig.web-react.json",
+  "include": ["src", "test"]
+}

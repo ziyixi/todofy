@@ -830,9 +830,19 @@ export abstract class GuardRound extends GuardBase {
     if (policy === null) return refused('agent_off');
     const item = this.inbox.get(number);
     if (item === null) return refused('item_not_found');
-    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    return { ok: true, ...this.itemView(policy, item, now) };
+  }
+
+  /**
+   * An item as the agent reads it: the item, the rule that applies (none without a valid policy), the attempts it leaves
+   * and its newest runs with their verification. The owner's read carries the same beside its plan (gate-owner.ts).
+   */
+  protected itemView(policy: OpsPolicy | null, item: Item, now: number): AgentItemView {
+    const rule = policy === null ? null : ruleOf(policy, item, this.inbox.openCodes(item));
     const used =
-      rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
+      policy === null || rule === null
+        ? 0
+        : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
     const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
       run_id: run.run_id,
       app: sourceOf(run.app),
@@ -846,10 +856,9 @@ export abstract class GuardRound extends GuardBase {
       verify: this.verdict(policy, run, item),
     }));
     return {
-      ok: true,
       item,
       rule,
-      attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
+      attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
     };
   }

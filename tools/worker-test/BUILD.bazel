@@ -5,19 +5,28 @@ load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_aud
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 exports_files(
-    ["worker-test.mts"],
+    [
+        "owner-surface.mts",
+        "worker-test.mts",
+    ],
     visibility = ["//visibility:public"],
 )
 
 js_library(
     name = "lib",
-    srcs = ["worker-test.mts"],
+    srcs = [
+        "owner-surface.mts",
+        "worker-test.mts",
+    ],
     visibility = ["//visibility:public"],
 )
 
 ts_project(
     name = "types",
-    srcs = ["worker-test.mts"],
+    srcs = [
+        "owner-surface.mts",
+        "worker-test.mts",
+    ],
     declaration = True,
     emit_declaration_only = True,
     tsconfig = {"compilerOptions": {

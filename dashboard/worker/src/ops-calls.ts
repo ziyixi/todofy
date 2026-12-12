@@ -12,9 +12,10 @@
  *   headline: the usage line that runs out first at its recent rate (usage-history.ts headlineOf; not connected before
  *   Home computed a forecast today), the open items whose backup is stale as the overdue backups, and the reserved apps'
  *   reported numbers. Its window starts at the asked `since`, or the previous full read (at most
- *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, and is read without the
- *   rows of the security class's items, so up to ACTIVITY_MAX others fill it, and those rows are counted over the whole
- *   window.
+ *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, on every item but
+ *   Home's self-test one, the security class's included.
+ * - The owner's ops_item_get shows every item in full, the security class's too, with the agent's view of it beside
+ *   (its evidence, times, attempts, rule and newest runs): the owner reads through Duet all that the agent reads.
  * - The fix runs' tools answer `not_yet_available` only where FIX_RUNS_OPEN is not passed (tests); Home passes it, true.
  * - A reserved app's report (OpsReportApi) is stored whole as `report:<app>` in HomeState's `state` and feeds the
  *   brief's headline; it answers the operations waiting for that app, none while no reserved app has an operation.
@@ -55,7 +56,6 @@ import {
   buildBrief,
   headlineView,
   WINDOW_MAX_MS,
-  type BriefPolicy,
   type FixEvent,
   type HeadlineFacts,
 } from './items/brief.ts';
@@ -296,25 +296,9 @@ function agentViewOf(view: AgentItemView): W.AgentItemView {
 }
 
 function ownerViewOf(view: OwnerItemView): W.OwnerItemView {
-  if (view.security) {
-    return {
-      id: view.id,
-      security: true,
-      details: 'home_only',
-      etag: null,
-      app: null,
-      code: null,
-      severity: null,
-      state: null,
-      plan: null,
-      owner_note: null,
-      approvable: [],
-      token: null,
-    };
-  }
   return {
     id: view.id,
-    security: false,
+    security: view.security,
     details: null,
     etag: view.etag,
     app: view.app,
@@ -325,6 +309,7 @@ function ownerViewOf(view: OwnerItemView): W.OwnerItemView {
     owner_note: noteOf(view.owner_note),
     approvable: view.approvable,
     token: view.token === null ? null : { token: view.token.token, expires_at: iso(view.token.expires_at) },
+    detail: agentViewOf(view.detail),
   };
 }
 
@@ -712,27 +697,6 @@ export class OpsCalls {
   }
 
   /**
-   * The items whose audit rows at or after `since` the brief's activity leaves out: item `skip` and those of the
-   * security class (at most one per item there is), and how many rows those of the security class have.
-   */
-  private hidden(
-    since: number,
-    skip: number | null,
-    security: BriefPolicy['security'],
-  ): { items: number[]; security: number } {
-    const rows = this.deps.readRows<{ item: number; app: string; code: string; n: number }>(
-      `SELECT a.item AS item, i.app AS app, i.code AS code,
-        count(*) AS n FROM ops_audit a JOIN ops_items i ON i.number = a.item WHERE a.at >= ? GROUP BY a.item`,
-      since,
-    );
-    const left = rows.filter((row) => row.item === skip || security(row.app, row.code));
-    return {
-      items: left.map((row) => row.item),
-      security: left.reduce((sum, row) => sum + (row.item === skip ? 0 : row.n), 0),
-    };
-  }
-
-  /**
    * The newest successful audit rows at or after `since`, newest first, but those of the items `skip`, at most `limit`:
    * refusals are only counted (refused), so that no stream of them, a caller's without a lease among them, pushes what
    * happened out of the brief.
@@ -749,7 +713,7 @@ export class OpsCalls {
     );
   }
 
-  /** The refused audit rows at or after `since` by their code, but those of the items `skip` (the security class's are counted apart). */
+  /** The refused audit rows at or after `since` by their code, but those of the items `skip`. */
   private refused(since: number, skip: readonly number[]): Record<string, number> {
     const rows = this.deps.readRows<{ result: string; n: number }>(
       `SELECT result, count(*) AS n FROM ops_audit WHERE at >= ? AND result != 'ok'
@@ -819,17 +783,16 @@ export class OpsCalls {
     const items = this.realItems();
     const facts = this.deps.guardrails.briefFacts(now);
     const policy = briefPolicy(this.deps.policy(), this.deps.tickStaleMs);
-    const hidden = this.hidden(since, skip, policy.security);
+    const hidden = skip === null ? [] : [skip];
     const brief = buildBrief({
       now,
       mode: input.mode,
       policy,
       since,
       items,
-      activity: this.window(since, ACTIVITY_MAX + 1, hidden.items),
-      activity_security: hidden.security,
+      activity: this.window(since, ACTIVITY_MAX + 1, hidden),
       activity_counts: this.counts(since, skip),
-      activity_refused: this.refused(since, hidden.items),
+      activity_refused: this.refused(since, hidden),
       changes: facts.changes,
       health: {
         ...facts.health,

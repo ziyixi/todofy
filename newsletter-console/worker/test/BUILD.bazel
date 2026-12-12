@@ -90,6 +90,7 @@ proto_vitest_test(
         ":ops-status_test_edge_auth_link",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,

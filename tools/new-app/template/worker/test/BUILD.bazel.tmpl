@@ -74,6 +74,7 @@ proto_vitest_test(
         ":ops-status_test_edge_auth_link",
         "//{{app}}/worker:node_modules/vitest",
         "//{{app}}/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "{{app}}/worker",
     runner = vitest.vitest_test,

@@ -1,0 +1,52 @@
+/**
+ * @ziyixi/ui-kit: the Personal Cloud component library for React. Import the stylesheets once, at the app's entry:
+ *
+ *   import '@ziyixi/ui-tokens/tokens.css';
+ *   import '@ziyixi/ui-kit/kit.css';
+ *
+ * Every component writes the kit's markup (`.pc-*` classes, kit.css); framework-free pages use the same classes
+ * through @ziyixi/ui-dom or by hand. components.toml lists each component with its Mac counterpart.
+ */
+export { Button, IconButton, LinkButton, type ButtonKind, type ButtonProps, type IconButtonProps } from './Button.tsx';
+export {
+  Pager,
+  Segmented,
+  Tabs,
+  moveIndex,
+  type Choice,
+  type PagerProps,
+  type SegmentedProps,
+  type TabsProps,
+} from './choice.tsx';
+export { Checkbox, Switch, type CheckboxProps, type SwitchProps } from './toggles.tsx';
+export { TextArea, TextField, type TextAreaProps, type TextFieldProps } from './fields.tsx';
+export { Select, type SelectOption, type SelectProps } from './Select.tsx';
+export { Popover, type Anchor, type CloseReason, type PopoverProps } from './Popover.tsx';
+export {
+  Menu,
+  MenuButton,
+  useContextMenu,
+  type MenuAction,
+  type MenuButtonProps,
+  type MenuItem,
+  type MenuProps,
+} from './Menu.tsx';
+export { typeahead, type Row } from './list.tsx';
+export { Dialog, type DialogProps } from './Dialog.tsx';
+export { KitProvider, TOAST_ACTION_MS, TOAST_MS, useKit, type ConfirmOptions, type ToastOptions } from './feedback.tsx';
+export {
+  Card,
+  EmptyState,
+  Loading,
+  ProgressBar,
+  Stat,
+  Tag,
+  share,
+  type CardProps,
+  type EmptyStateProps,
+  type ProgressBarProps,
+  type TagProps,
+  type TagTone,
+} from './display.tsx';
+export { KitIcon, type KitIconName } from './icons.tsx';
+export { place, pointRect, type Placement, type Rect, type Size } from './place.ts';

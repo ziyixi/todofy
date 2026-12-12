@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -1369,12 +1370,48 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(ci_jobs.reconcile_region(loaded), "          [" + ", ".join(released) + "]")
 
     def test_a_generated_job_holds_for_a_failed_predecessor_only_when_that_one_releases(self):
-        job = ci_jobs.job("tasks", ["storage"])
+        job = ci_jobs.job(catalog.load_catalog(), "tasks", ["storage"])
         self.assertIn("needs: [changes, gate, worker-recipe-check, storage-deploy]", job)
         self.assertIn(
             "(needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')", job
         )
         self.assertIn("needs.changes.outputs.tasks_deploy == 'true' }}", job)
+
+    def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
+        """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the
+        recipe's own, its action's inputs) and says what each permission is for."""
+        loaded = catalog.load_catalog()
+        tasks = ci_jobs.job(loaded, "tasks", ["storage"])
+        self.assertNotIn("inherit", tasks)
+        self.assertIn(
+            "    secrets:\n      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}\n"
+            "      TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}",
+            tasks,
+        )
+        self.assertNotIn("DASHBOARD_WORKER_SECRETS", tasks)
+        for line in ci_jobs.PERMISSIONS.splitlines():
+            self.assertRegex(line, r"^      [a-z-]+: (read|write) # \S")
+            self.assertIn(line, tasks)
+        home = ci_jobs.home_region(loaded)
+        self.assertNotIn("inherit", home)
+        self.assertTrue(home.endswith("\n      TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"))
+        self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", ci_jobs.job(loaded, "watch", []))
+
+    def test_the_release_recipe_declares_each_secret_it_reads_and_the_jobs_pass_them(self):
+        """Every secret worker-release.yml reads is declared, and one read outside the units' own steps is one
+        release_secrets adds (RECIPE_SECRETS for every unit, HOME_SECRETS for Home): a new step that reads another
+        secret must add it there, or the units' jobs would not pass it."""
+        loaded = catalog.load_catalog()
+        text = (catalog.REPO / ".github/workflows/worker-release.yml").read_text()
+        region = text.split("# BEGIN service-catalog release-secrets\n", 1)[1].split("# END", 1)[0]
+        steps = text.split("# BEGIN service-catalog release-steps\n", 1)[1].split("# END", 1)[0]
+        read = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", text))
+        self.assertEqual(set(re.findall(r"^      ([A-Z][A-Z0-9_]*):$", region, re.MULTILINE)), read)
+        outside = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", text.replace(steps, "").replace(region, "")))
+        self.assertEqual(outside, {*ci_jobs.RECIPE_SECRETS, *ci_jobs.HOME_SECRETS})
+        for unit in ci_jobs.released_units(loaded):
+            with self.subTest(unit=unit):
+                self.assertLessEqual(set(ci_jobs.RECIPE_SECRETS), set(ci_jobs.release_secrets(loaded, unit)))
 
     def test_the_release_recipe_passes_each_input_the_secret_of_its_name(self):
         self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
@@ -1449,6 +1486,10 @@ class CiJobsTests(unittest.TestCase):
         console = ci_jobs.standard_action(dataclasses.replace(loaded, access=[]), "newsletter-console")
         self.assertIn("\n        DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}\n", console)
         self.assertIn("\n        access-paths: ''\n", console)
+        # Nor one whose application is declared but "Infra apply" has not created it: no ACCESS_AUDIENCE recorded yet.
+        pending = {**loaded.configs, "watch": {**loaded.configs["watch"], "vars": {}}}
+        watch = ci_jobs.standard_action(dataclasses.replace(loaded, configs=pending), "watch")
+        self.assertIn("\n        access-paths: ''\n", watch)
         for unit, reason in (
             ("todofy", "one Worker"),
             ("model-router", "deploy/deploy-vars.mjs"),

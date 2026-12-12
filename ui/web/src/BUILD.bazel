@@ -1,0 +1,158 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//ui/web:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//ui:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//ui:__subpackages__"],
+)
+
+# The site's sources (one library: every page imports the registry, the tokens and the shared example frame).
+_SOURCES = [
+    "App.tsx",
+    "Example.tsx",
+    "docs/actions.tsx",
+    "docs/choice.tsx",
+    "docs/display.tsx",
+    "docs/index.ts",
+    "docs/overlays.tsx",
+    "docs/types.ts",
+    "html.ts",
+    "main.tsx",
+    "pages/Basics.tsx",
+    "pages/Colors.tsx",
+    "pages/ComponentPage.tsx",
+    "pages/Foundation.tsx",
+    "pages/Guides.tsx",
+    "pages/Overview.tsx",
+    "pages/PageNav.tsx",
+    "pages/Surfaces.tsx",
+    "registry.ts",
+    "routes.ts",
+    "tokens.ts",
+    "vite-env.d.ts",
+]
+
+_TESTS = [
+    "App.test.tsx",
+    "html.test.ts",
+    "registry.test.ts",
+    "tokens.test.ts",
+    "test/setup.ts",
+]
+
+copied_source_files(
+    name = "application_sources_srcs",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+copied_source_files(
+    name = "typecheck_project_srcs",
+    srcs = _SOURCES + _TESTS,
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        [
+            "**/*.ts",
+            "**/*.tsx",
+        ],
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+js_library(
+    name = "lib",
+    srcs = _SOURCES + ["styles.css"],
+    types = _SOURCES,
+    deps = [
+        "//ui/web:node_modules/@ziyixi/ui-kit",
+        "//ui/web:node_modules/@ziyixi/ui-shell",
+        "//ui/web:node_modules/@ziyixi/ui-tokens",
+        "//ui/web:node_modules/lucide-react",
+        "//ui/web:node_modules/react",
+        "//ui/web:node_modules/react-dom",
+        "//ui/web:node_modules/smol-toml",
+    ],
+)
+
+_TEST_DATA = [
+    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
+    "//:node_modules/vitest",
+    ":lib",
+    ":test/setup.ts",
+    "//ui/web:package_json",
+    "//ui/web:test_config",
+    "//ui/web:node_modules/@testing-library/dom",
+    "//ui/web:node_modules/@testing-library/jest-dom",
+    "//ui/web:node_modules/@testing-library/react",
+    "//ui/web:node_modules/@testing-library/user-event",
+    "//ui/web:node_modules/@vitejs/plugin-react",
+    "//ui/web:node_modules/jsdom",
+    "//ui/web:node_modules/vite",
+]
+
+vitest_test(
+    name = "app_test",
+    config = "//ui/web:test_config",
+    data = _TEST_DATA,
+    project = "ui/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":App.test.tsx"],
+)
+
+vitest_test(
+    name = "html_test",
+    config = "//ui/web:test_config",
+    data = _TEST_DATA,
+    project = "ui/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":html.test.ts"],
+)
+
+vitest_test(
+    name = "registry_test",
+    config = "//ui/web:test_config",
+    data = _TEST_DATA,
+    project = "ui/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":registry.test.ts"],
+)
+
+vitest_test(
+    name = "tokens_test",
+    config = "//ui/web:test_config",
+    data = _TEST_DATA,
+    project = "ui/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":tokens.test.ts"],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":unit_tests"],
+)

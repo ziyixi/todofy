@@ -1,0 +1,29 @@
+{
+  "name": "ui-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ui: the owner's page behind Access and Home's Ops status",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //ui/worker:typecheck_tests",
+    "lint": "bazel test //ui/worker:lint",
+    "test": "bazel test //ui/worker:unit_tests",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8799 --local-upstream 127.0.0.1:8799",
+    "check": "bazel test //ui:check"
+  },
+  "dependencies": {
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

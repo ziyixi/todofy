@@ -6,12 +6,12 @@
  * owner behind Access whose mutations the owner API checked for Origin and CSRF.
  *
  * - The inbox: the items that need the owner (not shelved; first those that wait for the owner, then those whose
- *   condition recovered and that only wait for Home to close them, a security item never among them: critical first
+ *   condition recovered and that only wait for Home to close them, a security item among them too: critical first
  *   within each, then the oldest), the agent's latest successful writes on items, the changes in effect an operation
  *   made, the two switches, the open incidents, the agent's health and Duet's last read of the brief (read here, never
  *   recorded: only ops_brief records its reads), and the owner's passkeys registered or removed in the last 7 days and
  *   the proofs they answered in the last 24 hours (passkeys.ts audits them).
- * - Home shows the security class's items in full: only Home decides them. Home's self-test item is left out of the
+ * - Home shows the security class's items in full, as Duet's read does: only Home decides them. Home's self-test item is left out of the
  *   inbox, the list and the counts, as the brief leaves it out; its own page still answers.
  * - Text an agent wrote (a fix plan's) and the owner's relayed words reach the page bounded as the inbox stored them;
  *   the page shows them as plain text, marked as whose they are.
@@ -281,7 +281,7 @@ export class OpsHome {
     // (items/schema.ts awaitsClose), each by urgency. The page reads the cut list by it: when the list holds one that
     // awaits its close, every item it left out (`needs_owner_omitted`) does too; else it counts them as waiting.
     const all = this.deps.inbox.list({ state: 'needs_owner', after: 0, limit: ITEMS_MAX });
-    const closing = (item: Item): boolean => awaitsClose(item, this.deps.guardrails.isSecurity(item));
+    const closing = (item: Item): boolean => awaitsClose(item, state.policy !== null);
     const waiting = [...all.filter((item) => !closing(item)).sort(urgency), ...all.filter(closing).sort(urgency)];
     const facts = this.deps.guardrails.homeFacts(now);
     const activity = this.deps.readRows<ActivityRow>(

@@ -1,0 +1,128 @@
+load("@npm//packages/ui-kit:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-kit:__subpackages__"])
+
+exports_files(
+    glob(
+        [
+            "*.ts",
+            "*.tsx",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-kit:__subpackages__"],
+)
+
+_TEST_DATA = [
+    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
+    "//:node_modules/vitest",
+    "//packages/ui-kit:node_modules/@testing-library/dom",
+    "//packages/ui-kit:node_modules/@testing-library/jest-dom",
+    "//packages/ui-kit:node_modules/@testing-library/react",
+    "//packages/ui-kit:node_modules/@testing-library/user-event",
+    "//packages/ui-kit:node_modules/@vitejs/plugin-react",
+    "//packages/ui-kit:node_modules/jsdom",
+    "//packages/ui-kit:node_modules/react",
+    "//packages/ui-kit:node_modules/react-dom",
+    "//packages/ui-kit:package_metadata",
+    "//packages/ui-kit:vitest_config",
+    "//packages/ui-kit/src:lib",
+    ":setup.ts",
+]
+
+vitest_test(
+    name = "place_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":place.test.ts"],
+)
+
+vitest_test(
+    name = "controls_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":controls.test.tsx"],
+)
+
+vitest_test(
+    name = "overlays_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":overlays.test.tsx"],
+)
+
+vitest_test(
+    name = "display_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":display.test.tsx"],
+)
+
+vitest_test(
+    name = "registry_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA + [
+        "//packages/ui-kit:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-kit:node_modules/smol-toml",
+        "//packages/ui-kit:registry",
+    ],
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":registry.test.ts"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [
+        ":controls_test",
+        ":display_test",
+        ":overlays_test",
+        ":place_test",
+        ":registry_test",
+    ],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/ui-kit:types_typecheck_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":typecheck_tests",
+        ":unit_tests",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = [
+        ":controls.test.tsx",
+        ":display.test.tsx",
+        ":overlays.test.tsx",
+        ":place.test.ts",
+        ":registry.test.ts",
+        ":setup.ts",
+    ],
+)

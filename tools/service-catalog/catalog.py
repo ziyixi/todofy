@@ -1661,6 +1661,13 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
     ci = replace_region(ci, "home-deploy", ci_jobs.home_region(catalog), "  #")
+    lane_path = ".github/workflows/private-deploy.yml"
+    lane = replace_region(
+        (catalog.root / lane_path).read_text(),
+        "home-deploy-secrets",
+        ci_jobs.secrets_block(catalog, ci_jobs.HOME),
+        "    #",
+    )
     reconcile_path = ".github/workflows/personal-cloud-reconcile.yml"
     reconcile = (catalog.root / reconcile_path).read_text()
     for region in ("reconcile-record-options", "reconcile-matrix"):
@@ -1670,6 +1677,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         (catalog.root / recipe_path).read_text(), "release-url", ci_jobs.release_url_region(catalog), "      #"
     )
     recipe = replace_region(recipe, "release-steps", ci_jobs.release_steps_region(catalog), "      #")
+    recipe = replace_region(recipe, "release-secrets", ci_jobs.recipe_secrets_region(catalog), "    #")
     return {
         registry_path: registry,
         "infra/access.tf": access_file(catalog),
@@ -1681,6 +1689,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         fleet_path: fleet,
         status_apps_path: status_apps,
         ci_path: ci,
+        lane_path: lane,
         reconcile_path: reconcile,
         recipe_path: recipe,
         **ci_jobs.action_files(catalog),

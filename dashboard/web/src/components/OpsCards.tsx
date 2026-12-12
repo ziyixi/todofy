@@ -62,10 +62,10 @@ export function conditionRecovered(item: Pick<OpsItemSummary, 'active' | 'code'>
 
 /**
  * Whether an item only waits for Home to close it (worker/src/items/schema.ts awaitsClose): its condition recovered and
- * it is not of the security class, which Home never closes by itself (without a valid policy, every item is of it).
+ * Home has a policy it can use (`policy`), without which it closes nothing; of the security class or not.
  */
-export function awaitsClose(item: Pick<OpsItemSummary, 'active' | 'code' | 'security'>): boolean {
-  return conditionRecovered(item) && !item.security;
+export function awaitsClose(item: Pick<OpsItemSummary, 'active' | 'code'>, policy: OpsInbox['policy']): boolean {
+  return conditionRecovered(item) && policy !== 'missing';
 }
 
 /**
@@ -75,11 +75,11 @@ export function awaitsClose(item: Pick<OpsItemSummary, 'active' | 'code' | 'secu
  * first: once its list holds one that awaits its close, the ones it left out do too; else they count as waiting (at
  * worst some of them await their close, while the list is full of items that do not).
  */
-export function ownerWaiting(inbox: Pick<OpsInbox, 'needs_owner' | 'needs_owner_omitted' | 'incidents'>): {
+export function ownerWaiting(inbox: Pick<OpsInbox, 'needs_owner' | 'needs_owner_omitted' | 'incidents' | 'policy'>): {
   count: number;
   critical: boolean;
 } {
-  const live = inbox.needs_owner.filter((item) => !awaitsClose(item));
+  const live = inbox.needs_owner.filter((item) => !awaitsClose(item, inbox.policy));
   const omitted = live.length < inbox.needs_owner.length ? 0 : inbox.needs_owner_omitted;
   return {
     count: live.length + omitted + inbox.incidents.length,
@@ -335,13 +335,11 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
       ) : null}
       {item.security ? (
         <p className="small text-warn">
-          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Duet 只看到条数。
+          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Duet 也能看到全部详情。
         </p>
       ) : null}
-      {/* Recovered, yet Home does not close it (awaitsClose): it stays the owner's. */}
-      {conditionRecovered(item) ? (
-        <p className="small muted">条件已恢复，但 Home 不会自动关闭它：看过后由你决定。</p>
-      ) : null}
+      {/* Recovered while Home has no policy it can use (awaitsClose): nothing closes it until one is back. */}
+      {conditionRecovered(item) ? <p className="small muted">条件已恢复；Home 读不到运维策略，暂不自动关闭。</p> : null}
       <footer className="card-foot">
         {option?.approvable === true ? (
           <ConfirmAction
@@ -461,8 +459,8 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
  * its list holds one, else waiting ones (ownerWaiting), and each kind is counted under its own cards.
  */
 export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now: Date }) {
-  const live = inbox.needs_owner.filter((item) => !awaitsClose(item));
-  const recovered = inbox.needs_owner.filter(awaitsClose);
+  const live = inbox.needs_owner.filter((item) => !awaitsClose(item, inbox.policy));
+  const recovered = inbox.needs_owner.filter((item) => awaitsClose(item, inbox.policy));
   const omittedRecovered = recovered.length > 0 ? inbox.needs_owner_omitted : 0;
   const omittedLive = inbox.needs_owner_omitted - omittedRecovered;
   const empty = inbox.incidents.length === 0 && live.length === 0;

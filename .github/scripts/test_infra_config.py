@@ -25,8 +25,8 @@ What they keep true (infra/README.md):
   FROZEN object's id is the id ids.tf records, and its OUTPUTS are the outputs outputs.tf declares.
 - The count of managed objects is one number: README.md "Managed here (N objects)", bootstrap_state.py's
   EXPECTED_OBJECTS (a rebuild by import must cover each) and the resources the configuration declares (each for_each
-  map's keys) agree; ids.tf records the id of every application (never the all-zeros
-  placeholder), so a rebuild by import can name it.
+  map's keys) agree; ids.tf records the id of every application but one the apply has yet to create (never the
+  all-zeros placeholder), so a rebuild by import can name it.
 - No account or zone id (32 hex digits) and no email address is committed under infra/.
 """
 
@@ -271,14 +271,21 @@ class Coverage(unittest.TestCase):
 
     def test_ids_record_every_application_but_one_ahead_of_its_deploy(self):
         """ids.tf names every owner application by its id (a rebuild by import writes its import block
-        from it), except an application created ahead of its Worker's first deploy: that deploy's commit records the
-        id (README.md "Adding an app" step 5), and the all-zeros placeholder never passes."""
+        from it), except one declared application "Infra apply" has yet to create: only the apply on main creates it,
+        so its Worker records no ACCESS_AUDIENCE yet, and the commit that records the AUD records the id with it
+        (README.md "Adding an app" step 2). The all-zeros placeholder never passes."""
         ids = (INFRA / "ids.tf").read_text()
         code = (INFRA / "access.tf").read_text()
         uuid = re.compile(r'^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$')
         placeholder = '"00000000-0000-0000-0000-000000000000"'
         owner_ids = hcl_map(ids, "access_app_ids")
-        self.assertEqual(set(owner_ids), set(hcl_map(code, "owner_apps")))
+        declared = set(hcl_map(code, "owner_apps"))
+        self.assertLessEqual(set(owner_ids), declared)
+        ahead = declared - set(owner_ids)
+        self.assertLessEqual(len(ahead), 1, "record the id of the application the last apply created first")
+        for key in ahead:
+            with self.subTest(ahead=key):
+                self.assertNotIn("ACCESS_AUDIENCE", config(key).get("vars", {}), "record its id with its AUD")
         for key, value in owner_ids.items():
             with self.subTest(app=key):
                 self.assertRegex(value, uuid)

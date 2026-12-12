@@ -1,0 +1,221 @@
+# Every component of the Personal Cloud kit, once: its class in src/kit.css, its React export from src/index.ts, its
+# plain-DOM builder in @ziyixi/ui-dom (if any) and its Mac counterpart in tasks/mac/Sources/TasksApp/Views/Kit (the
+# SwiftUI type or modifier that draws the same shape with the same numbers). The component library site has one page
+# per entry; test/registry.test.ts keeps this file, kit.css and index.ts in step.
+#
+#   id       the page's address (lower-case words joined by hyphens).
+#   name     what the owner calls it.
+#   group    操作 | 选择 | 输入 | 浮层 | 反馈 | 展示
+#   css      the component's root class(es) in kit.css.
+#   react    the React exports that draw it.
+#   dom      @ziyixi/ui-dom builders that draw it (optional).
+#   mac      the Mac kit's types or modifiers (optional; empty means the Mac app has none yet).
+#   summary  one line: when to use it.
+
+[[component]]
+id = "button"
+name = "按钮"
+group = "操作"
+css = [".pc-btn"]
+react = ["Button"]
+mac = ["KitButtonStyle"]
+summary = "一个动作。每屏最多一个主按钮（实心），其余用次按钮或无边按钮；删除类用红色。"
+
+[[component]]
+id = "icon-button"
+name = "图标按钮"
+group = "操作"
+css = [".pc-icon-btn"]
+react = ["IconButton"]
+mac = ["KitIconButtonStyle"]
+summary = "只有图标的方形按钮（关闭、更多、刷新），必须带名字；开关类用按下态。"
+
+[[component]]
+id = "link-button"
+name = "文字按钮"
+group = "操作"
+css = [".pc-link"]
+react = ["LinkButton"]
+mac = ["KitLinkStyle"]
+summary = "行内的轻动作（撤销、重试、添加步骤），强调色文字。"
+
+[[component]]
+id = "segmented"
+name = "分段选择"
+group = "选择"
+css = [".pc-seg"]
+react = ["Segmented"]
+dom = ["segmented"]
+mac = ["KitSegmented"]
+summary = "两到四个短选项里选一个（列表 / 看板、复盘 / 本周），立即生效。"
+
+[[component]]
+id = "tabs"
+name = "页签"
+group = "选择"
+css = [".pc-tabbar"]
+react = ["Tabs"]
+mac = ["KitTabs"]
+summary = "一页里的几个部分，下划线标出当前一项；应用之间的导航用应用栏的页签。"
+
+[[component]]
+id = "pager"
+name = "翻页"
+group = "选择"
+css = [".pc-pager"]
+react = ["Pager"]
+summary = "在相邻时段之间前后翻（上一周、12 月 6 – 12 日、下一周）。"
+
+[[component]]
+id = "checkbox"
+name = "勾选框"
+group = "选择"
+css = [".pc-check"]
+react = ["Checkbox"]
+mac = ["KitCheckbox", "KitCheckMark"]
+summary = "独立的是/否选项，或多选里的一项；圆形用于完成任务。"
+
+[[component]]
+id = "switch"
+name = "开关"
+group = "选择"
+css = [".pc-switch", ".pc-toggle"]
+react = ["Switch"]
+mac = ["KitSwitch"]
+summary = "立即生效的设置开关；要等提交的选项用勾选框。"
+
+[[component]]
+id = "select"
+name = "下拉选择"
+group = "选择"
+css = [".pc-select"]
+react = ["Select"]
+mac = ["KitSelect", "KitOption", "KitOptionList"]
+summary = "从一列选项里选一个，组件库自己画的下拉，不用浏览器原生下拉框。"
+
+[[component]]
+id = "text-field"
+name = "输入框"
+group = "输入"
+css = [".pc-field", ".pc-form-row"]
+react = ["TextField", "TextArea"]
+mac = ["KitTextField", "KitNumberField"]
+summary = "单行或多行文字输入，可带标签、图标、单位、提示和错误。"
+
+[[component]]
+id = "menu"
+name = "菜单"
+group = "浮层"
+css = [".pc-menu", ".pc-menu-row"]
+react = ["Menu", "MenuButton", "useContextMenu"]
+mac = ["KitMenuPanel", "KitMenuRow", "KitMenuDivider", "KitMenuCaption"]
+summary = "按钮或右键打开的一组动作，毛玻璃浮层，可分组、带勾选和危险项。"
+
+[[component]]
+id = "popover"
+name = "浮层"
+group = "浮层"
+css = [".pc-pop", ".pc-glass"]
+react = ["Popover"]
+mac = ["Overlays", "glass"]
+summary = "挂在触发元素旁的毛玻璃面板，菜单、下拉和日期面板都用它；放不下时自动翻到上方。"
+
+[[component]]
+id = "dialog"
+name = "对话框"
+group = "浮层"
+css = [".pc-dialog"]
+react = ["Dialog"]
+mac = ["Overlays"]
+summary = "需要专注完成的一件事（编辑、设置）；是/否的问题用确认框。"
+
+[[component]]
+id = "confirm"
+name = "确认框"
+group = "浮层"
+css = [".pc-dialog"]
+react = ["KitProvider", "useKit"]
+mac = ["Overlays"]
+summary = "删除这类不能直接撤销的动作前问一句；能撤销的就直接做并给撤销提示。"
+
+[[component]]
+id = "toast"
+name = "提示条"
+group = "反馈"
+css = [".pc-toast", ".pc-toast-region"]
+react = ["KitProvider", "useKit"]
+mac = ["NoticeBar"]
+summary = "动作完成后底部出现几秒的一行话，常带“撤销”。"
+
+[[component]]
+id = "tag"
+name = "标签"
+group = "展示"
+css = [".pc-tag"]
+react = ["Tag"]
+mac = ["KitChip"]
+summary = "日期、优先级、项目、状态都是同一种小标签；状态要写出字，不只靠颜色。"
+
+[[component]]
+id = "card"
+name = "卡片"
+group = "展示"
+css = [".pc-card"]
+react = ["Card"]
+dom = ["card"]
+mac = ["kitCard"]
+summary = "页面上的一块内容：白纸、细边、12 像素圆角；卡片里不再套卡片。"
+
+[[component]]
+id = "stat"
+name = "数字"
+group = "展示"
+css = [".pc-stat"]
+react = ["Stat"]
+dom = ["kpi"]
+summary = "一个关键数字，上面是名称，下面可带一行说明。"
+
+[[component]]
+id = "progress"
+name = "进度条"
+group = "反馈"
+css = [".pc-progress"]
+react = ["ProgressBar"]
+dom = ["meter"]
+mac = ["KitProgressBar"]
+summary = "4 像素细条：目标进度用强调色，用量用状态色。"
+
+[[component]]
+id = "loading"
+name = "加载中"
+group = "反馈"
+css = [".pc-loading"]
+react = ["Loading"]
+mac = ["KitLoading"]
+summary = "三个跳动的点，不用转圈。"
+
+[[component]]
+id = "empty-state"
+name = "空状态"
+group = "反馈"
+css = [".pc-empty"]
+react = ["EmptyState"]
+dom = ["emptyState"]
+summary = "列表为空时的一句话、一行提示，最多一个下一步。"
+
+[[component]]
+id = "table"
+name = "表格"
+group = "展示"
+css = [".pc-table"]
+react = []
+summary = "成行的数据；数字右对齐、等宽数字，悬停整行变浅。"
+
+[[component]]
+id = "markdown"
+name = "Markdown 正文"
+group = "展示"
+css = [".pc-md"]
+react = []
+mac = ["MarkdownText"]
+summary = "任务描述、目标备注这类 Markdown 一律渲染后显示，不露星号。"

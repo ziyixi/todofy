@@ -1,0 +1,20 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//ui/worker:wrangler/package_json.bzl", wrangler = "bin")
+load("//tools/bazel:worker.bzl", "worker_package")
+
+package(default_visibility = ["//ui:__subpackages__"])
+
+npm_link_all_packages(name = "node_modules")
+
+worker_package(
+    app = "ui",
+    kits = ["edge-auth"],
+    protos = [
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+    # No workerd suite yet: the unit type check covers every test. Add test/runtime and drop this when one comes.
+    runtime_types = False,
+    wrangler = wrangler.wrangler_binary,
+)

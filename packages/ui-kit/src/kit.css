@@ -1,0 +1,1243 @@
+/* @ziyixi/ui-kit: the components every Personal Cloud UI draws the same way, framework-free. The React components in
+   this package and the plain-DOM builders of @ziyixi/ui-dom write exactly this markup; a page a Worker writes uses the
+   classes directly. The Mac app's own controls (tasks/mac Kit) draw the same shapes with the same numbers.
+
+   Draws only with @ziyixi/ui-tokens (import tokens.css first). Every rule is scoped to a .pc-* class, so the kit never
+   restyles an app's own elements. Variants are data attributes: data-kind, data-size, data-tone, data-shape.
+   components.toml lists every component with its class, its React component and its Mac counterpart. */
+
+/* ---- Icons ------------------------------------------------------------------------------------------------- */
+
+/* An icon inside a kit component (an app's own lucide icon or the kit's): its size and colour come from the component
+   (--pc-icon, --pc-icon-color), so one rule draws them all. */
+:is(
+    .pc-btn,
+    .pc-icon-btn,
+    .pc-select,
+    .pc-field,
+    .pc-menu-row,
+    .pc-tag,
+    .pc-tag-remove,
+    .pc-check-box,
+    .pc-toast,
+    .pc-empty,
+    .pc-select-chevron
+  )
+  > svg {
+  flex: none;
+  width: var(--pc-icon, 14px);
+  height: var(--pc-icon, 14px);
+  color: var(--pc-icon-color, currentColor);
+}
+
+/* ---- Buttons ----------------------------------------------------------------------------------------------- */
+
+.pc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: var(--pc-button-h);
+  padding: 0 12px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface);
+  color: var(--pc-fg-2);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--pc-motion-fast),
+    color var(--pc-motion-fast),
+    transform var(--pc-motion-fast);
+}
+
+.pc-btn:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-btn:hover {
+  background: var(--pc-hover);
+  color: var(--pc-fg);
+}
+
+.pc-btn:active {
+  transform: scale(0.98);
+}
+
+.pc-btn:disabled,
+.pc-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
+.pc-btn[data-kind='primary'] {
+  border-color: var(--pc-accent);
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+  font-weight: 600;
+}
+
+.pc-btn[data-kind='primary']:hover {
+  border-color: color-mix(in srgb, var(--pc-accent) 90%, var(--pc-fg));
+  background: color-mix(in srgb, var(--pc-accent) 90%, var(--pc-fg));
+}
+
+.pc-btn[data-kind='tint'] {
+  border-color: transparent;
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+  font-weight: 600;
+}
+
+.pc-btn[data-kind='tint']:hover {
+  background: color-mix(in srgb, var(--pc-accent-bg) 80%, var(--pc-accent));
+}
+
+.pc-btn[data-kind='quiet'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pc-muted);
+}
+
+.pc-btn[data-kind='quiet']:hover {
+  background: var(--pc-hover);
+  color: var(--pc-fg);
+}
+
+.pc-btn[data-kind='danger'] {
+  border-color: var(--pc-danger-mark);
+  background: var(--pc-danger-mark);
+  color: var(--pc-on-accent);
+  font-weight: 600;
+}
+
+.pc-btn[data-kind='danger']:hover {
+  background: color-mix(in srgb, var(--pc-danger-mark) 88%, var(--pc-fg));
+}
+
+.pc-btn[data-kind='danger-quiet'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pc-danger);
+}
+
+.pc-btn[data-kind='danger-quiet']:hover {
+  background: var(--pc-danger-bg);
+}
+
+.pc-btn[data-size='s'] {
+  min-height: var(--pc-button-h-s);
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: var(--pc-text-xs);
+}
+
+.pc-btn[data-wide] {
+  width: 100%;
+}
+
+/* A square icon button (close, more, refresh): muted until hover; pressed when it toggles something on. */
+.pc-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--pc-button-h);
+  height: var(--pc-button-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--pc-radius-m);
+  background: transparent;
+  color: var(--pc-muted);
+  cursor: pointer;
+  transition:
+    background var(--pc-motion-fast),
+    color var(--pc-motion-fast);
+  --pc-icon: 16px;
+}
+
+.pc-icon-btn:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-icon-btn:hover {
+  background: var(--pc-hover);
+  color: var(--pc-fg);
+}
+
+.pc-icon-btn[aria-pressed='true'],
+.pc-icon-btn[aria-expanded='true'] {
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+}
+
+.pc-icon-btn[data-size='s'] {
+  width: var(--pc-button-h-s);
+  height: var(--pc-button-h-s);
+  border-radius: 7px;
+}
+
+.pc-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A text button in the accent colour (Add step, Retry, 撤销). */
+.pc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pc-accent);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.pc-link:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-link:hover {
+  color: var(--pc-accent-fg);
+  text-decoration: underline;
+}
+
+.pc-link:disabled {
+  color: var(--pc-subtle);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* ---- Segmented, tabs, pager -------------------------------------------------------------------------------- */
+
+/* A sunken track with a raised paper pill on the chosen option. */
+.pc-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--pc-line);
+}
+
+.pc-seg-option {
+  min-height: 24px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--pc-muted);
+  font: inherit;
+  font-size: 0.78125rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--pc-motion-fast),
+    color var(--pc-motion-fast);
+}
+
+.pc-seg-option:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-seg-option:hover {
+  color: var(--pc-fg);
+}
+
+.pc-seg-option[aria-pressed='true'],
+.pc-seg-option[aria-checked='true'] {
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  font-weight: 600;
+  box-shadow: var(--pc-shadow-raised);
+}
+
+.pc-seg[data-size='s'] .pc-seg-option {
+  min-height: 22px;
+  padding: 0 10px;
+  font-size: var(--pc-text-xs);
+}
+
+/* Underlined tabs over a hairline: a page's sections (buttons with role="tab", or links with aria-current). */
+.pc-tabbar {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--pc-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pc-tabbar-item {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 5px;
+  padding: 8px 0 9px;
+  border: 0;
+  background: none;
+  color: var(--pc-muted);
+  font: inherit;
+  font-size: 0.84375rem;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pc-tabbar-item:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-tabbar-item:hover {
+  color: var(--pc-fg);
+}
+
+.pc-tabbar-item[aria-selected='true'],
+.pc-tabbar-item[aria-current='page'] {
+  color: var(--pc-accent-fg);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--pc-accent);
+}
+
+.pc-tabbar-count {
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Previous / current period / next. */
+.pc-pager {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--pc-line);
+}
+
+.pc-pager > .pc-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.pc-pager > .pc-icon-btn:hover {
+  background: var(--pc-surface);
+}
+
+.pc-pager-label {
+  padding: 0 8px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Check boxes and switches ------------------------------------------------------------------------------ */
+
+/* A real check box, drawn: <label class="pc-check"><input type="checkbox"><span class="pc-check-box"></span>Text</label> */
+.pc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  cursor: pointer;
+}
+
+.pc-check > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pc-check-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--pc-tick);
+  border-radius: 5px;
+  background: var(--pc-surface);
+  color: transparent;
+  transition:
+    background var(--pc-motion-fast),
+    border-color var(--pc-motion-fast);
+  --pc-icon: 11px;
+}
+
+.pc-check[data-shape='round'] .pc-check-box {
+  border-radius: 50%;
+}
+
+.pc-check > input:checked + .pc-check-box {
+  border-color: var(--pc-accent);
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-check > input:focus-visible + .pc-check-box {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-check > input:disabled + .pc-check-box {
+  opacity: 0.45;
+}
+
+.pc-check:has(> input:disabled) {
+  color: var(--pc-subtle);
+  cursor: default;
+}
+
+/* An on/off switch: <button class="pc-switch" role="switch" aria-checked="true">, its label beside it. */
+.pc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  cursor: pointer;
+}
+
+.pc-switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--pc-border-strong);
+  cursor: pointer;
+  transition: background var(--pc-motion);
+}
+
+.pc-switch:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--pc-knob);
+  box-shadow: var(--pc-shadow-raised);
+  content: '';
+  transition: transform var(--pc-motion);
+}
+
+.pc-switch[aria-checked='true'] {
+  background: var(--pc-accent);
+}
+
+.pc-switch[aria-checked='true']::after {
+  transform: translateX(13px);
+}
+
+.pc-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---- Fields ------------------------------------------------------------------------------------------------ */
+
+/* A labelled field: its label, the control, then a hint or an error under it. */
+.pc-form-row {
+  display: grid;
+  gap: 6px;
+}
+
+.pc-label {
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+}
+
+.pc-hint {
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+}
+
+.pc-error {
+  color: var(--pc-danger);
+  font-size: var(--pc-text-xs);
+}
+
+/* A text box: an optional icon, the input, an optional unit. The ring follows focus anywhere inside. */
+.pc-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--pc-field-h);
+  padding: 0 11px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  transition:
+    border-color var(--pc-motion-fast),
+    box-shadow var(--pc-motion-fast);
+  --pc-icon-color: var(--pc-tick);
+}
+
+.pc-field > input,
+.pc-field > textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.pc-field > textarea {
+  padding: 9px 0;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.pc-field > input::placeholder,
+.pc-field > textarea::placeholder {
+  color: var(--pc-subtle);
+}
+
+.pc-field:focus-within {
+  border-color: var(--pc-accent);
+  box-shadow: var(--pc-ring);
+}
+
+.pc-field[data-invalid] {
+  border-color: var(--pc-danger-mark);
+}
+
+.pc-field:has(> :disabled) {
+  background: var(--pc-surface-2);
+  color: var(--pc-subtle);
+}
+
+.pc-field-suffix {
+  flex: none;
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+}
+
+/* ---- Select (its list is a .pc-menu in a .pc-pop) ---------------------------------------------------------- */
+
+.pc-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--pc-button-h);
+  padding: 0 9px 0 11px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pc-select:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The quietest word colour that still reads at 4.5:1; --pc-tick is for marks only. */
+.pc-select-value[data-empty] {
+  color: var(--pc-subtle);
+}
+
+.pc-select-chevron {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--pc-tick);
+}
+
+.pc-select:hover {
+  border-color: var(--pc-border-strong);
+}
+
+.pc-select[aria-expanded='true'] {
+  border-color: var(--pc-accent);
+  box-shadow: var(--pc-ring);
+}
+
+.pc-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pc-select[data-size='s'] {
+  min-height: var(--pc-button-h-s);
+  padding: 0 7px 0 9px;
+  border-radius: 7px;
+  font-size: var(--pc-text-xs);
+}
+
+/* ---- Glass, popovers and menus ----------------------------------------------------------------------------- */
+
+/* Frosted glass: every floating layer (menus, selects, date panels, dialogs, toasts) sits on it. */
+.pc-glass,
+.pc-pop,
+.pc-toast {
+  border: 1px solid var(--pc-glass-edge);
+  border-radius: var(--pc-radius-pop);
+  background: var(--pc-glass);
+  box-shadow: var(--pc-shadow-pop);
+  backdrop-filter: var(--pc-glass-blur);
+}
+
+/* A floating panel placed beside its anchor by script (fixed, so it never scrolls with an inner box). */
+.pc-pop {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 6px;
+  overflow: auto;
+  color: var(--pc-fg);
+  animation: pc-pop-in var(--pc-motion-fast) ease-out;
+}
+
+.pc-pop[hidden] {
+  display: none;
+}
+
+@keyframes pc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.pc-menu {
+  display: grid;
+  min-width: 200px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  outline: 0;
+}
+
+/* One row (30 px): an icon or a colour dot, the title, a detail or a check on the right. */
+.pc-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--pc-row-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--pc-fg);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  --pc-icon-color: var(--pc-muted);
+}
+
+.pc-menu-row:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-menu-row:hover,
+.pc-menu-row[data-active] {
+  background: var(--pc-accent-soft);
+  color: var(--pc-accent-fg);
+  --pc-icon-color: var(--pc-accent-fg);
+}
+
+.pc-menu-row[data-danger] {
+  color: var(--pc-danger);
+  --pc-icon-color: var(--pc-danger-mark);
+}
+
+.pc-menu-row[data-danger]:hover,
+.pc-menu-row[data-danger][data-active] {
+  background: var(--pc-danger-bg);
+  color: var(--pc-danger);
+}
+
+.pc-menu-row[aria-disabled='true'] {
+  color: var(--pc-subtle);
+  cursor: default;
+}
+
+.pc-menu-row[aria-disabled='true']:hover {
+  background: none;
+}
+
+.pc-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-menu-detail {
+  margin-left: auto;
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-2xs);
+}
+
+.pc-menu-check {
+  margin-left: auto;
+  color: var(--pc-accent);
+}
+
+.pc-menu-detail + .pc-menu-check {
+  margin-left: 0;
+}
+
+.pc-menu-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--pc-dot, var(--pc-muted));
+}
+
+.pc-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  border: 0;
+  background: var(--pc-separator);
+}
+
+.pc-menu-caption {
+  padding: 6px 10px 4px;
+  color: var(--pc-subtle);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+/* ---- Dialogs ----------------------------------------------------------------------------------------------- */
+
+/* A modal <dialog>: paper with a soft lift over a light scrim; a confirmation is a small glass card. */
+.pc-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-pop);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow-pop);
+  color: var(--pc-fg);
+  overflow: auto;
+}
+
+.pc-dialog[open] {
+  animation: pc-pop-in var(--pc-motion) ease-out;
+}
+
+.pc-dialog::backdrop {
+  background: var(--pc-scrim);
+}
+
+.pc-dialog[data-size='l'] {
+  width: min(820px, calc(100vw - 32px));
+}
+
+.pc-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 4px 22px;
+}
+
+.pc-dialog-title {
+  flex: 1;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.pc-dialog-body {
+  padding: 8px 22px 18px;
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-s);
+  line-height: 1.55;
+}
+
+.pc-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+
+.pc-dialog[data-variant='confirm'] {
+  width: min(340px, calc(100vw - 32px));
+  border-color: var(--pc-glass-edge);
+  background: var(--pc-glass);
+  backdrop-filter: var(--pc-glass-blur);
+}
+
+.pc-dialog[data-variant='confirm'] .pc-dialog-head {
+  padding: 18px 20px 2px;
+}
+
+.pc-dialog[data-variant='confirm'] .pc-dialog-title {
+  font-size: 0.96875rem;
+}
+
+.pc-dialog[data-variant='confirm'] .pc-dialog-body {
+  padding: 4px 20px 6px;
+}
+
+/* ---- Toasts ------------------------------------------------------------------------------------------------ */
+
+.pc-toast-region {
+  position: fixed;
+  right: 0;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 1100;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.pc-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 10px 16px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  pointer-events: auto;
+  animation: pc-toast-in var(--pc-motion) ease-out;
+  --pc-icon: 16px;
+  --pc-icon-color: var(--pc-ok-mark);
+}
+
+.pc-toast[data-tone='danger'] {
+  --pc-icon-color: var(--pc-danger-mark);
+}
+
+.pc-toast[data-tone='info'] {
+  --pc-icon-color: var(--pc-info-mark);
+}
+
+.pc-toast > .pc-link {
+  font-weight: 600;
+}
+
+@keyframes pc-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---- Tags, cards, numbers ---------------------------------------------------------------------------------- */
+
+/* A small label (22 px): a date, a priority, a project, a state. data-tone picks its colours; style="--pc-tag-color:
+   var(--…)" gives a named colour (a project's) at a soft ground. */
+.pc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: var(--pc-tag-h);
+  padding: 0 8px;
+  border-radius: var(--pc-radius-s);
+  background: var(--pc-line);
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-2xs);
+  white-space: nowrap;
+  --pc-icon: 11px;
+}
+
+.pc-tag[data-tone='accent'] {
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+}
+
+.pc-tag[data-tone='ok'] {
+  background: var(--pc-ok-bg);
+  color: var(--pc-ok);
+}
+
+.pc-tag[data-tone='warn'] {
+  background: var(--pc-warn-bg);
+  color: var(--pc-warn);
+}
+
+.pc-tag[data-tone='danger'] {
+  background: var(--pc-danger-bg);
+  color: var(--pc-danger);
+}
+
+.pc-tag[data-tone='info'] {
+  background: var(--pc-info-bg);
+  color: var(--pc-info);
+}
+
+.pc-tag[data-tone='outline'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--pc-border);
+  color: var(--pc-muted);
+}
+
+.pc-tag[data-tone='color'] {
+  background: color-mix(in srgb, var(--pc-tag-color) 12%, transparent);
+  color: var(--pc-fg-2);
+}
+
+.pc-tag[data-tone='color'] > .pc-menu-dot {
+  margin: 0;
+  background: var(--pc-tag-color);
+}
+
+.pc-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  --pc-icon: 9px;
+}
+
+.pc-tag-remove:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-tag-remove:hover {
+  background: var(--pc-separator);
+}
+
+/* The paper card: white surface, hairline, 12 px corners. */
+.pc-card {
+  box-sizing: border-box;
+  border: 1px solid var(--pc-track);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+}
+
+.pc-card[data-pad] {
+  padding: var(--pc-space-4) var(--pc-space-5);
+}
+
+.pc-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: var(--pc-space-3);
+}
+
+.pc-card-title {
+  margin: 0;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-s);
+  font-weight: 650;
+}
+
+.pc-card-meta {
+  margin-left: auto;
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+}
+
+/* One number with its label over it and a quiet line under it. */
+.pc-stat {
+  display: grid;
+  gap: 2px;
+}
+
+.pc-stat-label {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+.pc-stat-value {
+  color: var(--pc-fg);
+  font-size: var(--pc-text-num);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.pc-stat-sub {
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+}
+
+/* A thin bar (4 px): progress toward a goal, or a meter with a tone. */
+.pc-progress {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--pc-track);
+}
+
+.pc-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--pc-accent);
+  transition: width var(--pc-motion);
+}
+
+.pc-progress[data-tone='ok'] .pc-progress-fill {
+  background: var(--pc-ok-bar);
+}
+
+.pc-progress[data-tone='warn'] .pc-progress-fill {
+  background: var(--pc-warn-bar);
+}
+
+.pc-progress[data-tone='danger'] .pc-progress-fill {
+  background: var(--pc-danger-bar);
+}
+
+/* ---- Waiting and empty ------------------------------------------------------------------------------------- */
+
+/* Three dots that pulse while something loads (no spinner). */
+.pc-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.pc-loading-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pc-loading-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pc-tick);
+  animation: pc-pulse 1.2s ease-in-out infinite;
+}
+
+.pc-loading-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.pc-loading-dot:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes pc-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-loading-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* The empty state: one line, a hint under it, then its actions. */
+.pc-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--pc-space-6) var(--pc-space-4);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+  text-align: center;
+  --pc-icon: 28px;
+  --pc-icon-color: var(--pc-tick);
+}
+
+.pc-empty-title {
+  color: var(--pc-fg);
+  font-size: var(--pc-text-m);
+  font-weight: 600;
+}
+
+.pc-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---- Tables and text --------------------------------------------------------------------------------------- */
+
+.pc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pc-text-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--pc-border);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pc-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--pc-line);
+  color: var(--pc-fg);
+}
+
+.pc-table tbody tr:hover > td {
+  background: var(--pc-surface-2);
+}
+
+.pc-table [data-num] {
+  text-align: right;
+}
+
+/* Rendered Markdown (a task's description, a goal's notes): never raw asterisks. */
+.pc-md {
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-s);
+  line-height: 1.6;
+}
+
+.pc-md > :first-child {
+  margin-top: 0;
+}
+
+.pc-md > :last-child {
+  margin-bottom: 0;
+}
+
+.pc-md p,
+.pc-md ul,
+.pc-md ol {
+  margin: 0 0 8px;
+}
+
+.pc-md ul,
+.pc-md ol {
+  padding-left: 20px;
+}
+
+.pc-md li {
+  margin: 2px 0;
+}
+
+.pc-md h1,
+.pc-md h2,
+.pc-md h3 {
+  margin: 14px 0 6px;
+  color: var(--pc-fg);
+  font-size: var(--pc-text-m);
+  font-weight: 650;
+}
+
+.pc-md code {
+  padding: 1px 5px;
+  border-radius: var(--pc-radius-xs);
+  background: var(--pc-line);
+  font-family: var(--pc-font-mono);
+  font-size: 0.92em;
+}
+
+.pc-md pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+}
+
+.pc-md pre code {
+  padding: 0;
+  background: none;
+}
+
+.pc-md a {
+  color: var(--pc-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.pc-md blockquote {
+  margin: 0 0 8px;
+  padding-left: 12px;
+  border-left: 3px solid var(--pc-border);
+  color: var(--pc-muted);
+}
+
+/* Text for assistive technology only. */
+.pc-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

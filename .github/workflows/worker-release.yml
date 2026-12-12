@@ -36,6 +36,70 @@ on:
       forward_only:
         type: boolean
         default: false
+    # Every secret a unit's release reads, so CI's release jobs pass only their own (ci_jobs.release_secrets).
+    # BEGIN service-catalog release-secrets
+    secrets:
+      CF_DEPLOY_TOKEN:
+        required: false
+      DASHBOARD_ACCESS_OWNER:
+        required: false
+      DASHBOARD_ACCESS_OWNER_ALIASES:
+        required: false
+      DASHBOARD_ALERT_MAIL_API_KEY:
+        required: false
+      DASHBOARD_ALERT_MAIL_FROM:
+        required: false
+      DASHBOARD_CF_ANALYTICS_TOKEN:
+        required: false
+      DASHBOARD_GITHUB_ACTIONS_TOKEN:
+        required: false
+      DASHBOARD_WORKER_SECRETS:
+        required: false
+      FLEET_ACCESS_OWNER:
+        required: false
+      FLEET_ACCESS_OWNER_ALIASES:
+        required: false
+      FLEET_REPORT_HMAC_KEY:
+        required: false
+      FLEET_REPORT_HMAC_KEY_PREVIOUS:
+        required: false
+      FLEET_WORKER_SECRETS:
+        required: false
+      LINKS_WORKER_SECRETS:
+        required: false
+      MAILSORT_WORKER_SECRETS:
+        required: false
+      MAIL_HERO_ACCESS_OWNER:
+        required: false
+      MAIL_HERO_ACCESS_OWNER_ALIASES:
+        required: false
+      MAIL_HERO_RECEIVE_ADDRESS:
+        required: false
+      MAIL_HERO_WORKER_SECRETS:
+        required: false
+      MODEL_ROUTER_WORKER_SECRETS:
+        required: false
+      PERSONAL_MCP_WORKER_SECRETS:
+        required: false
+      RECALL_WORKER_SECRETS:
+        required: false
+      TASKS_WORKER_SECRETS:
+        required: false
+      TODOFY_ACCESS_OWNER:
+        required: false
+      TODOFY_ACCESS_OWNER_ALIASES:
+        required: false
+      TODOFY_CORE_WORKER_SECRETS:
+        required: false
+      TODOFY_PRIVATE_SSH_KEY:
+        required: false
+      TODOFY_WORKER_SECRETS:
+        required: false
+      WATCH_WORKER_SECRETS:
+        required: false
+      WEBSITE_RELAY_WORKER_SECRETS:
+        required: false
+    # END service-catalog release-secrets
 
 permissions:
   contents: read
@@ -55,7 +119,7 @@ jobs:
     environment:
       name: production
       # BEGIN service-catalog release-url
-      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url }}
+      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url }}
       # END service-catalog release-url
     concurrency:
       group: ${{ inputs.app }}-production
@@ -332,6 +396,16 @@ jobs:
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
           fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+      - name: Release ui
+        id: ui
+        if: inputs.app == 'ui' && steps.preflight.outputs.required == 'true'
+        uses: ./.github/actions/release-ui
+        with:
+          required: ${{ steps.preflight.outputs.required }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
+          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
       # END service-catalog release-steps
       - name: Require Model Router owner connections before releasing callers
         if: inputs.app == 'model-router'

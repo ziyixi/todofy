@@ -66,7 +66,6 @@ import {
 import { targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
-import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
@@ -74,7 +73,7 @@ import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, type HomeOperation, type RunOutcome } from './op-queue.ts';
-import { POLICY_INVALID_CODE, policyConditions, securityOf, type OpsPolicy } from './ops-policy.ts';
+import { POLICY_INVALID_CODE, policyConditions, type OpsPolicy } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, NEWSLETTER_BATCH_CODES, type AttentionCondition } from './attention-state.ts';
 import {
   asAnyStatus,
@@ -103,13 +102,14 @@ export type WebsiteSyncOutcome =
 
 /**
  * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
- * policy, never a security item (the owner's, on Home), never one the owner returned with a note for a new diagnosis
- * (it waits for the round), and only once a full brief read came after it opened or turned critical. The brief names no
- * item that only waits for this close (items/brief.ts), so that read does not show it to the owner: it only keeps even an
- * incident of the night on Home's pages, quietly, until the owner's next report has come.
+ * policy, never one the owner returned with a note for a new diagnosis (it waits for the round), and only once a full
+ * brief read came after it opened or turned critical; a security item as any other, so that none waits on the owner
+ * for a problem that went away by itself. The brief names no item whose condition recovered (items/brief.ts), so that
+ * read does not show it to the owner: it only keeps even an incident of the night on Home's pages, quietly, until the
+ * owner's next report has come.
  */
 export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | null, item: Item): boolean {
-  if (policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code))) return false;
+  if (policy === null) return false;
   if (item.owner_note !== null && item.owner_note.at >= item.state_at) return false;
   return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }
