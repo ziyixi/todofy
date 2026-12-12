@@ -135,6 +135,8 @@ def worker_package(
             ":node_modules/vitest",
             ":proto_types_link",
             lib,
+            # The unit tests' shared checks (owner-surface.mts), as declarations.
+            "//tools/worker-test:types",
         ],
     )
     native.alias(name = "typecheck", actual = ":types_typecheck")
