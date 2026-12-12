@@ -337,8 +337,10 @@ def action_text(catalog: Catalog, unit: str) -> str | None:
 def standard_action(catalog: Catalog, unit: str) -> str:
     """The standard release action of a unit with one Worker at `<app>/wrangler.toml`, `worker/` and
     `deploy/deploy-vars.mjs`, whose owner is Home's (ACCESS_OWNER from Home's identity secrets) and whose Access
-    application, if any, gates the whole host. worker-deploy's literal inputs come from the app's files, as
-    .github/scripts/test_composite_actions.py checks for every action that calls it."""
+    application, if any, gates the whole host. The release checks that Access answers once the Worker records the
+    application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application there is
+    nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from the app's
+    files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
 
     def refuse(reason: str) -> CatalogError:
         return CatalogError(
@@ -370,6 +372,7 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         if manifest.is_file():
             packages.append(json.loads(manifest.read_text())["name"] + "...")
     config = catalog.configs[script]
+    access = bool(rules) and "ACCESS_AUDIENCE" in config.get("vars", {})
     flag = {True: "'true'", False: "'false'"}
     inputs = sorted({"cf-api-token", "required", *environment.values()})
     lines = [
@@ -420,7 +423,7 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         f"        d1: {flag[bool(config.get('d1_databases'))]}",
         f"        assets: {flag['assets' in config]}",
         "        production: 'true'",
-        f"        access-paths: {'/' if rules else chr(39) * 2}",
+        f"        access-paths: {'/' if access else chr(39) * 2}",
         "        cf-api-token: ${{ inputs.cf-api-token }}",
         "        host: ${{ steps.config.outputs.host }}",
         "        access-issuer: ${{ steps.config.outputs.access_issuer }}",

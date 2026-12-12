@@ -38,6 +38,16 @@ type = "ops_v1"
 binding = "UI"
 guard = false
 
+# The owner's Access application for the whole host (infra/access.tf, generated). Its id and AUD exist only after
+# "Infra apply" creates it; the exporter then records them (config/resources.toml) and ACCESS_AUDIENCE.
+[[access]]
+key = "ui"
+kind = "owner"
+worker = "ui"
+name = "UI kit"
+paths = [""]
+session = "24h"
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it binds
 # storage, declare [platform.backup], [platform.second_copy] and [platform.restore_drill] (or why not).
 [platform]

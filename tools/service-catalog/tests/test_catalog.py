@@ -1486,6 +1486,10 @@ class CiJobsTests(unittest.TestCase):
         console = ci_jobs.standard_action(dataclasses.replace(loaded, access=[]), "newsletter-console")
         self.assertIn("\n        DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}\n", console)
         self.assertIn("\n        access-paths: ''\n", console)
+        # Nor one whose application is declared but "Infra apply" has not created it: no ACCESS_AUDIENCE recorded yet.
+        pending = {**loaded.configs, "watch": {**loaded.configs["watch"], "vars": {}}}
+        watch = ci_jobs.standard_action(dataclasses.replace(loaded, configs=pending), "watch")
+        self.assertIn("\n        access-paths: ''\n", watch)
         for unit, reason in (
             ("todofy", "one Worker"),
             ("model-router", "deploy/deploy-vars.mjs"),

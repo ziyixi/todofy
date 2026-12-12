@@ -16,11 +16,12 @@ to use them, keyboard and screen-reader behaviour, and the Mac counterpart. It h
 
 ## Before its first real use
 
-1. Merge it: CI releases the Worker. Without an Access application every owner request is UNAVAILABLE, and Home shows
-   `access_not_configured`.
-2. Add its Access application: an `[[access]]` rule in `app.toml` (kind `owner`, `paths = [""]`), then the steps of
-   [infra/README.md "Adding an app"](../infra/README.md#adding-an-app) (Infra apply, the recorded identities, the
-   committed `ACCESS_AUDIENCE`).
+1. Merged: CI releases the Worker, and `infra/access.tf` declares its Access application (`[[access]]` in `app.toml`).
+   Until the application exists every owner request is UNAVAILABLE, and Home shows `access_not_configured`.
+2. The steps of [infra/README.md "Adding an app"](../infra/README.md#adding-an-app): Infra apply with the `expect` the
+   reconcile prints, then record the application's id and AUD in `config/resources.toml` and regenerate (`infra/ids.tf`,
+   the committed `ACCESS_AUDIENCE`). That commit also raises `deploy/deploy-vars.mjs`'s guard to `'strict'`, and the
+   release then checks that Access answers on `/`.
 3. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
 
 ## Checks
