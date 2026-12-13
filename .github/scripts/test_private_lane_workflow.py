@@ -611,11 +611,19 @@ class Workflow(unittest.TestCase):
             set(declared) - required,
             infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY"},
         )
-        self.assertEqual(set(release["secrets"]), required | transport | infrastructure)
+        self.assertEqual(
+            set(release["secrets"]),
+            required | transport | infrastructure | {"FLEET_REPORT_HMAC_KEY"},
+        )
+        self.assertNotIn("PRIVATE_RECOVERY_SECRETS", release["secrets"])
+        self.assertEqual(
+            release["secrets"]["FLEET_REPORT_HMAC_KEY"],
+            "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
+        )
         observer = self.ci["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
         self.assertEqual({name: release["secrets"][name] for name in observer}, observer)
-        self.assertEqual(len(release["secrets"]), 10)
+        self.assertEqual(len(release["secrets"]), 11)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
         self.assertEqual(set(operations), set(declared))
         self.assertEqual(

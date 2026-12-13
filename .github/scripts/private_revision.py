@@ -21,6 +21,7 @@ CI push run on main, last updated more than an hour ago with no lane run created
 
 import argparse
 import datetime
+import hashlib
 import http.client
 import json
 import os
@@ -39,6 +40,7 @@ import private_catalog
 import private_lane
 
 SHA = re.compile(r"[0-9a-f]{40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 IDENTITIES = ("worker_sha", "collector_sha")
 MAX_BODY_BYTES = 65536
 ATTEMPTS = 3
@@ -94,7 +96,7 @@ def probe_urls(catalogue: Any) -> list[str]:
             if not isinstance(status, dict) or status.get("type") != "public_http" or status.get("enabled") is not True:
                 continue
             parts = urllib.parse.urlsplit(status["url"])
-            if parts.path != "/healthz":
+            if parts.path not in ("/healthz", "/healthz/ops"):
                 continue
             if (
                 parts.scheme != "https"
@@ -129,14 +131,17 @@ def _document(headers: Message | None, read: Callable[[int], bytes]) -> object:
 
 
 def _identities(document: object) -> set[str] | None:
-    """Both identities, an empty set for an answer that names neither (another service's), or None."""
-    if isinstance(document, dict) and not any(name in document for name in IDENTITIES):
-        return set()
-    values = [document.get(name) if isinstance(document, dict) else None for name in IDENTITIES]
-    shas = [value for value in values if isinstance(value, str) and SHA.fullmatch(value)]
-    if len(shas) == len(values):
-        return set(shas)
-    return None
+    """Source identities (`worker_sha`+`collector_sha` or `build`), empty set when none is named, or None."""
+    if not isinstance(document, dict):
+        return None
+    if any(name in document for name in IDENTITIES):
+        values = [document.get(name) for name in IDENTITIES]
+        shas = [value for value in values if isinstance(value, str) and SHA.fullmatch(value)]
+        return set(shas) if len(shas) == len(values) else None
+    if "build" in document:
+        build = document.get("build")
+        return {build} if isinstance(build, str) and SHA.fullmatch(build) else None
+    return set()
 
 
 def live_sources(
@@ -212,10 +217,25 @@ def _gitlink(api: Api, base: str, ref: str) -> str:
     return pinned["sha"]
 
 
-def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, str]:
+def _validated_endpoints(raw: object) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    if (
+        not isinstance(raw, dict)
+        or not raw
+        or not all(
+            isinstance(key, str) and SHA256.fullmatch(key) and isinstance(val, str) and SHA.fullmatch(val)
+            for key, val in raw.items()
+        )
+    ):
+        raise Refused(RECORD_INVALID)
+    return dict(raw)
+
+
+def released_record(api: Api, repository: str, source_sha: str) -> tuple[str, str, dict[str, str] | None]:
     """The newest private deployment record: verified, on this main and its parent's gitlink.
 
-    Returns its private source and its parent commit."""
+    Returns its private source, its parent commit, and any per-endpoint expected SHA map (`sha256(url) -> sha`)."""
     base = "/repos/" + repository
     try:
         records = api(base + "/deployments?environment=private&per_page=1")
@@ -233,6 +253,7 @@ def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, st
             or record["sha"] != parent_sha
         ):
             raise Refused(RECORD_INVALID)
+        endpoints = _validated_endpoints(payload.get("endpoints"))
         states = [status["state"] for status in api(f"{base}/deployments/{record['id']}/statuses?per_page=10")]
         # A later success marks an earlier one inactive; the newest record is only verified by its own success.
         if not states or not (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:])):
@@ -241,8 +262,16 @@ def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, st
             raise Refused(RECORD_INVALID)
         if _gitlink(api, base, parent_sha) != private_sha:
             raise Refused(RECORD_INVALID)
+    except Refused:
+        raise
     except (KeyError, TypeError, AttributeError, ValueError, *TRANSPORT):
         raise Refused(RECORD_INVALID) from None
+    return private_sha, parent_sha, endpoints
+
+
+def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, str]:
+    """The newest private deployment record's private source and parent commit."""
+    private_sha, parent_sha, _ = released_record(api, repository, source_sha)
     return private_sha, parent_sha
 
 
@@ -390,19 +419,26 @@ def check(
         catalogue = json.loads(Path(catalogue_file).read_text())
     except (OSError, ValueError):
         raise Refused(CATALOG_INVALID) from None
-    live = set()
+    probed: dict[str, set[str]] = {}
     for url in probe_urls(catalogue):
-        live |= probe(url)
-    if not live:
+        found = probe(url)
+        if found:
+            probed[url] = found
+    if not probed:
         # Every registered `/healthz` belongs to a service that reports no source identity.
         raise Refused(PROBE_MISSING)
     now = now or datetime.datetime.now(datetime.UTC)
-    if live == {pinned}:
+    if all(shas == {pinned} for shas in probed.values()):
         # The lane must also have settled the pin.
         lane_settled(api, repository, source_sha, pinned, None, now=now)
         return MATCHES_PIN
-    released, release_parent = released_source(api, repository, source_sha)
-    if live != {released}:
+    released, release_parent, endpoints = released_record(api, repository, source_sha)
+    if endpoints is not None:
+        for url, shas in probed.items():
+            expected = endpoints.get(hashlib.sha256(url.encode()).hexdigest())
+            if expected is None or shas != {expected}:
+                raise Refused(MISMATCH)
+    elif any(shas != {released} for shas in probed.values()):
         raise Refused(MISMATCH)
     # A pin that advanced past the release counts only once a lane run on the release's history has settled it.
     lane_settled(api, repository, source_sha, pinned, release_parent, now=now)
