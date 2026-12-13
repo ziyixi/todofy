@@ -30,7 +30,7 @@ one. A service worker is blocked there; the app's own browser tests cover it.
 
 Adapters canonicalize declared specs because Playwright discovery skips symlinks, use the registered Node/tool inputs
 and put traces/reports in test outputs. Browser profiles are temporary. Shared-port Tasks cases are exclusive and CI
-runs its browser group with `--local_test_jobs=1`.
+runs each browser shard with `--local_test_jobs=1`, on its own runner.
 
 Ephemeral Linux CI prepares OS libraries with `bazel run //tools/bazel/browser:install_dependencies` using that same
 locked Playwright CLI. The private check job runs `:install_chromium_dependencies` first when its selected targets

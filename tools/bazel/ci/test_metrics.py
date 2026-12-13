@@ -788,7 +788,7 @@ class Collection(unittest.TestCase):
 
 
 class Durations(unittest.TestCase):
-    """`metrics.py durations` rebuilds the planner's workerd weights from public shard logs only."""
+    """`metrics.py durations` rebuilds the planner's workerd and browser weights from public shard logs only."""
 
     RUNS = "repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=2&page=1"
 
@@ -813,8 +813,12 @@ class Durations(unittest.TestCase):
                 {"id": 13, "name": "Bazel (workerd-3)", "conclusion": "failure"},
                 {"id": 14, "name": "Bazel (node)", "conclusion": "success"},
                 {"id": 15, "name": "Private Bazel / Test private targets shard 0", "conclusion": "success"},
+                {"id": 16, "name": "Bazel (browser-2)", "conclusion": "success"},
             ],
-            2: [{"id": 21, "name": "Bazel (workerd-1)", "conclusion": "success"}],
+            2: [
+                {"id": 21, "name": "Bazel (workerd-1)", "conclusion": "success"},
+                {"id": 22, "name": "Bazel (browser)", "conclusion": "success"},
+            ],
         }
         if logs is None:
             logs = {
@@ -827,9 +831,11 @@ class Durations(unittest.TestCase):
                     "//b:gate_test   PASSED in 0.2s", "//b:flaky_test   FLAKY, failed in 1 out of 2 in 9.0s"
                 ),
                 self.log(13): self.lines("//c:broken_test   FAILED in 4.0s"),
+                self.log(16): self.lines("//ui/web:ui_check   PASSED in 12.4s"),
                 self.log(21): self.lines(
                     "//a/test:backup_test      PASSED in 150.0s", "//a/test:jobs_test        PASSED in 6.0s"
                 ),
+                self.log(22): self.lines("//ui/web:ui_check   PASSED in 13.6s"),
             }
         return FakeGitHub(
             {
@@ -875,7 +881,7 @@ class Durations(unittest.TestCase):
                 metrics.median_seconds({label: [1.0]})
             self.assertNotIn(label, str(raised.exception))
 
-    def test_the_file_holds_medians_of_successful_workerd_shards_of_green_main_pushes(self):
+    def test_the_file_holds_medians_of_successful_workerd_and_browser_shards_of_green_main_pushes(self):
         github = self.github()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "test_durations.json"
@@ -888,14 +894,16 @@ class Durations(unittest.TestCase):
         document = json.loads(text)
         self.assertEqual(text, json.dumps(document, indent=2) + "\n")
         self.assertEqual(
-            document["seconds"], {"//a/test:backup_test": 155, "//a/test:jobs_test": 4, "//b:gate_test": 1}
+            document["seconds"],
+            {"//a/test:backup_test": 155, "//a/test:jobs_test": 4, "//b:gate_test": 1, "//ui/web:ui_check": 13},
         )
         self.assertIn("last 2 successful main push runs", document["source"])
-        self.assertIn("3 tests from 3 workerd logs in 2 main runs", stderr)
-        # Run 3 is beyond --runs; only the successful workerd shards' logs are read, never a private job's.
+        self.assertIn("4 tests from 5 shard logs in 2 main runs", stderr)
+        # Run 3 is beyond --runs; only the successful workerd and browser logs are read, never a private job's.
         self.assertNotIn(self.jobs(3), github.paths)
         self.assertEqual(
-            [path for path in github.paths if path.endswith("/logs")], [self.log(11), self.log(12), self.log(21)]
+            [path for path in github.paths if path.endswith("/logs")],
+            [self.log(11), self.log(12), self.log(16), self.log(21), self.log(22)],
         )
 
         code, stdout, _ = self.run_main([], self.github())
@@ -909,7 +917,7 @@ class Durations(unittest.TestCase):
             self.assertEqual((code, private.paths), (2, ["repos/x/y"]))
             code, _, stderr = self.run_main(["--output", str(output)], self.github(logs={}))
             self.assertEqual(code, 1)
-            self.assertIn("No workerd test times", stderr)
+            self.assertIn("No workerd or browser test times", stderr)
             leaked = self.github(logs={self.log(11): "//private/x:y_test PASSED in 3.0s\n"})
             code, _, stderr = self.run_main(["--output", str(output)], leaked)
             self.assertEqual(code, 1)

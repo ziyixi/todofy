@@ -29,6 +29,7 @@ class GroupsTest(unittest.TestCase):
                 for name, kind, tags in [
                     ("cpu", "js_test", ["cpu", "workerd"]),
                     ("browser", "js_test", ["browser"]),
+                    ("browser2", "js_test", ["browser"]),
                     ("worker1", "js_test", ["workerd"]),
                     ("worker2", "js_test", ["workerd"]),
                     ("worker3", "js_test", ["workerd"]),
@@ -48,6 +49,7 @@ class GroupsTest(unittest.TestCase):
             for name in (
                 "cpu",
                 "browser",
+                "browser2",
                 "worker1",
                 "worker2",
                 "worker3",
@@ -67,6 +69,8 @@ class GroupsTest(unittest.TestCase):
         self.assertEqual(groups["workerd-1"], ["//a:worker1", "//a:worker4"])
         self.assertEqual(groups["workerd-2"], ["//a:worker2"])
         self.assertEqual(groups["workerd-3"], ["//a:worker3"])
+        self.assertEqual(groups["browser-1"], ["//a:browser"])
+        self.assertEqual(groups["browser-2"], ["//a:browser2"])
         self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
 
     def test_workerd_shards_share_one_cache_and_omit_empty_shards(self):
@@ -76,11 +80,14 @@ class GroupsTest(unittest.TestCase):
         )
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
+        shards = {shard: [] for shard in (*plan.BROWSER_SHARDS, *plan.WORKERD_SHARDS)}
         self.assertEqual(
-            plan.ci_matrix({"node": [], **{shard: [] for shard in plan.WORKERD_SHARDS}}),
+            plan.ci_matrix({"node": [], **shards}),
             {
                 "include": [
                     {"group": "node", "cache": "node"},
+                    {"group": "browser-1", "cache": "browser"},
+                    {"group": "browser-2", "cache": "browser"},
                     {"group": "workerd-1", "cache": "workerd"},
                     {"group": "workerd-2", "cache": "workerd"},
                     {"group": "workerd-3", "cache": "workerd"},
