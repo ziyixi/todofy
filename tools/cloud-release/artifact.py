@@ -31,7 +31,30 @@ def source_tree(root: Path) -> str:
 
 def build(app: str, sha: str, directory: Path, target: str) -> None:
     """Save the canonical Bazel target and its source identity for the release job."""
-    if app not in WORKERS or not OBJECT_ID.fullmatch(sha):
+    build_archives([(app, target, directory)], sha)
+
+
+def build_all(builds: object, sha: str, directory: Path) -> None:
+    """Build every listed Worker's archive in one Bazel invocation, each into `directory/<app>` as build() would.
+
+    `builds` is CI's artifact matrix entry for the Worker archives (releases.artifact_matrix): a list of
+    {"app", "target"}, each app once."""
+    if not isinstance(builds, list) or not builds:
+        raise ValueError("The Worker builds must be a non-empty list")
+    releases = []
+    for item in builds:
+        if not isinstance(item, dict) or set(item) != {"app", "target"}:
+            raise ValueError("Each Worker build names an app and its target")
+        releases.append((item["app"], item["target"], directory / str(item["app"])))
+    if len({app for app, _, _ in releases}) != len(releases):
+        raise ValueError("Each Worker application is built once")
+    build_archives(releases, sha)
+
+
+def build_archives(releases: list[tuple[str, str, Path]], sha: str) -> None:
+    """Build the (app, target, directory) archives together and save each one's archive and source identity."""
+    known = all(isinstance(app, str) and app in WORKERS and isinstance(target, str) for app, target, _ in releases)
+    if not known or not OBJECT_ID.fullmatch(sha):
         raise ValueError("A Worker application and full source SHA are required")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if head != sha:
@@ -46,28 +69,29 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
         # A release build reuses no repository rule output and no action result another job may have written.
         "--repo_contents_cache=",
     ]
-    subprocess.run(["bazel", "build", target, *options], cwd=ROOT, check=True)
-    outputs = subprocess.check_output(
-        ["bazel", "cquery", target, *options, "--output=files"], cwd=ROOT, text=True
-    ).splitlines()
-    if len(outputs) != 1:
-        raise ValueError("The application must produce one release archive")
-    directory.mkdir(parents=True, exist_ok=False)
-    archive = directory / "worker.tar.gz"
-    shutil.copyfile(ROOT / outputs[0], archive)
-    # The tree is the archive's identity; source_sha only records which commit built it.
-    (directory / "manifest.json").write_text(
-        json.dumps(
-            {
-                "app": app,
-                "tree": tree,
-                "source_sha": sha,
-                "archive_sha256": digest(archive),
-            },
-            sort_keys=True,
+    subprocess.run(["bazel", "build", *(target for _, target, _ in releases), *options], cwd=ROOT, check=True)
+    for app, target, directory in releases:
+        outputs = subprocess.check_output(
+            ["bazel", "cquery", target, *options, "--output=files"], cwd=ROOT, text=True
+        ).splitlines()
+        if len(outputs) != 1:
+            raise ValueError("The application must produce one release archive")
+        directory.mkdir(parents=True, exist_ok=False)
+        archive = directory / "worker.tar.gz"
+        shutil.copyfile(ROOT / outputs[0], archive)
+        # The tree is the archive's identity; source_sha only records which commit built it.
+        (directory / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "app": app,
+                    "tree": tree,
+                    "source_sha": sha,
+                    "archive_sha256": digest(archive),
+                },
+                sort_keys=True,
+            )
+            + "\n"
         )
-        + "\n"
-    )
 
 
 def stage(app: str, sha: str, directory: Path, source: Path) -> None:
@@ -128,17 +152,27 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "stage"))
-    parser.add_argument("--app", choices=sorted(WORKERS), required=True)
+    parser.add_argument("command", choices=("build", "build-all", "stage"))
+    parser.add_argument("--app", choices=sorted(WORKERS))
     parser.add_argument("--sha", required=True)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument(
         "--target",
         help="The archive target declared by the application's release facade",
     )
+    parser.add_argument(
+        "--builds",
+        help='build-all: JSON list of {"app", "target"}; each archive goes to <directory>/<app>',
+    )
     parser.add_argument("--source-root", type=Path, default=Path(".release-source"))
     args = parser.parse_args()
-    if args.command == "build":
+    if (args.command == "build-all") != (args.app is None):
+        parser.error("--app is required, except for build-all, which takes --builds")
+    if args.command == "build-all":
+        if not args.builds:
+            parser.error("--builds is required when building every selected Worker archive")
+        build_all(json.loads(args.builds), args.sha, args.directory)
+    elif args.command == "build":
         if not args.target:
             parser.error("--target is required when building the declared release archive")
         build(args.app, args.sha, args.directory, args.target)

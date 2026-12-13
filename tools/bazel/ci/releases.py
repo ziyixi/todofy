@@ -60,6 +60,10 @@ SHADOW_PREFIX = "REUSE_SHADOW "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 # The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
 ARTIFACT_KINDS = ("worker", "image", "extension")
+# The artifact matrix builds every selected Worker archive in one job, `Build artifact (worker, selected)`: one Bazel
+# invocation (artifact.py build-all) and one repository cache download instead of one runner per Worker. The entry's
+# `apps` decide which of ci.yml's per-Worker upload steps run; `builds` name each one's declared archive target.
+WORKER_BATCH = "selected"
 # Tree reuse takes an artifact from the branch run only while it has at least this long left before GitHub expires it
 # (7 days after that run). "Re-run failed jobs" on a main deploy reuses the Changes outputs and downloads it again.
 REUSE_ARTIFACT_MARGIN = dt.timedelta(hours=24)
@@ -253,7 +257,24 @@ def recipe_checks(
 
 
 def job_name(release: Release) -> str:
-    return f"Build artifact ({release['kind']}, {release['app']})"
+    app = WORKER_BATCH if release["kind"] == "worker" else release["app"]
+    return f"Build artifact ({release['kind']}, {app})"
+
+
+def artifact_matrix(artifacts: list[Release]) -> list[dict]:
+    """The artifact job's matrix: one entry per image and extension, and one for all the Worker archives."""
+    workers = [item for item in artifacts if item["kind"] == "worker"]
+    entries: list[dict] = [item for item in artifacts if item["kind"] != "worker"]
+    if workers:
+        entries.append(
+            {
+                "app": WORKER_BATCH,
+                "apps": [item["app"] for item in workers],
+                "builds": [{"app": item["app"], "target": item["target"]} for item in workers],
+                "kind": "worker",
+            }
+        )
+    return entries
 
 
 def artifact_name(release: Release, sha: str, tree: str) -> str:
@@ -328,7 +349,7 @@ def tree_reusable_artifacts(
 
     The run is proven again from GitHub's records (this workflow, a successful branch push whose head commit has this
     tree and whose latest `CI gate` passed). Worker archives depend only on the tree: they are reused all or nothing,
-    when every selected Worker's build job in that run succeeded and every `worker-<app>-<tree>` artifact is listed;
+    when that run's Worker build job succeeded and every selected `worker-<app>-<tree>` artifact is listed;
     otherwise main builds them all. Images and the Recall extension embed the commit, so they are reused only when the
     run built this very commit, under the same all-or-nothing rule per kind; otherwise main builds them. An artifact
     counts as listed only while unexpired with at least REUSE_ARTIFACT_MARGIN left, so a re-run of a failed main
@@ -822,7 +843,7 @@ def outputs(
             "artifact_run_url": worker.get("url", ""),
             "artifacts_reused": str(bool(by_kind)).lower(),
             "has_artifacts": str(build).lower(),
-            "artifact_matrix": json.dumps({"include": matrix}, separators=(",", ":")),
+            "artifact_matrix": json.dumps({"include": artifact_matrix(matrix)}, separators=(",", ":")),
             # Check-only jobs need no archive; ci.yml runs them only when the matrix is not empty.
             "recipe_check": str(bool(checks)).lower(),
             "recipe_check_matrix": json.dumps(

@@ -68,6 +68,16 @@ def release(app, kind="worker", target=None):
     return {"app": app, "kind": kind, "target": target or f"//{app}:{app}"}
 
 
+def worker_batch(*workers):
+    """The artifact matrix's one entry for the Worker archives (releases.artifact_matrix)."""
+    return {
+        "app": "selected",
+        "apps": [item["app"] for item in workers],
+        "builds": [{"app": item["app"], "target": item["target"]} for item in workers],
+        "kind": "worker",
+    }
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.catalog = [
@@ -418,7 +428,7 @@ class RecipeSelectionTests(unittest.TestCase):
         self.assertEqual(values["has_artifacts"], "true")
         self.assertEqual(
             json.loads(values["artifact_matrix"])["include"],
-            [release("newsletter-console")],
+            [worker_batch(release("newsletter-console"))],
         )
 
     def test_recipe_and_app_change_release_both_and_check_the_other_twelve(self):
@@ -449,7 +459,10 @@ class RecipeSelectionTests(unittest.TestCase):
                 self.assertEqual(values["recipe_check"], "false")
                 self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
                 self.assertEqual(values["release_all"], "true")
-                self.assertEqual(len(json.loads(values["artifact_matrix"])["include"]), 14)
+                # One job builds all fourteen archives.
+                (entry,) = json.loads(values["artifact_matrix"])["include"]
+                self.assertEqual(entry, worker_batch(*(release(app) for app in sorted(WORKERS))))
+                self.assertEqual(len(entry["apps"]), 14)
 
     def test_dispatch_ignores_recipes_and_release_all(self):
         for requested, expected in (
@@ -1357,13 +1370,13 @@ class ArtifactWorld(World):
         super().__init__()
         self.now = dt.datetime.now(dt.UTC)
         self.add(int(REUSE_RUN), sha=sha, **run)
+        # One job per name: the Worker archives share one, which fails when any of its builds does.
+        conclusions = {}
+        for item in TREE_ARTIFACTS:
+            failure = item["app"] + "/" + item["kind"] in failed
+            conclusions[job_name(item)] = "failure" if failure else conclusions.get(job_name(item), "success")
         self.jobs[REUSE_RUN] += [
-            {
-                "name": job_name(item),
-                "status": "completed",
-                "conclusion": "failure" if item["app"] + "/" + item["kind"] in failed else "success",
-            }
-            for item in TREE_ARTIFACTS
+            {"name": name, "status": "completed", "conclusion": conclusion} for name, conclusion in conclusions.items()
         ]
         self.artifacts = [
             {
@@ -1391,7 +1404,12 @@ class ArtifactWorld(World):
 
 
 def built(values):
-    return sorted((item["kind"], item["app"]) for item in json.loads(values["artifact_matrix"])["include"])
+    """The (kind, app) archives the artifact matrix builds; one entry builds every selected Worker."""
+    return sorted(
+        (item["kind"], app)
+        for item in json.loads(values["artifact_matrix"])["include"]
+        for app in (item["apps"] if item["kind"] == "worker" else [item["app"]])
+    )
 
 
 def run_ids(values):
@@ -1569,7 +1587,8 @@ class TreeArtifactReuseTests(unittest.TestCase):
 
 
 # `releases.py select` before tree reuse, recorded from the exact-SHA implementation for TREE_SELECTED without reuse
-# and with exact-SHA run 42. In sha mode these lines must stay byte-identical; three run IDs follow them.
+# and with exact-SHA run 42. In sha mode these lines must stay byte-identical; three run IDs follow them. The matrix
+# has since built every selected Worker in one entry (releases.artifact_matrix), the only change to these lines.
 EXACT_SHA_BEFORE = {
     "": (
         "tasks_deploy=true\nrecall_deploy=true\nwebsite_deploy=true\nwebsite_relay_deploy=false\nnewsletter_deploy=true\n"
@@ -1578,8 +1597,8 @@ EXACT_SHA_BEFORE = {
         'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
         '{"app":"newsletter","kind":"image","target":"//newsletter:newsletter"},'
         '{"app":"platform","kind":"image","target":"//platform:platform"},'
-        '{"app":"recall","kind":"worker","target":"//recall:recall"},'
-        '{"app":"tasks","kind":"worker","target":"//tasks:tasks"}]}\n'
+        '{"app":"selected","apps":["recall","tasks"],"builds":[{"app":"recall","target":"//recall:recall"},'
+        '{"app":"tasks","target":"//tasks:tasks"}],"kind":"worker"}]}\n'
         'recipe_check=false\nrecipe_check_matrix={"include":[]}\nrelease_all=false\n'
     ),
     "42": (
@@ -1590,8 +1609,8 @@ EXACT_SHA_BEFORE = {
         'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
         '{"app":"newsletter","kind":"image","target":"//newsletter:newsletter"},'
         '{"app":"platform","kind":"image","target":"//platform:platform"},'
-        '{"app":"recall","kind":"worker","target":"//recall:recall"},'
-        '{"app":"tasks","kind":"worker","target":"//tasks:tasks"}]}\n'
+        '{"app":"selected","apps":["recall","tasks"],"builds":[{"app":"recall","target":"//recall:recall"},'
+        '{"app":"tasks","target":"//tasks:tasks"}],"kind":"worker"}]}\n'
         'recipe_check=false\nrecipe_check_matrix={"include":[]}\nrelease_all=false\n'
     ),
 }

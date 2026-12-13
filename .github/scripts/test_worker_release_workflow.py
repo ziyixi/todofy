@@ -333,9 +333,27 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(
             uploads,
             {
-                "worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}": "matrix.kind == 'worker'",
+                # One job builds every selected Worker's archive; each one it built has its own upload.
+                **{
+                    f"worker-{app}-${{{{ needs.changes.outputs.tree }}}}": (
+                        f"matrix.kind == 'worker' && contains(matrix.apps, '{app}')"
+                    )
+                    for app in APPS
+                },
                 # The extension embeds the commit (its version name is the short SHA), so it keeps the SHA name.
                 "recall-extensions-${{ github.sha }}": "matrix.kind == 'extension'",
+            },
+        )
+        paths = {
+            step["with"]["name"]: step["with"]["path"]
+            for step in self.caller_data["artifacts"]["steps"]
+            if step.get("if", "").startswith("matrix.kind == 'worker' && contains(")
+        }
+        self.assertEqual(
+            paths,
+            {
+                f"worker-{app}-${{{{ needs.changes.outputs.tree }}}}": f"${{{{ runner.temp }}}}/worker-artifacts/{app}"
+                for app in APPS
             },
         )
         image = (ROOT / ".github/actions/publish-image/action.yml").read_text()

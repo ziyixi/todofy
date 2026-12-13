@@ -101,6 +101,53 @@ class WorkerArtifactTests(unittest.TestCase):
             # The archive is looked up under the same stamp it was built with.
             self.assertEqual(queries[0][3:-1], command[3:])
 
+    def test_build_all_builds_every_selected_worker_in_one_invocation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outputs = {}
+            for app in ("tasks", "mail-hero"):
+                outputs["//" + app] = root / f"bazel-bin/{app}/{app}.tar.gz"
+                outputs["//" + app].parent.mkdir(parents=True)
+                outputs["//" + app].write_bytes(app.encode())
+
+            def check_output(command, **kwargs):
+                if command == ["git", "rev-parse", "HEAD"]:
+                    return "a" * 40 + "\n"
+                if command == ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"]:
+                    return "e" * 40 + "\n"
+                self.assertEqual(command[:2], ["bazel", "cquery"])
+                return str(outputs[command[2]]) + "\n"
+
+            builds = [{"app": "tasks", "target": "//tasks"}, {"app": "mail-hero", "target": "//mail-hero"}]
+            with (
+                patch.object(artifact, "ROOT", root),
+                patch.object(artifact.subprocess, "check_output", side_effect=check_output),
+                patch.object(artifact.subprocess, "run") as bazel,
+            ):
+                artifact.build_all(builds, "a" * 40, root / "out")
+                for wrong in ([], [builds[0], builds[0]], [{"app": "tasks"}], [{"app": "nope", "target": "//nope"}]):
+                    with self.subTest(builds=wrong), self.assertRaises(ValueError):
+                        artifact.build_all(wrong, "a" * 40, root / "wrong")
+            # One Bazel build for both targets, under the same stamp a single build uses.
+            bazel.assert_called_once()
+            command = bazel.call_args.args[0]
+            self.assertEqual(command[:4], ["bazel", "build", "//tasks", "//mail-hero"])
+            self.assertIn("--embed_label=" + "e" * 40, command)
+            for app in ("tasks", "mail-hero"):
+                with self.subTest(app=app):
+                    directory = root / "out" / app
+                    self.assertEqual((directory / "worker.tar.gz").read_bytes(), app.encode())
+                    self.assertEqual(
+                        json.loads((directory / "manifest.json").read_text()),
+                        {
+                            "app": app,
+                            "tree": "e" * 40,
+                            "source_sha": "a" * 40,
+                            "archive_sha256": digest(directory / "worker.tar.gz"),
+                        },
+                    )
+            self.assertFalse((root / "wrong").exists())
+
     def test_compiled_worker_and_text_modules_keep_exact_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

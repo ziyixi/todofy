@@ -67,6 +67,8 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    that Wrangler dates in its outdir (`wrangler_release_outdir` in `tools/bazel/cloudflare.bzl`), so commits with one
    tree build byte-identical archives. A repair of a source that predates
    tree identities rebuilds with that source's own `artifact.py`, whose manifest names the exact release SHA instead.
+   CI builds every selected Worker's archive with `artifact.py build-all` in one Bazel invocation; a repair and the
+   private lane's Home archive run the source's own one-app `artifact.py build`, so that command line stays the same.
    Stage the compiled Worker/UI without a publisher build, run the hostname guard,
    apply the existing app migrations, deploy, and run its production probes. The deploy wrappers
    use `BUILD_SOURCE_SHA` for build identity; a repair can therefore build an older app revision
