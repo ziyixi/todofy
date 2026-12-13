@@ -4,6 +4,12 @@ load("//tools/bazel/audit:sources.bzl", "source_subset")
 
 package(default_visibility = ["//tools:__pkg__"])
 
+# Reused by the private checkout's web_controls_test (rule UI-KIT).
+exports_files(
+    ["check_web_controls.py"],
+    visibility = ["//visibility:public"],
+)
+
 # The web interfaces' TypeScript and HTML, and the Swift sources the kit registry's Mac names point at; the scanner
 # leaves out the kit, its site, tests and tooling itself (check_web_controls.py).
 source_subset(

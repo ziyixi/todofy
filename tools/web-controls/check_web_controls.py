@@ -123,26 +123,44 @@ def repository_files(root: Path, manifest: Path | None) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--manifest", type=Path, help="JSON list of repository-relative files (Bazel)")
+    parser.add_argument("--baseline", type=Path, default=None, help="ledger path (defaults to BASELINE under --root)")
+    parser.add_argument(
+        "--root-from-baseline",
+        action="store_true",
+        help="use the baseline file's directory as the repository root (for external Bazel repositories)",
+    )
+    parser.add_argument(
+        "--skip-mac-registry",
+        action="store_true",
+        help="skip the Mac UI registry check (for repositories without the Mac app)",
+    )
     parser.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args(argv)
-    root: Path = args.root
+    if args.root_from_baseline:
+        if args.baseline is None:
+            parser.error("--root-from-baseline requires --baseline")
+        root = args.baseline.parent
+        ledger = args.baseline
+    else:
+        root = args.root if args.root is not None else Path.cwd()
+        ledger = args.baseline if args.baseline is not None else root / BASELINE
     files = repository_files(root, args.manifest)
-    swift = [(root / name).read_text(encoding="utf-8") for name in files if name.endswith(".swift")]
-    missing = missing_mac_names((root / REGISTRY).read_text(encoding="utf-8"), swift)
-    if missing:
-        print(f"rule UI-KIT: {REGISTRY} names Mac controls that no Swift source declares:")
-        for line in missing:
-            print(f"  {line}")
-        return 1
-    ledger = root / BASELINE
+    if not args.skip_mac_registry:
+        swift = [(root / name).read_text(encoding="utf-8") for name in files if name.endswith(".swift")]
+        missing = missing_mac_names((root / REGISTRY).read_text(encoding="utf-8"), swift)
+        if missing:
+            print(f"rule UI-KIT: {REGISTRY} names Mac controls that no Swift source declares:")
+            for line in missing:
+                print(f"  {line}")
+            return 1
     baseline = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
     current = scan(root, files)
     if args.write_baseline and not ledger.exists():
         # Opening the rule: the first ledger freezes what is there.
         ledger.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"wrote {BASELINE}")
+        print(f"wrote {ledger}")
         return 0
     rises, falls = compare(current, baseline)
     if rises:
@@ -157,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.write_baseline:
         ledger.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"wrote {BASELINE}")
+        print(f"wrote {ledger}")
         return 0
     if falls:
         print("rule UI-KIT: fewer browser controls than the ledger records (record them with --write-baseline):")

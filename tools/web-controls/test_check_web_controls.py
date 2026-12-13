@@ -88,6 +88,29 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(check.main([*args, "--write-baseline"]), 0)
             self.assertEqual(json.loads(ledger.read_text()), {})
 
+    def test_custom_baseline_and_skip_mac_registry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ledger = root / "web_controls_baseline.json"
+            (root / "app/web/src").mkdir(parents=True)
+            page = root / "app/web/src/a.tsx"
+            page.write_text("<select />")
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps(["app/web/src/a.tsx"]))
+            args = [
+                "--manifest",
+                str(manifest),
+                "--baseline",
+                str(ledger),
+                "--root-from-baseline",
+                "--skip-mac-registry",
+            ]
+            self.assertEqual(check.main([*args, "--write-baseline"]), 0)
+            self.assertEqual(json.loads(ledger.read_text()), {"app/web/src/a.tsx": {"select": 1}})
+            self.assertEqual(check.main(args), 0)
+            page.write_text("<select /> <select />")
+            self.assertEqual(check.main(args), 1)
+
 
 class MacNamesTest(unittest.TestCase):
     def test_every_mac_name_needs_a_swift_declaration(self) -> None:
