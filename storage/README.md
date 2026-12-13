@@ -39,8 +39,8 @@ paths below are routes; a path under one is 404 for a key in force. The three ma
 Application keys come from the owner console, except three that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
 (`vps-copies`), the KV store backup's key (`kv-copies`, content-addressed deduplicated second copy in R2 and
-cloud-side Alarm rolling retention into `.storage-trash/`), and the [code backup](docs/code-backup.md) workflow's key
-(`code-copies`).
+owning-app `.storage-cleanup/` rolling retention into `.storage-trash/`), and the [code backup](docs/code-backup.md)
+workflow's key (`code-copies`).
 
 ### Keys and write access
 
@@ -306,12 +306,13 @@ namespace's card. The run reads `running` until the batch is in the trash, then 
 `bytes`, `moved`) or `failed` with its code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
 anything outside Storage's App folder are never touched.
 
-A namespace under rolling retention starts its own batches instead, with no approval per run: its app calls
-BackupObjects `retire` (below) with the id of a manifest it wrote there, and Storage takes it only for a namespace its
-deployment variable `BACKUP_ROLLING_RETENTION` (a JSON array of namespaces from `BACKUP_OBJECT_CALLERS`) lists. The
-call switches that namespace's cleanup on, so the variable is the switch; it answers `RETENTION_NOT_ALLOWED`,
-`MANIFEST_REUSED`, `BUSY` or `NOT_CONFIGURED` as above, and every later step, the trash, the grace period and
-`restore_trash` are the same. Today only `mail-hero-copies` is listed: Mail Hero keeps its newest seven snapshots there
+A namespace under rolling retention starts its own batches instead, with no approval per run: a Worker caller invokes
+BackupObjects `retire` (below) with the id of a manifest it wrote there, and the fixed `kv-copies` backup client commits
+`.storage-cleanup/<manifest id>.json` after its base backup while holding its local sync lock (receiving any
+drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it). Storage takes either only for a
+namespace its deployment variable `BACKUP_ROLLING_RETENTION` lists (`mail-hero-copies` and `kv-copies`). Starting the
+batch switches that namespace's cleanup on, so the variable is the switch; every later step, the `proven_root_missing`
+guard for drilled copies, the trash, the grace period and `restore_trash` are the same
 ([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
 
 ## BackupObjects

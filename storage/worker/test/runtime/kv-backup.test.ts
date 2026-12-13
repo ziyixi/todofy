@@ -106,4 +106,96 @@ it('enforces create-only access on KV_BACKUP_KEY, deduplicates R2 copies, and re
   expect(
     (await current.machine('content', 'sto_' + 'z'.repeat(43), batch([{ key: manifestKey, data: manifest }]))).status,
   ).toBe(401);
-});
+}, 120_000);
+
+it('returns x-storage-proven-backup on list and executes .storage-cleanup/ under BACKUP_ROLLING_RETENTION', async () => {
+  current = await harness(false, {
+    kvKey: KEY,
+    drills: true,
+    retention: '["home-copies","kv-copies"]',
+  });
+  await current.connect();
+
+  const keptObj = bytes('kept-kv-object');
+  const keptHash = sha256(keptObj);
+  const oldObj = bytes('expired-kv-object');
+  const oldHash = sha256(oldObj);
+  const baseKey = 'manifests/2026-12-13T040000Z-base.json';
+  const baseBytes = bytes(
+    JSON.stringify({
+      format: KV_MANIFEST_FORMAT,
+      kind: 'base',
+      created_at: '2026-12-13T04:00:00Z',
+      objects: [{ key: `objects/${keptHash}`, sha256: keptHash, bytes: keptObj.byteLength }],
+    }),
+  );
+
+  expect(
+    (
+      await current.machine(
+        'content',
+        KEY,
+        batch([
+          { key: `objects/${keptHash}`, data: keptObj },
+          { key: `objects/${oldHash}`, data: oldObj },
+        ]),
+      )
+    ).status,
+  ).toBe(200);
+  expect((await current.machine('content', KEY, batch([{ key: baseKey, data: baseBytes }]))).status).toBe(200);
+
+  // Wait for the monthly restore drill on kv-copies to prove baseKey.
+  for (let attempt = 0; attempt < 100 && (await counters()).drill_kv_age_hours === undefined; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  expect((await counters()).drill_kv_age_hours).toBe(0);
+
+  // Listing manifests/ returns x-storage-proven-backup with the drill-proven base manifest key.
+  const listed = await current.machine('list', KEY, {
+    method: 'POST',
+    body: JSON.stringify({ prefix: 'manifests/', cursor: '', page_size: 100 }),
+    headers: { 'content-type': 'application/json' },
+  });
+  expect(listed.status).toBe(200);
+  expect(listed.headers.get('x-storage-proven-backup')).toBe(baseKey);
+  const listedJson = await listed.json<{
+    objects: { key: string; revision: string; size_bytes: number; content_hash: string }[];
+  }>();
+  const baseMeta = listedJson.objects.find((item) => item.key === baseKey);
+  expect(baseMeta).toBeDefined();
+
+  const listedObjs = await (
+    await current.machine('list', KEY, {
+      method: 'POST',
+      body: JSON.stringify({ prefix: 'objects/', cursor: '', page_size: 100 }),
+      headers: { 'content-type': 'application/json' },
+    })
+  ).json<{ objects: { key: string; revision: string; size_bytes: number; content_hash: string }[] }>();
+  const oldMeta = listedObjs.objects.find((item) => item.key === `objects/${oldHash}`);
+  expect(oldMeta).toBeDefined();
+
+  // Publishing .storage-cleanup/<id>.json in a create-only batch starts rolling cleanup into .storage-trash/.
+  const cleanupId = 'kv-rolling-20261213t113500z';
+  const cleanupDoc = bytes(
+    JSON.stringify({
+      format: 'storage-cleanup-v1',
+      manifest_id: cleanupId,
+      namespace: 'kv-copies',
+      created_at: '2026-12-13T11:35:00Z',
+      roots: [{ namespace: 'kv-copies', key: baseKey, revision: baseMeta?.revision ?? '' }],
+      entries: [oldMeta],
+    }),
+  );
+  expect(
+    (await current.machine('content', KEY, batch([{ key: `.storage-cleanup/${cleanupId}.json`, data: cleanupDoc }])))
+      .status,
+  ).toBe(200);
+
+  const trashedPath = `/namespaces/kv-copies/.storage-trash/${cleanupId}/objects/${oldHash}`;
+  for (let attempt = 0; attempt < 100 && !current.provider.files.has(trashedPath); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  expect(current.provider.files.has(trashedPath)).toBe(true);
+  expect(current.provider.files.has(`/namespaces/kv-copies/objects/${oldHash}`)).toBe(false);
+  expect(current.provider.files.has(`/namespaces/kv-copies/objects/${keptHash}`)).toBe(true);
+}, 120_000);

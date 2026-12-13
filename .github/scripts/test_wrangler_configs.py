@@ -857,9 +857,11 @@ class Files(unittest.TestCase):
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)
-        # Only Mail Hero's namespace is under rolling retention (owner 2026-12-10): it retires its own old snapshots.
+        # Only Mail Hero's and the KV store's namespaces are under rolling retention (owner 2026-12-10 and 2026-12-13):
+        # each owning app retires its own old snapshots through manifest cleanup and the 14-day trash grace period.
         self.assertEqual(
-            json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_ROLLING_RETENTION"]), ["mail-hero-copies"]
+            json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_ROLLING_RETENTION"]),
+            ["mail-hero-copies", "kv-copies"],
         )
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):

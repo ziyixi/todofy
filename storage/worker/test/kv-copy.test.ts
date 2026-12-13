@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { MANIFEST_FORMAT } from '../src/cleanup.ts';
-import { KV_MANIFEST_FORMAT, KV_NAMESPACE, type KvManifest } from '../src/kv-backup.ts';
+import { KV_MANIFEST_FORMAT } from '../src/kv-backup.ts';
 import {
-  buildKvDropboxCleanupManifest,
   KV_COPY_KEEP,
   KV_COPY_ROOT,
   KV_COPY_STALE_MS,
@@ -270,45 +268,6 @@ describe('retention and cloud-side Dropbox cleanup planner', () => {
       keep: 7,
     });
     expect(plan.deleteObjects).toEqual([]);
-  });
-
-  it('builds a valid storage-cleanup-v1 manifest for expired Dropbox bases and unreferenced objects', () => {
-    const manifests: KvSourceFile[] = [];
-    const objects: KvSourceFile[] = [];
-    const parsed = new Map<string, KvManifest>();
-    for (let day = 1; day <= 9; day += 1) {
-      const mKey = `manifests/2026-12-${String(day).padStart(2, '0')}T040000Z-base.json`;
-      const hash = day.toString(16).padStart(64, '0');
-      manifests.push({ key: mKey, revision: `rm-${String(day)}`, sizeBytes: 100, contentHash: 'h' });
-      objects.push({ key: `objects/${hash}`, revision: `ro-${String(day)}`, sizeBytes: 50, contentHash: 'h' });
-      parsed.set(mKey, {
-        format: KV_MANIFEST_FORMAT,
-        kind: 'base',
-        created_at: `2026-12-${String(day).padStart(2, '0')}T04:00:00Z`,
-        base_manifest: null,
-        objects: [{ key: `objects/${hash}`, sha256: hash, bytes: 50 }],
-      });
-    }
-    const manifest = buildKvDropboxCleanupManifest({
-      manifests,
-      objects,
-      parsedManifests: parsed,
-      keep: 7,
-      pinned: undefined,
-      now: NOW,
-    });
-    expect(manifest).not.toBeNull();
-    expect(manifest?.format).toBe(MANIFEST_FORMAT);
-    expect(manifest?.namespace).toBe(KV_NAMESPACE);
-    expect(manifest?.roots).toEqual([
-      { namespace: KV_NAMESPACE, key: 'manifests/2026-12-09T040000Z-base.json', revision: 'rm-9' },
-    ]);
-    expect(manifest?.entries.map((entry) => entry.key)).toEqual([
-      'manifests/2026-12-01T040000Z-base.json',
-      'manifests/2026-12-02T040000Z-base.json',
-      `objects/${(1).toString(16).padStart(64, '0')}`,
-      `objects/${(2).toString(16).padStart(64, '0')}`,
-    ]);
   });
 
   it('reports kv_copy_age_hours and warns when copy lags committed backup', () => {

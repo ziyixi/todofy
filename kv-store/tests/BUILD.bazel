@@ -1,5 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "LEAN_COMPATIBLE_WITH")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//kv-store:__subpackages__"])
@@ -41,10 +42,31 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_retention_contract",
+    size = "small",
+    srcs = ["test_retention_contract.py"],
+    data = [
+        "//contracts/backup-retention-v1:cases",
+        "//contracts/backup-retention-v1:implementations.json",
+    ],
+    imports = [
+        ".",
+        "..",
+        "../src",
+    ],
+    modules = ["tests.test_retention_contract"],
+    target_compatible_with = LEAN_COMPATIBLE_WITH,
+    deps = [
+        "//kv-store/src/kv_store:library",
+    ],
+)
+
 test_suite(
     name = "tests",
     tests = [
         ":test_kv_store",
+        ":test_retention_contract",
     ],
 )
 

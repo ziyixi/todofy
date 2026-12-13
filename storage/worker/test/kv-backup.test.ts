@@ -8,6 +8,7 @@ import {
   KV_MANIFEST_FORMAT,
   KV_NAMESPACE,
   KV_STALE_MS,
+  kvCleanupCommitted,
   kvClient,
   kvCommitted,
   kvConfigured,
@@ -62,6 +63,12 @@ describe('committed KV backup manifests and parsing', () => {
     expect(kvManifestCommitted(batch(['manifests/invalid.json']))).toBeNull();
     expect(kvManifestCommitted(null)).toBeNull();
     expect(kvManifestCommitted('{')).toBeNull();
+    expect(kvCleanupCommitted(batch(['.storage-cleanup/kv-rolling-20261213t113500z.json']))).toBe(
+      'kv-rolling-20261213t113500z',
+    );
+    expect(kvCleanupCommitted(batch(['.storage-cleanup/UPPER.json']))).toBeNull();
+    expect(kvCleanupCommitted(batch(['manifests/2026-12-12T040000Z-base.json']))).toBeNull();
+    expect(kvCleanupCommitted(null)).toBeNull();
   });
 
   it('parses valid kv-backup-v1 base and delta manifests and rejects malformed ones', () => {

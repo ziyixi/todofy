@@ -448,6 +448,19 @@ describe('a cleanup run', () => {
     invalid.cleanup.start('quant', ID, 'op-2026-11-28-00000003', NOW);
     await run(invalid, NOW);
     expect(invalid.cleanup.batch('quant', ID)).toMatchObject({ phase: 'failed', code: 'manifest_invalid' });
+
+    // A drill-proven backup that still exists in Dropbox must be listed among the manifest's roots.
+    const unpinned = world(2);
+    unpinned.dropbox.put(path('quant', 'manifests/2026-11-01T040000Z-base.json'), '{"format":"kv-backup-v1"}');
+    unpinned.cleanup.start('quant', ID, 'kv-rolling', NOW);
+    await unpinned.cleanup.step(
+      unpinned.dropbox.dropbox,
+      unpinned.store.quota,
+      NOW,
+      () => 'manifests/2026-11-01T040000Z-base.json',
+    );
+    expect(unpinned.cleanup.batch('quant', ID)).toMatchObject({ phase: 'failed', code: 'proven_root_missing' });
+    expect(unpinned.dropbox.calls).not.toContain('files/move_v2');
   });
 
   it('undoes the moves made so far when a root moves on in the middle, and fails', async () => {

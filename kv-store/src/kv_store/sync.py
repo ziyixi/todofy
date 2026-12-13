@@ -13,7 +13,7 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,13 @@ REPORT_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 BASE_MANIFEST_RE = re.compile(r"^manifests/\d{4}-\d{2}-\d{2}T\d{6}Z-base\.json$")
 DELTA_MANIFEST_RE = re.compile(r"^manifests/\d{4}-\d{2}-\d{2}T\d{6}Z-delta\.json$")
+OBJECT_KEY_RE = re.compile(r"^objects/[0-9a-f]{64}$")
+KEEP_BASES = 7
+KV_CLEANUP_NAMESPACE = "kv-copies"
+CLEANUP_MANIFEST_FORMAT = "storage-cleanup-v1"
+CLEANUP_MAX_ENTRIES = 1000
+CLEANUP_MAX_ENTRY_BYTES = 100 * 10**9
+CLEANUP_MAX_MANIFEST_BYTES = 240 * 1024
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 # 16 MiB = 4,096 SQLite 4 KiB pages: page-aligned slices deduplicate unchanged segments across days and
 # guarantee compressed objects stay well below Storage's 32 MiB hard object limit.
@@ -51,6 +58,233 @@ def _stamp_key(now: float) -> str:
 
 def _stamp_iso(now: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
+def _cleanup_manifest_id(now: float) -> str:
+    stamp = time.strftime("%Y%m%dt%H%M%Sz", time.gmtime(now))
+    millis = round((now - int(now)) * 1000) % 1000
+    return f"kv-rolling-{stamp}-{millis:03d}" if millis else f"kv-rolling-{stamp}"
+
+
+def plan_kv_retention(
+    *,
+    complete_bases: Iterable[str],
+    incomplete_bases: Iterable[str] = (),
+    deltas: Iterable[tuple[str, str | None]] = (),
+    all_object_keys: Iterable[str] = (),
+    referenced_by_manifest: Mapping[str, Iterable[str]] | None = None,
+    keep: int = KEEP_BASES,
+    pinned: str | None = None,
+) -> dict[str, Any]:
+    """Plans expired manifests and unreferenced CAS objects while keeping `keep` bases and `pinned`."""
+    sorted_bases = sorted(set(complete_bases), reverse=True)
+    newest_base = sorted_bases[0] if sorted_bases else None
+    kept_bases = set(sorted_bases[:keep])
+    if pinned is not None and pinned in sorted_bases:
+        kept_bases.add(pinned)
+
+    oldest_kept_base = min(kept_bases) if kept_bases else None
+    delete_bases = sorted(
+        key for key in sorted_bases if key not in kept_bases and newest_base is not None and key < newest_base
+    )
+    delete_incomplete = sorted(
+        key for key in set(incomplete_bases) if key != pinned and newest_base is not None and key < newest_base
+    )
+
+    kept_manifests = set(kept_bases)
+    delete_deltas_set: set[str] = set()
+    for delta_key, base_manifest in deltas:
+        keep_by_base = base_manifest is not None and base_manifest in kept_bases
+        keep_by_order = oldest_kept_base is None or delta_key >= oldest_kept_base
+        if keep_by_base or keep_by_order:
+            kept_manifests.add(delta_key)
+        elif newest_base is not None and delta_key < newest_base:
+            delete_deltas_set.add(delta_key)
+
+    refs_map = referenced_by_manifest or {}
+    referenced: set[str] = set()
+    all_readable = True
+    for manifest_key in kept_manifests:
+        refs = refs_map.get(manifest_key)
+        if refs is None:
+            all_readable = False
+            break
+        referenced.update(refs)
+
+    delete_objects = (
+        []
+        if not all_readable or newest_base is None
+        else sorted(key for key in set(all_object_keys) if key not in referenced)
+    )
+    return {
+        "kept_bases": kept_bases,
+        "delete_bases": delete_bases,
+        "delete_incomplete": delete_incomplete,
+        "delete_deltas": sorted(delete_deltas_set),
+        "delete_objects": delete_objects,
+    }
+
+
+def _parse_remote_manifest(raw: bytes) -> dict[str, Any] | None:
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("format") != KV_MANIFEST_FORMAT:
+        return None
+    kind = doc.get("kind")
+    if kind not in ("base", "delta"):
+        return None
+    base_manifest = doc.get("base_manifest")
+    if base_manifest is not None and (
+        not isinstance(base_manifest, str) or BASE_MANIFEST_RE.fullmatch(base_manifest) is None
+    ):
+        return None
+    objects = doc.get("objects")
+    if not isinstance(objects, list):
+        return None
+    object_keys: list[str] = []
+    for item in objects:
+        if not isinstance(item, dict):
+            return None
+        key = item.get("key")
+        sha = item.get("sha256")
+        size = item.get("bytes")
+        if (
+            not isinstance(key, str)
+            or not isinstance(sha, str)
+            or SHA256_RE.fullmatch(sha) is None
+            or key != f"objects/{sha}"
+            or isinstance(size, bool)
+            or not isinstance(size, int)
+            or size < 0
+        ):
+            return None
+        object_keys.append(key)
+    return {"kind": kind, "base_manifest": base_manifest, "object_keys": object_keys}
+
+
+def _bounded_cleanup_payload(
+    *,
+    manifest_id: str,
+    created_at: str,
+    roots: list[dict[str, str]],
+    candidates: list[dict[str, Any]],
+) -> tuple[bytes, int] | None:
+    empty_doc = {
+        "format": CLEANUP_MANIFEST_FORMAT,
+        "manifest_id": manifest_id,
+        "namespace": KV_CLEANUP_NAMESPACE,
+        "created_at": created_at,
+        "roots": roots,
+        "entries": [],
+    }
+    used_json_bytes = len(json.dumps(empty_doc, separators=(",", ":")).encode("utf-8"))
+    entries: list[dict[str, Any]] = []
+    total_bytes = 0
+    for meta in candidates:
+        if len(entries) >= CLEANUP_MAX_ENTRIES:
+            break
+        size = int(meta["size_bytes"])
+        if total_bytes + size > CLEANUP_MAX_ENTRY_BYTES:
+            break
+        candidate_entry = {
+            "key": str(meta["key"]),
+            "revision": str(meta["revision"]),
+            "size_bytes": size,
+            "content_hash": str(meta["content_hash"]),
+        }
+        added_json = len(json.dumps(candidate_entry, separators=(",", ":")).encode("utf-8")) + (1 if entries else 0)
+        if used_json_bytes + added_json > CLEANUP_MAX_MANIFEST_BYTES:
+            break
+        entries.append(candidate_entry)
+        used_json_bytes += added_json
+        total_bytes += size
+    if not entries:
+        return None
+    final_payload = json.dumps({**empty_doc, "entries": entries}, separators=(",", ":")).encode("utf-8")
+    return final_payload, len(entries)
+
+
+def _emit_dropbox_cleanup_locked(storage: StorageObjects, *, ts: float) -> dict[str, Any]:
+    """Publishes `.storage-cleanup/<id>.json` while holding `.sync.lock` so zero uploads are in flight."""
+    manifest_items = storage.list_objects("manifests/")
+    pinned = storage.proven_backup
+    manifest_by_key = {str(item["key"]): item for item in manifest_items}
+    complete_bases: list[str] = []
+    incomplete_bases: list[str] = []
+    deltas: list[tuple[str, str | None]] = []
+    referenced: dict[str, list[str]] = {}
+
+    for key, meta in sorted(manifest_by_key.items()):
+        is_base = BASE_MANIFEST_RE.fullmatch(key) is not None
+        is_delta = DELTA_MANIFEST_RE.fullmatch(key) is not None
+        if not is_base and not is_delta:
+            continue
+        if int(meta["size_bytes"]) > MAX_MANIFEST_BYTES:
+            incomplete_bases.append(key)
+            continue
+        try:
+            parsed = _parse_remote_manifest(storage.read(key, MAX_MANIFEST_BYTES))
+        except JobError:
+            parsed = None
+        if is_base:
+            if parsed is None or parsed["kind"] != "base":
+                incomplete_bases.append(key)
+            else:
+                complete_bases.append(key)
+                referenced[key] = parsed["object_keys"]
+        elif parsed is None or parsed["kind"] != "delta":
+            incomplete_bases.append(key)
+        else:
+            deltas.append((key, parsed["base_manifest"]))
+            referenced[key] = parsed["object_keys"]
+
+    if not complete_bases:
+        return {"cleanup_manifest": None, "cleanup_entries": 0}
+
+    object_items = [item for item in storage.list_objects("objects/") if OBJECT_KEY_RE.fullmatch(str(item["key"]))]
+    object_by_key = {str(item["key"]): item for item in object_items}
+    plan = plan_kv_retention(
+        complete_bases=complete_bases,
+        incomplete_bases=incomplete_bases,
+        deltas=deltas,
+        all_object_keys=list(object_by_key),
+        referenced_by_manifest=referenced,
+        keep=KEEP_BASES,
+        pinned=pinned,
+    )
+
+    newest_base_key = max(complete_bases)
+    newest_meta = manifest_by_key[newest_base_key]
+    roots = [{"namespace": KV_CLEANUP_NAMESPACE, "key": newest_base_key, "revision": str(newest_meta["revision"])}]
+    if pinned and pinned != newest_base_key and pinned in manifest_by_key:
+        pinned_meta = manifest_by_key[pinned]
+        roots.append({"namespace": KV_CLEANUP_NAMESPACE, "key": pinned, "revision": str(pinned_meta["revision"])})
+
+    root_keys = {root["key"] for root in roots}
+    candidates: list[dict[str, Any]] = []
+    for key in [*plan["delete_bases"], *plan["delete_incomplete"], *plan["delete_deltas"]]:
+        if key not in root_keys and key in manifest_by_key:
+            candidates.append(manifest_by_key[key])
+    for key in plan["delete_objects"]:
+        if key not in root_keys and key in object_by_key:
+            candidates.append(object_by_key[key])
+
+    manifest_id = _cleanup_manifest_id(ts)
+    built = _bounded_cleanup_payload(
+        manifest_id=manifest_id,
+        created_at=_stamp_iso(ts),
+        roots=roots,
+        candidates=candidates,
+    )
+    if built is None:
+        return {"cleanup_manifest": None, "cleanup_entries": 0}
+
+    payload, entry_count = built
+    cleanup_key = f".storage-cleanup/{manifest_id}.json"
+    storage.put(cleanup_key, payload, alone=True)
+    return {"cleanup_manifest": cleanup_key, "cleanup_entries": entry_count}
 
 
 @contextlib.contextmanager
@@ -169,6 +403,10 @@ def _snapshot_base_locked(
     manifest_bytes = json.dumps(manifest_doc, separators=(",", ":"), sort_keys=True).encode("utf-8")
     storage.put(manifest_key, manifest_bytes, alone=True)
     engine.commit_base_meta(manifest_key, snap_seq, uploaded_shas)
+    try:
+        cleanup_info = _emit_dropbox_cleanup_locked(storage, ts=ts)
+    except JobError as err:
+        cleanup_info = {"cleanup_manifest": None, "cleanup_entries": 0, "cleanup_skipped": err.code}
     return {
         "status": "base_uploaded",
         "manifest": manifest_key,
@@ -177,6 +415,7 @@ def _snapshot_base_locked(
         "snapshot_chunks": len(snap_parts),
         "referenced_blobs": len(blob_entries),
         "uploaded_batches": storage.batches,
+        **cleanup_info,
     }
 
 

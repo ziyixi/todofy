@@ -53,6 +53,10 @@ describe('the BackupObjects allowlist', () => {
   it('puts under rolling retention only namespaces the allowlist gives a caller', () => {
     const allowlist = callers('{"home":"home-copies","mail-hero":"mail-hero-copies"}');
     expect([...retentionNamespaces('["mail-hero-copies"]', allowlist)]).toEqual(['mail-hero-copies']);
+    expect([...retentionNamespaces('["mail-hero-copies","kv-copies"]', allowlist, ['kv-copies'])]).toEqual([
+      'mail-hero-copies',
+      'kv-copies',
+    ]);
     expect(retentionNamespaces(undefined, allowlist).size).toBe(0);
     expect(retentionNamespaces('', allowlist).size).toBe(0);
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
