@@ -950,10 +950,11 @@ def read_access_records(repo: Path = REPO) -> tuple[dict[str, str], dict[str, st
 
 
 def access_app_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
-    """What to record in config/resources.toml for an owner application "Infra apply" created (README.md "Adding an
-    app"): its id, once the state holds it (the plan after the apply, every later plan), and its AUD (access_aud), each
-    where the file lacks it or holds another. Both are public: the file commits every other application's, and the AUD
-    is the `kid` of the application's own login redirect. Only a well-formed id or AUD is ever printed."""
+    """What to record in config/resources.toml for an owner or machine Access application "Infra apply" created
+    (README.md "Adding an app"): an owner app's id, once the state holds it (the plan after the apply, every later
+    plan), and its AUD (access_aud), plus the AUD of each machine app in CLIENT_DIGEST_OUTPUTS, each where the file
+    lacks it or holds another. Both are public: the file commits every other application's, and the AUD is the `kid` of
+    the application's own login redirect. Only a well-formed id or AUD is ever printed."""
     if tomllib is None:
         return []
     ids, audiences = read_access_records(repo)
@@ -969,6 +970,10 @@ def access_app_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
         object_id = after.get("id") if isinstance(after, dict) else None
         if isinstance(object_id, str) and APPLICATION_ID.fullmatch(object_id) and ids.get(key) != object_id:
             notices.append(f'record in config/resources.toml [access_app_ids]: "{key}" = "{object_id}"')
+        audience = planned.get(key)
+        if isinstance(audience, str) and re.fullmatch(r"[0-9a-f]{64}", audience) and audiences.get(key) != audience:
+            notices.append(f'record in config/resources.toml [access_audiences]: "{key}" = "{audience}"')
+    for key in CLIENT_DIGEST_OUTPUTS:
         audience = planned.get(key)
         if isinstance(audience, str) and re.fullmatch(r"[0-9a-f]{64}", audience) and audiences.get(key) != audience:
             notices.append(f'record in config/resources.toml [access_audiences]: "{key}" = "{audience}"')
