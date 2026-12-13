@@ -371,11 +371,15 @@ describe('what the brief lists', () => {
       waiting({ number: 3, code: 'access_token_expiring' }),
       waiting({ number: 2, severity: 'warning', state: 'in_progress' }),
     ];
-    const brief = buildBrief(input({ items }));
+    // The next fix run takes M-9 and M-7 (and would take M-3, but a security item stays the owner's on Home).
+    const fix_runs = { next_at: NOW + 3 * HOUR, takes: [3, 7, 9] };
+    const brief = buildBrief(input({ items, fix_runs }));
     const actions = [
       { plan_id: 'p-1', fingerprint: '0000000000000001' },
       { plan_id: 'p-2', fingerprint: '0000000000000002' },
     ];
+    const opened = new Date(NOW - 35 * HOUR).toISOString();
+    const next = new Date(NOW + 3 * HOUR).toISOString();
     expect(brief.needs_owner).toEqual({
       items: [
         {
@@ -388,6 +392,8 @@ describe('what the brief lists', () => {
           actions,
           age_seconds: (35 * HOUR) / 1000,
           security: true,
+          opened_at: opened,
+          handler: 'owner',
         },
         {
           id: 'M-9',
@@ -399,6 +405,9 @@ describe('what the brief lists', () => {
           actions,
           age_seconds: (35 * HOUR) / 1000,
           security: false,
+          opened_at: opened,
+          handler: 'fix_run',
+          next_fix_run_at: next,
         },
         {
           id: 'M-7',
@@ -410,11 +419,34 @@ describe('what the brief lists', () => {
           actions,
           age_seconds: (2 * HOUR) / 1000,
           security: false,
+          opened_at: new Date(NOW - 2 * HOUR).toISOString(),
+          handler: 'fix_run',
+          next_fix_run_at: next,
         },
       ],
       omitted: 0,
       security: { count: 0, details: 'home_only' },
     });
+  });
+
+  it("leaves an item to the owner when no fix run takes it, none is scheduled, or its step is only the owner's", () => {
+    const ownerStep = plan();
+    const ownerOnly = { ...ownerStep, recommendation: { ...ownerStep.recommendation, type: 'owner_only' as const } };
+    const items = [waiting({ number: 1 }), waiting({ number: 2 }), waiting({ number: 3, plan: ownerOnly })];
+    const handlers = (fix_runs?: { next_at: number | null; takes: number[] }) =>
+      buildBrief(input({ items, ...(fix_runs === undefined ? {} : { fix_runs }) })).needs_owner.items.map((entry) => [
+        entry.id,
+        entry.handler,
+        entry.next_fix_run_at ?? null,
+      ]);
+    const next = new Date(NOW + HOUR).toISOString();
+    expect(handlers({ next_at: NOW + HOUR, takes: [1, 3] })).toEqual([
+      ['M-1', 'fix_run', next],
+      ['M-2', 'owner', null],
+      ['M-3', 'owner', null],
+    ]);
+    expect(handlers({ next_at: null, takes: [1, 2, 3] }).map((entry) => entry[1])).toEqual(['owner', 'owner', 'owner']);
+    expect(handlers().map((entry) => entry[1])).toEqual(['owner', 'owner', 'owner']);
   });
 
   it('lists open new_critical items even before needs_owner, security ones in full and marked', () => {
@@ -601,10 +633,14 @@ describe('what the brief lists', () => {
       Array.from({ length: 20 }, (_unused, n) => `M-${String(n + 1)}`),
     );
     expect(brief.needs_owner.omitted).toBe(5);
-    expect(brief.activity.entries).toHaveLength(ACTIVITY_MAX);
+    // With 20 items in full the oldest activity rows give way first to keep the bound (fit).
+    expect(brief.activity.entries.length).toBeLessThanOrEqual(ACTIVITY_MAX);
     expect(brief.activity.truncated).toBe(true);
     expect(brief.changes).toMatchObject({ omitted: 3 });
     expect(brief.changes.entries).toHaveLength(CHANGES_MAX);
+    const activity = buildBrief(input({ activity: Array.from({ length: 60 }, (_unused, n) => row(n + 1)) })).activity;
+    expect(activity.entries).toHaveLength(ACTIVITY_MAX);
+    expect(activity.truncated).toBe(true);
   });
 
   it("lists the window's activity without leases or rule ids, a security item's too, and keeps the counts", () => {
@@ -917,9 +953,14 @@ describe("the fix runs' work", () => {
     const brief = buildBrief(
       input({
         items: [
+          // The items as they are now: set aside until a time, merged and waiting for its signal, approved; the rest
+          // are closed.
+          item({ number: 1, state: 'harmless', harmless_until: NOW + 2 * DAY }),
+          item({ number: 2, state: 'fixed_pending_verify' }),
           item({ number: 7, state: 'approved_pending_fix' }),
           item({ number: 8, state: 'approved_pending_fix', app: 'dashboard', code: 'synthetic_drift' }),
         ],
+        fix_runs: { next_at: NOW + HOUR, takes: [] },
         fix_events: [
           event(1, { op: 'fix_explained', reason: 'dev_change', pull_request: 433 }),
           event(2, { pull_request: 470 }),
@@ -942,6 +983,8 @@ describe("the fix runs' work", () => {
           outcome: 'explained',
           reason: 'dev_change',
           pull_request: 433,
+          state: 'harmless',
+          until: new Date(NOW + 2 * DAY).toISOString(),
         },
         {
           at: new Date(NOW - 2 * MINUTE).toISOString(),
@@ -951,6 +994,7 @@ describe("the fix runs' work", () => {
           outcome: 'merged',
           reason: null,
           pull_request: 470,
+          state: 'fixed_pending_verify',
         },
         {
           at: new Date(NOW - 3 * MINUTE).toISOString(),
@@ -960,6 +1004,7 @@ describe("the fix runs' work", () => {
           outcome: 'queued',
           reason: null,
           pull_request: null,
+          state: 'closed',
         },
         {
           at: new Date(NOW - 4 * MINUTE).toISOString(),
@@ -969,6 +1014,7 @@ describe("the fix runs' work", () => {
           outcome: 'failed',
           reason: null,
           pull_request: null,
+          state: 'closed',
         },
         {
           at: new Date(NOW - 5 * MINUTE).toISOString(),
@@ -978,10 +1024,12 @@ describe("the fix runs' work", () => {
           outcome: 'merged',
           reason: null,
           pull_request: null,
+          state: 'closed',
         },
       ],
       omitted: 0,
       waiting: 2,
+      next_run_at: new Date(NOW + HOUR).toISOString(),
     });
     // Nothing the fix runs did is a reason to speak by itself: a merge or a failure is, through the activity counts.
     expect(brief.speak).toEqual({ level: 'none', reasons: [] });

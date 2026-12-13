@@ -37,7 +37,10 @@ import { providerPath, providerRoot } from './keys.ts';
 import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
 
 const DAY_MS = 86_400_000;
-/** A passed drill is repeated after this long; a failed one after DRILL_RETRY_MS. */
+/**
+ * A passed drill is repeated after this long; a failed one after DRILL_RETRY_MS, or at the first step of a newer
+ * deployment (its BUILD_SHA), so the release of a fix proves it at once instead of a day later.
+ */
 export const DRILL_INTERVAL_MS = 30 * DAY_MS;
 export const DRILL_RETRY_MS = DAY_MS;
 /** restore_drill_stale: no passed drill for this long (counted from the first drill state while there is none). */
@@ -139,6 +142,8 @@ export interface DrillResult {
   readonly parts: number;
   readonly bytes: number;
   readonly duration_ms: number;
+  /** The deployment (BUILD_SHA) that ran it; absent from a result kept before deployments were recorded. */
+  readonly build?: string | null;
 }
 export interface DrillState {
   /** When drills began on this object: restore_drill_stale counts from here while an app has no passed drill. */
@@ -197,23 +202,33 @@ export function drilledApps(callers: ReadonlyMap<string, string>, extra: readonl
   return [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
 }
 
-const nextAt = (result: DrillResult | undefined): number =>
-  result === undefined ? -Infinity : result.at + (result.ok ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
+/** When `result`'s app is drilled next under deployment `build` (null: unknown, so a failure waits its day). */
+function nextAt(result: DrillResult | undefined, build: string | null): number {
+  if (result === undefined) return -Infinity;
+  if (result.ok) return result.at + DRILL_INTERVAL_MS;
+  if (build !== null && (result.build ?? null) !== build) return result.at;
+  return result.at + DRILL_RETRY_MS;
+}
 
 /** When the next drill step or drill is due: Infinity without a job and without apps. */
-export function drillDue(state: DrillState | null, apps: readonly string[], now: number): number {
+export function drillDue(
+  state: DrillState | null,
+  apps: readonly string[],
+  now: number,
+  build: string | null = null,
+): number {
   if (state !== null && state.job !== null) return state.job.due;
   if (apps.length === 0) return Infinity;
   if (state === null) return now;
-  return Math.max(Math.min(...apps.map((app) => nextAt(state.apps[app]))), now);
+  return Math.max(Math.min(...apps.map((app) => nextAt(state.apps[app], build))), now);
 }
 
 /** The app whose drill is due first at `now`, or null. */
-function dueApp(state: DrillState, apps: readonly string[], now: number): string | null {
+function dueApp(state: DrillState, apps: readonly string[], now: number, build: string | null): string | null {
   let found: string | null = null;
   let foundAt = Infinity;
   for (const app of apps) {
-    const at = nextAt(state.apps[app]);
+    const at = nextAt(state.apps[app], build);
     if (at <= now && at < foundAt) {
       found = app;
       foundAt = at;
@@ -522,7 +537,13 @@ async function checkPart(body: ReadableStream<Uint8Array>, part: PlanPart): Prom
   await source.checked();
 }
 
-function finished(state: DrillState, job: DrillJob, now: number, reason: DrillReason | null): void {
+function finished(
+  state: DrillState,
+  job: DrillJob,
+  now: number,
+  reason: DrillReason | null,
+  build: string | null,
+): void {
   const previous = state.apps[job.app];
   const backup = job.backup === '' ? null : job.backup;
   const okBackup = reason === null ? backup : (previous?.ok_backup ?? (previous?.ok === true ? previous.backup : null));
@@ -538,6 +559,7 @@ function finished(state: DrillState, job: DrillJob, now: number, reason: DrillRe
     parts: job.next,
     bytes: job.bytes,
     duration_ms: Math.max(now - job.started_at, 0),
+    build,
   };
   state.job = null;
   console.log(
@@ -558,6 +580,8 @@ export interface DrillDeps {
   readonly apps: readonly string[];
   readonly source: (app: string) => DrillSource;
   readonly scratch: Scratch;
+  /** The running deployment (BUILD_SHA); absent or null when unknown. */
+  readonly build?: string | null;
 }
 
 /**
@@ -568,7 +592,7 @@ export async function drillStep(deps: DrillDeps, now: number): Promise<void> {
   const state = drillState(deps.kv) ?? { since: now, job: null, apps: {} };
   try {
     if (state.job === null) {
-      const app = dueApp(state, deps.apps, now);
+      const app = dueApp(state, deps.apps, now, deps.build ?? null);
       if (app !== null) await start(state, app, deps, now);
     } else if (state.job.due <= now) {
       await load(state, state.job, deps, now);
@@ -596,11 +620,11 @@ async function start(state: DrillState, app: string, deps: DrillDeps, now: numbe
     newest = await deps.source(app).newest();
   } catch (error) {
     // Nothing is planned yet: a provider failure is retried as a failed drill is, a day later.
-    finished(state, job, now, reasonOf(error, 'provider_error'));
+    finished(state, job, now, reasonOf(error, 'provider_error'), deps.build ?? null);
     return;
   }
   if (newest === null) {
-    finished(state, job, now, 'no_backup');
+    finished(state, job, now, 'no_backup', deps.build ?? null);
     return;
   }
   let planned: DrillJob = { ...job, backup: newest.backup };
@@ -614,13 +638,13 @@ async function start(state: DrillState, app: string, deps: DrillDeps, now: numbe
       parts: plan.parts.length,
     };
   } catch (error) {
-    finished(state, planned, now, reasonOf(error, 'manifest_invalid'));
+    finished(state, planned, now, reasonOf(error, 'manifest_invalid'), deps.build ?? null);
     return;
   }
   try {
     await deps.scratch.drillReset();
   } catch {
-    finished(state, planned, now, 'scratch_error');
+    finished(state, planned, now, 'scratch_error', deps.build ?? null);
     return;
   }
   state.job = planned;
@@ -694,10 +718,10 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
     }
     await verify(job, deps.scratch);
     await wipe(deps.scratch);
-    finished(state, job, now, null);
+    finished(state, job, now, null, deps.build ?? null);
   } catch (error) {
     await wipe(deps.scratch);
-    finished(state, job, now, reasonOf(error, 'scratch_error'));
+    finished(state, job, now, reasonOf(error, 'scratch_error'), deps.build ?? null);
   }
 }
 
@@ -747,25 +771,48 @@ export interface OwnDrill {
   readonly last_passed_at: number | null;
 }
 
+/** ops-v1 allows a signal 12 metrics: restore_drill_failed names its failed apps and their reasons within them. */
+const SIGNAL_METRICS_MAX = 12;
+const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
+
+/**
+ * restore_drill_failed's metrics: `apps` (how many failed), then `app_<app>` (1) for each failed app and
+ * `reason_<reason>` (how many failed for it), hyphens as underscores, while ops-v1's 12 metrics last, so the item says
+ * which drill failed and why without a look at the logs. `apps` still counts them all.
+ */
+function failedMetrics(failed: readonly { readonly app: string; readonly reason: string }[]): Record<string, number> {
+  const metrics: Record<string, number> = { apps: failed.length };
+  const add = (name: string): void => {
+    if (!METRIC_NAME.test(name)) return;
+    if (Object.hasOwn(metrics, name)) metrics[name] = (metrics[name] ?? 0) + 1;
+    else if (Object.keys(metrics).length < SIGNAL_METRICS_MAX) metrics[name] = 1;
+  };
+  for (const { app } of failed) add(`app_${app.replace(/-/g, '_')}`);
+  for (const { reason } of failed) add(`reason_${reason.replace(/-/g, '_')}`);
+  return metrics;
+}
+
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
  * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings: restore_drill_failed (an app's
- * newest drill found its backup wrong) and restore_drill_stale (an app without a passed drill for DRILL_STALE_MS).
- * Storage's own drill (`own`, null before its first; absent while it does not run) counts as the app SELF.
+ * newest drill found its backup wrong; failedMetrics names the apps and reasons) and restore_drill_stale (an app
+ * without a passed drill for DRILL_STALE_MS). Storage's own drill (`own`, null before its first; absent while it does
+ * not run) counts as the app SELF.
  */
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const results =
+  const results: { app: string; okAt: number | null; since: number; failed: string | null }[] =
     state === null
       ? []
       : apps.map((app) => {
           const result = state.apps[app];
+          const reason = result?.reason ?? null;
           return {
             app,
             okAt: result?.ok_at ?? null,
             since: state.since,
-            failed: result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason),
+            failed: reason !== null && !INCONCLUSIVE.has(reason) ? reason : null,
           };
         });
   if (own)
@@ -773,23 +820,24 @@ export function drillOps(state: DrillState | null, apps: readonly string[], now:
       app: SELF,
       okAt: own.last_passed_at,
       since: own.since,
-      failed: own.last !== null && own.last.code !== '',
+      failed: own.last !== null && own.last.code !== '' ? own.last.code : null,
     });
   if (results.length === 0) return { counters, signals };
-  let failed = 0;
+  const failed: { app: string; reason: string }[] = [];
   let stale = 0;
   let passed = 0;
-  for (const { app, okAt, since, failed: hasFailed } of results) {
+  for (const { app, okAt, since, failed: reason } of results) {
     if (okAt !== null && results.length <= MAX_APP_COUNTERS) {
       counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
     }
-    if (hasFailed) failed += 1;
+    if (reason !== null) failed.push({ app, reason });
     if (now - (okAt ?? since) > DRILL_STALE_MS) stale += 1;
     else if (okAt !== null) passed += 1;
   }
   counters.restore_drill_passed_apps = passed;
-  counters.restore_drill_failed_apps = failed;
-  if (failed > 0) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: { apps: failed } });
+  counters.restore_drill_failed_apps = failed.length;
+  if (failed.length > 0)
+    signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: failedMetrics(failed) });
   if (stale > 0) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: { apps: stale } });
   return { counters, signals };
 }

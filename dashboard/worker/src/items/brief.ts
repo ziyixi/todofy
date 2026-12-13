@@ -17,7 +17,9 @@
  * briefPolicy); the public code holds none of them. The brief is the owner's own read through Duet, so it lists every
  * item in full, the security class's too (by its rule, or by its code's name when no rule covers it: Access,
  * credentials, tokens, auth gaps), each marked `security` (only Home decides one), and every write in the window on
- * them. It carries no secret: no rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and
+ * them. Each item waiting for the owner says since when and who takes it now (handlerOf: the next fix run, with its
+ * time, or only the owner), and each fix-run entry its item's state now, so a read states who handles what instead of
+ * passing on a plan's advice. It carries no secret: no rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and
  * numbers. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed formats (codes, ids,
  * finite numbers; anything else is left out), and the oldest activity, then the last changes, then the least urgent
  * items needing the owner give way, counted, until it fits.
@@ -141,7 +143,20 @@ export interface BriefInput {
    * codes and numbers their audit rows keep; absent: none.
    */
   readonly fix_events?: readonly FixEvent[];
+  /** What the fix runs will take next (the guardrails' fixRunOutlook); absent: no fix run takes anything. */
+  readonly fix_runs?: FixRunOutlook;
 }
+
+/** The fix runs ahead, as the guardrails see them (../guardrails/gate-round.ts fixRunOutlook). */
+export interface FixRunOutlook {
+  /** When the next fix-run window opens; null: none is scheduled (no valid policy). */
+  readonly next_at: number | null;
+  /** The items waiting for the owner that the next fix run takes: to fix (Home's own approval) or to look at. */
+  readonly takes: readonly number[];
+}
+
+/** Who takes an item that waits for the owner now: the next fix run, or only the owner. */
+export type Handler = 'fix_run' | 'owner';
 
 /** One audit row of the fix runs' work as the caller reads it (../ops-calls.ts fixEvents). */
 export interface FixEvent {
@@ -164,6 +179,10 @@ export interface FixEntry {
   readonly outcome: FixOutcome;
   readonly reason: ExplainedReason | null;
   readonly pull_request: number | null;
+  /** The item's state now (`closed` once Home closed it). */
+  readonly state: Item['state'];
+  /** An item set aside now (harmless): until when. */
+  readonly until?: string;
 }
 
 export interface NeedsOwnerEntry {
@@ -179,6 +198,11 @@ export interface NeedsOwnerEntry {
   readonly age_seconds: number;
   /** Of the security class: listed in full, but only Home decides it. */
   readonly security: boolean;
+  readonly opened_at: string;
+  /** Who takes it now (handlerOf). */
+  readonly handler: Handler;
+  /** For handler fix_run: when the next fix-run window opens. */
+  readonly next_fix_run_at?: string;
 }
 
 export interface CriticalItemEntry {
@@ -246,7 +270,13 @@ export interface Brief {
   /** The window's merges to main that changed CI or infrastructure, newest first: information, never a warning. */
   readonly infra_changes: InfraChangesView;
   /** What the fix runs did in the window, newest first, and the code changes waiting for one now. */
-  readonly fixes: { readonly entries: readonly FixEntry[]; readonly omitted: number; readonly waiting: number };
+  readonly fixes: {
+    readonly entries: readonly FixEntry[];
+    readonly omitted: number;
+    readonly waiting: number;
+    /** When the next fix-run window opens; absent when none is scheduled. */
+    readonly next_run_at?: string;
+  };
 }
 
 export interface ChangeEntry {
@@ -311,9 +341,27 @@ export function isSecurityCode(code: string): boolean {
 
 const RANK: Readonly<Record<Item['severity'], number>> = { critical: 0, warning: 1, info: 2 };
 
-function needsOwner(item: Item, now: number, security: boolean): NeedsOwnerEntry | null {
+/**
+ * Who takes `item` (waiting for the owner) now: the next fix run when the guardrails say it takes it (Home approved its
+ * code change, or the run looks whether work in progress explains it and hands a real fault to a project thread) and
+ * its recommendation is not a step only the owner can take; the owner otherwise (a security item, an owner-only step,
+ * the owner's own question, one a fix run looked at within a day and left, or no fix run scheduled).
+ */
+function handlerOf(item: Item, security: boolean, runs: FixRunOutlook | undefined): Handler {
+  if (security || runs === undefined || runs.next_at === null || !runs.takes.includes(item.number)) return 'owner';
+  return item.plan?.recommendation.type === 'owner_only' ? 'owner' : 'fix_run';
+}
+
+function needsOwner(
+  item: Item,
+  now: number,
+  security: boolean,
+  runs: FixRunOutlook | undefined,
+): NeedsOwnerEntry | null {
   const plan = item.plan;
   if (plan === null) return null;
+  const handler = handlerOf(item, security, runs);
+  const next = handler === 'fix_run' ? isoOrNull(runs?.next_at ?? null) : null;
   return {
     id: item.id,
     app: item.app,
@@ -326,6 +374,9 @@ function needsOwner(item: Item, now: number, security: boolean): NeedsOwnerEntry
       .map((option) => ({ plan_id: option.plan_id, fingerprint: option.fingerprint })),
     age_seconds: Math.max(Math.floor((now - item.opened_at) / 1000), 0),
     security,
+    opened_at: iso(item.opened_at),
+    handler,
+    ...(next === null ? {} : { next_fix_run_at: next }),
   };
 }
 
@@ -397,8 +448,12 @@ const OUTCOMES: Readonly<Record<FixEvent['op'], FixOutcome>> = {
   fix_failed: 'failed',
 };
 
-/** The fix runs' entries in their closed formats only (another row is left out). */
-function fixEntries(events: readonly FixEvent[], since: number): FixEntry[] {
+/**
+ * The fix runs' entries in their closed formats only (another row is left out), each with its item's state now from
+ * `items` (the open ones: an item not among them is closed) and, set aside, until when.
+ */
+function fixEntries(events: readonly FixEvent[], since: number, items: readonly Item[]): FixEntry[] {
+  const byNumber = new Map(items.map((item) => [item.number, item]));
   return events.flatMap((event) => {
     const outcome = Object.hasOwn(OUTCOMES, event.op) ? OUTCOMES[event.op] : undefined;
     const reason = (EXPLAINED_REASONS as readonly string[]).includes(event.reason ?? '')
@@ -414,6 +469,8 @@ function fixEntries(events: readonly FixEvent[], since: number): FixEntry[] {
       isCode(event.code) &&
       isPullRequest(event.pull_request);
     if (!valid) return [];
+    const item = byNumber.get(event.item);
+    const until = item?.state === 'harmless' ? isoOrNull(item.harmless_until) : null;
     return [
       {
         at: iso(event.at),
@@ -423,6 +480,8 @@ function fixEntries(events: readonly FixEvent[], since: number): FixEntry[] {
         outcome,
         reason: outcome === 'explained' ? reason : null,
         pull_request: event.pull_request,
+        state: item?.state ?? 'closed',
+        ...(until === null ? {} : { until }),
       },
     ];
   });
@@ -544,7 +603,7 @@ export function buildBrief(facts: BriefInput): Brief {
     .filter((item) => ownerAction(item))
     .sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
   const security = (item: Item): boolean => input.policy.security(item.app, item.code);
-  const shown = waiting.flatMap((item) => needsOwner(item, now, security(item)) ?? []);
+  const shown = waiting.flatMap((item) => needsOwner(item, now, security(item), input.fix_runs) ?? []);
   const critical = input.items.filter((item) => isNewCritical(item, since, now)).sort((a, b) => a.number - b.number);
   const criticalShown: CriticalItemEntry[] = critical.map((item) => ({
     id: item.id,
@@ -564,7 +623,8 @@ export function buildBrief(facts: BriefInput): Brief {
   }));
   const merges = input.infra_changes ?? NO_CHANGES_VIEW;
   const merged = merges.entries.filter((entry) => Date.parse(entry.at) >= since);
-  const fixes = fixEntries(input.fix_events ?? [], since);
+  const fixes = fixEntries(input.fix_events ?? [], since, input.items);
+  const nextRun = isoOrNull(input.fix_runs?.next_at ?? null);
   return fit({
     generated_at: iso(now),
     mode: input.mode,
@@ -610,6 +670,7 @@ export function buildBrief(facts: BriefInput): Brief {
       entries: fixes.slice(0, FIXES_MAX),
       omitted: Math.max(fixes.length - FIXES_MAX, 0),
       waiting: input.items.filter((item) => item.state === 'approved_pending_fix').length,
+      ...(nextRun === null ? {} : { next_run_at: nextRun }),
     },
   });
 }

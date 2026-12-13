@@ -45,7 +45,9 @@ changed: a drill only reads.
 
 A provider failure is tried again a minute later from the same part (a part broken mid-read is first dropped from the
 scratch), three in a row end the drill as `provider_error`. A passed drill is repeated 30 days later, any other a day
-later. Logs carry the app, counts and codes (`{"event":"restore_drill",…}`), never row content.
+later, or at once when a newer deployment runs (each result keeps the `BUILD_SHA` that ran it), so the release of a fix
+proves it within the next Alarm instead of a day later. Logs carry the app, counts and codes
+(`{"event":"restore_drill",…}`), never row content.
 
 ## Native snapshots
 
@@ -79,8 +81,9 @@ A drill ends `ok`, or with one reason: `no_backup`, `manifest_invalid`, `manifes
 `count_mismatch`, `integrity_failed`, or `provider_error` and `scratch_error`, which say the drill could not run rather
 than that the backup is wrong. Ops reports:
 
-- `restore_drill_failed` (warning, metric `apps`): an app's newest drill ended with a finding other than those two, or
-  Storage's own drill failed.
+- `restore_drill_failed` (warning): an app's newest drill ended with a finding other than those two, or Storage's own
+  drill failed. Metric `apps` counts them; `app_<app>` (1) names each failed app and `reason_<reason>` counts each
+  finding (hyphens as underscores, within ops-v1's 12 metrics), so Home's item says which drill failed and why.
 - `restore_drill_stale` (warning, metric `apps`): an app without a passed drill for 35 days, counted from the first
   drill while it has none.
 - Counters `restore_drill_passed_apps`, `restore_drill_failed_apps` and `drill_<app>_age_hours`.

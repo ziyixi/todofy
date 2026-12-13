@@ -820,6 +820,11 @@ export function roundCases(): void {
         'needs_owner',
         'needs_owner',
       ]);
+      // The brief's outlook names the next fix run and what it takes of those waiting: not the security item.
+      expect(h.guard.fixRunOutlook(ROUND + 3 * MINUTE)).toEqual({
+        next_at: FIX,
+        takes: [guarded.number, ownerOnly.number],
+      });
       // Out of the window nothing is handed out.
       expect(code(await h.guard.fixList('ops', FIX - 3 * MINUTE))).toBe('out_of_window');
       const listed = await h.guard.fixList('ops', FIX);
@@ -845,8 +850,9 @@ export function roundCases(): void {
         [guarded.number, 'ok'],
         [ownerOnly.number, 'ok'],
       ]);
-      // Locked, then looked at today: not again until a day after the look.
+      // Locked, then looked at today: not again until a day after the look, and the outlook leaves them to the owner.
       expect(await h.guard.fixList('ops', FIX + MINUTE)).toEqual({ ok: true, fixes: [], explain: [] });
+      expect(h.guard.fixRunOutlook(FIX + MINUTE).takes).toEqual([]);
       expect(await h.guard.fixList('ops', FIX + 3 * HOUR)).toMatchObject({ ok: false, code: 'out_of_window' });
       const tomorrow = await h.guard.fixList('ops', FIX + DAY);
       expect(tomorrow.ok && tomorrow.explain.map((entry) => entry.item.id)).toEqual([guarded.id, ownerOnly.id]);
