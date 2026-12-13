@@ -54,7 +54,12 @@ def _load_policy() -> TokenPolicy:
     derived_namespaces = os.environ.get("KV_DERIVED_NAMESPACES", "").strip()
     report_key = os.environ.get("FLEET_REPORT_HMAC_KEY", "").strip()
     if derived_namespaces and report_key:
-        return TokenPolicy.from_derived_namespaces(report_key, derived_namespaces.split(","))
+        previous_key = os.environ.get("FLEET_REPORT_HMAC_KEY_PREVIOUS", "").strip() or None
+        return TokenPolicy.from_derived_namespaces(
+            report_key,
+            derived_namespaces.split(","),
+            previous_report_key=previous_key,
+        )
     raise SystemExit(
         "KV_TOKEN_POLICY_FILE, KV_TOKEN_POLICY_JSON, or (KV_DERIVED_NAMESPACES + FLEET_REPORT_HMAC_KEY) is required"
     )

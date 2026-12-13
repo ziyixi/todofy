@@ -35,6 +35,10 @@ spec:
           env:
             - name: KV_DATA_DIR
               value: /data/kv-store
+            - name: TMPDIR
+              value: /tmp
+            - name: SQLITE_TMPDIR
+              value: /tmp
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
             - name: FLEET_REPORT_HMAC_KEY
@@ -42,6 +46,12 @@ spec:
                 secretKeyRef:
                   name: fleet-observer-settings
                   key: FLEET_REPORT_HMAC_KEY
+            - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -57,6 +67,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data/kv-store
+            - name: tmp
+              mountPath: /tmp
       containers:
         - name: kv-store
           image: kv-store-release
@@ -72,6 +84,10 @@ spec:
           env:
             - name: KV_DATA_DIR
               value: /data/kv-store
+            - name: TMPDIR
+              value: /tmp
+            - name: SQLITE_TMPDIR
+              value: /tmp
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
             - name: KV_STORE_RELEASE_REQUEST_ID
@@ -83,6 +99,12 @@ spec:
                 secretKeyRef:
                   name: fleet-observer-settings
                   key: FLEET_REPORT_HMAC_KEY
+            - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  optional: true
             - name: KV_TOKEN_POLICY_JSON
               valueFrom:
                 secretKeyRef:
@@ -115,10 +137,15 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data/kv-store
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: kv-store-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -188,6 +215,10 @@ spec:
               env:
                 - name: KV_DATA_DIR
                   value: /data/kv-store
+                - name: TMPDIR
+                  value: /tmp
+                - name: SQLITE_TMPDIR
+                  value: /tmp
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
@@ -195,6 +226,12 @@ spec:
                     secretKeyRef:
                       name: fleet-observer-settings
                       key: FLEET_REPORT_HMAC_KEY
+                - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                      optional: true
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -210,10 +247,15 @@ spec:
               volumeMounts:
                 - name: data
                   mountPath: /data/kv-store
+                - name: tmp
+                  mountPath: /tmp
           volumes:
             - name: data
               persistentVolumeClaim:
                 claimName: kv-store-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -258,6 +300,10 @@ spec:
               env:
                 - name: KV_DATA_DIR
                   value: /data/kv-store
+                - name: TMPDIR
+                  value: /tmp
+                - name: SQLITE_TMPDIR
+                  value: /tmp
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
@@ -265,6 +311,12 @@ spec:
                     secretKeyRef:
                       name: fleet-observer-settings
                       key: FLEET_REPORT_HMAC_KEY
+                - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                      optional: true
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -280,7 +332,12 @@ spec:
               volumeMounts:
                 - name: data
                   mountPath: /data/kv-store
+                - name: tmp
+                  mountPath: /tmp
           volumes:
             - name: data
               persistentVolumeClaim:
                 claimName: kv-store-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

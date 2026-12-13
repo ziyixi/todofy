@@ -105,9 +105,12 @@ class TokenPolicy:
         report_key: str,
         namespaces: Iterable[str],
         *,
+        previous_report_key: str | None = None,
         quotas: dict[str, int] | None = None,
     ) -> TokenPolicy:
         """Builds a TokenPolicy whose per-namespace Bearer tokens are derived via HKDF-SHA256 from `report_key`."""
+        prev = (previous_report_key or "").strip()
+        use_prev = bool(prev and prev != report_key)
         grants: list[NamespaceGrant] = []
         seen: set[str] = set()
         for raw in namespaces:
@@ -116,8 +119,15 @@ class TokenPolicy:
                 continue
             seen.add(ns)
             token = derive_namespace_token(report_key, ns)
-            digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
-            grants.append(NamespaceGrant(namespace=ns, token_sha256s=(digest,), quota_bytes=(quotas or {}).get(ns)))
+            digests = [hashlib.sha256(token.encode("utf-8")).hexdigest()]
+            if use_prev:
+                prev_token = derive_namespace_token(prev, ns)
+                prev_digest = hashlib.sha256(prev_token.encode("utf-8")).hexdigest()
+                if prev_digest not in digests:
+                    digests.append(prev_digest)
+            grants.append(
+                NamespaceGrant(namespace=ns, token_sha256s=tuple(digests), quota_bytes=(quotas or {}).get(ns))
+            )
         if not grants:
             raise ValueError("No namespaces configured for derived token policy")
         return cls(grants)

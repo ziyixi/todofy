@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -123,6 +124,7 @@ def create_app(
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
+        dirty, flushed = await asyncio.to_thread(lambda: (engine.dirty_seq(), engine.flushed_seq()))
         return JSONResponse(
             {
                 "service": "kv-store",
@@ -130,8 +132,8 @@ def create_app(
                 "ingress": ingress_kind,
                 "source_sha": source_sha,
                 "release_request_id": os.getenv("KV_STORE_RELEASE_REQUEST_ID", ""),
-                "dirty_seq": engine.dirty_seq(),
-                "flushed_seq": engine.flushed_seq(),
+                "dirty_seq": dirty,
+                "flushed_seq": flushed,
             },
             headers=PRIVATE_HEADERS,
         )
@@ -141,7 +143,7 @@ def create_app(
         namespace = await authorize(request)
         raw = await _read_bounded_body(request, max_bytes=MAX_JSON_BODY_BYTES, content_type="application/json")
         msg: BatchGetRequest = _decode_proto(raw, BatchGetRequest)
-        items, missing = engine.batch_get(namespace, list(msg.keys))
+        items, missing = await asyncio.to_thread(engine.batch_get, namespace, list(msg.keys))
         reply = BatchGetResponse(items=[_item_to_proto(rec) for rec in items], missing_keys=missing)
         return JSONResponse(to_wire(reply), headers=PRIVATE_HEADERS)
 
@@ -160,7 +162,7 @@ def create_app(
             except (ValueError, UnicodeError):
                 raise RpcError("INVALID_ARGUMENT", "KV_INVALID_BASE64", "Invalid base64 payload") from None
             specs.append(PutSpec(key=entry.key, value=decoded, fts_text=entry.fts_text))
-        written, dirty_seq = engine.batch_put(namespace, specs)
+        written, dirty_seq = await asyncio.to_thread(engine.batch_put, namespace, specs)
         reply = BatchPutResponse(written=written, dirty_seq=dirty_seq)
         return JSONResponse(to_wire(reply), headers=PRIVATE_HEADERS)
 
@@ -169,7 +171,7 @@ def create_app(
         namespace = await authorize(request)
         raw = await _read_bounded_body(request, max_bytes=MAX_JSON_BODY_BYTES, content_type="application/json")
         msg: BatchDeleteRequest = _decode_proto(raw, BatchDeleteRequest)
-        deleted, dirty_seq = engine.batch_delete(namespace, list(msg.keys))
+        deleted, dirty_seq = await asyncio.to_thread(engine.batch_delete, namespace, list(msg.keys))
         reply = BatchDeleteResponse(deleted=deleted, dirty_seq=dirty_seq)
         return JSONResponse(to_wire(reply), headers=PRIVATE_HEADERS)
 
@@ -178,7 +180,8 @@ def create_app(
         namespace = await authorize(request)
         raw = await _read_bounded_body(request, max_bytes=MAX_JSON_BODY_BYTES, content_type="application/json")
         msg: ScanRequest = _decode_proto(raw, ScanRequest)
-        items, next_cursor = engine.scan(
+        items, next_cursor = await asyncio.to_thread(
+            engine.scan,
             namespace,
             prefix=msg.prefix,
             cursor=msg.cursor,
@@ -190,10 +193,10 @@ def create_app(
 
     @app.post("/api/kv/v1/blobs/stat")
     async def stat_blobs(request: Request) -> JSONResponse:
-        await authorize(request)
+        namespace = await authorize(request)
         raw = await _read_bounded_body(request, max_bytes=MAX_JSON_BODY_BYTES, content_type="application/json")
         msg: StatBlobsRequest = _decode_proto(raw, StatBlobsRequest)
-        statuses = engine.stat_blobs(list(msg.sha256s))
+        statuses = await asyncio.to_thread(engine.stat_blobs, list(msg.sha256s), namespace=namespace)
         reply = StatBlobsResponse(
             stats=[
                 BlobStat(
@@ -212,23 +215,23 @@ def create_app(
         namespace = await authorize(request)
         raw = await _read_bounded_body(request, max_bytes=MAX_JSON_BODY_BYTES, content_type="application/json")
         msg: SearchTextRequest = _decode_proto(raw, SearchTextRequest)
-        results = engine.search_text(namespace, msg.query, prefix=msg.prefix, limit=msg.limit)
+        results = await asyncio.to_thread(engine.search_text, namespace, msg.query, prefix=msg.prefix, limit=msg.limit)
         reply = SearchTextResponse(hits=[SearchHit(key=hit.key, snippet=hit.snippet, rank=hit.rank) for hit in results])
         return JSONResponse(to_wire(reply), headers=PRIVATE_HEADERS)
 
     @app.put("/api/kv/v1/blobs/{sha256}")
     async def put_blob(sha256: str, request: Request) -> JSONResponse:
-        await authorize(request)
+        namespace = await authorize(request)
         validate_sha256(sha256)
         data = await _read_bounded_body(request, max_bytes=MAX_BLOB_BYTES, content_type="application/octet-stream")
-        size_bytes = engine.put_blob(sha256, data)
+        size_bytes = await asyncio.to_thread(engine.put_blob, sha256, data, namespace=namespace)
         return JSONResponse({"sha256": sha256, "size_bytes": size_bytes}, headers=PRIVATE_HEADERS)
 
     @app.get("/api/kv/v1/blobs/{sha256}")
     async def get_blob(sha256: str, request: Request) -> Response:
-        await authorize(request)
+        namespace = await authorize(request)
         validate_sha256(sha256)
-        data = engine.get_blob(sha256, fetcher=blob_fetcher)
+        data = await asyncio.to_thread(engine.get_blob, sha256, namespace=namespace, fetcher=blob_fetcher)
         if data is None:
             raise RpcError("NOT_FOUND", "KV_BLOB_NOT_FOUND", "Blob not found")
         return Response(

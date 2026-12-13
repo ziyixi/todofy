@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
 import json
+import os
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -263,6 +266,82 @@ class KvEngineAndSyncTests(unittest.TestCase):
         finally:
             restored.close()
 
+    def test_large_multi_chunk_snapshot_paged_deltas_base_cas_and_orphan_blob_gc(self) -> None:
+        key = kv_storage_key("cd" * 32)
+        server = FakeStorageServer(key)
+        storage = StorageObjects("https://storage.example.com", key, transport=server.transport)
+
+        src_dir = self.root / "large"
+        engine = KvEngine(src_dir, namespace_quotas={"capped": 100}, clock_ms=self._tick)
+        try:
+            # Staging blob counts toward quota without double-charging batch_put, and unreferenced orphans are GC'd.
+            staged = b"S" * 80
+            staged_sha = _sha256_hex(staged)
+            engine.put_blob(staged_sha, staged, namespace="capped")
+            with self.assertRaises(KvError) as quota_err:
+                engine.put_blob(_sha256_hex(b"T" * 40), b"T" * 40, namespace="capped")
+            self.assertEqual(quota_err.exception.reason, "KV_NAMESPACE_QUOTA_EXCEEDED")
+            # Binding staged_sha via batch_put does NOT double-charge the 80 bytes.
+            engine.batch_put("capped", [PutSpec(key="bound", blob_sha256=staged_sha)])
+
+            orphan = b"O" * 64
+            orphan_sha = _sha256_hex(orphan)
+            engine.put_blob(orphan_sha, orphan, namespace="alpha")
+            self.assertNotIn(orphan_sha, [sha for sha, *_ in engine.live_blobs()])
+            self.now_ms += 25 * 3600 * 1000
+            self.assertEqual(engine.prune_orphan_blobs(), 1)
+            self.assertFalse(engine.stat_blobs([orphan_sha])[0].known)
+
+            # Build a >36 MiB SQLite database (600 incompressible 64 KiB inline rows -> ~38.4 MiB kv.db).
+            batches: list[PutSpec] = []
+            for idx in range(600):
+                payload = os.urandom(INLINE_LIMIT_BYTES)
+                batches.append(PutSpec(key=f"bulk/{idx:04d}", value=payload))
+                if len(batches) == 100:
+                    engine.batch_put("alpha", batches)
+                    batches = []
+
+            # Multi-chunk base (>36 MiB sliced at 16 MiB -> >=3 chunks, each strictly < 32 MiB Storage ceiling).
+            base_res = snapshot_base(engine, storage, now=1_797_100_000)
+            self.assertEqual(base_res["status"], "base_uploaded")
+            self.assertGreaterEqual(base_res["snapshot_chunks"], 3)
+            for obj_key, obj_bytes in server.objects.items():
+                self.assertLess(len(obj_bytes), 32 * 1024 * 1024, f"{obj_key} exceeded 32 MiB limit")
+
+            # Stale base CAS refuses to overwrite flushed_seq if last_base_manifest changed mid-flight.
+            self.assertFalse(engine.advance_flushed_seq("manifests/1999-01-01T000000Z-base.json", 999999))
+
+            # Paged deltas: 7 rows flushed at page_rows=3 -> 3 delta chunks inside one atomic delta manifest.
+            for idx in range(7):
+                engine.batch_put(
+                    "alpha", [PutSpec(key=f"delta/{idx}", value=f"d-{idx}".encode(), fts_text=f"tok{idx}")]
+                )
+            delta_res = flush_delta(engine, storage, now=1_797_103_600, page_rows=3)
+            self.assertEqual(delta_res["status"], "delta_uploaded")
+            self.assertEqual(delta_res["delta_chunks"], 3)
+            self.assertEqual(delta_res["ops"], 7)
+        finally:
+            engine.close()
+
+        restored_dir = self.root / "large-restored"
+        res = restore_from_storage(restored_dir, storage)
+        self.assertEqual(res["status"], "restored")
+        self.assertEqual(res["integrity"], "ok")
+        self.assertEqual(res["deltas_applied"], 1)
+
+        restored = KvEngine(restored_dir, clock_ms=self._tick)
+        try:
+            items, missing = restored.batch_get("alpha", ["bulk/0000", "bulk/0599", "delta/6"])
+            self.assertEqual(missing, [])
+            self.assertEqual(len(items), 3)
+            self.assertEqual(items[2].value, b"d-6")
+            self.assertEqual([h.key for h in restored.search_text("alpha", "tok6")], ["delta/6"])
+            # Namespace blob ownership backfilled across restore.
+            self.assertTrue(restored.stat_blobs([staged_sha], namespace="capped")[0].known)
+            self.assertFalse(restored.stat_blobs([staged_sha], namespace="alpha")[0].known)
+        finally:
+            restored.close()
+
 
 class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -390,7 +469,7 @@ class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(beta_get.json()["missing_keys"], ["note/1"])
                 self.assertEqual(beta_get.json()["items"], [])
 
-                # Binary CAS blob PUT + GET + stat.
+                # Binary CAS blob PUT + GET + stat, plus strict cross-namespace blob isolation.
                 blob_raw = b"binary-blob-content-123456"
                 blob_sha = _sha256_hex(blob_raw)
                 bp = await ic.put(
@@ -408,6 +487,26 @@ class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(bg.status_code, 200)
                 self.assertEqual(bg.content, blob_raw)
+
+                # Beta cannot probe or read alpha's blob unless beta uploads it too.
+                beta_stat = await ic.post(
+                    "/api/kv/v1/blobs/stat",
+                    json={"sha256s": [blob_sha]},
+                    headers={"Authorization": f"Bearer {TOKEN_BETA}"},
+                )
+                self.assertEqual(beta_stat.status_code, 200)
+                self.assertFalse(beta_stat.json()["stats"][0].get("known", False))
+                beta_bg = await ic.get(
+                    f"/api/kv/v1/blobs/{blob_sha}",
+                    headers={"Authorization": f"Bearer {TOKEN_BETA}"},
+                )
+                self.assertEqual(beta_bg.status_code, 404)
+                beta_ref = await ic.post(
+                    "/api/kv/v1/batch-put",
+                    json={"entries": [{"key": "steal", "blob_sha256": blob_sha}]},
+                    headers={"Authorization": f"Bearer {TOKEN_BETA}"},
+                )
+                self.assertEqual(beta_ref.status_code, 404)
 
             # Public ingress succeeds with BOTH valid Access JWT AND Bearer token.
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=pub_app), base_url="http://public") as pc:
@@ -461,6 +560,55 @@ class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):
         ):
             override = _load_policy()
         self.assertEqual(override.authenticate_bearer(f"Bearer {TOKEN_ALPHA}"), "custom")
+
+        # FLEET_REPORT_HMAC_KEY_PREVIOUS admits both current and previous derived tokens during rotation.
+        prev_key = "b" * 64
+        prev_tok = derive_namespace_token(prev_key, "private-archive")
+        with patch.dict(
+            "os.environ",
+            {
+                "FLEET_REPORT_HMAC_KEY": report_key,
+                "FLEET_REPORT_HMAC_KEY_PREVIOUS": prev_key,
+                "KV_DERIVED_NAMESPACES": "private-archive",
+            },
+            clear=True,
+        ):
+            rotating = _load_policy()
+        self.assertEqual(rotating.authenticate_bearer(f"Bearer {tok_archive}"), "private-archive")
+        self.assertEqual(rotating.authenticate_bearer(f"Bearer {prev_tok}"), "private-archive")
+
+    async def test_slow_remote_blob_fetch_does_not_block_healthz(self) -> None:
+        blob_raw = b"C" * (INLINE_LIMIT_BYTES + 2048)
+        blob_sha = _sha256_hex(blob_raw)
+        self.engine.batch_put("alpha", [PutSpec(key="cold/1", value=blob_raw)])
+        self.engine.mark_blobs_uploaded([blob_sha])
+        # Simulate local LRU eviction so get_blob must call the remote fetcher.
+        for path in (self.root / "data" / "blobs").rglob(blob_sha):
+            path.unlink()
+
+        fetch_entered = threading.Event()
+        release_fetch = threading.Event()
+
+        def slow_fetcher(sha: str) -> bytes:
+            assert sha == blob_sha
+            fetch_entered.set()
+            release_fetch.wait(timeout=5.0)
+            return blob_raw
+
+        int_app = create_app(self.engine, self.policy, require_access=False, blob_fetcher=slow_fetcher)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=int_app), base_url="http://internal") as ic:
+            blob_task = asyncio.create_task(
+                ic.get(f"/api/kv/v1/blobs/{blob_sha}", headers={"Authorization": f"Bearer {TOKEN_ALPHA}"})
+            )
+            await asyncio.to_thread(fetch_entered.wait, 2.0)
+            self.assertTrue(fetch_entered.is_set())
+            # While slow_fetcher is blocked in worker thread, /healthz answers immediately on the event loop!
+            health = await asyncio.wait_for(ic.get("/healthz"), timeout=0.5)
+            self.assertEqual(health.status_code, 200)
+            release_fetch.set()
+            blob_resp = await blob_task
+            self.assertEqual(blob_resp.status_code, 200)
+            self.assertEqual(blob_resp.content, blob_raw)
 
 
 if __name__ == "__main__":

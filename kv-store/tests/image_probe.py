@@ -18,11 +18,14 @@ from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jobkit import Response as JobResponse
+from jobkit import StorageObjects
 from ziyixi_access import AccessVerifier
 
 from kv_store.auth import NamespaceGrant, TokenPolicy
-from kv_store.engine import KvEngine
+from kv_store.engine import INLINE_LIMIT_BYTES, KvEngine
 from kv_store.server import create_app
+from kv_store.sync import flush_delta, restore_from_storage, snapshot_base
 
 
 async def _asgi_post(
@@ -107,12 +110,45 @@ async def main() -> None:
 
     bearer = "kv_probe_secret_token_0123456789abcdef"
     policy = TokenPolicy([NamespaceGrant("probe", (hashlib.sha256(bearer.encode("utf-8")).hexdigest(),))])
+    scratch_base = pathlib.Path("/data") if os.access("/data", os.W_OK) else None
+
+    storage_objects: dict[str, bytes] = {}
+
+    def fake_storage_transport(req: Any, *, timeout: float, limit: int) -> JobResponse:
+        del timeout, limit
+        method = req.get_method()
+        url = req.full_url
+        headers = {k.lower(): v for k, v in req.header_items()}
+        data = req.data if isinstance(req.data, bytes) else b""
+        if method == "POST" and url.endswith("/api/storage/v1/content"):
+            batch = json.loads(headers["x-storage-batch"])
+            offset = 0
+            for item in batch["objects"]:
+                size = int(item["size_bytes"])
+                storage_objects[str(item["key"])] = data[offset : offset + size]
+                offset += size
+            return JobResponse(status=200, body=b"{}")
+        if method == "POST" and url.endswith("/api/storage/v1/list"):
+            prefix = str(json.loads(data.decode("utf-8") or "{}").get("prefix", ""))
+            matched = [{"key": k} for k in sorted(storage_objects) if k.startswith(prefix)]
+            return JobResponse(status=200, body=json.dumps({"objects": matched, "next_cursor": ""}).encode("utf-8"))
+        if method == "GET" and "/api/storage/v1/content?key=" in url:
+            key = url.split("key=", 1)[1].replace("%2F", "/")
+            return (
+                JobResponse(status=200, body=storage_objects[key])
+                if key in storage_objects
+                else JobResponse(status=404, body=b"missing")
+            )
+        return JobResponse(status=404, body=b"not_found")
+
+    storage = StorageObjects("https://storage.example.com", "sto_" + "a" * 43, transport=fake_storage_transport)
 
     with (
-        tempfile.TemporaryDirectory(prefix="kv-image-probe-") as tmp,
+        tempfile.TemporaryDirectory(prefix="kv-image-probe-", dir=str(scratch_base) if scratch_base else None) as tmp,
         patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=jwks),
     ):
-        engine = KvEngine(pathlib.Path(tmp))
+        root = pathlib.Path(tmp)
+        engine = KvEngine(root / "live")
         try:
             verifier = AccessVerifier(issuer, audience, caller="service")
             pub_app = create_app(engine, policy, require_access=True, access_verifier=verifier)
@@ -122,10 +158,16 @@ async def main() -> None:
 
             # Valid Access JWT + Bearer performs atomic put + FTS5 search roundtrip.
             val_b64 = base64.b64encode(b"offline-image-ok").decode("ascii")
+            big_b64 = base64.b64encode(b"B" * (INLINE_LIMIT_BYTES + 1024)).decode("ascii")
             status, read, _ = await _asgi_post(
                 pub_app,
                 "/api/kv/v1/batch-put",
-                {"entries": [{"key": "probe/k1", "value_base64": val_b64, "fts_text": "hermetic sqlite probe"}]},
+                {
+                    "entries": [
+                        {"key": "probe/k1", "value_base64": val_b64, "fts_text": "hermetic sqlite probe"},
+                        {"key": "probe/big", "value_base64": big_b64, "fts_text": "spilled blob probe"},
+                    ]
+                },
                 access_jwt=token_jwt,
                 bearer=bearer,
             )
@@ -140,10 +182,27 @@ async def main() -> None:
             )
             assert status == 200
             assert [hit["key"] for hit in json.loads(body)["hits"]] == ["probe/k1"]
+
+            # Exercise snapshot-base, flush-delta, and restore under `--read-only` root filesystem!
+            snap = snapshot_base(engine, storage, now=1_797_000_100)
+            assert snap["status"] == "base_uploaded"
+            status, _, _ = await _asgi_post(
+                pub_app,
+                "/api/kv/v1/batch-put",
+                {"entries": [{"key": "probe/k2", "value_base64": val_b64, "fts_text": "delta row under ro rootfs"}]},
+                access_jwt=token_jwt,
+                bearer=bearer,
+            )
+            assert status == 200
+            delta = flush_delta(engine, storage, now=1_797_003_700)
+            assert delta["status"] == "delta_uploaded"
         finally:
             engine.close()
 
-    print("KV image acceptance passed: baked SHA, verified Access JWT before body read, Bearer isolation, FTS5 ok.")
+        restored = restore_from_storage(root / "restored", storage)
+        assert restored["status"] == "restored" and restored["integrity"] == "ok"
+
+    print("KV image acceptance passed: baked SHA, read-only rootfs sync/restore, Access JWT, Bearer isolation, FTS5.")
 
 
 if __name__ == "__main__":
