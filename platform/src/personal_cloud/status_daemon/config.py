@@ -71,6 +71,7 @@ def workloads(text: str) -> tuple[Workload, ...]:
             "newsletter",
             "personal-cloud",
             "codex-gateway",
+            "kv-store",
             "deployment",
         }:
             raise ValueError("invalid_configuration")

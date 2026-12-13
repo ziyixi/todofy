@@ -13,16 +13,21 @@ inputs:
     description: "independent codex gateway image"
     required: false
     default: ''
+  kv-store-image:
+    description: "independent kv store image"
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/setup-bazel
-    # The gateway image is empty unless this run built it; the original renderer omits it then.
+    # Independent service images are empty unless this run built them; the original renderer omits them then.
     - name: Package this commit and its verified image digests
       env:
         NEWSLETTER_IMAGE: ${{ inputs.newsletter-image }}
         PLATFORM_IMAGE: ${{ inputs.platform-image }}
         CODEX_GATEWAY_IMAGE: ${{ inputs.codex-gateway-image }}
+        KV_STORE_IMAGE: ${{ inputs.kv-store-image }}
       working-directory: .
       shell: bash -e {0}
       run: |
@@ -33,6 +38,7 @@ runs:
           "--define=TODOFY_NEWSLETTER_IMAGE=$NEWSLETTER_IMAGE"
           "--define=TODOFY_PLATFORM_IMAGE=$PLATFORM_IMAGE"
           "--define=TODOFY_CODEX_GATEWAY_IMAGE=$CODEX_GATEWAY_IMAGE"
+          "--define=TODOFY_KV_STORE_IMAGE=$KV_STORE_IMAGE"
           "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
           "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions"
         )

@@ -63,6 +63,7 @@ APP_TEST_DATA = [
     "//codex-gateway:config",
     "//dashboard:config",
     "//fleet:config",
+    "//kv-store:config",
     "//links:config",
     "//mail-hero:config",
     "//mailsort:config",

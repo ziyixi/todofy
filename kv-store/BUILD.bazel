@@ -12,8 +12,10 @@ filegroup(
     name = "release",
     srcs = [
         ":kv-store",
+        "//.github/actions:build-kv-store/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
+        "//tools/vps-release:kv_store_deployment_inputs",
     ],
     tags = [
         "artifact://kv-store:kv-store",
@@ -250,6 +252,7 @@ test_suite(
 filegroup(
     name = "config",
     srcs = [
+        "app.toml",
         "pyproject.toml",
         "//config:cloud.toml",
         "//config:resources.toml",

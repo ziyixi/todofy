@@ -10,6 +10,7 @@ def _bootstrap_bundle_impl(ctx):
         "newsletter": ctx.var.get("TODOFY_NEWSLETTER_IMAGE", ""),
         "platform": ctx.var.get("TODOFY_PLATFORM_IMAGE", ""),
         "codex-gateway": ctx.var.get("TODOFY_CODEX_GATEWAY_IMAGE", ""),
+        "kv-store": ctx.var.get("TODOFY_KV_STORE_IMAGE", ""),
     }))
     args = ctx.actions.args()
     args.add("--manifest", manifest)

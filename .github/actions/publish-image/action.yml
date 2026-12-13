@@ -2,7 +2,7 @@ name: publish-image
 description: "Publish exactly the image of one VPS service that the CI gate tested; called by the repository workflow."
 inputs:
   service:
-    description: "newsletter, platform or codex-gateway (tools/container-release/image.py --service)"
+    description: "newsletter, platform, codex-gateway or kv-store (tools/container-release/image.py --service)"
     required: true
   artifact-run-id:
     description: "artifact run id"

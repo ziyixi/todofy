@@ -125,16 +125,25 @@ class Controller:
         selected = {target.workload_key for target in targets}
         paired = {self.workloads[key].key for key in ("newsletter", "personal-cloud")}
         gateway = self.workloads.get("codex-gateway")
+        kv = self.workloads.get("kv-store")
+        allowed_sets = [paired]
+        if gateway:
+            allowed_sets.append({gateway.key})
+        if kv:
+            allowed_sets.append({kv.key})
         if (
             len(targets) != len(selected)
-            or selected not in (paired, {gateway.key} if gateway else set())
+            or selected not in allowed_sets
             or len({target.source_sha for target in targets}) != 1
             or any(target.request_id != request.request_id or target.generation is not None for target in targets)
         ):
             raise _error(
                 "INVALID_ARGUMENT",
                 CommonReason.BAD_REQUEST,
-                "Select the paired runtime workloads or the Codex gateway with one source and creation identity.",
+                (
+                    "Select the paired runtime workloads, the Codex gateway or the KV store"
+                    " with one source and creation identity."
+                ),
             )
         body = {
             "request_id": request.request_id,
@@ -400,9 +409,10 @@ class Controller:
 
     def _step(self, record: Record) -> bool:
         targets = self.release(record).targets
-        gateway = self.workloads.get("codex-gateway")
-        if gateway and {target.workload_key for target in targets} == {gateway.key}:
-            return self._gateway_step(record, targets, gateway)
+        for adapter in ("codex-gateway", "kv-store"):
+            standalone = self.workloads.get(adapter)
+            if standalone and {target.workload_key for target in targets} == {standalone.key}:
+                return self._gateway_step(record, targets, standalone)
         platform = self.workloads["personal-cloud"]
         platform_target = next(target for target in targets if target.workload_key == platform.key)
         gate_key = record.gate_key or "release-" + targets[0].source_sha

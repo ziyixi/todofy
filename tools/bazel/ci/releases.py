@@ -790,10 +790,14 @@ def outputs(
     values["platform_publish"] = values.get("platform_deploy", "false")
     artifacts = [item for item in selected if item["kind"] != "website"]
     if resume:
-        if resume not in {"newsletter", "platform", "codex-gateway"}:
+        if resume not in {"newsletter", "platform", "codex-gateway", "kv-store"}:
             raise ValueError("Only an existing VPS release can be resumed")
         values = {key: "false" for key in values}
-        values["codex_gateway_deploy" if resume == "codex-gateway" else "platform_deploy"] = "true"
+        target_output = {
+            "codex-gateway": "codex_gateway_deploy",
+            "kv-store": "kv_store_deploy",
+        }.get(resume, "platform_deploy")
+        values[target_output] = "true"
         artifacts = []
         checks, release_all = [], False
         tree_reuse = {} if tree_reuse is not None else None

@@ -34,6 +34,9 @@ export interface CapabilityReport {
 export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   // BEGIN service-catalog capability-reports
   { source: 'dashboard', capability: 'restore_drill', from: 'storage', counter: 'drill_home_age_hours' },
+  { source: 'kv-store', capability: 'backup', from: 'storage', counter: 'vps_backup_age_hours' },
+  { source: 'kv-store', capability: 'second_copy', from: 'storage', counter: 'vps_copy_age_hours' },
+  { source: 'kv-store', capability: 'restore_drill', from: 'storage', counter: 'drill_vps_age_hours' },
   { source: 'links', capability: 'backup', from: 'links', counter: null },
   { source: 'links', capability: 'second_copy', from: 'links', counter: 'second_copy_at_ms' },
   { source: 'links', capability: 'restore_drill', from: 'storage', counter: 'drill_links_age_hours' },

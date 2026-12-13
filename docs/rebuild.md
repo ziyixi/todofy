@@ -278,6 +278,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `dashboard` | Cloudflare | 有 | R2 `HOME_BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
+| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 | `platform` | VPS | 有；卷 `observer-state`、`platform-state` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 

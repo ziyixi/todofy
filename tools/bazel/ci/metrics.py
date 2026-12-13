@@ -72,7 +72,7 @@ JOB_RULES = [
         (
             (
                 r"^(Observer workload access( / .*)?|Newsletter image publish|Platform image|Codex gateway image"
-                r"|VPS bootstrap bundle|VPS deploy|Codex gateway deploy)$"
+                r"|KV store image|VPS bootstrap bundle|VPS deploy|Codex gateway deploy|KV store deploy)$"
             ),
             "vps",
         ),
@@ -101,7 +101,7 @@ PRIVATE_TEST_STEP = "Build and test private targets"
 VERIFIED_SKIP_STEP = "Check the compiled ops policy with Home's parser and registry"
 VERIFIED_SKIP_STEPS = frozenset({VERIFIED_SKIP_STEP, "Check the private Workers' bindings of Home"})
 AGGREGATORS = frozenset({GATE, PRIVATE_AGGREGATE})
-IMAGE_JOBS = frozenset({"Newsletter image publish", "Platform image", "Codex gateway image"})
+IMAGE_JOBS = frozenset({"Newsletter image publish", "Platform image", "Codex gateway image", "KV store image"})
 EXTENSION_JOB = "Recall extension release"
 # A deploy job's release only: a recipe check calls the same recipe ("Recipe check (app) / app production release").
 WORKER_RELEASE_JOB = re.compile(r"^.+ deploy / [a-z][a-z-]* production release$")

@@ -30,6 +30,7 @@ ARTIFACTS = {
     "platform_bootstrap": "platform-bootstrap.cms",
     "codex_gateway_bootstrap": "codex-gateway-bootstrap.cms",
     "k3s_api_bootstrap": "k3s-api-bootstrap.cms",
+    "kv_store_bootstrap": "kv-store-bootstrap.cms",
     "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.cms",
     "platform_ops_bootstrap": "platform-ops-bootstrap.cms",
     "tasks_mac_bootstrap": "tasks-mac-bootstrap.cms",

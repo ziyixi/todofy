@@ -28,6 +28,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | App | Backup | Second copy | Restore drill |
 | --- | --- | --- | --- |
 | `dashboard` | binding `HOME_BACKUPS` | `home-copies` | by storage |
+| `kv-store` | job `kv-store-backup` | by storage | by storage |
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |

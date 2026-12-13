@@ -56,6 +56,34 @@
       "after": 14,
       "since": "2026-12-09",
       "reason": "Match the fourteen fixed runtime manifests, including the backup CronJob. Deploy Fleet consumers before Platform producers; no producer emits more than fourteen changes."
+    },
+    {
+      "message": "platform.runtime.v1.ReconcileChange",
+      "field": "resource_key",
+      "number": 1,
+      "rule": "format",
+      "before": [
+        "(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup)",
+        0,
+        ""
+      ],
+      "after": [
+        "(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup|kv-store|kv-store-service|kv-store-release|kv-store-flush|kv-store-backup)",
+        0,
+        ""
+      ],
+      "since": "2026-12-12",
+      "reason": "Add the five fixed KV store runtime aliases (Deployment, Service, release ConfigMap, flush CronJob, backup CronJob). Deploy Fleet consumers before Platform producers; older observations remain valid."
+    },
+    {
+      "message": "platform.runtime.v1.ReconcilePlan",
+      "field": "changes",
+      "number": 7,
+      "rule": "max_items",
+      "before": 14,
+      "after": 19,
+      "since": "2026-12-12",
+      "reason": "Match the nineteen fixed runtime manifests, including the five KV store resources. Deploy Fleet consumers before Platform producers; no producer emits more than nineteen changes."
     }
   ]
 }

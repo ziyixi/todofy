@@ -19,6 +19,9 @@ MANAGED_ADDRESSES = frozenset(
         "cloudflare_zero_trust_access_service_token.codex_gateway",
         "cloudflare_zero_trust_access_policy.codex_gateway",
         "cloudflare_zero_trust_access_application.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.kv_store",
+        "cloudflare_zero_trust_access_policy.kv_store",
+        "cloudflare_zero_trust_access_application.kv_store",
         "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_zero_trust_access_policy.platform_ops",
         "cloudflare_zero_trust_access_application.platform_ops",
@@ -164,7 +167,10 @@ def identifiers(value: object, field: str, pattern: str) -> dict[str, str]:
 
 
 def image_repositories(profile: dict) -> dict[str, str]:
-    return {app: "ghcr.io/" + profile["repository"] + "-" + app for app in ("newsletter", "platform", "codex-gateway")}
+    return {
+        app: "ghcr.io/" + profile["repository"] + "-" + app
+        for app in ("newsletter", "platform", "codex-gateway", "kv-store")
+    }
 
 
 def deployment_urls(profile: dict) -> dict[str, str]:

@@ -114,7 +114,7 @@ describe('the registry', () => {
       ],
       sites: ['website'],
       services: ['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway'],
-      hidden: ['home', 'self-hosted', 'platform-runtime'],
+      hidden: ['home', 'self-hosted', 'platform-runtime', 'kv-store'],
     };
     for (const [group, ids] of Object.entries(groups)) expect(byGroup(group).slice(0, ids.length)).toEqual(ids);
     expect(byGroup('hidden')).toEqual(groups.hidden);
@@ -480,6 +480,7 @@ describe('validateRegistry', () => {
       e.status.type === 'none' ? [[e.id, e.status.reason] as const] : [],
     );
     expect(Object.fromEntries(declared)).toEqual({
+      'kv-store': 'via_fleet',
       'platform-runtime': 'via_fleet',
       'self-hosted': 'resource_only',
     });

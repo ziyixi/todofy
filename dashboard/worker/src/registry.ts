@@ -351,6 +351,20 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured'],
     order: 36,
   },
+  {
+    id: 'kv-store',
+    name: 'KV 存储',
+    description: 'VPS 共享 KV、Blob 与全文检索存储服务',
+    group: 'hidden',
+    icon: 'server',
+    accent: 'slate',
+    url: null,
+    access: false,
+    status: { type: 'none', reason: 'via_fleet', note: '运行状态与备份作业由服务器监控上报' },
+    tile_metric: null,
+    app_only_signals: [],
+    order: 4,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2

@@ -588,9 +588,9 @@
                   "type": "string"
                 },
                 "changes": {
-                  "description": "At most fourteen fixed aliases, without manifests, paths, secrets or provider errors.",
+                  "description": "At most nineteen fixed aliases, without manifests, paths, secrets or provider errors.",
                   "type": "array",
-                  "maxItems": 14,
+                  "maxItems": 19,
                   "items": {
                     "type": "object",
                     "required": [
@@ -602,7 +602,7 @@
                       "resource_key": {
                         "description": "Fixed public alias, independent of private provider naming.",
                         "type": "string",
-                        "pattern": "^(?:(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup))$(?!\\n)"
+                        "pattern": "^(?:(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup|kv-store|kv-store-service|kv-store-release|kv-store-flush|kv-store-backup))$(?!\\n)"
                       },
                       "action": {
                         "description": "Create/update are ordinary manifest repair; conflict requires explicit owner action.",

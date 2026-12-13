@@ -534,6 +534,7 @@ class CompositeActions(unittest.TestCase):
             ("newsletter-deploy", "newsletter"),
             ("platform-image", "platform"),
             ("codex-gateway-image", "codex-gateway"),
+            ("kv-store-image", "kv-store"),
         ):
             job = ci[job_name]
             self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
@@ -550,7 +551,7 @@ class CompositeActions(unittest.TestCase):
             self.assertIn(f"name: {service}-image-${{{{ github.sha }}}}", block)
             self.assertIn(f"IMAGE_SERVICE: {service}", block)
         image = (ROOT / "tools/container-release/image.py").read_text()
-        self.assertIn('choices=("newsletter", "platform", "codex-gateway")', image)
+        self.assertIn('choices=("newsletter", "platform", "codex-gateway", "kv-store")', image)
 
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
         # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl).

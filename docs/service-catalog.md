@@ -291,6 +291,7 @@ profile or state does not need):
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | ops 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
+| `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | daily 4 | — |

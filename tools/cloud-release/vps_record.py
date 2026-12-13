@@ -26,12 +26,16 @@ def receipt(path: Path) -> dict:
     if not isinstance(value["etag"], str) or not value["etag"] or len(value["etag"]) > 128:
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     targets = value["targets"]
-    if not isinstance(targets, list) or len(targets) not in {1, 2, 3}:
+    if not isinstance(targets, list) or len(targets) not in {1, 2, 3, 4}:
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
-    if {target.get("workload_key") for target in targets if isinstance(target, dict)} not in (
+    target_keys = {target.get("workload_key") for target in targets if isinstance(target, dict)}
+    if target_keys not in (
         {"newsletter", "platform-runtime"},
         {"codex-gateway"},
+        {"kv-store"},
         {"newsletter", "platform-runtime", "codex-gateway"},
+        {"newsletter", "platform-runtime", "kv-store"},
+        {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
     ):
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     for target in targets:
@@ -57,7 +61,7 @@ def main() -> int:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
             raise ReleaseError("MAIN_REQUIRED")
         value = receipt(args.evidence_file)
-        app = "codex-gateway" if len(value["targets"]) == 1 else "platform"
+        app = value["targets"][0]["workload_key"] if len(value["targets"]) == 1 else "platform"
         repository = os.environ["GITHUB_REPOSITORY"]
         run_url = "https://github.com/" + repository + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
         identifier = record_success(

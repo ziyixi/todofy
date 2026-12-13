@@ -104,7 +104,7 @@ class RuntimeWire(unittest.TestCase):
         }
         self.assertEqual(to_wire(from_wire(pb.ReconcilePlan, value, strict=True).message), value)
         for key, item in (
-            ("changes", value["changes"] * 15),
+            ("changes", value["changes"] * 20),
             ("fingerprint", "too-short"),
             ("state", "autoresume"),
             ("manifests", {}),
@@ -112,7 +112,7 @@ class RuntimeWire(unittest.TestCase):
             with self.subTest(field=key), self.assertRaises(WireJsonError):
                 from_wire(pb.ReconcilePlan, {**value, key: item}, strict=True)
         schema = json.loads((FIXTURES.parent / "platform-runtime-v1.schema.json").read_text())["$defs"]
-        self.assertEqual(schema["ReconcilePlan"]["properties"]["changes"]["maxItems"], 14)
+        self.assertEqual(schema["ReconcilePlan"]["properties"]["changes"]["maxItems"], 19)
 
 
 class HttpMetadata(unittest.TestCase):

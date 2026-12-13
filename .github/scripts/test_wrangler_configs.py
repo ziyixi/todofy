@@ -1404,7 +1404,7 @@ class Workflow(unittest.TestCase):
     def test_github_variables_are_only_the_switches(self):
         used = set(re.findall(r"\bvars\.([A-Z0-9_]+)", effective_ci()))
         # CI_REUSE_MODE is CI's own rule for reusing a green branch run, never a Worker var: no deploy reads it.
-        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED", CI_VARIABLE})
+        self.assertEqual(used, TOGGLES | {"KV_STORE_DEPLOY_ENABLED", "VPS_DEPLOY_ENABLED", CI_VARIABLE})
         self.assertNotIn(CI_VARIABLE, TOGGLES)
         for job_name in DEPLOY_JOBS:
             self.assertNotIn(CI_VARIABLE, self.jobs[job_name])
@@ -1419,6 +1419,7 @@ class Workflow(unittest.TestCase):
         # secrets, so a variable read anywhere in a workflow or action is public. Each one here holds a switch or a
         # value that is public by design; anything private (the private release's settings) is a secret.
         reviewed = TOGGLES | {
+            "KV_STORE_DEPLOY_ENABLED",
             "VPS_DEPLOY_ENABLED",
             CI_VARIABLE,
             "PERSONAL_CLOUD_AUTO_REPAIR",

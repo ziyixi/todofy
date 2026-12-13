@@ -105,7 +105,7 @@
     {
       "id": "storage-kv-copy",
       "place": "copy",
-      "apps": ["storage"],
+      "apps": ["kv-store"],
       "source": "storage/worker/src/kv-copy.ts",
       "function": "kvCopyRetention",
       "keep": 7,

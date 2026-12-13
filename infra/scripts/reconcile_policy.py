@@ -25,6 +25,12 @@ PATH_RULES = (
         "/api/codex/v1/*",
     ),
     (
+        "^/api/kv/v1/",
+        "http://127.0.0.1:18768",
+        "cloudflare_zero_trust_access_application.kv_store",
+        "/api/kv/v1/*",
+    ),
+    (
         "^/api/newsletter/v1/",
         "http://127.0.0.1:18767",
         'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
