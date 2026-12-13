@@ -134,10 +134,26 @@ const WORKLOAD_CODES: ReadonlySet<string> = new Set([
   'workload_image_pull_failed',
 ]);
 
+/** ops-v1 allows a signal 12 metrics: `workload_job_failed` names at most this many failed jobs beside its count. */
+const NAMED_JOBS_MAX = 11;
+const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
+
+/**
+ * The failed jobs by alias, as `job_<alias>` metrics (hyphens as underscores, value 1, the first NAMED_JOBS_MAX in
+ * alias order), so Home's item says which job failed without a look at the cluster. The count still counts them all.
+ */
+function namedJobs(jobs: readonly WorkloadObservation[]): Record<string, number> {
+  const names = jobs
+    .map((item) => `job_${item.workload_key.replace(/-/g, '_')}`)
+    .filter((name) => METRIC_NAME.test(name));
+  return Object.fromEntries(names.slice(0, NAMED_JOBS_MAX).map((name) => [name, 1]));
+}
+
 /**
  * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
  * while one already is warns at once), `workload_job_failed` and `workload_image_pull_failed` (a Pod waiting on its
- * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count.
+ * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count;
+ * `workload_job_failed` also names the failed jobs (namedJobs).
  */
 function workloadSignals(
   report: Report,
@@ -148,13 +164,17 @@ function workloadSignals(
   const deployments = alertedWorkloads(report.workload_inventory?.workloads ?? [], app);
   const jobs = alertedWorkloads(report.workload_inventory?.jobs ?? [], app);
   const notReady = deployments.filter(unready).length;
-  const failed = jobs.filter(failedJob).length;
+  const failedJobs = jobs.filter(failedJob);
+  const failed = failedJobs.length;
   const pulls = [...deployments, ...jobs].filter(pullFailed).length;
   const settled = (code: string): boolean => (since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
   const signals: ops.Signal[] = [];
   if (notReady > 0 && settled('workload_unready'))
     signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
-  if (failed > 0) signals.push({ code: 'workload_job_failed', severity: 'warning', metrics: { count: failed } });
+  if (failed > 0) {
+    const metrics = { count: failed, ...namedJobs(failedJobs) };
+    signals.push({ code: 'workload_job_failed', severity: 'warning', metrics });
+  }
   if (pulls > 0 && settled('workload_image_pull_failed'))
     signals.push({ code: 'workload_image_pull_failed', severity: 'warning', metrics: { count: pulls } });
   return signals;
