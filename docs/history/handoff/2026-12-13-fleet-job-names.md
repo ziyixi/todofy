@@ -1,8 +1,9 @@
 # Name the failed scheduled jobs on Fleet's job-failure signal
 
 Branch: claude/ops-fix-fleet-job-names
-Status: in progress
+Status: merged
 Updated: 2026-12-13
+Archived: 2026-12-13
 
 ## Done
 
