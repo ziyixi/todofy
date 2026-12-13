@@ -75,7 +75,8 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
 “未声明就绪探针”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
-常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失），
+常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失；
+指标除计数外逐个列出失败任务的别名 `job_<别名>`，连字符换成下划线，最多 11 个，Home 的事项因此说明是哪个任务），
 服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
 `workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，

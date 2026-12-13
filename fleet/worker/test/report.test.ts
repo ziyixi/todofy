@@ -329,7 +329,11 @@ describe('independent workload inventory', () => {
       publicHost: 'fleet.example.test',
       since: () => NOW,
     });
-    expect(apps.signals).toContainEqual({ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } });
+    expect(apps.signals).toContainEqual({
+      code: 'workload_job_failed',
+      severity: 'warning',
+      metrics: { count: 1, job_sample_backup: 1 },
+    });
     expect(apps.counters).toMatchObject({ workloads: 4, workloads_unready: 0, jobs_failed: 1 });
     const partial = read({ ...appsFixture, workload_inventory: { state: 'truncated', workloads: [] } });
     expect(
@@ -417,6 +421,23 @@ describe('independent workload inventory', () => {
     const invalid = { state: 'observed', workloads: [{ ...quiet[0], image_pull_failed: 'yes' }] };
     expect(() => read({ ...appsFixture, workload_inventory: invalid })).toThrow('invalid_report');
   });
+  it('names the failed jobs on workload_job_failed within the 12 metrics a signal has, counting them all', () => {
+    const keys = Array.from({ length: 13 }, (_, index) => `stray-job-${String(index).padStart(2, '0')}`);
+    const jobs = [
+      { workload_key: 'a-ready', state: 'ready' },
+      ...keys.map((key) => ({ workload_key: key, state: 'degraded' })),
+    ];
+    const inventory = {
+      state: 'observed',
+      workloads: [],
+      jobs: jobs.map((job) => ({ ...job, readiness_probe: false })),
+    };
+    const metrics = statusSnapshot('fleet', read({ ...appsFixture, workload_inventory: inventory }), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    }).signals.find((item) => item.code === 'workload_job_failed')?.metrics;
+    const named = keys.slice(0, 11).map((key) => [`job_${key.replace(/-/g, '_')}`, 1]);
+    expect(metrics).toEqual({ count: 13, ...Object.fromEntries(named) });
+  });
   it('reports a VPS app with no process evidence of its own by its workloads alone', () => {
     const inventory = {
       state: 'observed',
@@ -427,7 +448,9 @@ describe('independent workload inventory', () => {
       publicHost: 'h',
     });
     expect(status).toMatchObject({ app: 'sample', health: 'degraded' });
-    expect(status.signals).toEqual([{ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } }]);
+    expect(status.signals).toEqual([
+      { code: 'workload_job_failed', severity: 'warning', metrics: { count: 1, job_sample_backup: 1 } },
+    ]);
     expect(status.counters).toMatchObject({ workloads: 2, workloads_unready: 0, jobs_failed: 1 });
     expect(statusSnapshot('sample', null, null, NOW, { publicHost: 'h' }).signals).toEqual([
       { code: 'host_never_seen', severity: 'warning', metrics: {} },
