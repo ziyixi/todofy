@@ -479,26 +479,31 @@ class Workflow(unittest.TestCase):
         steps = self.steps("home-artifact")
         ci_steps = self.ci["jobs"]["artifacts"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build the checked Home archive")
-        ci_build = next(step for step in ci_steps if step.get("name") == "Build the declared Worker archive")
-        # From the run's source, the commit the lane's Dashboard deploy releases.
+        ci_build = next(step for step in ci_steps if step.get("name") == "Build the declared Worker archives")
+        # From the run's source, the commit the lane's Dashboard deploy releases: that source's own artifact.py, which
+        # may predate `build-all`, so the lane keeps the one-app `build` (same stamp and options, artifact.py).
         self.assertEqual(
             build["run"],
-            ci_build["run"]
-            .replace('"$RELEASE_APP"', "dashboard")
-            .replace('"$RELEASE_TARGET"', "//dashboard")
-            .replace('"$GITHUB_SHA"', '"$LANE_SOURCE"'),
+            'python3 tools/cloud-release/artifact.py build --app dashboard --sha "$LANE_SOURCE" \\\n'
+            '  --target //dashboard --directory "$RUNNER_TEMP/worker-artifact"\n',
         )
+        self.assertIn('python3 tools/cloud-release/artifact.py build-all --sha "$GITHUB_SHA"', ci_build["run"])
         self.assertEqual(build["env"], {"LANE_SOURCE": "${{ needs.select.outputs.source }}"})
         upload = steps[-1]
         ci_upload = next(
             step
             for step in ci_steps
             if step.get("uses", "").startswith("actions/upload-artifact@")
-            and step.get("if") == "matrix.kind == 'worker'"
+            and step.get("if") == "matrix.kind == 'worker' && contains(matrix.apps, 'dashboard')"
         )
         self.assertEqual(upload["uses"], ci_upload["uses"])
         self.assertEqual(
-            upload["with"], {**ci_upload["with"], "name": "worker-dashboard-${{ steps.tree.outputs.tree }}"}
+            upload["with"],
+            {
+                **ci_upload["with"],
+                "name": "worker-dashboard-${{ steps.tree.outputs.tree }}",
+                "path": "${{ runner.temp }}/worker-artifact",
+            },
         )
         tree = next(step for step in steps if step.get("id") == "tree")
         self.assertEqual(tree["run"], """printf 'tree=%s\\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT\"""")

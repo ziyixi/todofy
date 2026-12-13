@@ -189,13 +189,14 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
-when its `CI gate` and every selected Worker's `Build artifact (worker, <app>)` job succeeded and every
+when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every
 `worker-<app>-<tree>` artifact is listed unexpired with an `expires_at` at least 24 hours away
 (`REUSE_ARTIFACT_MARGIN`, so a re-run of a failed main deploy can still download it); one missing, failed, expired or
 expiring archive rebuilds them all. Images and the extension come from it, under the same margin, only when its head
 SHA is this commit. The outputs keep `artifact_run_id` and
 `artifact_run_url` for Worker archives and add `image_artifact_run_id`, `extension_artifact_run_id` and
-`extension_artifact_run_url`; `artifact_matrix` lists only the kinds main builds. A failed artifact lookup prints
+`extension_artifact_run_url`; `artifact_matrix` lists only the kinds main builds, all the Worker archives in one
+entry (`apps` picks ci.yml's per-Worker upload steps, `builds` the targets). A failed artifact lookup prints
 `REUSE_ARTIFACTS_LOOKUP_FAILED` and main builds every selected artifact. Without `--reuse-run` (scope `none`, or `sha`
 mode) the exact-SHA rule decides, and every earlier output keeps its value and order (the three new ones follow them,
 pointing at the same run). The `CI gate` additionally requires

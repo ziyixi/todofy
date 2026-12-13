@@ -331,21 +331,122 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-      - name: Build the declared Worker archive
+      # One entry builds every selected Worker's archive in one Bazel invocation (releases.artifact_matrix).
+      - name: Build the declared Worker archives
         if: matrix.kind == 'worker'
         env:
-          RELEASE_APP: ${{ matrix.app }}
-          RELEASE_TARGET: ${{ matrix.target }}
+          RELEASE_BUILDS: ${{ toJSON(matrix.builds) }}
         run: |
-          python3 tools/cloud-release/artifact.py build --app "$RELEASE_APP" --sha "$GITHUB_SHA" \
-            --target "$RELEASE_TARGET" --directory "$RUNNER_TEMP/worker-artifact"
+          python3 tools/cloud-release/artifact.py build-all --sha "$GITHUB_SHA" \
+            --builds "$RELEASE_BUILDS" --directory "$RUNNER_TEMP/worker-artifacts"
+      # One upload per Worker the entry built, each named for the code tree the release recipe downloads.
+      # BEGIN service-catalog worker-artifact-uploads
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.kind == 'worker'
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'dashboard')
         with:
-          name: worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}
-          path: ${{ runner.temp }}/worker-artifact
+          name: worker-dashboard-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/dashboard
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'fleet')
+        with:
+          name: worker-fleet-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/fleet
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'links')
+        with:
+          name: worker-links-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/links
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'mail-hero')
+        with:
+          name: worker-mail-hero-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/mail-hero
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'mailsort')
+        with:
+          name: worker-mailsort-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/mailsort
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'model-router')
+        with:
+          name: worker-model-router-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/model-router
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'newsletter-console')
+        with:
+          name: worker-newsletter-console-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/newsletter-console
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'personal-mcp')
+        with:
+          name: worker-personal-mcp-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/personal-mcp
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'recall')
+        with:
+          name: worker-recall-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/recall
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'storage')
+        with:
+          name: worker-storage-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/storage
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'tasks')
+        with:
+          name: worker-tasks-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/tasks
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'todofy')
+        with:
+          name: worker-todofy-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/todofy
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'ui')
+        with:
+          name: worker-ui-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/ui
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'watch')
+        with:
+          name: worker-watch-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/watch
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'website-relay')
+        with:
+          name: worker-website-relay-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/website-relay
+          if-no-files-found: error
+          retention-days: 7
+      # END service-catalog worker-artifact-uploads
       # Bazel's container group probes each image; this stamped build only checks its identity.
       - name: Build and save Newsletter's image
         if: matrix.kind == 'image' && matrix.app == 'newsletter'

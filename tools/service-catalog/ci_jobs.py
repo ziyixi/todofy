@@ -2,7 +2,8 @@
 unit, after the units its Workers bind.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (regions `worker-deploy-outputs`, the Changes
-job's outputs, `worker-deploys`, the jobs, and `home-deploy`, Home's job) and the list of Workers the reconcile compares
+job's outputs, `worker-artifact-uploads`, the artifact job's upload of each Worker archive, `worker-deploys`, the jobs,
+and `home-deploy`, Home's job) and the list of Workers the reconcile compares
 into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`), and
 Home's secrets into the Private lane's redeploy of it (`.github/workflows/private-deploy.yml`, region
 `home-deploy-secrets`). A release unit's job waits for the release of every other unit whose Worker one of its Workers
@@ -98,6 +99,31 @@ def reaches(graph: dict[str, set[str]], start: str, goal: str) -> bool:
 def released_units(catalog: Catalog) -> list[str]:
     """The units the shared Worker release recipe publishes (worker-release.yml): all but the static website."""
     return [unit for unit in units(catalog) if unit != WEBSITE]
+
+
+# The pinned upload action of the Worker archives (the private lane's Home archive uses the same one).
+UPLOAD_ARTIFACT = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"
+
+
+def artifact_uploads_region(catalog: Catalog) -> str:
+    """The artifact job's upload of each Worker archive: one job builds every selected Worker (the matrix entry's
+    `apps`, releases.artifact_matrix), and an action uploads one artifact, so each Worker has its own step."""
+    steps = []
+    for unit in sorted(released_units(catalog)):
+        steps.append(
+            "\n".join(
+                [
+                    f"      - uses: {UPLOAD_ARTIFACT}",
+                    f"        if: matrix.kind == 'worker' && contains(matrix.apps, '{unit}')",
+                    "        with:",
+                    f"          name: worker-{unit}-${{{{ needs.changes.outputs.tree }}}}",
+                    f"          path: ${{{{ runner.temp }}}}/worker-artifacts/{unit}",
+                    "          if-no-files-found: error",
+                    "          retention-days: 7",
+                ]
+            )
+        )
+    return "\n".join(steps)
 
 
 def reconcile_region(catalog: Catalog) -> str:

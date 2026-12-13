@@ -1663,6 +1663,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     ci = replace_region(
         (catalog.root / ci_path).read_text(), "worker-deploy-outputs", ci_jobs.outputs_region(catalog), "      #"
     )
+    ci = replace_region(ci, "worker-artifact-uploads", ci_jobs.artifact_uploads_region(catalog), "      #")
     ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
     ci = replace_region(ci, "home-deploy", ci_jobs.home_region(catalog), "  #")
     lane_path = ".github/workflows/private-deploy.yml"

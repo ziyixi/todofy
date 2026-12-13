@@ -486,6 +486,10 @@ two clocks), since the lane run a CI completion creates always comes after that 
 ## Checked artifacts
 
 The credential-free artifact matrix builds only selected Worker archives, Linux OCI images and extension ZIPs.
+One job, `Build artifact (worker, selected)`, builds every selected Worker archive in a single Bazel invocation
+(`artifact.py build-all`) and uploads each as its own `worker-<app>-<tree>`; images and the extension keep a job
+each. A Release-All run then takes one runner and one repository cache download for its Worker archives, not one
+per Worker against the account's 20 concurrent jobs.
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
 The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
@@ -521,8 +525,8 @@ Bazel step and logs one line, `REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false r
 artifact, the Changes outputs (plus `fast_lane`), the gate and the private path are unchanged, and
 `CI_REUSE_MODE=sha` turns the fast lane off with tree reuse.
 
-Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
-selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
+Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when that
+run's `Build artifact (worker, selected)` job succeeded and every selected Worker's archive is still
 unexpired with at least 24 hours left; otherwise main builds them all. The margin keeps "Re-run failed jobs" on a
 `main` deploy working, since a re-run reuses the Changes outputs and downloads the archives again. Images and the
 Recall extension embed the commit, so they come from that run (with the same margin) only when its head SHA is main's
