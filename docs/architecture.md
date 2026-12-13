@@ -131,7 +131,8 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not Dot completion. |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; Notion is async backup. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
-| Platform | Typed k3s release/status daemon with persistent release checkpoints, namespace/image allowlists and explicit held-release resume; a separate signed, whitelisted operations method for the VPS applications. |
+| Platform | Typed k3s release/status daemon with persistent release checkpoints, namespace/image allowlists and held releases that continue by themselves after the retry time `platform/intent.toml` declares (or at once on an explicit resume); a separate signed, whitelisted operations method for the VPS applications. |
+| KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
 Application READMEs link the actual contracts, security rules, backup/restore and verification records.

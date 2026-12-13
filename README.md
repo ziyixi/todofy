@@ -39,6 +39,7 @@ flowchart TB
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter 引擎（每日简报）"]
     Codex["Codex Gateway（订阅制结构化推理）"]
+    KV["KV Store（共享 KV · Blob · 全文检索）"]
   end
 
   subgraph External["外部依赖"]
@@ -73,6 +74,8 @@ flowchart TB
   NewsUI -->|只读隧道| Newsletter
   Platform --> Newsletter
   Platform --> Codex
+  Platform --> KV
+  KV -->|只增去重备份| Storage
   Platform -->|HMAC 上报| Fleet
   Fleet --> Home
   Home -->|Ops Service Binding| Edge

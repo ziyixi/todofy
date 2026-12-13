@@ -42,6 +42,10 @@ admits only Home's service token. Its Tunnel rule sends the path to the same loo
 application's audience; the release API keeps its own application and credential. The token's credentials leave only
 through the encrypted one-time handoff, as the inference token's do.
 
+The KV store's machine API (`/api/kv/v1/*` on the runtime host) has its own path application, service token and
+non-identity policy. Its Tunnel rule sends the path to the KV store's loopback listener only with that application's
+audience, and its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
+
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can
 also serve applications outside the repository, so changing their identity rules needs explicit review.

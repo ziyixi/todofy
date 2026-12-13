@@ -16,7 +16,7 @@ bazel test //tools/vps-release:check
 
 These binaries use the fixed Python/proto/dependency toolchain. Operator configuration is intentionally read from `BUILD_WORKSPACE_DIRECTORY`; it is not a cached build input. Real execution remains the authorized main Actions job, with the same environment secrets, evidence path and concurrency lock.
 
-Paired deployment takes `--source-sha`, `--newsletter-image` and `--platform-image`; the independent gateway uses `--codex-gateway-image`. Images must match the profile's repositories and full immutable digests. Gateway-only release preserves Newsletter admission and schedule state.
+Paired deployment takes `--source-sha`, `--newsletter-image` and `--platform-image`; the independent gateway uses `--codex-gateway-image` and the independent KV store `--kv-store-image`. Images must match the profile's repositories and full immutable digests. A gateway-only or KV store-only release preserves Newsletter admission and schedule state.
 
 ## Persistence and continuation
 
@@ -24,7 +24,7 @@ The same source derives the same creation UUID. Retries repeat the frozen body; 
 
 `--expect-current` reads the node status first and sends the selected workloads' deployed source as `expected_source_sha`, so the daemon refuses the creation if another release finished in between (`RELEASE_BASE_CHANGED`); without a deployed source it sends none. CI's `deploy-vps` action passes it on every new release (not on `--resume`); a daemon older than the field would refuse it as an unknown query field.
 
-Held/failed work stops. Explicit `--resume` uses the original source and current etag, without replacement images; gateway continuation additionally uses `--gateway-only`. Timeout never cancels the server's persisted operation. Network/429/5xx retry within the original deadline; authentication, schema errors and held results do not extend it or trigger automatic continuation.
+The daemon continues a held or failed release by itself after the retry time in `platform/intent.toml`, so the client keeps observing a stopped release within its budget and fails with the code it stopped with only if it is still stopped when the budget ends; a create that finds an earlier release still holding the daemon's one slot (`RELEASE_HELD`) waits and asks again. Explicit `--resume` uses the original source and current etag, without replacement images; gateway continuation additionally uses `--gateway-only`, KV store continuation `--kv-store-only`. Timeout never cancels the server's persisted operation. Network/429/5xx retry within the original deadline; authentication and schema errors do not extend it.
 
 Reconciliation supports `plan`, `repair` and `resume`. It selects accepted immutable targets from the ledger and keeps the existing manual-pause/drain boundary. Evidence is recorded only after physical verification. Desired annotations, stale snapshots, process health or degraded business counts alone cannot establish a new running release.
 

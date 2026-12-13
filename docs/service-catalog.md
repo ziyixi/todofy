@@ -460,12 +460,14 @@ catalog.platform               # app ID -> normalized [platform] (completeness.p
 ```
 
 CI discovers check/release facades in native Bazel metadata. The catalog owns service identity/presentation, not
-another dependency map. Newsletter/Platform/Codex gateway keep independent images and the existing paired versus
-gateway-only rollout rules. A metadata edit is published only where actual build/release dependencies consume it.
+another dependency map. Newsletter/Platform/Codex gateway/KV store keep independent images and the existing paired
+versus single-workload (Codex gateway or KV store) rollout rules. A metadata edit is published only where actual
+build/release dependencies consume it.
 
 ## Adding or changing a service
 
-A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话"` writes
+A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话"` (or
+`bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
 `pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app

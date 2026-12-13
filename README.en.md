@@ -39,6 +39,7 @@ flowchart TB
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter Engine (Daily Briefing)"]
     Codex["Codex Gateway (Subscribed Structured Inference)"]
+    KV["KV Store (Shared KV · Blobs · Full-Text Search)"]
   end
 
   subgraph External["External Services"]
@@ -73,6 +74,8 @@ flowchart TB
   NewsUI -->|Read-only tunnel| Newsletter
   Platform --> Newsletter
   Platform --> Codex
+  Platform --> KV
+  KV -->|Create-only deduplicated backups| Storage
   Platform -->|HMAC report| Fleet
   Fleet --> Home
   Home -->|Ops service bindings| Edge

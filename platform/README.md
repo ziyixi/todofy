@@ -26,8 +26,10 @@ free of active work before replacing the engine. Historical unknown outcomes rem
 visible as degraded business health; they do not authorize a retry. The daemon upgrades itself first, then uses the new
 version's baked Kustomize resources. Checkpoints survive restart. Only physical Pod image IDs, observed
 Kubernetes generations and process-baked source SHA/request ID prove the running version. After those
-checks it resumes Newsletter and reports ready. A held release requires an explicit same-ID, current-etag
-resume; retrying CreateRelease alone never reopens admission or forces ambiguous deliveries.
+checks it resumes Newsletter and reports ready. A held or failed release continues by itself after the retry time in
+[intent.toml](intent.toml) ([Convergence](src/personal_cloud/deployment/README.md#convergence)), or at once through an
+explicit same-ID, current-etag resume; retrying CreateRelease alone never reopens admission or forces ambiguous
+deliveries.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -41,8 +43,8 @@ resume; retrying CreateRelease alone never reopens admission or forces ambiguous
 | `../tools/vps-release/` | Actions HTTP client; no host commands or runtime source imports |
 | `../tools/vps-bootstrap/` | One-time privileged installer and public bundle preparation |
 
-Newsletter, the daemon and Codex gateway have separate images. They carry the release's source SHA and are promoted
-from the exact tested image tar; deployment uses registry digests. The daemon Deployment and observer
+Newsletter, the daemon, the Codex gateway and the [KV store](../kv-store/README.md) have separate images. They carry
+the release's source SHA and are promoted from the exact tested image tar; deployment uses registry digests. The daemon Deployment and observer
 CronJob use the same platform image. No application executable or Python dependencies are installed on
 the host. If k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
 
@@ -50,6 +52,8 @@ The Codex gateway has its own one-target release path. It does not change Newsle
 its daily trigger, and it is the only Pod that mounts the existing Codex login volume.
 The existing platform Tunnel routes its exact inference prefix through a separate path-scoped
 Access application. Gateway process health is separate from login, quota and actual inference results.
+The KV store has the same kind of one-target release path, with its own volume (`kv-store-data`), path-scoped Access
+application and backup CronJobs.
 
 The owner separately authorizes the prepared one-time bootstrap. Initial engine admission stays frozen until the
 first verified API release. See [rebuild](../docs/rebuild.md) for configuration, secrets and recovery limits.

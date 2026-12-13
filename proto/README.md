@@ -229,6 +229,7 @@ and action caches. The source-tree materializer uses those outputs; it does not 
 bazel test //proto:check                              # lint, types, codecs, schemas and negative guards
 bazel build //proto/ts:pkg //proto:python_wheel         # canonical TypeScript package and stdlib Python wheel
 node proto/tools/ensure.mjs                           # materialize outputs for pnpm/uv source consumers
+bazel run //proto:materialize                          # the same copy, run by Bazel's own Python
 bazel run //proto:write_schemas                        # update published schemas from generated outputs
 bazel run //proto:breaking -- "$(git merge-base HEAD origin/main)"
 ```

@@ -17,7 +17,8 @@ with the code. The code is the truth: the run changes Markdown only.
   the README of every application without one, each AGENTS.md has its CLAUDE.md, and the relative links, anchors and
   code fences of the living Markdown (everything outside `docs/history/`) lead somewhere. Locally:
   `python3 -m unittest discover -s .github/scripts -p docs_audit.py`, and for the private checkout
-  `python3 .github/scripts/doc_links.py --repo <private checkout> --mounted`.
+  `python3 .github/scripts/doc_links.py --repo <private checkout> --mounted` (or
+  `bazel run //.github/scripts:doc_links -- --repo <private checkout> --mounted`).
 
 ## What the run changes
 
