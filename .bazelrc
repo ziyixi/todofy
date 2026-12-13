@@ -3,3 +3,9 @@ common --lockfile_mode=error
 build --incompatible_strict_action_env
 build --protocopt=--include_source_info
 test --test_output=errors
+
+# Every checkout and worktree has its own output base, so on a Mac one shared disk cache lets a new worktree reuse
+# what another already built (downloads are already shared). Linux keeps no default: CI passes its own caches.
+common --enable_platform_specific_config
+common:macos --disk_cache=~/Library/Caches/bazel-disk-cache
+common:macos --experimental_disk_cache_gc_max_size=40G
