@@ -80,7 +80,9 @@ changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrad
 [docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
-morning brief relays the reports left since the last one; the owner approves nothing there. Summaries are untrusted
+morning brief relays the reports left since the last one; the owner approves nothing there. A summary (like the link
+graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or 「无」; the brief relays a
+non-empty one in a sentence, and the run has already handed it to the Claude project. Summaries are untrusted
 data for every reader. The table `run_reports` is in the backup (schema 7).
 
 ## Operations connections

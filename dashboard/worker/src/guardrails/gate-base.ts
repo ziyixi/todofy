@@ -35,6 +35,7 @@ import {
   type Offered,
 } from './rules.ts';
 import { HOME_PATH, type GuardRefusal, type RunState } from './schema.ts';
+import { Suggestions, type Suggestion } from './suggestions.ts';
 import {
   Switches,
   type DocStore,
@@ -72,7 +73,8 @@ export interface LeaseRef {
 }
 
 export type CheckinInput =
-  { readonly action: 'start' } | (LeaseRef & { readonly action: 'end'; readonly outcome: string });
+  | { readonly action: 'start' }
+  | (LeaseRef & { readonly action: 'end'; readonly outcome: string; readonly suggestions?: readonly string[] });
 
 export interface RunInput extends LeaseRef {
   readonly item_id: string;
@@ -193,6 +195,13 @@ export interface ExplainAssignment {
   /** What the plan recommends, which Home may not approve itself. */
   readonly recommendation: PlanOption['summary'];
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
+}
+
+/** ops_fix_list's handout: the fixes, the items to explain, and the rounds' suggestions no run took yet (absent: none). */
+export interface FixHandout {
+  readonly fixes: FixAssignment[];
+  readonly explain: ExplainAssignment[];
+  readonly suggestions?: Suggestion[];
 }
 
 /**
@@ -536,6 +545,8 @@ export abstract class GuardBase {
 
   readonly switches: Switches;
 
+  readonly suggestions: Suggestions;
+
   constructor(deps: GuardDeps) {
     this.storage = deps.storage;
     this.readRows = deps.readRows;
@@ -553,6 +564,7 @@ export abstract class GuardBase {
     this.tokens = new DecisionTokens(deps.storage.sql, deps.readRows);
     this.requests = new Requests(deps.storage.sql, deps.readRows);
     this.switches = new Switches(deps.docs);
+    this.suggestions = new Suggestions(deps.docs);
   }
 
   // ---- shared ----------------------------------------------------------------------------------------------

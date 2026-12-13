@@ -676,6 +676,14 @@ run changes no code for them. Their lock takes none of the day's merges and only
 causes it, a project thread takes it, it went away, or it is intended): the item is set aside as harmless for its days,
 and a condition still present then opens it again. An item the run cannot explain stays the owner's.
 
+**Suggestions.** A round may end with at most three suggestions (`ops_checkin` end, each at most 500 characters): what
+it saw but may not change itself, such as a rule, the policy, a signal's evidence or its own instructions. Home keeps
+the newest 24 in the `state` document `ops_suggestions` (`suggestions.ts`), shows a round the last week's in
+`readOverview` so it repeats none, and hands each once, oldest first and at most 8 at a time, to the next fix run that
+`ops_fix_list` answers, which passes them to the owner's Claude project. They are the agent's words: data for every
+reader, marked `agent_authored`, counted in the audit and never written there or in a log. They change nothing a round
+or a run may do.
+
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the
 operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2

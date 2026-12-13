@@ -50,6 +50,7 @@ copied_source_files(
         "guardrails/rules.ts",
         "guardrails/schema.ts",
         "guardrails/selftest.ts",
+        "guardrails/suggestions.ts",
         "guardrails/switches.ts",
         "guardrails/tokens.ts",
         "guardrails/verify.ts",
@@ -596,6 +597,12 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/suggestions",
+    srcs = [":guardrails/suggestions.ts"],
+    deps = [":guardrails/switches"],
+)
+
+ts_source_library(
     name = "guardrails/caps",
     srcs = [":guardrails/caps.ts"],
     deps = [
@@ -659,6 +666,7 @@ ts_source_library(
         ":guardrails/rules",
         ":guardrails/schema",
         ":guardrails/selftest",
+        ":guardrails/suggestions",
         ":guardrails/switches",
         ":guardrails/tokens",
         ":guardrails/verify",
@@ -704,6 +712,7 @@ ts_source_library(
         ":connection-renewal",
         ":guardrails/gate",
         ":guardrails/rules",
+        ":guardrails/suggestions",
         ":guardrails/switches",
         ":guardrails/windows",
         ":infra-changes",

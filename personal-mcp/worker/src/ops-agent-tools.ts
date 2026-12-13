@@ -32,9 +32,12 @@ export const OPS_AGENT_TOOLS = [
 const checkin = requestOf('checkin').refine(
   (input) =>
     input.action === 'start'
-      ? input.lease_id === undefined && input.token === undefined && input.outcome === undefined
+      ? input.lease_id === undefined &&
+        input.token === undefined &&
+        input.outcome === undefined &&
+        input.suggestions === undefined
       : input.lease_id !== undefined && input.token !== undefined && input.outcome !== undefined,
-  'start takes no other field; end takes lease_id, token and outcome.',
+  'start takes no other field; end takes lease_id, token and outcome, and may take suggestions.',
 );
 // The agent's reset of the self-test item is a write of its round (Home's design "Self-test item").
 const selftest = requestOf('resetSelftest').required({ lease_id: true, token: true });
@@ -59,7 +62,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'Start or end the ops round',
       description:
-        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
+        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
         DATA,
       inputSchema: checkin,
       annotations: AGENT_WRITE,
@@ -72,7 +75,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'Ops overview',
       description:
-        "Read the open items counted by state, the agent mode in effect, the headline numbers and the round's instructions; a headline with no source yet is listed in not_connected. Needs no lease. " +
+        "Read the open items counted by state, the agent mode in effect, the headline numbers, the round's instructions and the rounds' recent suggestions (so a round repeats none); a headline with no source yet is listed in not_connected. Needs no lease. " +
         SERVED,
       inputSchema: INPUTS.readOverview,
       annotations: READ,
@@ -137,7 +140,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'List approved fixes',
       description:
-        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them). It takes no round lease and answers only in a fix-run window. " +
+        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them), and under suggestions the ops rounds' suggestions no run took yet, each handed out once for the run to pass to the owner's Claude project. It takes no round lease and answers only in a fix-run window. " +
         DATA,
       inputSchema: INPUTS.readFixes,
       annotations: AGENT_WRITE,

@@ -516,6 +516,8 @@ it("relays the scheduled runs' reports left since the last morning, in the morni
     },
   ]);
   expect(DAY_BRIEF_INSTRUCTIONS).toContain('run_reports');
+  // Both reports end with the runs' out-of-scope suggestions, which the brief relays in one sentence.
+  expect(DAY_BRIEF_INSTRUCTIONS).toContain('超出范围的建议');
   const later = (await setup({ reports }).call('day_brief', { since: '2026-10-21T00:00:00Z' })).result
     ?.structuredContent as Record<string, unknown>;
   expect((later['run_reports'] as unknown[]).length).toBe(1);

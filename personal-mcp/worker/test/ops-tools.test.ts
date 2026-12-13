@@ -279,6 +279,10 @@ describe('the operations connections', () => {
       ['ops_checkin', { action: 'start', ...LEASE }],
       ['ops_checkin', { action: 'end', lease_id: LEASE.lease_id, outcome: 'ok' }],
       ['ops_checkin', { action: 'end', ...LEASE, outcome: 'ok', token: 'A'.repeat(64) }],
+      // A round's suggestions: only with its end, at most three, each bounded.
+      ['ops_checkin', { action: 'start', suggestions: ['Synthetic suggestion.'] }],
+      ['ops_checkin', { action: 'end', ...LEASE, outcome: 'ok', suggestions: ['a', 'b', 'c', 'd'] }],
+      ['ops_checkin', { action: 'end', ...LEASE, outcome: 'ok', suggestions: ['s'.repeat(501)] }],
     ];
     for (const [tool, input] of past)
       expect(refused(await agent.call(tool, input)), `${tool} ${JSON.stringify(input).slice(0, 80)}`).toBe(true);
