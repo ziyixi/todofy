@@ -661,6 +661,7 @@ class MatchesTheApps(unittest.TestCase):
             [re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules],
             [
                 "http://127.0.0.1:18766",
+                "http://127.0.0.1:18768",
                 "http://127.0.0.1:18767",
                 "http://127.0.0.1:18765",
                 "http://127.0.0.1:18765",

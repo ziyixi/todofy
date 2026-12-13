@@ -32,6 +32,9 @@ PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.codex_gateway",
     "cloudflare_zero_trust_access_policy.codex_gateway",
     "cloudflare_zero_trust_access_application.codex_gateway",
+    "cloudflare_zero_trust_access_service_token.kv_store",
+    "cloudflare_zero_trust_access_policy.kv_store",
+    "cloudflare_zero_trust_access_application.kv_store",
     "cloudflare_zero_trust_access_service_token.platform_ops",
     "cloudflare_zero_trust_access_policy.platform_ops",
     "cloudflare_zero_trust_access_application.platform_ops",
@@ -161,12 +164,16 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         }
         # References remain external until their rules are adopted by HCL. They cannot cross accounts.
         result["referenced_policy_ids"] = {} if fresh else dict(previous.get("referenced_policy_ids", {}))
-        # The inference token's public client digest (infra/platform.tf), which the Codex gateway's image bakes.
+        # Public client digests (infra/platform.tf) baked into independent VPS service images.
         digests = {} if fresh else dict(previous.get("access_client_digests", {}))
-        entry = output.get("codex_gateway_client_digest")
-        digest = entry.get("value") if isinstance(entry, dict) else None
-        if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
-            digests["codex-gateway"] = digest
+        for service, output_name in (
+            ("codex-gateway", "codex_gateway_client_digest"),
+            ("kv-store", "kv_store_client_digest"),
+        ):
+            entry = output.get(output_name)
+            digest = entry.get("value") if isinstance(entry, dict) else None
+            if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+                digests[service] = digest
         if digests:
             result["access_client_digests"] = digests
         return result

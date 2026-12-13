@@ -28,7 +28,10 @@ def frozen(client: Deployment, release: pb.Release, name: str) -> tuple[pb.Relea
         not in (
             {"newsletter", "platform-runtime"},
             {"codex-gateway"},
+            {"kv-store"},
             {"newsletter", "platform-runtime", "codex-gateway"},
+            {"newsletter", "platform-runtime", "kv-store"},
+            {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
         )
         or any(x.request_id != release.request_id or x.generation is not None for x in targets)
     ):

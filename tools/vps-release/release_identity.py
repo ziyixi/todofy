@@ -10,11 +10,16 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "cloud-config"))
 from cloud_profile import image_repositories, load_profile
 
 
-def release_id(sha: str, *, gateway_only: bool = False) -> str:
+def release_id(sha: str, *, gateway_only: bool = False, standalone: str | None = None) -> str:
     """Same verified source SHA retains the existing canonical UUID4 across network retries."""
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source identity")
-    prefix = "personal-cloud-codex-release-v1:" if gateway_only else "personal-cloud-release-v1:"
+    if standalone == "kv-store":
+        prefix = "personal-cloud-kv-store-release-v1:"
+    elif gateway_only or standalone == "codex-gateway":
+        prefix = "personal-cloud-codex-release-v1:"
+    else:
+        prefix = "personal-cloud-release-v1:"
     digest = hashlib.sha256((prefix + sha).encode()).digest()
     return str(UUID(bytes=digest[:16], version=4))
 
@@ -41,7 +46,10 @@ def verified_images(root: Path, sha: str, images: dict[str, str]) -> tuple[dict,
     if set(images) not in (
         {"newsletter", "platform"},
         {"codex-gateway"},
+        {"kv-store"},
         {"newsletter", "platform", "codex-gateway"},
+        {"newsletter", "platform", "kv-store"},
+        {"newsletter", "platform", "codex-gateway", "kv-store"},
     ):
         raise ValueError("Invalid release images")
     repositories = image_repositories(profile)

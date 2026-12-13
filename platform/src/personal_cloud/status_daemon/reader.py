@@ -15,7 +15,7 @@ from ..deployment.kubernetes import (
     Client,
     DependencyUnavailable,
 )
-from .adapters import Business, codex_gateway, local_process, newsletter
+from .adapters import Business, codex_gateway, kv_store, local_process, newsletter
 from .config import Configuration, Workload
 from .evidence import timestamp, workload
 
@@ -145,6 +145,18 @@ class Reader:
             elif item.adapter == "codex-gateway":
                 try:
                     business = codex_gateway(
+                        self.transport(
+                            "http://" + item.deployment + ":8080/healthz",
+                            {"Accept": "application/json"},
+                            12288,
+                            self._remaining(deadline),
+                        )
+                    )
+                except ReadError:
+                    business = Business(admission="unsupported")
+            elif item.adapter == "kv-store":
+                try:
+                    business = kv_store(
                         self.transport(
                             "http://" + item.deployment + ":8080/healthz",
                             {"Accept": "application/json"},

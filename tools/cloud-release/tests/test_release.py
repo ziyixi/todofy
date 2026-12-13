@@ -736,7 +736,7 @@ class ReleaseTests(unittest.TestCase):
             {unit: set(paths) for unit, paths in WORKERS.items()},
             {unit: paths for unit, paths in units.items() if unit != "website"},
         )
-        self.assertEqual(APPS, set(units) | {"platform", "codex-gateway"})
+        self.assertEqual(APPS, set(units) | {"platform", "codex-gateway", "kv-store"})
         # The application's root config comes first, so Todofy's receipt keeps its evidence order.
         self.assertEqual(WORKERS["todofy"], ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"])
         with tempfile.TemporaryDirectory() as directory:

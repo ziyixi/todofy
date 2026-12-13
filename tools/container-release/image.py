@@ -98,7 +98,11 @@ def main() -> None:
     parser.add_argument("--sha", required=True)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--image")
-    parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway"), default="newsletter")
+    parser.add_argument(
+        "--service",
+        choices=("newsletter", "platform", "codex-gateway", "kv-store"),
+        default="newsletter",
+    )
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--github-output", action="store_true")
     args = parser.parse_args()

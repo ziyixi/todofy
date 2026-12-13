@@ -144,6 +144,47 @@ resource "cloudflare_zero_trust_access_application" "codex_gateway" {
   }
 }
 
+resource "cloudflare_zero_trust_access_service_token" "kv_store" {
+  account_id = var.account_id
+  name       = "KV store machine access"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "kv_store" {
+  account_id = var.account_id
+  name       = "KV store machine service only"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.kv_store.id
+  } }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "kv_store" {
+  account_id                 = var.account_id
+  name                       = "KV store machine API"
+  type                       = "self_hosted"
+  domain                     = "${local.platform_runtime_hostname}/api/kv/v1/*"
+  destinations               = [{ type = "public", uri = "${local.platform_runtime_hostname}/api/kv/v1/*" }]
+  app_launcher_visible       = false
+  auto_redirect_to_identity  = false
+  enable_binding_cookie      = false
+  http_only_cookie_attribute = true
+  session_duration           = "24h"
+  policies                   = [{ id = cloudflare_zero_trust_access_policy.kv_store.id, precedence = 1 }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 # Home's identity for the deployment daemon's operations path only. The daemon serves it on its own loopback port, as
 # it serves the release API; the tunnel rule below requires this application's audience for the path, so neither the
 # release credential nor any owner identity reaches it, and this token reaches nothing else.
@@ -211,6 +252,18 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
           access = {
             required  = true
             aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      {
+        hostname = local.platform_runtime_hostname
+        path     = "^/api/kv/v1/"
+        service  = "http://127.0.0.1:18768"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.kv_store.aud]
             team_name = local.platform_access_team
           }
         }
@@ -313,6 +366,22 @@ output "codex_gateway_bootstrap" {
 # the Codex gateway's image bakes it, so the gateway admits that token's assertions alone.
 output "codex_gateway_client_digest" {
   value = sha256(cloudflare_zero_trust_access_service_token.codex_gateway.client_id)
+}
+
+output "kv_store_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.kv_store.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.kv_store.client_secret
+    app_id        = cloudflare_zero_trust_access_application.kv_store.id
+    audience      = cloudflare_zero_trust_access_application.kv_store.aud
+  }
+}
+
+# Public, never the ID itself: the SHA-256 of the KV store service token's client ID, baked into the kv-store image
+# once recorded in config/resources.toml [access_client_digests].
+output "kv_store_client_digest" {
+  value = sha256(cloudflare_zero_trust_access_service_token.kv_store.client_id)
 }
 
 output "platform_ops_bootstrap" {

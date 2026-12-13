@@ -98,3 +98,16 @@ def codex_gateway(value: dict) -> Business:
         source_sha=sha if _matches(pb.ReleaseTarget, "source_sha", sha) else None,
         request_id=request if _matches(pb.ReleaseTarget, "request_id", request) else None,
     )
+
+
+def kv_store(value: dict) -> Business:
+    if not isinstance(value, dict) or value.get("service") != "kv-store" or value.get("status") != "ok":
+        return Business(admission="unsupported")
+    sha, request = value.get("source_sha"), value.get("release_request_id")
+    return Business(
+        admission="unsupported",
+        health="healthy",
+        worker_healthy=True,
+        source_sha=sha if _matches(pb.ReleaseTarget, "source_sha", sha) else None,
+        request_id=request if _matches(pb.ReleaseTarget, "request_id", request) else None,
+    )

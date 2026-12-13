@@ -116,6 +116,7 @@ flowchart TB
 | [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
 | [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
+| [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |

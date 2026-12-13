@@ -13,6 +13,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files(
     [
         "k3s/newsletter/codex-gateway.yaml",
+        "k3s/newsletter/kv-store.yaml",
         "k3s/newsletter/kustomization.yaml",
     ],
     visibility = ["//tools/vps-release:__pkg__"],

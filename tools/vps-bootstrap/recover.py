@@ -63,18 +63,16 @@ def accepted_release(profile: dict, public: dict) -> dict[str, str]:
         "RECOVERY_LEDGER_INVALID",
     )
     targets = body["targets"]
+    keys = {item.get("workload_key") for item in targets if isinstance(item, dict)}
+    allowed_keys = {"newsletter", "platform-runtime", "codex-gateway", "kv-store"}
     require(
         isinstance(targets, list)
-        and len(targets) in {2, 3}
-        and {item.get("workload_key") for item in targets if isinstance(item, dict)}
-        in (
-            {"newsletter", "platform-runtime"},
-            {"newsletter", "platform-runtime", "codex-gateway"},
-        ),
+        and len(targets) == len(keys)
+        and {"newsletter", "platform-runtime"} <= keys <= allowed_keys,
         "RECOVERY_LEDGER_INVALID",
     )
     for item in targets:
-        if item["workload_key"] == "codex-gateway":
+        if item["workload_key"] in {"codex-gateway", "kv-store"}:
             continue
         require(
             set(item) == {"workload_key", "source_sha", "image_digest", "request_id"}

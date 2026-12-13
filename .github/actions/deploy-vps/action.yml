@@ -25,12 +25,20 @@ inputs:
     description: "independent codex gateway image"
     required: false
     default: ''
+  kv-store-image:
+    description: "independent kv store image"
+    required: false
+    default: ''
   resume-release:
     description: "resume release"
     required: false
     default: ''
   gateway-only:
     description: Select the independent gateway when resuming frozen targets
+    required: false
+    default: 'false'
+  kv-store-only:
+    description: Select the independent kv store when resuming frozen targets
     required: false
     default: 'false'
   source-sha:
@@ -49,8 +57,10 @@ runs:
         NEWSLETTER_IMAGE: ${{ inputs.newsletter-image }}
         PLATFORM_IMAGE: ${{ inputs.platform-image }}
         CODEX_GATEWAY_IMAGE: ${{ inputs.codex-gateway-image }}
+        KV_STORE_IMAGE: ${{ inputs.kv-store-image }}
         RESUME_RELEASE: ${{ inputs.resume-release }}
         GATEWAY_ONLY: ${{ inputs.gateway-only }}
+        KV_STORE_ONLY: ${{ inputs.kv-store-only }}
         RELEASE_SOURCE_SHA: ${{ inputs.source-sha }}
       working-directory: .
       shell: bash -e {0}
@@ -59,8 +69,11 @@ runs:
         if [ "$RESUME_RELEASE" = true ]; then
           args+=(--resume)
           if [ "$GATEWAY_ONLY" = true ]; then args+=(--gateway-only); fi
+          if [ "$KV_STORE_ONLY" = true ]; then args+=(--kv-store-only); fi
         elif [ -n "$CODEX_GATEWAY_IMAGE" ]; then
           args+=(--codex-gateway-image "$CODEX_GATEWAY_IMAGE" --expect-current)
+        elif [ -n "$KV_STORE_IMAGE" ]; then
+          args+=(--kv-store-image "$KV_STORE_IMAGE" --expect-current)
         else
           args+=(--newsletter-image "$NEWSLETTER_IMAGE" --platform-image "$PLATFORM_IMAGE" --expect-current)
         fi

@@ -15,6 +15,11 @@ NAMES = {
     ("Deployment", "codex-gateway"),
     ("Service", "codex-gateway"),
     ("ConfigMap", "codex-gateway-release"),
+    ("Deployment", "kv-store"),
+    ("Service", "kv-store"),
+    ("ConfigMap", "kv-store-release"),
+    ("CronJob", "kv-store-flush"),
+    ("CronJob", "kv-store-backup"),
     ("Deployment", "newsletter"),
     ("Deployment", "newsletter-config-sync"),
     ("Deployment", "platform-runtime"),
@@ -71,6 +76,7 @@ def image(config: Configuration, adapter: str, digest: str) -> str:
         "newsletter": "newsletter",
         "personal-cloud": "platform",
         "codex-gateway": "codex-gateway",
+        "kv-store": "kv-store",
     }[adapter]
     return (
         "ghcr.io/"
@@ -85,16 +91,12 @@ def image(config: Configuration, adapter: str, digest: str) -> str:
 
 
 class Renderer:
+    ADAPTERS = frozenset({"newsletter", "personal-cloud", "codex-gateway", "kv-store"})
+
     def __init__(self, config: Configuration, *, asset: dict | None = None):
         self.config = config
-        self.workloads = {
-            item.adapter: item
-            for item in config.workloads
-            if item.adapter in {"newsletter", "personal-cloud", "codex-gateway"}
-        }
-        selected = [
-            item for item in config.workloads if item.adapter in {"newsletter", "personal-cloud", "codex-gateway"}
-        ]
+        self.workloads = {item.adapter: item for item in config.workloads if item.adapter in self.ADAPTERS}
+        selected = [item for item in config.workloads if item.adapter in self.ADAPTERS]
         if (
             not {"newsletter", "personal-cloud"} <= set(self.workloads)
             or len(selected) != len(self.workloads)
@@ -104,8 +106,13 @@ class Renderer:
             raise ValueError("unsupported_release_profile")
         self.asset = load() if asset is None else deepcopy(asset)
         names = {(item["kind"], item["metadata"]["name"]) for item in self.asset["items"]}
-        legacy = {name for name in NAMES if not name[1].startswith("codex-gateway")}
-        allowed = (NAMES,) if "codex-gateway" in self.workloads else (NAMES, legacy)
+        no_kv = {name for name in NAMES if not name[1].startswith("kv-store")}
+        legacy = {name for name in no_kv if not name[1].startswith("codex-gateway")}
+        allowed = [NAMES]
+        if "kv-store" not in self.workloads:
+            allowed.append(no_kv)
+            if "codex-gateway" not in self.workloads:
+                allowed.append(legacy)
         if names not in allowed or len(self.asset["items"]) != len(names):
             raise ValueError("invalid_resource_asset")
 
@@ -113,6 +120,8 @@ class Renderer:
     def adapter(name: str) -> str:
         if name.startswith("codex-gateway"):
             return "codex-gateway"
+        if name.startswith("kv-store"):
+            return "kv-store"
         return "personal-cloud" if name.startswith("platform-") else "newsletter"
 
     def sources(self, targets: Iterable[pb.ReleaseTarget]) -> tuple[dict, ...]:
@@ -169,6 +178,14 @@ class Renderer:
                 {
                     "codex-gateway": gateway.deployment,
                     "codex-gateway-release": gateway.release_configmap,
+                }
+            )
+        if "kv-store" in self.workloads:
+            kv = self.workloads["kv-store"]
+            replacements.update(
+                {
+                    "kv-store": kv.deployment,
+                    "kv-store-release": kv.release_configmap,
                 }
             )
         return replacements
@@ -243,10 +260,13 @@ class Renderer:
         if name != "newsletter-config-sync":
             item["spec"]["selector"]["matchLabels"] = {"app": workload.deployment}
             pod["metadata"]["labels"] = {"app": workload.deployment}
-        for container in (
-            *pod["spec"].get("initContainers", []),
-            *pod["spec"]["containers"],
-        ):
+        for init_container in pod["spec"].get("initContainers", []):
+            init_container["image"] = image(self.config, adapter, target.image_digest)
+            if name == "newsletter-config-sync":
+                for env in init_container.get("env", []):
+                    if env["name"] == "NEWSLETTER_CONFIG_REPOSITORY":
+                        env["value"] = self.config.repository
+        for container in pod["spec"]["containers"]:
             container["image"] = image(self.config, adapter, target.image_digest)
             if name == "newsletter-config-sync":
                 for env in container.get("env", []):
@@ -254,17 +274,18 @@ class Renderer:
                         env["value"] = self.config.repository
                 continue
             container["name"] = workload.container
+            release_env = {
+                "codex-gateway": "CODEX_GATEWAY_RELEASE_REQUEST_ID",
+                "kv-store": "KV_STORE_RELEASE_REQUEST_ID",
+                "personal-cloud": "PLATFORM_RELEASE_REQUEST_ID",
+            }
             values = (
                 {
                     "NEWSLETTER_BOOTSTRAP_DRAIN_KEY": gate_key or "release-" + target.source_sha,
                     "NEWSLETTER_RELEASE_REQUEST_ID": target.request_id,
                 }
                 if adapter == "newsletter"
-                else {
-                    "CODEX_GATEWAY_RELEASE_REQUEST_ID"
-                    if adapter == "codex-gateway"
-                    else "PLATFORM_RELEASE_REQUEST_ID": target.request_id
-                }
+                else {release_env[adapter]: target.request_id}
             )
             for env in container.get("env", []):
                 if env["name"] in values:

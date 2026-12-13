@@ -1,0 +1,283 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kv-store
+  labels:
+    fleet.ziyixi.science/workload: kv-store
+    app.kubernetes.io/part-of: kv-store
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kv-store
+  template:
+    metadata:
+      labels:
+        app: kv-store
+        fleet.ziyixi.science/workload: kv-store
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: restore
+          image: kv-store-release
+          imagePullPolicy: IfNotPresent
+          args: [restore]
+          env:
+            - name: KV_DATA_DIR
+              value: /data/kv-store
+            - name: KV_STORAGE_ORIGIN
+              value: https://storage.ziyixi.science
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data/kv-store
+      containers:
+        - name: kv-store
+          image: kv-store-release
+          imagePullPolicy: IfNotPresent
+          args: [serve]
+          ports:
+            - name: http-public
+              containerPort: 8080
+              hostPort: 18768
+              hostIP: 127.0.0.1
+            - name: http-internal
+              containerPort: 8081
+          env:
+            - name: KV_DATA_DIR
+              value: /data/kv-store
+            - name: KV_STORAGE_ORIGIN
+              value: https://storage.ziyixi.science
+            - name: KV_STORE_RELEASE_REQUEST_ID
+              value: pending
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+            - name: KV_TOKEN_POLICY_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: kv-store-settings
+                  key: KV_TOKEN_POLICY_JSON
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: '1'
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data/kv-store
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kv-store-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kv-store
+spec:
+  selector:
+    app: kv-store
+  ports:
+    - name: http-public
+      port: 8080
+      targetPort: 8080
+    - name: http-internal
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kv-store-release
+data:
+  request_id: pending
+  source_sha: pending
+  image: pending
+  phase: applying
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kv-store-flush
+  labels:
+    fleet.ziyixi.science/workload: kv-store-flush
+    app.kubernetes.io/part-of: kv-store
+spec:
+  schedule: '17 * * * *'
+  timeZone: Etc/UTC
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1200
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: kv-store-flush
+            fleet.ziyixi.science/workload: kv-store-flush
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: flush
+              image: kv-store-release
+              imagePullPolicy: IfNotPresent
+              args: [flush-delta]
+              env:
+                - name: KV_DATA_DIR
+                  value: /data/kv-store
+                - name: KV_STORAGE_ORIGIN
+                  value: https://storage.ziyixi.science
+                - name: FLEET_REPORT_HMAC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data/kv-store
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: kv-store-data
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kv-store-backup
+  labels:
+    fleet.ziyixi.science/workload: kv-store-backup
+    app.kubernetes.io/part-of: kv-store
+spec:
+  schedule: '35 11 * * *'
+  timeZone: Etc/UTC
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: kv-store-backup
+            fleet.ziyixi.science/workload: kv-store-backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: kv-store-release
+              imagePullPolicy: IfNotPresent
+              args: [snapshot-base]
+              env:
+                - name: KV_DATA_DIR
+                  value: /data/kv-store
+                - name: KV_STORAGE_ORIGIN
+                  value: https://storage.ziyixi.science
+                - name: FLEET_REPORT_HMAC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data/kv-store
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: kv-store-data

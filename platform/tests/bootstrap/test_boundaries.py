@@ -122,9 +122,10 @@ class BootstrapBoundaries(unittest.TestCase):
             "newsletter-data": "newsletter/data",
             "newsletter-auth": "newsletter/auth",
             "newsletter-config": "newsletter/config",
+            "kv-store-data": "kv-store",
         }
         self.assertEqual(set(claims), set(expected))
-        self.assertEqual(len(volumes), 5)
+        self.assertEqual(len(volumes), 6)
         for name, directory in expected.items():
             claim = claims[name]
             volume = volumes[claim["spec"]["volumeName"]]

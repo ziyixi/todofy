@@ -208,6 +208,7 @@ def main() -> int:
     parser.add_argument("--newsletter-image", required=True)
     parser.add_argument("--platform-image", required=True)
     parser.add_argument("--codex-gateway-image")
+    parser.add_argument("--kv-store-image")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -218,6 +219,7 @@ def main() -> int:
                 "newsletter": args.newsletter_image,
                 "platform": args.platform_image,
                 **({"codex-gateway": args.codex_gateway_image} if args.codex_gateway_image else {}),
+                **({"kv-store": args.kv_store_image} if args.kv_store_image else {}),
             },
             args.output,
         )

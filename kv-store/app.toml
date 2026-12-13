@@ -1,0 +1,40 @@
+# Public metadata for the shared VPS KV, content-addressed blob, and FTS5 storage service.
+version = 1
+id = "kv-store"
+target = "vps"
+image = "ghcr.io/ziyixi/todofy-kv-store"
+
+[[entries]]
+id = "kv-store"
+name = "KV 存储"
+description = "VPS 共享 KV、Blob 与全文检索存储服务"
+group = "hidden"
+icon = "server"
+accent = "slate"
+access = false
+app_only_signals = []
+order = 4
+position = 37
+# The KV service's workloads and health are part of Fleet's node status.
+[entries.status]
+type = "none"
+reason = "via_fleet"
+note = "运行状态与备份作业由服务器监控上报"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "vps-service"
+state = "stateful"
+
+[platform.backup]
+job = "kv-store-backup"
+
+[platform.second_copy]
+by = "storage"                 # Storage keeps create-only deduplicated kv-copies and runs rolling retention
+
+[platform.restore_drill]
+by = "storage"
+
+[platform.vps]
+volumes = ["kv-store-data"]

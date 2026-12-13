@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = ("newsletter", "platform", "codex-gateway")
+SERVICES = ("newsletter", "platform", "codex-gateway", "kv-store")
 IMAGE_FORMAT = (
     '{"id":{{json .Id}},'
     '"revision":{{json (index .Config.Labels "org.opencontainers.image.revision")}},'

@@ -2770,7 +2770,7 @@ exec "$SYNTHETIC_GIT" "$@"
 
     # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
     # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
-    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image")
+    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image")
 
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
@@ -2909,7 +2909,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual("worker-recipe-check" in self.jobs[name]["if"], name in waiting)
 
     def test_resume_never_publishes_new_images(self):
-        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
+        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image"):
             self.assertIn(
                 "!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)",
                 self.jobs[name]["if"],
@@ -2917,8 +2917,9 @@ exec "$SYNTHETIC_GIT" "$@"
         source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
         self.assertIn("args+=(--resume)", source)
         self.assertIn("args+=(--gateway-only)", source)
+        self.assertIn("args+=(--kv-store-only)", source)
         # Every new release names the deployed source it replaces; a resume continues its own frozen release.
-        self.assertEqual(source.count("--expect-current)"), 2)
+        self.assertEqual(source.count("--expect-current)"), 3)
         self.assertNotIn("--resume --expect-current", source)
 
     def test_artifact_producers_have_no_production_permissions(self):

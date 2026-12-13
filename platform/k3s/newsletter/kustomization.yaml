@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: personal-cloud
 resources:
   - codex-gateway.yaml
+  - kv-store.yaml
   - platform-runtime.yaml
   - deployment.yaml
   - config-sync.yaml

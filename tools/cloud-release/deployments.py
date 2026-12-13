@@ -26,7 +26,7 @@ def release_units(root: Path = ROOT) -> dict[str, list[str]]:
 
 
 # Every Cloudflare release unit, and the VPS receipts vps_record.py writes (platform's covers the Newsletter image).
-APPS = set(release_units()) | {"platform", "codex-gateway"}
+APPS = set(release_units()) | {"platform", "codex-gateway", "kv-store"}
 
 
 def identity(repository: str, app: str, sha: str | None = None) -> None:

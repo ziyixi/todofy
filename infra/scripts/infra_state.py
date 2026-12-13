@@ -147,6 +147,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
         "cloudflare_zero_trust_access_service_token.k3s_api",
+        "cloudflare_zero_trust_access_service_token.kv_store",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
@@ -205,12 +206,16 @@ WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else (
 PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
 # A machine application's service-token digest (the SHA-256 of the token's client ID, never the ID): its key in
 # config/resources.toml access_client_digests and its public output. An image bakes the recorded value.
-CLIENT_DIGEST_OUTPUTS = {"codex-gateway": "codex_gateway_client_digest"}
+CLIENT_DIGEST_OUTPUTS = {
+    "codex-gateway": "codex_gateway_client_digest",
+    "kv-store": "kv_store_client_digest",
+}
 # The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
 TOKEN_OUTPUTS = (
     "codex_gateway_bootstrap",
     "k3s_api_bootstrap",
+    "kv_store_bootstrap",
     "personal_mcp_ops_bootstrap",
     "platform_ops_bootstrap",
     "tasks_mac_bootstrap",
