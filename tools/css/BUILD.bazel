@@ -1,7 +1,14 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/audit:sources.bzl", "source_subset")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# Reused by the private checkout's css_check_test (rule CSS).
+js_library(
+    name = "check_mjs",
+    srcs = ["check.mjs"],
+    visibility = ["//visibility:public"],
+)
 
 # Every CSS file of the repository, except the website's (it has its own checks) and the private checkout's.
 source_subset(

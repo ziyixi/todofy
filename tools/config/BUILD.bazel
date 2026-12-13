@@ -14,6 +14,9 @@ filegroup(
     srcs = ["ruff.toml"],
 )
 
+# The shared mypy configuration, reused by the private checkout's python_types_test.
+exports_files(["mypy.ini"])
+
 ts_config(
     name = "worker_tsconfig",
     src = "tsconfig.worker.json",

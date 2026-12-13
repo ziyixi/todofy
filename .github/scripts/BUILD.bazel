@@ -36,6 +36,23 @@ py_library(
     imports = ["."],
 )
 
+# Shared DOCS rules (markdown_problems, agent_index_problems), reused by the private checkout's doc_links_test.
+py_library(
+    name = "doc_links_lib",
+    srcs = [
+        "doc_links.py",
+        "private_name_scan.py",
+    ],
+    imports = ["."],
+)
+
+# Shared PY-TYPES rules (findings, pinned_mypy, mypy_api, risen), reused by the private checkout's python_types_test.
+py_library(
+    name = "python_types_lib",
+    srcs = ["test_python_types.py"],
+    imports = ["."],
+)
+
 source_manifest(
     name = "repository_sources",
     srcs = "//:repository_audit_files",

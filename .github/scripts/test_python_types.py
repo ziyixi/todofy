@@ -42,19 +42,19 @@ SKIP = ("newsletter/", "private/", "website/")
 FINDING = re.compile(r"^(?P<path>[^:]+):\d+(?::\d+)?: error: .*\[(?P<code>[a-z-]+)\]$")
 
 
-def pinned_mypy() -> str:
-    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+def pinned_mypy(pyproject_path: Path = REPO / "pyproject.toml") -> str:
+    pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
     (pin,) = [pin for pin in pyproject["tool"]["uv"]["constraint-dependencies"] if pin.startswith("mypy==")]
     return pin.split("==", 1)[1]
 
 
-def mypy_api() -> ModuleType | None:
+def mypy_api(pyproject_path: Path = REPO / "pyproject.toml") -> ModuleType | None:
     """mypy.api, when the pinned mypy is importable."""
     try:
         from mypy import api, version
     except ImportError:
         return None
-    return api if version.__version__ == pinned_mypy() else None
+    return api if version.__version__ == pinned_mypy(pyproject_path) else None
 
 
 def tracked(root: Path = REPO) -> list[PurePosixPath]:
@@ -104,17 +104,24 @@ def groups(files: list[PurePosixPath], root: Path = REPO) -> dict[PurePosixPath,
     return out
 
 
-def findings(api: ModuleType, files: list[PurePosixPath], root: Path = REPO) -> Counter[tuple[str, str]]:
+def findings(
+    api: ModuleType,
+    files: list[PurePosixPath],
+    root: Path = REPO,
+    *,
+    config: Path | PurePosixPath = CONFIG,
+) -> Counter[tuple[str, str]]:
     counts: Counter[tuple[str, str]] = Counter()
     previous = os.environ.get("MYPYPATH")
     here = Path.cwd()
+    config_file = str(config)
     with tempfile.TemporaryDirectory(prefix="mypy-cache-") as cache:
         os.chdir(root)
         try:
             for members, path in groups(files, root).values():
                 os.environ["MYPYPATH"] = os.pathsep.join(path)
                 stdout, stderr, status = api.run(
-                    ["--config-file", str(CONFIG), "--cache-dir", cache, "--no-site-packages", *map(str, members)]
+                    ["--config-file", config_file, "--cache-dir", cache, "--no-site-packages", *map(str, members)]
                 )
                 if status not in (0, 1) or (status == 1 and not stdout):
                     raise RuntimeError(f"mypy failed on {path[0]}: {stderr.strip() or stdout.strip()}")
@@ -133,16 +140,16 @@ def findings(api: ModuleType, files: list[PurePosixPath], root: Path = REPO) -> 
     return counts
 
 
-def read_baseline() -> Counter[tuple[str, str]]:
-    data = json.loads(BASELINE.read_text(encoding="utf-8"))
-    return Counter({(path, code): count for path, codes in data.items() for code, count in codes.items()})
+def read_baseline(path: Path = BASELINE) -> Counter[tuple[str, str]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return Counter({(file_path, code): count for file_path, codes in data.items() for code, count in codes.items()})
 
 
-def write_baseline(counts: Counter[tuple[str, str]]) -> None:
+def write_baseline(counts: Counter[tuple[str, str]], path: Path = BASELINE) -> None:
     data: dict[str, dict[str, int]] = {}
-    for (path, code), count in sorted(counts.items()):
-        data.setdefault(path, {})[code] = count
-    BASELINE.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    for (file_path, code), count in sorted(counts.items()):
+        data.setdefault(file_path, {})[code] = count
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def risen(counts: Counter[tuple[str, str]], baseline: Counter[tuple[str, str]]) -> tuple[list[str], list[str]]:

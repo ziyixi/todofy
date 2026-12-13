@@ -13,7 +13,7 @@
 //   CSS_CHECK=format bazel run //tools/css:check     format every CSS file in the source tree (pnpm format does too)
 //   CSS_CHECK=baseline bazel run //tools/css:check   record the current counts (after a fix, or a newly added rule)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import recommended from 'stylelint-config-recommended';
 import prettier from 'prettier';
 import stylelint from 'stylelint';
@@ -66,16 +66,17 @@ function nest(counts) {
   return out;
 }
 
-async function lint(root, files) {
+async function lint(root, files, fileRoot = root) {
   const counts = {};
   const unformatted = [];
+  const config = resolve(root, '.prettierrc.yaml');
   const ignorePath = resolve(root, '.prettierignore');
   for (const file of files) {
-    const path = resolve(root, file);
+    const path = resolve(fileRoot, file);
     const code = readFileSync(path, 'utf8');
     if (!(await prettier.getFileInfo(path, { ignorePath })).ignored) {
-      const options = await prettier.resolveConfig(path, { editorconfig: false });
-      if (options === null) throw new Error(`no .prettierrc.yaml above ${file}`);
+      const options = await prettier.resolveConfig(path, { config, editorconfig: false });
+      if (options === null) throw new Error(`no ${config}`);
       if ((await prettier.format(code, { ...options, filepath: path })) !== code) unformatted.push(file);
     }
     const { results } = await stylelint.lint({ code, codeFilename: path, config: { rules: rules(file) } });
@@ -87,9 +88,24 @@ async function lint(root, files) {
   return { counts, unformatted };
 }
 
+async function formatFiles(workspace, sourceRoot, files) {
+  const config = join(workspace, '.prettierrc.yaml');
+  const ignorePath = join(workspace, '.prettierignore');
+  const base = sourceRoot ? join(workspace, sourceRoot) : workspace;
+  for (const file of files) {
+    const path = join(base, file);
+    if (!sourceRoot && (await prettier.getFileInfo(path, { ignorePath })).ignored) continue;
+    const options = await prettier.resolveConfig(path, { config, editorconfig: false });
+    const code = readFileSync(path, 'utf8');
+    const formatted = await prettier.format(code, { ...options, filepath: path });
+    if (formatted !== code) writeFileSync(path, formatted);
+  }
+}
+
 async function main() {
   const mode = process.env.CSS_CHECK ?? '';
   const workspace = process.env.BUILD_WORKSPACE_DIRECTORY;
+  const sourceRoot = process.env.CSS_SOURCE_ROOT ?? '';
   if (mode !== '' && (workspace === undefined || !['format', 'baseline'].includes(mode))) {
     throw new Error('CSS_CHECK is `format` or `baseline`, under `bazel run`');
   }
@@ -97,30 +113,25 @@ async function main() {
     ? resolve(process.env.TEST_SRCDIR, process.env.TEST_WORKSPACE)
     : resolve(process.env.JS_BINARY__RUNFILES ?? `${process.argv[1]}.runfiles`, '_main');
   const files = JSON.parse(readFileSync(resolve(root, process.argv[2]), 'utf8'));
-  const baselinePath = 'tools/css/stylelint_baseline.json';
+  const baselineArg = process.argv[3] ?? 'tools/css/stylelint_baseline.json';
+  const resolvedBaseline = resolve(root, baselineArg);
+  const fileRoot = sourceRoot ? dirname(resolvedBaseline) : root;
 
   if (mode === 'format') {
-    for (const file of files) {
-      const path = join(workspace, file);
-      const ignorePath = join(workspace, '.prettierignore');
-      if ((await prettier.getFileInfo(path, { ignorePath })).ignored) continue;
-      const options = await prettier.resolveConfig(path, { editorconfig: false });
-      const code = readFileSync(path, 'utf8');
-      const formatted = await prettier.format(code, { ...options, filepath: path });
-      if (formatted !== code) writeFileSync(path, formatted);
-    }
+    await formatFiles(workspace, sourceRoot, files);
     return;
   }
 
-  const { counts, unformatted } = await lint(root, files);
+  const { counts, unformatted } = await lint(root, files, fileRoot);
   if (mode === 'baseline') {
-    writeFileSync(join(workspace, baselinePath), `${JSON.stringify(nest(counts), null, 2)}\n`);
+    const target = sourceRoot ? join(workspace, sourceRoot, 'stylelint_baseline.json') : join(workspace, baselineArg);
+    writeFileSync(target, `${JSON.stringify(nest(counts), null, 2)}\n`);
     console.log(`stylelint: froze ${String(Object.values(counts).reduce((a, b) => a + b, 0))} findings`);
     return;
   }
-  const { up, down } = compare(counts, flatten(JSON.parse(readFileSync(resolve(root, baselinePath), 'utf8'))));
+  const { up, down } = compare(counts, flatten(JSON.parse(readFileSync(resolvedBaseline, 'utf8'))));
   if (down.length > 0) {
-    console.log(`stylelint: counts fell; record them with \`CSS_CHECK=baseline bazel run //tools/css:check\`:`);
+    console.log('stylelint: counts fell; record them with `CSS_CHECK=baseline bazel run` on this target:');
     for (const line of down) console.log(`  ${line}`);
   }
   if (unformatted.length > 0) {
