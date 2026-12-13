@@ -95,6 +95,7 @@ export type {
   DecideInput,
   ExplainAssignment,
   FixAssignment,
+  FixHandout,
   FixReportInput,
   GuardCode,
   GuardDeps,

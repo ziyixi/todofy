@@ -121,7 +121,7 @@ export function registerRunReportTools(server: McpServer, reports: RunReportStor
     'run_report',
     {
       title: "Leave a scheduled run's report for the owner",
-      description: `Leave a scheduled run's report for the owner, at most ${REPORT_CHARS} characters: in plain words, what the run merged, fixed or reverted and why. Only the scheduled run named by run calls this, and only when it changed something. The owner's morning brief (day_brief) relays the reports left since the last brief; the owner approves nothing. The first report for a run and day stands (recorded is false for a later one).`,
+      description: `Leave a scheduled run's report for the owner, at most ${REPORT_CHARS} characters: in plain words, what the run merged, fixed or reverted and why, ending with 「超出范围的建议：…」 (what the run saw but may not change itself, or 「无」). Only the scheduled run named by run calls this, and only when it changed something. The owner's morning brief (day_brief) relays the reports left since the last brief; the owner approves nothing. The first report for a run and day stands (recorded is false for a later one).`,
       inputSchema: runReportSchema,
       annotations: WRITE,
     },

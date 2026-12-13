@@ -175,7 +175,7 @@ export function registerGraphReviewTools(server: McpServer, env: GraphReviewTool
     'graph_review_report',
     {
       title: 'Leave the link graph review’s report for the owner',
-      description: `Leave the day’s report for the owner, at most ${REPORT_CHARS} characters, for an open pack’s day: in plain words, what the review checked, what was wrong and what changed in the graph’s checks and why. The owner’s morning brief (day_brief) relays the newest report; the owner approves nothing. The first report for a day stands (recorded is false for a later one).`,
+      description: `Leave the day’s report for the owner, at most ${REPORT_CHARS} characters, for an open pack’s day: in plain words, what the review checked, what was wrong and what changed in the graph’s checks and why, ending with 「超出范围的建议：…」 (what the run saw but may not change itself, or 「无」). The owner’s morning brief (day_brief) relays the newest report; the owner approves nothing. The first report for a day stands (recorded is false for a later one).`,
       inputSchema: z.strictObject({
         day,
         reviewer,

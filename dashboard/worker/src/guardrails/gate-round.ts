@@ -14,6 +14,7 @@ import {
   type UpdateInput,
   type FixReportInput,
   type FixAssignment,
+  type FixHandout,
   type ExplainAssignment,
   type AgentRunView,
   type AgentItemView,
@@ -63,6 +64,7 @@ import {
   targetOf,
   type Offered,
 } from './rules.ts';
+import { parseSuggestions } from './suggestions.ts';
 import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
 import { capDayStart, slotAt } from './windows.ts';
 
@@ -170,13 +172,18 @@ export abstract class GuardRound extends GuardBase {
       ) {
         return refused('invalid_input');
       }
+      // What the round saw but may not change itself: kept for the next fix run, counted (never written) in the audit.
+      const suggestions = parseSuggestions(input.suggestions);
+      if (suggestions === null) return refused('invalid_input');
       const hash = await sha256(input.token);
       return this.storage.transactionSync(() => {
         const call: AuditCall = { ref: { via, lease_id: input.lease_id }, item: null, op: 'checkin_end', now };
         const held = this.leases.check(input.lease_id, hash, now);
         if (held !== 'ok') return this.refuse(call, held);
         this.leases.end(input.lease_id, input.outcome, now);
-        this.audit(call, { outcome: input.outcome }, 'ok');
+        this.suggestions.add(suggestions, now);
+        const counted = suggestions.length > 0 ? { suggestions: suggestions.length } : {};
+        this.audit(call, { outcome: input.outcome, ...counted }, 'ok');
         return { ok: true, lease_id: input.lease_id };
       });
     }
@@ -511,9 +518,10 @@ export abstract class GuardRound extends GuardBase {
    * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
    * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
    * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset.
-   * With them, the items waiting for the owner a run may only explain (explainable, explainLocks).
+   * With them, the items waiting for the owner a run may only explain (explainable, explainLocks), and the rounds'
+   * suggestions no run took yet (suggestions.ts), which the run passes to the owner's Claude project.
    */
-  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[]; explain: ExplainAssignment[] }>> {
+  async fixList(via: Via, now: number): Promise<Outcome<FixHandout>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
     // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
@@ -597,7 +605,9 @@ export abstract class GuardRound extends GuardBase {
         left--;
       }
       const explain = this.explainLocks(policy, owners, secrets.slice(waiting.length), now);
-      return { ok: true as const, fixes, explain };
+      // The rounds' suggestions go out once, with the first handout that can take them.
+      const suggestions = this.suggestions.handOut(now);
+      return { ok: true as const, fixes, explain, ...(suggestions.length > 0 ? { suggestions } : {}) };
     });
     if (!outcome.ok || this.fixGrantKey === undefined || outcome.fixes.length === 0) return outcome;
     const signed = await Promise.all(
@@ -613,7 +623,7 @@ export abstract class GuardRound extends GuardBase {
         })),
       })),
     );
-    return { ok: true, fixes: signed, explain: outcome.explain };
+    return { ...outcome, fixes: signed };
   }
 
   /**

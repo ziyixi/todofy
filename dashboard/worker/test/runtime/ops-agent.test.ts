@@ -182,6 +182,7 @@ describe('every method under a draft policy', () => {
       code: 'agent_read_only',
       fixes: [],
       explain: [],
+      suggestions: [],
     });
     expect(
       await value(harness, 'AGENT', 'reportFix', {
@@ -239,9 +240,18 @@ describe('every method under a draft policy', () => {
         event: { kind: 'verify_failed' },
       }),
     ).toMatchObject({ ok: false, code: 'agent_off' });
-    expect(await value(harness, 'AGENT', 'checkin', { action: 'end', ...lease, outcome: 'ok' })).toMatchObject({
-      ok: true,
-    });
+    // The round ends even with the agent off, and leaves what it saw but may not change for the next fix run.
+    expect(
+      await value(harness, 'AGENT', 'checkin', {
+        action: 'end',
+        ...lease,
+        outcome: 'ok',
+        suggestions: ['Synthetic suggestion.'],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await value(harness, 'AGENT', 'readOverview', {})).recent_suggestions).toMatchObject([
+      { text: { text: 'Synthetic suggestion.', agent_authored: true } },
+    ]);
     expect(
       await value(harness, 'OWNER', 'resetSelftest', { request_id: request(), scenario: 'harmless' }),
     ).toMatchObject({ ok: true, item: { id: self.id, state: 'new' } });
