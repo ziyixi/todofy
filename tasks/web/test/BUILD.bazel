@@ -55,6 +55,7 @@ _BROWSER_RUNTIME_DATA = [
     "//tasks/worker:node_modules/@ziyixi/backup-copy",
     "//tasks/worker:node_modules/@ziyixi/backup-kit",
     "//tasks/worker:ops_kit_types_link",
+    "//tasks/worker:ui_shell_types_link",
 ]
 
 tasks_browser_test(
