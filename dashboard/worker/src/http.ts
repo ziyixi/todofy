@@ -30,11 +30,13 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { HttpTranscoder, type RouteInfo, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { backupHandlers, dashboardError, handlers, isReason, REASONS, type ApiContext } from './api.ts';
 import type { HealthResponse } from './api-types.ts';
 import { buildSha, devNow, publicHost } from './config.ts';
 import type { Env } from './env.ts';
 import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
+import { ownShellApps } from './shell-apps.ts';
 
 /**
  * The largest request body: 1 KiB until the passkey ceremonies, whose answers are base64url bytes within passkeys.ts'
@@ -206,7 +208,9 @@ async function route(base: Context): Promise<Routed> {
   }
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return fail(dashboardError('NOT_FOUND'));
   if (request.method !== 'GET' && !head) return fail(methodNotAllowed('GET, HEAD'));
-  return { response: await env.ASSETS.fetch(request), asset: url.pathname.startsWith('/assets/') };
+  // The page carries the private apps' switcher rows (shell-apps.ts), as every owner app's page does.
+  const asset = await withShellApps(await env.ASSETS.fetch(request), ownShellApps(env));
+  return { response: asset, asset: url.pathname.startsWith('/assets/') };
 }
 
 function finalize(response: Response, asset: boolean): Response {

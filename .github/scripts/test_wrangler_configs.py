@@ -62,6 +62,9 @@ sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
 from catalog import load_catalog  # noqa: E402
 
 PRODUCTION = load_catalog(REPO).worker_configs()
+# Home's read-only entrypoint for the app switcher's private rows, which every owner page's Worker binds
+# (test_ui_shell_apps.py).
+SHELL_APPS = {"binding": "SHELL", "service": "home", "entrypoint": "ShellApps"}
 # Configs of Workers that CI checks but does not deploy yet (no deploy job, no hostname, placeholder resource ids).
 # They stay out of PRODUCTION, which the dashboard's drift check compares with the live account
 # (drift_desired.py). The links app moved to PRODUCTION at L2 (links/docs/design.md section 11) and the watch app at W2
@@ -480,7 +483,7 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
         # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted), and
-        # Storage only through BackupObjects for its backup's second copy.
+        # Storage only through BackupObjects for its backup's second copy; Home only through the read-only ShellApps.
         self.assertEqual(
             load(PRODUCTION["watch"])["services"],
             [
@@ -491,6 +494,7 @@ class Files(unittest.TestCase):
                     "entrypoint": "BackupObjects",
                     "props": {"app": "watch", "namespace": "watch-copies"},
                 },
+                SHELL_APPS,
             ],
         )
 
@@ -869,7 +873,7 @@ class Files(unittest.TestCase):
         core = load(PRODUCTION["todofy-core"])
         gateway = load(PRODUCTION["todofy"])
         # Tasks converts mail through Todofy's Mail entry; Todofy writes and reads no task, and Tasks backs itself up
-        # (its second copy through Storage's BackupObjects).
+        # (its second copy through Storage's BackupObjects). Home's ShellApps gives its page the private switcher rows.
         self.assertEqual(
             tasks["services"],
             [
@@ -880,6 +884,7 @@ class Files(unittest.TestCase):
                     "entrypoint": "BackupObjects",
                     "props": {"app": "tasks", "namespace": "tasks-copies"},
                 },
+                SHELL_APPS,
             ],
         )
         # The core uses only the authenticated inference boundary, Storage's create-only BackupObjects for its
@@ -908,8 +913,9 @@ class Files(unittest.TestCase):
                 },
             ],
         )
-        # The gateway's bindings relay the newsletter's notes to the owner's assistant (Personal MCP) and its archive
-        # copies to the notes application, which writes them only into the newsletter's own archive notebook.
+        # The gateway's bindings (besides Home's read-only ShellApps for its page's switcher) relay the newsletter's
+        # notes to the owner's assistant (Personal MCP) and its archive copies to the notes application, which writes
+        # them only into the newsletter's own archive notebook.
         self.assertEqual(
             gateway["services"],
             [
@@ -920,6 +926,7 @@ class Files(unittest.TestCase):
                     "entrypoint": "NotesApi",
                     "props": {"source": "newsletter"},
                 },
+                SHELL_APPS,
             ],
         )
         for config in (core, gateway):

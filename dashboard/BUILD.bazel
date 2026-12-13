@@ -59,6 +59,7 @@ worker_artifact(
         "//dashboard/worker:backup_kit_types_link",
         "//dashboard/worker:edge_auth_types_link",
         "//dashboard/worker:ops_kit_types_link",
+        "//dashboard/worker:ui_shell_types_link",
         "//dashboard/worker:proto_types_link",
         "//dashboard/worker/src:lib",
     ],

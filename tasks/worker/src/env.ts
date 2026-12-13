@@ -1,3 +1,4 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { TaskJobs } from './jobs.ts';
 
@@ -10,6 +11,8 @@ export interface Env {
   /** Storage's BackupObjects, props {app: tasks, namespace: tasks-copies}: the backup's second copy (second-copy.ts). */
   BACKUP_COPIES?: BackupObjects;
   ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  SHELL?: ShellAppsSource;
   /** Todofy's Mail entry (todofy.mail.v1), read-write. */
   MAIL?: Fetcher;
   PUBLIC_HOST: string;

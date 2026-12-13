@@ -201,6 +201,7 @@ class DesiredState(unittest.TestCase):
                 ("BACKUP_COPIES", "service"),
                 ("DB", "d1"),
                 ("PUBLIC_HOST", "plain_text"),
+                ("SHELL", "service"),
             },
         )
         self.assertNotIn("CSRF_SIGNING_KEY", bindings)

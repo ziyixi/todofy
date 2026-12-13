@@ -81,6 +81,7 @@ proto_vitest_test(
     data = [
         ":cloudflare-workers.ts",
         "//fleet/worker:edge_auth_types_link",
+        "//fleet/worker:ui_shell_types_link",
         "//fleet/worker:node_modules/vitest",
         "//fleet/worker:package_json",
     ],
@@ -118,6 +119,7 @@ proto_vitest_test(
     data = [
         ":cloudflare-workers.ts",
         "//fleet/worker:edge_auth_types_link",
+        "//fleet/worker:ui_shell_types_link",
         "//fleet/worker:node_modules/vitest",
         "//fleet/worker:package_json",
     ],
@@ -150,6 +152,8 @@ proto_vitest_test(
 
 js_library(
     name = "runtime_helpers",
+    # The harness bundles src/index.ts, which serves the page through @ziyixi/ui-shell/inject.
+    data = ["//fleet/worker:ui_shell_types_link"],
     srcs = [
         ":runtime/harness.ts",
         ":runtime/tsconfig.json",

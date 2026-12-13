@@ -58,6 +58,13 @@ copied_source_files(
     srcs = ["runtime/tsconfig.json"],
 )
 
+# The app switcher's package (src/http.ts writes the private apps' rows into the page), for every test that loads it.
+workspace_link(
+    name = "ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+    project = "newsletter-console/worker",
+)
+
 workspace_link(
     name = "http_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -69,6 +76,7 @@ proto_vitest_test(
     config = "//newsletter-console/worker:test_config",
     data = [
         ":http_test_edge_auth_link",
+        ":ui_shell_link",
         ":jwt.ts",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
@@ -88,6 +96,7 @@ proto_vitest_test(
     config = "//newsletter-console/worker:test_config",
     data = [
         ":ops-status_test_edge_auth_link",
+        ":ui_shell_link",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
         "//tools/worker-test:lib",
@@ -141,6 +150,7 @@ proto_vitest_test(
     data = [
         ":jwt.ts",
         ":wire-conformance_test_edge_auth_link",
+        ":ui_shell_link",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -170,6 +180,8 @@ proto_vitest_test(
 
 js_library(
     name = "runtime_helpers",
+    # The harness bundles src/index.ts, which serves the page through @ziyixi/ui-shell/inject.
+    data = ["//newsletter-console/worker:ui_shell_types_link"],
     srcs = [
         ":runtime/harness.ts",
         ":runtime/tsconfig.json",

@@ -37,6 +37,13 @@ js_library(name = "runtime_helpers")
 
 js_library(name = "test_support")
 
+# The app switcher's package (src/http.ts writes the private apps' rows into the page), for every test that loads it.
+workspace_link(
+    name = "ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+    project = "ui/worker",
+)
+
 workspace_link(
     name = "http_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -48,6 +55,7 @@ proto_vitest_test(
     config = "//ui/worker:test_config",
     data = [
         ":http_test_edge_auth_link",
+        ":ui_shell_link",
         "//ui/worker:node_modules/vitest",
         "//ui/worker:package_json",
     ],
@@ -72,6 +80,7 @@ proto_vitest_test(
     config = "//ui/worker:test_config",
     data = [
         ":ops-status_test_edge_auth_link",
+        ":ui_shell_link",
         "//ui/worker:node_modules/vitest",
         "//ui/worker:package_json",
         "//tools/worker-test:lib",

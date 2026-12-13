@@ -1,5 +1,7 @@
 import { accessRelogin, createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { Code } from '@ziyixi/proto/rpc-status';
+import { privateShellApps } from '@ziyixi/ui-shell/inject';
+import { shellAppRows } from '@ziyixi/ui-shell/rows';
 import { STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
 import { machineGate } from './machine-gate.ts';
@@ -7,11 +9,16 @@ import { SCRIPT, page } from './ui.ts';
 
 const verifier = createAccessVerifier();
 
-/** The page and its script, the two things a browser reads from the Worker itself; null for anything else. */
-function asset(request: Request, env: Env, url: URL): Response | null {
+/**
+ * The page and its script, the two things a browser reads from the Worker itself; null for anything else. The page's
+ * switcher lists the private apps too, as Home gives their rows (none when Home does not answer).
+ */
+async function asset(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+    const head = request.method === 'HEAD';
+    const extra = head ? [] : shellAppRows(await privateShellApps(env.SHELL));
     return withPrivateHeaders(
-      new Response(request.method === 'HEAD' ? null : page(env.PUBLIC_HOST || url.hostname), {
+      new Response(head ? null : page(env.PUBLIC_HOST || url.hostname, extra), {
         headers: { 'content-type': 'text/html; charset=utf-8' },
       }),
     );

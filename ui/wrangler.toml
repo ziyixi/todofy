@@ -25,6 +25,13 @@ binding = "ASSETS"
 run_worker_first = true
 not_found_handling = "single-page-application"
 
+# Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
+# into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 PUBLIC_HOST = "ui.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

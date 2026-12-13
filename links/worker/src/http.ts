@@ -20,6 +20,7 @@
  * which would outlive an edit or a delete. Errors under /_/ are google.rpc.Status bodies, logged as one line with
  * the request ID, status and reason only; the short-link half logs nothing at all (never a key, a path or a target).
  */
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
@@ -121,7 +122,10 @@ function csrfResponse(): Response {
 
 /** The launcher's page (web/dist/_/index.html, which the assets binding serves at /_/). */
 async function launcher(ctx: Context, head: boolean): Promise<Response> {
-  const page = await ctx.env.ASSETS.fetch(new Request(new URL('/_/', ctx.url), { method: 'GET' }));
+  const page = await withShellApps(
+    await ctx.env.ASSETS.fetch(new Request(new URL('/_/', ctx.url), { method: 'GET' })),
+    ctx.env.SHELL,
+  );
   return head ? new Response(null, page) : page;
 }
 

@@ -28,6 +28,7 @@
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
     "parse5": "catalog:",
     "postal-mime": "catalog:"
   }

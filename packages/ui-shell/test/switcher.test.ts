@@ -16,7 +16,11 @@ function key(target: Element, name: string) {
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 }
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  document.head.replaceChildren();
+  localStorage.clear();
+});
 
 describe('app switcher', () => {
   it('names the current app on a closed button that controls the list', () => {
@@ -89,6 +93,49 @@ describe('app switcher', () => {
     expect(button.textContent).toBe('私有应用');
     expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究');
     expect(appName('private', extra)).toBe('私有应用');
+  });
+
+  it('lists the private rows its page was given in their group and order, and can name one current', () => {
+    const rows = [
+      {
+        id: 'second',
+        name: '第二',
+        group: 'research',
+        icon: 'link',
+        hue: 'violet',
+        host: 'second',
+        path: '/',
+        order: 2,
+      },
+      {
+        id: 'first',
+        name: '第一',
+        group: 'research',
+        icon: 'database',
+        hue: 'teal',
+        host: 'first',
+        path: '/x/',
+        order: 1,
+      },
+    ];
+    const meta = document.createElement('meta');
+    meta.name = 'pc-shell-apps';
+    meta.content = JSON.stringify(rows);
+    document.head.append(meta);
+    const { button, menu, links } = setup('first');
+    expect(button.textContent).toBe('第一');
+    expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究');
+    const research = [...menu.querySelectorAll('section')].find((section) => section.textContent?.startsWith('研究'));
+    expect([...(research?.querySelectorAll('a') ?? [])].map((link) => link.textContent)).toEqual(['第一', '第二']);
+    expect(links().map((link) => link.getAttribute('href'))).toContain('https://first.localhost/x/');
+    // A page that mounts later in the same app without the meta still lists them (its earlier load kept them).
+    meta.remove();
+    document.body.replaceChildren();
+    expect(
+      setup('watch')
+        .links()
+        .map((link) => link.textContent),
+    ).toContain('第二');
   });
 
   it('refuses an unknown app and removes itself on unmount', () => {

@@ -46,6 +46,7 @@ worker_artifact(
         "//ui/web:bundle",
         "//ui/worker:application_sources",
         "//ui/worker:edge_auth_types_link",
+        "//ui/worker:ui_shell_types_link",
         "//ui/worker:proto_types_link",
         "//ui/worker/src:lib",
     ],

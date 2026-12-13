@@ -57,6 +57,11 @@ workspace_package_link(
 )
 
 workspace_package_link(
+    name = "ui_shell_types_link",
+    src = "//packages/ui-shell:pkg",
+)
+
+workspace_package_link(
     name = "typecheck_proto_link",
     src = "//tasks/worker:runtime_proto",
     runtime_dependencies = ["@bufbuild/protobuf"],
@@ -75,6 +80,7 @@ ts_project(
         ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/backup-kit",
         ":ops_kit_types_link",
+        ":ui_shell_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/smol-toml",
@@ -106,6 +112,7 @@ eslint_test(
         ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/backup-kit",
         ":ops_kit_types_link",
+        ":ui_shell_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",
@@ -161,6 +168,7 @@ ts_project(
         ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/backup-kit",
         ":ops_kit_types_link",
+        ":ui_shell_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",

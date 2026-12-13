@@ -371,7 +371,12 @@ props, plus the private applications' pairs as the file holds them) and the swit
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
 ([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app with `[platform.vps]` and its first
 entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
-switcher row or k3s workloads edits only its own directory; regenerating writes them. Home's binding to each `ops_v1` entry's Ops
+switcher row or k3s workloads edits only its own directory; regenerating writes them. The private applications' rows
+never enter that file: `.github/scripts/private_catalog.py` adds each private app's place (`[platform.switcher]` group
+and order, and its one page entry: group `apps` or `hidden`, with a `url`) to the private catalogue's `switcher`, Home
+makes the rows from it (its `ShellApps` entrypoint), and every owner page's Worker binds that entrypoint as `SHELL` and
+writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)), so every app's switcher lists the same
+apps. Home's binding to each `ops_v1` entry's Ops
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
 Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
 `worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release

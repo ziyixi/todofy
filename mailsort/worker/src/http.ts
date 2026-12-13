@@ -19,6 +19,7 @@
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP). A refusal
  * is a google.rpc.Status body and one log line with the request ID, status and reason only, never a path or a URL.
  */
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { createFrontDoor } from '@ziyixi/worker-kit';
 import { authenticate, checkCsrf } from './auth.ts';
 import { buildSha, MAILSORT_OBJECT, REQUEST_ID_HEADER, type Env } from './env.ts';
@@ -47,6 +48,6 @@ export const handleRequest = createFrontDoor<Env>({
     target: mailsort,
     requestIdHeader: REQUEST_ID_HEADER,
   },
-  assets: (env) => env.ASSETS,
+  assets: (env) => shellAssets(env.ASSETS, env.SHELL),
   devClock: (env) => (env.DEV_MANUAL_ALARMS === 'true' ? mailsort(env) : null),
 });

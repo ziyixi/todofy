@@ -6,7 +6,9 @@
   "description": "Shared Personal Cloud frame: the app switcher, app bar and tabs, framework-free.",
   "exports": {
     ".": "./src/index.ts",
+    "./inject": "./src/inject.ts",
     "./markup": "./src/markup.ts",
+    "./rows": "./src/rows.ts",
     "./shell.css": "./src/shell.css"
   },
   "scripts": {

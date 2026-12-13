@@ -46,6 +46,7 @@ worker_artifact(
         "//newsletter-console/web:bundle",
         "//newsletter-console/worker:application_sources",
         "//newsletter-console/worker:edge_auth_types_link",
+        "//newsletter-console/worker:ui_shell_types_link",
         "//newsletter-console/worker:proto_types_link",
         "//newsletter-console/worker/src:lib",
     ],

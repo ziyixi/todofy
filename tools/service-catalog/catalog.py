@@ -1448,14 +1448,8 @@ def switcher_region(catalog: Catalog) -> str:
             "/" + path,
         ]
         require(all("'" not in v and "\\" not in v for v in values), f"{app}.switcher text")
-        rows.append(
-            (
-                (SWITCHER_GROUPS.index(item["group"]), item["order"]),
-                "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}' }},".format(
-                    *values
-                ),
-            )
-        )
+        line = "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}', order: {} }},"
+        rows.append(((SWITCHER_GROUPS.index(item["group"]), item["order"]), line.format(*values, item["order"])))
     return "\n".join(row for _, row in sorted(rows))
 
 
@@ -1568,6 +1562,20 @@ def private_capability_reports(block: dict | None, entries: list[dict]) -> list[
     if drill is not None and drill["by"] == "self":
         rows.append({"source": source, "capability": "restore_drill", "from": source, "counter": PRIVATE_DRILL_COUNTER})
     return rows
+
+
+def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dict]:
+    """A private app's place in the shared app switcher as the private Home catalogue carries it (`switcher`): its
+    `[platform.switcher]` group and order, naming the one page entry of its registration (an `apps` or `hidden` entry
+    with a URL), whose name, icon, accent and URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as
+    switcher_region makes a public app's row from its app.toml entry. An app without a switcher, or one that opted out,
+    has none. The message names no app: the catalogue's errors reach a public log."""
+    item = (block or {}).get("capabilities", {}).get("switcher")
+    if item is None or item["opt_out"] is not None:
+        return []
+    pages = [entry for entry in entries if entry["group"] in {"apps", "hidden"} and entry.get("url")]
+    require(len(pages) == 1, "private switcher entry")
+    return [{"entry": pages[0]["id"], "group": item["group"], "order": item["order"]}]
 
 
 def capability_reports_region(catalog: Catalog) -> str:

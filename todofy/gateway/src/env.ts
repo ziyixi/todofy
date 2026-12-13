@@ -1,3 +1,4 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { Coordinator } from './coordinator.ts';
 
 /** Bindings, vars and secrets of the gateway Worker, read the way the Python `config.py` read them. */
@@ -21,6 +22,8 @@ export interface NewsletterArchive {
 
 export interface Env {
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   readonly COORDINATOR: DurableObjectNamespace<Coordinator>;
   readonly NEWSLETTER_NOTES?: NewsletterNotes;
   readonly NEWSLETTER_ARCHIVE?: NewsletterArchive;
@@ -45,7 +48,10 @@ export interface Env {
   readonly JWKS_REFRESH_COOLDOWN_MS?: string;
 }
 
-type VarName = Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES' | 'NEWSLETTER_ARCHIVE'>;
+type VarName = Exclude<
+  keyof Env,
+  'ASSETS' | 'SHELL' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES' | 'NEWSLETTER_ARCHIVE'
+>;
 
 /** A trimmed var; the fallback applies only when the var is not set at all. */
 export function variable(env: Env, name: VarName, fallback = ''): string {

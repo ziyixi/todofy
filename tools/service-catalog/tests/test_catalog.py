@@ -314,6 +314,43 @@ class CatalogTests(unittest.TestCase):
             {row["source"] for row in catalog.capability_reports(dataclasses.replace(loaded, platform=own))},
         )
 
+    def test_private_switcher_places_name_the_app_s_one_page_entry(self):
+        def block(switcher):
+            return catalog.platform_block(
+                {
+                    "target": "cloudflare",
+                    "platform": {
+                        "profile": "owner-app",
+                        "state": "stateless",
+                        "switcher": switcher,
+                    },
+                },
+                "demo",
+            )
+
+        page = {"id": "demo", "group": "apps", "url": "https://demo.example/"}
+        services = {"id": "demo-ops", "group": "services", "url": "https://demo.example/"}
+        hidden = {"id": "demo-ui", "group": "hidden", "url": "https://demo-ui.example/"}
+        place = block({"group": "research", "order": 2})
+        self.assertEqual(
+            catalog.private_switcher_places(place, [services, page]),
+            [{"entry": "demo", "group": "research", "order": 2}],
+        )
+        self.assertEqual(
+            catalog.private_switcher_places(place, [services, hidden])[0]["entry"],
+            "demo-ui",
+        )
+        # No declaration or an opt-out: no place. No page entry, a page without a URL, or two: refused, unnamed.
+        self.assertEqual(catalog.private_switcher_places(None, [page]), [])
+        self.assertEqual(
+            catalog.private_switcher_places(block({"opt_out": "third_party_ui", "note": "自带界面"}), [page]), []
+        )
+        for entries in ([services], [{**page, "url": None}], [page, hidden]):
+            with self.assertRaisesRegex(
+                catalog.CatalogError, "^Invalid service catalog field: private switcher entry$"
+            ):
+                catalog.private_switcher_places(place, entries)
+
     def test_private_capability_reports_read_the_app_s_own_ops_status(self):
         block = catalog.platform_block(
             {

@@ -747,6 +747,33 @@ metadata:
             self.assertEqual(completeness.main(["--root", str(fixture.root), "--private", str(private)]), 1)
         self.assertEqual(output.getvalue(), "::error::PRIVATE_PLATFORM_INVALID\n")
 
+    def test_private_switcher_places_by_group_and_order(self):
+        """Home's private catalogue gets each private app's switcher place, naming its own page entry."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        base = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
+        fixture.write("private/alpha/app.toml", base + '[platform.switcher]\ngroup = "research"\norder = 2\n')
+        fixture.write("private/beta/app.toml", base + '[platform.switcher]\ngroup = "research"\norder = 1\n')
+        fixture.write(
+            "private/gamma/app.toml", base + '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "自带界面"\n'
+        )
+        entries = [
+            {"id": "alpha", "group": "apps", "url": "https://alpha.example/"},
+            {"id": "alpha-ops", "group": "services", "url": "https://alpha.example/"},
+            {"id": "beta-ui", "group": "hidden", "url": "https://beta.example/"},
+            {"id": "beta-ops", "group": "services", "url": "https://beta.example/"},
+            {"id": "gamma", "group": "apps", "url": "https://gamma.example/"},
+        ]
+        self.assertEqual(
+            completeness.private_switcher(private, entries),
+            [
+                {"entry": "beta-ui", "group": "research", "order": 1},
+                {"entry": "alpha", "group": "research", "order": 2},
+            ],
+        )
+        with self.assertRaises(catalog.CatalogError):
+            completeness.private_switcher(private, entries[1:])
+
     def test_held_credential_already_a_worker_secret(self):
         fixture = Fixture(self)
         fixture.demo(
@@ -821,10 +848,13 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(
             catalog.switcher_region(loaded).splitlines(),
             [
-                "  { id: 'demo', name: 'Demo', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },",
+                (
+                    "  { id: 'demo', name: 'Demo', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/', "
+                    "order: 1 },"
+                ),
                 (
                     "  { id: 'storage', name: 'Demo', group: 'ops', icon: 'mail', hue: 'blue', host: 'storage', "
-                    "path: '/' },"
+                    "path: '/', order: 1 },"
                 ),
             ],
         )
