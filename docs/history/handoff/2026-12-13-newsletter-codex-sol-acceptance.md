@@ -1,8 +1,8 @@
 # Newsletter on Codex Sol 6.2: live checks after release
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-12
+Status: merged
+Archived: 2026-12-13
 Area: newsletter, codex-gateway
 Check: owner: observe natural daily Newsletter run on Codex Sol 6.2
 
@@ -15,10 +15,16 @@ Check: owner: observe natural daily Newsletter run on Codex Sol 6.2
   budgets; the change archived as `docs/history/handoff/2026-12-12-newsletter-codex-effort-budgets.md` lowered the
   efforts and widened the story budgets.
 
-## Remaining
+## Checked
 
 - The next scheduled run after that change (06:00 PT): ready and delivered, no model call lost to `interrupted`,
   `MODEL_INVALID_ANSWER`, `MODEL_UNSUPPORTED_TOOL`, `MODEL_AUTH`, `MODEL_QUOTA` or `MODEL_TIMEOUT`, published stories
   near the Codex level of 2026-12-01..04 (5-6 a day with one deep read), run time near the 17-21 min of those days.
 
 Released by the change archived in `docs/history/handoff/2026-12-12-newsletter-codex-sol.md`.
+
+## Result
+
+- 2026-12-13 scheduled run (efforts discovery low, the rest medium): 14:00 to 14:26 UTC (26 min), ready and
+  delivered; 25 model calls, all completed, none interrupted or failed, every turn at most 103 s, all billed as
+  `subscription`; 29 candidates, 6 selected, 6 topics published.
