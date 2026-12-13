@@ -570,10 +570,13 @@ message CheckinRequest {
   optional string outcome = 4 [(common.wire.v1.field).format = "Code"];
   // What the round saw but may not change itself (a rule, the policy, a signal's evidence, its own instructions), in
   // its own words (end only). Home hands each to the next fix run, which passes it to the owner's Claude project.
-  repeated string suggestions = 5 [(common.wire.v1.field) = {
-    format: "ShortText"
-    max_items: 3
-  }];
+  repeated string suggestions = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      format: "ShortText"
+      max_items: 3
+    }
+  ];
 }
 
 // Output of Checkin.
