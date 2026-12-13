@@ -340,12 +340,18 @@ class CatalogTests(unittest.TestCase):
             catalog.private_switcher_places(place, [services, hidden])[0]["entry"],
             "demo-ui",
         )
-        # No declaration or an opt-out: no place. No page entry, a page without a URL, or two: refused, unnamed.
+        # A service without an apps or hidden entry: its one entry with a URL is its page.
+        self.assertEqual(
+            catalog.private_switcher_places(place, [services, {"id": "demo-jobs", "group": "services", "url": None}]),
+            [{"entry": "demo-ops", "group": "research", "order": 2}],
+        )
+        # No declaration or an opt-out: no place. No entry with a URL, or two pages: refused, unnamed.
         self.assertEqual(catalog.private_switcher_places(None, [page]), [])
         self.assertEqual(
             catalog.private_switcher_places(block({"opt_out": "third_party_ui", "note": "自带界面"}), [page]), []
         )
-        for entries in ([services], [{**page, "url": None}], [page, hidden]):
+        two_services = [services, {**services, "id": "demo-jobs"}]
+        for entries in ([], [{**page, "url": None}], [page, hidden], two_services):
             with self.assertRaisesRegex(
                 catalog.CatalogError, "^Invalid service catalog field: private switcher entry$"
             ):

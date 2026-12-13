@@ -1566,14 +1566,16 @@ def private_capability_reports(block: dict | None, entries: list[dict]) -> list[
 
 def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dict]:
     """A private app's place in the shared app switcher as the private Home catalogue carries it (`switcher`): its
-    `[platform.switcher]` group and order, naming the one page entry of its registration (an `apps` or `hidden` entry
-    with a URL), whose name, icon, accent and URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as
-    switcher_region makes a public app's row from its app.toml entry. An app without a switcher, or one that opted out,
-    has none. The message names no app: the catalogue's errors reach a public log."""
+    `[platform.switcher]` group and order, naming the one page entry of its registration (its `apps` or `hidden` entry
+    with a URL, or a service's one entry with a URL, which Home shows among the services), whose name, icon, accent and
+    URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as switcher_region makes a public app's row from
+    its app.toml entry. An app without a switcher, or one that opted out, has none. The message names no app: the
+    catalogue's errors reach a public log."""
     item = (block or {}).get("capabilities", {}).get("switcher")
     if item is None or item["opt_out"] is not None:
         return []
-    pages = [entry for entry in entries if entry["group"] in {"apps", "hidden"} and entry.get("url")]
+    linked = [entry for entry in entries if entry.get("url")]
+    pages = [entry for entry in linked if entry["group"] in {"apps", "hidden"}] or linked
     require(len(pages) == 1, "private switcher entry")
     return [{"entry": pages[0]["id"], "group": item["group"], "order": item["order"]}]
 

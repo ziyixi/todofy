@@ -771,8 +771,10 @@ metadata:
                 {"entry": "alpha", "group": "research", "order": 2},
             ],
         )
+        # Without its apps entry, alpha's one linked service entry is its page; with a second one, it has none.
+        self.assertEqual(completeness.private_switcher(private, entries[1:])[1]["entry"], "alpha-ops")
         with self.assertRaises(catalog.CatalogError):
-            completeness.private_switcher(private, entries[1:])
+            completeness.private_switcher(private, [{**entries[1], "id": "alpha-jobs"}, *entries[1:]])
 
     def test_held_credential_already_a_worker_secret(self):
         fixture = Fixture(self)
