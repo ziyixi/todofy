@@ -5,7 +5,8 @@ Fetch main first (`git fetch origin main`), then run for example:
     python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json
 
 `python3 tools/bazel/ci/metrics.py durations --output tools/bazel/ci/test_durations.json` rewrites the recorded
-workerd test times the planner packs shards by; that file is the only thing the script writes into the repository.
+workerd and browser test times the planner packs shards by; that file is the only thing the script writes into the
+repository.
 `python3 tools/bazel/ci/metrics.py reuse --runs 20` aggregates the tree reuse decisions recent main pushes logged
 (REUSE_SHADOW), the minutes a full-scope reuse would have saved, and whether main and the named branch run built the
 same Worker archive digests for one tree; it writes nothing.
@@ -128,9 +129,10 @@ LOG_OUTPUT = re.compile(
 )
 REUSE_KEYS = ("reuse_basis", "reuse_scope")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
-# Workerd test durations: Bazel's summary line per passed test in the public shard logs.
+# Workerd and browser test durations: Bazel's summary line per passed test in the public shard logs (and in the
+# single browser group's logs from before it was sharded).
 DURATION_RUNS = 40
-DURATION_JOB = re.compile(r"^Bazel \(workerd-\d+\)$")
+DURATION_JOB = re.compile(r"^Bazel \((?:workerd-\d+|browser(?:-\d+)?)\)$")
 PASSED_LINE = re.compile(r"^\s*(//\S+)\s+(?:\(cached\) )?PASSED in ([0-9.]+)s$")
 LOG_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
 # The private sources are ignored by the public graph (.bazelignore), so no public label lives under //private.
@@ -1186,7 +1188,7 @@ def median_seconds(samples: dict[str, list[float]]) -> dict[str, int]:
     """The median of each label's samples in whole seconds (at least 1), sorted by label."""
     if any(not PUBLIC_LABEL.match(label) for label in samples):
         # Never name it: a label that is not public must not reach a log either.
-        raise DataError("A workerd log named a test outside the public graph")
+        raise DataError("A shard log named a test outside the public graph")
     return {label: max(1, round(statistics.median(values))) for label, values in sorted(samples.items())}
 
 
@@ -1208,7 +1210,7 @@ def main_push_runs(github: GitHub, repo: str, workflow: str, count: int, status:
 
 
 def collect_durations(github: GitHub, repo: str, workflow: str, count: int) -> tuple[dict, dict[str, int]]:
-    """The committed durations document from the workerd shard logs of the last `count` green main pushes."""
+    """The committed durations document from the workerd and browser logs of the last `count` green main pushes."""
     samples: dict[str, list[float]] = defaultdict(list)
     runs = main_push_runs(github, repo, workflow, count)
     logs = 0
@@ -1223,11 +1225,11 @@ def collect_durations(github: GitHub, repo: str, workflow: str, count: int) -> t
             for label, passed in passed_seconds(text).items():
                 samples[label].append(passed)
     if not samples:
-        raise DataError("No workerd test times in the selected main runs")
+        raise DataError("No workerd or browser test times in the selected main runs")
     seconds = median_seconds(samples)
     document = {
         "source": (
-            "median of Bazel's 'PASSED in Ns' lines in the Bazel (workerd-N) job logs of the last "
+            "median of Bazel's 'PASSED in Ns' lines in the Bazel (workerd-N) and (browser-N) job logs of the last "
             f"{count} successful main push runs (python3 tools/bazel/ci/metrics.py durations)"
         ),
         "seconds": seconds,
@@ -1257,7 +1259,7 @@ def positive(value: str) -> int:
 def durations_parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         prog="metrics.py durations",
-        description="Rebuild the recorded workerd test times that the planner packs its shards by.",
+        description="Rebuild the recorded workerd and browser test times that the planner packs its shards by.",
     )
     result.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
     result.add_argument("--workflow", default="ci.yml")
@@ -1288,7 +1290,7 @@ def durations_main(argv: list[str], *, github: GitHub | None = None, stdout: Tex
         print(f"metrics.py: {error}", file=sys.stderr)
         return 1
     print(
-        f"metrics.py: {counts['labels']} tests from {counts['logs']} workerd logs in {counts['runs']} main runs",
+        f"metrics.py: {counts['labels']} tests from {counts['logs']} shard logs in {counts['runs']} main runs",
         file=sys.stderr,
     )
     return 0

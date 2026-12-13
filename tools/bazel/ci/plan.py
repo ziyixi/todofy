@@ -28,9 +28,14 @@ RECIPE_KINDS = frozenset({"worker"})
 RELEASE_ALL_TRAILER = "Release-All: true"
 # The serial workerd leaves dominate a full run, so three runners split them and share one cache.
 WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3")
-# Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it).
+# The serial browser checks (every web UI at three widths) took 7 to 9 minutes on one runner; two runners split them
+# and share one cache.
+BROWSER_SHARDS = ("browser-1", "browser-2")
+SHARDED = {"workerd": WORKERD_SHARDS, "browser": BROWSER_SHARDS}
+# Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it). Browser leaves
+# are not recorded, so they weigh the same and deal round-robin.
 DURATIONS = Path(__file__).with_name("test_durations.json")
-GROUPS = ("node", "python", "browser", *WORKERD_SHARDS, "cpu", "container", "check")
+GROUPS = ("node", "python", *BROWSER_SHARDS, *WORKERD_SHARDS, "cpu", "container", "check")
 # Leaves whose result depends on the runner as well as the source: CPU bounds and container probes. A run on main
 # repeats them even after a green branch run of the same code tree, so Bazel must never serve them from a cache.
 MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
@@ -137,9 +142,10 @@ def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | N
         if group is None:
             group = {"py_test": "python", "js_test": "node"}.get(rule.attrib["class"], "check")
         groups.setdefault(group, []).append(label)
-    if workerd := groups.pop("workerd", []):
-        seconds = recorded_durations() if durations is None else durations
-        groups.update(pack(workerd, WORKERD_SHARDS, seconds))
+    for family, shards in SHARDED.items():
+        if labels := groups.pop(family, []):
+            seconds = recorded_durations() if durations is None else durations
+            groups.update(pack(labels, shards, seconds))
     return {group: sorted(targets) for group, targets in sorted(groups.items())}
 
 
@@ -315,7 +321,7 @@ def source_tree() -> str:
 
 
 def cache_family(group: str) -> str:
-    return "workerd" if group in WORKERD_SHARDS else group
+    return next((family for family, shards in SHARDED.items() if group in shards), group)
 
 
 def ci_matrix(groups: dict[str, list[str]]) -> dict[str, list[dict[str, str]]]:
