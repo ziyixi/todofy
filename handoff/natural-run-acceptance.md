@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-03
+Area: backup, storage
+Check: owner: confirm natural scheduled backups and monthly restore drills across apps
 
 ## Remaining
 

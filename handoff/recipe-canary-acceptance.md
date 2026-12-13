@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-03
+Area: ci, newsletter-console
+Check: owner: observe shared worker_recipe canary + check-only preflight on next recipe change
 
 ## Done
 

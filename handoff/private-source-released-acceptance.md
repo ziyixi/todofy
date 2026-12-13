@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-04
+Area: dashboard, private-lane
+Check: owner: verify Home displays newest released private source revision
 
 ## Done
 

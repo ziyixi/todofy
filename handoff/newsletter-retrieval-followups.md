@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-03
+Area: newsletter
+Check: owner: observe first natural Newsletter run with updated retrieval settings
 
 ## Done
 

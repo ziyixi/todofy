@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-08
+Area: newsletter, todofy
+Check: owner: confirm Newsletter email relay through Todofy on natural delivery
 
 ## Remaining
 

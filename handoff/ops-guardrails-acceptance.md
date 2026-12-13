@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: dashboard, personal-mcp, ops
+Check: owner: verify ops guardrails enforce T1/T2 limits in live ops round
 
 ## Remaining
 

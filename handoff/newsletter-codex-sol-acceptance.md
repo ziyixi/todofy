@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-12
+Area: newsletter, codex-gateway
+Check: owner: observe natural daily Newsletter run on Codex Sol 6.2
 
 ## Done
 

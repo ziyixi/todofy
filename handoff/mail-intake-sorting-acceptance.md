@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: mail-hero, mailsort
+Check: owner: verify Mail Hero trusted/untrusted ingest counters after deploy
 
 ## Remaining
 

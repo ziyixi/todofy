@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-09
+Area: newsletter
+Check: owner: observe natural Newsletter journal-only run and Notion output
 
 ## Remaining
 

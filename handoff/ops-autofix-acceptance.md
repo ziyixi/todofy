@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: dashboard, personal-mcp, ops
+Check: owner: observe first unattended autofix PR scoped and verified end to end
 
 Home approves escalated code changes by the private policy and a scheduled fix run in the owner's project takes them
 (design: `dashboard/docs/design.md` §11, approval by the policy). Still to see on live data:

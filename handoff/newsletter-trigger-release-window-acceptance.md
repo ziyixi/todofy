@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: newsletter, platform
+Check: owner: verify Newsletter trigger defers cleanly during release window
 
 What changed is in `docs/history/handoff/2026-12-11-newsletter-trigger-release-window.md`.
 

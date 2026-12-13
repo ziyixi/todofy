@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-03
+Area: model-router, dashboard
+Check: owner: confirm Model Router Ops mode controls in Home
 
 ## Remaining
 

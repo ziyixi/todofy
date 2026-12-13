@@ -132,7 +132,7 @@ fix = "Fill the app.toml [platform] block; python3 tools/service-catalog/complet
 
 [[rule]]
 id = "HANDOFF"
-rule = "每个分支维护自己的 handoff/<slug>.md，合并前归档；公开交接文件不写私有应用名、邮箱或运行标识。"
+rule = "每个分支维护自己的 handoff/<slug>.md，合并前归档；Status: follow-up 须声明 Area: 与 Check:；公开交接文件不写私有应用名、邮箱或运行标识。"
 check = ["tools/handoff/handoff_check.py"]
 fix = "python3 tools/handoff/handoff_check.py --repo . names each file, line and rule (R0–R8)."
 

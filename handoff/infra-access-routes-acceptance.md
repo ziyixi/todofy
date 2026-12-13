@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: infra
+Check: owner: run gated Infra apply for Access/tunnel updates and record digests
 
 ## Done
 

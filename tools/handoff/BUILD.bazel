@@ -23,6 +23,13 @@ py_library(
     deps = [":handoff_check"],
 )
 
+py_library(
+    name = "handoff_reap",
+    srcs = ["handoff_reap.py"],
+    imports = ["."],
+    deps = [":handoff_check"],
+)
+
 unittest_test(
     name = "handoff_check_test",
     srcs = ["test_handoff_check.py"],
@@ -37,6 +44,14 @@ unittest_test(
     imports = ["."],
     modules = ["test_merged"],
     deps = [":merged"],
+)
+
+unittest_test(
+    name = "handoff_reap_test",
+    srcs = ["test_handoff_reap.py"],
+    imports = ["."],
+    modules = ["test_handoff_reap"],
+    deps = [":handoff_reap"],
 )
 
 # R8, shown and merged.py's printed messages against contracts/private-name-v1's cases.
@@ -63,6 +78,7 @@ test_suite(
     name = "check",
     tests = [
         ":handoff_check_test",
+        ":handoff_reap_test",
         ":merged_test",
         ":private_name_contract_test",
     ],

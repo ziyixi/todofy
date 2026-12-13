@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-09
+Area: personal-mcp, dashboard
+Check: owner: confirm quieter morning brief formatting in live Duet brief
 
 ## Remaining
 

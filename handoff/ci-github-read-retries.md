@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-03
+Area: ci
+Check: owner: verify retried GitHub read/download behavior on a natural transient failure
 
 ## Done
 

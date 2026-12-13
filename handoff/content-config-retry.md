@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-07
+Area: newsletter, ci
+Check: actions: content-config.yml since=2026-12-14 branch=main
 
 ## Done
 

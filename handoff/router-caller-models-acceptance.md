@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: model-router
+Check: owner: confirm per-caller model allowlists in Model Router status after release
 
 ## Remaining
 

@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: platform, fleet, infra
+Check: owner: verify image pull, Kubernetes API transport token, and Fleet host rules
 
 ## Done
 

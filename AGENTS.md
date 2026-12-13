@@ -46,12 +46,13 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 ## 接手与授权
 
-- 先读 [HANDOFF.md](HANDOFF.md)（静态说明）和相关的 `handoff/*.md`，再读目标应用的 README 和 AGENTS。目录入口见 [README](README.md)。
+- 先读 [HANDOFF.md](HANDOFF.md)（静态说明），并按目标 `Area:` 过滤阅读相关的 `handoff/*.md`（`python3 tools/handoff/handoff_reap.py --list --area <slug>`），再读目标应用的 README 和 AGENTS。目录入口见 [README](README.md)。
 - 每个分支在自己的提交里维护一个 `handoff/<slug>.md`（slug 用泛称，开头写 `Branch:`、`Status:`、`Updated:`）：已完成、
   待完成、合并顺序、实测证据与上线后检查，写到没有聊天记录的人也能接手。只改本分支的文件，根 HANDOFF.md 只随流程或
   边界变化。进行中的分支尽早推送，分支 CI 不部署。
 - 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；仍待 owner
-  或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件，做完同样归档。CI 拒绝描述已合并或已删除分支的文件
+  或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
+  做完或由每日文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
 - 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每日的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。

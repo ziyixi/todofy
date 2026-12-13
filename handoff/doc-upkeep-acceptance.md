@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-12
+Area: docs
+Check: owner: confirm scheduled daily doc-upkeep run opens and merges clean doc PR
 
 ## Remaining
 

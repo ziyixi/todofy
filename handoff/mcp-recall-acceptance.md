@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: personal-mcp, recall, tasks
+Check: owner: run live Personal MCP Recall and Tasks read checks
 
 ## Remaining
 

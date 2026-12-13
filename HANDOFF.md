@@ -9,7 +9,8 @@ when the handoff process or the operating boundaries change, never for a branch,
 - Each in-progress branch keeps one `handoff/<slug>.md` in its own commits, so its notes live on that branch until it
   merges. `python3 tools/handoff/merged.py --list` lists the handoff files of every `origin/*` branch without a checkout.
 - Released work that still waits for the owner or for a natural run is a `Branch: none`, `Status: follow-up` file in
-  [handoff/](handoff/) on `main`.
+  [handoff/](handoff/) on `main` carrying `Area:` and `Check:` headers. Filter active files by target area with
+  `python3 tools/handoff/handoff_reap.py --list --area <slug>` instead of loading unrelated follow-ups.
 - Finished files move to `docs/history/handoff/<YYYY-MM-DD>-<slug>.md`. The older dated archives are listed in
   [History](docs/history.md#archived-handoffs).
 - Private application work, operating limits and owner follow-ups are recorded only in the private repository's own
@@ -25,6 +26,8 @@ when the handoff process or the operating boundaries change, never for a branch,
 Branch: <branch name, or none for a follow-up>
 Status: in-progress | blocked | ready-to-merge | follow-up
 Updated: <YYYY-MM-DD>
+Area: <comma-separated lowercase slugs; required for follow-up>
+Check: <actions: <wf> since=YYYY-MM-DD | healthz: https://... | file-absent: <path> | owner: <action>; required for follow-up>
 
 ## Done
 ## Remaining
@@ -51,7 +54,9 @@ HANDOFF, Actions run links or Worker version IDs.
    `Status: merged`; what still waits for the owner or a natural run becomes a new `Branch: none` follow-up. A slug
    is used once: an active file whose slug is already archived fails the check.
 4. **Abandon:** archive the file the same way with `Status: abandoned` and say why.
-5. **Close a follow-up:** archive it the same way once it is done.
+5. **Close a follow-up:** archive it the same way once it is done; daily [doc upkeep](docs/doc-upkeep.md) runs
+   `python3 tools/handoff/handoff_reap.py --apply` to archive `Branch: none` follow-ups whose machine probe is satisfied
+   while leaving `owner:` items untouched.
 
 ## Operating boundaries
 

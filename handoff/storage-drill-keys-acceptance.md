@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: storage, mail-hero
+Check: owner: verify Storage key gate, append keys, and Mail Hero copy drill live
 
 ## Remaining
 

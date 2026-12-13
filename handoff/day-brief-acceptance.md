@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-07
+Area: personal-mcp
+Check: owner: run live day_brief({}) and day_brief(mode=light) from Claude
 
 ## Remaining
 
