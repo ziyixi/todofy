@@ -109,7 +109,7 @@ gh run list --workflow ci.yml -R "$cloud_repo"
 gh run watch <本次 run ID> --exit-status -R "$cloud_repo"
 ```
 
-成功结果：Workers 已发布，Newsletter、Platform 和 Codex gateway 三个镜像已按 digest 发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
+成功结果：Workers 已发布，Newsletter、Platform、Codex gateway 和 KV store 四个镜像已按 digest 发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
 `VPS_DEPLOY_ENABLED=false` 时服务器部署等待一次性安装。
 静态网站是异步发布，另确认 **Website release** 成功；CI 的 dispatch 成功只代表已启动它。
 
@@ -154,6 +154,8 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
 首次 main SHA 必须与安装包一致。成功结果：Actions 显示 ready，daemon 核对两个实际 digest，Fleet 收到新鲜观测，Home 显示相同状态。
+KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：要启用时设为 true，再运行
+`-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
 ## 6. 登记首次 DO 身份并启用业务

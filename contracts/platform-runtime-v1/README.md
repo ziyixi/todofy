@@ -26,9 +26,10 @@ Unknown resources return standard `google.rpc.Status`/`NOT_FOUND`; malformed nam
 hostname/IP, raw provider objects, credentials, logs and exception messages. Node snapshots contain at most
 sixteen unique workloads sorted by key. List pagination never enumerates beyond configuration.
 
-The wire profile accepts one to sixteen frozen targets. The current controller requires exactly the two
-configured Newsletter/personal-cloud adapters, unique keys and one source SHA; future adapter support is
-an explicit server/configuration extension within the same contract. Each target's UUID4 request identity matches the
+The wire profile accepts one to sixteen frozen targets. The current controller requires the two
+configured Newsletter/personal-cloud adapters together, or the Codex gateway or the KV store alone, unique keys and
+one source SHA; future adapter support is an explicit server/configuration extension within the same contract.
+Each target's UUID4 request identity matches the
 creation request; caller-supplied generation and output-only fields are rejected by the handler. The daemon
 persists the immutable request before returning `accepted`, then reconciles asynchronously through
 `draining`, `frozen`, `applying` and `verifying` to `ready`, or safely retains `held`/`failed`.
@@ -39,8 +40,9 @@ current etag and a new stable continuation request UUID4; stale concurrency retu
 ready release in the daemon's ledger); a new creation whose workloads deploy another source, or none yet, returns
 `ABORTED`/`RELEASE_BASE_CHANGED`, so a replayed or outdated creation cannot replace a newer release. A retry of an
 already accepted creation answers as before. Requests without the field are compared with nothing. Original
-creation identity and targets stay unchanged. Restore/restart also requires explicit continuation from
-held/failed. Full replies contain server-populated name, phase, etag, create/update times and bounded latest
+creation identity and targets stay unchanged. After a restore or restart a held/failed release also
+continues only through a resume: an explicit one, or the controller's own after the retry time `platform/intent.toml`
+declares. Full replies contain server-populated name, phase, etag, create/update times and bounded latest
 target observations; producers verify these response invariants in addition to the shared shape rules.
 
 `NodeStatus.current_release` is a lightweight `ReleaseSummary`: name, creation request ID, phase, etag,

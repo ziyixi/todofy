@@ -74,11 +74,14 @@ the website keeps its own ESLint, for Next.js's configuration. The private check
 
 Every lint test also checks its files' formatting: Prettier with the root `.prettierrc.yaml` (120 columns, single
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
-`.prettierignore` names (files a generator checks byte for byte). `pnpm format` formats the repository;
-`PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a hand-written file
-carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration around a region
-inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
-writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
+`.prettierignore` names (files a generator checks byte for byte). `bazel run //:format` formats the repository's
+TypeScript, JavaScript, CSS and Python with the locked Prettier and Ruff (`//:format_ts` or `//:format_py` for one
+language; paths after `--` narrow it, `--check` only checks); `pnpm format` does the Prettier part with the root's
+install; `PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a
+hand-written file carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration
+around a region inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py`
+formats the app it writes with the locked Prettier under `bazel run //tools:new_app`, or with the root's installed one.
+The website keeps its own `:format_test` and Prettier options.
 Commits that only reformat (the Prettier, Ruff and CSS sweeps) are listed in `.git-blame-ignore-revs`, which GitHub's
 blame view skips; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes local `git blame` skip them too.
 
@@ -211,13 +214,14 @@ that `main`.
 | Target | Result |
 | --- | --- |
 | `//tasks`, `//mailsort`, other Worker app roots | Compiled Worker, assets and deployment inputs in a release archive |
-| `//newsletter`, `//platform`, `//codex-gateway` | Independent Linux OCI image archives |
+| `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store` | Independent Linux OCI image archives |
 | `//recall:worker_artifact` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |
 | `//website:relay` | Independent relay Worker archive |
 | `//platform:bootstrap_bundle` | Fixed-source VPS installation bundle using published image digests |
 | `//proto:materialized` | Existing generated TS/Python development files, from Bazel providers |
+| `//proto:materialize`, `//:format`, `//tools:new_app`, `//.github/scripts:doc_links` | Developer tools for `bazel run` on the locked toolchains: copy `//proto:materialized` into the source tree, format, scaffold an app, check the living Markdown |
 | `<app>:check` | Application check closure |
 | `<app>:config` | Static configuration; no provider writes |
 | `<app>:release` | Actual artifact plus its publication inputs, for CI selection |

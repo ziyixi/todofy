@@ -51,6 +51,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Fleet | [README](../fleet/README.md), [AGENTS](../fleet/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Storage | [README](../storage/README.md), [AGENTS](../storage/AGENTS.md) | [Backup](../storage/docs/backup.md), [code backup](../storage/docs/code-backup.md), [restore drill](../storage/docs/restore-drill.md), [VPS backup](../storage/docs/vps-backup.md) |
 | Codex gateway | [README](../codex-gateway/README.md) | VPS release through the platform ([platform](../platform/README.md)) |
+| KV store | [README](../kv-store/README.md) | VPS release through the platform ([platform](../platform/README.md)); backups and their second copy through [Storage](../storage/README.md) |
 | Platform runtime | [README](../platform/README.md) | The VPS release daemon and status API it describes |
 | Component kit site | [README](../ui/README.md), [kit](../packages/ui-kit/README.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 
