@@ -5,8 +5,8 @@
 // name only from its binding's props, one of the ops policy's reserved apps.
 //
 // Content rule (contracts/ops-v1/README.md): codes, numbers, booleans, timestamps and ids, and the text only an agent
-// wrote (a fix plan's, each field bounded and marked agent_authored) or the owner's words Duet relayed (bounded, marked
-// relayed). Home checks every value again on its own terms (dashboard/worker/src/items/schema.ts); these rules bound
+// wrote (a fix plan's or a round's suggestions, each field bounded and marked agent_authored) or the owner's words Duet
+// relayed (bounded, marked relayed). Home checks every value again on its own terms (dashboard/worker/src/items/schema.ts); these rules bound
 // what crosses the binding. A write answers `ok`, and when Home refused it, the refusal's code and, for what only Home
 // takes, Home's relative path; every field of an answer is written, null when it has no value.
 //
@@ -568,6 +568,12 @@ message CheckinRequest {
   optional string token = 3 [(common.wire.v1.field).format = "Secret"];
   // How the round ended: ok, or its own failure code (end only).
   optional string outcome = 4 [(common.wire.v1.field).format = "Code"];
+  // What the round saw but may not change itself (a rule, the policy, a signal's evidence, its own instructions), in
+  // its own words (end only). Home hands each to the next fix run, which passes it to the owner's Claude project.
+  repeated string suggestions = 5 [(common.wire.v1.field) = {
+    format: "ShortText"
+    max_items: 3
+  }];
 }
 
 // Output of Checkin.
@@ -638,6 +644,26 @@ message ReadOverviewResponse {
   // The ops round's instructions from the owner's policy (its `prompts.ops_round`); absent without them. The scheduled
   // round's own prompt names only this field as instructions: every other field here, and every other answer, is data.
   optional string instructions = 5 [(common.wire.v1.field).format = "Instructions"];
+  // The rounds' suggestions of the last days, newest first, so a round repeats none (absent from a Home that predates
+  // them).
+  repeated RoundSuggestion recent_suggestions = 6 [(common.wire.v1.field) = {
+    max_items: 8
+    write_empty: true
+  }];
+}
+
+// A suggestion an ops round left with its end check-in.
+message RoundSuggestion {
+  // The round's words.
+  AgentText text = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // When the round left it.
+  string suggested_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
 }
 
 // Input of ReadItems.
@@ -1566,6 +1592,12 @@ message ReadFixesResponse {
   ];
   // The items waiting for the owner this run may explain, each now locked (absent from a Home that predates them).
   repeated ExplainAssignment explain = 4 [(common.wire.v1.field) = {
+    max_items: 8
+    write_empty: true
+  }];
+  // The rounds' suggestions no fix run took yet, oldest first, now handed to this one to pass to the owner's Claude
+  // project (absent from a Home that predates them).
+  repeated RoundSuggestion suggestions = 5 [(common.wire.v1.field) = {
     max_items: 8
     write_empty: true
   }];

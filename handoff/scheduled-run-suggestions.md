@@ -13,20 +13,30 @@ Updated: 2026-12-13
   in its pull request description or report, and sends the list to the coordinator.
 - Personal MCP: the morning brief relays a non-empty 「超出范围的建议」 tail of the review and run reports in one
   sentence; `run_report` and `graph_review_report` descriptions ask for the tail.
-- Private: the runbooks of two private scheduled runs gain the same step (private pull request).
+- Private: the runbooks of two private scheduled runs gain the same step (private pull request, merged).
+- The ops round, which runs in Duet with only the `ops` connector: `ops_checkin` end takes at most three
+  `suggestions` (ShortText); Home keeps the newest 24 in the `state` document `ops_suggestions`
+  (`dashboard/worker/src/guardrails/suggestions.ts`), shows a round the last week's as `recent_suggestions` in
+  `readOverview`, and hands each once to the next `ops_fix_list` (`suggestions`), whose run passes them to the
+  project. The audit counts them and never holds their words. Home design §14 "Suggestions"; Personal MCP's
+  `ops_checkin` takes them only with an end. The private prompts (round v6, fix run v6) are in a second private
+  pull request that this one pins, so the served prompt ships with Home's code.
 
 ## Remaining
 
-- Pin the private merge commit, then merge this pull request when `CI gate` is green.
+- Merge the second private pull request, pin its merge commit, then merge this one when `CI gate` is green.
 
 ## Merge order
 
-Private pull request first, then this one with the gitlink on the private merge commit.
+Private pull requests first, then this one with the gitlink on the private merge commit.
 
 ## Evidence
 
-Local: docs and handoff checks, Personal MCP day brief tests.
+Local (Node 26, no Bazel): Home unit suite 831 OK, Home workerd `ops-agent` and `ops-home` suites OK, Personal MCP
+unit suite 162 OK and workerd `ops-gate` OK; `tsc`, ESLint and Prettier clean on the changed files; `buf format`
+and `buf lint` clean. Docs and handoff checks clean.
 
 ## After release
 
-The next scheduled runs end their reports with the section; the scheduled tasks' prompts name the step.
+The next scheduled runs end their reports with the section; the scheduled tasks' prompts name the step. After
+Home's release, an ops round's end check-in may carry suggestions and the next fix run passes them on.

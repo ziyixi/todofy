@@ -67,6 +67,7 @@ import { NO_CHANGES_VIEW, type InfraChangesView } from './infra-changes.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { iso, isoOrNull, parseTimestamp } from './time.ts';
 import { slotAt } from './guardrails/windows.ts';
+import type { Suggestion } from './guardrails/suggestions.ts';
 import { renewalDue } from './connection-renewal.ts';
 
 /** The connection a binding's props name. */
@@ -338,6 +339,11 @@ function explainOf(entry: ExplainAssignment): W.ExplainAssignment {
   };
 }
 
+/** A round's suggestion as the wire carries it: the agent's words, marked so. */
+function suggestionOf(entry: Suggestion): W.RoundSuggestion {
+  return { text: { text: entry.text, agent_authored: true }, suggested_at: iso(entry.at) };
+}
+
 /** The owner's decision as the guardrails take it, or null when `given` is malformed (a field its kind does not take). */
 function ownerDecision(given: W.DecideRequest['decision']): OwnerDecision | null {
   const until = given.until === undefined ? null : parseTimestamp(given.until);
@@ -428,7 +434,13 @@ export class OpsCalls {
         ? await this.deps.guardrails.checkin('ops', { action: 'start' }, now)
         : await this.deps.guardrails.checkin(
             'ops',
-            { action: 'end', lease_id: input.lease_id ?? '', token: input.token ?? '', outcome: input.outcome ?? '' },
+            {
+              action: 'end',
+              lease_id: input.lease_id ?? '',
+              token: input.token ?? '',
+              outcome: input.outcome ?? '',
+              ...(input.suggestions === undefined ? {} : { suggestions: input.suggestions }),
+            },
             now,
           );
     const value: W.CheckinResponse = outcome.ok
@@ -450,6 +462,7 @@ export class OpsCalls {
       states: this.deps.inbox.stateCounts(),
       headline: headlineView(this.headline(this.realItems(), now)) as W.Headline,
       ...(prompts === null ? {} : { instructions: prompts.ops_round }),
+      recent_suggestions: this.deps.guardrails.suggestions.recent(now).map(suggestionOf),
     } satisfies W.ReadOverviewResponse);
   }
 
@@ -553,11 +566,23 @@ export class OpsCalls {
 
   private async fixes(now: number): Promise<W.ReadFixesResponse> {
     if (this.deps.fixRunsOpen !== true)
-      return answer(ReadFixesResponseSchema, { ok: false, code: 'not_yet_available', fixes: [], explain: [] });
+      return answer(ReadFixesResponseSchema, {
+        ok: false,
+        code: 'not_yet_available',
+        fixes: [],
+        explain: [],
+        suggestions: [],
+      });
     const outcome = await this.deps.guardrails.fixList('ops', now);
     const value: W.ReadFixesResponse = outcome.ok
-      ? { ok: true, code: null, fixes: outcome.fixes.map(fixOf), explain: outcome.explain.map(explainOf) }
-      : { ok: false, code: outcome.code, fixes: [], explain: [] };
+      ? {
+          ok: true,
+          code: null,
+          fixes: outcome.fixes.map(fixOf),
+          explain: outcome.explain.map(explainOf),
+          suggestions: (outcome.suggestions ?? []).map(suggestionOf),
+        }
+      : { ok: false, code: outcome.code, fixes: [], explain: [], suggestions: [] };
     return answer(ReadFixesResponseSchema, value);
   }
 

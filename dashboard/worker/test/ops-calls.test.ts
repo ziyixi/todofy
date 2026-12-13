@@ -160,6 +160,7 @@ describe('OpsCalls', () => {
       code: 'not_yet_available',
       fixes: [],
       explain: [],
+      suggestions: [],
     });
     expect(
       await call(
@@ -172,7 +173,13 @@ describe('OpsCalls', () => {
     ).toEqual({ ok: false, code: 'not_yet_available', item: null, ci_failures: null, plan_kept: false });
     const open = await setUp(undefined, true);
     setSwitches(open.h, 'allow_t1', 'allow');
-    expect(await call(open, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: true, code: null, fixes: [], explain: [] });
+    expect(await call(open, 'agent', 'readFixes', {}, FIX)).toEqual({
+      ok: true,
+      code: null,
+      fixes: [],
+      explain: [],
+      suggestions: [],
+    });
     expect(
       await call(
         open,
@@ -182,6 +189,32 @@ describe('OpsCalls', () => {
         FIX,
       ),
     ).toMatchObject({ ok: false, code: 'lock_invalid' });
+  });
+
+  it("keeps a round's suggestions, shows them to the next rounds and hands each once to a fix run", async () => {
+    const c = await setUp(undefined, true);
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const end = (suggestions: unknown) =>
+      call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok', suggestions });
+    // More than three, an empty one, one past the bound or not a list is refused, and the round goes on.
+    for (const wrong of [['a', 'b', 'c', 'd'], ['  '], ['x'.repeat(501)], 'synthetic'])
+      expect(outcome(await end(wrong))).toBe('invalid_input');
+    expect(await end([' 合成建议一。 ', 'Synthetic suggestion two.'])).toMatchObject({ ok: true });
+    const at = new Date(ROUND + MINUTE).toISOString();
+    const first = { text: { text: '合成建议一。', agent_authored: true }, suggested_at: at };
+    const second = { text: { text: 'Synthetic suggestion two.', agent_authored: true }, suggested_at: at };
+    // The next round sees them, newest first, so it repeats none.
+    expect((await call(c, 'agent', 'readOverview', {}, ROUND + HOUR)).recent_suggestions).toEqual([second, first]);
+    // The audit counts them and never holds their words.
+    expect(c.h.readRows("SELECT params FROM ops_audit WHERE op = 'checkin_end' AND result = 'ok'")).toEqual([
+      { params: JSON.stringify({ outcome: 'ok', suggestions: 2 }) },
+    ]);
+    // The fix run takes each once, oldest first; the next one gets none.
+    expect((await call(c, 'agent', 'readFixes', {}, FIX)).suggestions).toEqual([first, second]);
+    expect((await call(c, 'agent', 'readFixes', {}, FIX + MINUTE)).suggestions).toEqual([]);
+    // A round sees only the last week's.
+    expect((await call(c, 'agent', 'readOverview', {}, ROUND + 8 * DAY)).recent_suggestions).toEqual([]);
   });
 
   it('passes the items a fix run may only explain through the IDL, and takes their explanation', async () => {

@@ -405,6 +405,7 @@ describe("Home's self-test item", () => {
       code: 'not_yet_available',
       fixes: [],
       explain: [],
+      suggestions: [],
     });
   });
 
