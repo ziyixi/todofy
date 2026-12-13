@@ -277,8 +277,8 @@ SAFETY_BUDGET = "10"
         self.assertEqual(updated, expected + recorded)
 
     def test_only_the_images_baked_audiences_need_no_worker(self):
-        # The inference gateway's and the console's: Newsletter's image bakes it before the console Worker takes it.
-        for name in ("codex-gateway", "newsletter-console", "unregistered-vps"):
+        # The inference gateway's, KV store's and the console's: Newsletter's image bakes it before its Worker takes it.
+        for name in ("codex-gateway", "kv-store", "newsletter-console", "unregistered-vps"):
             root = self.fixture()
             baseline = generate.generated_files(root)["demo/wrangler.toml"]
             (root / "config/resources.toml").write_text(
