@@ -203,6 +203,7 @@ jobs:
       K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
     permissions:
       contents: read
       checks: read # the private release reads the commit's checks
