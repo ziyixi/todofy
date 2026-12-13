@@ -22,17 +22,22 @@
 // parsed input first 6.3-6.6 (6.1-6.6), warm 2.9 (truncating and serialising the text dominates both). The first build
 // runs the codec's code paths and reads the contract's rules from the descriptors for the first time. With nine of the
 // ten cores busy (`yes`), 3 of 3 runs passed: most calibrations were disturbed and the profiles lost samples, so the
-// numbers read low (tools/workerd-cpu/README.md). These bounds are not the Free 10 ms (no Worker request builds an
-// event) but a regression gate on the codec, one for the three cases, which run the same codec paths: COLD_BOUND_MS is
-// 9.5 ms, about 1.5 times the largest first build, and WARM_BOUND_MS 4.5 ms. An injected 5 ms more in an isolate's
-// first build failed the largest case in 3 of 3 runs (11.6-11.7); the smaller cases then read 7.7-9.0 and passed.
+// numbers read low (tools/workerd-cpu/README.md).
+//
+// These bounds are not the Free 10 ms (no Worker request builds an event) but a regression gate on the codec, one for
+// the three cases, which run the same codec paths. On fast GitHub x86_64 runners (speed 1.16-1.33, 2026-12-13), warm
+// medians matched the reference machine (2.87 ms on largest_parsed), while cold runs read higher relative to the warm
+// calibration (4.56 / 6.07 / 9.54 reference ms across the three cases when fetch also called structuredClone(mail) on
+// the 1 MiB fixture). Deep-freezing the fixtures at startup removes that synthetic clone from the measured handler
+// while still catching any mutation of parsed mail, and COLD_BOUND_MS = 11.0 keeps runner headroom while failing an
+// injected 5 ms cold regression; WARM_BOUND_MS stays 4.5 ms.
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { bundle, startIsolate } from './isolate.mjs';
 
 /** The bound of an isolate's first build of an event (median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 9.5;
+const COLD_BOUND_MS = 11.0;
 /** The bound of a warm build (the median of COLD_ISOLATES isolates' warm medians), in reference milliseconds. */
 const WARM_BOUND_MS = 4.5;
 const RUNS = 11;
@@ -42,16 +47,17 @@ const ENTRY = `
   import { buildPayload, syntheticTestMail } from './src/native/pipeline';
   const base = syntheticTestMail();
   const attachment = n => ({ part_id: String(n), filename: 'f' + n + '.txt', content_type: 'text/plain', size: 8, storage_status: 'stored' });
-  const mails = {
+  const freeze = value => (value && typeof value === 'object' ? (Object.values(value).forEach(freeze), Object.freeze(value)) : value);
+  const mails = freeze({
     connection_test: base,
     attachments_105: { ...base, subject: 'Many small files', attachments: Array.from({ length: 105 }, (_, n) => attachment(n + 1)) },
     largest_parsed: { ...base, subject: 'Quarterly report', text: '\\u0001'.repeat(155000) + 'y'.repeat(1048576 - 155000),
       attachments: Array.from({ length: 105 }, (_, n) => attachment(n + 1)) },
-  };
+  });
   export default { async fetch(request) {
     const mail = mails[new URL(request.url).pathname.slice(1)];
     const payload = buildPayload({ eventID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff', messageID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
-      receivedAt: '2026-10-01T08:00:00.000Z', parsed: structuredClone(mail), address: 'inbox@mail.example.org' });
+      receivedAt: '2026-10-01T08:00:00.000Z', parsed: mail, address: 'inbox@mail.example.org' });
     return new Response(String(payload.length));
   } };`;
 
