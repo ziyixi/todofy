@@ -127,6 +127,7 @@ jobs:
       PRIVATE_DEPLOY_VARS: ${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
       PRIVATE_RECOVERY_SECRETS: ${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}
+      FLEET_REPORT_HMAC_KEY: ${{ inputs.operation == 'graph-release' && vars.KV_STORE_DEPLOY_ENABLED == 'true' && secrets.FLEET_REPORT_HMAC_KEY || '' }}
     permissions:
       contents: read
       checks: read # the private release reads the commit's checks

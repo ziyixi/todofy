@@ -122,10 +122,9 @@ class BootstrapBoundaries(unittest.TestCase):
             "newsletter-data": "newsletter/data",
             "newsletter-auth": "newsletter/auth",
             "newsletter-config": "newsletter/config",
-            "kv-store-data": "kv-store",
         }
-        self.assertEqual(set(claims), set(expected))
-        self.assertEqual(len(volumes), 6)
+        self.assertEqual(set(claims), set(expected) | {"kv-store-data"})
+        self.assertEqual(len(volumes), 5)
         for name, directory in expected.items():
             claim = claims[name]
             volume = volumes[claim["spec"]["volumeName"]]
@@ -140,6 +139,13 @@ class BootstrapBoundaries(unittest.TestCase):
                 {"path": "/srv/todofy/" + directory, "type": "Directory"},
             )
             self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
+        kv_claim = claims["kv-store-data"]
+        self.assertEqual(kv_claim["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(kv_claim["spec"]["storageClassName"], "local-path")
+        self.assertEqual(kv_claim["spec"]["accessModes"], ["ReadWriteOnce"])
+        self.assertNotIn("volumeName", kv_claim["spec"])
+        standalone = yaml.safe_load((ROOT / "k3s/kv-store-storage/pvc.yaml").read_text())
+        self.assertEqual(standalone, kv_claim)
 
     def test_observer_cronjob_uses_image_and_only_fixed_nonroot_metadata_mounts(self):
         values = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))

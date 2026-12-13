@@ -8,6 +8,7 @@ import hmac
 import json
 import pathlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from fastapi import Request
@@ -21,8 +22,21 @@ from ziyixi_proto.rpc_status import RpcError
 
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+REPORT_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 TOKEN_PREFIX = "kv_"
+KV_BEARER_INFO_PREFIX = b"todofy kv-store bearer v1:"
 BUILD_INFO_FILE = pathlib.Path(__file__).with_name("build-info.json")
+
+
+def derive_namespace_token(report_key: str, namespace: str) -> str:
+    """Deterministically derives a single-namespace Bearer token (`kv_<64-hex>`) via RFC 5869 HKDF-SHA256."""
+    if REPORT_KEY_RE.fullmatch(report_key) is None:
+        raise ValueError("report_key_invalid")
+    if not NAMESPACE_RE.fullmatch(namespace):
+        raise ValueError(f"Invalid namespace: {namespace!r}")
+    prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
+    okm = hmac.new(prk, KV_BEARER_INFO_PREFIX + namespace.encode("utf-8") + b"\x01", hashlib.sha256).digest()
+    return TOKEN_PREFIX + okm.hex()
 
 
 @dataclass(frozen=True)
@@ -84,6 +98,29 @@ class TokenPolicy:
     @classmethod
     def from_file(cls, path: pathlib.Path) -> TokenPolicy:
         return cls.from_json(path.read_text(encoding="utf-8"))
+
+    @classmethod
+    def from_derived_namespaces(
+        cls,
+        report_key: str,
+        namespaces: Iterable[str],
+        *,
+        quotas: dict[str, int] | None = None,
+    ) -> TokenPolicy:
+        """Builds a TokenPolicy whose per-namespace Bearer tokens are derived via HKDF-SHA256 from `report_key`."""
+        grants: list[NamespaceGrant] = []
+        seen: set[str] = set()
+        for raw in namespaces:
+            ns = raw.strip()
+            if not ns or ns in seen:
+                continue
+            seen.add(ns)
+            token = derive_namespace_token(report_key, ns)
+            digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+            grants.append(NamespaceGrant(namespace=ns, token_sha256s=(digest,), quota_bytes=(quotas or {}).get(ns)))
+        if not grants:
+            raise ValueError("No namespaces configured for derived token policy")
+        return cls(grants)
 
     def authenticate_bearer(self, authorization: str | None) -> str:
         """Verifies `Bearer kv_<token>` in constant time across all configured digests and returns namespace."""

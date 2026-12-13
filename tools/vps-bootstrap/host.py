@@ -170,7 +170,6 @@ def migrate(state_root: str | Path, old_paths: dict[str, str], sha: str) -> None
             os.chown(path, 10001, 10001)
     directory(root / "platform", uid=10001, gid=10001, mode=0o700)
     directory(root / "observer", uid=10001, gid=10001, mode=0o700)
-    directory(root / "kv-store", uid=10001, gid=10001, mode=0o700)
     write_file(
         marker,
         json.dumps({"schema_version": 1, "source_sha": sha}, sort_keys=True).encode(),

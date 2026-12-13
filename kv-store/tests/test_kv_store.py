@@ -422,6 +422,46 @@ class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(pub_search.status_code, 200)
                 self.assertEqual([h["key"] for h in pub_search.json()["hits"]], ["note/1"])
 
+    def test_derived_namespace_tokens_and_load_policy_fallback(self) -> None:
+        from ziyixi_proto.rpc_status import RpcError
+
+        from kv_store.__main__ import _load_policy
+        from kv_store.auth import derive_namespace_token
+
+        report_key = "a" * 64
+        tok_archive = derive_namespace_token(report_key, "private-archive")
+        tok_default = derive_namespace_token(report_key, "default")
+        self.assertTrue(tok_archive.startswith("kv_"))
+        self.assertEqual(len(tok_archive), 67)
+        self.assertNotEqual(tok_archive, tok_default)
+        # Distinct from Storage backup key domain separation.
+        self.assertNotEqual(tok_archive, kv_storage_key(report_key))
+
+        with patch.dict(
+            "os.environ",
+            {"FLEET_REPORT_HMAC_KEY": report_key, "KV_DERIVED_NAMESPACES": "private-archive, default"},
+            clear=True,
+        ):
+            policy = _load_policy()
+        self.assertEqual(policy.authenticate_bearer(f"Bearer {tok_archive}"), "private-archive")
+        self.assertEqual(policy.authenticate_bearer(f"Bearer {tok_default}"), "default")
+        with self.assertRaises(RpcError):
+            policy.authenticate_bearer("Bearer kv_" + "0" * 64)
+
+        # Explicit KV_TOKEN_POLICY_JSON overrides derived namespaces.
+        explicit = json.dumps({"namespaces": {"custom": {"token_sha256": _sha256_hex(TOKEN_ALPHA)}}})
+        with patch.dict(
+            "os.environ",
+            {
+                "FLEET_REPORT_HMAC_KEY": report_key,
+                "KV_DERIVED_NAMESPACES": "private-archive",
+                "KV_TOKEN_POLICY_JSON": explicit,
+            },
+            clear=True,
+        ):
+            override = _load_policy()
+        self.assertEqual(override.authenticate_bearer(f"Bearer {TOKEN_ALPHA}"), "custom")
+
 
 if __name__ == "__main__":
     unittest.main()

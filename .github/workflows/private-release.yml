@@ -53,6 +53,9 @@ on:
       # keeps it only for the operation that needs it, and a caller that never runs that operation passes none.
       PRIVATE_RECOVERY_SECRETS:
         required: false
+      # Optional root key for single-namespace KV store Bearer token derivation; only the operation that uses it keeps it.
+      FLEET_REPORT_HMAC_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -130,6 +133,7 @@ jobs:
           PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
+          FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
