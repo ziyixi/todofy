@@ -266,6 +266,16 @@ message ReviewMeasurement {
   map<string, int32> problems = 5 [(google.api.field_behavior) = REQUIRED];
   // The assertions each check holds now, by the check's name.
   map<string, int32> held = 6 [(google.api.field_behavior) = REQUIRED];
+  // Both, by the extraction that read the link's quote (its version, e.g. x4.2; registry for registry facts).
+  map<string, Tally> by_reader = 7 [(google.api.field_behavior) = OPTIONAL];
+  // This review's verdicts on links drawn at random, by the pack's day (the last 14 days).
+  map<string, Tally> by_day = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The verdicts not supported on links the graph still shows (formal or inferred, no check holds them), by problem.
+  map<string, int32> in_graph_problems = 9 [(google.api.field_behavior) = OPTIONAL];
+  // Verdicts on held assertions, by the check that holds them now (released: no check holds it any more).
+  map<string, Tally> held_judged = 10 [(google.api.field_behavior) = OPTIONAL];
+  // Both, on the links of the sample no check holds now: the precision of what the graph shows today.
+  Tally in_graph = 11 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The relations the extraction's gates dropped since the pack before (the first pack: the week before).
