@@ -8,8 +8,11 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
 - **Single SQLite WAL engine (`src/kv_store/engine.py`)**:
   - `kv_entries` (`WITHOUT ROWID`, keyed by `(namespace, key)`) stores values up to 64 KiB inline; larger payloads
     transparently spill to content-addressed files under `<data-dir>/blobs/<sha256[:2]>/<sha256>` with SHA-256
-    verification and bounded local LRU eviction (never evicting blobs not yet confirmed uploaded to `Storage`).
-  - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) with SHA-256 integrity checks.
+    verification, per-namespace blob ownership (`kv_namespace_blobs`), and bounded local LRU eviction (never evicting
+    blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count toward namespace quota and expire
+    after 24 hours.
+  - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) on a worker thread (never blocking
+    `/healthz`) with SHA-256 integrity checks.
   - Per-namespace `FTS5` virtual table (`kv_fts`) provides full-text search with strict server-side literal quoting to
     prevent FTS5 operator injection.
   - Per-namespace byte quotas and monotonic `dirty_seq` tracking.
@@ -21,18 +24,20 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     low-latency in-cluster jobs.
   - By default, per-namespace Bearer tokens for declared `KV_DERIVED_NAMESPACES` are derived deterministically via
     RFC 5869 HKDF-SHA256 from `FLEET_REPORT_HMAC_KEY` (`info = "todofy kv-store bearer v1:<namespace>"`), requiring no
-    manual per-host Secret; downstream callers receive only their own single-namespace derived token, never the root key.
+    manual per-host Secret (and accepting optional `FLEET_REPORT_HMAC_KEY_PREVIOUS` during key rotation); downstream
+    callers receive only their own single-namespace derived token, never the root key.
     An explicit `KV_TOKEN_POLICY_FILE` or `KV_TOKEN_POLICY_JSON` overrides derived grants when present.
 - **Create-only deduplicated backups (`src/kv_store/sync.py`)**:
   - Derives its `Storage` application key via HKDF-SHA256 from `FLEET_REPORT_HMAC_KEY` (`info = "todofy storage kv-backup v1"`)
-    and uploads via `packages/py-jobkit` `StorageObjects` with zero delete rights.
-  - Hourly `flush-delta` sends zero HTTP requests when `dirty_seq == flushed_seq`; otherwise uploads only newly
-    referenced blobs + a gzipped delta log + `manifests/<YYYY-MM-DDTHHMMSSZ>-delta.json`.
-  - Daily `snapshot-base` creates a WAL-consistent SQLite backup, deduplicates against already-uploaded blobs, and
-    commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`. Rolling retention and garbage collection run exclusively in
-    Cloudflare `StorageState`'s Alarm (`kv-copy.ts`) with a 14-day `.storage-trash/` grace period.
-  - Empty-disk `restore` replays the latest base snapshot plus subsequent deltas, checks `PRAGMA integrity_check`, and
-    rebuilds `kv_fts`.
+    and uploads via `packages/py-jobkit` `StorageObjects` with zero delete rights, serialized by `<data-dir>/.sync.lock`.
+  - Hourly `flush-delta` sends zero HTTP requests when `dirty_seq == flushed_seq`; otherwise streams bounded changelog
+    pages (`<= 5,000` rows / `<= 16 MiB` raw per compressed chunk) + newly referenced blobs + `manifests/<YYYY-MM-DDTHHMMSSZ>-delta.json`,
+    advancing `flushed_seq` only if `last_base_manifest` did not change.
+  - Daily `snapshot-base` creates a WAL-consistent SQLite backup in `<data-dir>/.tmp-base-*`, slices it into `16 MiB`
+    page-aligned gzip chunks (deduplicating unchanged page ranges across days while staying well below `Storage`'s
+    `32 MiB` object ceiling), and commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`.
+  - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
+    and rebuilds `kv_fts`.
 
 ## Verification
 

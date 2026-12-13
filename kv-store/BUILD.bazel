@@ -196,6 +196,8 @@ oci_image(
         "PATH": "/opt/kv-store/.venv/bin:$PATH",
         "PYTHONPATH": "/opt/kv-store/app",
         "HOME": "/home/kv-store",
+        "TMPDIR": "/tmp",
+        "SQLITE_TMPDIR": "/tmp",
     },
     exposed_ports = [
         "8080",

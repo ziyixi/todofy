@@ -296,3 +296,37 @@ class BootstrapBoundaries(unittest.TestCase):
                 "connector",
             },
         )
+
+    def test_readonly_rootfs_containers_declare_writable_scratch_mounts(self):
+        for manifest in sorted((ROOT / "k3s/newsletter").glob("*.yaml")):
+            for resource in yaml.safe_load_all(manifest.read_text()):
+                if not isinstance(resource, dict):
+                    continue
+                kind = resource.get("kind")
+                if kind == "Deployment":
+                    pod = resource["spec"]["template"]["spec"]
+                elif kind == "CronJob":
+                    pod = resource["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+                else:
+                    continue
+                volumes = {item["name"]: item for item in pod.get("volumes", [])}
+                for container in [*pod.get("initContainers", []), *pod.get("containers", [])]:
+                    sec = container.get("securityContext") or {}
+                    if not sec.get("readOnlyRootFilesystem"):
+                        continue
+                    writable = {
+                        item["mountPath"]: item
+                        for item in container.get("volumeMounts", [])
+                        if not item.get("readOnly")
+                    }
+                    self.assertTrue(
+                        writable,
+                        f"{manifest.name}:{resource['metadata']['name']}:{container['name']} has no writable mount",
+                    )
+                    if resource["metadata"]["name"].startswith("kv-store"):
+                        self.assertIn("/tmp", writable)
+                        tmp_vol = volumes[writable["/tmp"]["name"]]
+                        self.assertEqual(tmp_vol["emptyDir"], {"sizeLimit": "64Mi"})
+                        envs = {item["name"]: item.get("value") for item in container.get("env", [])}
+                        self.assertEqual(envs.get("TMPDIR"), "/tmp")
+                        self.assertEqual(envs.get("SQLITE_TMPDIR"), "/tmp")
