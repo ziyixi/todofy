@@ -289,6 +289,7 @@ source_audit_files(deps = [
     "//proto/fleet/ui/v1:source_audit_files",
     "//proto/graph/query/v1:source_audit_files",
     "//proto/graph/review/v1:source_audit_files",
+    "//proto/kvstore/v1:source_audit_files",
     "//proto/links/ui/v1:source_audit_files",
     "//proto/mailhero/ui/v2:source_audit_files",
     "//proto/mailhero/webhook/v1:source_audit_files",

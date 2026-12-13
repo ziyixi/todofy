@@ -110,6 +110,14 @@ enum NodeKind {
   NODE_KIND_TECHNOLOGY = 8;
   // A country, region, city or site, as a location.
   NODE_KIND_PLACE = 9;
+  // A named individual (historical or living).
+  NODE_KIND_PERSON = 10;
+  // A named scientific theory, philosophical doctrine, artistic movement or abstract concept.
+  NODE_KIND_CONCEPT = 11;
+  // A named creative, scholarly, legal or cultural work (book, paper, film, law, ruling).
+  NODE_KIND_WORK = 12;
+  // A physical, biological, geological or astronomical entity, species or chemical compound.
+  NODE_KIND_NATURAL_ENTITY = 13;
 }
 
 // Where a node stands in the graph.
@@ -180,6 +188,30 @@ enum Predicate {
   PREDICATE_LOCATED_IN = 24;
   // The subject does business or operates in the object place.
   PREDICATE_OPERATES_IN = 25;
+  // The subject is a structural, physical or institutional part of the object.
+  PREDICATE_PART_OF = 26;
+  // The subject is a concrete instance of the object concept or class.
+  PREDICATE_INSTANCE_OF = 27;
+  // The subject directly causes or triggers the object.
+  PREDICATE_CAUSES = 28;
+  // The subject enables or makes possible the object.
+  PREDICATE_ENABLES = 29;
+  // The subject inhibits, disrupts or constrains the object.
+  PREDICATE_INHIBITS = 30;
+  // The subject work, invention or theory was created by the object.
+  PREDICATE_CREATED_BY = 31;
+  // The subject organization, school or movement was founded by the object.
+  PREDICATE_FOUNDED_BY = 32;
+  // The subject is derived or adapted from the object.
+  PREDICATE_DERIVED_FROM = 33;
+  // The subject was intellectually, artistically or scientifically influenced by the object.
+  PREDICATE_INFLUENCED_BY = 34;
+  // The subject succeeded or followed the object predecessor.
+  PREDICATE_PRECEDED_BY = 35;
+  // The subject endorses, defends or backs the object.
+  PREDICATE_SUPPORTS = 36;
+  // The subject criticizes, overturns or opposes the object.
+  PREDICATE_OPPOSES = 37;
 }
 
 // Whether the evidence says the relation holds.
@@ -202,6 +234,8 @@ enum OriginKind {
   ORIGIN_KIND_STATED = 1;
   // Rules derived it from other links.
   ORIGIN_KIND_INFERRED = 2;
+  // Written deterministically from a structured authoritative registry.
+  ORIGIN_KIND_REGISTRY = 3;
 }
 
 // Which of a thing's links to list.

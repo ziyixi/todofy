@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway"), required=True)
+parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway", "kv-store"), required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--manifest", type=Path, required=True)
 args = parser.parse_args()
@@ -118,6 +118,28 @@ elif args.service == "codex-gateway":
             "-",
         ],
         source=(root / "codex-gateway/tests/image_probe.py").read_bytes(),
+    )
+elif args.service == "kv-store":
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--platform",
+            "linux/amd64",
+            "--pull",
+            "never",
+            "--network",
+            "none",
+            "--env",
+            "EXPECTED_SHA=" + sha,
+            "--entrypoint",
+            "python",
+            image_id,
+            "-",
+        ],
+        source=(root / "kv-store/tests/image_probe.py").read_bytes(),
     )
 else:
     identity = json.loads(

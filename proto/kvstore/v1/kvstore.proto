@@ -1,0 +1,304 @@
+// The VPS shared KV & blob store machine transport (kv-store).
+// Bearer credentials select a single server-owned namespace; public ingress over the platform tunnel also
+// verifies a Cloudflare Access service-token JWT before reading any request byte.
+// Binary blobs (> 64 KiB) use PUT/GET /api/kv/v1/blobs/{sha256} with application/octet-stream and
+// SHA-256 verification; structured KV, scan, blob stat, and FTS5 search use these wire JSON messages.
+syntax = "proto3";
+
+package kvstore.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "KvstoreProto";
+option java_package = "science.ziyixi.kvstore.v1";
+option (common.wire.v1.formats) = {
+  name: "Key"
+  pattern: "[A-Za-z0-9_.:/-]{1,512}"
+  max_length: 512
+  description: "A namespace-relative ASCII KV key."
+};
+option (common.wire.v1.formats) = {
+  name: "Prefix"
+  pattern: "[A-Za-z0-9_.:/-]{0,512}"
+  max_length: 512
+  description: "A namespace-relative ASCII key prefix, including empty."
+};
+option (common.wire.v1.formats) = {
+  name: "Sha256"
+  pattern: "[0-9a-f]{64}"
+  max_length: 64
+  description: "Lower-case hexadecimal SHA-256 content digest."
+};
+option (common.wire.v1.formats) = {
+  name: "Cursor"
+  pattern: "[A-Za-z0-9_.:/-]{0,512}"
+  max_length: 512
+  description: "Last returned key for key-ordered pagination, or empty."
+};
+option (common.wire.v1.formats) = {
+  name: "SearchQuery"
+  pattern: "[\\s\\S]{1,256}"
+  max_length: 256
+  description: "Plain full-text search phrase; server strictly quotes before passing to FTS5."
+};
+
+// A stored key-value record inside the authenticated namespace.
+message KvItem {
+  // Relative key in the caller's namespace.
+  string key = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Key"
+  ];
+  // Base64-encoded value bytes when stored inline and requested; empty when omitted or blob-referenced.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: Todofy wire JSON profile omits protobuf bytes; explicit base64 string keeps codec parity. --)
+  string value_base64 = 2 [(google.api.field_behavior) = OPTIONAL];
+  // SHA-256 digest of the raw value or referenced content-addressed blob.
+  string sha256 = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Sha256"
+  ];
+  // Uncompressed byte length of the value or blob.
+  int32 size_bytes = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 33554432
+  ];
+  // True when value bytes reside in the content-addressed blob store rather than inline.
+  bool is_blob = 5 [(google.api.field_behavior) = REQUIRED];
+  // Last modification timestamp in Unix milliseconds.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: machine SQLite millisecond epoch timestamp matches storage row column directly. --)
+  double updated_ms = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// POST /api/kv/v1/batch-get.
+// (-- api-linter: core::0231::request-parent-field=disabled
+//     api-linter: core::0231::request-names-field=disabled
+//     api-linter: core::0231::request-unknown-fields=disabled
+//     aip.dev/not-precedent: namespace is bound by Bearer token; keys are namespace-relative ASCII keys. --)
+message BatchGetRequest {
+  // Keys to read from the authenticated namespace, at most 128 per call.
+  repeated string keys = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128,
+    (common.wire.v1.field).format = "Key"
+  ];
+}
+
+// Found records and keys absent from the namespace.
+// (-- api-linter: core::0231::response-resource-field=disabled
+//     api-linter: core::0231::response-unknown-fields=disabled
+//     aip.dev/not-precedent: machine batch transport separates found items and missing keys. --)
+message BatchGetResponse {
+  // Matching items in request order.
+  repeated KvItem items = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128
+  ];
+  // Requested keys that did not exist.
+  repeated string missing_keys = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128,
+    (common.wire.v1.field).format = "Key"
+  ];
+}
+
+// One upsert item in a batch write.
+message PutEntry {
+  // Relative key in the caller's namespace.
+  string key = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Key"
+  ];
+  // Base64-encoded raw value bytes (inline up to 64 KiB; larger payloads transparently spill to CAS blob).
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: Todofy wire JSON profile omits protobuf bytes; explicit base64 string keeps codec parity. --)
+  string value_base64 = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Optional pre-uploaded blob SHA-256 reference when writing a blob pointer without resending bytes.
+  string blob_sha256 = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Sha256"
+  ];
+  // Optional plain text indexed in the namespace FTS5 index for full-text search.
+  string fts_text = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// POST /api/kv/v1/batch-put.
+message BatchPutRequest {
+  // Entries to upsert atomically inside one SQLite transaction, at most 128 per call.
+  repeated PutEntry entries = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128
+  ];
+}
+
+// Confirmation of an atomic batch upsert.
+message BatchPutResponse {
+  // Number of entries written.
+  int32 written = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Monotonic dirty sequence after this write.
+  double dirty_seq = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// POST /api/kv/v1/batch-delete.
+// (-- api-linter: core::0235::request-parent-field=disabled
+//     api-linter: core::0235::request-names-field=disabled
+//     api-linter: core::0235::request-unknown-fields=disabled
+//     aip.dev/not-precedent: namespace is bound by Bearer token; keys are namespace-relative ASCII keys. --)
+message BatchDeleteRequest {
+  // Keys to delete from the authenticated namespace, at most 128 per call.
+  repeated string keys = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128,
+    (common.wire.v1.field).format = "Key"
+  ];
+}
+
+// Confirmation of an atomic batch delete.
+// (-- api-linter: core::0235::response-resource-field=disabled
+//     aip.dev/not-precedent: machine batch delete returns deleted count and dirty sequence. --)
+message BatchDeleteResponse {
+  // Number of existing keys removed.
+  int32 deleted = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Monotonic dirty sequence after this delete.
+  double dirty_seq = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// POST /api/kv/v1/scan.
+message ScanRequest {
+  // Optional key prefix filter.
+  string prefix = 1 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Prefix"
+  ];
+  // Exclusive starting key cursor returned by the previous page.
+  string cursor = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Cursor"
+  ];
+  // Page size; zero defaults to 100, capped at 500.
+  int32 limit = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 500
+  ];
+  // When true, inline value_base64 is populated for non-blob records.
+  bool include_values = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Key-ordered scan page.
+message ScanResponse {
+  // Matching records in ascending key order.
+  repeated KvItem items = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 500
+  ];
+  // Empty when no further keys match.
+  string next_cursor = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Cursor"
+  ];
+}
+
+// POST /api/kv/v1/blobs/stat.
+message StatBlobsRequest {
+  // Content-addressed blob digests to check, at most 128 per call.
+  repeated string sha256s = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128,
+    (common.wire.v1.field).format = "Sha256"
+  ];
+}
+
+// Presence and size metadata for one blob digest.
+message BlobStat {
+  // Blob SHA-256 digest.
+  string sha256 = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Sha256"
+  ];
+  // True when bytes are currently resident in local disk cache.
+  bool present_local = 2 [(google.api.field_behavior) = REQUIRED];
+  // True when known in the namespace metadata (local or remote backed up).
+  bool known = 3 [(google.api.field_behavior) = REQUIRED];
+  // Stored byte length, or zero if unknown.
+  int32 size_bytes = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 33554432
+  ];
+}
+
+// Batch blob existence answer.
+message StatBlobsResponse {
+  // One stat entry per requested digest, in request order.
+  repeated BlobStat stats = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 128
+  ];
+}
+
+// POST /api/kv/v1/search.
+// (-- api-linter: core::0158::request-page-size-field=disabled
+//     api-linter: core::0158::request-page-token-field=disabled
+//     aip.dev/not-precedent: bounded top-k BM25 FTS5 query without opaque pagination cursor. --)
+message SearchTextRequest {
+  // Optional key prefix scope.
+  string prefix = 1 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Prefix"
+  ];
+  // Plain search text (strictly quoted on the server to prevent FTS5 operator injection).
+  string query = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "SearchQuery"
+  ];
+  // Maximum hits to return; zero defaults to 20, capped at 100.
+  int32 limit = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 100
+  ];
+}
+
+// One full-text search hit.
+message SearchHit {
+  // Matching record key.
+  string key = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Key"
+  ];
+  // Matched text snippet from FTS5.
+  string snippet = 2 [(google.api.field_behavior) = REQUIRED];
+  // BM25 rank score (more negative means stronger match in SQLite FTS5).
+  double rank = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Full-text search response.
+// (-- api-linter: core::0158::response-next-page-token-field=disabled
+//     aip.dev/not-precedent: bounded top-k BM25 FTS5 query without opaque pagination cursor. --)
+message SearchTextResponse {
+  // Ranked hits in the authenticated namespace.
+  repeated SearchHit hits = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}

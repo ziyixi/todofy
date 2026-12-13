@@ -19,7 +19,7 @@ python_runtime_tree = rule(
     implementation = _runtime_tree_impl,
     attrs = {
         "base": attr.label(allow_single_file = True, mandatory = True),
-        "service": attr.string(values = ["codex-gateway", "newsletter", "platform"], mandatory = True),
+        "service": attr.string(values = ["codex-gateway", "kv-store", "newsletter", "platform"], mandatory = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:runtime_tree"), executable = True, cfg = "exec"),
     },
 )
@@ -56,6 +56,15 @@ gateway_image_identity = rule(
         "profile": attr.label(allow_single_file = True, mandatory = True),
         "resources": attr.label(allow_single_file = True, mandatory = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:gateway_identity"), executable = True, cfg = "exec"),
+    },
+)
+
+kv_store_image_identity = rule(
+    implementation = _image_identity_impl,
+    attrs = {
+        "profile": attr.label(allow_single_file = True, mandatory = True),
+        "resources": attr.label(allow_single_file = True, mandatory = True),
+        "_tool": attr.label(default = Label("//tools/bazel/images:kv_store_identity"), executable = True, cfg = "exec"),
     },
 )
 
