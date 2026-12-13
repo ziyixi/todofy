@@ -22,7 +22,7 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jobkit import Response as JobResponse
-from jobkit import StorageObjects
+from jobkit import StorageObjects, content_hash
 from ziyixi_access import AccessVerifier
 
 from kv_store.auth import NamespaceGrant, TokenPolicy
@@ -49,9 +49,12 @@ def _sha256_hex(raw: bytes | str) -> str:
 class FakeStorageServer:
     """In-memory create-only Storage server compatible with `jobkit.StorageObjects`."""
 
-    def __init__(self, expected_key: str) -> None:
+    def __init__(self, expected_key: str, *, proven_backup: str | None = None) -> None:
         self.expected_key = expected_key
+        self.proven_backup = proven_backup
         self.objects: dict[str, bytes] = {}
+        self.revisions: dict[str, str] = {}
+        self._rev_seq = 0
         self.calls: list[tuple[str, str]] = []
 
     def transport(
@@ -80,13 +83,29 @@ class FakeStorageServer:
                 offset += size
                 if key in self.objects:
                     return JobResponse(status=409, body=b"exists")
+                self._rev_seq += 1
                 self.objects[key] = chunk
+                self.revisions[key] = f"rev{self._rev_seq}"
             return JobResponse(status=200, body=b"{}")
         if method == "POST" and url.endswith("/api/storage/v1/list"):
             req_body = json.loads((data or b"{}").decode("utf-8"))
             prefix = str(req_body.get("prefix", ""))
-            matched = [{"key": key} for key in sorted(self.objects) if key.startswith(prefix)]
-            return JobResponse(status=200, body=json.dumps({"objects": matched, "next_cursor": ""}).encode("utf-8"))
+            matched = [
+                {
+                    "key": key,
+                    "revision": self.revisions.setdefault(key, "rev0"),
+                    "size_bytes": len(self.objects[key]),
+                    "content_hash": content_hash(self.objects[key]),
+                }
+                for key in sorted(self.objects)
+                if key.startswith(prefix)
+            ]
+            resp_headers = {"x-storage-proven-backup": self.proven_backup} if self.proven_backup else {}
+            return JobResponse(
+                status=200,
+                headers=resp_headers,
+                body=json.dumps({"objects": matched, "next_cursor": ""}).encode("utf-8"),
+            )
         if method == "GET" and "/api/storage/v1/content?key=" in url:
             key = url.split("key=", 1)[1].replace("%2F", "/")
             if key not in self.objects:
@@ -341,6 +360,59 @@ class KvEngineAndSyncTests(unittest.TestCase):
             self.assertFalse(restored.stat_blobs([staged_sha], namespace="alpha")[0].known)
         finally:
             restored.close()
+
+    def test_snapshot_base_emits_rolling_cleanup_manifest_and_pins_proven_backup(self) -> None:
+        report_key = "c" * 64
+        key = kv_storage_key(report_key)
+        server = FakeStorageServer(key)
+        storage = StorageObjects("https://storage.example.test", key, transport=server.transport)
+        engine = KvEngine(self.root / "rolling-data", clock_ms=self._tick)
+        try:
+            base_keys: list[str] = []
+            for day in range(1, 10):
+                blob = f"day-{day}-blob-".encode() * 6000
+                engine.batch_put("alpha", [PutSpec(key="active-doc", value=blob)])
+                res = snapshot_base(engine, storage, now=1_797_000_000 + day * 86_400)
+                base_keys.append(res["manifest"])
+                if day == 1:
+                    # Pin Day 1 as the drill-proven backup reported by Storage on list responses.
+                    server.proven_backup = res["manifest"]
+
+            cleanup_keys = sorted(k for k in server.objects if k.startswith(".storage-cleanup/"))
+            self.assertGreaterEqual(len(cleanup_keys), 1)
+            latest_cleanup = json.loads(server.objects[cleanup_keys[-1]].decode("utf-8"))
+            self.assertEqual(latest_cleanup["format"], "storage-cleanup-v1")
+            self.assertEqual(latest_cleanup["namespace"], "kv-copies")
+            root_keys = [r["key"] for r in latest_cleanup["roots"]]
+            # Newest base (Day 9) and drill-proven base (Day 1) are both protected roots.
+            self.assertEqual(root_keys, [base_keys[-1], base_keys[0]])
+            entry_keys = {e["key"] for e in latest_cleanup["entries"]}
+            # Days 2 is expired (keep=7 keeps Days 3..9, plus pinned Day 1); Day 1 and Days 3..9 are never retired!
+            self.assertIn(base_keys[1], entry_keys)
+            self.assertNotIn(base_keys[0], entry_keys)
+            for kept_base in base_keys[2:]:
+                self.assertNotIn(kept_base, entry_keys)
+
+            # Inject >1,000 orphan objects to verify bounded multi-batch draining without manual intervention.
+            for idx in range(1050):
+                sha = f"{idx + 10_000:064x}"
+                obj_key = f"objects/{sha}"
+                server.objects[obj_key] = b"orphan"
+                server.revisions[obj_key] = f"rev-orphan-{idx}"
+
+            drain1 = snapshot_base(engine, storage, now=1_797_000_000 + 10 * 86_400)
+            self.assertEqual(drain1["cleanup_entries"], 1000)
+            drain1_doc = json.loads(server.objects[drain1["cleanup_manifest"]].decode("utf-8"))
+            self.assertLessEqual(len(server.objects[drain1["cleanup_manifest"]]), 256 * 1024)
+            # Simulate Storage moving Batch 1 entries into .storage-trash/.
+            for entry in drain1_doc["entries"]:
+                server.objects.pop(entry["key"], None)
+
+            drain2 = snapshot_base(engine, storage, now=1_797_000_000 + 11 * 86_400)
+            self.assertGreater(drain2["cleanup_entries"], 0)
+            self.assertLess(drain2["cleanup_entries"], 200)
+        finally:
+            engine.close()
 
 
 class KvHttpAndAuthTests(unittest.IsolatedAsyncioTestCase):

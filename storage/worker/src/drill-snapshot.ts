@@ -62,8 +62,12 @@ export function snapshotFiles(manifest: Record<string, unknown>, backup: string)
   return files;
 }
 
-/** The names of the folders right under `path` (at most MAX_LIST_PAGES pages); null when `path` is not there. */
-export async function folderNames(dropbox: Pick<Dropbox, 'json'>, path: string): Promise<string[] | null> {
+/** The names of the entries of `tag` right under `path` (at most MAX_LIST_PAGES pages); null when `path` is not there. */
+async function entryNames(
+  dropbox: Pick<Dropbox, 'json'>,
+  path: string,
+  tag: 'folder' | 'file',
+): Promise<string[] | null> {
   let answer: Record<string, unknown>;
   try {
     answer = await dropbox.json('files/list_folder', { path, recursive: false, include_deleted: false, limit: 2000 });
@@ -75,11 +79,19 @@ export async function folderNames(dropbox: Pick<Dropbox, 'json'>, path: string):
   for (let page = 1; ; page += 1) {
     if (!Array.isArray(answer.entries)) throw new Error('PROVIDER_RESPONSE_INVALID');
     for (const entry of answer.entries as unknown[]) {
-      if (isRecord(entry) && entry['.tag'] === 'folder' && typeof entry.name === 'string') names.push(entry.name);
+      if (isRecord(entry) && entry['.tag'] === tag && typeof entry.name === 'string') names.push(entry.name);
     }
     if (answer.has_more !== true || page >= MAX_LIST_PAGES) return names;
     answer = await dropbox.json('files/list_folder/continue', { cursor: answer.cursor });
   }
+}
+
+export function folderNames(dropbox: Pick<Dropbox, 'json'>, path: string): Promise<string[] | null> {
+  return entryNames(dropbox, path, 'folder');
+}
+
+export function fileNames(dropbox: Pick<Dropbox, 'json'>, path: string): Promise<string[] | null> {
+  return entryNames(dropbox, path, 'file');
 }
 
 /** When a manifest says its snapshot was made, for the newest of one date; -Infinity when it does not say. */

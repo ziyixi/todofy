@@ -23,7 +23,15 @@
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { folderNames, isCount, isRecord, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
+import {
+  fileNames,
+  folderNames,
+  isCount,
+  isRecord,
+  newestSnapshot,
+  SNAPSHOT_FORMAT,
+  snapshotFiles,
+} from './drill-snapshot.ts';
 import type { Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
@@ -858,7 +866,7 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
     return null;
   };
   const newestKvBase = async (): Promise<{ backup: string; manifest: Uint8Array } | null> => {
-    const names = (await folderNames(dropbox, providerRoot(namespace) + '/manifests')) ?? [];
+    const names = (await fileNames(dropbox, providerRoot(namespace) + '/manifests')) ?? [];
     const bases = names.map((name) => 'manifests/' + name).filter((key) => KV_BASE_MANIFEST.test(key));
     for (const backup of bases.sort().reverse().slice(0, NEWEST_TRIES)) {
       const manifest = await read(backup);

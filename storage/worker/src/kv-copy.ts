@@ -1,6 +1,5 @@
 /**
- * Content-addressed deduplicated second copy (R2 `kv-copies/`) and cloud-side rolling retention (Dropbox `.storage-trash/`
- * via cleanup.ts) for the KV store's backups.
+ * Content-addressed deduplicated second copy (R2 `kv-copies/`) and R2 rolling retention for the KV store's backups.
  *
  * Layout in both Dropbox (`kv-copies`) and R2 (`storage-backups/kv-copies/`):
  *   objects/<sha256>                             immutable content-addressed blob/segment (stored ONCE across all copies)
@@ -10,28 +9,17 @@
  * Deduplication: before streaming any object from Dropbox to R2, `kvCopyStep` calls `bucket.head(KV_COPY_ROOT + key)`.
  * If R2 already holds that SHA-256 object, zero bytes are re-downloaded or re-written, keeping 7+ copies at ~1x bytes.
  *
- * Cloud-side rolling retention: the VPS backup key (`KV_BACKUP_KEY`) has ZERO delete rights. After copying a new base
- * manifest, StorageState's Alarm runs:
- *   1. `kvCopyRetention(bucket, pinned)` in R2 — keeps the newest `KV_COPY_KEEP` complete base manifests plus any
- *      drill-proven `pinned` base manifest, plus every delta newer than the oldest kept base (or pointing to a kept base),
- *      plus the union of all `objects/<sha256>` referenced by kept manifests, and deletes only unkept old manifests and
- *      unreferenced objects.
- *   2. `startKvDropboxCleanup(...)` in Dropbox — computes the same unkept manifests and unreferenced objects in Dropbox,
- *      writes a `storage-cleanup-v1` manifest under `.storage-cleanup/kv-rolling-<ts>.json` rooted at the newest base
- *      manifest, enables cleanup for `kv-copies`, and starts `cleanup.ts` so deleted objects wait 14 days in
- *      `.storage-trash/` (restorable via Home `restore_trash`) before physical purge.
+ * Retention:
+ *   - R2 second copy: after copying a new base manifest, `kvCopyRetention(bucket, pinned)` keeps the newest
+ *     `KV_COPY_KEEP` complete base manifests plus any drill-proven `pinned` base manifest, deltas attached to kept
+ *     bases, and the union of all `objects/<sha256>` referenced by kept manifests.
+ *   - Dropbox primary namespace: the KV store's own backup job publishes `.storage-cleanup/<manifest id>.json` while
+ *     holding its local sync lock, and Storage runs `cleanup.ts` under `BACKUP_ROLLING_RETENTION` (14-day
+ *     `.storage-trash/` grace period + `provenBackup` root enforcement).
  *
  * Kept free of `cloudflare:workers` so Node tests and Lean retention contract tests import it directly.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import {
-  MANIFEST_FORMAT,
-  MAX_ENTRIES,
-  manifestKey,
-  type Cleanup,
-  type Entry,
-  type Manifest as CleanupManifest,
-} from './cleanup.ts';
 import {
   DrillFailure,
   drillState,
@@ -55,7 +43,6 @@ import {
   type KvManifestObject,
 } from './kv-backup.ts';
 import { objectMetadata } from './objects.ts';
-import type { Quota } from './quota.ts';
 import { retryDelay } from './vps-copy.ts';
 
 export const KV_COPY_ROOT = 'kv-copies/';
@@ -334,145 +321,6 @@ async function pickNextManifest(source: KvCopySource, bucket: KvCopyBucket): Pro
   return null;
 }
 
-/**
- * Plans a `storage-cleanup-v1` manifest for Dropbox `kv-copies` rolling retention (pure function, no I/O).
- * Returns null when nothing should be retired.
- */
-export interface KvDropboxCleanupInput {
-  readonly manifests: readonly KvSourceFile[];
-  readonly objects: readonly KvSourceFile[];
-  readonly parsedManifests: ReadonlyMap<string, KvManifest>;
-  readonly keep: number;
-  readonly pinned?: string | undefined;
-  readonly now: number;
-}
-
-export function buildKvDropboxCleanupManifest(input: KvDropboxCleanupInput): CleanupManifest | null {
-  const { manifests, objects, parsedManifests, keep, pinned, now } = input;
-  const manifestByKey = new Map(manifests.map((file) => [file.key, file]));
-  const objectByKey = new Map(objects.map((file) => [file.key, file]));
-  const completeBases: string[] = [];
-  const deltas: { key: string; base_manifest: string | null }[] = [];
-  const referenced = new Map<string, readonly string[]>();
-
-  for (const file of manifests) {
-    const parsed = parsedManifests.get(file.key);
-    if (parsed === undefined) continue;
-    referenced.set(
-      file.key,
-      parsed.objects.map((entry) => entry.key),
-    );
-    if (KV_BASE_MANIFEST.test(file.key) && parsed.kind === 'base') completeBases.push(file.key);
-    else if (KV_DELTA_MANIFEST.test(file.key) && parsed.kind === 'delta')
-      deltas.push({ key: file.key, base_manifest: parsed.base_manifest });
-  }
-  const newestBaseKey = [...completeBases].sort().reverse()[0];
-  const newestBaseFile = newestBaseKey === undefined ? undefined : manifestByKey.get(newestBaseKey);
-  if (newestBaseKey === undefined || newestBaseFile === undefined) return null;
-
-  const plan = planKvRetention({
-    completeBases,
-    incompleteBases: [],
-    deltas,
-    allObjectKeys: objects.map((file) => file.key),
-    referencedByManifest: referenced,
-    keep,
-    pinned,
-  });
-  const doomedFiles: KvSourceFile[] = [];
-  for (const key of [...plan.deleteBases, ...plan.deleteDeltas]) {
-    const file = manifestByKey.get(key);
-    if (file !== undefined) doomedFiles.push(file);
-  }
-  for (const key of plan.deleteObjects) {
-    const file = objectByKey.get(key);
-    if (file !== undefined) doomedFiles.push(file);
-  }
-  if (doomedFiles.length === 0) return null;
-
-  const stamp = new Date(now)
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'z')
-    .toLowerCase();
-  const manifestId = `kv-rolling-${stamp}`;
-  const entries: Entry[] = doomedFiles.slice(0, MAX_ENTRIES).map((file) => ({
-    key: file.key,
-    revision: file.revision,
-    size_bytes: file.sizeBytes,
-    content_hash: file.contentHash,
-  }));
-  return {
-    format: MANIFEST_FORMAT,
-    manifest_id: manifestId,
-    namespace: KV_NAMESPACE,
-    created_at: new Date(now).toISOString(),
-    roots: [{ namespace: KV_NAMESPACE, key: newestBaseFile.key, revision: newestBaseFile.revision }],
-    entries,
-  };
-}
-
-/**
- * Cloud-side Dropbox rolling retention for `kv-copies`: writes a `storage-cleanup-v1` manifest to Dropbox and hands
- * it to `cleanup.ts` so expired manifests and unreferenced objects enter the 14-day `.storage-trash/` grace period.
- * The VPS key never gets delete permission.
- */
-export async function startKvDropboxCleanup(
-  deps: {
-    readonly source: KvCopySource;
-    readonly dropbox: Pick<Dropbox, 'upload'>;
-    readonly cleanup: Pick<Cleanup, 'active' | 'batch' | 'start'>;
-    readonly quota: Pick<Quota, 'setCleanup'>;
-  },
-  pinned: string | undefined,
-  now: number,
-): Promise<string | null> {
-  if (deps.cleanup.active() !== null) return null;
-  const manifests = await deps.source.listManifests();
-  const parsed = new Map<string, KvManifest>();
-  for (const file of manifests) {
-    if (!KV_ANY_MANIFEST.test(file.key)) continue;
-    try {
-      const read = await readManifest(deps.source, file.key);
-      parsed.set(file.key, read.parsed);
-    } catch {
-      // Leave unparsed; planKvRetention conservatively preserves all objects if a kept manifest is unreadable.
-    }
-  }
-  const objects = await deps.source.listObjects();
-  const cleanupManifest = buildKvDropboxCleanupManifest({
-    manifests,
-    objects,
-    parsedManifests: parsed,
-    keep: KV_COPY_KEEP,
-    pinned,
-    now,
-  });
-  if (cleanupManifest === null) return null;
-  if (deps.cleanup.batch(KV_NAMESPACE, cleanupManifest.manifest_id) !== null) return null;
-
-  const payload = new TextEncoder().encode(JSON.stringify(cleanupManifest));
-  await deps.dropbox.upload(
-    {
-      path: providerPath(KV_NAMESPACE, manifestKey(cleanupManifest.manifest_id)),
-      mode: { '.tag': 'add' },
-      autorename: false,
-      strict_conflict: true,
-      mute: true,
-    },
-    new ReadableStream({
-      start(controller) {
-        controller.enqueue(payload);
-        controller.close();
-      },
-    }),
-  );
-  deps.quota.setCleanup(KV_NAMESPACE, true);
-  deps.cleanup.start(KV_NAMESPACE, cleanupManifest.manifest_id, 'kv-rolling', now);
-  log({ dropbox_cleanup_started: cleanupManifest.manifest_id, entries: cleanupManifest.entries.length });
-  return cleanupManifest.manifest_id;
-}
-
 async function listDropboxFolderFiles(
   dropbox: Pick<Dropbox, 'json'>,
   namespace: string,
@@ -537,9 +385,6 @@ interface KvCopyDeps {
   readonly kv: Kv;
   readonly source: KvCopySource;
   readonly bucket: KvCopyBucket;
-  readonly dropbox?: Pick<Dropbox, 'upload'>;
-  readonly cleanup?: Pick<Cleanup, 'active' | 'batch' | 'start'>;
-  readonly quota?: Pick<Quota, 'setCleanup'>;
 }
 
 async function ensureKvRun(state: KvCopyState, deps: KvCopyDeps, now: number): Promise<KvCopyRun | null> {
@@ -586,26 +431,16 @@ async function pumpKvObjects(
   return { uploaded, skipped };
 }
 
-async function runKvBaseRetention(deps: KvCopyDeps, now: number): Promise<void> {
+async function runKvBaseRetention(deps: KvCopyDeps): Promise<void> {
   const pinned = provenBackup(drillState(deps.kv), KV_APP);
   try {
     for (const deleted of await kvCopyRetention(deps.bucket, pinned)) log({ deleted });
   } catch (error) {
     log({ retention_error: error instanceof Error ? error.name : 'unknown' });
   }
-  if (deps.dropbox === undefined || deps.cleanup === undefined || deps.quota === undefined) return;
-  try {
-    await startKvDropboxCleanup(
-      { source: deps.source, dropbox: deps.dropbox, cleanup: deps.cleanup, quota: deps.quota },
-      pinned,
-      now,
-    );
-  } catch (error) {
-    log({ dropbox_cleanup_error: error instanceof Error ? error.name : 'unknown' });
-  }
 }
 
-/** One bounded Alarm step for `kv-copies`: deduplicated R2 second copy + R2 & Dropbox rolling retention on base completion. */
+/** One bounded Alarm step for `kv-copies`: deduplicated R2 second copy + R2 rolling retention on base completion. */
 export async function kvCopyStep(deps: KvCopyDeps, now: number): Promise<void> {
   const state = kvCopyState(deps.kv);
   if (state === null || state.due > now) return;
@@ -630,7 +465,7 @@ export async function kvCopyStep(deps: KvCopyDeps, now: number): Promise<void> {
     state.copied = run.manifestKey;
     state.run = null;
     log({ copied: run.manifestKey, kind: run.kind, uploaded, deduplicated: skipped });
-    if (run.kind === 'base') await runKvBaseRetention(deps, now);
+    if (run.kind === 'base') await runKvBaseRetention(deps);
   } catch (error) {
     const reason: DrillReason = error instanceof DrillFailure ? error.reason : 'provider_error';
     if (!KEEP_RUN.has(reason)) state.run = null;

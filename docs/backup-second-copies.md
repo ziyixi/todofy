@@ -247,3 +247,12 @@ names, the object files at their shared path, against its size and SHA-256
 ([restore drills](../storage/docs/restore-drill.md#native-snapshots)): no file is loaded, so it checks the copy, not
 Mail Hero's restore code. Mail Hero's drill stays declared pending until the copy's rotation keeps the snapshot a drill
 proved (`handoff/mail-hero-copy-drill.md`).
+
+The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/src/kv_store/sync.py`) is the second namespace under
+`BACKUP_ROLLING_RETENTION`: immediately after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
+(so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
+`x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
+base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
+(at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). Storage verifies that any
+existing drill-proven base is rooted (`proven_root_missing`) before moving entries into `.storage-trash/` for the
+14-day grace period, while `kv-copy.ts` keeps the matching deduplicated R2 second copy under `storage-backups/kv-copies/`.

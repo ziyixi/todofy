@@ -398,7 +398,12 @@ export class Cleanup {
   }
 
   /** The due batch's next step at `now`, if any; a failure the batch cannot continue past ends its phase (file comment). */
-  async step(dropbox: Dropbox, quota: Pick<Quota, 'add'>, now: number): Promise<void> {
+  async step(
+    dropbox: Dropbox,
+    quota: Pick<Quota, 'add'>,
+    now: number,
+    requiredRoot?: (namespace: string) => string | undefined,
+  ): Promise<void> {
     let batch = this.active();
     if (batch === null) {
       const purge = this.storage.sql
@@ -424,7 +429,7 @@ export class Cleanup {
     try {
       switch (batch.phase) {
         case 'reading':
-          await this.read(batch, dropbox, now);
+          await this.read(batch, dropbox, now, requiredRoot?.(batch.namespace));
           break;
         case 'checking':
           await this.check(batch, dropbox, now);
@@ -490,7 +495,7 @@ export class Cleanup {
     else this.update(batch, { phase: 'failed', code, finished_at: now });
   }
 
-  private async read(batch: BatchRow, dropbox: Dropbox, now: number): Promise<void> {
+  private async read(batch: BatchRow, dropbox: Dropbox, now: number, requiredRoot?: string): Promise<void> {
     const key = manifestKey(batch.manifest_id);
     let download;
     try {
@@ -512,6 +517,13 @@ export class Cleanup {
     }
     const manifest = parseManifest(value, batch.namespace, batch.manifest_id);
     if (typeof manifest === 'string') throw new Changed(manifest);
+    if (
+      requiredRoot !== undefined &&
+      !manifest.roots.some((root) => root.namespace === batch.namespace && root.key === requiredRoot) &&
+      (await this.current(dropbox, batch.namespace, requiredRoot)) !== null
+    ) {
+      throw new Changed('proven_root_missing');
+    }
     this.storage.transactionSync(() => {
       for (const [position, entry] of manifest.entries.entries()) {
         this.storage.sql.exec(

@@ -22,6 +22,7 @@ import {
   drillStep,
   dropboxSource,
   MAX_WIDTH,
+  provenBackup,
   SCRATCH_NAME,
   type Scratch,
 } from './drill.ts';
@@ -57,6 +58,7 @@ import {
   KV_APP,
   KV_CLIENT_ID,
   KV_NAMESPACE,
+  kvCleanupCommitted,
   kvClient,
   kvCommitted,
   kvConfigured,
@@ -262,14 +264,16 @@ export class StorageState extends DurableObject<Env> {
         };
       }
       case 'stat':
-      case 'list':
+      case 'list': {
         if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get('content-type') ?? '')) badRequest();
-        return {
-          response:
-            operation === 'stat'
-              ? await stat(request, client, this.dropbox)
-              : await list(request, client, this.dropbox, this.cursorSecret),
-        };
+        if (operation === 'stat') return { response: await stat(request, client, this.dropbox) };
+        const response = await list(request, client, this.dropbox, this.cursorSecret);
+        if (client.id === KV_CLIENT_ID) {
+          const proven = provenBackup(drillState(this.ctx.storage.kv), KV_APP);
+          if (proven !== undefined) response.headers.set('x-storage-proven-backup', proven);
+        }
+        return { response };
+      }
     }
   }
 
@@ -282,12 +286,16 @@ export class StorageState extends DurableObject<Env> {
       }
       return;
     }
-    if (client.id === KV_CLIENT_ID && kvManifestCommitted(batchHeader) !== null) {
-      kvCommitted(this.ctx.storage.kv, Date.now());
-      if (this.kvCopies()) {
-        kvCopyWanted(this.ctx.storage.kv, Date.now());
-        await this.arm(Date.now());
+    if (client.id === KV_CLIENT_ID) {
+      if (kvManifestCommitted(batchHeader) !== null) {
+        kvCommitted(this.ctx.storage.kv, Date.now());
+        if (this.kvCopies()) {
+          kvCopyWanted(this.ctx.storage.kv, Date.now());
+          await this.arm(Date.now());
+        }
       }
+      const cleanupId = kvCleanupCommitted(batchHeader);
+      if (cleanupId !== null) await this.startKvRollingCleanup(cleanupId);
       return;
     }
     if (client.id === CODE_CLIENT_ID) codeCommitted(this.ctx.storage.kv, batchHeader, Date.now());
@@ -369,6 +377,23 @@ export class StorageState extends DurableObject<Env> {
       copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity,
       kv_copy: this.kvCopies() ? kvCopyDue(kvCopyState(this.ctx.storage.kv)) : Infinity,
     };
+  }
+
+  private rollingNamespaces(): ReadonlySet<string> {
+    return retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, callers(this.env.BACKUP_OBJECT_CALLERS), [
+      KV_NAMESPACE,
+    ]);
+  }
+
+  private async startKvRollingCleanup(manifestId: string): Promise<void> {
+    if (!this.rollingNamespaces().has(KV_NAMESPACE)) return;
+    if (this.store.connection() === null) return;
+    if (this.cleanup.active() !== null || this.cleanup.batch(KV_NAMESPACE, manifestId) !== null) return;
+    const now = Date.now();
+    this.quota.setCleanup(KV_NAMESPACE, true);
+    this.cleanup.start(KV_NAMESPACE, manifestId, 'kv-rolling', now);
+    console.log(JSON.stringify({ cleanup: { retention: KV_NAMESPACE } }));
+    await this.arm(now);
   }
 
   /** Whether the VPS's backups get a second copy in the bucket (vps-copy.ts): with the VPS backup key and the bucket. */
@@ -566,7 +591,10 @@ export class StorageState extends DurableObject<Env> {
       const job = dueJob(this.dues(), now);
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
       else if (job === 'scan') await this.runScanJob();
-      else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now);
+      else if (job === 'cleanup')
+        await this.cleanup.step(this.dropbox, this.quota, now, (ns) =>
+          ns === KV_NAMESPACE ? provenBackup(drillState(this.ctx.storage.kv), KV_APP) : undefined,
+        );
       else if (job === 'drill') await this.runDrill(now);
       else if (job === 'own_drill') await this.runOwnDrill(now);
       else if (job === 'copy' && this.env.STORAGE_BACKUPS !== undefined) {
@@ -584,9 +612,6 @@ export class StorageState extends DurableObject<Env> {
             kv: this.ctx.storage.kv,
             source: kvDropboxSource(this.dropbox, KV_NAMESPACE),
             bucket: this.env.STORAGE_BACKUPS,
-            dropbox: this.dropbox,
-            cleanup: this.cleanup,
-            quota: this.quota,
           },
           now,
         );
@@ -860,9 +885,7 @@ export class StorageState extends DurableObject<Env> {
     try {
       if (restoreUnfinished(this.ctx.storage)) restoreRunning();
       if (typeof manifestId !== 'string' || parseTarget(namespace + ':' + manifestId) === null) badRequest();
-      if (
-        !retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, callers(this.env.BACKUP_OBJECT_CALLERS)).has(namespace)
-      ) {
+      if (!this.rollingNamespaces().has(namespace)) {
         throw new Error('RETENTION_NOT_ALLOWED');
       }
       if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');

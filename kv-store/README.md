@@ -35,7 +35,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     advancing `flushed_seq` only if `last_base_manifest` did not change.
   - Daily `snapshot-base` creates a WAL-consistent SQLite backup in `<data-dir>/.tmp-base-*`, slices it into `16 MiB`
     page-aligned gzip chunks (deduplicating unchanged page ranges across days while staying well below `Storage`'s
-    `32 MiB` object ceiling), and commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`.
+    `32 MiB` object ceiling), commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`, and—while still holding
+    `<data-dir>/.sync.lock`—publishes `.storage-cleanup/kv-rolling-<stamp>.json` keeping the newest 7 complete base
+    manifests, any drill-proven base returned in `x-storage-proven-backup`, their deltas, and all referenced
+    `objects/<sha256>` (`BACKUP_ROLLING_RETENTION`).
   - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
     and rebuilds `kv_fts`.
 
