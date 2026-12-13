@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-08
+Area: edge-auth, dashboard
+Check: owner: observe next Access token refusal redirecting cleanly to Access login
 
 ## Remaining
 

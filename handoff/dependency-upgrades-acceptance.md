@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-12
+Area: ci, dependencies
+Check: owner: observe first scheduled Renovate PRs and verify lockfile checks
 
 ## Seen
 

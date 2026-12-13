@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: fleet, storage
+Check: owner: verify Fleet host freshness and Storage vps_backup_age after key-slot deploy
 
 ## Remaining
 

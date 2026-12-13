@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: ci, private-lane
+Check: owner: confirm private check logs stay sealed and quiet on natural runs
 
 ## Done
 

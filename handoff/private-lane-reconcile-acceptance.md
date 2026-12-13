@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-08
+Area: private-lane, reconcile
+Check: owner: raise ACTIONS_RUNS_PER_PAGE in Home if a red reconcile is ever missed
 
 ## Done
 

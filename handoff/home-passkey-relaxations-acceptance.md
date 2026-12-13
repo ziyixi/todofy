@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: dashboard
+Check: owner: confirm Home passkey prompt on first relaxation action
 
 ## Done
 

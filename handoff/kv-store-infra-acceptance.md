@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-13
+Area: kv-store, storage
+Check: owner: verify natural kv-store-flush (:17 UTC) and kv-store-backup (11:35 UTC) green in Fleet and Storage
 
 ## Done
 

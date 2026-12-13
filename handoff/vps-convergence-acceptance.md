@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-12
+Area: platform, vps
+Check: owner: observe VPS runtime self-converging on next platform release
 
 ## Done
 

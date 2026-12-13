@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-08
+Area: private-lane, ci
+Check: owner: delete unused GitHub repository variable PRIVATE_LANE
 
 ## Done
 

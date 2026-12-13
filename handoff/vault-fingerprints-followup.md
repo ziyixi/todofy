@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-10
+Area: vault, ci
+Check: owner: run first vault fingerprint verification on owner machine
 
 ## Remaining
 

@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: ci, reconcile
+Check: owner: confirm secret masks and token expiry checks on scheduled reconcile run
 
 ## Done
 

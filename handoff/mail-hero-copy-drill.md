@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: mail-hero, storage
+Check: owner: confirm monthly Storage restore drill verifies newest mail-hero-copies snapshot
 
 ## Remaining
 

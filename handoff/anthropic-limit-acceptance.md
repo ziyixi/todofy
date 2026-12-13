@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: model-router, dashboard
+Check: owner: confirm zero Home drift and budget.json limit display after Router release
 
 ## Remaining
 

@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-07
+Area: todofy, personal-mcp
+Check: owner: verify mail_list needs_action_only=true returns only actionable mail
 
 ## Remaining
 

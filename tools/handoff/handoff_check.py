@@ -14,7 +14,8 @@ Rules (each message names its file, line and rule id, never the text that matche
 - R3  handoff/ holds only BUILD.bazel and <slug>.md files; any other file there still gets the R8 scan.
 - R4  each handoff file is at most HANDOFF_MAX_BYTES.
 - R5  each handoff file starts with `Branch: <name>|none`, `Status: <state>` and `Updated: YYYY-MM-DD`
-      before its first section; `none` goes only with `Status: follow-up`, and `main` is never a branch here.
+      before its first section; `none` goes only with `Status: follow-up`, `main` is never a branch here,
+      and active `Status: follow-up` files also declare `Area: <slug[, slug...]>` and `Check: <probe | owner: action>`.
 - R7  a slug is used once: an active handoff/<slug>.md fails while docs/history/handoff/<date>-<slug>.md
       exists. Archives carry Branch, `Status: merged|abandoned` and `Archived:` equal to the date in their name.
 - R8  privacy, on the root, handoff/ and every archive: no private application name, no email outside
@@ -75,8 +76,11 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 NONE = "none"
 ACTIVE_STATUSES = ("in-progress", "blocked", "ready-to-merge", "follow-up")
 ARCHIVE_STATUSES = ("merged", "abandoned")
-HEADER_KEYS = ("Branch", "Status", "Updated", "Archived")
-HEADER = re.compile(r"(Branch|Status|Updated|Archived):[ \t]*(.*?)[ \t]*")
+HEADER_KEYS = ("Branch", "Status", "Updated", "Archived", "Area", "Check")
+HEADER = re.compile(r"(Branch|Status|Updated|Archived|Area|Check):[ \t]*(.*?)[ \t]*")
+AREA_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+WORKFLOW_FILE = re.compile(r"[A-Za-z0-9._-]+\.ya?ml")
+CHECK_KEY_VALUE = re.compile(r"([a-z]+)=([^\s]+)")
 
 # The private application's name, built like .github/scripts/test_private_release_workflow.py so that no
 # public file under tools/ spells it. contracts/private-name-v1 states both levels: R8 flags the name as a word (no
@@ -168,6 +172,64 @@ def valid_date(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def parse_areas(value: str) -> list[str] | None:
+    """Comma-separated lowercase area slugs (`kv-store, storage`), or None if empty or malformed."""
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not AREA_SLUG.fullmatch(part) for part in parts):
+        return None
+    return parts
+
+
+def _valid_actions_check(rest: str) -> bool:
+    tokens = rest.split()
+    if len(tokens) < 2 or not WORKFLOW_FILE.fullmatch(tokens[0]):
+        return False
+    options: dict[str, str] = {}
+    for token in tokens[1:]:
+        match = CHECK_KEY_VALUE.fullmatch(token)
+        if not match or match[1] not in {"since", "branch", "event", "min"} or match[1] in options:
+            return False
+        options[match[1]] = match[2]
+    if "since" not in options or not valid_date(options["since"]):
+        return False
+    return "min" not in options or (options["min"].isdigit() and int(options["min"]) >= 1)
+
+
+def _valid_healthz_check(rest: str) -> bool:
+    tokens = rest.split()
+    if not tokens or len(tokens) > 2:
+        return False
+    parsed = urllib.parse.urlparse(tokens[0])
+    if parsed.scheme != "https" or not parsed.netloc or not parsed.path.startswith("/"):
+        return False
+    return len(tokens) != 2 or (tokens[1].startswith("expect=") and len(tokens[1]) > len("expect="))
+
+
+def _valid_file_absent_check(rest: str) -> bool:
+    path = rest.strip()
+    if not path or " " in path or path.startswith("/"):
+        return False
+    parts = path.split("/")
+    return not any(part in ("", ".", "..") for part in parts)
+
+
+def valid_check(value: str) -> bool:
+    """Structured follow-up completion check: `actions:`, `healthz:`, `file-absent:`, or `owner:`."""
+    kind, sep, rest = value.partition(":")
+    if not sep:
+        return False
+    body = rest.strip()
+    if kind == "owner":
+        return bool(body)
+    if kind == "actions":
+        return _valid_actions_check(body)
+    if kind == "healthz":
+        return _valid_healthz_check(body)
+    if kind == "file-absent":
+        return _valid_file_absent_check(body)
+    return False
 
 
 def link_targets(line: str) -> list[str]:
@@ -293,6 +355,19 @@ def header_rules(document: Document, *, archive: bool) -> list[Finding]:
     for key in ("Updated", "Archived"):
         if key in values and not valid_date(values[key][0]):
             add(values[key][1], f"needs `{key}:` to be a date, YYYY-MM-DD")
+    if "Area" in values and parse_areas(values["Area"][0]) is None:
+        add(values["Area"][1], "needs `Area:` to be comma-separated lowercase slugs (e.g. `kv-store, storage`)")
+    if "Check" in values and not valid_check(values["Check"][0]):
+        add(
+            values["Check"][1],
+            "needs `Check:` to start with `actions: <workflow> since=YYYY-MM-DD`, `healthz: https://...`, "
+            "`file-absent: <path>`, or `owner: <action>`",
+        )
+    if not archive and status and status[0] == "follow-up":
+        if "Area" not in values:
+            add(0, "needs an `Area:` line before its first section for `Status: follow-up`")
+        if "Check" not in values:
+            add(0, "needs a `Check:` line before its first section for `Status: follow-up`")
     return findings
 
 

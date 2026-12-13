@@ -3,6 +3,8 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-11
+Area: tasks
+Check: owner: verify native Tasks Mac app checks after release
 
 ## Remaining
 

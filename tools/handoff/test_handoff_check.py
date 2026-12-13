@@ -26,9 +26,20 @@ Updated: YYYY-MM-DD
 
 
 def handoff(
-    branch="claude/synthetic-work", status="in-progress", updated="2026-12-01", body="## Done\n\nNothing yet.\n"
+    branch="claude/synthetic-work",
+    status="in-progress",
+    updated="2026-12-01",
+    body="## Done\n\nNothing yet.\n",
+    *,
+    area: str | None = None,
+    check: str | None = None,
 ):
-    return f"# Synthetic work\n\nBranch: {branch}\nStatus: {status}\nUpdated: {updated}\n\n{body}"
+    lines = ["# Synthetic work", "", f"Branch: {branch}", f"Status: {status}", f"Updated: {updated}"]
+    if area is not None:
+        lines.append(f"Area: {area}")
+    if check is not None:
+        lines.append(f"Check: {check}")
+    return "\n".join(lines) + f"\n\n{body}"
 
 
 def archive(branch="claude/synthetic-work", status="merged", archived="2026-12-02", body="## Done\n\nLanded.\n"):
@@ -75,7 +86,37 @@ class HandoffCheck(unittest.TestCase):
 
     def test_well_formed_files_and_archives_pass(self):
         self.tree.write("handoff/synthetic-work.md", handoff())
-        self.tree.write("handoff/owner-steps.md", handoff(branch="none", status="follow-up"))
+        self.tree.write(
+            "handoff/owner-steps.md",
+            handoff(branch="none", status="follow-up", area="ops, storage", check="owner: verify once in console"),
+        )
+        self.tree.write(
+            "handoff/actions-probe.md",
+            handoff(
+                branch="none",
+                status="follow-up",
+                area="ci",
+                check="actions: ci.yml since=2026-12-01 branch=main",
+            ),
+        )
+        self.tree.write(
+            "handoff/healthz-probe.md",
+            handoff(
+                branch="none",
+                status="follow-up",
+                area="dashboard",
+                check="healthz: https://example.org/healthz expect=status=ok",
+            ),
+        )
+        self.tree.write(
+            "handoff/file-probe.md",
+            handoff(
+                branch="none",
+                status="follow-up",
+                area="platform",
+                check="file-absent: legacy/old.txt",
+            ),
+        )
         self.tree.write("docs/history/handoff/2026-12-02-earlier-work.md", archive())
         self.tree.write("docs/history/handoff/2026-12-02-dropped-idea.md", archive(branch="none", status="abandoned"))
         self.tree.write("docs/history/handoff-2026-11-01.md", "# Daily archive\n\nRun 41047291998 is fine here.\n")
@@ -215,6 +256,27 @@ class HandoffCheck(unittest.TestCase):
             "spaced-branch": (handoff(branch="claude/x y"), [("R5", 3)]),
             "repeated": ("# X\n\nBranch: a\nBranch: b\nStatus: blocked\nUpdated: 2026-12-01\n", [("R5", 4)]),
             "archived-key": (handoff(body="") + "Archived: 2026-12-01\n", [("R5", 7)]),
+            "followup-missing-meta": (handoff(branch="none", status="follow-up"), [("R5", 0), ("R5", 0)]),
+            "followup-bad-area": (
+                handoff(branch="none", status="follow-up", area="Bad_Area", check="owner: check once"),
+                [("R5", 6)],
+            ),
+            "followup-bad-check": (
+                handoff(branch="none", status="follow-up", area="ci", check="manual: check once"),
+                [("R5", 7)],
+            ),
+            "followup-bad-actions-date": (
+                handoff(branch="none", status="follow-up", area="ci", check="actions: ci.yml since=2026-13-01"),
+                [("R5", 7)],
+            ),
+            "followup-bad-healthz": (
+                handoff(branch="none", status="follow-up", area="dashboard", check="healthz: http://example.org/h"),
+                [("R5", 7)],
+            ),
+            "followup-empty-owner": (
+                handoff(branch="none", status="follow-up", area="ops", check="owner:   "),
+                [("R5", 7)],
+            ),
         }
         for name, (text, expected) in cases.items():
             with self.subTest(name=name):
