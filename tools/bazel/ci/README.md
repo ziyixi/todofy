@@ -60,10 +60,11 @@ so only a run of the same commit can.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
-duration over three shards that run on separate runners and share one cache key: heaviest first, each leaf goes to the
-least loaded shard, weighed by its median seconds in `test_durations.json` (a leaf without an entry weighs the median of
-all entries; ties go to the label, then the lower shard). Only the first shard to finish saves the cache, and the other
-two shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
+duration over three shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
+separate runners and share one cache key: heaviest first, each leaf goes to the least loaded shard, weighed by its
+median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
+then the lower shard). `metrics.py durations` records both families. Only the first shard to finish saves the cache,
+and the other shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
 step; owner browser profiles are never used.
 
 Caches are written only by `main` pushes. Planning analyzes the whole graph, so it alone saves the downloaded

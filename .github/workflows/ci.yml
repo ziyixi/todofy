@@ -297,7 +297,7 @@ jobs:
         with:
           name: bazel-plan-${{ needs.changes.outputs.tree }}
       - name: Prepare the isolated browser environment
-        if: matrix.group == 'browser'
+        if: matrix.cache == 'browser'
         run: |
           bazel run //tools/bazel/browser:install_dependencies \
             "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions"

@@ -71,6 +71,9 @@ py_test(
     },
     legacy_create_init = False,
     main = "bazel_test.py",
+    # One serial run took about 190 s on CI and finished last in most branch runs; four shards share the runner's
+    # cores (bazel_test.py deals the cases).
+    shard_count = 4,
     deps = [
         ":audit_workspace",
         # test_python_types.py runs the pinned mypy in process over every tracked Python file.

@@ -153,6 +153,9 @@ publishes the Website; their older, unused audit macros stay until a Website cha
 that still loads `source_audit_files` from `sources.bzl` (one added on an older base, for example) emits no
 `doc_audit_files`, so its parent's group names a missing target and analysis fails; `test_audit_sources` names
 such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
+`//.github/scripts:audit_test` runs as four shards on the runner's cores (`shard_count` in its BUILD): `bazel_test.py`
+deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
+itself. One serial run took about 190 s and finished last in most branch runs; the shards take about 55 s.
 
 ## Setup and dependencies
 
@@ -168,6 +171,13 @@ The repository imports third-party dependencies rather than vendoring their sour
 Ordinary commands use `--lockfile_mode=error`; they do not update dependency resolution. Upgrade a declaration and its
 existing lock together. Rule upgrades explicitly refresh the module lock with
 `bazel mod deps --lockfile_mode=update`. There is no paid remote execution service or extra dependency mirror.
+
+Each checkout and worktree gets its own output base. Downloads (the repository and repository contents caches) are
+already shared across them; on macOS `.bazelrc` also shares one disk cache, `~/Library/Caches/bazel-disk-cache`
+(trimmed to 40 GB), so a new worktree reuses actions another one already ran. A Mac cannot reuse CI's Linux results,
+and no shared cache changes that: an action's key holds its output paths (`darwin_arm64-fastbuild` against
+`k8-fastbuild`) and the platform's own Node, Python and other tool binaries. Keep a working checkout on a local disk,
+not in a synced folder such as Google Drive, and keep its output base out of `/tmp`, which macOS clears.
 
 Node is 26.15.0 and Python 3.14.11. Actions installs exactly that Node from `.node-version`, and OpenTofu from
 `.opentofu-version`; a toolchain test keeps both equal to `MODULE.bazel`. Python uses the pinned standalone archive, not a developer virtualenv. The Python
