@@ -1,8 +1,9 @@
 # Every app's switcher lists the private apps too
 
 Branch: claude/project-thread-qm1xbf
-Status: in-progress
+Status: merged
 Updated: 2026-12-13
+Archived: 2026-12-13
 
 ## Why
 
@@ -24,15 +25,17 @@ Home's included, listed no private app, and the private apps listed different se
   one page entry) next to `capabilities`.
 - The 12 other owner Workers bind `SHELL` → `home`/`ShellApps` and write the rows into their page (Storage passes them
   to `switcherHtml`). `worker-kit`'s `assets` option takes any `fetch(request)` source.
+- Each Worker's own `wrangler-config` test names the `SHELL` binding exactly; the Tasks browser and import tests,
+  which bundle the Worker, carry the `@ziyixi/ui-shell` link.
 - Guard: `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker does not bind or write the rows,
   when Home allows an icon or accent the switcher cannot draw, or when the groups or bounds differ.
 - Rebuild plan regenerated: on a fresh account `home` is now a placeholder first (it answers no rows, so pages show
   the public list until Home's real release).
 
-## Left
+## After merge
 
 - Private repository (its own handoff): give the second private app a switcher place and a page entry, and pass both
-  private apps' own pages the same generated rows as `extra`; then the parent pin.
+  private apps' own pages the same generated rows as `extra`; then the parent pin, in its own pull request.
 
 ## Checks after release
 

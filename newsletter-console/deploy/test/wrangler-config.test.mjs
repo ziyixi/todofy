@@ -36,6 +36,7 @@ test('the sole production Worker has one exact public host and sends all assets 
     'routes',
     'assets',
     'observability',
+    'services',
     'vars',
   ];
   assert.deepEqual(Object.keys(config).sort(), keys.sort());
@@ -63,11 +64,12 @@ test('the sole production Worker has one exact public host and sends all assets 
 });
 
 test("the console stores nothing: Newsletter's SQLite database is the record", () => {
+  // The one service binding is Home's read-only app switcher rows, written into the page.
+  assert.deepEqual(config.services, [{ binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' }]);
   for (const key of [
     'durable_objects',
     'migrations',
     'triggers',
-    'services',
     'd1_databases',
     'r2_buckets',
     'kv_namespaces',
