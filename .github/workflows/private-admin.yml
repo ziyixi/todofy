@@ -17,6 +17,7 @@ on:
           - k3s-plan
           - k3s-apply
           - k3s-restart
+          - k3s-enable-kv-store
       workload:
         description: For k3s-restart only, the workload to restart (the private code refuses any other)
         type: choice
@@ -25,6 +26,7 @@ on:
         options:
           - newsletter
           - codex-gateway
+          - kv-store
 
 permissions: {}
 
@@ -87,7 +89,7 @@ jobs:
         # the public log shows the exit status, fixed codes and the bounded plan result.
         run: |
           case "$PRIVATE_RELEASE_OPERATION" in
-            k3s-check|k3s-plan|k3s-apply|k3s-restart) ;;
+            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-enable-kv-store) ;;
             *) echo "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID"; exit 1 ;;
           esac
           log="$RUNNER_TEMP/private-operation.log"

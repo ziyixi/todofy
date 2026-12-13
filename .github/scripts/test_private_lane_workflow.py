@@ -607,7 +607,10 @@ class Workflow(unittest.TestCase):
         required = {name for name, spec in declared.items() if spec["required"] == "true"}
         infrastructure = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
         transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
-        self.assertEqual(set(declared) - required, infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS"})
+        self.assertEqual(
+            set(declared) - required,
+            infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY"},
+        )
         self.assertEqual(set(release["secrets"]), required | transport | infrastructure)
         observer = self.ci["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
@@ -618,6 +621,11 @@ class Workflow(unittest.TestCase):
         self.assertEqual(
             operations["PRIVATE_RECOVERY_SECRETS"],
             "${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
+        )
+        self.assertEqual(
+            operations["FLEET_REPORT_HMAC_KEY"],
+            "${{ inputs.operation == 'graph-release' && vars.KV_STORE_DEPLOY_ENABLED == 'true'"
+            " && secrets.FLEET_REPORT_HMAC_KEY || '' }}",
         )
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})

@@ -115,12 +115,12 @@ gh run watch <本次 run ID> --exit-status -R "$cloud_repo"
 
 网站或外部凭据错误在对应 job 处理，无需重建数据库。
 
-全新仓库首次创建的三个 GHCR 镜像默认私有。在 GitHub 的 **Packages** 分别打开
-`<仓库名>-newsletter`、`<仓库名>-platform` 和 `<仓库名>-codex-gateway`，进入 **Package settings → Change visibility → Public**。
+全新仓库首次创建的四个 GHCR 镜像默认私有。在 GitHub 的 **Packages** 分别打开
+`<仓库名>-newsletter`、`<仓库名>-platform`、`<仓库名>-codex-gateway` 和 `<仓库名>-kv-store`，进入 **Package settings → Change visibility → Public**。
 这一步每个包只做一次；已有公开包跳过。安装器和 k3s 使用匿名拉取，不配置 registry 密钥。
 公开前确认镜像只包含代码与依赖；私有文件由第 3 步单独传给 VPS。
 [GitHub 的默认可见性说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)。
-如安装时镜像拉取报 `unauthorized`，先检查这三个包的可见性。
+如安装时镜像拉取报 `unauthorized`，先检查这四个包的可见性。
 
 ## 5. 一次性安装 VPS
 

@@ -535,10 +535,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # The Kubernetes API transport's own token is optional: the transport presents the deployment token without it.
         transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
         declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
+        extra_optional = {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY"}
         for name, spec in declared.items():
             with self.subTest(secret=name):
                 self.assertEqual(
-                    spec["required"], str(name not in optional | transport | {"PRIVATE_RECOVERY_SECRETS"}).lower()
+                    spec["required"],
+                    str(name not in optional | transport | extra_optional).lower(),
                 )
         passed = {name: f"${{{{ secrets.{name} }}}}" for name in transport}
         for path, job in (
@@ -1199,12 +1201,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"],
         )
         self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "workload"})
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
-            workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"], ["newsletter", "codex-gateway"]
+            workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"],
+            ["newsletter", "codex-gateway", "kv-store"],
         )
         self.assertEqual(workflow["permissions"], {})
         self.assertNotEqual(workflow["concurrency"]["group"], "private-production")
@@ -1265,7 +1268,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         options = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
         with tempfile.TemporaryDirectory() as directory:
-            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"):
+            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
                         result, captured, left = self.operate(directory, operation, status, private_output, **options)

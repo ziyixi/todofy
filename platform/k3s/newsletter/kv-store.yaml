@@ -76,6 +76,8 @@ spec:
               value: https://storage.ziyixi.science
             - name: KV_STORE_RELEASE_REQUEST_ID
               value: pending
+            - name: KV_DERIVED_NAMESPACES
+              value: private-archive,default
             - name: FLEET_REPORT_HMAC_KEY
               valueFrom:
                 secretKeyRef:
@@ -86,6 +88,7 @@ spec:
                 secretKeyRef:
                   name: kv-store-settings
                   key: KV_TOKEN_POLICY_JSON
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

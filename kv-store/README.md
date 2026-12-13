@@ -19,6 +19,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     SHA-256 `Bearer kv_<token>` credential mapped strictly to one server-owned `namespace`.
   - Internal listener (`:8081`, k3s `ClusterIP` only): verifies `Bearer kv_<token>` -> single `namespace` isolation for
     low-latency in-cluster jobs.
+  - By default, per-namespace Bearer tokens for declared `KV_DERIVED_NAMESPACES` are derived deterministically via
+    RFC 5869 HKDF-SHA256 from `FLEET_REPORT_HMAC_KEY` (`info = "todofy kv-store bearer v1:<namespace>"`), requiring no
+    manual per-host Secret; downstream callers receive only their own single-namespace derived token, never the root key.
+    An explicit `KV_TOKEN_POLICY_FILE` or `KV_TOKEN_POLICY_JSON` overrides derived grants when present.
 - **Create-only deduplicated backups (`src/kv_store/sync.py`)**:
   - Derives its `Storage` application key via HKDF-SHA256 from `FLEET_REPORT_HMAC_KEY` (`info = "todofy storage kv-backup v1"`)
     and uploads via `packages/py-jobkit` `StorageObjects` with zero delete rights.
