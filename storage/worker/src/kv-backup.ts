@@ -1,10 +1,11 @@
 /**
- * The KV store's fixed create-only machine client: writes content-addressed objects (`objects/<sha256>`) and immutable
- * manifests (`manifests/<YYYY-MM-DDTHHMMSSZ>-<base|delta>.json`) into the `kv-copies` namespace using a key derived at
- * deploy from the Fleet report key (deploy-vars.mjs, HKDF-SHA256). Like `vps-backup.ts` and `code-backup.ts`, this
- * client can only create batches, stat, list, and read — never replace (`PUT`) and never delete. Rolling retention of
- * old manifests and unreferenced objects runs solely in StorageState's Alarm (kv-copy.ts) through `cleanup.ts` and its
- * 14-day `.storage-trash/` grace period.
+ * The KV store's fixed create-only machine client: writes content-addressed objects (`objects/<sha256>`), immutable
+ * manifests (`manifests/<YYYY-MM-DDTHHMMSSZ>-<base|delta>.json`), and rolling deletion manifests
+ * (`.storage-cleanup/<manifest id>.json`) into the `kv-copies` namespace using a key derived at deploy from the Fleet
+ * report key (deploy-vars.mjs, HKDF-SHA256). Like `vps-backup.ts` and `code-backup.ts`, this client can only create
+ * batches, stat, list, and read — never replace (`PUT`) and never delete directly. When `BACKUP_ROLLING_RETENTION`
+ * lists `kv-copies`, committing `.storage-cleanup/<manifest id>.json` starts `cleanup.ts` (verifying any drill-proven
+ * backup is rooted and moving retired objects through the 14-day `.storage-trash/` grace period).
  * Kept free of `cloudflare:workers` so Node tests import it.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -23,6 +24,7 @@ export const KV_BASE_MANIFEST = /^manifests\/\d{4}-\d{2}-\d{2}T\d{6}Z-base\.json
 export const KV_DELTA_MANIFEST = /^manifests\/\d{4}-\d{2}-\d{2}T\d{6}Z-delta\.json$/;
 export const KV_ANY_MANIFEST = /^manifests\/\d{4}-\d{2}-\d{2}T\d{6}Z-(?:base|delta)\.json$/;
 export const KV_OBJECT_KEY = /^objects\/[0-9a-f]{64}$/;
+export const KV_CLEANUP_MANIFEST = /^\.storage-cleanup\/([a-z0-9][a-z0-9-]{7,63})\.json$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 export interface KvBackupState {
@@ -66,6 +68,15 @@ export function kvManifestCommitted(header: string | null): 'base' | 'delta' | n
   const keys = batchKeys(header);
   if (keys.some((key) => KV_BASE_MANIFEST.test(key))) return 'base';
   if (keys.some((key) => KV_DELTA_MANIFEST.test(key))) return 'delta';
+  return null;
+}
+
+/** Returns the manifest id when a committed batch wrote `.storage-cleanup/<manifest id>.json`, else `null`. */
+export function kvCleanupCommitted(header: string | null): string | null {
+  for (const key of batchKeys(header)) {
+    const match = KV_CLEANUP_MANIFEST.exec(key);
+    if (match?.[1] !== undefined) return match[1];
+  }
   return null;
 }
 

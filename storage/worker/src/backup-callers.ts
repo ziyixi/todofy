@@ -51,19 +51,20 @@ export function callerNamespace(allowlist: ReadonlyMap<string, string>, props: C
 }
 
 /**
- * The namespaces whose owning app may start its own manifest cleanup, with no approval per run (BackupObjects `retire`):
- * BACKUP_ROLLING_RETENTION, a JSON array of namespaces the allowlist gives a caller. The owner chose this for Mail
- * Hero's copy (docs/backup-second-copies.md "Rolling retention"); the batch still waits its grace period in the trash.
- * A value that is not exactly that admits none.
+ * The namespaces whose owning app may start its own manifest cleanup, with no approval per run (BackupObjects `retire`
+ * or a fixed backup client's `.storage-cleanup/` commit): BACKUP_ROLLING_RETENTION, a JSON array of namespaces the
+ * allowlist or `extra` fixed backup namespaces admit. Each batch still waits its grace period in the trash. A value
+ * that is not exactly that admits none.
  */
 export function retentionNamespaces(
   value: string | undefined,
   allowlist: ReadonlyMap<string, string>,
+  extra: Iterable<string> = [],
 ): ReadonlySet<string> {
   if (value === undefined || value === '') return new Set();
   try {
     const parsed = JSON.parse(value) as unknown;
-    const given = new Set(allowlist.values());
+    const given = new Set([...allowlist.values(), ...extra]);
     if (
       !Array.isArray(parsed) ||
       parsed.length > MAX_CALLERS ||
