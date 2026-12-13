@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime
+import hashlib
 import http.server
 import io
 import json
@@ -69,6 +70,8 @@ class ProbeSelection(unittest.TestCase):
             None,
         )
         self.assertEqual(private_revision.probe_urls(value), ["https://" + HOST + "/healthz"])
+        ops_only = catalogue(health("https://" + HOST + "/healthz/ops"))
+        self.assertEqual(private_revision.probe_urls(ops_only), ["https://" + HOST + "/healthz"])
 
     def test_a_probe_outside_the_catalogues_own_https_domains_is_refused(self):
         for url in (
@@ -168,13 +171,15 @@ class LiveSources(unittest.TestCase):
         sources, paths, _ = self.probe(*[unreachable] * 3)
         self.assertEqual((sources, len(paths)), ("PRIVATE_REVISION_UNAVAILABLE", 3))
 
-    def test_an_answer_naming_neither_identity_reports_none_at_once(self):
-        # Another private service's health answer, healthy or degraded: no identity, no retry.
-        for response in (
-            answer(document={"status": "healthy", "build": PINNED}),
-            answer(503, {"status": "unreachable", "build": ""}),
-            answer(document={}),
-        ):
+    def test_reads_gateway_build_identity_and_leaves_unidentified_services_out(self):
+        sources, paths, sleeps = self.probe(answer(document={"status": "healthy", "build": PINNED}))
+        self.assertEqual((sources, len(paths), sleeps), ({PINNED}, 1, []))
+        sources, paths, sleeps = self.probe(answer(503, {"status": "unreachable", "build": RELEASED}))
+        self.assertEqual((sources, len(paths), sleeps), ({RELEASED}, 1, []))
+        empty_build = answer(503, {"status": "unreachable", "build": ""})
+        sources, paths, sleeps = self.probe(empty_build, answer(document={"status": "healthy", "build": PINNED}))
+        self.assertEqual((sources, len(paths), sleeps), ({PINNED}, 2, [10]))
+        for response in (answer(document={"status": "ok"}), answer(document={})):
             with self.subTest(response=response[:2]):
                 sources, paths, sleeps = self.probe(response)
                 self.assertEqual((sources, len(paths), sleeps), (set(), 1, []))
@@ -425,6 +430,52 @@ class Comparison(unittest.TestCase):
         self.calls.clear()
         self.assertEqual(check(), "PRIVATE_REVISION_PROBE_MISSING")
         self.assertEqual(self.calls, [])
+
+    def test_per_endpoint_receipt_verifies_selective_per_app_releases(self):
+        second = "second-private.example.invalid"
+        url1 = "https://" + HOST + "/healthz"
+        url2 = "https://" + second + "/healthz"
+        self.catalogue.write_text(
+            json.dumps(catalogue(health(url1), health("https://" + second + "/healthz/ops"), domains=(HOST, second)))
+        )
+        self.records = [
+            {
+                "id": 41,
+                "sha": PARENT,
+                "environment": "private",
+                "payload": {
+                    "private_sha": RELEASED,
+                    "parent_sha": PARENT,
+                    "endpoints": {
+                        hashlib.sha256(url1.encode()).hexdigest(): PINNED,
+                        hashlib.sha256(url2.encode()).hexdigest(): RELEASED,
+                    },
+                },
+            }
+        ]
+        answers = {url1: {PINNED}, url2: {RELEASED}}
+
+        def run_check():
+            try:
+                return private_revision.check(
+                    "selected-source",
+                    self.catalogue,
+                    repository=REPOSITORY,
+                    api=self.api,
+                    probe=answers.__getitem__,
+                    now=NOW,
+                )
+            except Refused as refused:
+                return str(refused)
+
+        self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
+        answers[url2] = {OTHER}
+        self.assertEqual(run_check(), "PRIVATE_REVISION_MISMATCH")
+        answers[url2] = {RELEASED}
+        self.records[0]["payload"]["endpoints"] = {hashlib.sha256(url1.encode()).hexdigest(): PINNED}
+        self.assertEqual(run_check(), "PRIVATE_REVISION_MISMATCH")
+        self.records[0]["payload"]["endpoints"] = {"not-sha256": PINNED}
+        self.assertEqual(run_check(), "PRIVATE_REVISION_RECORD_INVALID")
 
     def test_mixed_or_other_live_sources_are_a_mismatch(self):
         for live in ((PINNED, RELEASED), (OTHER,), (RELEASED, OTHER)):
