@@ -372,7 +372,9 @@ export class StorageState extends DurableObject<Env> {
       backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due,
       scan: this.scanDue(),
       cleanup: scanning ? Infinity : this.cleanup.due(),
-      drill: this.drills() ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now()) : Infinity,
+      drill: this.drills()
+        ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now(), this.env.BUILD_SHA ?? null)
+        : Infinity,
       own_drill: this.drills() ? ownDrillDue(this.ctx.storage, this.env.STORAGE_BACKUPS, Date.now()) : Infinity,
       copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity,
       kv_copy: this.kvCopies() ? kvCopyDue(kvCopyState(this.ctx.storage.kv)) : Infinity,
@@ -435,6 +437,7 @@ export class StorageState extends DurableObject<Env> {
             app === VPS_APP ? VPS_NAMESPACE : app === KV_APP ? KV_NAMESPACE : (allowlist.get(app) ?? ''),
           ),
         scratch,
+        build: this.env.BUILD_SHA ?? null,
       },
       now,
     );

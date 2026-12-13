@@ -510,6 +510,28 @@ describe('a drill', () => {
     expect(drillDue(drill.state(), ['demo'], NOW)).toBe(NOW + DRILL_RETRY_MS);
   });
 
+  it('tries a failed app again at once under a newer deployment, then a day later under the same one', async () => {
+    const empty: Fixture = { objects: new Map(), manifest: {} };
+    const drill = deps(empty);
+    const old = { ...drill.value, build: 'old' };
+    await run(old);
+    expect(result(drill.state())).toMatchObject({ ok: false, reason: 'no_backup', build: 'old' });
+    // The same deployment waits its day; a newer one (a fix's release) tries at once; an unknown one waits.
+    expect(drillDue(drill.state(), ['demo'], NOW + 1, 'old')).toBe(NOW + DRILL_RETRY_MS);
+    expect(drillDue(drill.state(), ['demo'], NOW + 1, 'new')).toBe(NOW + 1);
+    expect(drillDue(drill.state(), ['demo'], NOW + 1)).toBe(NOW + DRILL_RETRY_MS);
+    // A result kept before deployments were recorded counts as another deployment's.
+    const { build: _build, ...kept } = result(drill.state()) as DrillResult;
+    const before: DrillState = { since: NOW, job: null, apps: { demo: kept } };
+    expect(drillDue(before, ['demo'], NOW + 1, 'new')).toBe(NOW + 1);
+    // The newer deployment's drill passes once the backup is there, and a pass waits its month whatever the deployment.
+    const fixed = deps(fixture());
+    fixed.map.set(DRILL_KEY, drill.state());
+    await run({ ...fixed.value, build: 'new' }, NOW + 1);
+    expect(result(fixed.state())).toMatchObject({ ok: true, build: 'new' });
+    expect(drillDue(fixed.state(), ['demo'], NOW + 2, 'newer')).toBeGreaterThan(NOW + DRILL_RETRY_MS);
+  });
+
   it('retries a provider failure from the same part, and gives up after three in a row as inconclusive', async () => {
     const twice = deps(fixture(), { failOpen: 2 });
     await drillStep(twice.value, NOW);
@@ -642,7 +664,10 @@ describe('the Ops part', () => {
       restore_drill_failed_apps: 2,
     });
     expect(ops.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
-      ['restore_drill_failed', { apps: 2 }],
+      [
+        'restore_drill_failed',
+        { apps: 2, app_links: 1, app_personal_mcp: 1, reason_no_backup: 1, reason_sha256_mismatch: 1 },
+      ],
       ['restore_drill_stale', { apps: 2 }],
     ]);
     // A new state does not count as stale until 35 days passed.
@@ -652,6 +677,29 @@ describe('the Ops part', () => {
         (signal) => signal.code,
       ),
     ).toEqual(['restore_drill_stale']);
+  });
+
+  it("names the failed apps and reasons on the warning within ops-v1's 12 metrics, and counts them all", () => {
+    const apps = Array.from({ length: 14 }, (_, index) => `app-${String(index).padStart(2, '0')}`);
+    const state: DrillState = {
+      since: NOW - DAY,
+      job: null,
+      apps: Object.fromEntries(
+        apps.map((app) => [app, { ...passed(NOW - DAY), ok: false, reason: 'no_backup' as const, ok_at: null }]),
+      ),
+    };
+    const [failed] = drillOps(state, apps, NOW).signals;
+    expect(failed?.code).toBe('restore_drill_failed');
+    expect(Object.keys(failed?.metrics ?? {})).toHaveLength(12);
+    expect(failed?.metrics).toMatchObject({ apps: 14, app_app_00: 1, app_app_10: 1 });
+    expect(failed?.metrics).not.toHaveProperty('app_app_11');
+    // Two apps, one reason: the reason counts both.
+    const two = drillOps(
+      { ...state, apps: { a: state.apps['app-00'] as DrillResult, b: state.apps['app-01'] as DrillResult } },
+      ['a', 'b'],
+      NOW,
+    );
+    expect(two.signals[0]?.metrics).toEqual({ apps: 2, app_a: 1, app_b: 1, reason_no_backup: 2 });
   });
 
   it("counts Storage's own drill as the app storage: its age, a failed one, and none passed for 35 days", () => {
@@ -682,11 +730,11 @@ describe('the Ops part', () => {
       restore_drill_failed_apps: 1,
     });
     expect(failed.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
-      ['restore_drill_failed', { apps: 1 }],
+      ['restore_drill_failed', { apps: 1, app_storage: 1, reason_part_hash_mismatch: 1 }],
     ]);
     const never = drillOps(state, ['tasks'], NOW, own({ last: { code: 'backup_not_found' } }));
     expect(never.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
-      ['restore_drill_failed', { apps: 1 }],
+      ['restore_drill_failed', { apps: 1, app_storage: 1, reason_backup_not_found: 1 }],
       ['restore_drill_stale', { apps: 1 }],
     ]);
   });

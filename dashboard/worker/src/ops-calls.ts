@@ -831,6 +831,7 @@ export class OpsCalls {
       selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
       infra_changes: this.deps.infraChanges?.(since, now) ?? NO_CHANGES_VIEW,
       fix_events: this.fixEvents(since, skip, FIX_EVENTS_READ),
+      fix_runs: this.deps.guardrails.fixRunOutlook(now),
     });
     // The policy's instructions for this read ride beside the bounded brief.
     const prompts = this.deps.policy().policy?.prompts ?? null;

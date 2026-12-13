@@ -174,7 +174,11 @@ describe('the restore drills in the status', () => {
     });
     const warned = status(facts({ drill: drill({ tasks: failed }) }));
     expect(warned.signals).toEqual([
-      { code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
+      {
+        code: 'restore_drill_failed',
+        severity: 'warning',
+        metrics: { apps: 1, app_tasks: 1, reason_count_mismatch: 1 },
+      },
       { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } },
     ]);
     expect(warned.health).toBe('degraded');

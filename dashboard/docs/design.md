@@ -491,14 +491,18 @@ then. Otherwise it fixes the code within the plan's scope; the parent's Private 
 private fix-run gate (no guarded path, a bounded diff) before `CI gate` can pass, and it squash-merges only then.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
-options' ids and fingerprints), the open critical items that opened or became critical in the window (`new_critical`, at
+options' ids and fingerprints, when each opened, and who takes it now: `handler` `fix_run` with `next_fix_run_at` when
+the next fix run's handout takes it, to explain or hand to a project thread, or `owner` for a security item, an
+owner-only step, the owner's own question, one a fix run looked at within a day and left, or no fix run scheduled), the open critical items that opened or became critical in the window (`new_critical`, at
 most 20, with id, app, signal code, open state and age, so a light read can name what triggered `new_critical` before an
 ops round moves it to `needs_owner`), the window's activity (at most 50 successful writes, their counts, and the refused ones
 counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
 refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
 window's CI and infrastructure merges (§4.2, at most 20, newest first), the fix runs' work in the window (`fixes`: at
-most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, and the count of
-approved code changes still waiting), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, each with its
+item's state now and, set aside, until when; the count of approved code changes still waiting and when the next fix-run
+window opens), and `speak`. These are facts for the read to state (what failed, since when, who takes it, its state); a
+plan's advice stays on the item (`ops_item_get`). Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
 when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, of the

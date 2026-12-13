@@ -76,7 +76,11 @@ it('fails the drill of a copy whose part was changed, and warns', async () => {
   expect(status.counters).toMatchObject({ restore_drill_passed_apps: 0, restore_drill_failed_apps: 1 });
   expect(status.counters.drill_home_age_hours).toBeUndefined();
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([
-    { code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
+    {
+      code: 'restore_drill_failed',
+      severity: 'warning',
+      metrics: { apps: 1, app_home: 1, reason_gzip_invalid: 1 },
+    },
   ]);
 });
 

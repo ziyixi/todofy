@@ -66,7 +66,7 @@ import {
 } from './rules.ts';
 import { parseSuggestions } from './suggestions.ts';
 import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
-import { capDayStart, slotAt } from './windows.ts';
+import { capDayStart, slotAt, slotsBetween } from './windows.ts';
 
 /** The runs of an item the agent's view lists. */
 export const ITEM_RUNS_MAX = 4;
@@ -84,6 +84,8 @@ export const FIX_UNREPORTED_MAX = 2;
  */
 export const EXPLAIN_MAX = 8;
 export const EXPLAIN_EVERY_MS = DAY_MS;
+/** The brief's outlook of the fix runs names at most this many items (the brief lists at most 20 waiting). */
+const OUTLOOK_MAX = 50;
 /** An explanation lock's `approval` (lease.ts takeLock): it approves nothing, so no fix's CI failures carry over to it. */
 const EXPLAIN_LOCK = 'explain';
 
@@ -631,7 +633,7 @@ export abstract class GuardRound extends GuardBase {
    * question, their condition still present (the brief lists them), and not looked at within EXPLAIN_EVERY_MS. Whether
    * each is of the security class or locked is judged in the handout's transaction (explainLocks).
    */
-  private explainable(now: number): number[] {
+  private explainable(now: number, limit = EXPLAIN_MAX * 2): number[] {
     return this.readRows<{ number: number }>(
       `SELECT i.number FROM ops_items i WHERE i.state = 'needs_owner' AND NOT (i.app = ? AND i.code = ?) AND i.code != ?
       AND NOT EXISTS (SELECT 1 FROM ops_audit a WHERE a.item = i.number AND a.op = 'explain_lock' AND a.result = 'ok' AND a.at > ?)
@@ -640,8 +642,25 @@ export abstract class GuardRound extends GuardBase {
       SELFTEST_CODE,
       OWNER_QUESTION,
       now - EXPLAIN_EVERY_MS,
-      EXPLAIN_MAX * 2,
+      limit,
     ).map((row) => row.number);
+  }
+
+  /**
+   * The brief's outlook of the fix runs (items/brief.ts handlerOf), read only: when the next fix-run window opens (null
+   * without a valid policy) and the items waiting for the owner its handout takes to look at, as explainLocks would
+   * lock them (explainable, with a plan, not of the security class), at most OUTLOOK_MAX.
+   */
+  fixRunOutlook(now: number): { next_at: number | null; takes: number[] } {
+    const policy = this.validPolicy();
+    if (policy === null) return { next_at: null, takes: [] };
+    const window = policy.policy.windows.fix_run;
+    const next = slotsBetween(window, policy.policy.time_zone, now, now + 2 * DAY_MS)[0];
+    const takes = this.explainable(now, OUTLOOK_MAX).filter((number) => {
+      const item = this.inbox.get(number);
+      return item !== null && item.plan !== null && !securityClass(policy, item);
+    });
+    return { next_at: next?.at ?? null, takes };
   }
 
   /**

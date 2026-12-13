@@ -1819,6 +1819,19 @@ message NeedsOwnerEntry {
   optional bool security = 8;
   // Its signal code (absent from a Home that predates it).
   optional string code = 9 [(common.wire.v1.field).format = "Code"];
+  // When it opened (absent from a Home that predates it).
+  optional string opened_at = 10 [(common.wire.v1.field).format = "Timestamp"];
+  // Who takes it now: fix_run (the next fix run: it looks whether work in progress explains it and hands a real fault
+  // to a project thread) or owner (only the owner can: a security item, an owner-only step, the owner's own question,
+  // one a fix run looked at within a day and left, or no fix run scheduled); absent from a Home that predates it.
+  optional string handler = 11 [(common.wire.v1.field) = {
+    allowed: [
+      "fix_run",
+      "owner"
+    ]
+  }];
+  // For handler fix_run: when the next fix-run window opens (absent otherwise).
+  optional string next_fix_run_at = 12 [(common.wire.v1.field).format = "Timestamp"];
 }
 
 // The security items left out of a list: none now (a Home that predates the full lists counted them here).
@@ -2208,6 +2221,21 @@ message FixEntry {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 1
   ];
+  // The item's state now, closed once Home closed it (absent from a Home that predates it).
+  optional string state = 8 [(common.wire.v1.field) = {
+    allowed: [
+      "new",
+      "in_progress",
+      "fixed_pending_verify",
+      "closed",
+      "harmless",
+      "needs_owner",
+      "approved_pending_fix",
+      "shelved"
+    ]
+  }];
+  // For an item set aside now (harmless): until when; absent otherwise.
+  optional string until = 9 [(common.wire.v1.field).format = "Timestamp"];
 }
 
 // What the fix runs did in the window, newest first, and the code changes waiting for one.
@@ -2227,6 +2255,8 @@ message Fixes {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
+  // When the next fix-run window opens (absent when none is scheduled, and from a Home that predates it).
+  optional string next_run_at = 4 [(common.wire.v1.field).format = "Timestamp"];
 }
 
 // Home's synthetic self-test item, outside every other part of the brief.
