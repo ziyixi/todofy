@@ -1003,6 +1003,32 @@ class Outputs(InfraTestCase):
             self.assertEqual(infra_state.access_app_notices(created), [])
             self.assertEqual(infra_state.access_app_notices(odd), [])
 
+    def test_a_machine_applications_aud_to_record_is_printed_until_recorded(self):
+        kv_aud = "c" * 64
+        planned = dict(OUTPUTS, access_aud={"value": {**OUTPUTS["access_aud"]["value"], "kv-store": kv_aud}})
+        document = plan_at([(ADDRESSES[0], ["no-op"], False)], planned_outputs=planned)
+        notice = f'record in config/resources.toml [access_audiences]: "kv-store" = "{kv_aud}"'
+        cases = (
+            ({}, [notice]),
+            ({"kv-store": "d" * 64}, [notice]),
+            ({"kv-store": kv_aud}, []),
+        )
+        for recorded_auds, notices in cases:
+            with (
+                self.subTest(recorded_auds=recorded_auds),
+                synthetic_configs(),
+                mock.patch.object(
+                    infra_state,
+                    "read_access_records",
+                    lambda repo=None, value=recorded_auds: ({}, value),
+                ),
+            ):
+                self.assertEqual(infra_state.access_app_notices(document), notices)
+        odd_planned = dict(OUTPUTS, access_aud={"value": {"kv-store": "not-an-aud"}})
+        odd = plan_at([(ADDRESSES[0], ["no-op"], False)], planned_outputs=odd_planned)
+        with synthetic_configs(), mock.patch.object(infra_state, "read_access_records", lambda repo=None: ({}, {})):
+            self.assertEqual(infra_state.access_app_notices(odd), [])
+
     def test_without_tomllib_the_check_is_skipped_locally_and_refused_on_a_runner(self):
         with mock.patch.object(infra_state, "tomllib", None):
             with contextlib.redirect_stderr(io.StringIO()) as err:
