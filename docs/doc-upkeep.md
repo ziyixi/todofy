@@ -105,8 +105,16 @@ waits for checks with pull request activity, never a sleep loop.
    documentation checks is fixed on the branch; an unrelated red check is re-run once, and if it stays red the pull
    request waits for the next run.
 9. **State.** After the merge (or when nothing needed fixing) write the state file with the range ends.
+10. **Out-of-scope suggestions.** The run changes only Markdown, but it says what it saw
+    ([AGENTS](../AGENTS.md), 「超出范围的建议」): drift that needs a code change, a check that would have caught a
+    drift, a gap in this runbook or in a document it may not touch. End the public pull request's description with a
+    「超出范围的建议」 section (generic names only), or 「无」. When the section is not 「无」 and this session can
+    message the Claude project's coordinator (`message_coordinator`), send it the same list there, where private
+    names are fine; without that tool, post it as the run thread's one message. This is not asking the owner, and it
+    widens nothing the run may change.
 
-The run sends no report: the merged pull requests are the record.
+The run sends the owner no report: the merged pull requests are the record, and its suggestions reach the project's
+coordinator (step 10).
 
 ### Never
 
