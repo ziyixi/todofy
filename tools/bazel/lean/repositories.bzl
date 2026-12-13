@@ -32,9 +32,9 @@ def _is_shared_lib(name):
 def _lean_toolchain_impl(ctx):
     manifest_text = ctx.read(ctx.attr.manifest)
     manifest = json.decode(manifest_text)
-    key = _host_key(ctx)
+    key = ctx.attr.platform if ctx.attr.platform else _host_key(ctx)
     if key == None or key not in manifest["archives"]:
-        fail("unsupported host for Lean toolchain: os={} arch={}".format(ctx.os.name, ctx.os.arch))
+        fail("unsupported host/platform for Lean toolchain: platform={} os={} arch={}".format(ctx.attr.platform, ctx.os.name, ctx.os.arch))
     archive = manifest["archives"][key]
     ctx.download_and_extract(
         url = archive["url"],
@@ -76,6 +76,7 @@ def _lean_toolchain_impl(ctx):
     ctx.file("BUILD.bazel", """package(default_visibility = ["//visibility:public"])
 exports_files(["bin/lean", "toolchain.json"])
 filegroup(name = "files", srcs = glob(["bin/**", "lib/**"]))
+filegroup(name = "lib_files", srcs = glob(["lib/**"]))
 config_setting(
     name = "linux_x86_64",
     constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
@@ -98,5 +99,6 @@ lean_toolchain = repository_rule(
     implementation = _lean_toolchain_impl,
     attrs = {
         "manifest": attr.label(default = Label("//tools/bazel/lean:toolchain.json")),
+        "platform": attr.string(default = ""),
     },
 )

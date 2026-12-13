@@ -171,6 +171,11 @@ lean_toolchain = use_repo_rule("//tools/bazel/lean:repositories.bzl", "lean_tool
 
 lean_toolchain(name = "lean_toolchain")
 
+lean_toolchain(
+    name = "lean_toolchain_linux_x86_64",
+    platform = "linux_x86_64",
+)
+
 yq = use_extension("@yq.bzl//yq:extensions.bzl", "yq")
 use_repo(yq, "yq_darwin_amd64", "yq_darwin_arm64", "yq_linux_amd64", "yq_linux_arm64")
 
