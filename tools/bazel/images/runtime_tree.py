@@ -30,7 +30,7 @@ def base_accounts(layout: Path) -> dict[str, str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True)
-    parser.add_argument("--service", choices=("codex-gateway", "newsletter", "platform"), required=True)
+    parser.add_argument("--service", choices=("codex-gateway", "kv-store", "newsletter", "platform"), required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     application = "personal-cloud/platform" if args.service == "platform" else args.service

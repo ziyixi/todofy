@@ -35,6 +35,10 @@ const NODE_KINDS = [
   'event',
   'technology',
   'place',
+  'person',
+  'concept',
+  'work',
+  'natural_entity',
 ] as const;
 const PREDICATES = [
   'provides_capability',
@@ -62,6 +66,18 @@ const PREDICATES = [
   'member_of',
   'located_in',
   'operates_in',
+  'part_of',
+  'instance_of',
+  'causes',
+  'enables',
+  'inhibits',
+  'created_by',
+  'founded_by',
+  'derived_from',
+  'influenced_by',
+  'preceded_by',
+  'supports',
+  'opposes',
 ] as const;
 
 const entityId = z

@@ -13,6 +13,8 @@ python_namespace(
         "fleet",
         "fleet/telemetry",
         "fleet/telemetry/v1",
+        "kvstore",
+        "kvstore/v1",
         "mailhero",
         "mailhero/webhook",
         "mailhero/webhook/v1",
@@ -252,6 +254,7 @@ py_library(
     deps = [
         ":common_errors_v1_py",
         ":fleet_telemetry_v1_py",
+        ":kvstore_v1_py",
         ":mailhero_webhook_v1_py",
         ":modelrouter_inference_v1_py",
         ":newsletter_ui_v1_py",
@@ -264,6 +267,15 @@ py_library(
         ":todofy_report_v1_py",
         ":todofy_ui_v1_py",
     ],
+)
+
+python_proto_library(
+    name = "kvstore_v1_py",
+    outs = ["kvstore/v1/kvstore_pb.py"],
+    proto_package = "kvstore.v1",
+    protos = ["//proto/kvstore/v1:proto"],
+    sources = ["kvstore/v1/kvstore.proto"],
+    deps = [":runtime"],
 )
 
 python_proto_library(

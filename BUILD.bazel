@@ -134,6 +134,7 @@ AUDIT_ROOTS = [
     "//contracts",
     "//handoff",
     "//infra",
+    "//kv-store",
     "//packages/backup-copy",
     "//packages/backup-kit",
     "//packages/edge-auth",

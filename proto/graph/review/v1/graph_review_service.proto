@@ -110,6 +110,10 @@ enum Stratum {
   // An assertion one of the application's checks holds out of the graph: a verdict of supported means the check
   // holds what it should not.
   STRATUM_HELD = 4;
+  // An inferred link concluded by an adopted learned rule: precision below 85% auto-retires the rule.
+  STRATUM_INFERRED = 5;
+  // An assertion touching a merged person entity: audits same-name human disambiguation quality.
+  STRATUM_PERSON_MERGE = 6;
 }
 
 // What drew an item.
@@ -131,6 +135,10 @@ enum ReviewReason {
   // It is one of a set of formal links that cannot all be true given what their predicates mean (a cycle of a
   // ranked relation, or one relation both affirmed and refuted); the set is in the item's conflict.
   REVIEW_REASON_IN_CONFLICT = 7;
+  // Drawn from an adopted learned rule's inferred edges.
+  REVIEW_REASON_INFERRED = 8;
+  // Touches a merged person entity.
+  REVIEW_REASON_PERSON_MERGE = 9;
 }
 
 // Whether the quote, read closed book, states the relation.

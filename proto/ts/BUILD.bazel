@@ -338,6 +338,23 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "kvstore_v1_ts",
+    outs = [
+        "kvstore/v1/kvstore_pb.ts",
+        "kvstore/v1/kvstore_wire.ts",
+    ],
+    proto_package = "kvstore.v1",
+    protos = ["//proto/kvstore/v1:proto"],
+    sources = ["kvstore/v1/kvstore.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "links_ui_v1_ts",
     outs = [
         "links/ui/v1/errors_pb.ts",
@@ -1048,6 +1065,7 @@ js_library(
         ":google_rpc_code_ts",
         ":google_rpc_error_details_ts",
         ":google_rpc_status_ts",
+        ":kvstore_v1_ts",
         ":links_ui_v1_ts",
         ":mailhero_ui_v2_ts",
         ":mailhero_webhook_v1_ts",

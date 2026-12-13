@@ -1,0 +1,316 @@
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_python//python:packaging.bzl", "py_package")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/images:images.bzl", "kv_store_image_identity", "python_runtime_tree")
+load("//tools/bazel/python:container_test.bzl", "container_image_test")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+filegroup(
+    name = "release",
+    srcs = [
+        ":kv-store",
+        "//.github/actions:publish-image/action.yml",
+        "//tools/container-release:release_inputs",
+    ],
+    tags = [
+        "artifact://kv-store:kv-store",
+        "release:image:kv-store",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+py_package(
+    name = "image_dependencies",
+    packages = ["site-packages"],
+    tags = ["manual"],
+    deps = ["//kv-store/src/kv_store:library"],
+)
+
+pkg_files(
+    name = "image_dependency_files",
+    srcs = [":image_dependencies"],
+    prefix = "opt/kv-store/.venv/lib/python3.14/site-packages",
+    strip_prefix = strip_prefix.from_root("site-packages"),
+    tags = ["manual"],
+)
+
+pkg_tar(
+    name = "image_dependency_layer",
+    srcs = [":image_dependency_files"],
+    tags = ["manual"],
+)
+
+py_package(
+    name = "image_source",
+    packages = ["kv-store/src"],
+    tags = ["manual"],
+    deps = ["//kv-store/src/kv_store:library"],
+)
+
+pkg_files(
+    name = "image_source_files",
+    srcs = [":image_source"],
+    prefix = "opt/kv-store/app",
+    strip_prefix = strip_prefix.from_root("kv-store/src"),
+    tags = ["manual"],
+)
+
+py_package(
+    name = "image_proto",
+    packages = ["proto/python/src"],
+    tags = ["manual"],
+    deps = ["//kv-store/src/kv_store:library"],
+)
+
+pkg_files(
+    name = "image_proto_files",
+    srcs = [":image_proto"],
+    prefix = "opt/kv-store/app",
+    strip_prefix = strip_prefix.from_root("proto/python/src"),
+    tags = ["manual"],
+)
+
+py_package(
+    name = "image_access",
+    packages = ["packages/py-access/src"],
+    tags = ["manual"],
+    deps = ["//kv-store/src/kv_store:library"],
+)
+
+pkg_files(
+    name = "image_access_files",
+    srcs = [":image_access"],
+    prefix = "opt/kv-store/app",
+    strip_prefix = strip_prefix.from_root("packages/py-access/src"),
+    tags = ["manual"],
+)
+
+py_package(
+    name = "image_jobkit",
+    packages = ["packages/py-jobkit/src"],
+    tags = ["manual"],
+    deps = ["//kv-store/src/kv_store:library"],
+)
+
+pkg_files(
+    name = "image_jobkit_files",
+    srcs = [":image_jobkit"],
+    prefix = "opt/kv-store/app",
+    strip_prefix = strip_prefix.from_root("packages/py-jobkit/src"),
+    tags = ["manual"],
+)
+
+pkg_tar(
+    name = "image_source_layer",
+    srcs = [
+        ":image_access_files",
+        ":image_jobkit_files",
+        ":image_proto_files",
+        ":image_source_files",
+    ],
+    tags = ["manual"],
+)
+
+python_runtime_tree(
+    name = "image_runtime",
+    base = "@python_base_linux_amd64",
+    service = "kv-store",
+    tags = ["manual"],
+)
+
+pkg_files(
+    name = "image_runtime_files",
+    srcs = [":image_runtime"],
+    renames = {":image_runtime": REMOVE_BASE_DIRECTORY},
+    tags = ["manual"],
+)
+
+pkg_mkdirs(
+    name = "image_home",
+    attributes = pkg_attributes(
+        gid = 10001,
+        mode = "0755",
+        uid = 10001,
+    ),
+    dirs = ["home/kv-store"],
+    tags = ["manual"],
+)
+
+pkg_tar(
+    name = "image_runtime_layer",
+    srcs = [
+        ":image_home",
+        ":image_runtime_files",
+    ],
+    symlinks = {
+        "opt/kv-store/.venv/bin/python": "/usr/local/bin/python3.14",
+        "opt/kv-store/.venv/bin/python3": "python",
+        "opt/kv-store/.venv/bin/python3.14": "python",
+    },
+    tags = ["manual"],
+)
+
+kv_store_image_identity(
+    name = "image_identity",
+    profile = "//config:cloud.toml",
+    resources = "//config:resources.toml",
+    tags = ["manual"],
+)
+
+pkg_files(
+    name = "image_identity_files",
+    srcs = [":image_identity"],
+    renames = {":image_identity": REMOVE_BASE_DIRECTORY},
+    tags = ["manual"],
+)
+
+pkg_tar(
+    name = "image_identity_layer",
+    srcs = [":image_identity_files"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "image_labels",
+    srcs = [":image_identity"],
+    output_group = "labels",
+    tags = ["manual"],
+)
+
+oci_image(
+    name = "image",
+    base = "@python_base_linux_amd64",
+    entrypoint = [
+        "python",
+        "-m",
+        "kv_store",
+    ],
+    env = {
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PATH": "/opt/kv-store/.venv/bin:$PATH",
+        "PYTHONPATH": "/opt/kv-store/app",
+        "HOME": "/home/kv-store",
+    },
+    exposed_ports = [
+        "8080",
+        "8081",
+    ],
+    labels = ":image_labels",
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    tars = [
+        ":image_runtime_layer",
+        ":image_dependency_layer",
+        ":image_source_layer",
+        ":image_identity_layer",
+    ],
+    user = "10001:10001",
+    workdir = "/opt/kv-store",
+)
+
+oci_load(
+    name = "image_load",
+    image = ":image",
+    repo_tags = ["todofy-kv-store:bazel"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "image_tar",
+    srcs = [":image_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+)
+
+alias(
+    name = "kv-store",
+    actual = ":image_tar",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":container_test",
+        ":ruff_check_test",
+        ":ruff_format_test",
+        ":tests",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "config",
+    srcs = [
+        "pyproject.toml",
+        "//config:cloud.toml",
+        "//config:resources.toml",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = [
+        "*",
+        "src/**",
+        "tests/**",
+    ],
+    deps = [
+        "//kv-store/checks:source_audit_files",
+        "//kv-store/src/kv_store:source_audit_files",
+        "//kv-store/tests:source_audit_files",
+    ],
+)
+
+exports_files(
+    ["pyproject.toml"],
+    visibility = ["//kv-store:__subpackages__"],
+)
+
+filegroup(
+    name = "python_lint_inputs",
+    srcs = [
+        "pyproject.toml",
+        "//kv-store/src/kv_store:python_sources",
+        "//kv-store/tests:python_sources",
+    ],
+)
+
+filegroup(
+    name = "container_probe_inputs",
+    srcs = ["//kv-store/tests:image_probe.py"],
+)
+
+container_image_test(
+    name = "container_test",
+    service = "kv-store",
+    sources = ":container_probe_inputs",
+)
+
+alias(
+    name = "library",
+    actual = "//kv-store/src/kv_store:library",
+)
+
+test_suite(
+    name = "ruff_check_test",
+    tests = ["//kv-store/checks:ruff_check_test"],
+)
+
+test_suite(
+    name = "ruff_format_test",
+    tests = ["//kv-store/checks:ruff_format_test"],
+)
+
+test_suite(
+    name = "tests",
+    tests = ["//kv-store/tests"],
+)
