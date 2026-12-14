@@ -197,6 +197,25 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "mac-app_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":mac-app.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/worker/src:env",
+        "//tasks/worker/src:mac-app",
+        "//tasks/worker/src:mac-app-api",
+    ],
+)
+
+proto_vitest_test(
     name = "op-runs_test",
     config = "//tasks/worker:test_config",
     data = COMMON_TEST_DATA + [

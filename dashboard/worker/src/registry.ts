@@ -265,7 +265,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TASKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'mac_app_behind'],
     order: 30,
   },
   {

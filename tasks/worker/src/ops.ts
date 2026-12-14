@@ -10,6 +10,7 @@ import { secondCopyOps } from './second-copy.ts';
 import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
+import { macAppOps } from './mac-app.ts';
 import { OP_CATALOG_ERROR_CODES, OPS_CAPABILITIES, opsCall, parseRunId, parseRunOpInput } from './op-runs.ts';
 
 const HOUR_MS = 3_600_000;
@@ -51,9 +52,9 @@ function gtdFacts(
 }
 
 /**
- * Home's status: the change feed, and the newest GTD day's counts, from one D1 batch, and the daily
- * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
- * none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
+ * Home's status: the change feed, and the newest GTD day's counts, from one D1 batch, and the daily backup's facts
+ * and the Mac app's version against its update feed (mac-app.ts) from the jobs object. A quiet task list is healthy.
+ * Reading it also arms the jobs object's Alarm when none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
  * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the operations
  * are backup_now (backup-runner.ts) and backup_verify (backup-verify.ts), whose last result the status reports.
  */
@@ -84,7 +85,13 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       };
       const gtd = gtdFacts((days?.results ?? []) as unknown as DayRow[], jobs?.since, now);
       const backup = backupOps(jobs?.backup ?? null, now);
-      const others = [gtd, backup, verifyOps(jobs?.verify ?? null), secondCopyOps(jobs?.second_copy ?? null, now)];
+      const others = [
+        gtd,
+        backup,
+        verifyOps(jobs?.verify ?? null),
+        secondCopyOps(jobs?.second_copy ?? null, now),
+        macAppOps(jobs?.mac_app ?? null, now),
+      ];
       const signals: Signal[] = [];
       for (const facts of others) {
         Object.assign(counters, facts.counters);

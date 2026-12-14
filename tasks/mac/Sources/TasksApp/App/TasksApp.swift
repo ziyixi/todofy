@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             NativeSurfaces.shared.installNotificationDelegate()
             IdleWatcher.shared.start()
+            Updater.shared.startReporting()
             await NativeSurfaces.shared.refreshToday()
             // Today, the badge, the widget and the menu bar stay current while the window is closed.
             while !Task.isCancelled {
@@ -106,12 +107,34 @@ enum CredentialImport {
 /// app runs from login to logout: a downloaded update waited for days and newer releases were never taken. So the
 /// updater takes over the install (`willInstallUpdateOnQuit`) and installs and relaunches as soon as nobody is using
 /// the app (`UpdateTiming`): when it is in the background, or the Mac has had no input for ten minutes, and no task
-/// details are open (`holds`, which RootView sets, keeps an unsaved form).
+/// details are open (`holds`, which RootView sets, keeps an unsaved form). It also reports the running version to
+/// Tasks, which tells Home when the app keeps running behind the feed (`startReporting`).
 @MainActor
 final class Updater {
     static let shared = Updater()
     /// While true the update waits (task details open); RootView sets it.
     var holds: () -> Bool = { false }
+    private var reporting: Task<Void, Never>?
+
+    /// Reports the running version to Tasks at launch and every half hour while the app runs (`VersionReport`), so
+    /// that Home hears of an app that keeps running behind the update feed. A failed report waits for the next. A
+    /// build without a release's version (a SwiftPM compile check) reports nothing.
+    func startReporting() {
+        guard reporting == nil, let values = VersionReport.values(Bundle.main.infoDictionary) else { return }
+        reporting = Task { @MainActor in
+            while !Task.isCancelled {
+                _ = try? await TasksConnection.shared.updateMacApp(.with {
+                    $0.macApp = .with {
+                        $0.name = "macApp"
+                        $0.version = values.version
+                        $0.build = values.build
+                    }
+                    $0.updateMask = ["version", "build"]
+                })
+                try? await Task.sleep(for: .seconds(VersionReport.every))
+            }
+        }
+    }
 
     #if canImport(Sparkle)
     private var controller: SPUStandardUpdaterController?

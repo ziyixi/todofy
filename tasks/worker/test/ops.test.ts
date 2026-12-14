@@ -57,6 +57,7 @@ function makeOps(options: FakeOpsOptions = {}): Ops {
               backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
               verify: null,
               second_copy: NO_COPY,
+              mac_app: null,
             },
           );
         },
@@ -135,6 +136,7 @@ test('Ops.status falls back to jobs.since for gtd_stale, and reports healthy whe
       backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
       verify: null,
       second_copy: NO_COPY,
+      mac_app: null,
     },
   });
   const degraded = await staleOps.status();
@@ -171,6 +173,7 @@ test("Ops.status reports the last backup verification, and backup_verify_failed 
         backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - DAY_MS },
         verify,
         second_copy: NO_COPY,
+        mac_app: null,
       },
     }).status();
   const passed = await status(checked);
@@ -205,6 +208,7 @@ test('Ops.status reports the second copy: its two counters, second_copy_failed a
         backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - 5 * DAY_MS },
         verify: null,
         second_copy,
+        mac_app: null,
       },
     }).status();
   const copied = {
@@ -235,6 +239,41 @@ test('Ops.status reports the second copy: its two counters, second_copy_failed a
   const unbound = await status(NO_COPY);
   expect(Object.keys(unbound.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
   expect(unbound.signals).toEqual([]);
+});
+
+test("Ops.status reports the Mac app's builds, and mac_app_behind once it ran six hours behind the feed", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  const status = (behind_ms: number) =>
+    makeOps({
+      days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
+      jobsStatus: {
+        since: NOW - DAY_MS,
+        backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - DAY_MS },
+        verify: null,
+        second_copy: NO_COPY,
+        mac_app: {
+          version: '1.0.2920',
+          build: 2920,
+          reported_at: NOW - 600_000,
+          behind_ms,
+          feed: { version: '1.0.2930', build: 2930, published_at: NOW - DAY_MS },
+          feed_read_at: NOW - 600_000,
+        },
+      },
+    }).status();
+  const recent = await status(3_600_000);
+  expect(recent.health).toBe('ok');
+  expect(recent.counters).toMatchObject({ mac_app_build: 2920, mac_feed_build: 2930, mac_report_age_hours: 0 });
+  const behind = await status(7 * 3_600_000);
+  expect(behind.health).toBe('degraded');
+  expect(behind.signals).toEqual([
+    {
+      code: 'mac_app_behind',
+      severity: 'warning',
+      metrics: { behind_hours: 7, mac_app_build: 2920, mac_feed_build: 2930 },
+    },
+  ]);
 });
 
 test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_input', async () => {
