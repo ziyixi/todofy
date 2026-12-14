@@ -1,8 +1,9 @@
 # Fix what the 2026-12-14 doc upkeep run found in code
 
 Branch: claude/project-thread-h0w3as
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -24,7 +25,7 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch CI, then merge.
+- None.
 
 ## Evidence
 
@@ -32,6 +33,7 @@ Updated: 2026-12-14
   `test_catalog`, `test_completeness` and `test_rebuild_order` pass; `catalog.py --check`, `rebuild_order.py --check`,
   `completeness.py` (0 findings) and `doc_links.py` (0 problems, public and private) pass; ruff clean, mypy adds no
   finding.
+- Branch CI: `CI gate` green on the first push (Bazel shards, private verification, the new-account rebuild test).
 
 ## After release
 
