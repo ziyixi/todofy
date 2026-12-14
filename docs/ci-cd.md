@@ -19,12 +19,15 @@ locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
 
 | I want to | Use |
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
+| See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
+| Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); then resume the held release as above |
@@ -585,6 +588,23 @@ Website's separate release workflow reads and validates the current public conte
 that snapshot explicitly; an unconfigured build cannot silently produce an empty production site. No-change checks
 skip publication. Artifact verification, live route/identity verification, release records and rollback remain in
 that workflow. Its component code SHA follows the source/build closure declared by Bazel.
+
+## Desired and observed state
+
+Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, `platform/intent.toml` and
+the k3s manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
+deploy reads. Observed state is the orphan branch `deploy-state`, which only
+[Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
+each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the private
+application's newest release commit, `main`'s newest CI, reconcile and Infra apply results, and each variable's live
+value (a SHA-256 for keys). A record that changes nothing commits nothing, so the branch's history is the history of what
+ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
+written by a bot, since its protection needs a green `CI gate` for every commit.
+
+A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
+recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
+to the scopes a fresh account's bootstrap creates; the bootstrap keeps its own safe starting values (paused, deploys
+off), and the file holds the running account's.
 
 ## Production ordering and recovery
 
