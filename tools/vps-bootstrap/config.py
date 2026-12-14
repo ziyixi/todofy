@@ -103,10 +103,10 @@ def load_bundle(directory: str | Path) -> dict:
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
-    require(isinstance(files, dict) and 10 <= len(files) <= 32, "BUNDLE_FILES_INVALID")
+    require(isinstance(files, dict) and 10 <= len(files) <= 40, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
-            isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_.-]+", relative),
+            isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_@.-]+", relative),
             "BUNDLE_FILES_INVALID",
         )
         require(

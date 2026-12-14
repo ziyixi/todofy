@@ -227,6 +227,25 @@ def held_runtime(bundle: str | Path, namespace: str, *, services_tunnel_enabled:
         )
 
 
+def _install_connector_slots(bundle: Path, cloudflared: str) -> None:
+    """Initialize A/B connector slot directories, env files, active-slot marker, and upgrade helper."""
+    base = Path(cloudflared).parent
+    slots = base / "slots"
+    directory(slots, mode=0o755)
+    for slot, port in (("a", 2001), ("b", 2002)):
+        slot_dir = slots / slot
+        directory(slot_dir, mode=0o755)
+        write_file(slot_dir / "slot.env", f"METRICS_ADDR=127.0.0.1:{port}\n".encode(), mode=0o644, replace=True)
+    source_binary = Path(cloudflared)
+    if source_binary.is_file():
+        write_file(slots / "a" / "cloudflared", source_binary.read_bytes(), mode=0o755, replace=True)
+    write_file(base / "active-slot", b"a\n", mode=0o644, replace=True)
+    helper = bundle / "installer" / "connector_upgrade.py"
+    if helper.is_file():
+        write_file(base / "upgrade-connector.py", helper.read_bytes(), mode=0o755, replace=True)
+    directory(Path("/var/lib/personal-cloud/connector-upgrade"), mode=0o755)
+
+
 def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
     bundle = Path(bundle)
     connector_directory = Path("/etc/cloudflared")
@@ -237,11 +256,26 @@ def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
         "CONNECTOR_DIRECTORY_INVALID",
     )
     write_file("/etc/cloudflared/platform-token", private["connector_token"].encode())
-    for name in ("cloudflared-platform.service",):
-        text = (bundle / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared)
+    _install_connector_slots(bundle, cloudflared)
+    for name in (
+        "cloudflared-platform.service",
+        "cloudflared-platform@.service",
+        "cloudflared-platform-upgrade.path",
+        "cloudflared-platform-upgrade.service",
+    ):
+        unit_file = bundle / "units" / name
+        if not unit_file.is_file():
+            continue
+        text = unit_file.read_text().replace("@CLOUDFLARED@", cloudflared)
         write_file(Path("/etc/systemd/system") / name, text.encode(), mode=0o644)
     command(["systemctl", "daemon-reload"])
     command(
-        ["systemctl", "enable", "--now", "cloudflared-platform.service"],
+        [
+            "systemctl",
+            "enable",
+            "--now",
+            "cloudflared-platform@a.service",
+            "cloudflared-platform-upgrade.path",
+        ],
         timeout=45,
     )
