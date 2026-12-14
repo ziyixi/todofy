@@ -169,6 +169,11 @@ js_library(
 )
 
 js_library(
+    name = "src__start-ahead",
+    srcs = [":start-ahead.ts"],
+)
+
+js_library(
     name = "src__upcoming-layout",
     srcs = [":upcoming-layout.ts"],
 )
@@ -686,6 +691,7 @@ js_library(
     name = "src__components__StartAheadPicker",
     srcs = [":components/StartAheadPicker.tsx"],
     deps = [
+        ":src__start-ahead",
         "//tasks/web:node_modules/react-dom",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
@@ -1921,6 +1927,7 @@ proto_vitest_test(
         ":src__pasted-tasks",
         "//packages/planning-ui:lib",
         ":src__recurrence-controls",
+        ":src__start-ahead",
         ":src__undo-plan",
         "//tasks/web:node_modules/vitest",
     ],

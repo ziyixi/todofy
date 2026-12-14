@@ -81,12 +81,29 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: science.ziyixi.tasks.kit-tests
     dependencies:
       - target: TasksKit
+  # Views drawn in a window without starting the app: the tests compile the app's own controls (Views/Kit) and the
+  # views they check, as the widget compiles its two files.
+  TasksViewTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/TasksViewTests
+      - path: Sources/TasksApp/Views/Kit
+      - path: Sources/TasksApp/Views/StartAheadField.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: science.ziyixi.tasks.view-tests
+    dependencies:
+      - target: TasksKit
 schemes:
   Tasks:
     build:
       targets:
         Tasks: all
         TasksKitTests: [test]
+        TasksViewTests: [test]
     test:
       targets:
         - TasksKitTests
+        - TasksViewTests
