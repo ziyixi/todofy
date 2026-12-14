@@ -46,7 +46,7 @@ check-runtime:
 	    'With nvm: nvm install && nvm use.' >&2; exit 1 ;; \
 	esac; \
 	if ! command -v "$(PNPM)" >/dev/null 2>&1; then \
-	  printf '%s\n' 'pnpm is missing. Install it with: npm install --global pnpm@11.25.0' >&2; \
+	  printf '%s\n' 'pnpm is missing. Install it with: npm install --global pnpm@11.29.1' >&2; \
 	  exit 1; \
 	fi
 
