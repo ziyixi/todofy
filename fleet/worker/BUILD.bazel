@@ -15,6 +15,7 @@ worker_package(
         "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
+        "//contracts:fleet-report-v1/fixtures/workload_job_failure.json_data",
         "//fleet/deploy:vars",
     ],
     kits = [

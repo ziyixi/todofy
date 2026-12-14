@@ -42,6 +42,7 @@ unittest_test(
         "//contracts:fleet-report-v1/fixtures/node_metrics.json",
         "//contracts:fleet-report-v1/fixtures/workload_apps.json",
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json",
+        "//contracts:fleet-report-v1/fixtures/workload_job_failure.json",
         "//contracts:fleet-report-v1/fleet-report-v1.schema.json",
     ],
     imports = ["."],

@@ -139,14 +139,19 @@ const NAMED_JOBS_MAX = 11;
 const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
 /**
- * The failed jobs by alias, as `job_<alias>` metrics (hyphens as underscores, value 1, the first NAMED_JOBS_MAX in
- * alias order), so Home's item says which job failed without a look at the cluster. The count still counts them all.
+ * The failed jobs by alias, as `job_<alias>` metrics (hyphens as underscores, the first NAMED_JOBS_MAX in alias
+ * order), so Home's item says which job failed without a look at the cluster; the count still counts them all. When
+ * the observer read why the last run ended, the name says it (`job_<alias>_<last_failure>`, such as
+ * `job_sample_backup_oom_killed`) and the value is the exit code; otherwise the value is 1.
  */
 function namedJobs(jobs: readonly WorkloadObservation[]): Record<string, number> {
-  const names = jobs
-    .map((item) => `job_${item.workload_key.replace(/-/g, '_')}`)
-    .filter((name) => METRIC_NAME.test(name));
-  return Object.fromEntries(names.slice(0, NAMED_JOBS_MAX).map((name) => [name, 1]));
+  const named = jobs.flatMap((item): [string, number][] => {
+    const name = `job_${item.workload_key.replace(/-/g, '_')}`;
+    const why = item.last_failure === undefined ? name : `${name}_${item.last_failure}`;
+    if (METRIC_NAME.test(why)) return [[why, item.last_exit_code ?? 1]];
+    return METRIC_NAME.test(name) ? [[name, 1]] : [];
+  });
+  return Object.fromEntries(named.slice(0, NAMED_JOBS_MAX));
 }
 
 /**

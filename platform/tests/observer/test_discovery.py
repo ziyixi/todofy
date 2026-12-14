@@ -300,6 +300,74 @@ class DiscoveryTests(unittest.TestCase):
             self.assertNotIn("image_pull_failed", inventory([desired], [item])["workloads"][0])
         self.assertFalse(discovery._pull_failed([{"status": {"containerStatuses": [{"state": "waiting"}]}}]))
 
+    def test_a_failed_cronjobs_row_says_why_its_newest_failed_run_ended(self):
+        success = "2026-12-12T12:58:00Z"
+
+        def failed(started, *, reason=None, container=None, code=None, namespace="private-space"):
+            item = pod("nightly-job", namespace, phase="Failed", ready=False)
+            item["status"]["startTime"] = started
+            if reason is not None:
+                item["status"]["reason"] = reason
+            terminated = {"exitCode": code} if code is not None else None
+            if terminated is not None and container is not None:
+                terminated["reason"] = container
+            item["status"]["containerStatuses"] = [
+                {"ready": False, "restartCount": 0, "state": {"terminated": terminated} if terminated else {}}
+            ]
+            return item
+
+        def row(*pods, last_success=success):
+            status = {"lastScheduleTime": "2026-12-13T12:50:00Z"}
+            if last_success is not None:
+                status["lastSuccessfulTime"] = last_success
+            return discovery.inventory(
+                {"items": []}, {"items": []}, {"items": [cronjob(**status)]}, {"items": list(pods)}
+            )[0]["jobs"][0]
+
+        cases = {
+            "memory limit": (failed("2026-12-13T12:50:02Z", container="OOMKilled", code=137), "oom_killed", 137),
+            "past its deadline": (failed("2026-12-13T12:50:02Z", reason="DeadlineExceeded"), "deadline_exceeded", None),
+            "evicted": (failed("2026-12-13T12:50:02Z", reason="Evicted", container="Error", code=1), "evicted", 1),
+            "other exit": (failed("2026-12-13T12:50:02Z", container="Error", code=2), "error", 2),
+            "unnamed exit": (failed("2026-12-13T12:50:02Z", code=3), "error", 3),
+        }
+        for name, (item, reason, code) in cases.items():
+            with self.subTest(name):
+                value = row(item)
+                self.assertEqual(value["state"], "degraded")
+                self.assertEqual(value.get("last_failure"), reason)
+                self.assertEqual(value.get("last_exit_code"), code)
+                self.assertNotIn("OOMKilled", json.dumps(value))
+        # The newest failed run after the last success speaks; older runs and other namespaces do not.
+        value = row(
+            failed("2026-12-13T12:50:02Z", container="Error", code=2),
+            failed("2026-12-13T13:10:00Z", container="OOMKilled", code=137),
+            failed("2026-12-14T00:00:00Z", reason="Evicted", namespace="other-space"),
+            failed("2026-12-12T12:00:00Z", reason="DeadlineExceeded"),
+        )
+        self.assertEqual((value["last_failure"], value["last_exit_code"]), ("oom_killed", 137))
+        # A run that never succeeded counts every failed Pod.
+        self.assertEqual(
+            row(failed("2026-12-01T00:00:00Z", reason="Evicted"), last_success=None)["last_failure"], "evicted"
+        )
+        # Failed Pods from before the last success, malformed Pods and out-of-range exit codes say nothing.
+        for value in (
+            row(failed("2026-12-12T12:00:00Z", container="OOMKilled", code=137)),
+            row({"status": "gone"}, {"metadata": {"labels": "x"}}),
+            row(failed("yesterday", container="OOMKilled", code=137)),
+            row(failed("2026-12-13T12:50:02Z", container="Error", code=999)),
+        ):
+            self.assertNotIn("last_exit_code", value)
+        self.assertEqual(row(failed("2026-12-13T12:50:02Z", container="Error", code=999))["last_failure"], "error")
+        healthy = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [cronjob(lastScheduleTime="2026-12-13T12:50:00Z", lastSuccessfulTime="2026-12-13T12:58:00Z")]},
+            {"items": [failed("2026-12-13T12:50:02Z", container="OOMKilled", code=137)]},
+        )[0]["jobs"][0]
+        self.assertEqual(healthy["state"], "ready")
+        self.assertNotIn("last_failure", healthy)
+
     def test_a_cronjob_alias_shared_with_a_deployment_or_another_namespace_refuses_all(
         self,
     ):
@@ -321,6 +389,7 @@ class DiscoveryTests(unittest.TestCase):
                 {"items": [deployment()]},
                 {"items": [pod()]},
                 {"items": [cronjob()]},
+                {"items": []},
             ]
             value, _ = discovery.discover("personal-cloud")
             self.assertEqual(value["state"], "observed")
@@ -334,22 +403,18 @@ class DiscoveryTests(unittest.TestCase):
                     ("/apis/apps/v1/deployments", "GET"),
                     ("/api/v1/pods", "GET"),
                     ("/apis/batch/v1/cronjobs", "GET"),
+                    ("/api/v1/pods", "GET"),
                 ],
             )
+            phases = {
+                1: "status.phase!=Succeeded,status.phase!=Failed",
+                3: "status.phase=Failed",
+            }
             for index, call in enumerate(api.return_value.call_api.call_args_list):
                 self.assertEqual(
                     call.kwargs["query_params"],
                     [("labelSelector", WORKLOAD_LABEL), ("limit", 64)]
-                    + (
-                        [
-                            (
-                                "fieldSelector",
-                                "status.phase!=Succeeded,status.phase!=Failed",
-                            )
-                        ]
-                        if index == 1
-                        else []
-                    ),
+                    + ([("fieldSelector", phases[index])] if index in phases else []),
                 )
                 self.assertEqual(call.kwargs["auth_settings"], ["BearerToken"])
                 self.assertEqual(call.kwargs["_request_timeout"], (3, 8))
@@ -358,10 +423,23 @@ class DiscoveryTests(unittest.TestCase):
                 {"items": [deployment()]},
                 {"items": [pod()]},
                 discovery.ApiException(status=403),
+                {"items": []},
             ]
             value, _ = discovery.discover("personal-cloud")
             self.assertEqual(value["state"], "truncated")
             self.assertEqual(len(value["workloads"]), 1)
+            # Failed Pods that cannot be read only leave out why a run failed.
+            failed_job = cronjob(lastScheduleTime="2026-12-11T03:00:00Z")
+            api.return_value.call_api.side_effect = [
+                {"items": []},
+                {"items": []},
+                {"items": [failed_job]},
+                discovery.ApiException(status=500),
+            ]
+            value, _ = discovery.discover("personal-cloud")
+            self.assertEqual(value["state"], "observed")
+            self.assertEqual(value["jobs"][0]["state"], "degraded")
+            self.assertNotIn("last_failure", value["jobs"][0])
             api.return_value.call_api.side_effect = discovery.ApiException(status=403)
             self.assertEqual(
                 discovery.discover("personal-cloud"),

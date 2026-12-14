@@ -51,15 +51,22 @@ and `last_success_time`; its state is `starting` while a run is active, `degrade
 than the last success (the run failed), `stopped` when suspended otherwise, and `ready` after a success or before the
 first run. Optional `image_pull_failed` is `true` on a row (either list) while a current Pod of that workload has a
 container waiting on its image (`ErrImagePull` or `ImagePullBackOff`), and absent otherwise; the waiting reason itself is
-not sent. Namespace, object and Pod names, schedules, URLs, probe bodies and response content are never transmitted.
+not sent. A `degraded` CronJob row may carry why its last run ended, read from the workload's newest failed Pod:
+`last_failure` is `oom_killed` (the container hit its memory limit), `deadline_exceeded` (the Pod outlived its
+deadline), `evicted` or `error` (any other non-zero exit), and `last_exit_code` (0–255) its container's exit code. Both
+are absent when no failed Pod is left (a Job past its deadline deletes its Pods), on other rows and from older
+observers; no termination message or log line is sent. Namespace, object and Pod names, schedules, URLs, probe bodies
+and response content are never transmitted.
 
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
 `starting` or `degraded` (Home sees it after ten minutes, so a rollout passes quietly), `workload_job_failed` when a
-CronJob row is `degraded`, `workload_image_pull_failed` when a row carries `image_pull_failed` (after the same ten
-minutes, so a pull that the next retry clears passes quietly), and `workload_inventory_incomplete` (info) for
+CronJob row is `degraded` (each failed job named by a `job_<alias>` metric, `job_<alias>_<last_failure>` with the exit
+code as its value when the row says why), `workload_image_pull_failed` when a row carries `image_pull_failed` (after the
+same ten minutes, so a pull that the next retry clears passes quietly), and `workload_inventory_incomplete` (info) for
 `truncated` or `unavailable`. A workload's
 alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
-`workload_inventory.json` and `workload_apps.json` are synthetic fixtures; existing fixtures remain frozen.
+`workload_inventory.json`, `workload_apps.json` and `workload_job_failure.json` are synthetic fixtures; existing
+fixtures remain frozen.
 
 Optional `host_components` (at most two) compares the host with the pins the observer image was built with
 (`platform/versions.json`): `k3s` from the node's kubelet version, `cloudflared` from the platform connector's binary

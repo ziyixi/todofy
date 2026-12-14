@@ -67,6 +67,26 @@ class FleetTelemetry(unittest.TestCase):
         with self.assertRaises(WireJsonError):
             from_wire(HostReport, report, strict=True)
 
+    def test_a_failed_cronjob_says_why_its_last_run_ended(self):
+        report = self.fixture("workload_job_failure")
+        self.assertEqual(to_wire(from_wire(HostReport, report, strict=True).message), report)
+        jobs = {row["workload_key"]: row for row in report["workload_inventory"]["jobs"]}
+        self.assertEqual(
+            (jobs["sample-backup"]["last_failure"], jobs["sample-backup"]["last_exit_code"]), ("oom_killed", 137)
+        )
+        self.assertNotIn("last_failure", jobs["unowned-sync"])
+
+        def invalid(change):
+            changed = copy.deepcopy(report)
+            change(changed["workload_inventory"]["jobs"][0])
+            with self.assertRaises(WireJsonError):
+                from_wire(HostReport, changed, strict=True)
+
+        invalid(lambda row: row.update(last_failure="OOMKilled"))
+        invalid(lambda row: row.update(last_failure="killed by the node"))
+        invalid(lambda row: row.update(last_exit_code=-1))
+        invalid(lambda row: row.update(last_exit_code=256))
+
     def test_node_metrics_refuse_names_unbounded_lists_and_impossible_values(self):
         def invalid(change):
             report = self.fixture("node_metrics")
