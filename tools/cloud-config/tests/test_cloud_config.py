@@ -216,27 +216,30 @@ SAFETY_BUDGET = "10"
             CLOUD.replace(
                 'platform_runtime_host = "platform-runtime.example.test"\n',
                 'platform_runtime_host = "platform-runtime.example.test"\n'
-                'platform_services_host = "platform-services.example.test"\n',
+                + 'platform_services_host = "platform-services.example.test"\n',
             )
         )
         for app, config in (
             (
                 "model-router",
-                'name = "model-router"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
-                'routes = [{ pattern = "model-router.example.test", custom_domain = true }]\n'
-                '[vars]\nCODEX_EXECUTOR_ORIGIN = "https://old.example.test"\n',
+                'name = "model-router"\n'
+                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
+                + 'routes = [{ pattern = "model-router.example.test", custom_domain = true }]\n'
+                + '[vars]\nCODEX_EXECUTOR_ORIGIN = "https://old.example.test"\n',
             ),
             (
                 "newsletter-console",
-                'name = "newsletter-console"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
-                'routes = [{ pattern = "newsletter-console.example.test", custom_domain = true }]\n'
-                '[vars]\nNEWSLETTER_ORIGIN = "https://old.example.test"\n',
+                'name = "newsletter-console"\n'
+                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
+                + 'routes = [{ pattern = "newsletter-console.example.test", custom_domain = true }]\n'
+                + '[vars]\nNEWSLETTER_ORIGIN = "https://old.example.test"\n',
             ),
             (
                 "dashboard",
-                'name = "home"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
-                'routes = [{ pattern = "dashboard.example.test", custom_domain = true }]\n'
-                '[vars]\nPLATFORM_OPS_ORIGIN = "https://old.example.test"\n',
+                'name = "home"\n'
+                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
+                + 'routes = [{ pattern = "dashboard.example.test", custom_domain = true }]\n'
+                + '[vars]\nPLATFORM_OPS_ORIGIN = "https://old.example.test"\n',
             ),
         ):
             (root / app).mkdir(exist_ok=True)
