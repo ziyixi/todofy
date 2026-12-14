@@ -1,0 +1,12 @@
+{
+  "test/ops-status.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 3
+    }
+  },
+  "test/runtime/harness.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 1
+    }
+  }
+}
