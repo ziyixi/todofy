@@ -1,10 +1,10 @@
 /**
- * Manifest cleanup (src/cleanup.ts) through the real Worker in workerd: the owning app publishes its manifest with its
- * own key, the owner switches cleanup on in the console, and Home's Ops calls run cleanup_by_manifest and restore_trash
- * from the Alarm. Both are refused unless they come from Home's own page (`owner_home`), while cleanup is off, for a
- * target that is not one, for a manifest used before and while another batch runs; a root that moved on fails a run
- * with nothing moved; a run waits for a running object scan. The grace period and the purge are in
- * test/cleanup.test.ts (their clock is two weeks). Fake Dropbox only.
+ * Manifest cleanup (src/cleanup.ts) through the real Worker in workerd: an app whose copy is under rolling retention
+ * publishes its manifest and starts it through BackupObjects `retire`, the Alarm moves its entries into the trash, and
+ * Home's Ops call restore_trash moves them back: refused unless it comes from Home's own page (`owner_home`), for a target
+ * that is not one and for a batch that is not in the trash. A root that moved on fails a batch with nothing moved; a
+ * batch waits for a running object scan. The grace period and the purge are in test/cleanup.test.ts (their clock is two
+ * weeks). Fake Dropbox only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -20,13 +20,67 @@ afterEach(async () => {
 });
 
 const day = new Date().toISOString().slice(0, 10);
-const ID = 'manifest-' + day;
+const NS = 'mail-hero-copies';
+const ROOT = '/namespaces/' + NS + '/';
+const ID = 'retention-' + day.replaceAll('-', '') + 't000000z';
+/** Mail Hero retires its own copy: allowed to, with its namespace under rolling retention. */
+const OPTIONS = { callers: '{"home":"home-copies","mail-hero":"mail-hero-copies"}', retention: '["mail-hero-copies"]' };
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-async function op(runId: string, op: string, via: string, target: string | null): Promise<catalog.OpRun> {
+interface Written {
+  readonly key: string;
+  readonly revision: string;
+  readonly size_bytes: number;
+  readonly content_hash: string;
+}
+interface Batch {
+  readonly manifest_id: string;
+  readonly state: string;
+  readonly entry_count: number;
+  readonly moved_count?: number;
+  readonly purge_time?: string;
+  readonly failure_reason?: string;
+}
+
+async function create(key: string, text: string): Promise<Written> {
+  const body = bytes(text);
+  const answer = await current?.backupObjects('retiring', 'create', [key, body.byteLength, HASH(body)], body);
+  if (answer === undefined || !('ok' in answer)) throw new Error('rejected: ' + JSON.stringify(answer));
+  return answer.ok as Written;
+}
+
+/** Publishes a manifest of `entries` rooted at `root` under `id`, as Mail Hero does before `retire`. */
+async function publish(id: string, root: Written, entries: readonly Written[]): Promise<void> {
+  const manifest = {
+    format: 'storage-cleanup-v1',
+    manifest_id: id,
+    namespace: NS,
+    created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    roots: [{ namespace: NS, key: root.key, revision: root.revision }],
+    entries,
+  };
+  await create(`.storage-cleanup/${id}.json`, JSON.stringify(manifest));
+}
+
+async function batch(id: string): Promise<Batch | undefined> {
+  const overview = await (await current?.owner('overview'))?.json<{ cleanup_batches?: Batch[] }>();
+  return overview?.cleanup_batches?.find((row) => row.manifest_id === id);
+}
+
+/** The batch once it reached one of `states`. */
+async function settled(id: string, states: readonly string[]): Promise<Batch | undefined> {
+  let found = await batch(id);
+  for (let attempt = 0; attempt < 150 && !states.includes(found?.state ?? ''); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    found = await batch(id);
+  }
+  return found;
+}
+
+async function op(runId: string, via: string, target: string | null): Promise<catalog.OpRun> {
   const answer = await current?.ops('runOp', {
     run_id: `op-${day}-${runId}`,
-    op,
+    op: 'restore_trash',
     target,
     until: null,
     reason: 'owner_decision',
@@ -48,184 +102,83 @@ async function ended(run: catalog.OpRun): Promise<catalog.OpRun> {
   return value;
 }
 
-it('moves a published manifest into the trash for Home, refuses every other way, and restores it', async () => {
-  current = await harness();
+it('moves a retired manifest into the trash, restores it only for Home, and fails one whose root moved on', async () => {
+  current = await harness(false, OPTIONS);
   await current.connect();
-  const quant = await current.client('quant');
-  const put = async (key: string, text: string, condition: Record<string, string> = { 'if-none-match': '*' }) => {
-    const response = await current?.machine('content?key=' + key, quant.api_key, {
-      method: 'PUT',
-      body: bytes(text),
-      headers: { 'content-length': String(bytes(text).byteLength), ...condition },
-    });
-    expect(response?.status, key).toBe(200);
-    return (await response?.json<{ revision: string }>()) ?? { revision: '' };
-  };
-  const head = await put('control/head.json', '{"packs":["kept"]}');
-  await put('packs/kept.bin', 'kept');
+  const head = await create('snapshots/new/manifest.json', '{"kept":true}');
   const entries = [];
-  for (const index of [0, 1, 2]) {
-    const text = 'pack-' + String(index);
-    const written = await put(`packs/old-${String(index)}.bin`, text);
-    entries.push({
-      key: `packs/old-${String(index)}.bin`,
-      revision: written.revision,
-      size_bytes: text.length,
-      content_hash: HASH(bytes(text)),
-    });
-  }
-  const manifest = {
-    format: 'storage-cleanup-v1',
-    manifest_id: ID,
-    namespace: 'quant',
-    created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    roots: [{ namespace: 'quant', key: 'control/head.json', revision: head.revision }],
-    entries,
-  };
-  await put(`.storage-cleanup/${ID}.json`, JSON.stringify(manifest));
-  const target = 'quant:' + ID;
+  for (const index of [0, 1, 2])
+    entries.push(await create(`snapshots/old/part-${String(index)}.bin`, 'part ' + String(index)));
+  await publish(ID, head, entries);
+  const target = NS + ':' + ID;
+  // The console's switch: the mask names only cleanup_enabled, so the tier every update body carries is ignored.
+  const switched = await current.owner(`namespaces/${NS}?update_mask=cleanup_enabled`, 'PATCH', {
+    name: 'namespaces/' + NS,
+    tier: 'b',
+    cleanup_enabled: false,
+  });
+  expect(switched.status).toBe(200);
+  expect(await switched.json()).toMatchObject({ tier: 'a' });
+  expect(await op('00000001', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'batch_not_found' });
 
-  // Only Home's own page may ask (the callers OPERATION_TABLE, and so app.toml, declares), only while the owner lets this
-  // namespace clean up, only for a target that is one.
+  // Its own app starts the batch; the Alarm checks the manifest and moves its entries into the trash.
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ ok: { manifest_id: ID } });
+  const trashed = await settled(ID, ['trashed', 'failed']);
+  expect(trashed).toMatchObject({ state: 'trashed', entry_count: 3, moved_count: 3 });
+  expect(Date.parse(trashed?.purge_time ?? '') - Date.now()).toBeGreaterThan(13 * 86_400_000);
+  for (const entry of entries) {
+    expect(current.provider.files.has(ROOT + entry.key)).toBe(false);
+    expect(current.provider.files.has(`${ROOT}.storage-trash/${ID}/${entry.key}`)).toBe(true);
+  }
+  expect(current.provider.files.has(ROOT + head.key)).toBe(true);
+  expect(current.provider.calls.filter((call) => call.path === '/2/files/delete_v2')).toEqual([]);
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ error: 'MANIFEST_REUSED' });
+
+  // restore_trash is Home's own page's only (the callers OPERATION_TABLE, and so app.toml, declares), for a target that
+  // is one.
   const others = (['home', 'agent', 'owner_mcp', 'owner_home'] as const).filter(
-    (via) => !(OPERATION_TABLE.cleanup_by_manifest.via as readonly string[]).includes(via),
+    (via) => !(OPERATION_TABLE.restore_trash.via as readonly string[]).includes(via),
   );
-  expect([others, OPERATION_TABLE.restore_trash.via]).toEqual([['home', 'agent', 'owner_mcp'], ['owner_home']]);
+  expect(others).toEqual(['home', 'agent', 'owner_mcp']);
   for (const via of others)
-    expect(await op('0000000' + String(via.length), 'cleanup_by_manifest', via, target)).toMatchObject({
+    expect(await op('0000001' + String(via.length), via, target)).toMatchObject({
       state: 'refused',
       code: 'owner_home_only',
     });
-  expect(await op('00000010', 'cleanup_by_manifest', 'owner_home', target)).toMatchObject({
-    state: 'refused',
-    code: 'cleanup_disabled',
-  });
-  const enabled = await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', {
-    name: 'namespaces/quant',
-    tier: 'a',
-    cleanup_enabled: true,
-  });
-  expect(enabled.status).toBe(200);
-  // The mask names only cleanup_enabled: the tier every update body carries is ignored.
-  expect(await enabled.json()).toMatchObject({ tier: 'b', cleanup_enabled: true });
-  expect(await op('00000011', 'cleanup_by_manifest', 'owner_home', 'quant')).toMatchObject({
-    state: 'refused',
-    code: 'invalid_argument',
-  });
-  expect(await op('00000012', 'cleanup_by_manifest', 'owner_home', null)).toMatchObject({
-    state: 'refused',
-    code: 'invalid_argument',
-  });
-  expect(await op('00000013', 'restore_trash', 'owner_home', target)).toMatchObject({
-    state: 'refused',
-    code: 'batch_not_found',
-  });
-
-  const run = await op('00000014', 'cleanup_by_manifest', 'owner_home', target);
-  expect(run).toMatchObject({ state: 'running' });
-  const done = await ended(run);
-  expect(done).toMatchObject({ state: 'succeeded', code: null, counters: { entries: 3, bytes: 18, moved: 3 } });
-  for (const entry of entries) {
-    expect(current.provider.files.has('/namespaces/quant/' + entry.key)).toBe(false);
-    expect(current.provider.files.has(`/namespaces/quant/.storage-trash/${ID}/${entry.key}`)).toBe(true);
-  }
-  expect(current.provider.files.has('/namespaces/quant/control/head.json')).toBe(true);
-  expect(current.provider.files.has('/namespaces/quant/packs/kept.bin')).toBe(true);
-  // The console shows the batch and when it is purged; nothing was deleted.
-  const overview = await (
-    await current.owner('overview')
-  ).json<{ cleanup_batches: { manifest_id: string; state: string; entry_count: number; purge_time?: string }[] }>();
-  expect(overview.cleanup_batches).toEqual([
-    expect.objectContaining({ manifest_id: ID, state: 'trashed', entry_count: 3 }),
-  ]);
-  expect(Date.parse(overview.cleanup_batches[0]?.purge_time ?? '') - Date.now()).toBeGreaterThan(13 * 86_400_000);
-  expect(current.provider.calls.filter((call) => call.path === '/2/files/delete_v2')).toEqual([]);
-  expect(await op('00000015', 'cleanup_by_manifest', 'owner_home', target)).toMatchObject({
-    state: 'refused',
-    code: 'manifest_reused',
-  });
-
-  // restore_trash is Home's only as well.
-  expect(await op('00000016', 'restore_trash', 'agent', target)).toMatchObject({
-    state: 'refused',
-    code: 'owner_home_only',
-  });
-  const restored = await ended(await op('00000017', 'restore_trash', 'owner_home', target));
+  expect(await op('00000020', 'owner_home', NS)).toMatchObject({ state: 'refused', code: 'invalid_argument' });
+  expect(await op('00000021', 'owner_home', null)).toMatchObject({ state: 'refused', code: 'invalid_argument' });
+  const restored = await ended(await op('00000022', 'owner_home', target));
   expect(restored).toMatchObject({ state: 'succeeded', counters: { restored: 3, held: 0 } });
-  for (const entry of entries)
-    expect(current.provider.files.get('/namespaces/quant/' + entry.key)?.revision).toBe(entry.revision);
-  expect(await op('00000018', 'restore_trash', 'owner_home', target)).toMatchObject({
-    state: 'refused',
-    code: 'not_in_trash',
-  });
+  for (const entry of entries) expect(current.provider.files.get(ROOT + entry.key)?.revision).toBe(entry.revision);
+  expect(await op('00000023', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'not_in_trash' });
 
-  // A second manifest whose root moved on since its mark fails with nothing moved.
-  const second = 'manifest-' + day + '-b';
-  await put(`.storage-cleanup/${second}.json`, JSON.stringify({ ...manifest, manifest_id: second }));
-  await put('control/head.json', '{"packs":["kept","old-0"]}', { 'if-match': head.revision });
-  const refused = await ended(await op('00000019', 'cleanup_by_manifest', 'owner_home', 'quant:' + second));
-  expect(refused).toMatchObject({ state: 'failed', code: 'root_changed', counters: { moved: 0 } });
-  for (const entry of entries) expect(current.provider.files.has('/namespaces/quant/' + entry.key)).toBe(true);
-  // Switched off again, no cleanup runs.
-  expect(
-    (
-      await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', {
-        name: 'namespaces/quant',
-        tier: 'b',
-        cleanup_enabled: false,
-      })
-    ).status,
-  ).toBe(200);
-  expect(await op('00000020', 'cleanup_by_manifest', 'owner_home', 'quant:manifest-' + day + '-c')).toMatchObject({
-    state: 'refused',
-    code: 'cleanup_disabled',
+  // A second manifest whose root moved on since its plan fails with nothing moved.
+  const second = ID.replace('t000000z', 't000001z');
+  await publish(second, head, entries);
+  const root = current.provider.files.get(ROOT + head.key);
+  if (root === undefined) throw new Error('root missing');
+  current.provider.files.set(ROOT + head.key, { ...root, revision: 'movedon1' });
+  expect(await current.backupObjects('retiring', 'retire', [second])).toEqual({ ok: { manifest_id: second } });
+  expect(await settled(second, ['trashed', 'failed'])).toMatchObject({
+    state: 'failed',
+    failure_reason: 'root_changed',
   });
+  for (const entry of entries) expect(current.provider.files.has(ROOT + entry.key)).toBe(true);
 }, 120_000);
 
 it('waits for a running object scan before any step, so a move or a purge never races its listing', async () => {
-  current = await harness();
+  current = await harness(false, OPTIONS);
   await current.connect();
-  const quant = await current.client('quant');
-  const put = async (key: string, text: string) => {
-    const response = await current?.machine('content?key=' + key, quant.api_key, {
-      method: 'PUT',
-      body: bytes(text),
-      headers: { 'content-length': String(bytes(text).byteLength), 'if-none-match': '*' },
-    });
-    expect(response?.status, key).toBe(200);
-    return (await response?.json<{ revision: string }>()) ?? { revision: '' };
-  };
-  const head = await put('control/head.json', '{"packs":[]}');
-  const pack = await put('packs/old-0.bin', 'pack-0');
-  await put(
-    `.storage-cleanup/${ID}.json`,
-    JSON.stringify({
-      format: 'storage-cleanup-v1',
-      manifest_id: ID,
-      namespace: 'quant',
-      created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      roots: [{ namespace: 'quant', key: 'control/head.json', revision: head.revision }],
-      entries: [
-        { key: 'packs/old-0.bin', revision: pack.revision, size_bytes: 6, content_hash: HASH(bytes('pack-0')) },
-      ],
-    }),
-  );
-  expect(
-    (
-      await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', {
-        name: 'namespaces/quant',
-        tier: 'b',
-        cleanup_enabled: true,
-      })
-    ).status,
-  ).toBe(200);
+  const head = await create('snapshots/new/manifest.json', '{"kept":true}');
+  const part = await create('snapshots/old/part-0.bin', 'part 0');
+  await publish(ID, head, [part]);
   // A scan of many small pages, which takes several Alarm invocations (40 pages each, a second apart).
   const provider = current.provider;
   provider.listPages = Array.from({ length: 125 }, (_, index) => ({
     entries: [
       {
         '.tag': 'file',
-        ...provider.metadata(`/namespaces/quant/scanned/${String(index)}.bin`, {
+        ...provider.metadata(`${ROOT}scanned/${String(index)}.bin`, {
           bytes: new Uint8Array(1),
           revision: 'rs' + String(index),
         }),
@@ -240,8 +193,7 @@ it('waits for a running object scan before any step, so a move or a purge never 
     ).length;
   const before = cleanupCalls();
   expect((await current.owner('objectScan:start', 'POST', {})).status).toBe(200);
-  const run = await op('00000021', 'cleanup_by_manifest', 'owner_home', 'quant:' + ID);
-  expect(run).toMatchObject({ state: 'running' });
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ ok: { manifest_id: ID } });
   let scanning = 0;
   for (let attempt = 0; attempt < 150; attempt++) {
     // The calls counted before the scan reads as running were all made while it ran: the cleanup made none, not even
@@ -254,6 +206,6 @@ it('waits for a running object scan before any step, so a move or a purge never 
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   expect(scanning).toBeGreaterThan(0);
-  expect(await ended(run)).toMatchObject({ state: 'succeeded', counters: { entries: 1, moved: 1 } });
-  expect(provider.files.has(`/namespaces/quant/.storage-trash/${ID}/packs/old-0.bin`)).toBe(true);
+  expect(await settled(ID, ['trashed', 'failed'])).toMatchObject({ state: 'trashed', entry_count: 1, moved_count: 1 });
+  expect(provider.files.has(`${ROOT}.storage-trash/${ID}/${part.key}`)).toBe(true);
 }, 120_000);

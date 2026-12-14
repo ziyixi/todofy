@@ -572,7 +572,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
-| Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
+| Storage | `scan_sizes` (T1, idempotent, once a UTC day); `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
 | Newsletter | `newsletter_notion_reconcile` (T1, idempotent); `newsletter_notion_retry` (T2, manual), through the deployment daemon (§17), only on a batch of unknown Notion writes alone |
 | Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `backup_verify` (T1, idempotent, once a UTC day); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
@@ -753,8 +753,7 @@ counts as touching it) answer only Home's path (`home_only`, with `/#/items`) an
 policy's triggers name such a request; every decision on a security item (approval, rejection, shelving, closing, done)
 answers Home's path too (`security_home_only`), but keeps the switch: the owner's view shows such an item in full, its
 etag included, so a decision on it is the owner asking in the wrong place, never a request brought from elsewhere; on Home an approval takes the owner's passkey instead of a
-token (§19). A cleanup by manifest also needs the latest verification of its namespace green, which
-nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
+token (§19). Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
 first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024): at
 that bound a refusal's goes first, then a write no cap counts, a counted one last, so neither refusals nor lowered

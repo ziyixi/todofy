@@ -34,6 +34,7 @@ import {
   type RetentionDeps,
   type RetentionState,
 } from '../src/copy-retention.ts';
+import { MemoryDropbox, MemoryKv } from './retention-fakes.ts';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-12-14T12:00:00Z');
@@ -192,61 +193,6 @@ describe('namedEvidence', () => {
     expect(namedEvidence(bytes([1]))).toBeNull();
   });
 });
-
-/** The Dropbox calls a plan makes, over files in memory by provider path (`/namespaces/<ns>/<key>`). */
-class MemoryDropbox {
-  readonly files = new Map<string, { file: ListedFile; text: string }>();
-  readonly calls: string[] = [];
-  page = 500;
-  fail: RpcError | null = null;
-
-  add(namespace: string, listed: ListedFile, text = '{}'): void {
-    this.files.set(`/namespaces/${namespace}/${listed.key}`, { file: listed, text });
-  }
-
-  private entries(path: string) {
-    return [...this.files]
-      .filter(([at]) => at.startsWith(path + '/'))
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([at, { file: listed }]) => ({
-        '.tag': 'file',
-        path_display: at,
-        rev: listed.revision,
-        size: listed.size_bytes,
-        content_hash: listed.content_hash,
-        server_modified: new Date(listed.modified_at).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      }));
-  }
-
-  readonly json = (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    this.calls.push(method);
-    if (this.fail !== null) return Promise.reject(this.fail);
-    const [path = '', from = '0'] =
-      method === 'files/list_folder' ? [String(args.path), '0'] : String(args.cursor).split('#');
-    const all = this.entries(path);
-    if (method === 'files/list_folder' && all.length === 0)
-      return Promise.reject(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'absent'));
-    const start = Number(from);
-    const entries = all.slice(start, start + this.page);
-    const more = start + this.page < all.length;
-    return Promise.resolve({ entries, has_more: more, cursor: `${path}#${String(start + this.page)}` });
-  };
-
-  readonly download = (path: string): Promise<{ response: Response; metadata: Record<string, unknown> }> => {
-    this.calls.push('download');
-    const found = this.files.get(path);
-    if (found === undefined) return Promise.reject(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'absent'));
-    return Promise.resolve({ response: new Response(found.text), metadata: {} });
-  };
-}
-
-class MemoryKv {
-  readonly values = new Map<string, unknown>();
-  readonly get = ((key: string) => this.values.get(key)) as RetentionDeps['kv']['get'];
-  put(key: string, value: unknown): void {
-    this.values.set(key, structuredClone(value));
-  }
-}
 
 function deps(dropbox: MemoryDropbox, kv: MemoryKv, proven: Record<string, string>) {
   const written: { namespace: string; key: string; text: string }[] = [];

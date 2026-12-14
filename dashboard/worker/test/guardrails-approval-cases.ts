@@ -551,41 +551,6 @@ export function approvalCases(): void {
       }
     });
 
-    it('refuses a cleanup while the latest verification of its namespace is not green', async () => {
-      const h = await ready();
-      const lease = await checkIn(h);
-      const quota = newItem(h, 'synthetic_quota', { app: 'storage', object: 'ns-synthetic' });
-      expect(
-        code(
-          await run(h, lease, quota, {
-            rule: 'R-storage-41',
-            op: 'cleanup_by_manifest',
-            now: ROUND + MINUTE,
-            plan: draft(),
-          }),
-        ),
-      ).toBe('ok');
-      await end(h, lease, ROUND + 2 * MINUTE);
-      const item = fresh(h, quota.number);
-      const { plan_id, fingerprint } = planOf(item).recommendation;
-      expect(code(await approve(h, item, { plan_id, fingerprint }, 1))).toBe('verification_missing');
-      // On Home the check comes before the passkey, which a later release adds after it.
-      expect(
-        code(
-          await h.guard.decide(
-            'home',
-            {
-              request_id: request(2),
-              item_id: item.id,
-              etag: fresh(h, item.number).etag,
-              decision: { kind: 'approve', plan_id, fingerprint },
-            },
-            ROUND + HOUR,
-          ),
-        ),
-      ).toBe('verification_missing');
-    });
-
     it('closes a critical item through the MCP only once its condition is gone', async () => {
       const h = await ready();
       const lease = await checkIn(h);

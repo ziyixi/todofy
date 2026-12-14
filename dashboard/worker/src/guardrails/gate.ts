@@ -114,7 +114,6 @@ export type {
   SwitchView,
   UndoInput,
   UpdateInput,
-  Verification,
 } from './gate-base.ts';
 export { EXPECT_UNTIMED_MS, EXPLAIN_EVERY_MS, EXPLAIN_MAX, FIX_UNREPORTED_MAX, ITEM_RUNS_MAX } from './gate-round.ts';
 

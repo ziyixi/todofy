@@ -1,9 +1,10 @@
 /**
  * Rolling retention of the second copies Storage plans itself (docs/backup-second-copies.md "Rolling retention"): every
  * namespace BACKUP_ROLLING_RETENTION lists whose copies are `backups/<job start>/` folders, complete once their
- * `manifest.json` is there (the apps that copy with @ziyixi/backup-copy, Todofy's copy and the VPS's backups). Mail Hero
- * retires its own snapshots and the KV store its own bases; neither is planned here. Once a day per namespace, in an
- * Alarm invocation with no cleanup batch running and no object scan, a plan:
+ * `manifest.json` is there (the apps that copy with @ziyixi/backup-copy, Todofy's copy and the VPS's backups). The code
+ * backup's runs, whose manifests share bundles across folders, have their own planner (code-retention.ts) on the same
+ * schedule. Mail Hero retires its own snapshots and the KV store its own bases; neither is planned here. Once a day per
+ * namespace, in an Alarm invocation with no cleanup batch running and no object scan, a plan:
  *
  *   1. lists every file under `backups/`, and under `evidence/` (Watch's evidence copies, which many manifests name);
  *   2. keeps the newest KEEP complete backups and the newest one a restore drill proved (drill.ts `provenBackup`);
@@ -167,7 +168,7 @@ export function staying(byFolder: ReadonlyMap<string, readonly ListedFile[]>, re
 }
 
 /** Adds `files` to the entries while the bounds allow; answers how many fitted. */
-function take(entries: Entry[], files: readonly ListedFile[], budget: { bytes: number; json: number }): number {
+export function take(entries: Entry[], files: readonly ListedFile[], budget: { bytes: number; json: number }): number {
   let taken = 0;
   for (const file of files) {
     const json = file.key.length + file.revision.length + file.content_hash.length + ENTRY_OVERHEAD;
@@ -306,7 +307,12 @@ export interface RetentionDeps {
   readonly write: (namespace: string, key: string, body: Uint8Array) => Promise<void>;
   /** Starts the manifest cleanup of the manifest with this id, switching the namespace's cleanup on. */
   readonly start: (namespace: string, id: string, now: number) => void;
+  /** Another layout's planner for `namespace` (code-retention.ts for the code backup's); absent, the folders' one. */
+  readonly planner?: (namespace: string) => Planner | undefined;
 }
+
+/** Plans one namespace at `now`: lists, plans, writes the manifest and starts its cleanup (planNamespace's shape). */
+export type Planner = (deps: RetentionDeps, namespace: string, app: string, now: number) => Promise<RetentionPlan>;
 
 const notFound = (error: unknown) => error instanceof RpcError && error.reason === 'NOT_FOUND';
 const log = (fields: Record<string, unknown>) => {
@@ -402,6 +408,19 @@ async function referencedEvidence(
   return referenced;
 }
 
+/** Writes the plan's manifest and starts its cleanup, when it retires anything. */
+export async function startPlan(
+  deps: RetentionDeps,
+  namespace: string,
+  plan: RetentionPlan,
+  now: number,
+): Promise<void> {
+  if (plan.entries.length === 0) return;
+  const id = manifestId(now);
+  await deps.write(namespace, MANIFEST_PREFIX + id + '.json', manifestBody(namespace, id, now, plan));
+  deps.start(namespace, id, now);
+}
+
 /** One namespace's plan at `now`: lists, plans, writes the manifest and starts its cleanup. */
 async function planNamespace(deps: RetentionDeps, namespace: string, app: string, now: number): Promise<RetentionPlan> {
   const backups = await listFiles(deps.dropbox, namespace, 'backups');
@@ -414,11 +433,7 @@ async function planNamespace(deps: RetentionDeps, namespace: string, app: string
   const referenced =
     hold === null && evidence.length > 0 ? await referencedEvidence(deps, namespace, stays) : new Set<string>();
   const plan = planRetention({ namespace, backups, evidence, referenced, proven, now });
-  if (plan.entries.length > 0) {
-    const id = manifestId(now);
-    await deps.write(namespace, MANIFEST_PREFIX + id + '.json', manifestBody(namespace, id, now, plan));
-    deps.start(namespace, id, now);
-  }
+  await startPlan(deps, namespace, plan, now);
   return plan;
 }
 
@@ -436,7 +451,7 @@ export async function retentionStep(deps: RetentionDeps, now: number): Promise<v
   const last = state.namespaces[namespace];
   const proven = deps.proven(app) ?? null;
   try {
-    const plan = await planNamespace(deps, namespace, app, now);
+    const plan = await (deps.planner?.(namespace) ?? planNamespace)(deps, namespace, app, now);
     state.namespaces[namespace] = {
       due: now + (plan.cut ? RETRY_MS : INTERVAL_MS),
       at: now,

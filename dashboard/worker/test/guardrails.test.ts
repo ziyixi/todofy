@@ -261,7 +261,6 @@ const ALL_CODES = [
   'token_expired',
   'token_used',
   'proposal_open',
-  'verification_missing',
   'passkey_required',
   'security_home_only',
   'not_whitelisted',

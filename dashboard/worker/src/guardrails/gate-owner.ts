@@ -61,9 +61,6 @@ import { SWITCH_ORDER, type SwitchValue } from './switches.ts';
 import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
 import { capDayStart } from './windows.ts';
 
-/** Operations that run only after a green verification of their object. */
-const VERIFIED_OPS: ReadonlySet<string> = new Set(['storage:cleanup_by_manifest']);
-
 /** Whether an owner's decision is well formed: one of the kinds, and an approval's plan id, fingerprint and token. */
 function decisionValid(decision: OwnerDecision | null): decision is OwnerDecision {
   return (
@@ -155,16 +152,6 @@ export abstract class GuardOwner extends GuardRound {
         detail: this.itemView(policy, item, now),
       };
     });
-  }
-
-  /** Whether `option` is an operation that runs only after a green verification of its object, and that is not green. */
-  private unverified(policy: OpsPolicy, item: Item, option: PlanOption): boolean {
-    if (option.type !== 'runtime_op') return false;
-    const app = appOfSource(option.target);
-    if (!VERIFIED_OPS.has(`${app}:${option.op}`)) return false;
-    const found = lookupOp(policy, this.registry, app, option.op);
-    const target = found.ok ? targetOf(found.op.def, item) : undefined;
-    return target !== undefined && this.verification(app, option.op, target) !== 'green';
   }
 
   // ---- /ops-owner: decisions and commands ---------------------------------------------------------------------
@@ -330,7 +317,7 @@ export abstract class GuardOwner extends GuardRound {
       this.forbidden('mcp_command', now);
       return this.refuse(call, 'home_only', true);
     }
-    const denied = this.approvalDenied(d, policy, item, option, now);
+    const denied = this.approvalDenied(d, item, now);
     if (denied !== null) return this.refuse(call, denied);
     if (option === undefined) return this.refuse(call, 'plan_not_found');
     if (option.fingerprint !== decision.fingerprint || !d.holds) return this.refuse(call, 'plan_changed');
@@ -342,16 +329,9 @@ export abstract class GuardOwner extends GuardRound {
     return { ok: true, option, rule, approval, run };
   }
 
-  /** On Home a cleanup's verification, through `/ops-owner` its one-time token (spent). */
-  private approvalDenied(
-    d: Deciding,
-    policy: OpsPolicy,
-    item: Item,
-    option: PlanOption | undefined,
-    now: number,
-  ): GuardCode | null {
-    if (d.via === 'home')
-      return option !== undefined && this.unverified(policy, item, option) ? 'verification_missing' : null;
+  /** Through `/ops-owner` its one-time token (spent); on Home the passkey, which a later step checks. */
+  private approvalDenied(d: Deciding, item: Item, now: number): GuardCode | null {
+    if (d.via === 'home') return null;
     if (d.tokenHash === null) return 'token_invalid';
     const spent = this.tokens.spend(d.tokenHash, item.number, item.etag, now);
     return spent === 'ok' ? null : spent;
@@ -370,8 +350,6 @@ export abstract class GuardOwner extends GuardRound {
     if (!runtimeOps(policy, this.registry, item, rule).has(`${option.target}:${option.op}`)) return 'rule_mismatch';
     const target = targetOf(found.op.def, item);
     if (target === undefined) return 'target_missing';
-    if (VERIFIED_OPS.has(`${app}:${option.op}`) && this.verification(app, option.op, target) !== 'green')
-      return 'verification_missing';
     if (this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null)
       return 'opposite_op';
     const hours = hoursOf(option.params);

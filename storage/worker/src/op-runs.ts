@@ -46,7 +46,6 @@ export type { OperationFacts };
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   scan_sizes: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
-  cleanup_by_manifest: { tier: 'T2', undo: 'manual', target: 'manifest', untilMaxHours: null, perUtcDay: null, via: ['owner_home'] },
   restore_trash: { tier: 'T2', undo: 'manual', target: 'manifest', untilMaxHours: null, perUtcDay: null, via: ['owner_home'] },
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;

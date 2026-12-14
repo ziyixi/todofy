@@ -387,7 +387,7 @@ describe("an app's run over ops.catalog.v1", () => {
     const gone = queued(t, { op: 'synthetic_gone' });
     const caller = queued(t, {
       app: 'storage',
-      op: 'cleanup_by_manifest',
+      op: 'restore_trash',
       tier: 'T2',
       undo: 'manual',
       target: 'manifest-1',

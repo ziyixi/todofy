@@ -39,7 +39,9 @@ records (the job reads it with a deploy key, which sees only git). Nor are repos
 only by printing them into its public log, and the code names every one.
 
 There is no encryption: the other backups in Dropbox are plain too, and a key kept on GitHub would be lost with the
-very thing this guards against. Nothing is deleted; at today's size the namespace grows by about 0.7 GB a month.
+very thing this guards against. The job deletes nothing; Storage retires old runs by rule, keeping the newest 7, the
+drill-proven one and every file a kept run's manifest names
+([retention](../../storage/docs/code-backup.md#retention)).
 
 ## The manifest
 
