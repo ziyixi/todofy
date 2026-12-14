@@ -67,6 +67,7 @@ copy_to_directory(
 js_library(
     name = "core_application_sources",
     srcs = [
+        "pylock.toml",
         "wrangler.toml",
     ] + glob(["migrations/*.sql"]),
 )
