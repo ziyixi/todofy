@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 // The bundle the release archive ships (//dashboard:ops_policy_cli), run as the release step and the pull request gate
 // run it, on the synthetic compiled policy (worker/test/fixtures/ops-policy.json: none of its values is the private one).
-// The release writes the policy as the ordered secrets OPS_POLICY_00 to OPS_POLICY_14, at most 4 KiB each, every one of
+// The release writes the policy as the ordered secrets OPS_POLICY_00 to OPS_POLICY_23, at most 4 KiB each, every one of
 // them, the unused ones a single space; no secret value it writes or keeps is over Cloudflare's 5 KB.
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 const CLI = fileURLToPath(new URL('../../tools/ops-policy.mjs', import.meta.url));
@@ -33,7 +33,7 @@ const PRIVATE_RULE = POLICY.replace(
     '"kind":"needs_owner","plan":"code_change"},"id":"R-demo-one-1","security":false,"signals":["synthetic_private"],"source":"demo-one"},',
 );
 
-const CHUNK_NAMES = Array.from({ length: 15 }, (_, index) => `OPS_POLICY_${String(index).padStart(2, '0')}`);
+const CHUNK_NAMES = Array.from({ length: 24 }, (_, index) => `OPS_POLICY_${String(index).padStart(2, '0')}`);
 const CHUNK_BYTES = 4096;
 const WORKER_SECRET_MAX_BYTES = 5120;
 
@@ -120,7 +120,7 @@ test('a policy over one secret is written in parts of at most 4 KiB that join to
   const kept = attach(undefined, result.file);
   assert.equal(kept.status, 0, kept.stderr);
   assert.deepEqual(kept.file, result.file);
-  // A policy that needs more than the fifteen parts is refused.
+  // A policy that needs more than the twenty-four parts is refused.
   const over = attach(undefined, SECRETS, padded(250));
   assert.equal(over.status, 1);
   assert.equal(over.stderr.trim(), 'OPS_POLICY_INVALID');

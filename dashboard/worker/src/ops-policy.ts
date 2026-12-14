@@ -41,7 +41,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
 export const OPS_POLICY_ERROR = 'OPS_POLICY_INVALID';
 /** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted. */
 export const OPS_POLICY_CHUNK_BYTES = 4096;
-/** The secrets the compiled policy is split into, in order (15 of the Worker's variables). */
+/** The secrets the compiled policy is split into, in order (24 of the Worker's variables). */
 export const OPS_POLICY_CHUNK_NAMES = [
   'OPS_POLICY_00',
   'OPS_POLICY_01',
@@ -58,13 +58,22 @@ export const OPS_POLICY_CHUNK_NAMES = [
   'OPS_POLICY_12',
   'OPS_POLICY_13',
   'OPS_POLICY_14',
+  'OPS_POLICY_15',
+  'OPS_POLICY_16',
+  'OPS_POLICY_17',
+  'OPS_POLICY_18',
+  'OPS_POLICY_19',
+  'OPS_POLICY_20',
+  'OPS_POLICY_21',
+  'OPS_POLICY_22',
+  'OPS_POLICY_23',
 ] as const;
 export type OpsPolicyChunkName = (typeof OPS_POLICY_CHUNK_NAMES)[number];
 /** The policy's secrets as the Worker gets them. */
 export type OpsPolicySecrets = { readonly [K in OpsPolicyChunkName]?: string };
 /** An unused part: one space, since a deploy cannot remove a secret it leaves out. */
 export const OPS_POLICY_UNUSED = ' ';
-/** Home's bound of the compiled text, all its parts together (the generator's is the same 60 KiB). */
+/** Home's bound of the compiled text, all its parts together (the generator's is the same 96 KiB). */
 export const OPS_POLICY_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
 /** The inbox item of a missing or invalid policy (source `dashboard`). */
 export const POLICY_INVALID_CODE = 'ops_policy_invalid';

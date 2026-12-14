@@ -202,10 +202,10 @@ describe('the compiled form', () => {
           });
         }
       });
-    const under = await padded(120);
+    const under = await padded(190);
     expect(new TextEncoder().encode(under).byteLength).toBeLessThanOrEqual(OPS_POLICY_MAX_BYTES);
-    expect((await parsed(under)).rules).toHaveLength(127);
-    const over = await padded(150);
+    expect((await parsed(under)).rules).toHaveLength(197);
+    const over = await padded(210);
     expect(new TextEncoder().encode(over).byteLength).toBeGreaterThan(OPS_POLICY_MAX_BYTES);
     await refused(over);
   });
@@ -907,8 +907,8 @@ describe('the secrets the policy is deployed as', () => {
 
   it("stays below Cloudflare's per-variable bound and within the Worker's variables, all parts together the size bound", () => {
     expect(OPS_POLICY_CHUNK_BYTES).toBeLessThan(5000);
-    expect(OPS_POLICY_CHUNK_NAMES).toHaveLength(15);
-    expect(new Set(OPS_POLICY_CHUNK_NAMES).size).toBe(15);
+    expect(OPS_POLICY_CHUNK_NAMES).toHaveLength(24);
+    expect(new Set(OPS_POLICY_CHUNK_NAMES).size).toBe(24);
     expect(OPS_POLICY_CHUNK_NAMES.every((name, index) => name === `OPS_POLICY_${String(index).padStart(2, '0')}`)).toBe(
       true,
     );
@@ -954,7 +954,7 @@ describe('the secrets the policy is deployed as', () => {
     // The last part dropped, a stale part left after it, two parts swapped.
     const last = OPS_POLICY_CHUNK_NAMES.filter((name) => parts[name] !== OPS_POLICY_UNUSED).length - 1;
     const lastName = OPS_POLICY_CHUNK_NAMES[last] ?? 'OPS_POLICY_00';
-    const nextName = OPS_POLICY_CHUNK_NAMES[last + 1] ?? 'OPS_POLICY_14';
+    const nextName = OPS_POLICY_CHUNK_NAMES[last + 1] ?? 'OPS_POLICY_23';
     for (const broken of [
       { ...parts, [lastName]: OPS_POLICY_UNUSED },
       { ...parts, [nextName]: 'synthetic-stale-part' },

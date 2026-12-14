@@ -95,7 +95,7 @@ with `PRIVATE_CATALOG_INVALID`. A registration cannot replace public identities 
 (`deploy/private-catalog.mjs`), before the deploy, so an attachment the Worker would refuse fails that release instead
 of Home's API. The reconciliation job only reads the registered identities from it.
 
-The ops agent's policy reaches Home the same way, as the optional Worker secrets `OPS_POLICY_00` to `OPS_POLICY_14`
+The ops agent's policy reaches Home the same way, as the optional Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`
 ([design §13](design.md#13-ops-policy)): the Home release compiles it with the private catalogue action
 (`ops-policy-file`) from the same checked private revision, Home's `parseOpsPolicy` checks it against Home's registry
 and the registration attached just before (`deploy/ops-policy.mjs`, bundled into the archive), the script writes it
