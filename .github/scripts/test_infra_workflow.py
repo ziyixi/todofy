@@ -101,7 +101,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertIn("INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}\n", self.code)
-        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 4 + len(platform_export.ARTIFACTS))
+        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 5 + len(platform_export.ARTIFACTS))
         self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.code)), {"VPS_BOOTSTRAP_CERT"})
         self.assertNotRegex(self.code, r"run: .*\$\{\{")
 
@@ -111,30 +111,40 @@ class InfraApplyWorkflow(unittest.TestCase):
         shared = re.findall(r"uses: (\S+)", infra_job)
         self.assertEqual(len(shared), 2)
         self.assertEqual(uses[: len(shared)], shared)
-        # One upload of each encrypted handoff the apply exports (infra/scripts/platform_export.py ARTIFACTS).
+        # Conditional local Bazel setup (only for HPKE handoff encryption) and one upload of each encrypted handoff.
         self.assertEqual(
             uses[len(shared) :],
-            ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"] * len(platform_export.ARTIFACTS),
+            [
+                "./.github/actions/setup-bazel",
+                *(
+                    ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"]
+                    * len(platform_export.ARTIFACTS)
+                ),
+            ],
         )
         self.assertEqual(
             re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values())
         )
-        self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.cms", self.code)
-        self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
-        self.assertIn("path: ${{ runner.temp }}/k3s-api-bootstrap.cms", self.code)
-        self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
-        self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.cms", self.code)
-        self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/k3s-api-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/kv-store-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.hpke", self.code)
         self.assertIn("retention-days: 1", self.code)
-        # Exported and uploaded only when the dispatch asks for the handoff.
+        # Bazel setup and uploads run only when the dispatch asks for the handoff.
         self.assertEqual(
             self.code.count("if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''"),
-            len(platform_export.ARTIFACTS),
+            1 + len(platform_export.ARTIFACTS),
         )
         self.assertNotIn("if: vars.", self.code)
         for action in uses:
             with self.subTest(action=action):
-                self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+                if action.startswith("./.github/actions/"):
+                    self.assertEqual(action, "./.github/actions/setup-bazel")
+                else:
+                    self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
         self.assertIn("persist-credentials: false", self.code)
 
     def test_the_script_recognises_this_workflow_by_its_name(self):

@@ -22,7 +22,7 @@ TODOFY_PRIVATE_SSH_KEY = "read-only deploy key for the separate private reposito
 CI_REUSE_MODE = "optional CI rollback switch (unset = tree reuse, sha = exact-SHA fallback)"
 DASHBOARD_PASSKEY_RECOVERY = "optional emergency passkey recovery toggle (unset = off)"
 MAILSORT_MODE = "optional emergency mode ceiling for mailsort (unset = off)"
-VPS_BOOTSTRAP_CERT = "optional custom bootstrap certificate override for VPS drill/setup"
+VPS_BOOTSTRAP_CERT = "optional owner HPKE MLKEM768-X25519 recipient public key for encrypted credential handoffs"
 WEBSITE_BOOTSTRAP_APPROVAL = "optional one-time website bootstrap approval flag"
 WEBSITE_LEGACY_REPOSITORY = "optional legacy website repository compatibility variable"
 

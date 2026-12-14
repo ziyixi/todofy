@@ -2314,7 +2314,8 @@ exec "$SYNTHETIC_GIT" "$@"
     OPEN_SEALED = (
         "import io, json, sys, tarfile\n"
         "import private_failure_logs as logs\n"
-        "revision, bundle = logs.open_sealed(open(sys.argv[1], 'rb').read(), sys.argv[2].encode())\n"
+        "salt = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None\n"
+        "revision, bundle = logs.open_sealed(open(sys.argv[1], 'rb').read(), sys.argv[2].encode(), salt=salt)\n"
         "with tarfile.open(fileobj=io.BytesIO(bundle), mode='r:gz') as archive:\n"
         "    files = {m.name: archive.extractfile(m).read().decode() for m in archive.getmembers()}\n"
         "print(json.dumps({'revision': revision, 'files': files}))\n"
@@ -2381,8 +2382,10 @@ exec "$SYNTHETIC_GIT" "$@"
                 data = sealed.read_bytes()
                 self.assertNotIn(b"synthetic", data)
                 self.assertNotIn(self.PRIVATE_TREE.encode(), data)
+                salt_file = ROOT / "private/ci/failure_logs_salt.hex"
+                salt_arg = salt_file.read_text().strip() if salt_file.is_file() else ""
                 opened = subprocess.run(
-                    [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE],
+                    [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE, salt_arg],
                     cwd=ROOT / "tools/bazel/ci",
                     env={key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
                     capture_output=True,
