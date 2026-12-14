@@ -182,6 +182,13 @@ and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OP
 with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
 pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
 
+On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
+(`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
+in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
+fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`), and a revision without the check is
+skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
+same pull request; run the script with `--list` against your checkout to see which codes are missing.
+
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
@@ -243,7 +250,7 @@ before the source's checkout or any private action runs `.github/scripts/private
 still be on `main` (`PRIVATE_SOURCE_NOT_ON_MAIN`) and be the newest released parent or descend from it
 (`PRIVATE_SOURCE_SUPERSEDED`); it prints `PRIVATE_SOURCE_FORWARD`. The Private lane's release passes its source and
 true; Private operations passes the newest green commit and requires the check for the two operations that write a
-private release record (`release` and `finish-worker`); CI's one caller (Observer workload access) keeps both defaults. So a release that waited for the lock, or a re-run of an old run, never
+private release record (`release` and `finish-worker`); CI's two callers (Observer workload access and Data-plane tunnel secret sync) keep both defaults. So a release that waited for the lock, or a re-run of an old run, never
 puts an older pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
@@ -257,7 +264,7 @@ private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
 public switches. `release`, `finish-worker` and the migration cutover and rollback refuse to start without either
 setting (`PRIVATE_DEPLOY_VARS_MISSING`, `K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
-The jobs that reach the Kubernetes API (the three private release callers and Private administration) also pass the
+The jobs that reach the Kubernetes API (the four private release callers and Private administration) also pass the
 API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty
 the transport presents `PLATFORM_ACCESS_*`); the VPS deploy and the reconcile, which reach only the runtime API, do not.
 
@@ -397,8 +404,9 @@ running, and its deferred deploy stays owed. Once the cause is fixed, a fresh di
 redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 
-**Residual overlap.** `admit` defers only while a CI run on `main` has reached `Observer workload access` (the one CI
-job that takes the private release lock) or a Private operations run is in flight. Any other CI job, a VPS deploy
+**Residual overlap.** `admit` defers only while a CI run on `main` has reached `Observer workload access` (one of the two
+CI jobs that take the private release lock; it does not wait for the other, `Data-plane tunnel secret sync`, which writes
+only the data-plane tunnel's token before a VPS deploy) or a Private operations run is in flight. Any other CI job, a VPS deploy
 included, can run while the lane's private release rolls out; the two are not serialized. A Private operations release
 that lands between `admit` and the lane's release can make the in-lock forward check refuse the lane's older source;
 that run fails `Private lane settled` and the next run settles.

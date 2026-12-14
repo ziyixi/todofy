@@ -135,7 +135,7 @@ manifest, which is the case on an account that has its buckets. On a new account
 that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
 the same keys, the manifest last, then `latest.json` when the bucket has none. So after a move the restore finds the
 backup in R2 as it did on the old account, and the owner only starts it. Mail Hero (its snapshots keep their object
-files under `objects/`) and Todofy (Python) have no pull-back yet; download their copy by hand.
+files under `objects/`) and Todofy have no pull-back yet; download their copy by hand.
 
 ## Objects per daily backup, by app
 

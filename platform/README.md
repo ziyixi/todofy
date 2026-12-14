@@ -50,8 +50,8 @@ the host. If k3s stops, Fleet marks observations stale or missing rather than gu
 
 The Codex gateway has its own one-target release path. It does not change Newsletter admission or
 its daily trigger, and it is the only Pod that mounts the existing Codex login volume.
-The existing platform Tunnel routes its exact inference prefix through a separate path-scoped
-Access application. Gateway process health is separate from login, quota and actual inference results.
+The data-plane K3s Tunnel (`platform/k3s/newsletter/services-tunnel.yaml`) routes its exact inference prefix through a
+separate path-scoped Access application. Gateway process health is separate from login, quota and actual inference results.
 The KV store has the same kind of one-target release path, with its own volume (`kv-store-data`), path-scoped Access
 application and backup CronJobs.
 

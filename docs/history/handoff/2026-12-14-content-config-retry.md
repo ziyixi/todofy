@@ -1,8 +1,8 @@
 # Newsletter Content Config: retry 5xx job listings
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-07
+Status: merged
+Archived: 2026-12-14
 Area: newsletter, ci
 Check: actions: content-config.yml since=2026-12-14 branch=main
 
@@ -21,3 +21,7 @@ Check: actions: content-config.yml since=2026-12-14 branch=main
 
 Check `Newsletter Content Config` on `main` through 2026-12-14: every run succeeds or skips; a failure prints a fixed
 reason, never a traceback. Then archive this file.
+
+## Auto-archived
+
+- 2026-12-14: probe satisfied (content-config.yml succeeded on 2026-12-14 (20 run(s) >= 1)).
