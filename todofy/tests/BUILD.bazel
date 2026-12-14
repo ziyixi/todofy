@@ -9,11 +9,31 @@ py_library(
     imports = [".."],
 )
 
+py_library(
+    name = "core_constants",
+    srcs = ["core_constants.py"],
+    data = ["//todofy/tests/unit:unit_fixtures"],
+    imports = [".."],
+    deps = [
+        "//proto:python_runtime",
+        "//proto/mailhero/webhook/v1:python",
+        "//proto/todofy/report/v1:python",
+    ],
+)
+
+py_library(
+    name = "backup_fixture",
+    srcs = ["backup_fixture.py"],
+    imports = [".."],
+)
+
 filegroup(
     name = "pytest_setup_data",
     srcs = [
         "//todofy/tests/runtime:python_sources",
-        "//todofy/tests/unit:test_backoff.py",
+        "//todofy/tests/unit:test_ops_contract.py",
+        "//todofy/tests/unit:unit_fixtures",
+        "//contracts:fixtures",
     ],
 )
 

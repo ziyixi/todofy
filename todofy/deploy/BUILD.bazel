@@ -115,13 +115,13 @@ filegroup(
     },
     imports = [
         "..",
-        "../worker",
     ],
     legacy_create_init = False,
     main = "//tools/bazel/python:pytest_main.py",
     deps = [
         ":deploy_vars",
-        "//todofy/worker/todofy/core:report_schema",
+        "//proto:python_runtime",
+        "//proto/todofy/report/v1:python",
         "@python_deps//pytest",
         "@python_deps//pytest_xdist",
     ],

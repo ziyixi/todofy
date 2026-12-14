@@ -438,7 +438,11 @@ jobs:
             echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
             exit 1
           fi
-          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+          salt=""
+          if [ -f private/ci/failure_logs_salt.hex ]; then
+            salt=$(tr -d '[:space:]' < private/ci/failure_logs_salt.hex)
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
             python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -630,7 +634,11 @@ jobs:
             echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
             exit 1
           fi
-          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+          salt=""
+          if [ -f private/ci/failure_logs_salt.hex ]; then
+            salt=$(tr -d '[:space:]' < private/ci/failure_logs_salt.hex)
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
             python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

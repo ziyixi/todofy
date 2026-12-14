@@ -202,17 +202,17 @@ from real-mail counts, owner lists, attention and analytics. `canaryResult` uses
 non-canary IDs return `not_seen`. Pauses and retry waits remain `processing` with the waiting code. The result is
 keyed by event ID, including after restore.
 
-With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (`worker/todofy/core/op_catalog.py` has the
-rules, `runtime/op_catalog.py` the ledger and the alarm's step). The core reads the input strictly with the generated
-Python code of `proto/ops/catalog/v1` and writes every OpRun with it; the gateway passes JSON text, as for setGuard.
+With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (`worker/src/core/op-catalog.ts` has the
+rules, `worker/src/runtime/op-catalog.ts` the ledger and the alarm's step). The core reads the input strictly with the generated
+TypeScript code of `proto/ops/catalog/v1` and writes every OpRun with it; the gateway passes JSON text, as for setGuard.
 The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no backup holds it and a restore
 into a new database leaves it (a run accepted before reads `failed`/`maintenance`). A started run is kept 30 days and
 a refused one a day, at most 1,000 of each; a repeated `run_id` answers the recorded run, another input with it
 `run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.
 
-`todofy/app.toml` declares `retry_stuck_events` as `core/op_catalog.py`'s `OPERATION_TABLE` holds it (T1, idempotent, no
+`todofy/app.toml` declares `retry_stuck_events` as `core/op-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, no
 target or until, three runs a UTC day, any caller, a model spend cap per run), and `pause_processing` (T2, expires within
-24 hours, no target, no daily limit, any caller); `tests/unit/test_op_catalog_declared.py` compares the two.
+24 hours, no target, no daily limit, any caller); `worker/test/op-catalog-declared.test.ts` compares the two.
 `retry_stuck_events` takes at most ten real mails in `failed_summary` with a model failure code (`summary_failed`,
 `llm_quota`, `llm_request_rejected`), the least recently written first (a run's failed attempt writes its row, so mail
 that keeps failing goes behind the rest), in one indexed read (`ledger.STUCK`), and gives each one more summary attempt:

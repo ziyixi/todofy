@@ -6,12 +6,11 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import reports_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
+from tests.core_constants import EMPTY_WINDOW_SUMMARY, SUMMARY_RANGE
 from tests.fakes.model_router_fake import ModelRouterFake, text_reply
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import Worker, error_code, mail_event, wait_until
 from tests.runtime.owner_support import assert_contract, assert_message
-from todofy.core.prompts import SUMMARY_RANGE
-from todofy.core.report_schema import EMPTY_WINDOW_SUMMARY
 
 
 @pytest.fixture(scope="module")

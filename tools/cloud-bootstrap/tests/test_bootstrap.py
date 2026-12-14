@@ -118,6 +118,11 @@ class PrivateInput(unittest.TestCase):
         self.assertEqual(vps["newsletter_env"]["NEWSLETTER_EDITOR_TOKEN"], "existing-editor")
         self.assertEqual(vps["platform_env"]["PLATFORM_DEPLOY_TOKEN"], "existing-deploy")
         self.assertEqual(vps["fleet_key"], "existing-hmac")
+        self.assertNotIn("services_connector_token", vps)
+        vps_with_services = private_input.vps_credentials(
+            value, configured, "new-connector", services_connector="new-services-connector"
+        )
+        self.assertEqual(vps_with_services["services_connector_token"], "new-services-connector")
 
     def test_gateway_private_input_keeps_only_the_independent_inference_token(self):
         value = {"vps": {"codex_gateway_env": {"CODEX_GATEWAY_TOKEN": "existing-inference"}}}

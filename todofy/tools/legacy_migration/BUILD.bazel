@@ -36,7 +36,6 @@ pytest_test(
     imports = [
         ".",
         "../..",
-        "../../worker",
     ],
     plugins = [
         "xdist.plugin",
@@ -44,8 +43,7 @@ pytest_test(
     ],
     deps = [
         ":legacy_migration_tools",
-        "//todofy/worker/todofy/core:render",
-        "//todofy/worker/todofy/core:vocab",
+        "//todofy/tests:core_constants",
         "@python_deps//pytest_xdist",
     ],
 )
@@ -67,7 +65,6 @@ pytest_test(
     imports = [
         ".",
         "../..",
-        "../../worker",
     ],
     plugins = [
         "xdist.plugin",
@@ -89,18 +86,15 @@ todofy_runtime_test(
         "//todofy/tests/runtime:runtime_data",
         "//tools/bazel:wrangler",
         "//tools/bazel/python:workerd_path",
-        "@todofy_pyodide//file",
     ],
     env = {
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "BAZEL_WRANGLER": "$(rootpath //tools/bazel:wrangler)",
         "BAZEL_WORKERD": "$(rootpath //tools/bazel/python:workerd_path)",
-        "BAZEL_PYODIDE": "$(rootpath @todofy_pyodide//file)",
     },
     imports = [
         ".",
         "../..",
-        "../../worker",
     ],
     source = "test_roundtrip_d1.py",
     tags = [

@@ -8,14 +8,14 @@ ci = ["pyyaml"]
 # ShellCheck and zizmor for .github/scripts/test_workflow_lint.py (Bazel: @python_deps//<name>:data; actionlint is a
 # Go tool in go.mod).
 lint = ["shellcheck-py", "zizmor"]
-private = ["duckdb==2.0.0", "google-colab-cli==0.8.0"]
+private = ["duckdb==2.0.1", "google-colab-cli==0.8.1"]
 research = ["pandas", "pyarrow"]
 
 [tool.uv]
 package = false
 required-version = "==0.13.4"
 constraint-dependencies = [
-  "cryptography==50.0.1",
+  "cryptography==50.0.2",
   "fastapi==0.141.1",
   "httpx==0.29.0",
   "jeepney==0.9.0",
@@ -23,7 +23,7 @@ constraint-dependencies = [
   "jsonschema==4.26.0",
   "kubernetes==36.0.3",
   "mypy==2.3.1",
-  "numpy==2.5.4",
+  "numpy==2.5.5",
   "openai-codex==0.177.3",
   "pandas==2.3.3",
   "pillow==13.0.0",
@@ -39,7 +39,6 @@ constraint-dependencies = [
   "types-protobuf==7.35.1.20260827",
   "types-pyyaml==6.0.12.20261206",
   "uvicorn==0.52.4",
-  "workers-py==1.17.4",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]

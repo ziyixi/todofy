@@ -7,12 +7,11 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
+from tests.core_constants import LEGACY_EVENT_CODES
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import GATEWAY_AUTH_CONFIG, OWNER, AccessIssuer, Worker, mail_event
 from tests.runtime.owner_support import assert_message, assert_status
-from todofy.core.vocab import EVENT_ERROR_CODES
 
-LEGACY_EVENT_CODES = [code for code, info in EVENT_ERROR_CODES.items() if info.legacy]
 ALIAS = "owner.alias@example.net"
 
 

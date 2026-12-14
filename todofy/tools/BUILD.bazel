@@ -35,7 +35,6 @@ pytest_test(
     },
     imports = [
         "..",
-        "../worker",
         "legacy_migration",
     ],
     plugins = [
@@ -44,8 +43,7 @@ pytest_test(
     ],
     deps = [
         ":backup_restore",
-        "//todofy/worker/todofy/core:backup",
-        "//todofy/worker/todofy/core/sql:backup",
+        "//todofy/tests:backup_fixture",
         "@python_deps//pytest_xdist",
     ],
 )
@@ -66,7 +64,6 @@ pytest_test(
     env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
     imports = [
         "..",
-        "../worker",
         "legacy_migration",
     ],
     plugins = [
@@ -75,7 +72,8 @@ pytest_test(
     ],
     deps = [
         ":smoke_webhook",
-        "//todofy/worker/todofy/core:contract",
+        "//proto:python_runtime",
+        "//todofy/tests:core_constants",
         "@python_deps//pytest_xdist",
     ],
 )

@@ -253,7 +253,8 @@ class DrillTests(unittest.TestCase):
                 item
                 for item in items
                 if item["kind"] != "CronJob"
-                and (item["kind"], item["metadata"]["name"]) != ("Deployment", "newsletter")
+                and (item["kind"], item["metadata"]["name"])
+                not in {("Deployment", "newsletter"), ("Deployment", "platform-services-tunnel")}
             ]
 
         self.assertEqual(unchanged(patched), unchanged(original["items"]))
@@ -276,6 +277,13 @@ class DrillTests(unittest.TestCase):
         cronjobs = [item for item in patched if item["kind"] == "CronJob"]
         self.assertGreaterEqual(len(cronjobs), 3)
         self.assertTrue(all(item["spec"]["suspend"] is True for item in cronjobs))
+        tunnels = [
+            item
+            for item in patched
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+        ]
+        self.assertEqual(len(tunnels), 1)
+        self.assertEqual(tunnels[0]["spec"]["replicas"], 0)
         job = cluster.restore_job({"items": patched}, "personal-cloud")
         pod = job["spec"]["template"]["spec"]
         self.assertTrue(pod["hostNetwork"])

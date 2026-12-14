@@ -83,6 +83,39 @@
       "matchStrings": ["go_sdk\\.download\\(version = \"(?<currentValue>[^\"]+)\"\\)"],
       "depNameTemplate": "go",
       "datasourceTemplate": "golang-version"
+    },
+    {
+      "customType": "regex",
+      "description": "In-cluster data-plane K3s cloudflared Deployment image tag and digest (platform/k3s/newsletter/services-tunnel.yaml); minor/patch/digest updates automerge after green CI so VPS deploy rolls it out with maxUnavailable: 0.",
+      "managerFilePatterns": ["/^platform/k3s/newsletter/services-tunnel\\.yaml$/"],
+      "matchStrings": [
+        "image:\\s*(?<depName>docker\\.io/cloudflare/cloudflared):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Host K3s pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
+      "managerFilePatterns": ["/^platform/versions\\.json$/"],
+      "matchStrings": ["\"k3s\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "k3s-io/k3s",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Host kubectl pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
+      "managerFilePatterns": ["/^platform/versions\\.json$/"],
+      "matchStrings": ["\"kubectl\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "kubernetes/kubernetes",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Host control-plane cloudflared pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
+      "managerFilePatterns": ["/^platform/versions\\.json$/"],
+      "matchStrings": ["\"cloudflared\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "cloudflare/cloudflared",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "packageRules": [
@@ -281,6 +314,24 @@
       "matchManagers": ["terraform"],
       "dependencyDashboardApproval": true,
       "automerge": false
+    },
+    {
+      "description": "Data-plane K3s cloudflared image tag and digest updates automerge once CI is green; VPS deploy rolls the Deployment with maxUnavailable: 0.",
+      "matchFileNames": ["platform/k3s/newsletter/services-tunnel.yaml"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "Data-plane cloudflared image",
+      "groupSlug": "data-plane-cloudflared",
+      "automerge": true,
+      "addLabels": ["deps:auto"]
+    },
+    {
+      "description": "Host bootstrap tool pins in platform/versions.json carry SHA-256 checksums that Renovate cannot recompute; the weekly run updates checksums and verifies Clean VPS drill.",
+      "matchFileNames": ["platform/versions.json"],
+      "groupName": "VPS host binaries",
+      "groupSlug": "vps-host-binaries",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Installed from a GitHub release URL, not from PyPI.",

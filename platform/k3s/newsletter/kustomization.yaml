@@ -5,6 +5,7 @@ resources:
   - codex-gateway.yaml
   - kv-store.yaml
   - platform-runtime.yaml
+  - services-tunnel.yaml
   - deployment.yaml
   - config-sync.yaml
   - service.yaml

@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 from ziyixi_proto.wire_json import WireJsonError
 
+from tests.core_constants import recommendation_report_valid, summary_report_valid
 from tests.fakes.model_router_fake import ModelRouterFake
 from tests.runtime.harness import Worker
 from tests.runtime.reports_probe import start_probe
-from todofy.core import owner_ui
 
 MODEL = "gemini-probe"
 PUBLIC_HOST = "todofy.example"
@@ -88,12 +88,12 @@ def idl_errors(name: str, instance: Any) -> list[str]:
     try:
         match name:
             case "LatestReports":
-                if instance["summary"] is not None and owner_ui.summary_report(instance["summary"]) is None:
+                if instance["summary"] is not None and not summary_report_valid(instance["summary"]):
                     return ["summary"]
                 return [
                     f"recommendations[{index}]"
                     for index, report in enumerate(instance["recommendations"])
-                    if owner_ui.recommendation_report(report) is None
+                    if not recommendation_report_valid(report)
                 ]
             case _:
                 raise AssertionError(f"no todofy.ui.v1 mapping for {name}")
