@@ -77,13 +77,10 @@ if _spec is None or _spec.loader is None:
 generate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generate)
 
-# Owner applications that also gate a path of the platform runtime/services hosts (the catalog's runtime_paths): the
-# console's read path into Newsletter, which the platform tunnels route with that application's audience.
+# Owner applications that also gate a path of the data-plane tunnel host (the catalog's runtime_paths): the
+# console's read path into Newsletter, which the data-plane K3s tunnel routes with that application's audience.
 RUNTIME_HOST = load_profile(REPO)["vps"]["platform_runtime_host"]
 SERVICES_HOST = load_profile(REPO)["vps"]["platform_services_host"]
-RUNTIME_PATHS = {
-    "newsletter-console": {f"{RUNTIME_HOST}/api/newsletter/v1/*": ("^/api/newsletter/v1/", "http://127.0.0.1:18767")}
-}
 SERVICES_PATHS = {
     "newsletter-console": {
         f"{SERVICES_HOST}/api/newsletter/v1/*": (
@@ -345,7 +342,7 @@ class MatchesTheApps(unittest.TestCase):
                 self.assertTrue(uris)
                 self.assertIn(uris[0].split("/")[0], hosts, "the first destination is the app's own host")
                 # Any other host is a platform host, at exactly a declared path (never the whole host).
-                expected_paths = set(RUNTIME_PATHS.get(worker, {})) | set(SERVICES_PATHS.get(worker, {}))
+                expected_paths = set(SERVICES_PATHS.get(worker, {}))
                 self.assertEqual({uri for uri in uris if uri.split("/")[0] not in hosts}, expected_paths)
         backup = re.search(
             r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{(.*?)^\}',
@@ -512,20 +509,18 @@ class MatchesTheApps(unittest.TestCase):
         policy = re.search(
             r'resource "cloudflare_zero_trust_access_policy" "codex_gateway" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
         ).group(1)
-        self.assertRegex(application, r'domain\s*=\s*"\$\{local\.platform_runtime_hostname\}/api/codex/v1/\*"')
+        self.assertRegex(application, r'domain\s*=\s*"\$\{local\.platform_services_hostname\}/api/codex/v1/\*"')
         self.assertEqual(
             re.findall(r'uri = "([^"]+)"', application),
-            [
-                "${local.platform_runtime_hostname}/api/codex/v1/*",
-                "${local.platform_services_hostname}/api/codex/v1/*",
-            ],
+            ["${local.platform_services_hostname}/api/codex/v1/*"],
         )
         self.assertIn('decision   = "non_identity"', policy)
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.codex_gateway.id", policy)
         self.assertNotIn("platform_deploy", application + policy)
         self.assertNotIn("bypass", application + policy)
         self.assertIn('path     = "^/api/codex/v1/"', code)
-        self.assertIn('service  = "http://127.0.0.1:18766"', code)
+        self.assertIn('service  = "http://codex-gateway.personal-cloud.svc.cluster.local:8080"', code)
+        self.assertNotIn("127.0.0.1:18766", code)
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_platform_services_tunnel_routes_data_plane_workloads_by_cluster_dns(self):
@@ -595,10 +590,7 @@ class MatchesTheApps(unittest.TestCase):
         ).group(1)
         self.assertEqual(
             re.findall(r'uri = "([^"]+)"', kv_app),
-            [
-                "${local.platform_runtime_hostname}/api/kv/v1/*",
-                "${local.platform_services_hostname}/api/kv/v1/*",
-            ],
+            ["${local.platform_services_hostname}/api/kv/v1/*"],
         )
         handoff = re.search(r'^output "platform_services_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(
             1
@@ -754,9 +746,6 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(
             [re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules],
             [
-                "http://127.0.0.1:18766",
-                "http://127.0.0.1:18768",
-                "http://127.0.0.1:18767",
                 "http://127.0.0.1:18765",
                 "http://127.0.0.1:18765",
                 "tcp://127.0.0.1:6443",
@@ -773,27 +762,39 @@ class MatchesTheApps(unittest.TestCase):
         self.assertTrue(ingress.rstrip().endswith('{ service = "http_status:404" },'))
 
     def test_each_runtime_path_of_an_owner_application_has_its_pinned_tunnel_rule(self):
-        """An owner application's destination on the platform runtime host (the console's read path into Newsletter)
-        is routed by exactly one tunnel rule: that path, its own loopback port, and the connector requiring that same
-        application's audience, ordered before the daemon's catch-all (which keeps the whole host's machine
-        application). reconcile_policy.PATH_RULES lists the same rules in the same order."""
+        """An owner application's destination on the data-plane tunnel host (the console's read path into Newsletter)
+        is routed by exactly one rule in platform_services with that application's audience, while the host tunnel
+        keeps only control-plane rules listed in reconcile_policy.PATH_RULES."""
         owner = hcl_map((INFRA / "access.tf").read_text(), "owner_apps")
         code = (INFRA / "platform.tf").read_text()
-        ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.DOTALL | re.MULTILINE).group(1)
+        platform_block = re.search(
+            r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        ).group(1)
+        ingress = re.search(r"ingress = \[\n(.*?)^    \]", platform_block, re.DOTALL | re.MULTILINE).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
         paths = [re.search(r'path     = "([^"]+)"', rule) for rule in rules]
-        catch_all = next(index for index, path in enumerate(paths) if path is None)
-        for worker, routes in RUNTIME_PATHS.items():
+        services_block = re.search(
+            r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform_services" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        ).group(1)
+        services_ingress = re.search(r"ingress = \[\n(.*?)^    \]", services_block, re.DOTALL | re.MULTILINE).group(1)
+        services_rules = re.findall(r"^      \{\n(.*?)^      \},?$", services_ingress, re.DOTALL | re.MULTILINE)
+        services_paths = [re.search(r'path     = "([^"]+)"', rule) for rule in services_rules]
+        for worker, routes in SERVICES_PATHS.items():
             for destination, (path, service) in routes.items():
                 with self.subTest(worker=worker, destination=destination):
                     self.assertIn(f'"{destination}"', owner[worker])
-                    [index] = [i for i, found in enumerate(paths) if found and found.group(1) == path]
-                    self.assertLess(index, catch_all)
-                    self.assertIn(f'service  = "{service}"', rules[index])
+                    self.assertNotIn(f'"{RUNTIME_HOST}/api/newsletter/v1/*"', owner[worker])
+                    [index] = [i for i, found in enumerate(services_paths) if found and found.group(1) == path]
+                    self.assertIn(f'service  = "{service}"', services_rules[index])
                     self.assertIn(
-                        f'aud_tag   = [cloudflare_zero_trust_access_application.owner["{worker}"].aud]', rules[index]
+                        f'aud_tag   = [cloudflare_zero_trust_access_application.owner["{worker}"].aud]',
+                        services_rules[index],
                     )
-                    self.assertIn("required  = true", rules[index])
+                    self.assertIn("required  = true", services_rules[index])
                     self.assertEqual(code.count(f'service  = "{service}"'), 1)
         self.assertEqual(
             [found.group(1) for found in paths if found], [rule[0] for rule in reconcile_policy.PATH_RULES]

@@ -31,9 +31,8 @@ engine's work.
 ## Transport and authentication
 
 The console has one owner Access application, `newsletter-console`, gating the console's host and
-`/api/newsletter/v1/*` on the data-plane tunnel host (`platform_services_host` in `config/cloud.toml`, alongside
-`platform_runtime_host` during tunnel cutover). Both use the shared owner policies and identity providers, so one owner
-login, and one audience, covers both.
+`/api/newsletter/v1/*` on the data-plane tunnel host (`platform_services_host` in `config/cloud.toml`). Both use the
+shared owner policies and identity providers, so one owner login, and one audience, covers both.
 
 1. The browser reaches the console Worker through that application. The Worker verifies the owner's assertion with
    `packages/edge-auth` (signature, issuer, the console's audience, lifetime, the owner's address) before anything

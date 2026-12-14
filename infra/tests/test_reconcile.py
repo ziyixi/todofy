@@ -12,9 +12,9 @@ import reconcile_policy
 
 class Classification(unittest.TestCase):
     def test_k3s_api_route_uses_only_its_declared_hostname_loopback_and_own_audience(self):
-        app, apps, gateway, console, runtime, missing = self.path_rules()
+        app, apps, ops, runtime, missing = self.path_rules()
         hostname = "k3s-api.example.invalid"
-        k3s_app = {"domain": hostname, "aud": "d" * 64, "destinations": [{"type": "public", "uri": hostname}]}
+        k3s_app = {"domain": hostname, "aud": "e" * 64, "destinations": [{"type": "public", "uri": hostname}]}
         apps = {**apps, reconcile_policy.K3S_APP: k3s_app}
         api = {
             "hostname": hostname,
@@ -26,18 +26,18 @@ class Classification(unittest.TestCase):
         def check(rules, applications=apps, expected_host=hostname):
             return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications, expected_host)
 
-        self.assertTrue(check([gateway, console, runtime, api, missing]))
-        self.assertFalse(check([gateway, console, runtime, missing]))
-        self.assertFalse(check([gateway, console, runtime, api, missing], expected_host="other.example.invalid"))
+        self.assertTrue(check([ops, runtime, api, missing]))
+        self.assertFalse(check([ops, runtime, missing]))
+        self.assertFalse(check([ops, runtime, api, missing], expected_host="other.example.invalid"))
         no_app = {key: value for key, value in apps.items() if key != reconcile_policy.K3S_APP}
-        self.assertFalse(check([gateway, console, runtime, api, missing], applications=no_app))
+        self.assertFalse(check([ops, runtime, api, missing], applications=no_app))
         elsewhere = {
             **apps,
             reconcile_policy.K3S_APP: {**k3s_app, "domain": "other.example.invalid", "destinations": []},
         }
-        self.assertFalse(check([gateway, console, runtime, api, missing], applications=elsewhere))
+        self.assertFalse(check([ops, runtime, api, missing], applications=elsewhere))
         # The transport's audience does not admit the runtime host (nor the runtime's the transport: below).
-        self.assertFalse(check([gateway, console, {**runtime, "origin_request": api["origin_request"]}, api, missing]))
+        self.assertFalse(check([ops, {**runtime, "origin_request": api["origin_request"]}, api, missing]))
         for field, value in (
             ("hostname", "*.example.invalid"),
             ("hostname", app["domain"]),
@@ -49,7 +49,7 @@ class Classification(unittest.TestCase):
             ("origin_request", {"access": None}),
         ):
             with self.subTest(field=field, value=value):
-                self.assertFalse(check([gateway, console, runtime, {**api, field: value}, missing]))
+                self.assertFalse(check([ops, runtime, {**api, field: value}, missing]))
         for changed in (
             {"required": False},
             {"team_name": "foreign"},
@@ -59,12 +59,12 @@ class Classification(unittest.TestCase):
         ):
             with self.subTest(access=changed):
                 origin = {"access": {**api["origin_request"]["access"], **changed}}
-                self.assertFalse(check([gateway, console, runtime, {**api, "origin_request": origin}, missing]))
+                self.assertFalse(check([ops, runtime, {**api, "origin_request": origin}, missing]))
         for rules in (
-            [api, gateway, console, runtime, missing],
-            [gateway, console, api, runtime, missing],
-            [gateway, console, runtime, api, api, missing],
-            [gateway, console, runtime, missing, api],
+            [api, ops, runtime, missing],
+            [ops, api, runtime, missing],
+            [ops, runtime, api, api, missing],
+            [ops, runtime, missing, api],
         ):
             with self.subTest(order=[rule["service"] for rule in rules]):
                 self.assertFalse(check(rules))
@@ -83,66 +83,21 @@ class Classification(unittest.TestCase):
             "DNS_TARGET_UNSAFE",
         )
 
-    def test_gateway_route_keeps_the_exact_path_loopback_and_origin_access(self):
-        app = {"domain": "runtime.example.invalid", "aud": "a" * 64}
-        gateway_app = {"domain": app["domain"] + "/api/codex/v1/*", "aud": "b" * 64}
-        apps = {"cloudflare_zero_trust_access_application.codex_gateway": gateway_app}
-        origin = {"access": {"required": True, "team_name": "synthetic", "aud_tag": [app["aud"]]}}
-        gateway_origin = {"access": {"required": True, "team_name": "synthetic", "aud_tag": [gateway_app["aud"]]}}
-        gateway = {
-            "hostname": app["domain"],
-            "path": "^/api/codex/v1/",
-            "service": "http://127.0.0.1:18766",
-            "origin_request": gateway_origin,
-        }
-        runtime = {"hostname": app["domain"], "service": "http://127.0.0.1:18765", "origin_request": origin}
-        ingress = {"ingress": [gateway, runtime, {"service": "http_status:404"}]}
-        self.assertTrue(reconcile_policy._loopback_ingress(ingress, app, "synthetic", apps))
-        self.assertFalse(reconcile_policy._loopback_ingress(ingress, app, "synthetic"))
-        for field, value in (
-            ("path", "/.*"),
-            # An unanchored regex also matches the prefix further into a path.
-            ("path", "/api/codex/v1/.*"),
-            ("service", "http://127.0.0.1:6443"),
-            ("hostname", "another.example.invalid"),
-            ("origin_request", {}),
-        ):
-            with self.subTest(field=field, value=value):
-                changed = {"ingress": [{**gateway, field: value}, runtime, {"service": "http_status:404"}]}
-                self.assertFalse(reconcile_policy._loopback_ingress(changed, app, "synthetic", apps))
-
     def path_rules(self):
-        """The runtime host's rules as infra/platform.tf declares them: Codex, Newsletter, the daemon, 404. A plan
-        writes every attribute, an unset path as null."""
+        """The runtime host's control-plane rules as infra/platform.tf declares them: ops, the daemon catch-all, 404.
+        A plan writes every attribute, an unset path as null."""
         app = {"domain": "runtime.example.invalid", "aud": "a" * 64}
-        gateway_app = {"domain": app["domain"] + "/api/codex/v1/*", "aud": "b" * 64}
-        console_app = {
-            "domain": "news.example.invalid",
-            "aud": "c" * 64,
-            "destinations": [
-                {"type": "public", "uri": "news.example.invalid"},
-                {"type": "public", "uri": app["domain"] + "/api/newsletter/v1/*"},
-            ],
-        }
-        apps = {
-            "cloudflare_zero_trust_access_application.codex_gateway": gateway_app,
-            'cloudflare_zero_trust_access_application.owner["newsletter-console"]': console_app,
-        }
+        ops_app = {"domain": app["domain"] + "/api/ops/v1/*", "aud": "d" * 64}
+        apps = {"cloudflare_zero_trust_access_application.platform_ops": ops_app}
 
         def origin(audience):
             return {"access": {"required": True, "team_name": "synthetic", "aud_tag": [audience]}}
 
-        gateway = {
+        ops = {
             "hostname": app["domain"],
-            "path": "^/api/codex/v1/",
-            "service": "http://127.0.0.1:18766",
-            "origin_request": origin(gateway_app["aud"]),
-        }
-        console = {
-            "hostname": app["domain"],
-            "path": "^/api/newsletter/v1/",
-            "service": "http://127.0.0.1:18767",
-            "origin_request": origin(console_app["aud"]),
+            "path": "^/api/ops/v1/",
+            "service": "http://127.0.0.1:18765",
+            "origin_request": origin(ops_app["aud"]),
         }
         runtime = {
             "hostname": app["domain"],
@@ -150,76 +105,41 @@ class Classification(unittest.TestCase):
             "service": "http://127.0.0.1:18765",
             "origin_request": origin(app["aud"]),
         }
-        return app, apps, gateway, console, runtime, {"hostname": None, "path": None, "service": "http_status:404"}
+        return app, apps, ops, runtime, {"hostname": None, "path": None, "service": "http_status:404"}
 
-    def test_the_newsletter_read_path_is_pinned_to_the_console_application(self):
-        app, apps, gateway, console, runtime, missing = self.path_rules()
-        check = reconcile_policy._loopback_ingress
-        self.assertTrue(check({"ingress": [gateway, console, runtime, missing]}, app, "synthetic", apps))
-        # Each path rule is optional (an older configuration), but never out of order, twice or after the catch-all.
-        self.assertTrue(check({"ingress": [console, runtime, missing]}, app, "synthetic", apps))
-        self.assertTrue(check({"ingress": [gateway, runtime, missing]}, app, "synthetic", apps))
-        for order in (
-            [console, gateway, runtime, missing],
-            [gateway, console, console, runtime, missing],
-            [gateway, runtime, console, missing],
-            [gateway, console, missing],
+    def test_legacy_data_plane_loopback_routes_are_refused(self):
+        """Data-plane workloads route through the dedicated K3s tunnel, never through host loopback ports."""
+        app, apps, _ops, runtime, missing = self.path_rules()
+        for path, port in (
+            ("^/api/codex/v1/", 18766),
+            ("^/api/newsletter/v1/", 18767),
+            ("^/api/kv/v1/", 18768),
         ):
-            with self.subTest(order=[rule["service"] for rule in order]):
-                self.assertFalse(check({"ingress": order}, app, "synthetic", apps))
-        codex_audience = {**console, "origin_request": gateway["origin_request"]}
-        for changed in (
-            {**console, "service": "http://127.0.0.1:18765"},
-            {**console, "path": "/api/.*"},
-            {**console, "hostname": "news.example.invalid"},
-            codex_audience,
-            {
-                **console,
-                "origin_request": {"access": {"required": False, "team_name": "synthetic", "aud_tag": ["c" * 64]}},
-            },
-        ):
-            with self.subTest(changed=changed):
-                self.assertFalse(check({"ingress": [gateway, changed, runtime, missing]}, app, "synthetic", apps))
-        # The console's application must gate exactly that path on the runtime host.
-        console_app = apps['cloudflare_zero_trust_access_application.owner["newsletter-console"]']
-        for destinations in ([console_app["destinations"][0]], [{"type": "public", "uri": app["domain"] + "/api/*"}]):
-            with self.subTest(destinations=destinations):
-                narrowed = {
-                    **apps,
-                    'cloudflare_zero_trust_access_application.owner["newsletter-console"]': {
-                        **console_app,
-                        "destinations": destinations,
-                    },
-                }
-                self.assertFalse(check({"ingress": [gateway, console, runtime, missing]}, app, "synthetic", narrowed))
-        # The daemon's catch-all has no path.
-        self.assertFalse(
-            check({"ingress": [gateway, console, {**runtime, "path": "/.*"}, missing]}, app, "synthetic", apps)
-        )
+            legacy = {
+                "hostname": app["domain"],
+                "path": path,
+                "service": f"http://127.0.0.1:{port}",
+                "origin_request": runtime["origin_request"],
+            }
+            with self.subTest(path=path, port=port):
+                self.assertFalse(
+                    reconcile_policy._loopback_ingress({"ingress": [legacy, runtime, missing]}, app, "synthetic", apps)
+                )
 
     def test_the_operations_path_is_pinned_to_its_own_application_before_the_catch_all(self):
         """The daemon's operations path reaches the daemon's loopback port only with the operations application's
-        audience, after the other path rules and before the catch-all. Like each path rule, it may be absent."""
-        app, apps, gateway, console, runtime, missing = self.path_rules()
-        ops_app = {"domain": app["domain"] + "/api/ops/v1/*", "aud": "d" * 64}
-        apps = {**apps, "cloudflare_zero_trust_access_application.platform_ops": ops_app}
-        ops = {
-            "hostname": app["domain"],
-            "path": "^/api/ops/v1/",
-            "service": "http://127.0.0.1:18765",
-            "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [ops_app["aud"]]}},
-        }
+        audience, before the catch-all. Like each path rule, it may be absent."""
+        app, apps, ops, runtime, missing = self.path_rules()
 
         def check(rules, applications=apps):
             return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications)
 
-        self.assertTrue(check([gateway, console, ops, runtime, missing]))
-        self.assertTrue(check([gateway, console, runtime, missing]))
+        self.assertTrue(check([ops, runtime, missing]))
+        self.assertTrue(check([runtime, missing]))
         for order in (
-            [ops, gateway, console, runtime, missing],
-            [gateway, ops, console, runtime, missing],
-            [gateway, console, runtime, ops, missing],
-            [gateway, console, ops, ops, runtime, missing],
+            [runtime, ops, missing],
+            [ops, ops, runtime, missing],
+            [ops, missing],
         ):
             with self.subTest(order=[rule.get("path") for rule in order]):
                 self.assertFalse(check(order))
@@ -227,15 +147,17 @@ class Classification(unittest.TestCase):
             {**ops, "origin_request": runtime["origin_request"]},
             {**ops, "service": "http://127.0.0.1:18766"},
             {**ops, "path": "/api/.*"},
+            {**ops, "path": "/api/ops/v1/.*"},
             {**ops, "hostname": "other.example.invalid"},
+            {**ops, "origin_request": {}},
         ):
             with self.subTest(changed=changed):
-                self.assertFalse(check([gateway, console, changed, runtime, missing]))
-        without = {address: value for address, value in apps.items() if not address.endswith(".platform_ops")}
-        self.assertFalse(check([gateway, console, ops, runtime, missing], without))
+                self.assertFalse(check([changed, runtime, missing]))
+        self.assertFalse(check([ops, {**runtime, "path": "/.*"}, missing]))
+        self.assertFalse(check([ops, runtime, missing], {}))
 
-    def test_the_tunnel_repair_reads_the_console_application_from_the_plan(self):
-        app, apps, gateway, console, runtime, missing = self.path_rules()
+    def test_the_tunnel_repair_reads_the_ops_application_from_the_plan(self):
+        app, apps, ops, runtime, missing = self.path_rules()
         tunnel_id = "a" * 8 + "-" + "b" * 4 + "-" + "c" * 4 + "-" + "d" * 4 + "-" + "e" * 12
         identity = {"id": tunnel_id, "account_id": "account", "tunnel_id": tunnel_id}
         resources = [{"address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]', "values": app}]
@@ -249,8 +171,8 @@ class Classification(unittest.TestCase):
                     "change": {
                         "actions": ["update"],
                         "after_unknown": {"version": True},
-                        "before": {**identity, "config": {"ingress": [gateway, runtime, missing]}},
-                        "after": {**identity, "config": {"ingress": [gateway, console, runtime, missing]}},
+                        "before": {**identity, "config": {"ingress": [runtime, missing]}},
+                        "after": {**identity, "config": {"ingress": [ops, runtime, missing]}},
                     },
                 }
             ],
