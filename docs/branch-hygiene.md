@@ -17,8 +17,9 @@ lost and nobody is working on it:
 - it is a `claude/` or `renovate/` branch whose pull request closed unmerged at least a week ago with the branch's
   current commit (the pull request page can restore it).
 
-It never deletes `main`, `published` (the Newsletter's published configuration), a protected branch, a branch with an
-open pull request, or any other branch with commits of its own. Its job summary lists every branch with its action and
+It never deletes `main`, `published` (the Newsletter's published configuration), `deploy-state` (the observed
+deployment state), a protected branch, a branch with an open pull request, or any other branch with commits of its own;
+a branch with no history shared with `main` counts as one. Its job summary lists every branch with its action and
 reason. The private repository has no such workflow: its finished branches are listed for the owner's next cleanup
 (step 5).
 

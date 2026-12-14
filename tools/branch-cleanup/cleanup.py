@@ -34,8 +34,9 @@ from typing import Any
 API_VERSION = "2022-11-28"
 PAGE = 100
 MAX_PAGES = 50
-# Branches that hold something other than a change on its way to main (the Newsletter's published configuration).
-KEPT_NAMES = frozenset({"published"})
+# Branches that hold something other than a change on its way to main: the Newsletter's published configuration and
+# the observed deployment state (an orphan branch the Deploy state workflow writes).
+KEPT_NAMES = frozenset({"published", "deploy-state"})
 # Only these prefixes are deleted after an unmerged close: the agents' own branches and Renovate's.
 CLOSED_PREFIXES = ("claude/", "renovate/")
 MERGED_AGE = timedelta(days=1)
@@ -184,7 +185,14 @@ def decide(
 def containment(send: Send, repository: str, default: str) -> Callable[[Branch], tuple[bool, datetime | None]]:
     def contained(branch: Branch) -> tuple[bool, datetime | None]:
         base = urllib.parse.quote(default, safe="")
-        compare = send("GET", f"/repos/{repository}/compare/{base}...{branch.sha}")
+        try:
+            compare = send("GET", f"/repos/{repository}/compare/{base}...{branch.sha}")
+        except ApiError as error:
+            # GitHub answers 404 when the branch shares no history with the default branch (an orphan branch):
+            # main holds none of it, so it is kept like any branch with commits of its own.
+            if str(error) == "github_status_404":
+                return False, None
+            raise
         if not isinstance(compare, dict) or not isinstance(compare.get("ahead_by"), int):
             raise ApiError("github_invalid")
         commit = send("GET", f"/repos/{repository}/commits/{branch.sha}")

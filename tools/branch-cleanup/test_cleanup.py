@@ -34,10 +34,11 @@ def pull(ref, sha, *, state="closed", merged=None, closed=None, repo=REPO):
 class Fake:
     """GitHub's REST API for one synthetic repository."""
 
-    def __init__(self, branches, pulls, contained=(), commit_days=None, refuse=()):
+    def __init__(self, branches, pulls, *, contained=(), commit_days=None, refuse=(), orphans=()):
         self.branches = branches
         self.pulls = pulls
         self.contained = set(contained)
+        self.orphans = set(orphans)
         self.commit_days = commit_days or {}
         self.refuse = set(refuse)
         self.deleted = []
@@ -59,6 +60,8 @@ class Fake:
             return self.pulls if path.endswith("page=1") else []
         if path.startswith(f"/repos/{REPO}/compare/main..."):
             sha = path.rsplit("...", 1)[1]
+            if sha in self.orphans:
+                raise cleanup.ApiError("github_status_404")
             return {"ahead_by": 0 if sha in self.contained else 3}
         if path.startswith(f"/repos/{REPO}/commits/"):
             sha = path.rsplit("/", 1)[1]
@@ -80,6 +83,7 @@ class Decide(unittest.TestCase):
             branches=[
                 branch("main", MAIN_SHA),
                 branch("published", "p" * 40),
+                branch("deploy-state", "5" * 40),
                 branch("claude/merged", "a" * 40),
                 branch("claude/merged-then-pushed", "b" * 40),
                 branch("claude/closed-long-ago", "c" * 40),
@@ -115,7 +119,21 @@ class Decide(unittest.TestCase):
         self.assertIn("| `release/locked` | keep | protected |", out)
         self.assertIn("| `main` | keep | kept_name |", out)
         self.assertIn("| `published` | keep | kept_name |", out)
-        self.assertIn("BRANCH_CLEANUP deleted=3 to_delete=0 kept=9", out)
+        self.assertIn("| `deploy-state` | keep | kept_name |", out)
+        self.assertIn("BRANCH_CLEANUP deleted=3 to_delete=0 kept=10", out)
+        self.assertFalse(any("5" * 40 in path for _, path in fake.calls))
+
+    def test_keeps_a_branch_with_no_shared_history(self):
+        fake = Fake(
+            [branch("agent/orphan", "6" * 40), branch("agent/contained-old", "1" * 40)],
+            [],
+            contained=["1" * 40],
+            orphans=["6" * 40],
+        )
+        code, out = run(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.deleted, ["agent/contained-old"])
+        self.assertIn("| `agent/orphan` | keep | unmerged_work |", out)
 
     def test_a_recent_merge_waits_a_day(self):
         fake = Fake([branch("claude/just-merged", "a" * 40)], [pull("claude/just-merged", "a" * 40, merged=at(0.2))])
