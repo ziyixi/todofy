@@ -403,6 +403,82 @@ class Files(unittest.TestCase):
                 self.assertNotIn("env", config)
                 self.assertNotIn("keep_vars", config)
 
+    def test_test_configs_and_runtime_tests_match_production_compatibility(self):
+        """Every test wrangler config and runtime test source literal must match its owning Worker's production
+        compatibility_date and compatibility_flags (rule WRANGLER), so toolchain upgrades never leave tests behind."""
+        owners = sorted(
+            (
+                (path.rsplit("/", 1)[0] + "/", worker, load(path))
+                for worker, path in {**PRODUCTION, **UNDEPLOYED}.items()
+            ),
+            key=lambda item: len(item[0]),
+            reverse=True,
+        )
+
+        def owner_for(rel_path: str) -> tuple[str, dict] | None:
+            for prefix, worker, config in owners:
+                if rel_path.startswith(prefix):
+                    return worker, config
+            return None
+
+        for path in sorted(TEST_CONFIGS):
+            owner = owner_for(path)
+            self.assertIsNotNone(owner, path)
+            assert owner is not None
+            worker, prod = owner
+            test_cfg = load(path)
+            with self.subTest(path=path, worker=worker):
+                self.assertEqual(test_cfg.get("compatibility_date"), prod["compatibility_date"])
+                self.assertEqual(
+                    list(test_cfg.get("compatibility_flags", [])),
+                    list(prod.get("compatibility_flags", [])),
+                )
+
+        date_re = re.compile(
+            r"""(?:compatibilityDate|["']?compatibility_date["']?)"""
+            r"""\s*(?::|(?<![=!<>])=(?!=))\s*['"](\d{4}-\d{2}-\d{2})['"]"""
+        )
+        flags_re = re.compile(
+            r"""(?:compatibilityFlags|["']?compatibility_flags["']?)"""
+            r"""\s*(?::|(?<![=!<>])=(?!=))\s*\[([^\]]*)\]"""
+        )
+        quoted_re = re.compile(r"""['"]([^'"]+)['"]""")
+        seen_workers: set[str] = set()
+        for rel_path in tracked_files():
+            if "node_modules/" in rel_path or not rel_path.endswith((".ts", ".mts", ".mjs", ".js", ".py")):
+                continue
+            if "/test/" not in rel_path and "/tests/" not in rel_path:
+                continue
+            owner = owner_for(rel_path)
+            if owner is None:
+                continue
+            worker, prod = owner
+            expected_date = prod["compatibility_date"]
+            expected_flags = list(prod.get("compatibility_flags", []))
+            text = (REPO / rel_path).read_text(encoding="utf-8", errors="ignore")
+            for match in date_re.finditer(text):
+                seen_workers.add(worker)
+                with self.subTest(path=rel_path, worker=worker, kind="compatibility_date"):
+                    self.assertEqual(match.group(1), expected_date)
+            for match in flags_re.finditer(text):
+                flags = quoted_re.findall(match.group(1))
+                with self.subTest(path=rel_path, worker=worker, kind="compatibility_flags"):
+                    self.assertEqual(flags, expected_flags)
+        self.assertLessEqual(
+            {
+                "fleet",
+                "mail-hero",
+                "model-router",
+                "newsletter-console",
+                "personal-mcp",
+                "tasks",
+                "todofy",
+                "todofy-core",
+                "watch",
+            },
+            seen_workers,
+        )
+
     def test_the_production_configs_name_their_workers_on_one_account(self):
         accounts = set()
         for name, path in PRODUCTION.items():
@@ -1632,6 +1708,22 @@ class Workflow(unittest.TestCase):
             [dry] = [step for step in steps(self.jobs[name]) if "--dry-run" in step["run"]]
             self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/fleet-bundle"', dry["run"])
         self.assertIn("fleet-deploy", needs(self.jobs["dashboard-deploy"]))
+
+    def test_every_worker_deploy_other_than_ui_waits_for_the_ui_canary(self):
+        """ui-deploy acts as the vanguard canary for every other Worker release (generated and HAND_KEPT alike):
+        when ui-deploy runs in a release, every other Worker deploy waits for it to succeed first."""
+        source = source_jobs(WORKFLOW.read_text())
+        self.assertNotIn("ui-deploy", needs(source["ui-deploy"]))
+        for job_name in (*DEPLOY_JOBS, "website-deploy"):
+            if job_name == "ui-deploy":
+                continue
+            block = source[job_name]
+            with self.subTest(job=job_name):
+                self.assertIn("ui-deploy", needs(block))
+                self.assertIn(
+                    "(needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')",
+                    block,
+                )
 
     def test_links_and_watch_accept_exactly_the_owner_values_the_dashboard_accepts(self):
         """The same secrets feed these wrappers: their owner and alias rules must be the same lines, or a valid

@@ -1,20 +1,17 @@
 # Native Mac app for Tasks: after the first release
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-14
+Status: merged
+Archived: 2026-12-14
 Area: tasks
 Check: owner: verify native Tasks Mac app checks after release
 
-## Remaining
-
-1. The installed app takes a later release through its own updater (Sparkle, `tasks-mac-appcast`). Until
-   2026-12-14 it only downloaded them (Sparkle installs at quit); from the release after the self-update change the
-   app installs a downloaded update itself once unused. Install that release once with `install.sh`; the next one
-   must then appear in `/Applications/Tasks.app` without it.
-
 ## Done
 
+- The installed app takes later releases through its own updater (Sparkle, `tasks-mac-appcast`). Until 2026-12-14
+  Sparkle only downloaded them and waited for a quit; since #651 the app installs a downloaded update itself once
+  unused. Verified on the owner's Mac on 2026-12-14: `install.sh` installed 1.0.2922, and at the next hourly feed
+  check the app installed 1.0.2923 (#652's release) and relaunched without anyone running the script.
 - The app signs in with its own Access service token (client ID in the Tasks Worker var `ACCESS_SERVICE_TOKENS`) and
   loaded Today on the owner's Mac without a browser session (2026-12-11). On a rebuild in another account the var
   names the old account's token (fail closed) until the new token's client ID replaces it.
