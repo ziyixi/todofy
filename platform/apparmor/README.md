@@ -15,12 +15,14 @@ confined; the `unconfined` signal peer refers to the host process.
 Apache-2.0 attribution is retained and [LICENSE](LICENSE) is included.
 
 The only added permissions are system-bus sends of `Hello`,
-PolicyKit `CheckAuthorization`, systemd `GetUnit`, and `Properties.Get` on four
-fixed unit paths. There are no receive, bind or eavesdrop grants. Requested replies
+PolicyKit `CheckAuthorization`, systemd `GetUnit`, and `Properties.Get` on six
+fixed unit paths: K3s, SSH, the SSH tunnel's connector, and the platform connector's
+single unit (hosts installed before its A/B slots) and its two slot instances
+`cloudflared-platform@a.service` and `@b.service`. There are no receive, bind or eavesdrop grants. Requested replies
 are implicit under the [D-Bus daemon's AppArmor rules](https://dbus.freedesktop.org/doc/dbus-daemon.1.html#AppArmor).
 
 AppArmor checks interface, member and object path, **not message arguments**.
-The kernel policy therefore permits reading any property on these four objects,
+The kernel policy therefore permits reading any property on these six objects,
 and `GetUnit` accepts any unit-name argument. The application selects only
 `LoadState` and `ActiveState` for its four aliases. It still checks noninteractive
 Polkit denial of management actions and reports `unknown` if it cannot establish
@@ -33,7 +35,12 @@ privilege is installed. Initial VPS bootstrap preflights and loads this same
 profile before applying the runtime. Its root-owned file in `/etc/apparmor.d/`
 is loaded again by the existing OS service after reboot.
 
-The controlled profile-only installer accepts only the compiled policy checksum, validates ownership and paths, and checks enforce mode. A matching retry reuses managed bytes; foreign state is refused. Host policy updates require separate owner authorization before a manifest can reference the profile.
+The controlled profile-only installer accepts only the compiled policy checksum, validates ownership and paths, and checks enforce mode. A matching retry reuses managed bytes; a file holding a release this one supersedes (`SUPERSEDED_SHA256` in `tools/vps-bootstrap/observer_policy.py`) is replaced in place and reloaded; any other state is refused. Host policy updates require separate owner authorization before a manifest can reference the profile.
+
+A fresh install loads the current release. An installed host keeps the release it has until the owner runs
+[recovery](../../docs/rebuild.md#宿主入口或运行资源损坏) (or the profile-only installer) with a bundle that carries the
+new one; no release or deploy changes host policy. `platform/tests/observer/test_systemd.py` checks that the profile's
+`Properties.Get` objects are exactly the units the probe reads, so a new probed unit cannot ship without its grant.
 
 `//platform:apparmor_test` uses the Ubuntu runner's real parser with `--skip-kernel-load --skip-cache`.
 Absence of the parser fails the check. Synthetic installer tests do not prove
