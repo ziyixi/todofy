@@ -782,6 +782,7 @@ ts_source_library(
     deps = [
         ":capability-report",
         ":drift",
+        ":items/schema",
         ":registry",
         ":registry-check",
         ":registry-types",
