@@ -132,10 +132,12 @@ There are two write paths for these resources, both on main and under the same i
 
 With `export_handoff`, Infra apply also writes each encrypted one-time handoff as an HPKE (`MLKEM768-X25519`) `.hpke`
 artifact for the recipient public key in the `production` environment variable `VPS_BOOTSTRAP_CERT`. Such a dispatch
-must also pass `export_recipient_sha256`, the fingerprint of the key the owner expects: without it the apply refuses
-with `PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED`, and for a key with another fingerprint with
-`PLATFORM_EXPORT_RECIPIENT_MISMATCH`, both before it backs up, plans or reads anything. The owner takes the fingerprint
-from the key pair itself (`hpke-tool public` prints it), never from the variable it checks.
+must also pass `export_recipient_sha256`, the fingerprint of the key the owner expects. The workflow passes the flag
+itself (`INFRA_EXPORT_HANDOFF`) as well as the key, and the apply refuses before it backs up, plans or reads anything:
+with `PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED` without a fingerprint, with `PLATFORM_EXPORT_RECIPIENT_MISSING` while
+the variable is empty (a fresh rebuild does not set it; the owner does), and with `PLATFORM_EXPORT_RECIPIENT_MISMATCH`
+for a key with another fingerprint. An export that was asked for is never skipped silently. The owner takes the
+fingerprint from the key pair itself (`hpke-tool public` prints it), never from the variable it checks.
 [tools/hpke-tool](../tools/hpke-tool/README.md) makes the key pair and decrypts an artifact with the private key kept
 off disk. Only the owner dispatches an export; the fresh rebuild (`tools/cloud-bootstrap --mode fresh`) reads the
 credentials from its own OpenTofu outputs and needs no handoff.

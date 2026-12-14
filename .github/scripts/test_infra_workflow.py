@@ -50,10 +50,15 @@ class InfraApplyWorkflow(unittest.TestCase):
         # The handoff is off unless a dispatch asks for it.
         self.assertRegex(on, r"export_handoff:\n(?:        .+\n)*?        default: false\n        type: boolean\n")
         # GitHub cannot require one input only with another: the description says so, and the script refuses an
-        # export without the fingerprint (platform_export.RECIPIENT_SHA256_REQUIRED).
+        # export without the fingerprint (platform_export.RECIPIENT_SHA256_REQUIRED) or without a recipient key
+        # (platform_export.RECIPIENT_MISSING), whichever of the flag and the key says an export is asked for.
         self.assertRegex(on, r"export_recipient_sha256:\n        description: Required with export_handoff\. ")
+        for asked in ({"VPS_BOOTSTRAP_CERT": "x"}, {"INFRA_EXPORT_HANDOFF": "true"}):
+            with self.subTest(asked=asked):
+                self.assertEqual(platform_export.recipient_problem(asked), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED")
         self.assertEqual(
-            platform_export.recipient_problem({"VPS_BOOTSTRAP_CERT": "x"}), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED"
+            platform_export.recipient_problem({"INFRA_EXPORT_HANDOFF": "true", "VPS_BOOTSTRAP_CERT_SHA256": "0" * 64}),
+            "PLATFORM_EXPORT_RECIPIENT_MISSING",
         )
         self.assertRegex(on, r"expect:\n(?:        .+\n)*?        required: true\n")
         self.assertRegex(on, r"confirm_destructive:\n(?:        .+\n)*?        default: ''\n")
@@ -105,9 +110,11 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         self.assertIn("INFRA_APPLY_EXPECT: ${{ inputs.expect }}\n", self.code)
         self.assertIn("INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}\n", self.code)
+        # The flag reaches the script as well as the key, so an export asked for with the variable empty is refused.
+        self.assertIn(f"{platform_export.EXPORT_ENV}: ${{{{ inputs.export_handoff }}}}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}\n", self.code)
-        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 5 + len(platform_export.ARTIFACTS))
+        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 6 + len(platform_export.ARTIFACTS))
         self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.code)), {"VPS_BOOTSTRAP_CERT"})
         self.assertNotRegex(self.code, r"run: .*\$\{\{")
 

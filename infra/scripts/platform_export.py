@@ -45,11 +45,15 @@ ENVELOPE_MAGIC = b"TODOFY-HPKE-V1\n"
 REPO = Path(__file__).resolve().parents[2]
 _HPKE_TOOL_CACHE: dict[str, str] = {}
 
+# The dispatch's export_handoff input ("true" or "false"; infra-apply.yml passes it as is). Anything but empty or
+# "false" asks for an export, so an unexpected value fails closed.
+EXPORT_ENV = "INFRA_EXPORT_HANDOFF"
 # The dispatch's expected SHA-256 fingerprint of the raw HPKE public key bytes (as `hpke-tool fingerprint` or
-# `hpke-tool public` prints it, colons optional). Every export needs it: without one, or with a key of another
-# fingerprint, the export is refused before anything is read.
+# `hpke-tool public` prints it, colons optional). Every export needs it: without one, without a recipient key, or with
+# a key of another fingerprint, the export is refused before anything is read.
 FINGERPRINT_ENV = "VPS_BOOTSTRAP_CERT_SHA256"
 RECIPIENT_SHA256_REQUIRED = "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED"
+RECIPIENT_MISSING = "PLATFORM_EXPORT_RECIPIENT_MISSING"
 RECIPIENT_MISMATCH = "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
 
 
@@ -77,18 +81,28 @@ def recipient_fingerprint(pem_text: str) -> str:
     return hashlib.sha256(decode_recipient(pem_text)).hexdigest()
 
 
+def export_requested(env: dict[str, str]) -> bool:
+    """Whether this run asks for the handoff: the dispatch's export_handoff, or a recipient key in the environment
+    (infra-apply.yml passes VPS_BOOTSTRAP_CERT only for export_handoff)."""
+    flag = env.get(EXPORT_ENV, "").strip().lower()
+    return flag not in ("", "false") or bool(env.get("VPS_BOOTSTRAP_CERT", ""))
+
+
 def recipient_problem(env: dict[str, str]) -> str | None:
     """The fixed code that stops a requested export, or None.
 
-    An export is requested when VPS_BOOTSTRAP_CERT is set (infra-apply.yml sets it only for export_handoff). It must
-    name the fingerprint it expects: PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED when it names none,
-    PLATFORM_EXPORT_RECIPIENT_MISMATCH when the key is not a recipient key with that fingerprint."""
-    recipient = env.get("VPS_BOOTSTRAP_CERT", "")
-    if not recipient:
+    A requested export must name the fingerprint it expects (PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED when it names
+    none) and have a recipient key in VPS_BOOTSTRAP_CERT (PLATFORM_EXPORT_RECIPIENT_MISSING when the production
+    variable is empty, as after a fresh rebuild until the owner sets it); PLATFORM_EXPORT_RECIPIENT_MISMATCH when the
+    key is not a recipient key with that fingerprint."""
+    if not export_requested(env):
         return None
     expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
     if not expected:
         return RECIPIENT_SHA256_REQUIRED
+    recipient = env.get("VPS_BOOTSTRAP_CERT", "")
+    if not recipient.strip():
+        return RECIPIENT_MISSING
     try:
         actual = recipient_fingerprint(recipient)
     except ValueError:

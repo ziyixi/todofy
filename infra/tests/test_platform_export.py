@@ -123,9 +123,31 @@ class EncryptedBootstrap(unittest.TestCase):
                     )
                 run.assert_not_called()
         self.assertEqual(list(self.root.glob("*.hpke")), [])
-        # No export requested (no recipient): nothing to check, with or without a fingerprint.
-        self.assertIsNone(platform_export.recipient_problem({}))
-        self.assertIsNone(platform_export.recipient_problem({"VPS_BOOTSTRAP_CERT_SHA256": self.fingerprint}))
+        # No export requested (no flag, or the flag "false", and no recipient): nothing to check.
+        for flag in (None, "", "false"):
+            with self.subTest(flag=flag):
+                env = {} if flag is None else {"INFRA_EXPORT_HANDOFF": flag}
+                self.assertIsNone(platform_export.recipient_problem(env))
+                self.assertIsNone(
+                    platform_export.recipient_problem({**env, "VPS_BOOTSTRAP_CERT_SHA256": self.fingerprint})
+                )
+
+    def test_an_export_asked_for_without_a_recipient_key_is_refused(self):
+        """export_handoff while the production variable is empty (as after a fresh rebuild) is refused, not skipped;
+        any flag but empty or "false" asks for an export."""
+        for flag in ("true", "True", "yes"):
+            for recipient in (None, "", "  \n"):
+                with self.subTest(flag=flag, recipient=recipient):
+                    env = {"INFRA_EXPORT_HANDOFF": flag}
+                    if recipient is not None:
+                        env["VPS_BOOTSTRAP_CERT"] = recipient
+                    self.assertEqual(
+                        platform_export.recipient_problem(env), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED"
+                    )
+                    env["VPS_BOOTSTRAP_CERT_SHA256"] = self.fingerprint
+                    self.assertEqual(platform_export.recipient_problem(env), "PLATFORM_EXPORT_RECIPIENT_MISSING")
+        # The flag with the expected key and fingerprint passes, as the workflow sends them.
+        self.assertIsNone(platform_export.recipient_problem({**self.env, "INFRA_EXPORT_HANDOFF": "true"}))
 
     def test_a_key_made_only_in_pipes_receives_and_opens_the_export(self):
         """The owner's flow: keygen --priv - and public --priv - keep the private key off disk; decrypt reads it on
