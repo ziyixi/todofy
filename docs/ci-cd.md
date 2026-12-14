@@ -182,6 +182,13 @@ and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OP
 with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
 pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
 
+On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
+(`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
+in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
+fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`), and a revision without the check is
+skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
+same pull request; run the script with `--list` against your checkout to see which codes are missing.
+
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards

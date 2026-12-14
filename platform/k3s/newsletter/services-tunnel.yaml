@@ -32,7 +32,7 @@ spec:
       containers:
         - name: cloudflared
           # Digest-pinned official image; version kept aligned with platform/versions.json.
-          image: docker.io/cloudflare/cloudflared:2026.8.2@sha256:0aa26e284f05e6c77ae375b8c9c11d9eb6a448fb7bcd8d40f31cb6176189eb38
+          image: docker.io/cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
           imagePullPolicy: IfNotPresent
           args:
             - tunnel

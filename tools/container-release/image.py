@@ -7,10 +7,86 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
+PUSH_MAX_ATTEMPTS = 4
+PUSH_INITIAL_BACKOFF_SECONDS = 2.0
+_TRANSIENT_PUSH_ERROR_RE = re.compile(
+    r"unknown blob"
+    r"|blob upload unknown"
+    r"|blob_upload_unknown"
+    r"|unexpected eof"
+    r"|\beof\b"
+    r"|connection reset"
+    r"|broken pipe"
+    r"|tls handshake timeout"
+    r"|i/o timeout"
+    r"|context deadline exceeded"
+    r"|temporarily unavailable"
+    r"|service unavailable"
+    r"|bad gateway"
+    r"|gateway timeout"
+    r"|internal server error"
+    r"|too many requests"
+    r"|toomanyrequests"
+    r"|try again"
+    r"|received unexpected http status:\s*(?:429|5\d\d)\b",
+    re.IGNORECASE,
+)
+
+
+def _error_output(error: subprocess.CalledProcessError) -> str:
+    parts = [part for part in (error.output, error.stderr) if isinstance(part, str) and part]
+    return "\n".join(dict.fromkeys(parts))
+
+
+def is_transient_push_error(output: str) -> bool:
+    return bool(_TRANSIENT_PUSH_ERROR_RE.search(output))
+
+
+def push_image(
+    target: str,
+    *,
+    max_attempts: int = PUSH_MAX_ATTEMPTS,
+    initial_backoff: float = PUSH_INITIAL_BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+    for attempt in range(1, max_attempts + 1):
+        try:
+            result = subprocess.run(
+                ["docker", "push", target],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            if isinstance(result.stdout, str) and result.stdout:
+                sys.stdout.write(result.stdout)
+                sys.stdout.flush()
+            return
+        except subprocess.CalledProcessError as error:
+            output = _error_output(error)
+            if output:
+                sys.stderr.write(output)
+                if not output.endswith("\n"):
+                    sys.stderr.write("\n")
+                sys.stderr.flush()
+            if attempt >= max_attempts or not is_transient_push_error(output):
+                raise
+            delay = initial_backoff * (2 ** (attempt - 1))
+            sys.stderr.write(
+                f"image.py: transient docker push failure for {target} "
+                f"(attempt {attempt}/{max_attempts}), retrying in {delay:.1f}s\n"
+            )
+            sys.stderr.flush()
+            sleep(delay)
 
 
 def digest(path: Path) -> str:
@@ -81,7 +157,7 @@ def publish(sha: str, directory: Path, repository: str = IMAGE) -> dict:
     for tag in (f"service-{sha}", "service"):
         target = f"{repository}:{tag}"
         subprocess.run(["docker", "tag", image_id, target], check=True)
-        subprocess.run(["docker", "push", target], check=True)
+        push_image(target)
     # Docker image IDs are not registry manifest digests. Promotion must pin this pullable identity.
     receipt = {
         "source_sha": sha,
