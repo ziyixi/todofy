@@ -247,9 +247,10 @@ it("shows the day's completed steps after the open ones only while Completed is 
     onSettings: vi.fn(),
   };
   const mounted = render(<App {...props} view="focus" />);
-  const toggle = await screen.findByRole('checkbox', { name: 'Completed' });
+  // The header's checkbox shows before the day is read; the queue only once it is.
+  const queue = await screen.findByRole('list', { name: "Today's steps" });
+  const toggle = screen.getByRole('checkbox', { name: 'Completed' });
   expect((toggle as HTMLInputElement).checked).toBe(false);
-  const queue = screen.getByRole('list', { name: "Today's steps" });
   expect(queue.querySelector('[data-task-id="copy"]')).toBeNull();
   expect(document.querySelector('[data-task-id="copy"]')).toBeNull();
   // No "completed today" line replaces it.
