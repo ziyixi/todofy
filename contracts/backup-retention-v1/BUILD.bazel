@@ -10,7 +10,6 @@ exports_files(
     ["implementations.json"],
     visibility = [
         "//kv-store/go/sync:__pkg__",
-        "//kv-store/tests:__pkg__",
         "//todofy/tests/unit:__pkg__",
     ],
 )
@@ -22,7 +21,6 @@ lean_contract(
     cases_visibility = [
         "//contracts/backup-retention-v1:__pkg__",
         "//kv-store/go/sync:__pkg__",
-        "//kv-store/tests:__pkg__",
         "//todofy/tests/unit:__pkg__",
     ],
     # Every keep in implementations.json: a cleanup whose keep has no cases fails its own test.
