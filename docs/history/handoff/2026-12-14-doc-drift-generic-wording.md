@@ -4,7 +4,7 @@ Branch: claude/project-thread-299qaa-doc-drift
 Status: merged
 Updated: 2026-12-14
 Archived: 2026-12-14
-Area: docs, storage, platform
+Area: docs, storage, platform, todofy
 
 ## 已完成
 
@@ -12,10 +12,21 @@ Area: docs, storage, platform
   数据面隧道镜像的 tag 与 digest 由 Renovate 单独移动（`.github/renovate.json` 的 "Data-plane cloudflared image" 组），
   主机 connector 的钉版在 `platform/versions.json`，走每周升级（`docs/dependency-upgrades.md`），两者版本可以不同。
   只改注释，Deployment 对象不变。
-- 去掉“todofy-core 是 Python Worker”的过时说法：`.github/scripts/test_wrangler_configs.py` 的 docstring、
-  `tools/service-catalog/tests/test_catalog.py` 的注释、`proto/test/cross-language.test.ts` 的注释。
-  `tools/service-catalog/catalog.py` 里同类的一句由在途的 #690 改，本分支不碰。现行文档里没有找到把 kv-store 写成
-  Python 的地方。
+- 去掉“todofy-core 是 Python”的过时说法（core 现在是 TypeScript 的 Durable Object）：
+  - 文档：`README.en.md` 应用表 todofy 一行改为 “TS gateway + TS Durable Object core”；
+    `mail-hero/docs/todofy-integration.md` 改为网关把请求交给 TypeScript core；
+    `contracts/mail-received-v1/mail-received-v1.md` 改为 Todofy 用生成的 TypeScript 消息和 wire 编解码器读取，
+    “非空白”一条说明字符集是 `str.strip()` 的、由 IDL 写出并由 Todofy 按 IDL 检查。只改说明文字：合同目录里被测试读取的
+    只有 JSON（Schema 与 fixture），冻结字节不变。
+  - 测试注释与 docstring：`.github/scripts/test_wrangler_configs.py`、`tools/service-catalog/tests/test_catalog.py`、
+    `proto/test/cross-language.test.ts`（文件头与解释器说明）、`todofy/gateway/test/helpers.ts`、
+    `todofy/gateway/test/hooks.test.ts`、`todofy/gateway/test/runtime/harness.ts`、
+    `todofy/tests/runtime/test_second_copy.py`（指向 `worker/src/runtime/second-copy.ts` 与
+    `packages/backup-copy/test/copy.test.ts`，原先指向的两个 Python 文件已不存在）、
+    `todofy/tests/unit/test_mail_received_schema_legacy.py`。
+  - `tools/service-catalog/catalog.py` 里同类的一句由在途的 #690 改，本分支不碰。现行文档里没有找到把 kv-store 写成
+    Python 的地方。仍留在 proto 发布输入（`proto/tools/gen_py.py`、`proto/python/`）、IDL 文件头和测试逻辑里的
+    Pyodide/pywrangler 说法没改：改它们会选中多个发布，或属于测试逻辑的取舍，已在本次汇报的“超出范围的建议”里列出。
 - 三份私有指针归档改用泛称，细节只留在私有仓库的交接记录：`2026-12-14-private-declarative-checks.md`、
   `2026-12-14-private-core-shadow.md`，以及原先按私有模块命名的那份，改名为
   `2026-12-14-private-analytics-go-port.md`（仓库里没有链接指向旧名）。Branch、Status 与日期不变。
@@ -32,6 +43,11 @@ Area: docs, storage, platform
 - `platform/tests/bootstrap/test_boundaries.py`（9 项）通过，隧道清单仍能解析，Prettier 通过。
 - `tools/handoff/handoff_check.py --repo .`、`test_handoff_check.py` 与 `test_handoff_reap.py` 通过；私有仓库对公开
   交接文件的隐私扫描为 0 个发现。
+- 第二轮（Python 说法补漏）：Todofy 网关的 vitest 单测（7 个文件，126 项）与运行时测试（1 项）、网关两个 tsconfig 的
+  `tsc --noEmit`、改动文件的 ESLint 与 Prettier 通过；`proto/test/cross-language.test.ts`（3 项，Python 侧用本机
+  Python 3.14 与物化的生成代码）通过；`todofy/tests/unit/test_mail_received_schema_legacy.py`（24 项）通过；
+  `todofy/tests/runtime/test_second_copy.py` 只改 docstring，要 workerd 与 Bazel 构建的产物，本地只做了语法解析与
+  ruff，运行由 CI 覆盖。`doc_links.py` 对现行 Markdown 为 0 个问题。
 - 本地没有跑 Bazel；其余检查由分支 `CI gate` 覆盖。
 
 ## 上线后检查

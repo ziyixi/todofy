@@ -4,7 +4,8 @@
  * so must messages built in Python and read here. The corpus is every valid ops-v1 fixture, every mail-received-v1
  * event (current and legacy), every shared edge case that reads (doubles and maps among them), and messages built in
  * each language (prototest/v1/intent.proto's result in every state with every error code, both modes). This is what
- * lets a TypeScript app and Todofy (Python) hash, freeze and compare each other's bytes.
+ * lets TypeScript and Python code hash, freeze and compare each other's bytes (the Workers on one side; Newsletter,
+ * Platform and the Python test suites on the other).
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -62,7 +63,8 @@ const SCHEMAS = {
 } satisfies Record<string, DescMessage>;
 /** ops-v1's inputs, read strictly; its outputs are read leniently. */
 const OPS_INPUTS = new Set(['SetGuardInput', 'StartCanaryInput']);
-// npm run test:python uses the same interpreter (Bazel's pinned Python 3.14); PROTO_TEST_PYTHON overrides it.
+// Under Bazel, PROTO_TEST_ROUNDTRIP names a py_binary on the pinned Python (the one npm run test:python uses);
+// outside Bazel the default is uv's Python 3.14, and PROTO_TEST_PYTHON overrides it.
 const ROUNDTRIP = process.env['PROTO_TEST_ROUNDTRIP'];
 const PYTHON = ROUNDTRIP
   ? [join(import.meta.dirname, ROUNDTRIP)]
