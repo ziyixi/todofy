@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-11
+Updated: 2026-12-14
 Area: ci, private-lane
 Check: owner: confirm private check logs stay sealed and quiet on natural runs
 
@@ -24,7 +24,8 @@ private job.
    run's `private-failure-logs-<job>-<index>-<attempt>` artifact holds its full output, the failing tests' logs
    included (`handoff/ci-supply-acceptance.md`).
 4. On the next sharded run (a pin whose diff selects more than 30 private tests), the shards' `PRIVATE_SHARD`
-   counts add up to the plan's `count=` and each matches its `PRIVATE_TEST_COUNTS`, and the run's only private
+   counts add up to the plan's `count=` and each matches its `PRIVATE_TEST_COUNTS`, each `PRIVATE_SHARD` line ends in
+   `list_sha256=` and 12 hex digits (Python computes it since 2026-12-14), and the run's only private
    artifact is `private-target-index-<sha>` (`gh api repos/ziyixi/todofy/actions/runs/<id>/artifacts`), besides a
    failing job's sealed `private-failure-logs-*`.
 

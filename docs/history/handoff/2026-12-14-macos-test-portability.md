@@ -46,5 +46,5 @@ Area: ci, vps-bootstrap
 
 - 合并不发布任何 Worker、镜像、清单或基础设施，也没有动共享 Worker 发布配方。
 - 下一次分片的私有检查（pin 选中超过 30 个私有测试）里，每个分片照旧打印
-  `PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`。这一项已在 `handoff/private-check-log-acceptance.md`
-  第 4 条里，不另建 follow-up。
+  `PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`。本分支把这一条加进了
+  `handoff/private-check-log-acceptance.md` 的第 4 条，不另建 follow-up。
