@@ -15,6 +15,9 @@ Archived: 2026-12-14
 - The private gitlink moves to the private branch that draws the review's random sample per source, gives the
   review's rules every predicate, adds a check primitive and a check, scopes ended relations at extraction and counts
   each pack's own verdicts at the gateway.
+- The gitlink also carries a follow-up in the same private application: while a revision of its extraction has too
+  few judged held items, its quality gate is decided by the newest measured revision of the same family, so a
+  revision no longer keeps promotion paused for days.
 
 ## Remaining
 
