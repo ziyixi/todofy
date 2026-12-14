@@ -1,8 +1,9 @@
 # Tasks Mac views set their starting state before the first draw
 
 Branch: claude/project-thread-ivujgt
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -22,13 +23,15 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch CI, merge, Mac release.
+- None on the branch. Its release taking itself onto the owner's Mac is item 1 of `handoff/tasks-mac-followup.md`.
 
 ## Evidence
 
 - On the owner's Mac (SwiftPM scratch over the branch sources): the app and tests build; TasksKitTests (24, one
   skipped) and TasksViewTests (5) pass. The checker flags the old sources (the start-ahead field and the five views)
   and passes the branch.
+- Branch CI green: `//tasks/mac:appear_state_test` and `:appear_state_check_test` pass, and the macOS runner ran
+  TasksViewTests (5 tests, 0 failures).
 
 ## After release
 
