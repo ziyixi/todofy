@@ -1,8 +1,9 @@
 # Tasks start-ahead field opens in the right unit
 
 Branch: claude/project-thread-ivujgt
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -17,12 +18,14 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch CI (`CI gate`, Tasks Mac app), merge, then the Mac release from `main`.
+- None on the branch: the Mac release follows from `main` (Tasks Mac app workflow).
 
 ## Evidence
 
 - On a Mac (SwiftPM scratch, no xcodebuild): the view test fails on the old field (box "7" and "14" for 7 and 14
   days) and passes on the new one; TasksKit tests and the app build pass.
+- PR 647: `CI gate` and the Tasks Mac app build (which runs `TasksViewTests` on the macOS runner) green on the branch.
+  One browser shard first failed installing system packages (an apt mirror answered 403) and passed on its re-run.
 
 ## After release
 
