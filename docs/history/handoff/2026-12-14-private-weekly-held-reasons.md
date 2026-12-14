@@ -1,8 +1,9 @@
 # Pin a private application's one-run held check and its public counts
 
 Branch: claude/project-thread-3qzqb2
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -14,14 +15,15 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Merge after the private PR, then repoint the gitlink to the private squash merge commit.
+- None here. The checks after its release are in the private repository's follow-up file.
 
 ## Merge order
 
-After the private PR.
+After the private PR, which merged first; the gitlink points at its squash merge commit.
 
 ## Evidence
 
 - Second pin run: plan, check and all three private test shards passed; only the pinned-commit-on-private-main
   requirement failed, as it does before the private PR merges. The pin then moved to the private branch merged with
-  the private main (local private tests pass).
+  the private main (local private tests pass); on that pin the plan, check and all three private test shards passed
+  again, after a merge of main brought the shared retention cases' visibility.
