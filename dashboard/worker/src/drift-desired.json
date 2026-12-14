@@ -85,6 +85,11 @@
           "type": "secret_text",
           "source": "deploy",
           "optional": true
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
         }
       ],
       "personal": []
@@ -531,6 +536,11 @@
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
         }
       ],
       "personal": []
@@ -679,6 +689,11 @@
           "source": "deploy"
         },
         {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "WEBHOOK_ALLOWED_HOSTS",
           "type": "plain_text",
           "source": "config"
@@ -773,6 +788,11 @@
         {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         }
       ],
@@ -908,6 +928,11 @@
           "name": "REQUEST_BODIES",
           "type": "r2_bucket",
           "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
         }
       ],
       "personal": []
@@ -976,6 +1001,11 @@
         {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         }
       ],
@@ -1204,6 +1234,11 @@
           "source": "config"
         },
         {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "STORE",
           "type": "r2_bucket",
           "source": "config"
@@ -1285,6 +1320,11 @@
         {
           "name": "RESTORE_DRILLS",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         },
         {
@@ -1392,6 +1432,11 @@
           "source": "config"
         },
         {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "TIME_ZONE",
           "type": "plain_text",
           "source": "config"
@@ -1484,6 +1529,11 @@
           "name": "REPORT_BASIC_AUTH_SHA256",
           "type": "secret_text",
           "source": "manual"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
         },
         {
           "name": "TASKS_PUBLIC_URL",
@@ -1639,6 +1689,11 @@
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
         }
       ],
       "personal": []
@@ -1707,6 +1762,11 @@
         {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         },
         {

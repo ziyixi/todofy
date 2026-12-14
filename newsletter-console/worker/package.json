@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@ziyixi/edge-auth": "workspace:*",
-    "@ziyixi/proto": "workspace:*"
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

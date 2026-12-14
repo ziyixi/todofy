@@ -61,6 +61,7 @@ worker_package(
         "backup-kit",
         "edge-auth",
         "ops-kit",
+        "ui-shell",
     ],
     lint_data = [
         "//contracts:ops-v1/fixtures",

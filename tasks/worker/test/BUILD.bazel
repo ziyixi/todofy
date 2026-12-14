@@ -13,6 +13,7 @@ COMMON_TEST_DATA = [
     ":ops-kit_link",
     ":cloudflare-workers.ts",
     ":task-dates_link",
+    ":ui-shell_link",
 ]
 
 exports_files(
@@ -351,6 +352,12 @@ workspace_link(
     project = "tasks/worker",
 )
 
+workspace_link(
+    name = "ui-shell_link",
+    src = "//packages/ui-shell:pkg",
+    project = "tasks/worker",
+)
+
 js_library(
     name = "runtime_harness",
     srcs = glob(
@@ -422,6 +429,7 @@ test_suite(
         ":runtime_harness",
         ":runtime_proto_link",
         ":task-dates_link",
+        ":ui-shell_link",
         "//tasks:migrations",
         "//tasks/worker:package_json",
         "//tasks/worker:runtime_test_config",

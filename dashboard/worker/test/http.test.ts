@@ -253,7 +253,9 @@ function makeEnv(
         return Promise.resolve(
           path.startsWith('/assets/')
             ? new Response('console.log(1)', { headers: { 'content-type': 'text/javascript' } })
-            : new Response('<!doctype html><title>家</title>', { headers: { 'content-type': 'text/html' } }),
+            : new Response('<!doctype html><head><title>家</title></head><body></body>', {
+                headers: { 'content-type': 'text/html' },
+              }),
         );
       },
     },
@@ -410,6 +412,13 @@ describe('Access', () => {
     const script = await call(env, '/assets/index-abc.js');
     expectPrivate(script, 'private, max-age=31536000, immutable');
     expect((await call(env, '/', { method: 'POST' })).status).toBe(405);
+  });
+
+  it("writes the private apps' switcher rows into its page (none without a registration), and only there", async () => {
+    const { env } = makeEnv();
+    expect(await (await call(env, '/')).text()).toContain('<meta name="pc-shell-apps" content="[]"></head>');
+    expect(await (await call(env, '/assets/index-abc.js')).text()).toBe('console.log(1)');
+    expect(await (await call(makeEnv({ PRIVATE_CATALOG: '{' }).env, '/')).text()).not.toContain('pc-shell-apps');
   });
 
   it('fails closed on bad configuration and unreachable keys', async () => {

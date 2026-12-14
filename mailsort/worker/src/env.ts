@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "mailsort" (../../wrangler.toml, ../../docs/design.md §10).
  */
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { MailsortState } from './state.ts';
 import type { ModelBinding } from '@ziyixi/model-router-client';
@@ -15,6 +16,8 @@ export interface Env {
   readonly MAILSORT: DurableObjectNamespace<MailsortState>;
   /** The UI's static files (web/dist). */
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   /** The private bucket `mailsort-backups`: the daily backups (backup.ts) a restore reads (restore.ts). */
   readonly BACKUPS?: R2Bucket;
   /** Storage's BackupObjects, props {app: mailsort, namespace: mailsort-copies}: the backup's second copy (second-copy.ts). */

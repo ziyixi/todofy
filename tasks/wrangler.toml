@@ -52,6 +52,13 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "tasks", namespace = "tasks-copies" }
 
+# Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
+# into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 PUBLIC_HOST = "tasks.ziyixi.science"
 TIME_ZONE = "US/Pacific"

@@ -87,6 +87,8 @@ copied_source_files(
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
+        "shell-apps.ts",
+        "shell-rows.ts",
         "state.ts",
         "state-store.ts",
         "state-tick.ts",
@@ -783,6 +785,7 @@ ts_source_library(
         ":registry",
         ":registry-check",
         ":registry-types",
+        ":shell-rows",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -951,7 +954,9 @@ ts_source_library(
         ":api-types",
         ":module_group_18",
         ":private-catalog",
+        ":shell-apps",
         "//packages/edge-auth:lib",
+        "//packages/ui-shell:lib",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",
@@ -1000,6 +1005,24 @@ ts_source_library(
         ":module_group_18",
         ":ops-agent",
         ":ops-report",
+        ":shell-apps",
+    ],
+)
+
+ts_source_library(
+    name = "shell-rows",
+    srcs = [":shell-rows.ts"],
+    deps = [":registry-types"],
+)
+
+ts_source_library(
+    name = "shell-apps",
+    srcs = [":shell-apps.ts"],
+    deps = [
+        ":module_group_18",
+        ":private-catalog",
+        ":shell-rows",
+        "//packages/ui-shell:lib",
     ],
 )
 
@@ -1080,6 +1103,8 @@ js_library(
         ":resource-identities",
         ":restore",
         ":second-copy",
+        ":shell-apps",
+        ":shell-rows",
         ":time",
         ":usage",
         ":usage-history",

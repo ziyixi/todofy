@@ -1,4 +1,5 @@
 /** Owner Access and machine Bearer checks run before model request bodies are read. */
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import {
   accessRelogin,
   createAccessVerifier,
@@ -98,7 +99,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname.startsWith('/api/')) return new Response(null, { status: 404 });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
-  return env.ASSETS.fetch(request);
+  return withShellApps(await env.ASSETS.fetch(request), env.SHELL);
 }
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   try {

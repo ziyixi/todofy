@@ -314,7 +314,10 @@ levels cannot produce a stale 304. Responses are `no-store`; the client retains 
 
 The UI has six hash-routed tabs (§19): 首页, 事项, 应用 (one page per app), 用量 (the Cloudflare observations with the
 usage history, §20), 备份 and 流程. Its name in the bar is the shared app switcher
-([`packages/ui-shell`](../../packages/ui-shell/README.md)), which opens every owner app. Only what the shown tab needs is read, every five minutes; registry is read once per
+([`packages/ui-shell`](../../packages/ui-shell/README.md)), which opens every owner app. Home also answers that
+switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
+makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
+switcher checks them when the catalogue is parsed), and each owner app's Worker binds it as `SHELL`. Only what the shown tab needs is read, every five minutes; registry is read once per
 load. Cards keep registry order. Status uses text plus status shapes; links use `noopener noreferrer`. A failing source
 affects its own evidence, not the entire layout.
 

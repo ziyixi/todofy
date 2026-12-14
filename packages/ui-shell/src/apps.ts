@@ -4,7 +4,7 @@
  * entry (`name`, `icon`, `accent`, and the host and path of its page): run python3 tools/service-catalog/catalog.py.
  * .github/scripts/test_ui_shell_apps.py checks them against the apps' own files and reads one app per line. Only the
  * subdomain is stored: a page builds the link from its own zone (appUrl), so no absolute URL enters a bundle (the apps'
- * same-origin dist checks).
+ * same-origin dist checks). The private apps are never named here: their rows reach a page at run time (rows.ts).
  */
 import type { Hue } from '@ziyixi/ui-tokens';
 import type { IconName } from './icon-paths.ts';
@@ -22,6 +22,11 @@ export interface ShellApp {
   readonly host: string;
   /** Its owner page on that host. */
   readonly path: string;
+  /**
+   * Its place inside the group (app.toml `[platform.switcher] order`, 0 to 99). A row without one comes after the
+   * ordered rows of its group.
+   */
+  readonly order?: number;
 }
 
 export const GROUPS: readonly { readonly id: AppGroup; readonly name: string }[] = [
@@ -33,19 +38,19 @@ export const GROUPS: readonly { readonly id: AppGroup; readonly name: string }[]
 // prettier-ignore
 export const APPS: readonly ShellApp[] = [
   // BEGIN service-catalog switcher
-  { id: 'tasks', name: '任务', group: 'daily', icon: 'list-checks', hue: 'green', host: 'tasks', path: '/' },
-  { id: 'mail-hero', name: '邮件 › 收件', group: 'daily', icon: 'mail', hue: 'blue', host: 'mail-hero', path: '/' },
-  { id: 'todofy', name: '邮件 › 摘要', group: 'daily', icon: 'list-checks', hue: 'green', host: 'todofy', path: '/' },
-  { id: 'mailsort', name: '邮件 › 分拣', group: 'daily', icon: 'mail', hue: 'teal', host: 'sort', path: '/' },
-  { id: 'newsletter-console', name: '每日简报', group: 'daily', icon: 'newspaper', hue: 'amber', host: 'news', path: '/' },
-  { id: 'recall', name: '浏览记录', group: 'daily', icon: 'notebook-pen', hue: 'violet', host: 'recall', path: '/' },
-  { id: 'watch', name: '网页监视', group: 'daily', icon: 'eye', hue: 'blue', host: 'watch', path: '/' },
-  { id: 'links', name: '短链接', group: 'daily', icon: 'link', hue: 'slate', host: 's', path: '/_/' },
-  { id: 'home', name: '个人控制台', group: 'ops', icon: 'gauge', hue: 'slate', host: 'home', path: '/' },
-  { id: 'fleet', name: '服务器', group: 'ops', icon: 'server', hue: 'slate', host: 'fleet', path: '/' },
-  { id: 'model-router', name: '模型路由', group: 'ops', icon: 'gauge', hue: 'green', host: 'models', path: '/' },
-  { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/' },
-  { id: 'ui', name: '组件库', group: 'ops', icon: 'notebook-pen', hue: 'teal', host: 'ui', path: '/' },
+  { id: 'tasks', name: '任务', group: 'daily', icon: 'list-checks', hue: 'green', host: 'tasks', path: '/', order: 1 },
+  { id: 'mail-hero', name: '邮件 › 收件', group: 'daily', icon: 'mail', hue: 'blue', host: 'mail-hero', path: '/', order: 2 },
+  { id: 'todofy', name: '邮件 › 摘要', group: 'daily', icon: 'list-checks', hue: 'green', host: 'todofy', path: '/', order: 3 },
+  { id: 'mailsort', name: '邮件 › 分拣', group: 'daily', icon: 'mail', hue: 'teal', host: 'sort', path: '/', order: 4 },
+  { id: 'newsletter-console', name: '每日简报', group: 'daily', icon: 'newspaper', hue: 'amber', host: 'news', path: '/', order: 5 },
+  { id: 'recall', name: '浏览记录', group: 'daily', icon: 'notebook-pen', hue: 'violet', host: 'recall', path: '/', order: 6 },
+  { id: 'watch', name: '网页监视', group: 'daily', icon: 'eye', hue: 'blue', host: 'watch', path: '/', order: 7 },
+  { id: 'links', name: '短链接', group: 'daily', icon: 'link', hue: 'slate', host: 's', path: '/_/', order: 8 },
+  { id: 'home', name: '个人控制台', group: 'ops', icon: 'gauge', hue: 'slate', host: 'home', path: '/', order: 1 },
+  { id: 'fleet', name: '服务器', group: 'ops', icon: 'server', hue: 'slate', host: 'fleet', path: '/', order: 2 },
+  { id: 'model-router', name: '模型路由', group: 'ops', icon: 'gauge', hue: 'green', host: 'models', path: '/', order: 3 },
+  { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/', order: 4 },
+  { id: 'ui', name: '组件库', group: 'ops', icon: 'notebook-pen', hue: 'teal', host: 'ui', path: '/', order: 5 },
   // END service-catalog switcher
 ]
 

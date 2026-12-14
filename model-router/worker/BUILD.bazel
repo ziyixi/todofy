@@ -67,6 +67,11 @@ workspace_package_link(
     src = "//packages/ops-kit:pkg",
 )
 
+workspace_package_link(
+    name = "ui_shell_types_link",
+    src = "//packages/ui-shell:pkg",
+)
+
 ts_project(
     name = "typecheck_project",
     srcs = [
@@ -81,6 +86,7 @@ ts_project(
         ":edge_auth_types_link",
         ":model_router_client_types_link",
         ":ops_kit_types_link",
+        ":ui_shell_types_link",
         ":node_modules/@anthropic-ai/sdk",
         ":node_modules/@cfworker/json-schema",
         ":node_modules/@cloudflare/workers-types",
@@ -136,6 +142,11 @@ workspace_link(
     src = "//packages/ops-kit:pkg",
 )
 
+workspace_link(
+    name = "runtime_ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+)
+
 wrangler.wrangler_binary(name = "wrangler")
 
 js_library(
@@ -163,6 +174,7 @@ eslint_test(
         ":edge_auth_types_link",
         ":model_router_client_types_link",
         ":ops_kit_types_link",
+        ":ui_shell_types_link",
         ":node_modules/@anthropic-ai/sdk",
         ":node_modules/@cfworker/json-schema",
         ":node_modules/@cloudflare/workers-types",

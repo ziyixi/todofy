@@ -71,6 +71,13 @@ copied_source_files(
     srcs = ["runtime/tsconfig.json"],
 )
 
+# The app switcher's package (src/owner.ts writes the private apps' rows into the page), for every test that loads it.
+workspace_link(
+    name = "ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+    project = "todofy/gateway",
+)
+
 workspace_link(
     name = "access_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -89,6 +96,7 @@ proto_vitest_test(
     data = [
         ":access_test_edge_auth_link",
         ":access_test_ops_kit_link",
+        ":ui_shell_link",
         ":cloudflare-workers.ts",
         ":helpers.ts",
         ":setup.ts",
@@ -125,6 +133,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":hooks_test_edge_auth_link",
         ":hooks_test_ops_kit_link",
+        ":ui_shell_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -159,6 +168,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":mail_test_edge_auth_link",
         ":mail_test_ops_kit_link",
+        ":ui_shell_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -196,6 +206,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":metrics_test_edge_auth_link",
         ":metrics_test_ops_kit_link",
+        ":ui_shell_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -231,6 +242,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":ops_test_edge_auth_link",
         ":ops_test_ops_kit_link",
+        ":ui_shell_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -273,6 +285,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":owner_test_edge_auth_link",
         ":owner_test_ops_kit_link",
+        ":ui_shell_link",
         ":runtime/fixtures.ts",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
@@ -312,6 +325,7 @@ proto_vitest_test(
         ":helpers.ts",
         ":routing_test_edge_auth_link",
         ":routing_test_ops_kit_link",
+        ":ui_shell_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -329,6 +343,8 @@ proto_vitest_test(
 
 js_library(
     name = "runtime_helpers",
+    # The harness bundles src/index.ts, which serves the page through @ziyixi/ui-shell/inject.
+    data = ["//todofy/gateway:ui_shell_types_link"],
     srcs = [
         ":runtime/fixtures.ts",
         ":runtime/harness.ts",
@@ -350,6 +366,7 @@ workerd_vitest_test(
         ":test_support",
         "//todofy/gateway:config",
         "//todofy/gateway:ops_kit_types_link",
+        "//todofy/gateway:ui_shell_types_link",
         "//tools/workerd-cpu:lib",
     ],
     project = "todofy/gateway",

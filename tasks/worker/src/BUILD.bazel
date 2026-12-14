@@ -643,6 +643,7 @@ ts_source_library(
         ":env",
         ":reminder-api",
         "//packages/edge-auth:lib",
+        "//packages/ui-shell:lib",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",

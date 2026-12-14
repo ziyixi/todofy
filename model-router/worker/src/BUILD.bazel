@@ -282,6 +282,7 @@ ts_source_library(
         ":module_group_2",
         ":ops-catalog",
         "//packages/edge-auth:lib",
+        "//packages/ui-shell:lib",
         "//proto/ts:rpc-status",
     ],
 )

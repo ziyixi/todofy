@@ -45,6 +45,7 @@ worker_artifact(
         "//fleet/web:bundle",
         "//fleet/worker:application_sources",
         "//fleet/worker:edge_auth_types_link",
+        "//fleet/worker:ui_shell_types_link",
         "//fleet/worker:proto_types_link",
         "//fleet/worker/src:lib",
     ],

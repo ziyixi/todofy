@@ -4,15 +4,16 @@
  * and closes without a script; a page with a script adds Escape and an outside press to close it. DOM-free, so a
  * Worker imports it as `@ziyixi/ui-shell/markup`.
  */
-import { APPS, GROUPS, appUrl, type ShellApp } from './apps.ts';
+import { GROUPS, appUrl, type ShellApp } from './apps.ts';
 import { ICONS, type IconName } from './icon-paths.ts';
+import { shellApps } from './rows.ts';
 
 export interface SwitcherHtmlOptions {
   /** The current app's id (an APPS id, or one of `extra`). */
   readonly current: string;
   /** The page's own host, as the request URL gives it: each app's link is built in its zone. */
   readonly here: { readonly hostname: string };
-  /** Apps outside the public list, placed in their group after the public ones. */
+  /** Apps outside the public list: the private rows from Home (inject.ts privateShellApps), by group and order. */
   readonly extra?: readonly ShellApp[];
 }
 
@@ -31,7 +32,7 @@ const chipHtml = (app: ShellApp) => `<span class="pc-chip pc-hue-${app.hue}">${i
 
 /** The switcher's markup: the current app's chip and name on a <summary>, then every app by group. */
 export function switcherHtml(options: SwitcherHtmlOptions): string {
-  const apps = [...APPS, ...(options.extra ?? [])];
+  const apps = shellApps(options.extra ?? []);
   const current = apps.find((app) => app.id === options.current);
   if (current === undefined) throw new Error(`unknown app ${options.current}`);
   const sections = GROUPS.map((group) => {

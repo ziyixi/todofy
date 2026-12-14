@@ -51,6 +51,11 @@ workspace_package_link(
     src = "//packages/ops-kit:pkg",
 )
 
+workspace_package_link(
+    name = "ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+)
+
 js_library(
     name = "migrations",
     srcs = glob(["migrations/*.sql"]),
@@ -68,6 +73,7 @@ ts_project(
         ":node_modules/parse5",
         ":node_modules/postal-mime",
         ":ops_kit_link",
+        ":ui_shell_link",
         ":proto_link",
         "//mail-hero/cloudflare/src:lib",
     ],
@@ -98,6 +104,7 @@ eslint_test(
         ":node_modules/parse5",
         ":node_modules/postal-mime",
         ":ops_kit_link",
+        ":ui_shell_link",
         ":package.json",
         ":proto_link",
         ":tsconfig.json",

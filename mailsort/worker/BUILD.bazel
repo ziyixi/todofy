@@ -21,6 +21,7 @@ worker_package(
         "edge-auth",
         "model-router-client",
         "ops-kit",
+        "ui-shell",
         "worker-kit",
     ],
     lint_data = ["//contracts:ops-v1/fixtures"],

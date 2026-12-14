@@ -69,6 +69,7 @@ ts_source_library(
         ":env",
         ":upstream",
         "//packages/edge-auth:lib",
+        "//packages/ui-shell:lib",
         "//proto/newsletter/ui/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",

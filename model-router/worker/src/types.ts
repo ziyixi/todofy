@@ -1,3 +1,4 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { CatalogRoute } from './catalog.ts';
 
@@ -7,6 +8,8 @@ export interface Env {
   BACKUPS: R2Bucket;
   ENGINE: DurableObjectNamespace;
   ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  SHELL?: ShellAppsSource;
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   BUILD_SHA?: string;
   MAINTENANCE_MODE?: string;

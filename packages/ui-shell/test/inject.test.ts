@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+/* eslint-disable no-restricted-syntax -- these tests read the head a Worker wrote back into the document */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  SHELL_ROWS_MAX,
+  SHELL_ROWS_TTL_MS,
+  SHELL_ROWS_WAIT_MS,
+  forgetShellApps,
+  privateShellApps,
+  shellAssets,
+  withShellApps,
+} from '../src/inject.ts';
+import { pageApps } from '../src/page.ts';
+import { SHELL_APPS_STORAGE_KEY } from '../src/rows.ts';
+
+const ROW = {
+  id: 'lab',
+  name: '实验',
+  group: 'research',
+  icon: 'database',
+  hue: 'teal',
+  host: 'lab',
+  path: '/',
+  order: 1,
+};
+const PAGE = '<!doctype html><html><head><title>x</title></HEAD><body><div id="root"></div></body></html>';
+
+function page(body: string | null = PAGE, init: ResponseInit = {}) {
+  return new Response(body, {
+    headers: { 'content-type': 'text/html; charset=utf-8', etag: '"a"', 'content-length': '99', 'x-kept': '1' },
+    ...init,
+  });
+}
+
+const source = (answer: unknown) => ({ privateApps: vi.fn(() => answer) });
+
+beforeEach(() => forgetShellApps());
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+  document.head.replaceChildren();
+});
+
+describe('a Worker writing the rows into its page', () => {
+  it('adds one meta before </head>, keeps the headers but the length and tag', async () => {
+    const response = await withShellApps(page(), source(Promise.resolve([ROW])));
+    const html = await response.text();
+    expect(html.indexOf('<meta name="pc-shell-apps"')).toBeLessThan(html.indexOf('</HEAD>'));
+    expect(html.match(/pc-shell-apps/g)).toHaveLength(1);
+    expect(response.headers.get('x-kept')).toBe('1');
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(response.headers.has('content-length')).toBe(false);
+    expect(response.headers.has('etag')).toBe(false);
+    document.head.innerHTML = /<head>([\s\S]*)<\/HEAD>/.exec(html)?.[1] ?? '';
+    expect(pageApps()).toEqual([ROW]);
+  });
+
+  it('writes an empty list too, so a page knows there is no private app', async () => {
+    const html = await (await withShellApps(page(), source([]))).text();
+    expect(html).toContain('content="[]"');
+  });
+
+  it('leaves anything but a 200 HTML page with a body as it was, and asks nobody for it', async () => {
+    const asked = source([ROW]);
+    for (const response of [
+      page(PAGE, { status: 404 }),
+      new Response('{}', { headers: { 'content-type': 'application/json' } }),
+      new Response('x', { headers: { 'content-type': 'text/javascript' } }),
+      page(null),
+    ]) {
+      expect(await withShellApps(response, asked)).toBe(response);
+    }
+    expect(asked.privateApps).not.toHaveBeenCalled();
+    const response = page();
+    expect(await withShellApps(response, undefined)).toBe(response);
+  });
+
+  it('leaves the page as it was when Home fails, answers nonsense or is late', async () => {
+    for (const answer of [Promise.reject(new Error('down')), Promise.resolve('x'), Promise.resolve({ rows: [] })]) {
+      forgetShellApps();
+      const response = page();
+      expect(await withShellApps(response, source(answer))).toBe(response);
+    }
+    forgetShellApps();
+    vi.useFakeTimers();
+    const late = withShellApps(page(), source(new Promise(() => undefined)));
+    await vi.advanceTimersByTimeAsync(SHELL_ROWS_WAIT_MS);
+    expect(await (await late).text()).toBe(PAGE);
+  });
+
+  it('passes the rows on for the page to check, but not a list past the bound or of non-objects', async () => {
+    const odd = { ...ROW, id: 'Bad' };
+    const html = await (await withShellApps(page(), source([ROW, odd]))).text();
+    expect(html).toContain('&#34;Bad&#34;');
+    for (const answer of [Array.from({ length: SHELL_ROWS_MAX + 1 }, () => ROW), [ROW, 'x'], [[ROW]], [null]]) {
+      forgetShellApps();
+      const response = page();
+      expect(await withShellApps(response, source(answer))).toBe(response);
+    }
+  });
+
+  it('keeps the rows a few minutes per source, and the last ones when Home stops answering', async () => {
+    const home = source(Promise.resolve([ROW]));
+    expect(await privateShellApps(home, 0)).toEqual([ROW]);
+    expect(await privateShellApps(home, SHELL_ROWS_TTL_MS - 1)).toEqual([ROW]);
+    expect(home.privateApps).toHaveBeenCalledTimes(1);
+    home.privateApps.mockImplementation(() => Promise.reject(new Error('down')));
+    expect(await privateShellApps(home, SHELL_ROWS_TTL_MS)).toEqual([ROW]);
+    expect(home.privateApps).toHaveBeenCalledTimes(2);
+    expect(await privateShellApps(source(Promise.reject(new Error('down'))), 0)).toBeUndefined();
+    expect(await privateShellApps(undefined)).toBeUndefined();
+  });
+
+  it('serves every page of an assets binding with the rows, and its other files as they were', async () => {
+    const script = new Response('x', { headers: { 'content-type': 'text/javascript' } });
+    const assets = {
+      fetch: vi.fn((request: Request) => Promise.resolve(request.url.endsWith('.js') ? script : page())),
+    };
+    const served = shellAssets(assets, source([ROW]));
+    expect(await (await served.fetch(new Request('https://app.example/'))).text()).toContain('pc-shell-apps');
+    expect(await served.fetch(new Request('https://app.example/assets/a.js'))).toBe(script);
+    expect(assets.fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a page reading its rows', () => {
+  function meta(content: string) {
+    const element = document.createElement('meta');
+    element.name = 'pc-shell-apps';
+    element.content = content;
+    document.head.append(element);
+  }
+
+  it('keeps the rows it was given for a load without them', () => {
+    meta(JSON.stringify([ROW]));
+    expect(pageApps()).toEqual([ROW]);
+    document.head.replaceChildren();
+    expect(pageApps()).toEqual([ROW]);
+    meta('[]');
+    expect(pageApps()).toEqual([]);
+    document.head.replaceChildren();
+    expect(pageApps()).toEqual([]);
+  });
+
+  it('lists no private row from a broken meta or a broken copy', () => {
+    meta('not json');
+    expect(pageApps()).toEqual([]);
+    document.head.replaceChildren();
+    localStorage.setItem(SHELL_APPS_STORAGE_KEY, JSON.stringify([{ ...ROW, host: 'x.evil.example' }]));
+    expect(pageApps()).toEqual([]);
+  });
+});

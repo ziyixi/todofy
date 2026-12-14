@@ -2,7 +2,8 @@
 
 The parent then adds the private applications' capability reports (tools/service-catalog/completeness.py
 `private_capabilities`), from their app.toml `[platform]` and the catalogue's entries, which Home's
-`capability_unreported` follows.
+`capability_unreported` follows, and their places in the shared app switcher (`private_switcher`, from
+`[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists.
 
 The revision is the selected parent's exact gitlink (`--source gitlink`, the default), the newest released private
 source on the parent's history (`--source released`, see private_source.py), or an exact `--revision` a repair
@@ -109,20 +110,24 @@ def generate(root: str | Path, output: str | Path, expected: str | None = None) 
 
 
 def add_capabilities(private_root: Path, output: Path) -> None:
-    """Adds the private applications' capability reports to the written catalogue, when it has any (a new 0600 file
-    replaces it; nothing is printed)."""
+    """Adds the private applications' capability reports and their places in the shared app switcher to the written
+    catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
         return
-    rows = completeness.private_capabilities(private_root, entries)
-    if not rows:
+    added = {
+        "capabilities": completeness.private_capabilities(private_root, entries),
+        "switcher": completeness.private_switcher(private_root, entries),
+    }
+    added = {key: rows for key, rows in added.items() if rows}
+    if not added:
         return
     staged = output.with_name(output.name + ".capabilities")
     descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump({**value, "capabilities": rows}, handle, ensure_ascii=False, separators=(",", ":"))
+            json.dump({**value, **added}, handle, ensure_ascii=False, separators=(",", ":"))
         os.replace(staged, output)
     finally:
         staged.unlink(missing_ok=True)

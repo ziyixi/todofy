@@ -1,6 +1,7 @@
 // The committed production config ../../wrangler.toml, read with the pinned wrangler's own raw-config reader
 // (worker/node_modules): the shape the Worker "recall" needs, nothing personal or injected, its one Custom Domain, one
-// SQLite Durable Object and one private R2 bucket, and no cron, D1, KV, queue, AI or service binding.
+// SQLite Durable Object and one private R2 bucket, no cron, D1, KV, queue or AI, and one service binding: Home's
+// read-only app switcher rows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -32,6 +33,7 @@ const KEYS = [
   'durable_objects',
   'migrations',
   'r2_buckets',
+  'services',
   'vars',
 ];
 
@@ -64,11 +66,13 @@ test('every request reaches the Worker first (the machine tokens, Access, privat
   });
 });
 
-test('one SQLite Durable Object, RecallState, and one private R2 bucket; no D1, KV, queue, AI, browser or service binding', () => {
+test("one SQLite Durable Object, RecallState, one private R2 bucket and Home's switcher rows; no D1, KV, queue, AI or browser", () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'RECALL', class_name: 'RecallState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['RecallState'] }]);
   assert.deepEqual(config.r2_buckets, [{ binding: 'STORE', bucket_name: 'recall-store' }]);
-  for (const key of ['d1_databases', 'kv_namespaces', 'queues', 'ai', 'browser', 'services'])
+  // The one service binding is Home's read-only app switcher rows, written into the page.
+  assert.deepEqual(config.services, [{ binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' }]);
+  for (const key of ['d1_databases', 'kv_namespaces', 'queues', 'ai', 'browser'])
     assert.equal(config[key], undefined, key);
 });
 

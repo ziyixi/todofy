@@ -27,7 +27,12 @@ function first<T>(items: readonly T[]): T {
 
 describe('optional private registration', () => {
   it('preserves public defaults and joins private IDs consistently across owner views and drift', () => {
-    expect(homeCatalog()).toEqual({ registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS });
+    expect(homeCatalog()).toEqual({
+      registry: REGISTRY,
+      desired: DESIRED,
+      capabilities: CAPABILITY_REPORTS,
+      shellApps: [],
+    });
     expect(homeCatalog('')).toEqual(homeCatalog());
     const catalog = homeCatalog(raw);
     expect(catalog.registry.entries).toHaveLength(REGISTRY.entries.length + 2);
@@ -194,6 +199,66 @@ describe('optional private registration', () => {
           }),
         ),
       ).toThrow(PRIVATE_CATALOG_ERROR);
+  });
+
+  it("makes the private apps' switcher rows from their places and page entries", () => {
+    const places = [
+      { entry: 'demo-two', group: 'research', order: 2 },
+      { entry: 'demo-one', group: 'research', order: 1 },
+    ];
+    const withPlaces = (switcher: unknown) => JSON.stringify({ ...fixture, switcher });
+    expect(homeCatalog(raw).shellApps).toEqual([]);
+    expect(homeCatalog(withPlaces(places)).shellApps).toEqual([
+      {
+        id: 'demo-two',
+        name: '演示two',
+        group: 'research',
+        icon: 'database',
+        hue: 'blue',
+        host: 'demo-two',
+        path: '/',
+        order: 2,
+      },
+      {
+        id: 'demo-one',
+        name: '演示one',
+        group: 'research',
+        icon: 'database',
+        hue: 'blue',
+        host: 'demo-one',
+        path: '/',
+        order: 1,
+      },
+    ]);
+    const entries = fixture.registry.entries;
+    const withEntry = (patch: Record<string, unknown>) =>
+      JSON.stringify({
+        ...fixture,
+        registry: { ...fixture.registry, entries: [{ ...first(entries), ...patch }, ...entries.slice(1)] },
+        switcher: [places[1]],
+      });
+    for (const switcher of [
+      [{ entry: 'missing', group: 'research', order: 1 }],
+      [{ entry: 'demo-one', group: 'apps', order: 1 }],
+      [{ entry: 'demo-one', group: 'research', order: 100 }],
+      [{ entry: 'demo-one', group: 'research', order: 1.5 }],
+      [{ entry: 'demo-one', group: 'research' }],
+      [{ entry: 'demo-one', group: 'research', order: 1, extra: true }],
+      [places[1], places[1]],
+      {},
+    ]) {
+      expect(() => parsePrivateCatalog(withPlaces(switcher)), JSON.stringify(switcher)).toThrow(PRIVATE_CATALOG_ERROR);
+    }
+    // A page entry the switcher could not open, or one whose name a public app has.
+    for (const patch of [
+      { url: null },
+      { url: 'https://demo-one.ziyixi.science/a?b' },
+      { url: 'https://a.demo-one.ziyixi.science/' },
+      { name: first(REGISTRY.entries).name },
+    ]) {
+      expect(() => parsePrivateCatalog(withEntry(patch)), JSON.stringify(patch)).toThrow(PRIVATE_CATALOG_ERROR);
+    }
+    expect(homeCatalog(withEntry({ url: 'https://demo-one.ziyixi.science/app/' })).shellApps[0]?.path).toBe('/app/');
   });
 
   it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {
