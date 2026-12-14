@@ -1,8 +1,9 @@
 # Tasks Mac app installs its own updates
 
 Branch: claude/project-thread-ivujgt
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -16,13 +17,14 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch CI, merge, release; install that release with the new `install.sh` (the installed 1.0.2917 still waits for
-  a quit). The next release after it must arrive by itself.
+- None on the branch. Installing the release with the new `install.sh` (the installed 1.0.2917 still waits for a
+  quit) and seeing the next release arrive by itself is item 1 of `handoff/tasks-mac-followup.md`.
 
 ## Evidence
 
 - On the owner's Mac (SwiftPM with the Sparkle 2.10.1 xcframework): the app builds with the delegate linked;
   `UpdateTimingTests` pass; the branch `install.sh` reinstalled 1.0.2917, verified it and relaunched it.
+- Branch CI green, including the macOS runner's build and tests.
 
 ## After release
 

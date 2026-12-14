@@ -2,13 +2,16 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-11
+Updated: 2026-12-14
 Area: tasks
 Check: owner: verify native Tasks Mac app checks after release
 
 ## Remaining
 
-1. The installed app takes a later release through its own updater (Sparkle, `tasks-mac-appcast`).
+1. The installed app takes a later release through its own updater (Sparkle, `tasks-mac-appcast`). Until
+   2026-12-14 it only downloaded them (Sparkle installs at quit); from the release after the self-update change the
+   app installs a downloaded update itself once unused. Install that release once with `install.sh`; the next one
+   must then appear in `/Applications/Tasks.app` without it.
 
 ## Done
 
