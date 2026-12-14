@@ -232,4 +232,27 @@ final class ParityFixtureTests: XCTestCase {
             XCTAssertEqual(plan.undo, wantUndo, name)
         }
     }
+
+    func testStartAhead() throws {
+        let file = try fixture("start-ahead")
+        XCTAssertEqual(StartAhead.maxDays, try XCTUnwrap(file["maxDays"] as? Int))
+        func check(_ field: StartAhead, _ want: [String: Any], _ name: String) throws {
+            XCTAssertEqual(field.days, try XCTUnwrap(want["days"] as? Int), name)
+            XCTAssertEqual(field.amount, try XCTUnwrap(want["amount"] as? Int), name)
+            XCTAssertEqual(field.weeks ? "weeks" : "days", try XCTUnwrap(want["unit"] as? String), name)
+        }
+        for item in try XCTUnwrap(file["open"] as? [[String: Any]]) {
+            try check(StartAhead(days: try XCTUnwrap(item["days"] as? Int)), item, "open")
+        }
+        for flow in try XCTUnwrap(file["flows"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(flow["name"] as? String)
+            var field = StartAhead(days: try XCTUnwrap(flow["days"] as? Int))
+            for step in try XCTUnwrap(flow["steps"] as? [[String: Any]]) {
+                if let unit = step["pick"] as? String { field.pick(weeks: unit == "weeks") }
+                if let amount = step["type"] as? Int { field.type(amount) }
+                try check(field, step, name)
+            }
+            try check(StartAhead(days: field.days), try XCTUnwrap(flow["reopen"] as? [String: Any]), name)
+        }
+    }
 }
