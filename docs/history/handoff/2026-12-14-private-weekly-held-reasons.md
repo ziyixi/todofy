@@ -19,7 +19,8 @@ Archived: 2026-12-14
 
 ## Merge order
 
-After the private PR, which merged first; the gitlink points at its squash merge commit.
+After the private PR, which merged first. Another branch's pin reached main first with a private commit that
+already contains it, so this branch kept main's newer gitlink and lands only this record.
 
 ## Evidence
 
