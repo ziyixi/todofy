@@ -1,8 +1,9 @@
 # Home's ops policy ships compressed; Home lists its own item codes
 
 Branch: claude/project-thread-aztj91
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -23,7 +24,7 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch `CI gate` green on the merged private commit, then squash-merge.
+- None on this branch; squash-merge once branch `CI gate` passes on the merged private commit.
 
 ## Merge order
 
