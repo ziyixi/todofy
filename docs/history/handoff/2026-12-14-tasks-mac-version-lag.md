@@ -1,8 +1,9 @@
 # Tasks Mac app reports its version; Home hears when it keeps running behind
 
 Branch: claude/project-thread-ivujgt
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -16,10 +17,9 @@ Updated: 2026-12-14
 - Home: `mac_app_behind` in `tasks/app.toml` `app_only_signals` (regenerated registry), its label, the counters'
   labels and a facts-only guide.
 - Docs: ops-v1 README Tasks row and IMPLEMENTATION 3g, Tasks design (TaskJobs), Mac README.
-
-## Remaining
-
-- The private ops rules give `mac_app_behind` a rule (needs_owner, code_change) in the private repository, and this
-  branch pins that commit.
-- After merge: Tasks deploys from main and the Mac release with the reporting code goes out; the app takes it at its
-  hourly check. Check: Home's Tasks status shows `mac_app_build` equal to `mac_feed_build`.
+- Private: the ops rules list `mac_app_behind` in Tasks' inventory with rule `R-tasks-6` (needs_owner, code_change,
+  like Tasks' other warnings), so the ops round writes a code-change plan, Home approves it by policy and the fix run
+  takes it; this branch pins that private commit.
+- After merge Tasks deploys from main and the Mac release with the reporting code goes out; the app takes it at its
+  hourly check and reports from then on. The thread that made this checks Home's Tasks status for `mac_app_build`
+  equal to `mac_feed_build`.
