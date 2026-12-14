@@ -7,10 +7,18 @@ import XCTest
 /// it. Before the fix the box kept the days it read before the unit turned to weeks, so 7 days opened as "7 weeks".
 @MainActor
 final class StartAheadFieldTests: XCTestCase {
+    /// As the details hold it: shown only under a deadline. The `if` matters: inside it SwiftUI ran the number
+    /// box's onAppear before the field's, which is how the old field showed 7 days as "7 weeks".
     private struct Details: View {
         @State var days: Int
+        var deadline = "2026-12-31"
         var body: some View {
-            StartAheadField(days: $days, deadline: "2026-12-31", disabled: false).padding(20)
+            VStack(alignment: .leading) {
+                if !deadline.isEmpty {
+                    StartAheadField(days: $days, deadline: deadline, disabled: false)
+                }
+            }
+            .padding(20)
         }
     }
 
