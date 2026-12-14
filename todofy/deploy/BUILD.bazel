@@ -19,6 +19,7 @@ test_suite(
     name = "check",
     tests = [
         ":bundle_size_test",
+        ":core_bundle_size_test",
         ":test_deploy_vars_test",
         ":test_wrangler_configs_test",
     ],
@@ -26,10 +27,27 @@ test_suite(
 
 js_test(
     name = "bundle_size_test",
-    args = ["$(rootpath //todofy/gateway:bundle)"],
+    args = [
+        "$(rootpath //todofy/gateway:bundle)",
+        "Todofy gateway",
+    ],
     data = [
         ":source_bundle_size_mjs",
         "//todofy/gateway:bundle",
+    ],
+    entry_point = "bundle-size.mjs",
+    preserve_symlinks_main = False,
+)
+
+js_test(
+    name = "core_bundle_size_test",
+    args = [
+        "$(rootpath //todofy:core_bundle)",
+        "Todofy core",
+    ],
+    data = [
+        ":source_bundle_size_mjs",
+        "//todofy:core_bundle",
     ],
     entry_point = "bundle-size.mjs",
     preserve_symlinks_main = False,
@@ -87,6 +105,7 @@ filegroup(
         "//todofy:wrangler.test.toml",
         "//todofy/gateway:application_sources",
         "//todofy/gateway:runtime_test_inputs",
+        "//todofy/worker:runtime_test_inputs",
         "//tools/cloud-config/secrets:todofy",
         "//tools/cloud-config/secrets:todofy-core",
     ],

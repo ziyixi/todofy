@@ -68,16 +68,15 @@ js_library(
     name = "core_application_sources",
     srcs = [
         "pylock.toml",
-        "pyproject.toml",
         "wrangler.toml",
-    ] + glob(["migrations/*.sql"]) + ["//todofy/worker:node_sources"],
+    ] + glob(["migrations/*.sql"]),
 )
 
 js_run_binary(
     name = "core_bundle",
     srcs = [
         ":core_application_sources",
-        ":core_python_modules",
+        "//todofy/worker:runtime_test_inputs",
     ],
     args = [
         "deploy",
@@ -92,6 +91,8 @@ js_run_binary(
         "CI": "true",
         "WRANGLER_SEND_METRICS": "false",
     },
+    include_transitive_types = True,
+    include_types = True,
     out_dirs = ["core_bundle"],
     tool = "//tools/bazel:wrangler",
 )
@@ -175,6 +176,7 @@ test_suite(
         "//todofy/tests:check",
         "//todofy/tools:check",
         "//todofy/web:check",
+        "//todofy/worker:check",
         "//tools/bazel/python:worker_runtime_lock_test",
     ],
 )
@@ -255,6 +257,12 @@ test_suite(
 test_suite(
     name = "tests",
     tests = ["//todofy/tests/unit:tests"],
+)
+
+js_library(
+    name = "app_toml",
+    srcs = ["app.toml"],
+    visibility = ["//todofy:__subpackages__"],
 )
 
 exports_files([

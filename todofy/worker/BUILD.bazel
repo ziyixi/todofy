@@ -1,8 +1,187 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_python//python:defs.bzl", "py_library")
+load("//proto/bazel:ts_package.bzl", "proto_package")
+load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "package_json",
+    srcs = ["package.json"],
+)
+
+js_library(
+    name = "test_config",
+    srcs = ["vitest.config.ts"],
+)
+
+npm_link_all_packages(name = "node_modules")
+
+proto_package(
+    name = "proto_types_package",
+    deps = [
+        "//proto/mailhero/webhook/v1:ts",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/todofy/report/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//todofy/worker/src:lib",
+    ],
+)
+
+workspace_package_link(
+    name = "proto_types_link",
+    src = ":proto_types_package",
+    runtime_dependencies = ["@bufbuild/protobuf"],
+)
+
+workspace_package_link(
+    name = "backup_copy_types_link",
+    src = "//packages/backup-copy:pkg",
+)
+
+workspace_package_link(
+    name = "model_router_client_types_link",
+    src = "//packages/model-router-client:pkg",
+)
+
+workspace_package_link(
+    name = "ops_kit_types_link",
+    src = "//packages/ops-kit:pkg",
+)
+
+ts_config(
+    name = "worker_compiler_profile",
+    src = ":tsconfig.json",
+    deps = ["//tools/config:worker_tsconfig"],
+)
+
+ts_project(
+    name = "types",
+    srcs = [
+        ":vitest.config.ts",
+        "//todofy/worker/src:types_srcs",
+        "//todofy/worker/src/core:types_srcs",
+        "//todofy/worker/src/core/sql:types_srcs",
+        "//todofy/worker/src/runtime:types_srcs",
+        "//todofy/worker/test:types_srcs",
+    ],
+    no_emit = True,
+    tsconfig = ":worker_compiler_profile",
+    deps = [
+        ":backup_copy_types_link",
+        ":model_router_client_types_link",
+        ":node_modules/@cloudflare/workers-types",
+        ":node_modules/@types/node",
+        ":node_modules/smol-toml",
+        ":node_modules/vitest",
+        ":ops_kit_types_link",
+        ":proto_types_link",
+        "//todofy/worker/src:lib",
+        "//tools/backup-contract:types",
+    ],
+)
+
+alias(
+    name = "typecheck",
+    actual = ":types_typecheck",
+)
+
+js_library(
+    name = "application_sources",
+    srcs = [
+        ":package.json",
+        ":tsconfig.json",
+        "//todofy/worker/src:application_sources_srcs",
+        "//todofy/worker/src/core:application_sources_srcs",
+        "//todofy/worker/src/core/sql:application_sources_srcs",
+        "//todofy/worker/src/runtime:application_sources_srcs",
+    ],
+)
+
+filegroup(
+    name = "runtime_test_inputs",
+    srcs = [
+        ":application_sources",
+        ":backup_copy_types_link",
+        ":model_router_client_types_link",
+        ":ops_kit_types_link",
+        ":proto_types_link",
+        "//todofy/worker/src:lib",
+    ],
+)
+
+eslint_test(
+    name = "lint",
+    data = [
+        ":application_sources",
+        ":backup_copy_types_link",
+        ":model_router_client_types_link",
+        ":node_modules/@cloudflare/workers-types",
+        ":node_modules/@types/node",
+        ":node_modules/smol-toml",
+        ":node_modules/typescript",
+        ":node_modules/vitest",
+        ":ops_kit_types_link",
+        ":package.json",
+        ":proto_types_link",
+        ":tsconfig.json",
+        "//todofy/worker/src:lib",
+        "//tools/backup-contract:types",
+        "//tools/config:worker_tsconfig_file",
+    ],
+    sources = [
+        "//todofy/worker/src:lint_sources",
+        "//todofy/worker/src/core:lint_sources",
+        "//todofy/worker/src/core/sql:lint_sources",
+        "//todofy/worker/src/runtime:lint_sources",
+        "//todofy/worker/test:lint_sources",
+    ] + glob([
+        "*.js",
+        "*.ts",
+    ]),
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = ["//todofy/worker/test:unit_tests"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = [":types_typecheck_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        ":types_typecheck_test",
+        "//todofy/worker/test:check",
+    ],
+)
+
+# Legacy Python targets retained during PR 1 cutover; removed in PR 2.
 py_library(
     name = "library",
     deps = ["//todofy/worker/todofy:library"],
@@ -17,20 +196,16 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-source_audit_files(
-    patterns = ["**"],
-    deps = ["//todofy/worker/todofy:source_audit_files"],
-)
-
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
-)
-
 filegroup(
     name = "node_sources",
     srcs = ["//todofy/worker/todofy:node_sources"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//todofy/worker/src:source_audit_files",
+        "//todofy/worker/test:source_audit_files",
+        "//todofy/worker/todofy:source_audit_files",
+    ],
 )
