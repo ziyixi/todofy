@@ -81,8 +81,10 @@ stop() {
     pkill -TERM -f "$binary" || true
     gone "$binary" 10 || { echo "Tasks did not quit" >&2; return 1; }
   fi
-  gone "$sparkle" 60 && gone "$app/Contents/Frameworks/Sparkle.framework" 60 ||
-    { echo "Sparkle's installer is still running" >&2; return 1; }
+  if ! gone "$sparkle" 60 || ! gone "$app/Contents/Frameworks/Sparkle.framework" 60; then
+    echo "Sparkle's installer is still running" >&2
+    return 1
+  fi
   rm -rf "$sparkle/PersistentDownloads" "$sparkle/Installation"
 }
 
