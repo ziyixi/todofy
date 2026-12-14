@@ -128,18 +128,19 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         if original.read_bytes() != packaged.read_bytes():
             raise ValueError("The archive configuration differs from the selected source")
     if app == "todofy":
-        # base_dir stays `worker` in the authoritative Python config. These are only ephemeral checkout files.
-        shutil.rmtree(root / "worker")
-        shutil.copytree(
-            destination / "core",
-            root / "worker",
-            ignore=shutil.ignore_patterns("python_modules"),
-        )
-        shutil.copytree(
-            destination / "core/python_modules",
-            root / "python_modules",
-            dirs_exist_ok=True,
-        )
+        if (destination / "core/python_modules").is_dir():
+            # Legacy Python archive layout (kept for repairs of pre-TypeScript releases).
+            shutil.rmtree(root / "worker")
+            shutil.copytree(
+                destination / "core",
+                root / "worker",
+                ignore=shutil.ignore_patterns("python_modules"),
+            )
+            shutil.copytree(
+                destination / "core/python_modules",
+                root / "python_modules",
+                dirs_exist_ok=True,
+            )
         gateway = tomllib.loads((root / "gateway/wrangler.toml").read_text())
         assets = root / "gateway" / gateway["assets"]["directory"]
         shutil.copytree(destination / "assets", assets, dirs_exist_ok=True)

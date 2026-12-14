@@ -1,0 +1,56 @@
+load("//tools/bazel:js.bzl", "copied_source_files", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+exports_files(
+    glob(
+        ["*.ts"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = glob(["*.ts"]),
+)
+
+copied_source_files(
+    name = "application_sources_srcs",
+    srcs = glob(["*.ts"]),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(["*.ts"]),
+)
+
+ts_source_library(
+    name = "lib",
+    srcs = glob(["*.ts"]),
+    deps = [
+        "//packages/backup-copy:lib",
+        "//packages/model-router-client:lib",
+        "//packages/ops-kit:lib",
+        "//proto/mailhero/webhook/v1:ts",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/todofy/report/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//todofy/worker/src:env",
+        "//todofy/worker/src/core:lib",
+        "//todofy/worker/src/core/sql:lib",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)

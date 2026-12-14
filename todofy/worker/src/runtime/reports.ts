@@ -1,0 +1,405 @@
+/**
+ * Daily summary and recommendation reports for the newsletter.
+ */
+import type { JsonObject } from '@ziyixi/proto/protobuf';
+import { ApiError } from '../core/api-errors.ts';
+import { DAY, HOUR, MINUTE, REPORT_ON_DEMAND_BUDGET } from '../core/backoff.ts';
+import * as carry from '../core/carryover.ts';
+import { Step, type StepPoint } from '../core/metrics.ts';
+import * as prompts from '../core/prompts.ts';
+import { rfc3339 } from '../core/render.ts';
+import {
+  EMPTY_WINDOW_SUMMARY,
+  fitSummary,
+  MAX_RESPONSE_BYTES,
+  MAX_TOP_N,
+  parseTopN,
+  recommendationFromAnswer,
+  recommendationReport,
+  recommendationResponseSchema,
+  ReportStatus,
+  summaryReport,
+  WINDOW_HOURS,
+  type ReportCounts,
+  type ReportStamps,
+} from '../core/report-schema.ts';
+import * as sql from '../core/sql/reports.ts';
+import { flag, integer, reportDefaultTop, variable, type Env } from '../env.ts';
+import { failed, ok, type Result } from './http.ts';
+import { geminiPoint } from './metrics.ts';
+import { fallbackModels, getModelSettings } from './model-settings.ts';
+import { generate } from './model.ts';
+import { asStr, errorName, nowMs } from './util.ts';
+
+export const SUMMARY = 'summary';
+export const RECOMMENDATION = 'recommendation';
+export const DEFAULT_PRECOMPUTE_UTC = '13:30';
+export const RETRY_DELAY = 10 * MINUTE;
+export const PRECOMPUTE_ATTEMPTS = 3;
+export const SERVABLE: ReadonlySet<string> = new Set([ReportStatus.OK, ReportStatus.EMPTY_WINDOW]);
+export const LOCKOUT_FAILURES = 20;
+export const MAX_WINDOW_SUMMARIES = 1000;
+export const OUTPUT_TOKEN_ALLOWANCE = 4096;
+
+const encoder = new TextEncoder();
+
+export class ReportError extends Error {
+  readonly status: number;
+  readonly code: ApiError;
+
+  constructor(status: number, code: ApiError) {
+    super(code);
+    this.name = 'ReportError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class TokenBudgetError extends ReportError {
+  constructor() {
+    super(503, ApiError.UNAVAILABLE);
+    this.name = 'TokenBudgetError';
+  }
+}
+
+export interface ReportCoordinator {
+  takeReportSlot(now: number): boolean;
+  reportFailures(kind: string, topN: number, day: string): number;
+  countReportFailure(kind: string, topN: number, day: string): void;
+  reserveTokens(tokens: number, now: number, limit?: number | null): boolean;
+  settleTokens(reserved: number, used: number, now: number): void;
+  recordStep(point: StepPoint, now: number): void;
+  computeReport(kind: string, topN: number, now: number): Promise<readonly [number, JsonObject | ApiError]>;
+}
+
+export function failureHour(timestampSeconds: number): string {
+  return new Date(timestampSeconds * 1000).toISOString().slice(0, 13);
+}
+
+export function reportError(status: number, code: ApiError, now: number): Result {
+  return failed(status, code, status === 429 ? HOUR - (now % HOUR) : null);
+}
+
+function stamp(timestampSeconds: number): string {
+  return rfc3339(new Date(timestampSeconds * 1000));
+}
+
+function logReport(kind: string, topN: number, code: string): void {
+  console.log(JSON.stringify({ report: kind, top_n: topN, code }));
+}
+
+function precomputeOffset(value: string): number | null {
+  if (value === 'off') return null;
+  const colon = value.indexOf(':');
+  const hours = colon === -1 ? value : value.slice(0, colon);
+  const minutes = colon === -1 ? '' : value.slice(colon + 1);
+  if (/^[0-9]+$/.test(hours) && /^[0-9]+$/.test(minutes) && Number(hours) < 24 && Number(minutes) < 60) {
+    return Number(hours) * HOUR + Number(minutes) * MINUTE;
+  }
+  return precomputeOffset(DEFAULT_PRECOMPUTE_UTC);
+}
+
+export async function carryoverSummaries(env: Env, windowStart: number, now: number): Promise<string[]> {
+  const days = Math.min(integer(env, 'REPORT_CARRYOVER_DAYS', carry.DEFAULT_CARRYOVER_DAYS), carry.MAX_CARRYOVER_DAYS);
+  if (days <= 0) return [];
+  try {
+    const candidates = await env.DB.prepare(sql.CARRYOVER_CANDIDATES.sql)
+      .bind(now - days * DAY, windowStart, carry.MAX_CANDIDATES)
+      .all<carry.CarryoverCandidate>();
+    const order = carry.pickCarried(candidates.results, now);
+    if (order.length === 0) {
+      console.log(JSON.stringify({ report: RECOMMENDATION, carryover: 0 }));
+      return [];
+    }
+    const ids = [...order, ...Array<string>(carry.CARRYOVER_MAX_ROWS - order.length).fill('')];
+    const rows = await env.DB.prepare(sql.CARRYOVER_SUMMARIES.sql)
+      .bind(carry.CARRYOVER_READ_CHARS, ...ids)
+      .all<carry.CarryoverSummaryRow>();
+    const carried = carry.carriedLines(rows.results, order, now);
+    console.log(JSON.stringify({ report: RECOMMENDATION, carryover: carried.length }));
+    return carried;
+  } catch (error) {
+    console.log(JSON.stringify({ report: RECOMMENDATION, carryover: 'failed', error: errorName(error) }));
+    return [];
+  }
+}
+
+async function generateReport(input: {
+  readonly env: Env;
+  readonly coordinator: ReportCoordinator;
+  readonly kind: string;
+  readonly topN: number;
+  readonly summaries: readonly string[];
+  readonly now: number;
+  readonly budgetMs: number;
+  readonly carryover: boolean;
+}): Promise<readonly [string, string]> {
+  const { env, coordinator, kind, topN, summaries, now, budgetMs, carryover } = input;
+  const system = kind === SUMMARY ? prompts.SUMMARY_RANGE : prompts.recommendPrompt(topN, carryover);
+  const user = prompts.reportInput(summaries);
+  const reserved = Math.ceil(encoder.encode(system + user).byteLength / 2) + OUTPUT_TOKEN_ALLOWANCE;
+  if (!coordinator.reserveTokens(reserved, now)) {
+    logReport(kind, topN, 'llm_budget_exhausted');
+    throw new TokenBudgetError();
+  }
+  let used = reserved;
+  const started = nowMs();
+  let result;
+  try {
+    const selected = (await getModelSettings(env)).reportModel;
+    result = await generate(env, {
+      system,
+      user,
+      deadlineMs: started + budgetMs,
+      model: selected,
+      fallbackModels: fallbackModels(selected, true),
+      responseSchema: kind === SUMMARY ? null : recommendationResponseSchema(topN),
+    });
+    used = result.usageAvailable ? result.tokens : reserved;
+  } finally {
+    coordinator.settleTokens(reserved, used, now);
+  }
+  coordinator.recordStep(geminiPoint(Step.REPORT, result, nowMs() - started), now);
+  if (!result.verdict.ok) {
+    logReport(kind, topN, result.verdict.code ?? '');
+    throw new ReportError(503, ApiError.UNAVAILABLE);
+  }
+  return [result.text, result.model];
+}
+
+function buildReportPayload(input: {
+  readonly kind: string;
+  readonly topN: number;
+  readonly text: string | null;
+  readonly count: number;
+  readonly model: string;
+  readonly stamps: ReportStamps;
+  readonly counts: ReportCounts;
+}): JsonObject {
+  const { kind, topN, text, count, model, stamps, counts } = input;
+  if (text === null) {
+    return kind === SUMMARY
+      ? summaryReport({ summary: EMPTY_WINDOW_SUMMARY, taskCount: 0, status: ReportStatus.EMPTY_WINDOW, model, stamps })
+      : recommendationReport({
+          tasks: [],
+          taskCount: 0,
+          status: ReportStatus.EMPTY_WINDOW,
+          model,
+          topN,
+          stamps,
+          counts,
+        });
+  }
+  if (kind === SUMMARY) {
+    const fitted = fitSummary(text);
+    if (fitted === null) {
+      logReport(kind, topN, 'model_output_invalid');
+      throw new ReportError(503, ApiError.UNAVAILABLE);
+    }
+    if (fitted !== text) logReport(kind, topN, 'summary_fitted');
+    return summaryReport({ summary: fitted, taskCount: count, status: ReportStatus.OK, model, stamps });
+  }
+  const payload = recommendationFromAnswer({
+    text,
+    taskCount: count,
+    model,
+    topN,
+    stamps,
+    counts,
+    maxBytes: MAX_RESPONSE_BYTES,
+  });
+  if (payload['status'] === ReportStatus.MODEL_OUTPUT_INVALID) {
+    logReport(RECOMMENDATION, topN, 'model_output_invalid');
+  }
+  return payload;
+}
+
+export async function computeReport(input: {
+  readonly env: Env;
+  readonly coordinator: ReportCoordinator;
+  readonly kind: string;
+  readonly topN: number;
+  readonly now: number;
+  readonly budgetMs: number;
+}): Promise<JsonObject> {
+  const { env, coordinator, kind, now, budgetMs } = input;
+  const topN = kind === SUMMARY ? 0 : input.topN;
+  if (!coordinator.takeReportSlot(now)) throw new ReportError(429, ApiError.RATE_LIMITED);
+  const start = now - WINDOW_HOURS * HOUR;
+  const windowRows = (
+    await env.DB.prepare(sql.REPORT_WINDOW.sql).bind(start, now, MAX_WINDOW_SUMMARIES).all<{ summary: string }>()
+  ).results;
+  const fresh = windowRows.map((row) => row.summary);
+  const stamps: ReportStamps = { computed_at: stamp(now), window_start: stamp(start), window_end: stamp(now) };
+  let carried: string[] = [];
+  if (kind === RECOMMENDATION && coordinator.reportFailures(kind, topN, stamps.computed_at.slice(0, 10)) === 0) {
+    carried = await carryoverSummaries(env, start, now);
+  }
+  let text: string | null = null;
+  let modelName = '';
+  if (fresh.length > 0 || carried.length > 0) {
+    try {
+      [text, modelName] = await generateReport({
+        env,
+        coordinator,
+        kind,
+        topN,
+        summaries: [...fresh, ...carried],
+        now,
+        budgetMs,
+        carryover: carried.length > 0,
+      });
+    } catch (error) {
+      if (!(error instanceof TokenBudgetError) || carried.length === 0) throw error;
+      logReport(kind, topN, 'carryover_dropped');
+      carried = [];
+      if (fresh.length > 0) {
+        [text, modelName] = await generateReport({
+          env,
+          coordinator,
+          kind,
+          topN,
+          summaries: fresh,
+          now,
+          budgetMs,
+          carryover: false,
+        });
+      }
+    }
+  }
+  const count = fresh.length + carried.length;
+  const payload = buildReportPayload({
+    kind,
+    topN,
+    text,
+    count,
+    model: modelName,
+    stamps,
+    counts: { new_count: fresh.length, carryover_count: carried.length },
+  });
+  await env.DB.prepare(sql.STORE_REPORT.sql)
+    .bind(
+      kind,
+      topN,
+      stamps.computed_at.slice(0, 10),
+      asStr(payload['status']),
+      JSON.stringify(payload),
+      modelName,
+      count,
+      start,
+      now,
+      now,
+    )
+    .run();
+  return payload;
+}
+
+export async function tickReports(env: Env, coordinator: ReportCoordinator, now: number): Promise<number> {
+  const offset = precomputeOffset(variable(env, 'REPORT_PRECOMPUTE_UTC', DEFAULT_PRECOMPUTE_UTC));
+  if (offset === null) return now + DAY;
+  const due = now - (now % DAY) + offset;
+  if (now < due) return due;
+  const day = stamp(now).slice(0, 10);
+  const todo: [number, string, number][] = [];
+  for (const [kind, topN] of [
+    [SUMMARY, 0],
+    [RECOMMENDATION, reportDefaultTop(env)],
+  ] as const) {
+    const row = await env.DB.prepare(sql.LATEST_REPORT.sql)
+      .bind(kind, topN)
+      .first<{ computed_at: number; status: string }>();
+    if (row !== null && row.computed_at >= due && SERVABLE.has(row.status)) continue;
+    const failures = coordinator.reportFailures(kind, topN, day);
+    if (failures < PRECOMPUTE_ATTEMPTS) todo.push([failures, kind, topN]);
+  }
+  if (todo.length === 0) return due + DAY;
+  todo.sort((a, b) => a[0] - b[0]);
+  const chosen = todo[0];
+  if (chosen === undefined) return due + DAY;
+  const [, kind, topN] = chosen;
+  let payload: JsonObject;
+  try {
+    payload = await computeReport({
+      env,
+      coordinator,
+      kind,
+      topN,
+      now,
+      budgetMs: REPORT_ON_DEMAND_BUDGET * 1000,
+    });
+  } catch (error) {
+    if (error instanceof ReportError) {
+      logReport(kind, topN, error.code);
+      coordinator.countReportFailure(kind, topN, day);
+      return now + RETRY_DELAY;
+    }
+    throw error;
+  }
+  if (!SERVABLE.has(asStr(payload['status']))) {
+    coordinator.countReportFailure(kind, topN, day);
+    return now + RETRY_DELAY;
+  }
+  return now + 1;
+}
+
+export function lastPrecompute(env: Env, now: number): number {
+  const offset = precomputeOffset(variable(env, 'REPORT_PRECOMPUTE_UTC', DEFAULT_PRECOMPUTE_UTC));
+  if (offset === null) return now - DAY;
+  const due = now - (now % DAY) + offset;
+  return now >= due ? due : due - DAY;
+}
+
+export async function serveReport(
+  env: Env,
+  coordinator: ReportCoordinator,
+  kind: string,
+  query: string,
+): Promise<Result> {
+  let topN = 0;
+  if (kind === RECOMMENDATION) {
+    const params = new URLSearchParams(query);
+    try {
+      topN = parseTopN(params.get('top'));
+    } catch {
+      return failed(400, ApiError.INVALID_REQUEST);
+    }
+  }
+  const now = Math.floor(nowMs() / 1000);
+  const row = await env.DB.prepare(sql.LATEST_REPORT.sql)
+    .bind(kind, topN)
+    .first<{ payload_json: string; status: string; computed_at: number }>();
+  if (row !== null && row.computed_at >= lastPrecompute(env, now) && SERVABLE.has(row.status)) {
+    return ok(JSON.parse(row.payload_json));
+  }
+  if (flag(env, 'MAINTENANCE_MODE')) return failed(503, ApiError.MAINTENANCE);
+  const [status, result] = await coordinator.computeReport(kind, topN, now);
+  if (status !== 200) return reportError(status, result as ApiError, now);
+  const report = result as JsonObject;
+  if (!SERVABLE.has(asStr(report['status']))) return failed(503, ApiError.UNAVAILABLE);
+  return ok(report);
+}
+
+export async function countAuthFailure(db: D1Database, now: number): Promise<Result> {
+  const hour = failureHour(now);
+  const failures = await db.prepare(sql.AUTH_FAILURES_HOUR.sql).bind(hour).first<{ count: number }>();
+  if (failures !== null && failures.count >= LOCKOUT_FAILURES) {
+    return reportError(429, ApiError.RATE_LIMITED, now);
+  }
+  await db.prepare(sql.COUNT_AUTH_FAILURE.sql).bind(hour).run();
+  return failed(401, ApiError.UNAUTHORIZED);
+}
+
+export async function latestReports(db: D1Database): Promise<{ summary: unknown; recommendations: unknown[] }> {
+  const keys: [string, number][] = [[SUMMARY, 0]];
+  for (let topN = 1; topN <= MAX_TOP_N; topN += 1) keys.push([RECOMMENDATION, topN]);
+  const results = await db.batch<{ payload_json: string }>(
+    keys.map(([kind, topN]) => db.prepare(sql.LATEST_REPORT.sql).bind(kind, topN)),
+  );
+  const stored: unknown[] = results.map((res): unknown =>
+    res.results[0] ? (JSON.parse(res.results[0].payload_json) as unknown) : null,
+  );
+  return {
+    summary: stored[0] ?? null,
+    recommendations: stored.slice(1).filter((report) => report !== null),
+  };
+}

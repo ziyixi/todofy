@@ -37,7 +37,7 @@ runs:
       uses: ./.github/actions/setup-workspace
       with:
         root: .release-source
-        filters: 'todofy... todofy-gateway... todofy-web...'
+        filters: 'todofy... todofy-gateway... todofy-worker... todofy-web...'
     # Every static production value (account, D1, hosts, Access, limits) is committed in wrangler.toml
     # (todofy-core) and gateway/wrangler.toml; the environment URL and the probes read the hosts there.
     - name: Read the hosts from the committed gateway config
@@ -70,7 +70,7 @@ runs:
       working-directory: .release-source/todofy
       shell: bash -e {0}
       run: |
-        python3 deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy "$PWD/worker/entry.py" --no-bundle --dry-run --config wrangler.toml \
+        python3 deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy "$PWD/.compiled/core/index.js" --no-bundle --dry-run --config wrangler.toml \
           --secrets-file "$RUNNER_TEMP/todofy-core-secrets.json"
         python3 deploy/deploy_vars.py exec gateway -- npx --no-install wrangler deploy "$PWD/.compiled/gateway/index.js" --no-bundle --dry-run \
           --config gateway/wrangler.toml --secrets-file "$RUNNER_TEMP/todofy-gateway-secrets.json"
@@ -98,7 +98,7 @@ runs:
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
         npx --no-install wrangler d1 migrations apply DB --remote --config wrangler.toml
-        python3 deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy "$PWD/worker/entry.py" --no-bundle --config wrangler.toml \
+        python3 deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy "$PWD/.compiled/core/index.js" --no-bundle --config wrangler.toml \
           --secrets-file "$RUNNER_TEMP/todofy-core-secrets.json"
     - name: Deploy the gateway todofy
       if: inputs.required == 'true'

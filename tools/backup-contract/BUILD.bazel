@@ -13,6 +13,7 @@ CONSUMERS = [
     "//packages/backup-kit:__subpackages__",
     "//storage:__subpackages__",
     "//tasks:__subpackages__",
+    "//todofy:__subpackages__",
     "//watch:__subpackages__",
 ]
 

@@ -8,6 +8,7 @@ step also runs its data-point write.
 """
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -148,7 +149,7 @@ def test_a_failing_counter_write_never_fails_the_step(worker: Worker, fresh_gemi
             10,
             "the count_failed log lines",
         )
-        assert '"count_failed", "error": "' in log
+        assert re.search(r'"metrics":\s*"count_failed",\s*"error":\s*"', log)
     finally:
         _patch_object(worker, ("DROP TRIGGER metric_counts_full", ()))
 
