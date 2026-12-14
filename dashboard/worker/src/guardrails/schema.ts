@@ -153,7 +153,6 @@ export type GuardRefusal =
   | 'token_expired'
   | 'token_used'
   | 'proposal_open'
-  | 'verification_missing'
   | 'passkey_required'
   | 'security_home_only'
   // Home's switches and incidents: a switch an open incident keeps down, an incident already cleared.

@@ -12,9 +12,10 @@ import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
 import { canWrite } from './access.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
-import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
+import { Cleanup, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
-import { CODE_CLIENT_ID, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
+import { CODE_CLIENT_ID, CODE_NAMESPACE, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
+import { codePlanner } from './code-retention.ts';
 import { retentionDue, retentionState, retentionStep, SELF_RETIRING } from './copy-retention.ts';
 import {
   drillDue,
@@ -175,7 +176,6 @@ export class StorageState extends DurableObject<Env> {
     this.cleanup = new Cleanup(ctx.storage);
     this.runs = new OpRunStore(ctx.storage, {
       scan_sizes: this.scanSizes(),
-      cleanup_by_manifest: this.cleanupByManifest(),
       restore_trash: this.restoreTrash(),
     } satisfies Record<OperationId, OpHost>);
     void ctx.blockConcurrencyWhile(async () => {
@@ -399,12 +399,14 @@ export class StorageState extends DurableObject<Env> {
     return retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, callers(this.env.BACKUP_OBJECT_CALLERS), [
       KV_NAMESPACE,
       VPS_NAMESPACE,
+      CODE_NAMESPACE,
     ]);
   }
 
   /**
    * The rolling namespaces whose retention Storage plans itself (copy-retention.ts), each with the app its drill names
-   * it by: every listed second copy but those whose own app retires (Mail Hero) or that no drill proves, and the VPS's.
+   * it by: every listed second copy but those whose own app retires (Mail Hero) or that no drill proves, the VPS's, and
+   * the code backup's (code-retention.ts: its own drill markers name the proven run, so no Storage drill does).
    */
   private plannedNamespaces(): ReadonlyMap<string, string> {
     const rolling = this.rollingNamespaces();
@@ -412,6 +414,7 @@ export class StorageState extends DurableObject<Env> {
     for (const [app, namespace] of callers(this.env.BACKUP_OBJECT_CALLERS))
       if (rolling.has(namespace) && !SELF_RETIRING.has(app) && !DRILL_EXCLUDED.has(app)) planned.set(namespace, app);
     if (rolling.has(VPS_NAMESPACE)) planned.set(VPS_NAMESPACE, VPS_APP);
+    if (rolling.has(CODE_NAMESPACE)) planned.set(CODE_NAMESPACE, CODE_CLIENT_ID);
     return planned;
   }
 
@@ -432,6 +435,7 @@ export class StorageState extends DurableObject<Env> {
         dropbox: this.dropbox,
         namespaces: this.plannedNamespaces(),
         proven: (app) => provenBackup(drillState(this.ctx.storage.kv), app),
+        planner: codePlanner,
         write: async (namespace, key, body) => {
           const written = await writeObject({ namespace, access: Client_Access.APPEND }, this.dropbox, {
             key,
@@ -744,36 +748,12 @@ export class StorageState extends DurableObject<Env> {
     };
   }
 
-  /** The refusals cleanup_by_manifest and restore_trash share: T2, Home only, a `<namespace>:<manifest id>` target. */
+  /** restore_trash's first refusals: T2, Home only, a `<namespace>:<manifest id>` target, no batch running. */
   private manifestRefusal(request: Parameters<OpHost['refusal']>[0]): string | null {
     if (request.via !== 'owner_home') return 'owner_home_only';
     if (parseTarget(request.target) === null || request.until !== undefined) return 'invalid_argument';
     if (this.store.connection() === null) return 'not_configured';
     return this.cleanup.active() === null ? null : 'busy';
-  }
-
-  /** cleanup_by_manifest (T2, on Home only): the owning app's manifest, while the owner lets its namespace clean up. */
-  private cleanupByManifest(): OpHost {
-    return {
-      refusal: (request) => {
-        const refused = this.manifestRefusal(request);
-        if (refused !== null) return refused;
-        const target = parseTarget(request.target);
-        if (target === null) return 'invalid_argument';
-        if (this.quota.row(target.namespace).cleanup !== 1) return 'cleanup_disabled';
-        return this.cleanup.batch(target.namespace, target.manifestId) === null ? null : 'manifest_reused';
-      },
-      start: (request, now) => {
-        const target = parseTarget(request.target);
-        if (target === null) throw new Error('invalid_input');
-        this.cleanup.start(target.namespace, target.manifestId, request.runId, now);
-        return target.namespace + ':' + target.manifestId;
-      },
-      progress: (ref) => {
-        const target = parseTarget(ref);
-        return cleanupProgress(target === null ? null : this.cleanup.batch(target.namespace, target.manifestId));
-      },
-    };
   }
 
   /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends. */

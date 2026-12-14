@@ -15,6 +15,7 @@ js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
     "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",
     "//storage/worker/src:store",
 ])
+js_library(name = "retention_fakes", srcs = ["retention-fakes.ts"], deps = ["//proto/ts:rpc-status", "//storage/worker/src:copy_retention"])
 js_library(name = "backup_fixture", srcs = ["backup-fixture.ts"], deps = [
     "//storage/worker/src:backup", "//storage/worker/src:cleanup", "//storage/worker/src:op_runs", "//storage/worker/src:quota", "//storage/worker/src:store",
 ])
@@ -31,10 +32,11 @@ proto_vitest_test(
         ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
         ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts", ":drill.test.ts",
         ":vps-backup.test.ts", ":vps-copy.test.ts", ":kv-backup.test.ts", ":kv-copy.test.ts", ":code-backup.test.ts", ":copy-retention.test.ts",
+        ":code-retention.test.ts",
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
-        ":backup_fixture", ":sqlite_helper", ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_kit_link", ":unit_ui_shell_link", ":unit_ui_tokens_link",
+        ":backup_fixture", ":retention_fakes", ":sqlite_helper", ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_kit_link", ":unit_ui_shell_link", ":unit_ui_tokens_link",
         "//contracts/storage-objects-v1:js_fixtures", "//storage:config",
         "//storage/worker:node_modules/smol-toml", "//storage/worker:node_modules/vitest", "//storage/worker:package_json",
     ],

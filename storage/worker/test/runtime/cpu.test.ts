@@ -57,7 +57,11 @@ interface StorageIsolate extends Isolate {
 }
 
 async function startIsolate(): Promise<StorageIsolate> {
-  const h = await harness(true);
+  // Mail Hero's copy under rolling retention: its app starts the cleanup the last measure runs (BackupObjects retire).
+  const h = await harness(true, {
+    callers: '{"home":"home-copies","mail-hero":"mail-hero-copies"}',
+    retention: '["mail-hero-copies"]',
+  });
   try {
     const bucket = await h.backups();
     for (const [key, object] of backup.objects)
@@ -142,57 +146,37 @@ async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
     },
     RUNS,
   );
-  // A cleanup of 60 entries: 60 packs and their manifest, published with the app's own key.
+  // A cleanup of 60 entries: 60 parts and their manifest, published by the app that retires its own copy.
+  const created = async (key: string, bytes: Uint8Array) => {
+    const answer = await h.backupObjects('retiring', 'create', [key, bytes.byteLength, HASH(bytes)], bytes);
+    if (!('ok' in answer)) throw new Error('create refused');
+    return answer.ok as { key: string; revision: string; size_bytes: number; content_hash: string };
+  };
+  const root = await created('snapshots/new/manifest.json', new TextEncoder().encode('{"kept":true}'));
   const entries = [];
-  for (let pack = 0; pack < 60; pack++) {
-    const bytes = new TextEncoder().encode('synthetic pack ' + String(pack));
-    const written = await h.machine('content?key=packs/' + String(pack), key, {
-      method: 'PUT',
-      body: bytes,
-      headers: { 'content-length': String(bytes.byteLength), 'if-none-match': '*' },
-    });
-    entries.push({
-      key: 'packs/' + String(pack),
-      revision: (await written.json<{ revision: string }>()).revision,
-      size_bytes: bytes.byteLength,
-      content_hash: HASH(bytes),
-    });
-  }
+  for (let pack = 0; pack < 60; pack++)
+    entries.push(
+      await created('snapshots/old/' + String(pack), new TextEncoder().encode('synthetic part ' + String(pack))),
+    );
   const manifest = JSON.stringify({
     format: 'storage-cleanup-v1',
-    manifest_id: 'manifest-cpu-0001',
-    namespace: 'home',
+    manifest_id: 'retention-20261128t000000z',
+    namespace: 'mail-hero-copies',
     created_at: '2026-11-28T00:00:00Z',
-    roots: [{ namespace: 'home', key: 'head.json', revision }],
+    roots: [{ namespace: 'mail-hero-copies', key: root.key, revision: root.revision }],
     entries,
   });
-  const published = new TextEncoder().encode(manifest);
-  await h.machine('content?key=.storage-cleanup/manifest-cpu-0001.json', key, {
-    method: 'PUT',
-    body: published,
-    headers: { 'content-length': String(published.byteLength), 'if-none-match': '*' },
-  });
-  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', {
-    name: 'namespaces/home',
-    tier: 'b',
-    cleanup_enabled: true,
-  });
+  await created('.storage-cleanup/retention-20261128t000000z.json', new TextEncoder().encode(manifest));
   const cleanup = await meter.measure(
     CLEANUP,
     async () => {
-      const day = new Date().toISOString().slice(0, 10);
-      const started = await h.ops('runOp', {
-        run_id: `op-${day}-cpu00001`,
-        op: 'cleanup_by_manifest',
-        target: 'home:manifest-cpu-0001',
-        until: null,
-        reason: 'owner_decision',
-        via: 'owner_home',
-      });
+      const started = await h.backupObjects('retiring', 'retire', ['retention-20261128t000000z']);
       if (!('ok' in started)) throw new Error('cleanup refused');
       for (let attempt = 0; attempt < 600; attempt++) {
-        const run = await h.ops('getOpRun', `op-${day}-cpu00001`);
-        if ('ok' in run && (run.ok as { state: string }).state === 'succeeded') return;
+        const overview = await (
+          await h.owner('overview')
+        ).json<{ cleanup_batches?: { state: string; moved_count?: number }[] }>();
+        if (overview.cleanup_batches?.some((batch) => batch.state === 'trashed' && batch.moved_count === 60)) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('the cleanup did not get there');

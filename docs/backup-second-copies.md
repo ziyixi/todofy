@@ -207,8 +207,8 @@ files), and the period's own count of Durable Objects requests so far from Home'
 Under the rolling retention a namespace holds the drill-proven backup and every newer one (a drill runs every 30 days,
 so up to about 37 with the newest seven), and its trash what the last 14 days retired (about 30 right after a drill):
 about `70 × B_app` at most for `B_app` the bytes of one backup (the sum of its manifest's parts), and Watch's also the
-evidence they name. Only the
-private application's copy and the code backup's `code-copies` grow by about one backup a day (`365 × B_app` a year;
+evidence they name. The code backup's `code-copies` holds about a week of runs, the full bundle they build on and
+two weeks in its trash. Only the private application's copy grows by about one backup a day (`365 × B_app` a year;
 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota). Read `B_app` from each manifest and the namespaces'
 bytes from Storage's console (its scan) to check.
 
@@ -216,7 +216,7 @@ bytes from Storage's console (its scan) to check.
 
 Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists by rule, with no approval per run
 (owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
-but the private application's, `kv-copies` and `vps-copies`. Each batch goes through the same
+but the private application's, `kv-copies`, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
 [manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
 the namespace's trash and deleted after the 14-day grace period, restorable from Storage's console until then.
 
@@ -239,6 +239,12 @@ registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) 
 - Its cost a day per namespace: one Alarm invocation and a recursive listing (`⌈files / 500⌉` calls), plus Watch's kept
   manifests read for their evidence; then the cleanup's own steps, a few dozen Alarm invocations for a backup's parts.
   Together far under 1% of the Durable Objects allowance.
+
+The code backup's runs share bundle parts and release assets across folders, so Storage plans `code-copies` with its
+own planner on the same job (`storage/worker/src/code-retention.ts`, `storage-code-copy` in backup-retention-v1): the
+same keep (the newest seven complete runs and the run the newest drill marker proved), only folders older than that run
+and two days old, and from them only the files no staying run's manifest names, plus the unnamed assets two days old
+([code backup](../storage/docs/code-backup.md#retention)).
 
 Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
 (the originals after 7 days, the other content after 30) included. So it keeps the newest seven complete snapshots

@@ -88,7 +88,7 @@ describe('the compiled form', () => {
     expect(policy.ops.map((entry) => [entry.app, entry.op, entry.until_max_hours, entry.planned])).toEqual([
       ['mail-hero', 'backup_now', null, false],
       ['mail-hero', 'shed', 36, false],
-      ['storage', 'cleanup_by_manifest', null, false],
+      ['storage', 'restore_trash', null, false],
       ['home', 'synthetic_refresh', null, true],
       ['synthetic-infra', 'synthetic_repair', null, true],
     ]);
@@ -544,7 +544,7 @@ describe('the cross-check with the registry', () => {
         at(value, 'rules', 0, 'disposition').op = 'synthetic_missing';
       },
       (value) => {
-        at(value, 'rules', 0, 'disposition').op = 'cleanup_by_manifest';
+        at(value, 'rules', 0, 'disposition').op = 'restore_trash';
         at(value, 'rules', 0, 'disposition').op_app = 'storage';
       },
       (value) => {
@@ -562,7 +562,7 @@ describe('the cross-check with the registry', () => {
         listAt(value, 'policy', 'ops_command', 'ops').push({ app: 'watch', op: 'shed' });
       },
       (value) => {
-        listAt(value, 'policy', 'home_only', 'ops').push({ app: 'storage', op: 'restore_trash' });
+        listAt(value, 'policy', 'home_only', 'ops').push({ app: 'storage', op: 'scan_sizes' });
       },
     ];
     for (const [index, edit] of edits.entries()) {
@@ -577,13 +577,13 @@ describe('the cross-check with the registry', () => {
         kind: 'needs_owner',
         plan: 'runtime_op',
         hint: disposition.hint ?? null,
-        ops: ['cleanup_by_manifest'],
+        ops: ['restore_trash'],
       };
     });
     expect((await parsed(plan)).rules[6]?.disposition).toMatchObject({
       kind: 'needs_owner',
       plan: 'runtime_op',
-      ops: ['cleanup_by_manifest'],
+      ops: ['restore_trash'],
     });
   });
 
