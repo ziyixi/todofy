@@ -434,6 +434,7 @@ struct KitLoading: View {
             }
             if !text.isEmpty { Text(text).font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
         }
+        // appear-state: the pulse starts by changing phase after the first draw; set earlier, nothing would animate.
         .onAppear { phase = true }
     }
 }

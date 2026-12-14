@@ -70,14 +70,26 @@ struct KitTextField: View {
     }
 }
 
-/// A whole number in a small kit field (minutes, days).
+/// A whole number in a small kit field (minutes, days). The box's text starts from the value as the view is made,
+/// not in onAppear: a child's onAppear can run before its parent's, so a value the parent settles there arrived too
+/// late and the box kept the old number (rule MAC-APPEAR-STATE). While the box is not focused it follows the value.
 struct KitNumberField: View {
     @Binding var value: Int
     var width: CGFloat = 52
     var range: ClosedRange<Int> = 0...100_000
     var suffix = ""
-    @State private var text = ""
+    @State private var text: String
     @FocusState private var focused: Bool
+
+    init(value: Binding<Int>, width: CGFloat = 52, range: ClosedRange<Int> = 0...100_000, suffix: String = "") {
+        _value = value
+        self.width = width
+        self.range = range
+        self.suffix = suffix
+        _text = State(initialValue: Self.shown(value.wrappedValue))
+    }
+
+    private static func shown(_ value: Int) -> String { value == 0 ? "" : "\(value)" }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -95,8 +107,7 @@ struct KitNumberField: View {
                 .onChange(of: focused) { _, now in if !now { commit() } }
             if !suffix.isEmpty { Text(suffix).font(.system(size: 13)).foregroundStyle(Palette.muted) }
         }
-        .onAppear { text = value == 0 ? "" : "\(value)" }
-        .onChange(of: value) { _, now in if !focused { text = now == 0 ? "" : "\(now)" } }
+        .onChange(of: value) { _, now in if !focused { text = Self.shown(now) } }
         .onChange(of: text) { _, now in
             let digits = now.filter(\.isNumber)
             if digits != now { text = digits }
@@ -105,7 +116,7 @@ struct KitNumberField: View {
     }
 
     private func commit() {
-        text = value == 0 ? "" : "\(value)"
+        text = Self.shown(value)
     }
 }
 

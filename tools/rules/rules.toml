@@ -172,6 +172,12 @@ check = ["tasks/mac/scripts/check_hit_areas.py"]
 fix = "Use .buttonStyle(.kitBare) for chrome-less buttons; give a hovered row .contentShape(Rectangle()) and .onTapGesture with its main action (inner buttons keep theirs), or mark a hover that only reveals buttons with // hit-area: <why>"
 
 [[rule]]
+id = "MAC-APPEAR-STATE"
+rule = "Tasks 的 Mac 端视图的初始 @State 在视图创建时设（init 里 State(initialValue:)）或在 body 里推出，不在 onAppear 里赋值：子视图可能先于父视图出现并缓存了旧值。"
+check = ["tasks/mac/scripts/check_appear_state.py"]
+fix = "Set the starting value in the view's init (_name = State(initialValue: ...)) or derive it in body; a value that must change after the first draw (an animation start) gets // appear-state: <why> on its .onAppear"
+
+[[rule]]
 id = "UI-KIT"
 rule = "网页界面的控件用组件库（@ziyixi/ui-kit，纯 TS 用 @ziyixi/ui-dom）画，不再新增浏览器自带的下拉框、日期/时间框、勾选框、单选框和 confirm/alert/prompt 窗口；旧的用量只减不增。组件库登记的 Mac 名字必须在 Swift 源码里真有声明。"
 config = ["packages/ui-kit/components.toml"]

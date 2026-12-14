@@ -411,7 +411,7 @@ struct MailCategoriesPanel: View {
     @Environment(AppModel.self) private var app
     let categories: TasksApi.MailCategories
     let saved: (TasksApi.MailCategories) -> Void
-    @State private var drafts: [Draft] = []
+    @State private var drafts: [Draft]
     @State private var error = ""
     @State private var busy = false
 
@@ -419,6 +419,15 @@ struct MailCategoriesPanel: View {
         var id: Int
         var labelId: String
         var priority: Int
+    }
+
+    init(categories: TasksApi.MailCategories, saved: @escaping (TasksApi.MailCategories) -> Void) {
+        self.categories = categories
+        self.saved = saved
+        // Set as the panel is made, so its selects open on the saved values (rule MAC-APPEAR-STATE).
+        _drafts = State(initialValue: categories.categories.enumerated().map {
+            Draft(id: $0.offset, labelId: $0.element.labelId, priority: Int($0.element.priority))
+        })
     }
 
     var body: some View {
@@ -471,9 +480,6 @@ struct MailCategoriesPanel: View {
         .padding(16)
         .frame(width: 380)
         .glass()
-        .onAppear {
-            drafts = categories.categories.enumerated().map { Draft(id: $0.offset, labelId: $0.element.labelId, priority: Int($0.element.priority)) }
-        }
     }
 
     private var labelOptions: [KitOption<String>] {

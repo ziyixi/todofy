@@ -17,25 +17,32 @@ struct GoalEditorPanel: View {
     @Environment(AppModel.self) private var app
     let request: GoalEditorRequest
     let saved: () async -> Void
-    @State private var objective = TasksApi.Objective()
-    @State private var result = TasksApi.KeyResult()
-    @State private var milestones = ""
+    @State private var objective: TasksApi.Objective
+    @State private var result: TasksApi.KeyResult
+    @State private var milestones: String
     @State private var error = ""
     @State private var busy = false
     @State private var requestId = TasksConnection.requestId()
-    @State private var ready = false
+
+    /// The drafts start from the request as the panel is made, not in onAppear: the number and select fields inside
+    /// take their first value before an onAppear runs (rule MAC-APPEAR-STATE).
+    init(request: GoalEditorRequest, saved: @escaping () async -> Void) {
+        self.request = request
+        self.saved = saved
+        let result = request.keyResult ?? .with {
+            $0.year = request.year
+            $0.kind = "outcome"
+            $0.objectiveId = request.objective?.id ?? ""
+        }
+        _objective = State(initialValue: request.objective ?? .with { $0.year = request.year })
+        _result = State(initialValue: result)
+        _milestones = State(initialValue: result.milestones.map(\.title).joined(separator: "\n"))
+    }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             panel.glass()
             ScrollView(.vertical, showsIndicators: false) { panel }.frame(width: 420).glass()
-        }
-        .onAppear {
-            guard !ready else { return }
-            objective = request.objective ?? .with { $0.year = request.year }
-            result = request.keyResult ?? .with { $0.year = request.year; $0.kind = "outcome"; $0.objectiveId = request.objective?.id ?? "" }
-            milestones = result.milestones.map(\.title).joined(separator: "\n")
-            ready = true
         }
     }
 
