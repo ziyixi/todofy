@@ -116,11 +116,11 @@
       "id": "kv-store-dropbox",
       "place": "copy",
       "apps": ["kv-store"],
-      "source": "kv-store/src/kv_store/sync.py",
-      "function": "plan_kv_retention",
+      "source": "kv-store/go/sync/retention.go",
+      "function": "PlanKvRetention",
       "keep": 7,
       "pins_proven": true,
-      "test": "kv-store/tests/test_retention_contract.py"
+      "test": "kv-store/go/sync/retention_contract_test.go"
     },
     {
       "id": "storage-copy",

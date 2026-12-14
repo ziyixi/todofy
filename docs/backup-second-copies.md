@@ -277,7 +277,7 @@ names, the object files at their shared path, against its size and SHA-256
 Mail Hero's restore code. Mail Hero's drill stays declared pending until the copy's rotation keeps the snapshot a drill
 proved (`handoff/mail-hero-copy-drill.md`).
 
-The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/src/kv_store/sync.py`) plans its own too: immediately
+The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
 after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
 (so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
 `x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven

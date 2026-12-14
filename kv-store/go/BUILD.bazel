@@ -6,6 +6,7 @@ test_suite(
     name = "tests",
     tests = [
         "//kv-store/go/auth:auth_test",
+        "//kv-store/go/cmd/kv-store:blackbox_test",
         "//kv-store/go/engine:engine_test",
         "//kv-store/go/server:server_test",
         "//kv-store/go/sync:retention_contract_test",
