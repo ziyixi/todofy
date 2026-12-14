@@ -996,6 +996,21 @@
               "image_pull_failed": {
                 "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
                 "type": "boolean"
+              },
+              "last_failure": {
+                "description": "Why a CronJob's failed last run ended, read from its newest failed Pod: oom_killed (the container hit its memory limit), deadline_exceeded (the Pod outlived its deadline), evicted (the node evicted it) or error (the container exited non-zero otherwise). Absent while the run did not fail, when no failed Pod is left (a Job past its deadline deletes its Pods) and from older observers.",
+                "enum": [
+                  "oom_killed",
+                  "deadline_exceeded",
+                  "evicted",
+                  "error"
+                ]
+              },
+              "last_exit_code": {
+                "description": "The exit code of that failed Pod's container, when it has one (137 is a kill, as at the memory limit).",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
               }
             },
             "additionalProperties": false
@@ -1072,6 +1087,21 @@
               "image_pull_failed": {
                 "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
                 "type": "boolean"
+              },
+              "last_failure": {
+                "description": "Why a CronJob's failed last run ended, read from its newest failed Pod: oom_killed (the container hit its memory limit), deadline_exceeded (the Pod outlived its deadline), evicted (the node evicted it) or error (the container exited non-zero otherwise). Absent while the run did not fail, when no failed Pod is left (a Job past its deadline deletes its Pods) and from older observers.",
+                "enum": [
+                  "oom_killed",
+                  "deadline_exceeded",
+                  "evicted",
+                  "error"
+                ]
+              },
+              "last_exit_code": {
+                "description": "The exit code of that failed Pod's container, when it has one (137 is a kill, as at the memory limit).",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
               }
             },
             "additionalProperties": false

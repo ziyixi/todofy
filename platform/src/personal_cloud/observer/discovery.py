@@ -29,12 +29,18 @@ TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 LIST_PATHS = ("/apis/apps/v1/deployments", "/api/v1/pods", "/apis/batch/v1/cronjobs")
 # A container waiting on its image: the registry refused or failed the pull (kubelet retries with back-off).
 PULL_FAILURES = frozenset({"ErrImagePull", "ImagePullBackOff"})
+# Why a failed Pod ended (contracts/fleet-report-v1 `last_failure`): its own reason (evicted, or past the Pod's
+# deadline) first, else its container's (the memory limit), else any other non-zero exit.
+POD_FAILURES = {"Evicted": "evicted", "DeadlineExceeded": "deadline_exceeded"}
+CONTAINER_FAILURES = {"OOMKilled": "oom_killed"}
+MAX_EXIT_CODE = 255
 
 
 class DiscoveryClient(Client):
-    """Only three fixed all-namespace list reads, with the existing rotating identity and TLS."""
+    """Only four fixed all-namespace list reads (the Pods twice: current, and failed), with the existing rotating
+    identity and TLS."""
 
-    def _list(self, path: str, timeout: float) -> object:
+    def _list(self, path: str, timeout: float, *, failed: bool = False) -> object:
         with self.lock:
             if self._api is None:
                 self._api = sdk.ApiClient(self._configuration())
@@ -49,7 +55,7 @@ class DiscoveryClient(Client):
                     [
                         (
                             "fieldSelector",
-                            "status.phase!=Succeeded,status.phase!=Failed",
+                            "status.phase=Failed" if failed else "status.phase!=Succeeded,status.phase!=Failed",
                         )
                     ]
                     if path == "/api/v1/pods"
@@ -62,19 +68,24 @@ class DiscoveryClient(Client):
                 _request_timeout=(3, timeout),
             )
 
-    def objects(self, *, timeout: float = 8) -> tuple[object, object, object]:
-        """Deployments, Pods and CronJobs; None for a list that could not be read. CronJobs fail alone: a cluster
-        role that predates them still yields the Deployments (an incomplete inventory)."""
+    def objects(self, *, timeout: float = 8) -> tuple[object, object, object, object]:
+        """Deployments, Pods, CronJobs and failed Pods; None for a list that could not be read. CronJobs fail alone: a
+        cluster role that predates them still yields the Deployments (an incomplete inventory); failed Pods only say
+        why a CronJob's last run failed, so they fail alone too."""
         errors = (ApiException, HTTPError, OSError, ValueError, TypeError)
         try:
             deployments, pods = (self._list(path, timeout) for path in LIST_PATHS[:2])
         except errors:
-            return None, None, None
+            return None, None, None, None
         try:
             cronjobs = self._list(LIST_PATHS[2], timeout)
         except errors:
             cronjobs = None
-        return deployments, pods, cronjobs
+        try:
+            failed = self._list(LIST_PATHS[1], timeout, failed=True)
+        except errors:
+            failed = None
+        return deployments, pods, cronjobs, failed
 
 
 def _count(value: object) -> bool:
@@ -225,15 +236,80 @@ def _schedule(cronjob: dict, key: str) -> dict[str, object]:
     return row
 
 
+def _failure(pod: dict) -> tuple[str | None, int | None]:
+    """(last_failure, last_exit_code) of a failed Pod; None for what it does not say."""
+    status = pod.get("status")
+    if not isinstance(status, dict):
+        return None, None
+    pod_reason = status.get("reason")
+    reason = POD_FAILURES.get(pod_reason) if isinstance(pod_reason, str) else None
+    code = None
+    containers = status.get("containerStatuses")
+    for container in containers if isinstance(containers, list) else ():
+        state = container.get("state") if isinstance(container, dict) else None
+        terminated = state.get("terminated") if isinstance(state, dict) else None
+        if not isinstance(terminated, dict):
+            continue
+        exit_code = terminated.get("exitCode")
+        if type(exit_code) is not int or exit_code == 0:
+            continue
+        code = exit_code if 0 < exit_code <= MAX_EXIT_CODE else None
+        container_reason = terminated.get("reason")
+        reason = reason or (
+            CONTAINER_FAILURES.get(container_reason, "error") if isinstance(container_reason, str) else "error"
+        )
+        break
+    return reason, code
+
+
+def _last_failure(row: dict[str, object], failed: list[dict]) -> None:
+    """Adds to a failed CronJob's row why its last run ended: the newest of its failed Pods that started after its last
+    success. Rows whose run did not fail, and runs whose Pod is gone, say nothing."""
+    if row.get("state") != "degraded":
+        return
+    since = row.get("last_success_time")
+    newest: tuple[str, dict] | None = None
+    for pod in failed:
+        status = pod.get("status")
+        started = _time(status.get("startTime")) if isinstance(status, dict) else None
+        if started is None or (isinstance(since, str) and started <= since):
+            continue
+        if newest is None or started > newest[0]:
+            newest = started, pod
+    if newest is None:
+        return
+    reason, code = _failure(newest[1])
+    if reason is not None:
+        row["last_failure"] = reason
+    if code is not None:
+        row["last_exit_code"] = code
+
+
+def _failed_by_key(failed: object) -> dict[tuple[str, str], list[dict]]:
+    """Failed Pods by (namespace, workload alias); an unreadable or malformed list gives none."""
+    items, _ = _items(failed)
+    found: dict[tuple[str, str], list[dict]] = {}
+    for pod in items or ():
+        metadata = pod.get("metadata") if isinstance(pod, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        key, namespace = workload_key(metadata.get("labels")), metadata.get("namespace")
+        if key is not None and isinstance(namespace, str):
+            found.setdefault((namespace, key), []).append(pod)
+    return found
+
+
 def _app(metadata: dict) -> str | None:
     labels = metadata.get("labels")
     app = labels.get(PART_OF_LABEL) if isinstance(labels, dict) else None
     return app if isinstance(app, str) and WORKLOAD_KEY.fullmatch(app) else None
 
 
-def inventory(deployments: object, pods: object, cronjobs: object = None) -> tuple[dict[str, object], list]:
+def inventory(
+    deployments: object, pods: object, cronjobs: object = None, failed: object = None
+) -> tuple[dict[str, object], list]:
     """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
-    not be read (None) leave the inventory incomplete."""
+    not be read (None) leave the inventory incomplete; failed Pods (None when unread) only say why a CronJob failed."""
     unavailable: dict[str, object] = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
@@ -261,11 +337,14 @@ def inventory(deployments: object, pods: object, cronjobs: object = None) -> tup
                 return unavailable, []
             namespaces[key] = namespace
             declared[key] = kind, item
+    failures = _failed_by_key(failed)
     rows: dict[str, list] = {"deployment": [], "cronjob": []}
     for key, (kind, item) in sorted(declared.items()):
         # A CronJob's Pods carry its alias too, so a run waiting on its image shows on the CronJob's row.
         own = [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key]
         row = _observation(item, own, key) if kind == "deployment" else _schedule(item, key)
+        if kind == "cronjob":
+            _last_failure(row, failures.get((namespaces[key], key), []))
         if _pull_failed(own):
             row["image_pull_failed"] = True
         app = _app(item["metadata"])
