@@ -31,7 +31,7 @@ if __name__ == "__main__":
         if isinstance(digest, str) and digest:
             policy["access_client_digest"] = digest
         AccessVerifier(issuer, audience, caller="service", client_digest=digest if isinstance(digest, str) else None)
-    output = args.out / "opt/kv-store/app/kv_store/build-info.json"
+    output = args.out / "opt/kv-store/build-info.json"
     output.parent.mkdir(parents=True)
     output.write_text(json.dumps(policy) + "\n")
     args.labels.write_text(

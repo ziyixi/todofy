@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+go_library(
+    name = "kv_store_lib",
+    srcs = [
+        "main.go",
+        "probe.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/kv-store/go/cmd/kv-store",
+    deps = [
+        "//kv-store/go/auth",
+        "//kv-store/go/engine",
+        "//kv-store/go/server",
+        "//kv-store/go/sync",
+        "//packages/go-access",
+        "//packages/go-jobkit",
+    ],
+)
+
+go_binary(
+    name = "kv-store",
+    embed = [":kv_store_lib"],
+    pure = "on",
+    static = "on",
+)
+
+source_audit_files()
