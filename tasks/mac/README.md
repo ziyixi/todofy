@@ -39,7 +39,11 @@ Sparkle's update feed. The identity and Sparkle's key are repository secrets; wi
 and has no feed.
 
 First install, or a manual update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`.
-After that the app checks the feed hourly and updates itself.
+The script waits for the running app and any install Sparkle started to exit, drops what Sparkle staged, and checks the
+copied version (retrying if something else replaced it). After that the app checks the feed hourly and updates itself:
+Sparkle downloads the update, and the app installs it and relaunches once nobody is using it (in the background, or
+ten minutes without input, and no task details open; `UpdateTiming`), since on its own Sparkle would wait for a quit
+that an app running from login to logout never does.
 
 ## Sign-in
 

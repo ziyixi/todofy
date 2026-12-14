@@ -101,18 +101,34 @@ enum CredentialImport {
 // feature: mac.updates
 /// Sparkle's updater (appcast on the fixed `tasks-mac-appcast` release), started only in a build that carries the
 /// release signing key. A build without Sparkle (a SwiftPM compile check) has no updater.
+///
+/// Sparkle checks hourly and downloads an update by itself, but on its own installs it only when the app quits, and the
+/// app runs from login to logout: a downloaded update waited for days and newer releases were never taken. So the
+/// updater takes over the install (`willInstallUpdateOnQuit`) and installs and relaunches as soon as nobody is using
+/// the app (`UpdateTiming`): when it is in the background, or the Mac has had no input for ten minutes, and no task
+/// details are open (`holds`, which RootView sets, keeps an unsaved form).
 @MainActor
 final class Updater {
     static let shared = Updater()
+    /// While true the update waits (task details open); RootView sets it.
+    var holds: () -> Bool = { false }
+
     #if canImport(Sparkle)
     private var controller: SPUStandardUpdaterController?
+    private let delegate = Delegate()
+    private var install: (() -> Void)?
+    private var timer: Timer?
 
     var available: Bool { controller != nil }
 
     private init() {
         let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
         if !key.trimmingCharacters(in: .whitespaces).isEmpty {
-            controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+            controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: delegate, userDriverDelegate: nil)
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
+                                                   queue: .main) { _ in
+                Task { @MainActor in Updater.shared.installIfUnused() }
+            }
         }
     }
 
@@ -121,6 +137,36 @@ final class Updater {
     var automatic: Bool {
         get { controller?.updater.automaticallyChecksForUpdates ?? false }
         set { controller?.updater.automaticallyChecksForUpdates = newValue }
+    }
+
+    /// A downloaded update is ready: install it now if the app is unused, else when it next is (checked on leaving
+    /// the foreground and every minute).
+    fileprivate func ready(_ handler: @escaping () -> Void) {
+        install = handler
+        installIfUnused()
+        if install != nil, timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+                Task { @MainActor in Updater.shared.installIfUnused() }
+            }
+        }
+    }
+
+    private func installIfUnused() {
+        guard let handler = install else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard UpdateTiming.unused(active: NSApp.isActive, idleSeconds: idle, holding: holds()) else { return }
+        install = nil
+        timer?.invalidate()
+        timer = nil
+        handler()
+    }
+
+    private final class Delegate: NSObject, SPUUpdaterDelegate {
+        func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                     immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+            Task { @MainActor in Updater.shared.ready(immediateInstallHandler) }
+            return true
+        }
     }
     #else
     var available: Bool { false }
