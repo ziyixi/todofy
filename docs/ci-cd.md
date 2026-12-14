@@ -234,7 +234,9 @@ Scheduled Personal cloud reconcile runs (and the one after each settled or defer
 private sources with the pinned gitlink (or its newest settled release).
 
 For each selected VPS publication, the observer access job first checks and applies the canonical read-only
-discovery grants through native Actions. The VPS rollout waits for both that job and the Fleet consumer, so a new
+discovery grants through native Actions; then the data-plane tunnel secret sync writes the tunnel's token. Both run
+through Private release, one after the other, so that while a release holds the `private-production` lock neither
+replaces the other as its one pending entry. The VPS rollout waits for both and for the Fleet consumer, so a new
 observer does not arrive before its receiver or access is ready. A refused access plan preserves the running version.
 
 The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
@@ -353,8 +355,8 @@ release_required=<b> attempt=<n>`:
 - `ci_not_green`: the newest completed CI run at the source did not succeed.
 - `busy`: a release is needed while something holds or waits for the private release lock: a Private operations run
   is queued, waiting, pending, requested or in progress, or a CI run in flight on `main` has reached its `Observer
-  workload access` job (listed and not completed). A CI run that has not reached that job does not hold the lane back.
-  It is the only deferral.
+  workload access` or `Data-plane tunnel secret sync` job (listed and not completed; `private_lane.LOCK_JOBS`). A CI
+  run that has not reached those jobs does not hold the lane back. It is the only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
@@ -404,12 +406,11 @@ running, and its deferred deploy stays owed. Once the cause is fixed, a fresh di
 redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 
-**Residual overlap.** `admit` defers only while a CI run on `main` has reached `Observer workload access` (one of the two
-CI jobs that take the private release lock; it does not wait for the other, `Data-plane tunnel secret sync`, which writes
-only the data-plane tunnel's token before a VPS deploy) or a Private operations run is in flight. Any other CI job, a VPS deploy
-included, can run while the lane's private release rolls out; the two are not serialized. A Private operations release
-that lands between `admit` and the lane's release can make the in-lock forward check refuse the lane's older source;
-that run fails `Private lane settled` and the next run settles.
+**Residual overlap.** `admit` defers only while a CI run on `main` has reached one of the two CI jobs that take the
+private release lock (`Observer workload access`, then `Data-plane tunnel secret sync`) or a Private operations run is
+in flight. Any other CI job, a VPS deploy included, can run while the lane's private release rolls out; the two are not
+serialized. A Private operations release that lands between `admit` and the lane's release can make the in-lock
+forward check refuse the lane's older source; that run fails `Private lane settled` and the next run settles.
 
 **Rolling back.** Revert the squash commit that made the lane the only path. The revert brings back CI's own private
 release behind the `PRIVATE_LANE` switch, which keeps the release in the lane while the variable is unset; the

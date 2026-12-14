@@ -12,10 +12,11 @@ deploy, Home's private inputs (catalogue and compiled ops policy) differ from th
 it, and `settle` checks that every step it needed did so. A dispatch on another ref is a rehearsal: the same logic for
 that ref's commit, releasing and deploying nothing.
 
-The release runs through Private release, whose `private-production` concurrency group CI's Observer workload access
-and Private operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one
-when another arrives, so admit defers a needed release (`busy`) while something else holds or waits for it: a
-Private operations run in flight, or a CI run in flight on main that has reached its Observer workload access job.
+The release runs through Private release, whose `private-production` concurrency group CI's two callers (LOCK_JOBS:
+Observer workload access and Data-plane tunnel secret sync) and Private operations share. GitHub keeps one running and
+one waiting entry per group and cancels the waiting one when another arrives, so admit defers a needed release
+(`busy`) while something else holds or waits for it: a Private operations run in flight, or a CI run in flight on main
+that has reached either of those jobs.
 `source` is the same choice of source for Private operations and Private administration.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
@@ -51,9 +52,11 @@ GREEN_RUNS = 50
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
 OPS_WORKFLOW = "private-ops.yml"
-# CI's one job that takes the private release lock (through Private release), listed once its needs have finished; the
-# reusable workflow's own job is listed under it as "<name> / <job>".
-OBSERVER_JOB = "Observer workload access"
+# CI's jobs that take the private release lock (through Private release), each listed once its needs have finished; the
+# reusable workflow's own job is listed under it as "<name> / <job>". They share their needs, so both are listed
+# together, and one of them waits as the group's pending entry while the other runs (test_private_release_workflow.py
+# holds this to ci.yml's private-release.yml callers).
+LOCK_JOBS = ("Observer workload access", "Data-plane tunnel secret sync")
 MAIN = "refs/heads/main"
 # The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
 # old run counts as much as a new one. RUNS is the page read per workflow and state.
@@ -291,10 +294,10 @@ def active_runs(
     return list(found.values())
 
 
-def observer_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
-    """Whether CI run `run_id` has reached its Observer workload access job (or the reusable workflow's job under it)
-    and that job has not completed: it holds or waits for the private release lock. Every page is read until such a
-    job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
+def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
+    """Whether CI run `run_id` has reached one of its LOCK_JOBS (or the reusable workflow's job under it) and that job
+    has not completed: it holds or waits for the private release lock. Every page is read until such a job or the end;
+    a run with more than JOB_PAGES pages of jobs fails closed."""
     for page in range(1, JOB_PAGES + 1):
         path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
         jobs = _list(_get(api, path), "jobs")
@@ -302,21 +305,26 @@ def observer_waiting(api: private_source.Api, repository: str, run_id: int) -> b
             name = job.get("name")
             if not isinstance(name, str):
                 raise Refused(UNAVAILABLE)
-            if (name == OBSERVER_JOB or name.startswith(OBSERVER_JOB + " / ")) and job.get("status") != "completed":
+            if lock_job(name) and job.get("status") != "completed":
                 return True
         if len(jobs) < JOBS_PER_PAGE:
             return False
     raise Refused(UNAVAILABLE)
 
 
+def lock_job(name: str) -> bool:
+    """Whether a listed job's name is one of LOCK_JOBS or the reusable workflow's job under one."""
+    return any(name == lock or name.startswith(lock + " / ") for lock in LOCK_JOBS)
+
+
 def lock_busy(api: private_source.Api, repository: str) -> bool:
     """Whether something holds or waits for the private release lock: a Private operations run in flight, or a CI run in
-    flight on main (any event) that has reached its Observer workload access job. A CI run short of that job is not:
-    a release that starts first holds the lock, and the observer then waits as the group's one pending entry, which
-    only a third arrival could replace."""
+    flight on main (any event) that has reached one of its LOCK_JOBS. A CI run short of those jobs is not: a release
+    that starts first holds the lock, and CI's lock jobs then queue behind it. Once they are listed, one of them already
+    holds or waits for the lock, and a release arriving then would replace (cancel) a waiting one."""
     if active_runs(api, repository, OPS_WORKFLOW):
         return True
-    return any(observer_waiting(api, repository, run["id"]) for run in active_runs(api, repository, "ci.yml", "main"))
+    return any(lock_job_waiting(api, repository, run["id"]) for run in active_runs(api, repository, "ci.yml", "main"))
 
 
 def job_succeeded(api: private_source.Api, repository: str, run_id: int, name: str) -> bool:

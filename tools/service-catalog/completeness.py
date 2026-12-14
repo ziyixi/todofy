@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (
     CAPABILITIES,
+    STORAGE_JOB_COPIES,
     SWITCHER_GROUPS,
     Catalog,
     CatalogError,
@@ -40,14 +41,12 @@ from catalog import (
 DATA_CAPABILITIES = ("backup", "second_copy", "restore_drill")
 SWITCHER_PROFILES = {"owner-app": "required", "service": "optional"}
 # Storage's monthly drill restores every second-copy caller's newest backup except the private apps' shared namespace
-# and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the VPS copy the platform backup job
-# writes (vps-backup.ts).
+# and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the copies the VPS backup jobs write
+# (vps-backup.ts, kv-backup.ts).
 PRIVATE_CALLER_PREFIX = "private-"
 DRILL_SOURCE = "storage/worker/src/drill.ts"
 DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)")
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
-# Storage's copy of the VPS backup job's backups into its R2 bucket reports this when it falls behind (vps-copy.ts).
-VPS_COPY_SIGNAL = "vps_copy_stale"
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
@@ -507,26 +506,29 @@ def copy_evidence(
 ) -> list[Finding]:
     """A public app's second-copy evidence: Storage's copy of its VPS backups, or its own registered binding."""
     if copy["by"] == "storage":
-        findings = []
-        if backup is None or backup["form"] != "job":
-            findings.append(
+        job = STORAGE_JOB_COPIES.get(backup["name"]) if backup is not None and backup["form"] == "job" else None
+        if job is None:
+            jobs = "、".join(f"{name} → {item['namespace']}" for name, item in sorted(STORAGE_JOB_COPIES.items()))
+            return [
                 Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "second_copy",
-                    'by = "storage" 只复制 VPS 备份作业写进 vps-copies 的备份：[platform.backup] 要写 job',
+                    f'by = "storage" 只复制 Storage 有固定客户端的 VPS 备份作业的备份（{jobs}）：'
+                    "[platform.backup] 要写其中一个 job",
                 )
-            )
-        if "storage" not in catalog.apps or VPS_COPY_SIGNAL not in entry_signals(catalog, "storage"):
-            findings.append(
+            ]
+        signal = f"{job['name']}_copy_stale"
+        if "storage" not in catalog.apps or signal not in entry_signals(catalog, "storage"):
+            return [
                 Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "second_copy",
-                    f"Storage 的条目要在 app_only_signals 报 {VPS_COPY_SIGNAL}（它把 vps-copies 复制进自己的 R2 桶）",
+                    f"Storage 的条目要在 app_only_signals 报 {signal}（它把 {job['namespace']} 复制进自己的 R2 桶）",
                 )
-            )
-        return findings
+            ]
+        return []
     matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
     caller = matching[0].get("app") if len(matching) == 1 else None
     if isinstance(caller, str) and callers.get(caller) == copy["namespace"]:

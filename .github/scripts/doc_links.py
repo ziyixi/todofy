@@ -9,6 +9,14 @@ what they are given, so the tests feed them synthetic documents too.
   lower case, punctuation dropped, spaces as hyphens, a repeat suffixed -1, -2), or an explicit `<a id>`.
 - A code fence opens at the start of its own line and is closed: a ```lang joined to the end of a paragraph does not
   open a block on GitHub, and the next bare ``` then swallows the text and headings that follow it.
+- A repository path written as code (`tools/rules/rules.toml`, `docs/` or `storage/worker/src/drill.ts:12`) names a
+  tracked file or directory, from the repository root or from the document's directory or any directory above it (an
+  app's document names `worker/src/x.ts` from the app). Only a single path token is a path, and only when its first
+  part is a top-level directory of the repository: a glob, a placeholder (`handoff/<slug>.md`), a command or a path
+  Git ignores (`.dev.vars`, `node_modules/`) is not one. A paragraph that names a commit (`4ed50919`) refers to that
+  commit's tree, and the records of the past (docs/history.md, besides docs/history/) and the branches' working notes
+  (handoff/, whose follow-ups name paths that are yet to come or to go) are not checked. Neither is a mounted checkout:
+  its documents name the parent's files, which it cannot see.
 - The root AGENTS.md is the agents' index: it links every other AGENTS.md, and the README of every application
   directory (one with an app.toml) that has no AGENTS.md. Each AGENTS.md has a CLAUDE.md beside it that only imports
   it, because Claude Code reads CLAUDE.md while Codex and Antigravity read AGENTS.md; no CLAUDE.md stands alone.
@@ -35,6 +43,9 @@ from private_name_scan import shown
 
 ARCHIVE_PREFIX = "docs/history/"
 PRIVATE_PREFIX = "private/"
+# Living Markdown whose code-span paths are not checked: the history's index and the branches' working notes.
+PATH_RECORDS = ("docs/history.md",)
+PATH_NOTES_PREFIX = "handoff/"
 AGENTS = "AGENTS.md"
 CLAUDE = "CLAUDE.md"
 APP_DECLARATION = "app.toml"
@@ -52,6 +63,11 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 EXPLICIT_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 LINE_FRAGMENT = re.compile(r"L\d+(?:-L\d+)?")
+# A single-backtick code span, and a repository path as its whole text: path characters with at least one `/`, an
+# optional trailing `/`, and an optional line suffix (`:12`, `:12-20`, `#L12`).
+CODE_SPAN = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+CODE_PATH = re.compile(r"([A-Za-z0-9_.@-]+(?:/[A-Za-z0-9_.@+-]+)+)/?(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?)?")
+COMMIT = re.compile(r"`[0-9a-f]{7,40}`")
 
 
 def living_markdown(files: Iterable[str]) -> list[str]:
@@ -167,6 +183,65 @@ def link_problems(
     return problems
 
 
+def paragraphs(text: str) -> Iterable[list[tuple[int, str]]]:
+    """The numbered prose lines, a paragraph at a time: a blank line or a fenced block ends one."""
+    current: list[tuple[int, str]] = []
+    for number, line in prose_lines(text):
+        if current and (not line.strip() or number != current[-1][0] + 1):
+            yield current
+            current = []
+        if line.strip():
+            current.append((number, line))
+    if current:
+        yield current
+
+
+def code_paths(text: str, tops: set[str]) -> list[tuple[int, str, str]]:
+    """(line, code span, path) for each repository path a document writes as code outside fenced blocks: a span whose
+    whole text is one path whose first part is one of `tops`, in a paragraph that names no commit; never one into
+    private/."""
+    found = []
+    for paragraph in paragraphs(text):
+        if any(COMMIT.search(line) for _, line in paragraph):
+            continue
+        for number, line in paragraph:
+            for span in CODE_SPAN.findall(line):
+                match = CODE_PATH.fullmatch(span.strip())
+                if match is None or ".." in match[1].split("/"):
+                    continue
+                path = match[1]
+                top = path.split("/", 1)[0]
+                if top in tops and top != PRIVATE_PREFIX.rstrip("/"):
+                    found.append((number, span.strip(), path))
+    return found
+
+
+def path_candidates(document: str, path: str) -> list[str]:
+    """Where a code-span path may lead: the repository root, then the document's directory and each one above it."""
+    candidates = [path]
+    directory = posixpath.dirname(document)
+    while directory:
+        candidates.append(posixpath.join(directory, path))
+        directory = posixpath.dirname(directory)
+    return candidates
+
+
+def path_problems(
+    document: str, text: str, exists: Callable[[str], bool], tops: set[str], ignored: Callable[[str], bool]
+) -> list[str]:
+    """`path:line: why` for each repository path one document writes as code that names nothing tracked, from the root
+    or from any of its directories, and that Git does not ignore."""
+    if document in PATH_RECORDS or document.startswith(PATH_NOTES_PREFIX):
+        return []
+    problems = []
+    for number, span, path in code_paths(text, tops):
+        candidates = path_candidates(document, path)
+        if any(exists(candidate) for candidate in candidates) or any(ignored(candidate) for candidate in candidates):
+            continue
+        problems.append(f"{shown(document)}:{number}: `{shown(span)}` names no file or directory of the repository")
+    return problems
+
+
 def fence_problems(document: str, text: str) -> list[str]:
     """`path:line: why` for a fence joined to the end of a line, or one never closed."""
     problems = []
@@ -190,9 +265,17 @@ def directories(files: Iterable[str]) -> set[str]:
     return found
 
 
-def markdown_problems(files: list[str], read: Callable[[str], str], *, mounted: bool = False) -> list[str]:
-    """Link and fence problems of all living Markdown among the tracked files."""
+def markdown_problems(
+    files: list[str],
+    read: Callable[[str], str],
+    *,
+    mounted: bool = False,
+    ignored: Callable[[str], bool] = lambda path: False,
+) -> list[str]:
+    """Link, fence and code-span path problems of all living Markdown among the tracked files; `ignored` says whether
+    Git ignores a path. A `mounted` checkout's code-span paths are not checked."""
     known = set(files) | directories(files)
+    tops = {path.split("/", 1)[0] for path in files if "/" in path}
     cache: dict[str, str] = {}
 
     def cached(path: str) -> str:
@@ -205,7 +288,20 @@ def markdown_problems(files: list[str], read: Callable[[str], str], *, mounted: 
         text = cached(document)
         problems += fence_problems(document, text)
         problems += link_problems(document, text, known.__contains__, cached, mounted=mounted)
+        if not mounted:
+            problems += path_problems(document, text, known.__contains__, tops, ignored)
     return problems
+
+
+def git_ignored(repo: Path) -> Callable[[str], bool]:
+    """Whether the checkout's ignore rules match a path, as a file or as a directory (tracked or not)."""
+
+    command = ["git", "-C", str(repo), "check-ignore", "-q", "--no-index"]
+
+    def ignored(path: str) -> bool:
+        return any(subprocess.run([*command, name], check=False).returncode == 0 for name in (path, path + "/"))
+
+    return ignored
 
 
 def agent_index_problems(files: list[str], read: Callable[[str], str]) -> list[str]:
@@ -242,17 +338,24 @@ def agent_index_problems(files: list[str], read: Callable[[str], str]) -> list[s
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the link and fence problems of a checkout's living Markdown; 1 when there are any."""
+    """Print the link, fence and code-span path problems of a checkout's living Markdown; 1 when there are any."""
     workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     default_repo = Path(workspace) if workspace else Path(__file__).absolute().parents[2]
-    parser = argparse.ArgumentParser(description="Links, anchors and code fences of a checkout's living Markdown.")
+    parser = argparse.ArgumentParser(
+        description="Links, anchors, code fences and code-span paths of a checkout's living Markdown."
+    )
     parser.add_argument("--repo", type=Path, default=default_repo, help="the checkout")
     parser.add_argument("--mounted", action="store_true", help="the checkout is mounted inside another repository")
     args = parser.parse_args(argv)
     repo = args.repo if args.repo.is_absolute() or not workspace else (Path(workspace) / args.repo)
     listed = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=True, text=True)
     files = [path for path in listed.stdout.split("\0") if path and (repo / path).is_file()]
-    problems = markdown_problems(files, lambda path: (repo / path).read_text(errors="replace"), mounted=args.mounted)
+    problems = markdown_problems(
+        files,
+        lambda path: (repo / path).read_text(errors="replace"),
+        mounted=args.mounted,
+        ignored=git_ignored(repo),
+    )
     for problem in problems:
         print(problem)
     print(f"{len(problems)} problem(s) in {len(living_markdown(files))} living Markdown files", file=sys.stderr)

@@ -18,6 +18,7 @@ declaration), and `--check` refuses a stale one. No credentials, network calls o
 from __future__ import annotations
 
 import argparse
+import functools
 import graphlib
 import itertools
 import json
@@ -27,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import REPO, Catalog, CatalogError, fail, load_catalog
+from catalog import REPO, Catalog, CatalogError, fail, load_catalog, storage_job_copy
 
 DOC = "docs/rebuild.md"
 DOC_START = "<!-- BEGIN rebuild-plan -->"
@@ -195,9 +196,13 @@ def backup_cell(item: dict) -> str:
     return text + (f"，每 {item['every_hours']} 小时" if item.get("every_hours") else "")
 
 
-def copy_cell(item: dict) -> str:
+def copy_cell(item: dict, block: dict) -> str:
+    """An app's off-account copy: Storage's R2 copy of its VPS backup job's namespace, or its own Dropbox namespace."""
     if item.get("by") == "storage":
-        return "Storage 的 R2 桶（`vps-copies/`）"
+        job = storage_job_copy(block)
+        if job is None:
+            fail("second_copy job copy")
+        return f"Storage 的 R2 桶（`{job['namespace']}/`）"
     return f"Dropbox `{item['namespace']}`"
 
 
@@ -286,7 +291,7 @@ def doc_region(catalog: Catalog) -> str:
                     TARGETS.get(catalog.apps[app]["target"], catalog.apps[app]["target"]),
                     state_cell(block),
                     capability(block, "backup", backup_cell),
-                    capability(block, "second_copy", copy_cell),
+                    capability(block, "second_copy", functools.partial(copy_cell, block=block)),
                     capability(block, "restore_drill", drill_cell),
                 )
             )
