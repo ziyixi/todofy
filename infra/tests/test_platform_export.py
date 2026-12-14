@@ -49,6 +49,7 @@ class EncryptedBootstrap(unittest.TestCase):
         )
         self.env = {
             "VPS_BOOTSTRAP_CERT": self.pub.read_text(),
+            "VPS_BOOTSTRAP_CERT_SHA256": self.fingerprint,
             "RUNNER_TEMP": str(self.root),
             "HPKE_TOOL_BIN": self.hpke,
         }
@@ -105,6 +106,52 @@ class EncryptedBootstrap(unittest.TestCase):
             )
         run.assert_not_called()
         self.assertEqual(list(self.root.glob("*.hpke")), [])
+
+    def test_an_export_without_an_expected_fingerprint_is_refused_before_anything_is_read(self):
+        for expected in ("", "   ", None):
+            with self.subTest(expected=expected):
+                env = {**self.env, "VPS_BOOTSTRAP_CERT_SHA256": expected or ""}
+                if expected is None:
+                    del env["VPS_BOOTSTRAP_CERT_SHA256"]
+                self.assertEqual(platform_export.recipient_problem(env), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED")
+                with (
+                    patch.object(platform_export.subprocess, "run") as run,
+                    self.assertRaisesRegex(platform_export.ExportFailed, "^PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED$"),
+                ):
+                    platform_export.encrypted_export(
+                        self.session, env, lambda _: self.fail("unexpected request"), self.root
+                    )
+                run.assert_not_called()
+        self.assertEqual(list(self.root.glob("*.hpke")), [])
+        # No export requested (no recipient): nothing to check, with or without a fingerprint.
+        self.assertIsNone(platform_export.recipient_problem({}))
+        self.assertIsNone(platform_export.recipient_problem({"VPS_BOOTSTRAP_CERT_SHA256": self.fingerprint}))
+
+    def test_a_key_made_only_in_pipes_receives_and_opens_the_export(self):
+        """The owner's flow: keygen --priv - and public --priv - keep the private key off disk; decrypt reads it on
+        stdin. The fingerprint public prints is the one the export checks."""
+        keygen = subprocess.run([self.hpke, "keygen", "--priv", "-"], capture_output=True, check=False)
+        self.assertEqual(keygen.returncode, 0, keygen.stderr)
+        private_pem = keygen.stdout
+        self.assertIn(b"PRIVATE KEY", private_pem)
+        public = subprocess.run(
+            [self.hpke, "public", "--priv", "-"], input=private_pem, capture_output=True, check=False
+        )
+        self.assertEqual(public.returncode, 0, public.stderr)
+        self.assertNotIn(b"PRIVATE KEY", public.stdout + public.stderr)
+        self.assertEqual(public.stderr, keygen.stderr)
+        fingerprint = public.stderr.decode().strip().removeprefix("fingerprint=")
+        self.assertEqual(platform_export.recipient_fingerprint(public.stdout.decode()), fingerprint)
+        self.env.update({"VPS_BOOTSTRAP_CERT": public.stdout.decode(), "VPS_BOOTSTRAP_CERT_SHA256": fingerprint})
+        self.export()
+        decrypted = subprocess.run(
+            [self.hpke, "decrypt", "--priv", "/dev/stdin", "--in", str(self.root / "platform-bootstrap.hpke")],
+            input=private_pem,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(decrypted.returncode, 0, decrypted.stderr)
+        self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})
 
     def test_legacy_rsa_certificate_is_refused_fail_closed(self):
         legacy = {

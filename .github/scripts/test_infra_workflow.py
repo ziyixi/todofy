@@ -49,6 +49,12 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         # The handoff is off unless a dispatch asks for it.
         self.assertRegex(on, r"export_handoff:\n(?:        .+\n)*?        default: false\n        type: boolean\n")
+        # GitHub cannot require one input only with another: the description says so, and the script refuses an
+        # export without the fingerprint (platform_export.RECIPIENT_SHA256_REQUIRED).
+        self.assertRegex(on, r"export_recipient_sha256:\n        description: Required with export_handoff\. ")
+        self.assertEqual(
+            platform_export.recipient_problem({"VPS_BOOTSTRAP_CERT": "x"}), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED"
+        )
         self.assertRegex(on, r"expect:\n(?:        .+\n)*?        required: true\n")
         self.assertRegex(on, r"confirm_destructive:\n(?:        .+\n)*?        default: ''\n")
         for trigger in (

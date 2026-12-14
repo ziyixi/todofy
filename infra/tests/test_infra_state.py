@@ -1439,6 +1439,22 @@ class ApplyCommand(InfraTestCase):
         ):
             infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
 
+    def test_a_handoff_without_an_expected_fingerprint_refuses_before_the_apply_reads_anything(self):
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_WORKFLOW": "Infra apply",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "VPS_BOOTSTRAP_CERT": "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n",
+            "VPS_BOOTSTRAP_CERT_SHA256": "",
+        }
+        with (
+            mock.patch.object(infra_state, "require_apply_context"),
+            mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
+            self.assertRaisesRegex(infra_state.Refused, "^PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED$"),
+        ):
+            infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
+
     def test_export_platform_credentials_handoff_and_error_branch(self):
         session = mock.Mock()
         infra_state.export_platform_credentials(session, {})

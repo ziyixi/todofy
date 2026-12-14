@@ -45,9 +45,12 @@ ENVELOPE_MAGIC = b"TODOFY-HPKE-V1\n"
 REPO = Path(__file__).resolve().parents[2]
 _HPKE_TOOL_CACHE: dict[str, str] = {}
 
-# The dispatch's expected SHA-256 fingerprint of the raw HPKE public key bytes (as `bazel run //tools/hpke-tool --
-# fingerprint` prints it, colons optional); when set, a key with another fingerprint is refused before anything is read.
+# The dispatch's expected SHA-256 fingerprint of the raw HPKE public key bytes (as `hpke-tool fingerprint` or
+# `hpke-tool public` prints it, colons optional). Every export needs it: without one, or with a key of another
+# fingerprint, the export is refused before anything is read.
 FINGERPRINT_ENV = "VPS_BOOTSTRAP_CERT_SHA256"
+RECIPIENT_SHA256_REQUIRED = "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED"
+RECIPIENT_MISMATCH = "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
 
 
 def decode_recipient(pem_text: str) -> bytes:
@@ -75,16 +78,22 @@ def recipient_fingerprint(pem_text: str) -> str:
 
 
 def recipient_problem(env: dict[str, str]) -> str | None:
-    """PLATFORM_EXPORT_RECIPIENT_MISMATCH when an expected fingerprint is set and the key has another one."""
-    expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
+    """The fixed code that stops a requested export, or None.
+
+    An export is requested when VPS_BOOTSTRAP_CERT is set (infra-apply.yml sets it only for export_handoff). It must
+    name the fingerprint it expects: PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED when it names none,
+    PLATFORM_EXPORT_RECIPIENT_MISMATCH when the key is not a recipient key with that fingerprint."""
     recipient = env.get("VPS_BOOTSTRAP_CERT", "")
-    if not expected or not recipient:
+    if not recipient:
         return None
+    expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
+    if not expected:
+        return RECIPIENT_SHA256_REQUIRED
     try:
         actual = recipient_fingerprint(recipient)
     except ValueError:
-        return "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
-    return None if actual == expected else "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
+        return RECIPIENT_MISMATCH
+    return None if actual == expected else RECIPIENT_MISMATCH
 
 
 def _hpke_tool_binary(env: dict[str, str]) -> str:
@@ -189,8 +198,9 @@ def encrypted_export(
         decode_recipient(recipient)
     except ValueError:
         raise ExportFailed("Invalid bootstrap recipient") from None
-    if recipient_problem(env):
-        raise ExportFailed("PLATFORM_EXPORT_RECIPIENT_MISMATCH")
+    problem = recipient_problem(env)
+    if problem:
+        raise ExportFailed(problem)
     target = Path(env["RUNNER_TEMP"]) / ARTIFACTS[output_name]
     if target.exists():
         raise FileExistsError(str(target))
