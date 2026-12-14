@@ -459,7 +459,7 @@ export function roundCases(): void {
       // last failure is its first.
       const cases: [unknown, GuardCode][] = [
         [undefined, 'plan_incomplete'],
-        [draft({ params: { hours: 2 } }), 'invalid_input'],
+        [draft({ params: { hours: 2 } }), 'plan_out_of_bounds'],
         [draft({ type: 'runtime_op', op: 'shed', target: 'mail-hero' }), 'op_not_allowed'],
       ];
       for (const [plan, refusal] of cases) {

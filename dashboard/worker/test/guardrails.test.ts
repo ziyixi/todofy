@@ -253,6 +253,7 @@ const ALL_CODES = [
   'target_missing',
   'no_run',
   'owner_question',
+  'plan_out_of_bounds',
   'attempts_exhausted',
   'cap_exhausted',
   'opposite_op',

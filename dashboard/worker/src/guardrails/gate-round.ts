@@ -349,7 +349,7 @@ export abstract class GuardRound extends GuardBase {
     )
       return 'opposite_op';
     if (kind === 'proposal' && sealed === null) return 'plan_incomplete';
-    if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return 'invalid_input';
+    if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return 'plan_out_of_bounds';
     const allowed = this.allowedOps(policy, item);
     if (kind === 'proposal') {
       const dry = decide({ ...item, state: 'in_progress' }, { kind: 'escalate', plan: sealed }, 'agent', now, {
@@ -456,7 +456,7 @@ export abstract class GuardRound extends GuardBase {
 
   private escalation(policy: OpsPolicy, { input, item, rule, sealed }: UpdateAsk, now: number): GuardCode | UpdateStep {
     if (sealed === null) return 'plan_incomplete';
-    if (!this.planBounded(policy, sealed, rule)) return 'invalid_input';
+    if (!this.planBounded(policy, sealed, rule)) return 'plan_out_of_bounds';
     const proposal = this.proposalOp(policy, rule, sealed);
     const denied =
       rule === null || proposal === null
@@ -889,7 +889,7 @@ export abstract class GuardRound extends GuardBase {
       sealed === null
         ? 'plan_incomplete'
         : !this.planBounded(policy, sealed, rule)
-          ? 'invalid_input'
+          ? 'plan_out_of_bounds'
           : rule === null || proposal === null
             ? null
             : this.proposalDenied(policy, { item, op: proposal, leaseId: lockId }, rule, now);

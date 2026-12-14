@@ -845,7 +845,9 @@ repository, and the private gate (`private-check.yml`) the pinned private Worker
 entrypoint, which runs a catalog operation for its caller. A call's input is read strictly with its schema
 (`invalid_input`); HomeState answers it through the guardrails (§14, `worker/src/ops-calls.ts`), refuses every call
 while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
-and, for what only Home takes, Home's relative path. Nothing calls it until Personal MCP's ops tools bind it.
+and, for what only Home takes, Home's relative path. The agent's item event names the field that does not fit its kind
+(`reason_missing`, `reason_not_allowed`, `plan_missing`, `plan_not_allowed`), and a plan whose runtime options carry
+parameters their operation does not take, or hours past the rule's bound, is `plan_out_of_bounds`. Nothing calls it until Personal MCP's ops tools bind it.
 
 | Role | Methods (the MCP tools) |
 | --- | --- |

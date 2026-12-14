@@ -367,7 +367,7 @@ export function ruleCases(): void {
             plan: draft({}, [pause({ hours: 20 })]),
           }),
         ),
-      ).toBe('invalid_input');
+      ).toBe('plan_out_of_bounds');
       const item = newItem(h, 'synthetic_stuck');
       expect(
         code(
@@ -395,7 +395,7 @@ export function ruleCases(): void {
         );
       };
       // Through ops_item_update: within the rule's hours, and an attempt of the rule and an operation of the round.
-      expect(await escalate(draft(pause({ hours: 20 })), ROUND + MINUTE)).toBe('invalid_input');
+      expect(await escalate(draft(pause({ hours: 20 })), ROUND + MINUTE)).toBe('plan_out_of_bounds');
       expect(await escalate(draft(pause({})), ROUND + MINUTE)).toBe('ok');
       expect(h.readRows('SELECT kind, rule_id, lease_id, state FROM ops_runs')).toEqual([
         { kind: 'proposal', rule_id: 'R-mail-hero-45', lease_id: lease.lease_id, state: 'proposed' },
@@ -500,8 +500,8 @@ export function ruleCases(): void {
           draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 21 } }),
           'R-mail-hero-47',
         ),
-      ).toBe('invalid_input');
-      expect(await update(started, draft({ params: { hours: 2 } }), 'R-mail-hero-47')).toBe('invalid_input');
+      ).toBe('plan_out_of_bounds');
+      expect(await update(started, draft({ params: { hours: 2 } }), 'R-mail-hero-47')).toBe('plan_out_of_bounds');
       expect(
         await update(
           started,
