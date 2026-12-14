@@ -1,8 +1,9 @@
 # Say why a failed scheduled job ended on Fleet's job-failure signal
 
 Branch: claude/project-thread-3qzqb2
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -34,3 +35,5 @@ Updated: 2026-12-14
 
 - Local: `platform/tests/observer/test_discovery.py` 13 passed; Fleet worker vitest 116 passed; tsc, ESLint, Prettier
   and ruff clean; proto schemas match the IDL.
+- The branch's `CI gate` passed (Bazel node, python, workerd, container and check shards; the platform image build;
+  the clean host install and restore).
