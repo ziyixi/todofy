@@ -54,9 +54,15 @@ def preflight(bundle: str | Path) -> str:
     for name in (
         "k3s.service",
         "cloudflared-platform.service",
+        "cloudflared-platform@.service",
+        "cloudflared-platform-upgrade.path",
+        "cloudflared-platform-upgrade.service",
     ):
+        unit_source = Path(bundle) / "units" / name
+        if not unit_source.exists():
+            continue
         destination = host.real_path(Path("/etc/systemd/system") / name)
-        desired = (Path(bundle) / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared).encode()
+        desired = unit_source.read_text().replace("@CLOUDFLARED@", cloudflared).encode()
         if destination.exists():
             require(
                 destination.is_file() and destination.read_bytes() == desired,
