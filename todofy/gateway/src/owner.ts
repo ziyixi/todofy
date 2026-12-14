@@ -13,6 +13,7 @@
  * Errors of the API are google.rpc.Status bodies (proto/todofy/ui/v1/errors.proto, common/errors/v1), logged as
  * one line with the request ID, status and reason only. Every response leaves with the private headers.
  */
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { accessRelogin } from '@ziyixi/edge-auth';
 import type { RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { RpcError } from '@ziyixi/proto/rpc-status';
@@ -71,7 +72,7 @@ async function route(ctx: Context): Promise<Response> {
   if (path === '/api/v1' || path.startsWith(API_PREFIX)) return apiResponse(ctx, owner);
   if (path === '/api' || path.startsWith('/api/')) return statusResponse(ctx, uiError('NOT_FOUND'));
   // Unknown paths fall back to index.html (not_found_handling = single-page-application).
-  return ctx.env.ASSETS.fetch(ctx.request);
+  return withShellApps(await ctx.env.ASSETS.fetch(ctx.request), ctx.env.SHELL);
 }
 
 /** The answer to a request authentication refused; rethrows anything that is not an HttpError. */

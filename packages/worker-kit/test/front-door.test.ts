@@ -70,15 +70,14 @@ function frontDoor(
         },
       }),
     },
-    assets: (e) =>
-      ({
-        fetch: (input: RequestInfo | URL) => {
-          if (e.assetsFail === true) return Promise.reject(new Error('assets down'));
-          const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-          const type = path.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8';
-          return Promise.resolve(new Response('file', { headers: { 'content-type': type } }));
-        },
-      }) as unknown as Fetcher,
+    assets: (e) => ({
+      fetch: (request: Request) => {
+        if (e.assetsFail === true) return Promise.reject(new Error('assets down'));
+        const path = new URL(request.url).pathname;
+        const type = path.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8';
+        return Promise.resolve(new Response('file', { headers: { 'content-type': type } }));
+      },
+    }),
     devClock: (e) =>
       e.manualAlarms
         ? {

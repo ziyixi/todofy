@@ -14,6 +14,7 @@ worker_package(
         "backup-kit",
         "edge-auth",
         "ops-kit",
+        "ui-shell",
     ],
     lint_data = ["//links/tools:restore_types"],
     protos = WORKER_PROTOS + [

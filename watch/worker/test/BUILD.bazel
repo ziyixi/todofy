@@ -354,7 +354,10 @@ proto_vitest_test(
 js_library(
     name = "runtime_helpers",
     # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
-    data = ["//watch/worker:worker_kit_types_link"],
+    data = [
+        "//watch/worker:ui_shell_types_link",
+        "//watch/worker:worker_kit_types_link",
+    ],
     srcs = [
         ":runtime/fake-net.ts",
         ":runtime/harness.ts",

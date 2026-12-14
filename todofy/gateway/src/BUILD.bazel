@@ -61,6 +61,7 @@ ts_source_library(
     ],
     deps = [
         "//packages/edge-auth:lib",
+        "//packages/ui-shell:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
@@ -154,6 +155,7 @@ ts_source_library(
         ":module_group_0",
         ":ui",
         ":warm",
+        "//packages/ui-shell:lib",
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",
     ],

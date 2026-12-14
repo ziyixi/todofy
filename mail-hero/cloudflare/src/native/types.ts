@@ -1,3 +1,4 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 
 export interface Env {
@@ -8,6 +9,8 @@ export interface Env {
   BACKUP_COPIES?: BackupObjects;
   COORDINATOR: DurableObjectNamespace;
   ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  SHELL?: ShellAppsSource;
   // RECEIVE_ADDRESS, ACCESS_OWNER and ACCESS_OWNER_ALIASES are Worker secrets in production (deploy/deploy-vars.mjs
   // --secrets-file) and .dev.vars entries locally; the Worker reads them like any var.
   RECEIVE_ADDRESS: string;

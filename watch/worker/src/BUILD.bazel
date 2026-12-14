@@ -584,6 +584,7 @@ ts_source_library(
         ":limits",
         ":module_group_39",
         ":reasons",
+        "//packages/ui-shell:lib",
         "//packages/worker-kit:lib",
     ],
 )

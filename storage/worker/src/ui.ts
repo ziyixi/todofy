@@ -7,6 +7,7 @@ import tokens from '@ziyixi/ui-tokens/tokens.css';
 import shell from '@ziyixi/ui-shell/shell.css';
 import kit from '@ziyixi/ui-kit/kit.css';
 import { switcherHtml } from '@ziyixi/ui-shell/markup';
+import type { ShellApp } from '@ziyixi/ui-shell/rows';
 
 const OWN_STYLE = String.raw`
 :root{--bg:var(--pc-bg);--surface:var(--pc-surface);--surface-2:var(--pc-surface-2);--fg:var(--pc-fg);
@@ -98,13 +99,16 @@ form.create{grid-template-columns:1fr}
 
 const STYLE = tokens + shell + kit + OWN_STYLE;
 
-/** The console's one document; the switcher links each app in the zone of `hostname`, the request's host. */
-export function page(hostname: string): string {
+/**
+ * The console's one document; the switcher links each app in the zone of `hostname`, the request's host, and lists the
+ * private apps' rows `extra` (from Home) with the public ones.
+ */
+export function page(hostname: string, extra: readonly ShellApp[] = []): string {
   return `<!doctype html>
 <html lang="zh-CN" data-color-scheme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>概览 · 存储</title>
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)"><style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body>
-<header class="pc-appbar top"><div class="pc-appbar-inner">${switcherHtml({ current: 'storage', here: { hostname } })}
+<header class="pc-appbar top"><div class="pc-appbar-inner">${switcherHtml({ current: 'storage', here: { hostname }, extra })}
 <nav class="pc-tabs tabs" aria-label="视图"><a class="pc-tab" href="#overview">概览</a><a class="pc-tab" href="#keys">密钥</a><a class="pc-tab" href="#activity">活动</a></nav>
 <div class="pc-appbar-end"><span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button></div></div></header>
 <main><div class="page-head"><h1 id="view-title">概览</h1>

@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "links" (../../wrangler.toml, ../../docs/design.md §7).
  */
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { LinksBackup } from './backup-alarm.ts';
 
@@ -8,6 +9,8 @@ export interface Env {
   readonly DB: D1Database;
   /** The launcher's static files (web/dist); the Worker serves its index for /_/ and /_/k/... itself. */
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   /** The private bucket links-backups: the daily backup (backup-runner.ts); none runs without it (local dev). */
   readonly BACKUPS?: R2Bucket;
   /** The LinksBackup object whose Alarm runs the backup (backup-alarm.ts); none runs without it (local dev). */

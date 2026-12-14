@@ -66,12 +66,41 @@ vitest_test(
     tests = [":markup.test.ts"],
 )
 
+vitest_test(
+    name = "rows_test",
+    data = [
+        "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:package_metadata",
+        "//packages/ui-shell/src:lib",
+    ],
+    project = "packages/ui-shell",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":rows.test.ts"],
+)
+
+vitest_test(
+    name = "inject_test",
+    data = [
+        "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:node_modules/jsdom",
+        "//packages/ui-shell:package_metadata",
+        "//packages/ui-shell/src:lib",
+    ],
+    project = "packages/ui-shell",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":inject.test.ts"],
+)
+
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
         ":apps_test",
+        ":inject_test",
         ":markup_test",
+        ":rows_test",
         ":suite_test",
         ":switcher_test",
     ],
@@ -98,7 +127,9 @@ copied_source_files(
     name = "typecheck_sources",
     srcs = [
         ":apps.test.ts",
+        ":inject.test.ts",
         ":markup.test.ts",
+        ":rows.test.ts",
         ":suite.test.ts",
         ":switcher.test.ts",
     ],

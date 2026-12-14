@@ -58,6 +58,7 @@ worker_artifact(
         "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
         "//mailsort/worker:edge_auth_types_link",
+        "//mailsort/worker:ui_shell_types_link",
         "//mailsort/worker:worker_kit_types_link",
         "//mailsort/worker:model_router_client_types_link",
         "//mailsort/worker:proto_types_link",

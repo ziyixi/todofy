@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "recall" (../../wrangler.toml, ../../docs/design.md §2).
  */
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { RecallState } from './state.ts';
 
 /** The name of the single RecallState instance. */
@@ -15,6 +16,8 @@ export interface Env {
   readonly STORE: R2Bucket;
   /** The UI's static files (web/dist). */
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
 
   // vars (committed in ../../wrangler.toml; BUILD_SHA added at deploy by deploy/deploy-vars.mjs)
   /** The app's host, recall.ziyixi.science: the CSRF Origin, and a host recall never records. */

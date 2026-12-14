@@ -98,7 +98,7 @@ test('the top level is the production Worker: known keys only, no workers.dev or
   assert.match(config.account_id, /^[a-f0-9]{32}$/);
 });
 
-test("one service binding: Storage's create-only BackupObjects for the backup's second copy, in links-copies", () => {
+test("two service bindings: Storage's create-only BackupObjects in links-copies, and Home's app switcher rows", () => {
   assert.deepEqual(config.services, [
     {
       binding: 'BACKUP_COPIES',
@@ -106,6 +106,7 @@ test("one service binding: Storage's create-only BackupObjects for the backup's 
       entrypoint: 'BackupObjects',
       props: { app: 'links', namespace: 'links-copies' },
     },
+    { binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' },
   ]);
 });
 

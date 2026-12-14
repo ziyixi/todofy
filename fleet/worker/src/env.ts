@@ -1,7 +1,10 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { FleetState } from './state.ts';
 export interface Env {
   readonly FLEET: DurableObjectNamespace<FleetState>;
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   readonly PUBLIC_HOST: string;
   readonly ACCESS_ISSUER: string;
   readonly ACCESS_AUDIENCE: string;

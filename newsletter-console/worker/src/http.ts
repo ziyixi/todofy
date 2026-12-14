@@ -5,6 +5,7 @@
  * Newsletter's SQLite database is the record and Newsletter answers every method itself; this Worker only transports
  * the owner's reads to it (contracts/newsletter-ui-v1/README.md) and holds no data and no credential of its own.
  */
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_HEADER,
@@ -193,7 +194,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (url.pathname.startsWith('/api/')) {
     return withPrivateHeaders(new Response('Not found', { status: 404 }));
   }
-  const asset = await env.ASSETS.fetch(request);
+  const asset = await withShellApps(await env.ASSETS.fetch(request), env.SHELL);
   // Only a 200 that is not the single-page fallback (index.html) may be cached.
   const cacheable =
     url.pathname.startsWith('/assets/') &&

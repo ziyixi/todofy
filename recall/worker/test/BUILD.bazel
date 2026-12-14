@@ -462,6 +462,7 @@ js_library(
     # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
     data = [
         "//recall/worker:ops_kit_types_link",
+        "//recall/worker:ui_shell_types_link",
         "//recall/worker:worker_kit_types_link",
     ],
     srcs = [

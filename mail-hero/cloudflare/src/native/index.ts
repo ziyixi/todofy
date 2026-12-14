@@ -1,3 +1,4 @@
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { accessRelogin } from '@ziyixi/edge-auth';
 import { BACKUP_PREFIX, handleBackupAPI } from './backup';
 import type { Env } from './types';
@@ -36,7 +37,7 @@ export async function fetchHandler(request: Request, env: Env): Promise<Response
     }
     // Authentication happens before every asset, including SPA fallback. Disabling
     // workers.dev and preview URLs is additional protection, not the auth boundary.
-    return privateResponse(await env.ASSETS.fetch(request));
+    return privateResponse(await withShellApps(await env.ASSETS.fetch(request), env.SHELL));
   } catch (error) {
     if (error instanceof AccessRefused) {
       // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).

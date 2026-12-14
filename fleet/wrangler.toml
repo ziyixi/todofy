@@ -25,6 +25,13 @@ new_sqlite_classes = ["FleetState"]
 [observability]
 enabled = true
 
+# Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
+# into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 PUBLIC_HOST = "fleet.ziyixi.science"
 # Public navigation only; web/vite.config.ts reads these at build time. They are

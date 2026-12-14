@@ -3,6 +3,7 @@
  * share), then the library site answers from the built assets (../../web, `[assets]` in ../../wrangler.toml). It has
  * no API and keeps no data: every page is static, read-only and the same for every request.
  */
+import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { accessRelogin, createOwnerAppAuth, STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
 import type { Env } from './env.ts';
 
@@ -53,5 +54,5 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return withPrivateHeaders(text(405, 'Method not allowed', { allow: 'GET, HEAD' }));
   }
   // The single-page site: an unknown path answers index.html (not_found_handling), the router reads the hash.
-  return withPrivateHeaders(await env.ASSETS.fetch(request), { csp: STRICT_CSP });
+  return withPrivateHeaders(await withShellApps(await env.ASSETS.fetch(request), env.SHELL), { csp: STRICT_CSP });
 }
