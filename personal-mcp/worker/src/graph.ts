@@ -94,7 +94,9 @@ const filterFields = {
   include_refuted: z
     .boolean()
     .default(false)
-    .describe('Also links whose evidence says the relation does not hold, or does not say.'),
+    .describe(
+      'Also links whose evidence says the relation does not hold (ended: true when it held and then ended, with ended_year when known), or does not say.',
+    ),
   min_confidence: z.number().min(0).max(1).optional().describe('Only links at least this confident, 0 to 1.'),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

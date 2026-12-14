@@ -192,6 +192,25 @@ it('passes technologies, places and the general relations through', async () => 
   ]);
 });
 
+it('passes on whether a refuted link ended, and when', async () => {
+  const client = tools({
+    listEntityLinks: {
+      replica: REPLICA,
+      next_page_token: '',
+      entity: entity(ACME, 'Synthetic Acme'),
+      edges: [
+        { ...LINK, polarity: 'refutes', support_clusters: 0, refute_clusters: 1, ended: true, ended_year: 2000 },
+        { ...LINK, edge_id: `${'f'.repeat(32)}`, polarity: 'refutes', support_clusters: 0, refute_clusters: 1 },
+      ],
+    },
+  });
+  const links = await client.call('graph_links', { entity_id: ACME, include_refuted: true });
+  const edges = (links.result?.structuredContent as { edges: Record<string, unknown>[] }).edges;
+  expect(edges[0]).toMatchObject({ polarity: 'refutes', ended: true, ended_year: 2000 });
+  expect(edges[1]).not.toHaveProperty('ended');
+  expect(edges[1]).not.toHaveProperty('ended_year');
+});
+
 it('finds paths and lists recent links with their defaults', async () => {
   const client = tools({
     findPaths: { replica: REPLICA, paths: [{ edges: [LINK], path_score: 0.41 }] },
