@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { REPORT_CHARS, REPORTS_KEPT, RunReportStore, registerRunReportTools } from '../src/run-reports.ts';
+import {
+  BRIEF_REPORTS,
+  REPORT_CHARS,
+  REPORTS_KEPT,
+  RUN_KINDS,
+  RunReportStore,
+  registerRunReportTools,
+} from '../src/run-reports.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
 
 function setup() {
@@ -75,4 +82,17 @@ it('validates the tool input and answers whether the report was recorded', async
     const answer = await call('run_report', bad);
     expect(answer.result?.isError || answer.error !== undefined).toBe(true);
   }
+});
+
+it("relays one Monday's report from every scheduled run", () => {
+  const { store } = setup();
+  RUN_KINDS.forEach((run, index) => {
+    const at = new Date(Date.parse('2026-12-21T21:00:00Z') + index * 3_600_000);
+    expect(store.report({ run, day: '2026-12-21', summary: `Synthetic report of ${run}.` }, at)).toMatchObject({
+      recorded: true,
+    });
+  });
+  expect(BRIEF_REPORTS).toBeGreaterThan(RUN_KINDS.length);
+  const relayed = store.since('2026-12-21T00:00:00Z');
+  expect(relayed.map((report) => report.run)).toEqual([...RUN_KINDS].reverse());
 });

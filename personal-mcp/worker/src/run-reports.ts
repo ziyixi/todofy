@@ -10,13 +10,23 @@ import { z } from 'zod';
 
 export type RunReportStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
-/** The scheduled runs that report: the weekly dependency upgrade run. */
-export const RUN_KINDS = ['dependency_upgrade'] as const;
+/**
+ * The scheduled runs that report: the weekly dependency upgrade (docs/dependency-upgrades.md), rules audit
+ * (docs/rules-audit.md), CI health (docs/ci-health.md) and branch hygiene (docs/branch-hygiene.md) runs, and the
+ * monthly security recheck (its runbook is private).
+ */
+export const RUN_KINDS = [
+  'dependency_upgrade',
+  'rules_audit',
+  'ci_health',
+  'branch_hygiene',
+  'security_recheck',
+] as const;
 export const REPORT_CHARS = 600;
 /** Reports kept per run, newest days first. */
 export const REPORTS_KEPT = 60;
-/** How many reports the morning brief relays at most, newest first. */
-export const BRIEF_REPORTS = 4;
+/** How many reports the morning brief relays at most, newest first: every run's of one Monday fit. */
+export const BRIEF_REPORTS = RUN_KINDS.length + 1;
 /** A report's day is at most this many days from the day it is left. */
 const DAY_SLACK = 2;
 const DAY_MS = 86_400_000;
