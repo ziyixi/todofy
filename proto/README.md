@@ -201,15 +201,9 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 read = from_wire(pb.SetGuardInput, json.loads(text), strict=True)  # an input: strict
 ```
 
-The source is not editable on purpose: todofy-core imports the package, so it is in Todofy's
-`[project] dependencies`, and `pywrangler sync` vendors it into `python_modules/` from this same source
-(`pylock.toml` lists it as a directory). pywrangler builds that wheel inside Pyodide, which cannot start
-processes; the backend then only verifies the stamp (which `uv sync` on the host already made current, so
-`uv sync` runs first) and copies files. pywrangler re-syncs only when `pyproject.toml` or `pylock.toml`
-change, so Todofy's runtime test harness compares the vendored copy with the installed one and forces a
-sync when they differ (after running `ensure.mjs`); for `pywrangler dev` by hand after an IDL
-change, run `uv run pywrangler sync --force`. If Pyodide's build still reports that the generated code is
-not current, run `pnpm run ensure` here and retry.
+The source is installed non-editably through the workspace `uv.lock` for Python consumers (host tests, tools and
+VPS services). Its build backend verifies the materialized stamp (populated by `node proto/tools/ensure.mjs` or Bazel)
+and copies the generated Python modules without invoking Buf/protoc during package installation.
 
 ### Editors
 

@@ -84,7 +84,7 @@ def apply(value: dict) -> None:
 def secrets(profile: dict, private: dict) -> None:
     namespace = profile["namespace"]
     items = []
-    environments = (
+    environments: list[tuple[str, dict[str, str]]] = [
         ("newsletter-settings", private["newsletter_env"]),
         ("newsletter-trigger", private["trigger_env"]),
         ("platform-settings", private["platform_env"]),
@@ -95,7 +95,9 @@ def secrets(profile: dict, private: dict) -> None:
                 "FLEET_REPORT_URL": "https://" + profile["fleet_host"] + "/api/internal/fleet/v1/receipt",
             },
         ),
-    )
+    ]
+    if private.get("services_connector_token"):
+        environments.append(("platform-services-tunnel", {"token": private["services_connector_token"]}))
     for name, variables in environments:
         items.append(
             {
@@ -199,10 +201,18 @@ def restore_state(
     return result["outcome"]
 
 
-def held_runtime(bundle: str | Path, namespace: str) -> None:
+def held_runtime(bundle: str | Path, namespace: str, *, services_tunnel_enabled: bool = True) -> None:
     runtime = read_json(Path(bundle) / "runtime.json")
+    if not services_tunnel_enabled:
+        for item in runtime["items"]:
+            if item.get("kind") == "Deployment" and item.get("metadata", {}).get("name") == "platform-services-tunnel":
+                item.setdefault("spec", {})["replicas"] = 0
     apply(runtime)
-    names = [item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"]
+    names = [
+        item["metadata"]["name"]
+        for item in runtime["items"]
+        if item["kind"] == "Deployment" and int(item.get("spec", {}).get("replicas", 1)) > 0
+    ]
     for name in names:
         kubectl(
             [
@@ -217,6 +227,25 @@ def held_runtime(bundle: str | Path, namespace: str) -> None:
         )
 
 
+def _install_connector_slots(bundle: Path, cloudflared: str) -> None:
+    """Initialize A/B connector slot directories, env files, active-slot marker, and upgrade helper."""
+    base = Path(cloudflared).parent
+    slots = base / "slots"
+    directory(slots, mode=0o755)
+    for slot, port in (("a", 2001), ("b", 2002)):
+        slot_dir = slots / slot
+        directory(slot_dir, mode=0o755)
+        write_file(slot_dir / "slot.env", f"METRICS_ADDR=127.0.0.1:{port}\n".encode(), mode=0o644, replace=True)
+    source_binary = Path(cloudflared)
+    if source_binary.is_file():
+        write_file(slots / "a" / "cloudflared", source_binary.read_bytes(), mode=0o755, replace=True)
+    write_file(base / "active-slot", b"a\n", mode=0o644, replace=True)
+    helper = bundle / "installer" / "connector_upgrade.py"
+    if helper.is_file():
+        write_file(base / "upgrade-connector.py", helper.read_bytes(), mode=0o755, replace=True)
+    directory(Path("/var/lib/personal-cloud/connector-upgrade"), mode=0o755)
+
+
 def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
     bundle = Path(bundle)
     connector_directory = Path("/etc/cloudflared")
@@ -227,11 +256,26 @@ def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
         "CONNECTOR_DIRECTORY_INVALID",
     )
     write_file("/etc/cloudflared/platform-token", private["connector_token"].encode())
-    for name in ("cloudflared-platform.service",):
-        text = (bundle / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared)
+    _install_connector_slots(bundle, cloudflared)
+    for name in (
+        "cloudflared-platform.service",
+        "cloudflared-platform@.service",
+        "cloudflared-platform-upgrade.path",
+        "cloudflared-platform-upgrade.service",
+    ):
+        unit_file = bundle / "units" / name
+        if not unit_file.is_file():
+            continue
+        text = unit_file.read_text().replace("@CLOUDFLARED@", cloudflared)
         write_file(Path("/etc/systemd/system") / name, text.encode(), mode=0o644)
     command(["systemctl", "daemon-reload"])
     command(
-        ["systemctl", "enable", "--now", "cloudflared-platform.service"],
+        [
+            "systemctl",
+            "enable",
+            "--now",
+            "cloudflared-platform@a.service",
+            "cloudflared-platform-upgrade.path",
+        ],
         timeout=45,
     )

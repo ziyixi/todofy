@@ -58,7 +58,7 @@ class BootstrapTests(unittest.TestCase):
             "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
         }
         runtime = prepare.render(ROOT, SHA, images)
-        self.assertEqual(len(runtime["items"]), 14)
+        self.assertEqual(len(runtime["items"]), 15)
         configured = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-runtime-config")
         self.assertEqual(
             {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},
@@ -932,6 +932,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(os, "geteuid", return_value=0),
             patch.object(host, "complete_bootstrap") as complete,
             patch.object(cluster, "Path", side_effect=path),
+            patch.object(cluster, "directory"),
             patch.object(cluster, "write_file"),
             patch.object(
                 cluster,
@@ -952,7 +953,13 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             startup = command.call_args_list[-1]
             self.assertEqual(
                 startup.args[0],
-                ["systemctl", "enable", "--now", "cloudflared-platform.service"],
+                [
+                    "systemctl",
+                    "enable",
+                    "--now",
+                    "cloudflared-platform@a.service",
+                    "cloudflared-platform-upgrade.path",
+                ],
             )
             self.assertGreater(startup.kwargs["timeout"], 15)
             install.install(bundle, private_path)
@@ -1066,6 +1073,100 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 marker.chmod(0o644)
                 with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
+
+    def test_optional_services_connector_token_writes_tunnel_secret_and_scales_runtime_deployment(self):
+        runtime = prepare.render(ROOT, SHA, IMAGES)
+        tunnels = [
+            item
+            for item in runtime["items"]
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+        ]
+        self.assertEqual(len(tunnels), 1)
+        deployment = tunnels[0]
+        self.assertEqual(deployment["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(deployment["spec"]["replicas"], 2)
+        self.assertEqual(deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"], 0)
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        self.assertEqual(
+            container["env"][0]["valueFrom"]["secretKeyRef"],
+            {"name": "platform-services-tunnel", "key": "token", "optional": False},
+        )
+
+        allowed = prepare.allowed_keys(ROOT)
+        path, private = self.private()
+        accepted_without = config.credentials(path, allowed)
+        self.assertNotIn("services_connector_token", accepted_without)
+        with patch.object(cluster, "apply") as apply_mock:
+            cluster.secrets(
+                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
+                accepted_without,
+            )
+        self.assertNotIn(
+            "platform-services-tunnel",
+            {item["metadata"]["name"] for item in apply_mock.call_args.args[0]["items"]},
+        )
+
+        bundle = self.base / "tunnel-bundle"
+        with patch.object(prepare, "render", return_value=runtime):
+            prepare.prepare(ROOT, SHA, IMAGES, bundle)
+
+        with (
+            patch.object(cluster, "apply") as apply_mock,
+            patch.object(cluster, "kubectl") as rollout_mock,
+        ):
+            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=False)
+            applied_tunnel = next(
+                item
+                for item in apply_mock.call_args.args[0]["items"]
+                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+            )
+            self.assertEqual(applied_tunnel["spec"]["replicas"], 0)
+            self.assertFalse(
+                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
+            )
+
+        private["services_connector_token"] = "s" * 80
+        path.write_text(json.dumps(private))
+        accepted_with = config.credentials(path, allowed)
+        self.assertEqual(accepted_with["services_connector_token"], "s" * 80)
+        with patch.object(cluster, "apply") as apply_mock:
+            cluster.secrets(
+                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
+                accepted_with,
+            )
+        tunnel_secrets = [
+            item
+            for item in apply_mock.call_args.args[0]["items"]
+            if item["metadata"]["name"] == "platform-services-tunnel"
+        ]
+        import base64
+
+        self.assertEqual(len(tunnel_secrets), 1)
+        self.assertEqual(
+            tunnel_secrets[0]["data"],
+            {"token": base64.b64encode(("s" * 80).encode()).decode()},
+        )
+
+        with (
+            patch.object(cluster, "apply") as apply_mock,
+            patch.object(cluster, "kubectl") as rollout_mock,
+        ):
+            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=True)
+            applied_tunnel = next(
+                item
+                for item in apply_mock.call_args.args[0]["items"]
+                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+            )
+            self.assertEqual(applied_tunnel["spec"]["replicas"], 2)
+            self.assertTrue(
+                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
+            )
+
+        private["services_connector_token"] = "bad\ntoken"
+        path.write_text(json.dumps(private))
+        with self.assertRaisesRegex(config.BootstrapError, "SERVICES_CONNECTOR_CREDENTIAL_INVALID"):
+            config.credentials(path, allowed)
 
     def test_legacy_units_are_disabled_after_preservation_without_removing_state(self):
         responses = [

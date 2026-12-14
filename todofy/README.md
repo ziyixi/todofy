@@ -8,7 +8,7 @@ bazel test //todofy:check
 bazel build //todofy
 ```
 
-The TypeScript gateway owns host routing, Access/CSRF, machine credentials, static UI and cron. The private Python
+The TypeScript gateway owns host routing, Access/CSRF, machine credentials, static UI and cron. The private TypeScript
 Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go to its private R2 bucket. See the
 [architecture diagram](architecture-diagram.md) and [gateway contract](docs/gateway-contract.md).
 
@@ -51,13 +51,13 @@ maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its o
 
 Each day's stored summary, with that day's recommendation, is also copied into the owner's notes: one document per UTC
 day in Todofy's own archive notebook, through the notes application's `ArchiveDocument` on the core's `NOTES_ARCHIVE`
-binding (runtime/notes_archive.py). The alarm loop looks at most every 30 minutes and sends only a changed copy;
+binding (worker/src/runtime/notes-archive.ts). The alarm loop looks at most every 30 minutes and sends only a changed copy;
 failures back off and never touch reports, the newsletter or Mail. Without the binding nothing is sent.
 
 CI selects actual dependencies and publishes the tested core/gateway/UI archive. The core deploys before the gateway;
 Tasks deploys afterwards. Require matching main publication and Personal cloud reconcile. See
 [CI/CD](docs/ci-cd.md), [developer notes](docs/dev-notes.md) and [verification](docs/verification.md).
 
-`worker/todofy/core/` contains pure rules; `worker/todofy/runtime/` contains the DO, SQL, scheduling and model bridge.
+`worker/src/core/` contains pure rules; `worker/src/runtime/` contains the DO, SQL, scheduling and model bridge.
 `gateway/` and `web/` own transport and UI; `migrations/`, `tools/`, `deploy/` and `docs/` hold schema, operations and
-runbooks. The retired Go/Todoist-write implementations remain in Git history, not as alternate runtime paths.
+runbooks. The retired Go/Python/Todoist-write implementations remain in Git history, not as alternate runtime paths.

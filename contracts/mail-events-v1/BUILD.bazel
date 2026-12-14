@@ -1,15 +1,25 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lean:defs.bzl", "lean_contract")
 
 package(default_visibility = ["//contracts:__pkg__"])
 
-# Shared code never names an application's targets: Todofy's test (//todofy/tests/unit:test_mail_events_contract)
+# Shared code never names an application's targets: Todofy's test (//todofy/worker/test:mail-events-contract_test)
 # runs in Todofy's own `check`.
 lean_contract(
     name = "contract",
     src = "MailEvents.lean",
     cases = "cases",
-    cases_visibility = ["//todofy/tests/unit:__pkg__"],
+    cases_visibility = [
+        "//contracts/mail-events-v1:__pkg__",
+        "//todofy/worker/test:__pkg__",
+    ],
+)
+
+js_library(
+    name = "js_cases",
+    srcs = [":cases"],
+    visibility = ["//todofy/worker/test:__pkg__"],
 )
 
 test_suite(

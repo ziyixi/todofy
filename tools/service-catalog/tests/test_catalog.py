@@ -483,10 +483,13 @@ class CatalogTests(unittest.TestCase):
         rules = {r["key"]: r for r in catalog.load_catalog().access}
         self.assertEqual(rules["links"]["destinations"], ["s.ziyixi.science/_/*", "s.ziyixi.science/_"])
         self.assertEqual(rules["mail-hero"]["name"], "Mail Hero")
-        # The console's one application also gates Newsletter's read path on the platform runtime host.
+        # The console's one application also gates Newsletter's read path on the data-plane tunnel host.
         self.assertEqual(
             rules["newsletter-console"]["destinations"],
-            ["news.ziyixi.science", "platform-runtime.ziyixi.science/api/newsletter/v1/*"],
+            [
+                "news.ziyixi.science",
+                "platform-services.ziyixi.science/api/newsletter/v1/*",
+            ],
         )
 
     def test_runtime_paths_are_exact_api_paths_on_the_profile_runtime_host(self):

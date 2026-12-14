@@ -25,6 +25,16 @@ UNITS = {
     "ssh": "ssh.service",
     "cloudflared_platform": "cloudflared-platform.service",
 }
+UNIT_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "k3s": ("k3s.service",),
+    "cloudflared": ("cloudflared.service",),
+    "ssh": ("ssh.service",),
+    "cloudflared_platform": (
+        "cloudflared-platform@a.service",
+        "cloudflared-platform@b.service",
+        "cloudflared-platform.service",
+    ),
+}
 BUS_ADDRESS = "unix:path=/host-system-bus/socket"
 BUS_NAME = "org.freedesktop.systemd1"
 UNIT_INTERFACE = "org.freedesktop.systemd1.Unit"
@@ -136,16 +146,48 @@ def property_value(connection: "DBusRouter", path: str, name: str) -> str | None
     return variant[1] if isinstance(variant[1], str) and len(variant[1]) <= 64 else None
 
 
+def _probe_unit(connection: "DBusRouter", manager: DBusAddress, unit_name: str) -> tuple[str, str, str]:
+    """Read one unit's (state, stage, code) via GetUnit and Properties.Get; propagates non-NoSuchUnit D-Bus errors."""
+    try:
+        reply = connection.send_and_get_reply(new_method_call(manager, "GetUnit", "s", (unit_name,)), timeout=2)
+        check_error(reply)
+    except DBusErrorResponse as error:
+        code = error_code(error)
+        if code == "NO_SUCH_UNIT":
+            return "unknown", "GET_UNIT", "NO_SUCH_UNIT"
+        raise
+    if reply.header.message_type != MessageType.method_return or len(reply.body) != 1:
+        return "unknown", "GET_UNIT", "INVALID_REPLY"
+    path = reply.body[0]
+    if not isinstance(path, str) or len(path) > 512 or not path.startswith("/org/freedesktop/systemd1/unit/"):
+        return "unknown", "GET_UNIT", "INVALID_REPLY"
+    try:
+        load_state = property_value(connection, path, "LoadState")
+    except DBusErrorResponse as error:
+        return "unknown", "LOAD_STATE", error_code(error)
+    if load_state == "not-found":
+        return "missing", "LOAD_STATE", "OK"
+    if load_state is None:
+        return "unknown", "LOAD_STATE", "INVALID_REPLY"
+    try:
+        state = property_value(connection, path, "ActiveState")
+    except DBusErrorResponse as error:
+        return "unknown", "ACTIVE_STATE", error_code(error)
+    if state is None:
+        return "unknown", "ACTIVE_STATE", "INVALID_REPLY"
+    return (state, "ACTIVE_STATE", "OK") if state in ACTIVE_STATES else ("unknown", "ACTIVE_STATE", "UNSUPPORTED_STATE")
+
+
 def daemon(name: str, *, diagnostic: dict[str, str] | None = None) -> dict[str, str]:
     """Only GetUnit and Properties.Get. Management is denied by host polkit."""
     stage = "BUS"
 
-    def result(state: str, code: str) -> dict[str, str]:
+    def result(state: str, code: str, *, at_stage: str | None = None) -> dict[str, str]:
         if diagnostic is not None:
-            diagnostic.update(unit=name, state=state, stage=stage, code=code)
+            diagnostic.update(unit=name, state=state, stage=at_stage or stage, code=code)
         return {"state": state}
 
-    if name not in UNITS:
+    if name not in UNIT_CANDIDATES:
         return {"state": "unknown"}
     try:
         with open_dbus_router(BUS_ADDRESS, enable_fds=False) as connection:
@@ -158,25 +200,19 @@ def daemon(name: str, *, diagnostic: dict[str, str] | None = None) -> dict[str, 
                 interface=BUS_NAME + ".Manager",
             )
             stage = "GET_UNIT"
-            reply = connection.send_and_get_reply(new_method_call(manager, "GetUnit", "s", (UNITS[name],)), timeout=2)
-            # NoSuchUnit observes loaded units, not installed unit files.
-            check_error(reply)
-            if reply.header.message_type != MessageType.method_return or len(reply.body) != 1:
-                return result("unknown", "INVALID_REPLY")
-            path = reply.body[0]
-            if not isinstance(path, str) or len(path) > 512 or not path.startswith("/org/freedesktop/systemd1/unit/"):
-                return result("unknown", "INVALID_REPLY")
-            stage = "LOAD_STATE"
-            load_state = property_value(connection, path, "LoadState")
-            if load_state == "not-found":
-                return result("missing", "OK")
-            if load_state is None:
-                return result("unknown", "INVALID_REPLY")
-            stage = "ACTIVE_STATE"
-            state = property_value(connection, path, "ActiveState")
-            if state is None:
-                return result("unknown", "INVALID_REPLY")
-            return result(state, "OK") if state in ACTIVE_STATES else result("unknown", "UNSUPPORTED_STATE")
+            best: tuple[str, str, str] | None = None
+            for unit_name in UNIT_CANDIDATES[name]:
+                state, probe_stage, code = _probe_unit(connection, manager, unit_name)
+                if state == "active":
+                    return result(state, code, at_stage=probe_stage)
+                if (
+                    best is None
+                    or (best[0] in {"unknown", "missing"} and state not in {"unknown", "missing"})
+                    or (best[0] == "unknown" and state == "missing")
+                ):
+                    best = (state, probe_stage, code)
+            assert best is not None
+            return result(best[0], best[2], at_stage=best[1])
     except ObserverError:
         result("unknown", "UNSAFE_AUTHORIZATION")
         raise

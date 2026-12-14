@@ -72,7 +72,8 @@ JOB_RULES = [
         (r"^(Private release in the private lane|Defer Home to the private lane)$", "private-lane"),
         (
             (
-                r"^(Observer workload access( / .*)?|Newsletter image publish|Platform image|Codex gateway image"
+                r"^(Observer workload access( / .*)?|Data-plane tunnel secret sync( / .*)?"
+                r"|Newsletter image publish|Platform image|Codex gateway image"
                 r"|KV store image|VPS bootstrap bundle|VPS deploy|Codex gateway deploy|KV store deploy)$"
             ),
             "vps",

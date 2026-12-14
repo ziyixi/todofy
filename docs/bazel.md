@@ -180,8 +180,7 @@ and no shared cache changes that: an action's key holds its output paths (`darwi
 not in a synced folder such as Google Drive, and keep its output base out of `/tmp`, which macOS clears.
 
 Node is 26.15.0 and Python 3.14.11. Actions installs exactly that Node from `.node-version`, and OpenTofu from
-`.opentofu-version`; a toolchain test keeps both equal to `MODULE.bazel`. Python uses the pinned standalone archive, not a developer virtualenv. The Python
-Worker keeps its own existing `pylock.toml` runtime contract. Package installation is separate from Bazel execution;
+`.opentofu-version`; a toolchain test keeps both equal to `MODULE.bazel`. Python uses the pinned standalone archive, not a developer virtualenv. Package installation is separate from Bazel execution;
 checks do not depend on a local `node_modules` or `.venv`.
 
 ## Private submodule

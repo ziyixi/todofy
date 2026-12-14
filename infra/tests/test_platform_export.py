@@ -1,7 +1,7 @@
-"""Only authenticated ciphertext and a fixed, managed tunnel query leave the runner."""
+"""Only authenticated HPKE ciphertext and a fixed, managed tunnel query leave the runner."""
 
 import json
-import shutil
+import os
 import subprocess
 import sys
 import tempfile
@@ -14,36 +14,30 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 import platform_export
 
 
-@unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required for the bootstrap envelope")
+def _hpke_bin() -> str:
+    binary = os.environ.get("HPKE_TOOL_BIN", "")
+    if not binary:
+        raise AssertionError("HPKE_TOOL_BIN must be set by Bazel test target")
+    return binary
+
+
 class EncryptedBootstrap(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.root.chmod(0o700)
-        self.key, self.cert = self.root / "owner.key", self.root / "owner.crt"
+        self.hpke = _hpke_bin()
+        self.key, self.pub = self.root / "owner.priv.pem", self.root / "owner.pub.pem"
         result = subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-keyout",
-                str(self.key),
-                "-out",
-                str(self.cert),
-                "-days",
-                "1",
-                "-subj",
-                "/CN=synthetic-bootstrap",
-            ],
+            [self.hpke, "keygen", "--pub", str(self.pub), "--priv", str(self.key)],
             capture_output=True,
+            text=True,
             check=False,
         )
-        self.assertEqual(result.returncode, 0)
-        self.key.chmod(0o600)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.fingerprint = result.stdout.strip().removeprefix("fingerprint=")
+        self.assertEqual(len(self.fingerprint), 64)
         self.value = {
             "client_id": "synthetic-id-" + "a" * 32,
             "client_secret": "synthetic-secret-" + "b" * 32,
@@ -53,7 +47,11 @@ class EncryptedBootstrap(unittest.TestCase):
         self.session = SimpleNamespace(
             work=self.root, values={"account_id": "account"}, tofu=SimpleNamespace(binary="tofu", env={})
         )
-        self.env = {"VPS_BOOTSTRAP_CERT": self.cert.read_text(), "RUNNER_TEMP": str(self.root)}
+        self.env = {
+            "VPS_BOOTSTRAP_CERT": self.pub.read_text(),
+            "RUNNER_TEMP": str(self.root),
+            "HPKE_TOOL_BIN": self.hpke,
+        }
 
     def export(self, output_name="platform_bootstrap"):
         run = platform_export.subprocess.run
@@ -72,16 +70,26 @@ class EncryptedBootstrap(unittest.TestCase):
         with patch.object(platform_export.subprocess, "run", execute):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
+    def decrypt(self, target: Path) -> dict:
+        decrypted = subprocess.run(
+            [self.hpke, "decrypt", "--priv", str(self.key), "--in", str(target)],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(decrypted.returncode, 0, decrypted.stderr)
+        return json.loads(decrypted.stdout)
+
     def test_a_recipient_with_another_fingerprint_is_refused_before_anything_is_read(self):
-        result = subprocess.run(
-            ["openssl", "x509", "-in", str(self.cert), "-noout", "-fingerprint", "-sha256"],
+        cli_fp = subprocess.run(
+            [self.hpke, "fingerprint", "--pub", str(self.pub)],
             capture_output=True,
             text=True,
             check=True,
-        )
-        fingerprint = result.stdout.strip().split("=", 1)[1]
+        ).stdout.strip()
+        self.assertEqual(cli_fp, self.fingerprint)
+        coloned = ":".join(cli_fp[i : i + 2].upper() for i in range(0, len(cli_fp), 2))
         self.assertIsNone(platform_export.recipient_problem(self.env))
-        for expected in (fingerprint, fingerprint.replace(":", "").lower()):
+        for expected in (cli_fp, coloned):
             with self.subTest(expected=expected):
                 self.assertIsNone(
                     platform_export.recipient_problem({**self.env, "VPS_BOOTSTRAP_CERT_SHA256": expected})
@@ -96,17 +104,29 @@ class EncryptedBootstrap(unittest.TestCase):
                 self.session, self.env, lambda _: self.fail("unexpected request"), self.root
             )
         run.assert_not_called()
-        self.assertEqual(list(self.root.glob("*.cms")), [])
+        self.assertEqual(list(self.root.glob("*.hpke")), [])
+
+    def test_legacy_rsa_certificate_is_refused_fail_closed(self):
+        legacy = {
+            **self.env,
+            "VPS_BOOTSTRAP_CERT": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        }
+        with (
+            patch.object(platform_export.subprocess, "run") as run,
+            self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap recipient$"),
+        ):
+            platform_export.encrypted_export(self.session, legacy, lambda _: self.fail("unexpected"), self.root)
+        run.assert_not_called()
 
     def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
-        """The inference gateway's, the Kubernetes API transport's, the operations agent's, Home's platform operations
-        and the Tasks Mac app's tokens, each with the application that admits it."""
+        """Each machine identity's handoff carries only its token and the Access application that admits it."""
         for output_name, artifact in (
-            ("codex_gateway_bootstrap", "codex-gateway-bootstrap.cms"),
-            ("k3s_api_bootstrap", "k3s-api-bootstrap.cms"),
-            ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
-            ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
-            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
+            ("codex_gateway_bootstrap", "codex-gateway-bootstrap.hpke"),
+            ("k3s_api_bootstrap", "k3s-api-bootstrap.hpke"),
+            ("kv_store_bootstrap", "kv-store-bootstrap.hpke"),
+            ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.hpke"),
+            ("platform_ops_bootstrap", "platform-ops-bootstrap.hpke"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.hpke"),
         ):
             with self.subTest(output=output_name):
                 self.value = {
@@ -119,27 +139,10 @@ class EncryptedBootstrap(unittest.TestCase):
                 self.assertEqual(self.paths, [])
                 target = self.root / artifact
                 self.assertEqual(target.stat().st_mode & 0o777, 0o600)
-                self.assertNotIn(self.value["client_secret"].encode(), target.read_bytes())
-                decrypted = subprocess.run(
-                    [
-                        "openssl",
-                        "cms",
-                        "-decrypt",
-                        "-binary",
-                        "-inform",
-                        "DER",
-                        "-in",
-                        str(target),
-                        "-recip",
-                        str(self.cert),
-                        "-inkey",
-                        str(self.key),
-                    ],
-                    capture_output=True,
-                    check=False,
-                )
-                self.assertEqual(decrypted.returncode, 0)
-                self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
+                raw = target.read_bytes()
+                self.assertTrue(raw.startswith(platform_export.ENVELOPE_MAGIC))
+                self.assertNotIn(self.value["client_secret"].encode(), raw)
+                self.assertEqual(self.decrypt(target), {**self.value, "version": 1})
 
     def test_machine_identity_handoff_requires_its_audience(self):
         self.value = {
@@ -149,10 +152,10 @@ class EncryptedBootstrap(unittest.TestCase):
             "audience": "not-an-audience",
         }
         for output_name, artifact in (
-            ("k3s_api_bootstrap", "k3s-api-bootstrap.cms"),
-            ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
-            ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
-            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
+            ("k3s_api_bootstrap", "k3s-api-bootstrap.hpke"),
+            ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.hpke"),
+            ("platform_ops_bootstrap", "platform-ops-bootstrap.hpke"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.hpke"),
         ):
             with self.subTest(output=output_name):
                 with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
@@ -171,32 +174,21 @@ class EncryptedBootstrap(unittest.TestCase):
 
     def test_real_envelope_decrypts_only_with_the_owner_key(self):
         self.export()
-        target = self.root / "platform-bootstrap.cms"
+        target = self.root / "platform-bootstrap.hpke"
         ciphertext = target.read_bytes()
         self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.value["client_secret"].encode(), ciphertext)
         self.assertNotIn(self.connector.encode(), ciphertext)
         self.assertEqual(self.paths, ["/accounts/account/cfd_tunnel/" + self.value["tunnel_id"] + "/token"])
-        decrypted = subprocess.run(
-            [
-                "openssl",
-                "cms",
-                "-decrypt",
-                "-binary",
-                "-inform",
-                "DER",
-                "-in",
-                str(target),
-                "-recip",
-                str(self.cert),
-                "-inkey",
-                str(self.key),
-            ],
+        self.assertEqual(self.decrypt(target), {**self.value, "connector_token": self.connector, "version": 1})
+        other_priv, other_pub = self.root / "other.priv.pem", self.root / "other.pub.pem"
+        subprocess.run([self.hpke, "keygen", "--pub", str(other_pub), "--priv", str(other_priv)], check=True)
+        wrong = subprocess.run(
+            [self.hpke, "decrypt", "--priv", str(other_priv), "--in", str(target)],
             capture_output=True,
             check=False,
         )
-        self.assertEqual(decrypted.returncode, 0)
-        self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})
+        self.assertNotEqual(wrong.returncode, 0)
 
     def test_disabled_export_performs_no_credential_query(self):
         with patch.object(platform_export.subprocess, "run") as run:
@@ -207,12 +199,26 @@ class EncryptedBootstrap(unittest.TestCase):
         self.value["client_secret"] = "invalid\nsecret"
         with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
             self.export()
-        self.assertFalse((self.root / "platform-bootstrap.cms").exists())
+        self.assertFalse((self.root / "platform-bootstrap.hpke").exists())
         self.assertEqual(self.paths, [])
+
+    def test_platform_services_handoff_exports_only_tunnel_id_and_connector_token(self):
+        self.value = {"tunnel_id": "00000000-0000-4000-8000-000000000001"}
+        self.export("platform_services_bootstrap")
+        target = self.root / "platform-services-bootstrap.hpke"
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        raw = target.read_bytes()
+        self.assertTrue(raw.startswith(platform_export.ENVELOPE_MAGIC))
+        self.assertNotIn(self.connector.encode(), raw)
+        self.assertEqual(self.paths, ["/accounts/account/cfd_tunnel/" + self.value["tunnel_id"] + "/token"])
+        self.assertEqual(
+            self.decrypt(target),
+            {"tunnel_id": self.value["tunnel_id"], "connector_token": self.connector, "version": 1},
+        )
 
     def test_export_does_not_overwrite_an_existing_handoff(self):
         self.export()
-        first = (self.root / "platform-bootstrap.cms").read_bytes()
+        first = (self.root / "platform-bootstrap.hpke").read_bytes()
         with self.assertRaises(FileExistsError):
             self.export()
-        self.assertEqual((self.root / "platform-bootstrap.cms").read_bytes(), first)
+        self.assertEqual((self.root / "platform-bootstrap.hpke").read_bytes(), first)

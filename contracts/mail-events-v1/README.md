@@ -1,9 +1,9 @@
 # Mail events v1
 
-What the owner may do to a Todofy mail event. Todofy's ledger (`todofy/worker/todofy/runtime/ledger.py`) moves every
+What the owner may do to a Todofy mail event. Todofy's ledger (`todofy/worker/src/runtime/ledger.ts`) moves every
 mail event through states as it summarizes it; an event that stops for the owner offers two actions, retry the summary
-or dismiss the event (`core/vocab.py`'s `allowed_actions`, applied by the coordinator's `reconcile`). The rules and what
-they guarantee live in one Lean file, [MailEvents.lean](MailEvents.lean). Nothing is generated from Lean: `vocab.py`
+or dismiss the event (`core/vocab.ts`'s `allowedActions`, applied by the coordinator's `reconcile`). The rules and what
+they guarantee live in one Lean file, [MailEvents.lean](MailEvents.lean). Nothing is generated from Lean: `vocab.ts`
 stays hand-written and its test runs the cases Lean exports.
 
 ## Rules
@@ -32,7 +32,7 @@ Lean proofs over every state, code and canary flag:
 `:cases` (`cases.json`, built, not committed) holds `statement` (the SHA-256 of `MailEvents.lean`), every stored state,
 the finished and attention states, where each action moves an event, and 54 cases: each state with
 `mail_needs_review`, no code and `other`, as a canary or not, with the actions it offers in order.
-`//todofy/tests/unit:test_mail_events_contract` checks `allowed_actions` on every case (`other` stands for every code
+`//todofy/worker/test:mail-events-contract_test` checks `allowedActions` on every case (`other` stands for every code
 but `mail_needs_review`, and each is checked) and that `EventState`, `TERMINAL_STATES`, `ALWAYS_ATTENTION_STATES` and
 the actions are the contract's.
 

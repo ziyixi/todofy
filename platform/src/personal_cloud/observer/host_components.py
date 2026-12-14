@@ -8,8 +8,9 @@ import re
 from importlib.resources import files
 from pathlib import Path
 
-# The platform connector binary, mounted read-only from the host (platform/k3s/newsletter/observer.yaml).
-CONNECTOR = Path("/host-connector/cloudflared")
+# The platform connector directory, mounted read-only from the host (platform/k3s/newsletter/observer.yaml).
+CONNECTOR = Path("/host-connector")
+SLOTS = frozenset({"a", "b"})
 CONNECTOR_MAX_BYTES = 512 * 1024 * 1024
 K3S_VERSION = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})\+k3s(\d{1,4})")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -42,12 +43,33 @@ def k3s_state(kubelet_versions: list[str] | None, pinned: str) -> str:
     return "outdated" if any(tuple(map(int, item.groups())) < floor for item in parsed if item) else "current"
 
 
+def _resolve_connector_binary(path: Path) -> Path | None:
+    """Resolve the active A/B slot binary from the connector directory, falling back to legacy cloudflared."""
+    if path.is_file():
+        return path
+    if not path.is_dir():
+        return None
+    active_file = path / "active-slot"
+    if active_file.is_file():
+        try:
+            slot = active_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        if slot not in SLOTS:
+            return None
+        return path / "slots" / slot / "cloudflared"
+    return path / "cloudflared"
+
+
 def connector_state(pinned_sha256: str, path: Path = CONNECTOR) -> str:
-    """current when the mounted connector is the pinned build, outdated when it is another one, unknown unreadable."""
+    """current when the mounted active connector is the pinned build, outdated when another, unknown unreadable."""
+    target = _resolve_connector_binary(path)
+    if target is None:
+        return "unknown"
     digest = hashlib.sha256()
     size = 0
     try:
-        with path.open("rb") as source:
+        with target.open("rb") as source:
             while chunk := source.read(1024 * 1024):
                 size += len(chunk)
                 if size > CONNECTOR_MAX_BYTES:

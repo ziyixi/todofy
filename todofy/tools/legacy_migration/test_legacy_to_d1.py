@@ -14,8 +14,7 @@ import verify_d1
 from fixtures import synthetic
 from legacy_to_d1 import LEDGER, LEGACY_TEXT, MAX_STATEMENT_BYTES, SUMMARIES, TABLES
 
-from todofy.core import render
-from todofy.core.vocab import TERMINAL_STATES, EventState, ReminderState
+from tests.core_constants import SUBJECT_LABEL, TERMINAL_STATES, EventState, ReminderState
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "migrations" / "0001_init.sql"
@@ -65,7 +64,7 @@ def sqlite_query(db: sqlite3.Connection) -> verify_d1.Query:
 
 
 def test_subject_label_is_the_render_constant() -> None:
-    assert render.SUBJECT_LABEL == export_tool.SUBJECT_LABEL
+    assert SUBJECT_LABEL == export_tool.SUBJECT_LABEL
 
 
 def test_states_match_the_worker_vocabulary() -> None:

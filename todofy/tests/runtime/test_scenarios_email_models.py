@@ -4,10 +4,10 @@ import uuid
 
 import pytest
 
+from tests.core_constants import SUMMARY_RANGE
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import Worker, mail_event
-from todofy.core.prompts import SUMMARY_RANGE
 
 EMAIL_ROUTE = "gemini-3.5-flash-lite"
 REPORT_ROUTE = "gemini-3.8-flash"

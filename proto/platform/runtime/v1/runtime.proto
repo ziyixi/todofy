@@ -63,7 +63,7 @@ option (common.wire.v1.formats) = {
 };
 option (common.wire.v1.formats) = {
   name: "RuntimeResourceKey"
-  pattern: "(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup|kv-store|kv-store-service|kv-store-release|kv-store-flush|kv-store-backup)"
+  pattern: "(newsletter|newsletter-config-sync|platform-runtime|platform-services-tunnel|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup|kv-store|kv-store-service|kv-store-release|kv-store-flush|kv-store-backup)"
   description: "Fixed public runtime alias, never an arbitrary Kubernetes resource."
 };
 
@@ -338,10 +338,10 @@ message ReconcilePlan {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // At most nineteen fixed aliases, without manifests, paths, secrets or provider errors.
+  // At most twenty fixed aliases, without manifests, paths, secrets or provider errors.
   repeated ReconcileChange changes = 7 [
     (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 19
+    (common.wire.v1.field).max_items = 20
   ];
   // Safe reason why comparison/repair needs attention, independent of business health.
   optional string reason_code = 8 [(common.wire.v1.field).format = "ReleaseErrorCode"];

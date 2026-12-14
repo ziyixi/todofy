@@ -1,0 +1,274 @@
+/**
+ * migrations/*.sql on host SQLite (D1 is SQLite): shape, vocabulary and query plans.
+ *
+ * Every Query exported under src/core/sql is discovered automatically and must use the index
+ * it names, so runtime SQL cannot drift from what is tested here.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ReportStatus } from '../src/core/report-schema.ts';
+import { ACTIVE_STATES, type Query } from '../src/core/sql/index.ts';
+import * as ledgerSql from '../src/core/sql/ledger.ts';
+import * as mailboxSql from '../src/core/sql/mailbox.ts';
+import * as metricsSql from '../src/core/sql/metrics.ts';
+import * as reportsSql from '../src/core/sql/reports.ts';
+import * as retentionSql from '../src/core/sql/retention.ts';
+import * as viewsSql from '../src/core/sql/views.ts';
+import { EventState, ReminderState, TERMINAL_STATES } from '../src/core/vocab.ts';
+
+const MIGRATIONS_DIR = resolve(import.meta.dirname, '../../migrations');
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => ({ name, sql: readFileSync(resolve(MIGRATIONS_DIR, name), 'utf8') }));
+
+const SOURCE = 'mail-hero-personal';
+const HASH = '0'.repeat(64);
+const INSERT_BOUND = /^INSERT INTO (\w+) \([^)]*\) (?:VALUES |SELECT .+ FROM json_each\(\?\))/;
+
+const SQL_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  ledger: ledgerSql,
+  mailbox: mailboxSql,
+  metrics: metricsSql,
+  reports: reportsSql,
+  retention: retentionSql,
+  views: viewsSql,
+};
+
+function isQuery(value: unknown): value is Query {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Query).sql === 'string' &&
+    typeof (value as Query).indexName === 'string'
+  );
+}
+
+function discoverQueries(): [string, Query][] {
+  const found: [string, Query][] = [];
+  for (const [modName, mod] of Object.entries(SQL_MODULES)) {
+    for (const [name, value] of Object.entries(mod)) {
+      if (isQuery(value)) found.push([`${modName}.${name}`, value]);
+    }
+  }
+  return found;
+}
+
+const QUERIES = discoverQueries();
+
+function openDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  for (const migration of MIGRATIONS) db.exec(migration.sql);
+  return db;
+}
+
+function tableSql(db: DatabaseSync, name: string): string {
+  const row = db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(name) as { sql: string } | undefined;
+  if (!row) throw new Error(`missing sqlite_master object: ${name}`);
+  return row.sql;
+}
+
+function checkValues(db: DatabaseSync, table: string, column: string): Set<string> {
+  const match = new RegExp(`\\b${column} TEXT[^,]*?CHECK \\(${column} IN \\(([^)]*)\\)\\)`, 's').exec(
+    tableSql(db, table),
+  );
+  if (!match?.[1]) throw new Error(`${table}.${column} has no IN-list CHECK`);
+  return new Set([...match[1].matchAll(/'([^']*)'/g)].map((m) => m[1] ?? ''));
+}
+
+function insertEvent(
+  db: DatabaseSync,
+  eventId: string,
+  state = 'pending',
+  columns: Record<string, unknown> = {},
+): void {
+  const row: Record<string, unknown> = {
+    source_id: SOURCE,
+    event_id: eventId,
+    payload_hash: HASH,
+    state,
+    created_at: 1,
+    updated_at: 1,
+    ...columns,
+  };
+  const keys = Object.keys(row);
+  const placeholders = keys.map(() => '?').join(', ');
+  const values = keys.map((k) => (row[k] ?? null) as string | number | null);
+  db.prepare(`INSERT INTO mail_events (${keys.join(', ')}) VALUES (${placeholders})`).run(...values);
+}
+
+describe('migrations and query plans', () => {
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = openDb();
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('discovers all core SQL queries', () => {
+    expect(QUERIES.length).toBeGreaterThanOrEqual(28);
+  });
+
+  it.each(MIGRATIONS)('migration $name has only D1-accepted statements', ({ sql }) => {
+    const code = sql.replace(/--[^\n]*/g, '');
+    expect(code).not.toMatch(/\b(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|PRAGMA|ATTACH|VACUUM)\b/i);
+    const encoder = new TextEncoder();
+    const maxBytes = Math.max(...code.split(';').map((stmt) => encoder.encode(stmt).byteLength));
+    expect(maxBytes).toBeLessThan(100_000);
+  });
+
+  it('creates exactly the planned tables and indexes', () => {
+    const rows = db.prepare("SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as {
+      name: string;
+      type: string;
+    }[];
+    expect(new Set(rows.filter((r) => r.type === 'table').map((r) => r.name))).toEqual(
+      new Set([
+        'mail_events',
+        'model_settings',
+        'event_transitions',
+        'mail_reminders',
+        'summaries',
+        'daily_reports',
+        'owner_actions',
+        'auth_failures',
+        'legacy_mail_text',
+        'daily_metrics',
+      ]),
+    );
+    expect(new Set(rows.filter((r) => r.type === 'index').map((r) => r.name))).toEqual(
+      new Set([
+        'mail_events_due',
+        'mail_events_recent',
+        'mail_events_by_state',
+        'mail_events_active',
+        'event_transitions_event',
+        'mail_reminders_sending',
+        'summaries_created',
+        'daily_reports_day',
+        'owner_actions_created',
+        'legacy_mail_text_expires',
+        'legacy_mail_text_created',
+        'summaries_pending',
+      ]),
+    );
+  });
+
+  it('matches CHECK constraints to vocab and active/terminal states', () => {
+    const states = new Set<string>(Object.values(EventState));
+    expect(checkValues(db, 'mail_events', 'state')).toEqual(states);
+    expect(checkValues(db, 'event_transitions', 'from_state')).toEqual(states);
+    expect(checkValues(db, 'event_transitions', 'to_state')).toEqual(states);
+    expect(checkValues(db, 'mail_reminders', 'state')).toEqual(new Set<string>(Object.values(ReminderState)));
+    expect(checkValues(db, 'daily_reports', 'status')).toEqual(new Set<string>(Object.values(ReportStatus)));
+    const where = tableSql(db, 'mail_events_active').split('WHERE')[1] ?? '';
+    expect([...where.matchAll(/'([^']*)'/g)].map((m) => m[1])).toEqual([...ACTIVE_STATES]);
+    const payloadRule = /payload IS NULL OR state NOT IN \(([^)]*)\)/.exec(tableSql(db, 'mail_events'));
+    expect(new Set([...(payloadRule?.[1] ?? '').matchAll(/'([^']*)'/g)].map((m) => m[1]))).toEqual(TERMINAL_STATES);
+  });
+
+  it('orders NEXT_DUE fresh newest first and budget-deferred last', () => {
+    insertEvent(db, 'deferred-new', 'pending', {
+      created_at: 40,
+      next_attempt_at: 0,
+      last_error_code: 'llm_budget_exhausted',
+    });
+    insertEvent(db, 'retrying-old', 'pending', {
+      created_at: 10,
+      next_attempt_at: 0,
+      last_error_code: 'summary_failed',
+    });
+    insertEvent(db, 'fresh-new', 'pending', { created_at: 30, next_attempt_at: 0 });
+    insertEvent(db, 'fresh-old', 'pending', { created_at: 20, next_attempt_at: 0 });
+    insertEvent(db, 'not-yet', 'pending', { created_at: 50, next_attempt_at: 99 });
+    const order: string[] = [];
+    for (;;) {
+      const row = db.prepare(ledgerSql.NEXT_DUE.sql).get(5) as { event_id: string } | undefined;
+      if (!row) break;
+      order.push(row.event_id);
+      db.prepare("UPDATE mail_events SET state = 'complete' WHERE event_id = ?").run(row.event_id);
+    }
+    expect(order).toEqual(['fresh-new', 'fresh-old', 'retrying-old', 'deferred-new']);
+  });
+
+  it('excludes canary events from listings and counts', () => {
+    const now = 100_000;
+    const cutoff = now - 6 * 3600;
+    for (const [prefix, run] of [
+      ['real', null],
+      ['canary', 'canary-1'],
+    ] as const) {
+      insertEvent(db, `${prefix}-failed`, 'failed_summary', { payload: '{}', created_at: now, canary_run_id: run });
+      insertEvent(db, `${prefix}-old`, 'pending', { payload: '{}', created_at: cutoff - 1, canary_run_id: run });
+      insertEvent(db, `${prefix}-done`, 'complete', { created_at: now, canary_run_id: run });
+    }
+    const attention = db.prepare(viewsSql.ATTENTION_PAGE.sql).all(SOURCE, cutoff, -1, '', 10) as { event_id: string }[];
+    const recent = db.prepare(viewsSql.RECENT_PAGE.sql).all(SOURCE, 2 ** 52, '', 10) as { event_id: string }[];
+    const byState = db.prepare(viewsSql.RECENT_PAGE_BY_STATE.sql).all(SOURCE, 'complete', 2 ** 52, '', 10) as {
+      event_id: string;
+    }[];
+    for (const rows of [attention, recent, byState]) {
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.event_id.startsWith('real-'))).toBe(true);
+    }
+    expect((db.prepare(viewsSql.ATTENTION_COUNT.sql).get(SOURCE, cutoff) as { n: number }).n).toBe(2);
+    expect((db.prepare(viewsSql.RECEIVED_SINCE.sql).get(SOURCE, 0) as { n: number }).n).toBe(3);
+  });
+
+  it.each(QUERIES)('query %s uses its declared index', (name, query) => {
+    const paramCount = (query.sql.match(/\?/g) ?? []).length;
+    const planRows = db.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).all(...Array<null>(paramCount).fill(null)) as {
+      detail: string;
+    }[];
+    const plan = planRows.map((row) => row.detail);
+    if (query.indexName === 'rowid') {
+      expect(plan.length).toBeGreaterThan(0);
+      expect(plan.every((step) => step.startsWith('SEARCH') && !step.includes('INDEX'))).toBe(true);
+      return;
+    }
+    const insert = INSERT_BOUND.exec(query.sql);
+    if (insert?.[1]) {
+      expect(plan.every((step) => step.startsWith('SCAN json_each VIRTUAL TABLE'))).toBe(true);
+      const unique = new Set(
+        (db.prepare(`PRAGMA index_list(${insert[1]})`).all() as { name: string; unique: number }[])
+          .filter((idx) => idx.unique)
+          .map((idx) => idx.name),
+      );
+      expect(unique.has(query.indexName)).toBe(true);
+      return;
+    }
+    const partial = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE sql LIKE '%INDEX%WHERE%'").all() as { name: string }[]).map(
+        (r) => r.name,
+      ),
+    );
+    expect(plan.some((step) => new RegExp(`\\bINDEX ${query.indexName}\\b`).test(step))).toBe(true);
+    const bound = new Set([...query.sql.matchAll(/FROM json_each\(\?\) AS (\w+)/g)].map((m) => m[1] ?? ''));
+    for (const step of plan) {
+      const used = /INDEX (\w+)/.exec(step);
+      let bounded =
+        (used?.[1] !== undefined && partial.has(used[1])) ||
+        [...bound].some((alias) => step.startsWith(`SCAN ${alias} VIRTUAL TABLE`));
+      if (name === 'mailbox.READY_PAGE' && step === 'SCAN t') {
+        expect(plan).toContain('MATERIALIZE scanned');
+        expect(query.sql).toContain('ORDER BY id LIMIT 50');
+        expect(plan.some((row) => row.includes('SEARCH event_transitions USING INTEGER PRIMARY KEY'))).toBe(true);
+        bounded = true;
+      }
+      if (
+        (step.startsWith('SCAN') && step !== 'SCAN CONSTANT ROW' && !step.startsWith('SCAN json_each')) ||
+        (step.endsWith('(source_id=?)') && !query.sql.includes('LIMIT'))
+      ) {
+        expect(bounded).toBe(true);
+      }
+    }
+    if (!query.sortAllowed) {
+      expect(plan.some((step) => step.includes('TEMP B-TREE'))).toBe(false);
+    }
+  });
+});
