@@ -358,6 +358,8 @@ bazel build //storage
 ```
 
 The checks use synthetic objects and a fake native Dropbox API. The workerd suite exercises a real SQLite Durable
-Object, its scan alarm and bounded content streams. Local checks do not establish a real Dropbox authorization or
+Object, its scan alarm and bounded content streams. Its retention contract test reads cases Lean builds; to run it with
+the app's own `vitest` outside Bazel, build them first (`bazel build //contracts/backup-retention-v1:cases`,
+[tools/backup-contract](../tools/backup-contract/README.md)). Local checks do not establish a real Dropbox authorization or
 upload.
 The app exposes the repository's standard `:config` and `:release` targets; normal release uses protected Actions.

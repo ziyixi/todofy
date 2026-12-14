@@ -1185,6 +1185,31 @@ message AgentItemView {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 4
   ];
+  // What a code change for it may name in its scope and Home still approve itself, from main's layout as Home last read
+  // it; null when Home cannot tell (no directory of the app's name, the layout unread or stale), absent from a Home
+  // that predates it.
+  optional FixScope fix_scope = 5;
+}
+
+// An app directory's paths that touch no guarded path of the policy.
+message FixScope {
+  // The app's directory.
+  string root = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ScopePath"
+  ];
+  // The directory itself when it holds no guarded path; none when the policy guards it whole; otherwise what is left
+  // of it, split into its unguarded files and directories, sorted. A plan names at most 16 of them.
+  repeated string paths = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "ScopePath"
+      max_items: 128
+      unique: true
+    }
+  ];
+  // More paths exist than listed.
+  bool truncated = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
 // An option the owner may approve.

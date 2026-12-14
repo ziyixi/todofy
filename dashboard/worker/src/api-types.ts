@@ -377,6 +377,11 @@ export const ACTIONS_CALLS_PER_TICK = 7;
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
  */
 export const CHANGES_CALLS_PER_TICK = 1;
+/**
+ * The repository's layout around the guarded paths (repo-layout.ts): at most this many REST requests per tick, one tree
+ * (main's top level or one app directory's), and only once its last read is six hours old. Counted in outboundPerTick().
+ */
+export const LAYOUT_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

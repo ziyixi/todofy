@@ -409,6 +409,13 @@ message GraphEdge {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // A refuting link whose evidence says the relation held and then ended, not that it never held; absent otherwise.
+  bool ended = 18 [(google.api.field_behavior) = OPTIONAL];
+  // The year an ended link ended, when its evidence says; absent (0) otherwise.
+  int32 ended_year = 19 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0
+  ];
 }
 
 // Which links a query may use besides the formal ones (active, stated, affirming).

@@ -293,6 +293,7 @@ function agentViewOf(view: AgentItemView): W.AgentItemView {
     rule: view.rule === null ? null : ruleOf(view.rule),
     attempts_left: view.attempts_left,
     runs: view.runs.map(runOf),
+    ...(view.fix_scope === null ? {} : { fix_scope: view.fix_scope }),
   };
 }
 
