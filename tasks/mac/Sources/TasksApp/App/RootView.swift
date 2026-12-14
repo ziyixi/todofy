@@ -98,6 +98,8 @@ struct RootView: View {
         // A button that names no style gets the kit's bare one, never the system's bezel.
         .buttonStyle(.kitBare)
         .task {
+            // An update waits while task details or a catalog editor are open (Updater in TasksApp.swift).
+            Updater.shared.holds = { model.editor != nil || model.catalogEditor != nil }
             NativeSurfaces.shared.onOpenTask = { id in
                 openWindow(id: "main")
                 NSApp.activate(ignoringOtherApps: true)
