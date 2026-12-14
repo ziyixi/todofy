@@ -612,8 +612,8 @@ the release instead of reaching Home. The private policy documents and their gen
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
 **Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
-text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_14`, cut at code points into parts of at most
-4 KiB (`splitOpsPolicy`). It writes all fifteen, the unused ones a single space, because a deploy's secrets file only
+text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut at code points into parts of at most
+4 KiB (`splitOpsPolicy`). It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
 adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
 unused one (`joinOpsPolicy`); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
 part fails the text's own checks below. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
@@ -621,7 +621,7 @@ part fails the text's own checks below. Home's secrets-file writers (`deploy/dep
 so an oversized secret fails the release before the upload.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
-most 60 KiB (all fifteen parts), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+most 96 KiB (all twenty-four parts; the private generator's tests hold the committed policy to three quarters of it, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The

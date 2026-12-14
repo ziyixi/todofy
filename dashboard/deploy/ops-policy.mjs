@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Home validates the ops policy compiled from its selected private source before deployment, with its own parser and
 // registry (the private registration the previous step attached included), and adds it to the secrets map as the
-// ordered parts OPS_POLICY_00 to OPS_POLICY_14 (Cloudflare caps each variable at 5 KB), every one of them so that no
+// ordered parts OPS_POLICY_00 to OPS_POLICY_23 (Cloudflare caps each variable at 5 KB), every one of them so that no
 // older part survives the deploy, replacing any older value. Bazel bundles this script with Home's parser into the
 // checked release archive.
 //

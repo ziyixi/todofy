@@ -218,6 +218,15 @@ class DesiredState(unittest.TestCase):
         self.assertEqual(sum(len(schedule) for schedule in crons.values()), 4)
         self.assertNotIn("links", crons)
 
+    def test_every_worker_keeps_within_the_free_variable_count(self):
+        """Workers Free allows 64 variables per Worker, text and secrets together (Paid 128). Home has the most: its
+        ops policy and private registration parts are secrets of their own (dashboard/app.toml)."""
+        counts = {
+            name: sum(binding["type"] in ("plain_text", "secret_text") for binding in worker["bindings"])
+            for name, worker in self.state["workers"].items()
+        }
+        self.assertLessEqual(max(counts.values()), 64, counts)
+
     def test_tasks_enrolls_its_complete_owner_secret_map_and_verified_build(self):
         bindings = {binding["name"]: binding for binding in self.state["workers"]["tasks"]["bindings"]}
         secrets = {"ACCESS_OWNER", "ACCESS_OWNER_ALIASES"}

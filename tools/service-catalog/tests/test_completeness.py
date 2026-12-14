@@ -202,7 +202,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertNotIn(("codex-gateway", "codex_login"), names)
         # So do the secrets every Home release writes again from the private source.
         self.assertIn(("dashboard", "PLATFORM_OPS_TOKEN"), names)
-        for name in ("OPS_POLICY_00", "OPS_POLICY_14", "PRIVATE_CATALOG", "PRIVATE_CATALOG_07"):
+        for name in ("OPS_POLICY_00", "OPS_POLICY_23", "PRIVATE_CATALOG", "PRIVATE_CATALOG_07"):
             self.assertNotIn(("dashboard", name), names)
         # And the vault's own fingerprints, which the owner's machine writes from the vault.
         self.assertNotIn(("dashboard", "VAULT_FINGERPRINTS"), names)

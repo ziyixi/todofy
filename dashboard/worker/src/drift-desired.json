@@ -337,6 +337,60 @@
           "optional": true
         },
         {
+          "name": "OPS_POLICY_15",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_16",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_17",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_18",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_19",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_20",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_21",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_22",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_POLICY_23",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
           "name": "PASSKEY_RECOVERY",
           "type": "plain_text",
           "source": "deploy"

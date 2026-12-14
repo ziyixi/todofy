@@ -43,7 +43,7 @@ export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, Webs
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
  * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
- * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_14 (ops-policy.ts OpsPolicySecrets), the
+ * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_23 (ops-policy.ts OpsPolicySecrets), the
  * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
  * the agent is off and the owner's commands read-only.
  */
