@@ -22,4 +22,6 @@ After the private PR; the gitlink is then the private squash merge commit.
 
 ## Evidence
 
-- Local: the visibility check passes (count below its baseline). The private side's own evidence is in its handoff.
+- The contracts ceiling in `.github/scripts/visibility_baseline.json` goes from 4 to 5 for this label, which the
+  private repository names (the rule's own fix for such a label).
+- Local: the visibility test passes with the new ceiling. The private side's own evidence is in its handoff.
