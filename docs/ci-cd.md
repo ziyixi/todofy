@@ -598,21 +598,21 @@ standard one, which `catalog.py` writes from the app's files
 <!-- BEGIN service-catalog release-table -->
 | Release unit | CI job | Waits for | Release action |
 | --- | --- | --- | --- |
-| `mail-hero` | `mail-hero-deploy`, generated | `storage` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
-| `todofy` | `todofy-deploy`, generated | `model-router`, `storage` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
+| `mail-hero` | `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
+| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
 | `dashboard` | `dashboard-deploy`, generated; held while a private release is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
-| `links` | `links-deploy`, generated | `storage` | [`release-links`](../.github/actions/release-links/action.yml) |
-| `watch` | `watch-deploy`, generated | `tasks`, `storage` | [`release-watch`](../.github/actions/release-watch/action.yml) |
-| `website-relay` | `website-relay-deploy`, generated | — | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
-| `website` | hand-written: a static site published by the website repository's workflow | — | — (its own workflow) |
-| `fleet` | `fleet-deploy`, generated | — | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
-| `recall` | `recall-deploy`, generated | — | [`release-recall`](../.github/actions/release-recall/action.yml) |
-| `tasks` | `tasks-deploy`, generated | `todofy`, `storage` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
-| `model-router` | hand-written: waits for the Codex gateway's VPS release, which no binding names | — | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
-| `newsletter-console` | hand-written: waits for the VPS release (its engine), which no binding names | — | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
-| `storage` | `storage-deploy`, generated | — | [`release-storage`](../.github/actions/release-storage/action.yml) |
+| `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
+| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
+| `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
+| `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
+| `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
+| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
+| `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
+| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
+| `model-router` | hand-written: waits for the Codex gateway's VPS release, which no binding names | `ui` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
+| `newsletter-console` | hand-written: waits for the VPS release (its engine), which no binding names | `ui` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
+| `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
 | `ui` | `ui-deploy`, generated | — | standard, generated |
 <!-- END service-catalog release-table -->
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway and the
