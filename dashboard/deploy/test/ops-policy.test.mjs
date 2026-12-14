@@ -6,11 +6,12 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 // The bundle the release archive ships (//dashboard:ops_policy_cli), run as the release step and the pull request gate
 // run it, on the synthetic compiled policy (worker/test/fixtures/ops-policy.json: none of its values is the private one).
-// The release writes the policy as the ordered secrets OPS_POLICY_00 to OPS_POLICY_23, at most 4 KiB each, every one of
-// them, the unused ones a single space; no secret value it writes or keeps is over Cloudflare's 5 KB.
+// The release writes the policy gzipped in base64 as the ordered secrets OPS_POLICY_00 to OPS_POLICY_23, at most 4 KiB
+// each, every one of them, the unused ones a single space; no secret value it writes or keeps is over Cloudflare's 5 KB.
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 const CLI = fileURLToPath(new URL('../../tools/ops-policy.mjs', import.meta.url));
 const POLICY = readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8');
@@ -37,19 +38,53 @@ const CHUNK_NAMES = Array.from({ length: 24 }, (_, index) => `OPS_POLICY_${Strin
 const CHUNK_BYTES = 4096;
 const WORKER_SECRET_MAX_BYTES = 5120;
 
-/** The secrets the release writes for an ASCII policy text: 4 KiB slices in order, the names left over one space. */
+/**
+ * An ASCII policy text cut as releases cut it before they compressed it: 4 KiB slices in order, the names left over one
+ * space. Home still reads such parts, so a release without a policy file keeps them.
+ */
 function parts(text) {
   return Object.fromEntries(
     CHUNK_NAMES.map((name, index) => [name, text.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES) || ' ']),
   );
 }
 
-/** The synthetic policy with `count` synthetic Mail Hero rules more, each with a long hint (canonical, rehashed). */
-function padded(count) {
+/** The release's parts of `file` joined up to the first unused one, base64 decoded and gunzipped. */
+function decoded(file) {
+  const used = [];
+  for (const name of CHUNK_NAMES) {
+    if (file[name] === ' ') break;
+    used.push(file[name]);
+  }
+  return gunzipSync(Buffer.from(used.join(''), 'base64')).toString('utf8');
+}
+
+/** Asserts that `file` is `secrets` with every part of the policy `text` as the release writes it. */
+function written(file, secrets, text) {
+  const values = CHUNK_NAMES.map((name) => file[name]);
+  assert.deepEqual(Object.fromEntries(Object.entries(file).filter(([name]) => !CHUNK_NAMES.includes(name))), secrets);
+  assert.ok(values.every((value) => typeof value === 'string' && Buffer.byteLength(value) <= CHUNK_BYTES));
+  assert.ok(values.every((value) => value === ' ' || /^[A-Za-z0-9+/=]+$/.test(value)));
+  const used = values.filter((value) => value !== ' ');
+  assert.ok(used.length >= 1);
+  assert.deepEqual(values.slice(used.length), Array(CHUNK_NAMES.length - used.length).fill(' '));
+  assert.equal(decoded(file), text);
+}
+
+/**
+ * The synthetic policy with `count` synthetic Mail Hero rules more, each with a long hint (canonical, rehashed): one
+ * letter repeated, or letters a seeded generator picks, which gzip cannot shrink much.
+ */
+function padded(count, varied = false) {
+  let seed = 7;
+  const letter = () => {
+    seed = (seed * 48271) % 2147483647;
+    return 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'[seed % 52];
+  };
+  const hint = () => (varied ? Array.from({ length: 480 }, letter).join('') : 'S'.repeat(300));
   const rules = Array.from(
     { length: count },
     (_, n) =>
-      `{"app":"mail-hero","disposition":{"hint":"${'S'.repeat(300)}","kind":"needs_owner",` +
+      `{"app":"mail-hero","disposition":{"hint":"${hint()}","kind":"needs_owner",` +
       `"plan":"code_change"},"id":"R-mail-hero-${String(100 + n)}","security":false,"signals":["synthetic_${String(n)}"],"source":"mail-hero"},`,
   );
   return rehash(POLICY.replace('"rules":[', `"rules":[${rules.join('')}`));
@@ -101,38 +136,42 @@ function quiet(result) {
 test('a valid policy is added to the owner-only secrets file without printing any value', () => {
   const result = attach(undefined, SECRETS, POLICY);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) });
+  written(result.file, SECRETS, POLICY);
   assert.equal(result.mode, 0o600);
   quiet(result);
 });
 
-test('a policy over one secret is written in parts of at most 4 KiB that join to it', () => {
-  const policy = padded(20);
+test('a policy over one secret is compressed into parts of at most 4 KiB that join and expand to it', () => {
+  // Repeated words shrink: twenty-five times the twenty-four parts' raw bound would once have been refused.
+  const repetitive = padded(250);
+  assert.ok(Buffer.byteLength(repetitive) > CHUNK_NAMES.length * CHUNK_BYTES);
+  const small = attach(undefined, SECRETS, repetitive);
+  assert.equal(small.status, 0, small.stderr);
+  written(small.file, SECRETS, repetitive);
+  const policy = padded(30, true);
   assert.ok(Buffer.byteLength(policy) > WORKER_SECRET_MAX_BYTES);
   const result = attach(undefined, SECRETS, policy);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.file, { ...SECRETS, ...parts(policy) });
-  const used = CHUNK_NAMES.map((name) => result.file[name]).filter((value) => value !== ' ');
-  assert.ok(used.length >= 2);
-  assert.ok(used.every((value) => Buffer.byteLength(value) <= CHUNK_BYTES));
-  assert.equal(used.join(''), policy);
+  written(result.file, SECRETS, policy);
+  assert.ok(CHUNK_NAMES.filter((name) => result.file[name] !== ' ').length >= 2);
   // The parts it wrote are what a later release without a policy file finds in the map, and checks the same way.
   const kept = attach(undefined, result.file);
   assert.equal(kept.status, 0, kept.stderr);
   assert.deepEqual(kept.file, result.file);
-  // A policy that needs more than the twenty-four parts is refused.
-  const over = attach(undefined, SECRETS, padded(250));
+  // A policy that needs more than the twenty-four parts even compressed is refused.
+  const over = attach(undefined, SECRETS, padded(300, true));
   assert.equal(over.status, 1);
   assert.equal(over.stderr.trim(), 'OPS_POLICY_INVALID');
   assert.deepEqual(over.file, SECRETS);
 });
 
 test('a smaller policy overwrites every part of a larger one, the unused ones with a space', () => {
-  const larger = attach(undefined, SECRETS, padded(20));
+  const larger = attach(undefined, SECRETS, padded(30, true));
   assert.equal(larger.status, 0, larger.stderr);
+  assert.notEqual(larger.file.OPS_POLICY_01, ' ');
   const result = attach(undefined, larger.file, POLICY);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) });
+  written(result.file, SECRETS, POLICY);
   assert.equal(result.file.OPS_POLICY_01, ' ');
 });
 
@@ -160,7 +199,7 @@ test('the selected source file replaces older environment and map values', () =>
   };
   const result = attach('synthetic-invalid-environment', secrets, POLICY);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) });
+  written(result.file, SECRETS, POLICY);
   assert.ok(!(result.stdout + result.stderr).includes('synthetic-'));
 });
 
@@ -206,7 +245,7 @@ test('the registry includes the private registration attached before it', () => 
   const secrets = { ...SECRETS, PRIVATE_CATALOG: CATALOG };
   const result = attach(undefined, secrets, rehash(PRIVATE_RULE));
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.file, { ...secrets, ...parts(rehash(PRIVATE_RULE)) });
+  written(result.file, secrets, rehash(PRIVATE_RULE));
   // An invalid registration refuses the policy too, with the policy's own code.
   const broken = attach(undefined, { ...SECRETS, PRIVATE_CATALOG: '{"invalid":true}' }, POLICY);
   assert.equal(broken.status, 1);
@@ -228,6 +267,7 @@ test("only Home's declared secrets file is rewritten", () => {
 });
 
 test('a policy the Worker secrets map carried is deployed as it is, so it is checked the same way', () => {
+  // Parts as releases wrote them before they compressed the policy are read too.
   const kept = attach(undefined, { ...SECRETS, ...parts(POLICY) });
   assert.equal(kept.status, 0, kept.stderr);
   assert.deepEqual(kept.file, { ...SECRETS, ...parts(POLICY) });

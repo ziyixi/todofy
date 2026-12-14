@@ -98,8 +98,9 @@ of Home's API. The reconciliation job only reads the registered identities from 
 The ops agent's policy reaches Home the same way, as the optional Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`
 ([design §13](design.md#13-ops-policy)): the Home release compiles it with the private catalogue action
 (`ops-policy-file`) from the same checked private revision, Home's `parseOpsPolicy` checks it against Home's registry
-and the registration attached just before (`deploy/ops-policy.mjs`, bundled into the archive), the script writes it
-in parts of at most 4 KiB (Cloudflare caps each variable at 5 KB; the unused parts are a single space), and the file
+and the registration attached just before (`deploy/ops-policy.mjs`, bundled into the archive), the script gzips it,
+writes it in base64 and splits that into parts of at most 4 KiB (Cloudflare caps each variable at 5 KB; the unused
+parts are a single space), and the file
 is deleted with the catalogue. Generation fails with
 the generator's own fixed code; a policy Home would refuse fails the release with `OPS_POLICY_INVALID`. No workflow
 reads a GitHub secret for it, and no step prints a value. A Home without it runs with the agent off.
