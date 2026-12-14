@@ -22,7 +22,12 @@ from cloud_api import (
     request,
     verify_target,
 )
-from fresh_collisions import refuse_conflicts, refuse_hostname_conflicts
+from fresh_collisions import (
+    HOSTNAME_APPS,
+    SERVICES_HOSTNAME_APPS,
+    refuse_conflicts,
+    refuse_hostname_conflicts,
+)
 from generate import bootstrap_infra_files
 from private_input import BootstrapError
 from state_imports import adopt as import_state
@@ -180,7 +185,10 @@ def run(
         bootstrap_gate(plan, mode, tuple(creates))
         if mode in ("fresh", "extend"):
             refuse_conflicts(plan, token, values["account_id"], resources["zone_id"], page_fetch=page_fetch)
-            for host_key in ("k3s_api_host", "platform_services_host"):
+            for host_key, dns_address, app_addresses in (
+                ("k3s_api_host", 'cloudflare_dns_record.platform["k3s-api"]', HOSTNAME_APPS),
+                ("platform_services_host", "cloudflare_dns_record.platform_services", SERVICES_HOSTNAME_APPS),
+            ):
                 host = profile["vps"].get(host_key)
                 if host:
                     refuse_hostname_conflicts(
@@ -190,6 +198,8 @@ def run(
                         resources["zone_id"],
                         host,
                         page_fetch=page_fetch,
+                        dns_address=dns_address,
+                        app_addresses=app_addresses,
                     )
         if check_only:
             return {

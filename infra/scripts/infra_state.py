@@ -1257,6 +1257,7 @@ def type_violations(plan_json: Any) -> list[str]:
                 not in {
                     'cloudflare_dns_record.platform["runtime"]',
                     'cloudflare_dns_record.platform["k3s-api"]',
+                    "cloudflare_dns_record.platform_services",
                 }
             )
         ):
@@ -1590,16 +1591,25 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 
 def require_hostname_availability(plan: dict, env: dict[str, str], account: str) -> None:
-    from fresh_collisions import refuse_hostname_conflicts
+    from fresh_collisions import HOSTNAME_APPS, SERVICES_HOSTNAME_APPS, refuse_hostname_conflicts
     from private_input import BootstrapError
 
     profile, resources = load_profile(REPO), load_resources(REPO)
     try:
-        for host_key in ("k3s_api_host", "platform_services_host"):
+        for host_key, dns_address, app_addresses in (
+            ("k3s_api_host", 'cloudflare_dns_record.platform["k3s-api"]', HOSTNAME_APPS),
+            ("platform_services_host", "cloudflare_dns_record.platform_services", SERVICES_HOSTNAME_APPS),
+        ):
             host = profile["vps"].get(host_key)
             if host:
                 refuse_hostname_conflicts(
-                    plan, env.get("CLOUDFLARE_API_TOKEN", ""), account, resources["zone_id"], host
+                    plan,
+                    env.get("CLOUDFLARE_API_TOKEN", ""),
+                    account,
+                    resources["zone_id"],
+                    host,
+                    dns_address=dns_address,
+                    app_addresses=app_addresses,
                 )
     except BootstrapError as error:
         raise Refused(str(error)) from None
