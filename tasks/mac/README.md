@@ -46,7 +46,9 @@ The script waits for the running app and any install Sparkle started to exit, dr
 copied version (retrying if something else replaced it). After that the app checks the feed hourly and updates itself:
 Sparkle downloads the update, and the app installs it and relaunches once nobody is using it (in the background, or
 ten minutes without input, and no task details open; `UpdateTiming`), since on its own Sparkle would wait for a quit
-that an app running from login to logout never does.
+that an app running from login to logout never does. The app also reports its version and build to Tasks at launch
+and every half hour (`UpdateMacApp`, `VersionReport`); Tasks compares them with the feed and raises Home's
+`mac_app_behind` when the app has run six hours behind the newest release ([design](../docs/design.md)).
 
 ## Sign-in
 

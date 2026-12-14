@@ -1,9 +1,8 @@
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_files", "pkg_mkdirs")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:packaging.bzl", "py_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/images:images.bzl", "kv_store_image_identity", "python_runtime_tree")
+load("//tools/bazel/images:images.bzl", "kv_store_image_identity")
 load("//tools/bazel/python:container_test.bzl", "container_image_test")
 
 package(default_visibility = ["//kv-store:__subpackages__"])
@@ -24,109 +23,17 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-py_package(
-    name = "image_dependencies",
-    packages = ["site-packages"],
-    tags = ["manual"],
-    deps = ["//kv-store/src/kv_store:library"],
-)
-
 pkg_files(
-    name = "image_dependency_files",
-    srcs = [":image_dependencies"],
-    prefix = "opt/kv-store/.venv/lib/python3.14/site-packages",
-    strip_prefix = strip_prefix.from_root("site-packages"),
+    name = "image_binary_files",
+    srcs = ["//kv-store/go/cmd/kv-store"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "opt/kv-store",
     tags = ["manual"],
 )
 
 pkg_tar(
-    name = "image_dependency_layer",
-    srcs = [":image_dependency_files"],
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_source",
-    packages = ["kv-store/src"],
-    tags = ["manual"],
-    deps = ["//kv-store/src/kv_store:library"],
-)
-
-pkg_files(
-    name = "image_source_files",
-    srcs = [":image_source"],
-    prefix = "opt/kv-store/app",
-    strip_prefix = strip_prefix.from_root("kv-store/src"),
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_proto",
-    packages = ["proto/python/src"],
-    tags = ["manual"],
-    deps = ["//kv-store/src/kv_store:library"],
-)
-
-pkg_files(
-    name = "image_proto_files",
-    srcs = [":image_proto"],
-    prefix = "opt/kv-store/app",
-    strip_prefix = strip_prefix.from_root("proto/python/src"),
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_access",
-    packages = ["packages/py-access/src"],
-    tags = ["manual"],
-    deps = ["//kv-store/src/kv_store:library"],
-)
-
-pkg_files(
-    name = "image_access_files",
-    srcs = [":image_access"],
-    prefix = "opt/kv-store/app",
-    strip_prefix = strip_prefix.from_root("packages/py-access/src"),
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_jobkit",
-    packages = ["packages/py-jobkit/src"],
-    tags = ["manual"],
-    deps = ["//kv-store/src/kv_store:library"],
-)
-
-pkg_files(
-    name = "image_jobkit_files",
-    srcs = [":image_jobkit"],
-    prefix = "opt/kv-store/app",
-    strip_prefix = strip_prefix.from_root("packages/py-jobkit/src"),
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_source_layer",
-    srcs = [
-        ":image_access_files",
-        ":image_jobkit_files",
-        ":image_proto_files",
-        ":image_source_files",
-    ],
-    tags = ["manual"],
-)
-
-python_runtime_tree(
-    name = "image_runtime",
-    base = "@python_base_linux_amd64",
-    service = "kv-store",
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_runtime_files",
-    srcs = [":image_runtime"],
-    renames = {":image_runtime": REMOVE_BASE_DIRECTORY},
+    name = "image_binary_layer",
+    srcs = [":image_binary_files"],
     tags = ["manual"],
 )
 
@@ -142,16 +49,8 @@ pkg_mkdirs(
 )
 
 pkg_tar(
-    name = "image_runtime_layer",
-    srcs = [
-        ":image_home",
-        ":image_runtime_files",
-    ],
-    symlinks = {
-        "opt/kv-store/.venv/bin/python": "/usr/local/bin/python3.14",
-        "opt/kv-store/.venv/bin/python3": "python",
-        "opt/kv-store/.venv/bin/python3.14": "python",
-    },
+    name = "image_home_layer",
+    srcs = [":image_home"],
     tags = ["manual"],
 )
 
@@ -184,17 +83,9 @@ filegroup(
 
 oci_image(
     name = "image",
-    base = "@python_base_linux_amd64",
-    entrypoint = [
-        "python",
-        "-m",
-        "kv_store",
-    ],
+    base = "@distroless_static_linux_amd64",
+    entrypoint = ["/opt/kv-store/kv-store"],
     env = {
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PATH": "/opt/kv-store/.venv/bin:$PATH",
-        "PYTHONPATH": "/opt/kv-store/app",
         "HOME": "/home/kv-store",
         "TMPDIR": "/tmp",
         "SQLITE_TMPDIR": "/tmp",
@@ -210,9 +101,8 @@ oci_image(
         "@platforms//cpu:x86_64",
     ],
     tars = [
-        ":image_runtime_layer",
-        ":image_dependency_layer",
-        ":image_source_layer",
+        ":image_home_layer",
+        ":image_binary_layer",
         ":image_identity_layer",
     ],
     user = "10001:10001",
@@ -244,6 +134,7 @@ test_suite(
     name = "check",
     tests = [
         ":container_test",
+        ":go_tests",
         ":ruff_check_test",
         ":ruff_format_test",
         ":tests",
@@ -270,6 +161,7 @@ source_audit_files(
     ],
     deps = [
         "//kv-store/checks:source_audit_files",
+        "//kv-store/go:source_audit_files",
         "//kv-store/src/kv_store:source_audit_files",
         "//kv-store/tests:source_audit_files",
     ],
@@ -291,7 +183,7 @@ filegroup(
 
 filegroup(
     name = "container_probe_inputs",
-    srcs = ["//kv-store/tests:image_probe.py"],
+    srcs = ["app.toml"],
 )
 
 container_image_test(
@@ -303,6 +195,11 @@ container_image_test(
 alias(
     name = "library",
     actual = "//kv-store/src/kv_store:library",
+)
+
+test_suite(
+    name = "go_tests",
+    tests = ["//kv-store/go:tests"],
 )
 
 test_suite(

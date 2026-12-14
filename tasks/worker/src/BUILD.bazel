@@ -51,6 +51,7 @@ ts_source_library(
         ":goal-write",
         ":gtd-report",
         ":history",
+        ":mac-app-api",
         ":mail",
         ":model",
         ":plan",
@@ -360,6 +361,26 @@ alias(
     actual = ":cycle_backup_runner",
 )
 
+ts_source_library(
+    name = "mac-app",
+    srcs = [":mac-app.ts"],
+    deps = ["//proto/ops/v1:ts"],
+)
+
+ts_source_library(
+    name = "mac-app-api",
+    srcs = [":mac-app-api.ts"],
+    deps = [
+        ":env",
+        ":errors",
+        ":jobs",
+        ":mac-app",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
 alias(
     name = "mail-proxy",
     actual = ":cycle_http",
@@ -417,6 +438,7 @@ ts_source_library(
         ":env",
         ":gtd",
         ":jobs",
+        ":mac-app",
         ":op-runs",
         ":second-copy",
         "//proto/ops/catalog/v1:ts",
@@ -610,6 +632,7 @@ ts_source_library(
         ":backup",
         ":errors",
         ":inbox-routes",
+        ":mac-app",
         ":model",
         ":op-runs",
         ":receipts",

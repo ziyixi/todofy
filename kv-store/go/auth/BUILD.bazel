@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+go_library(
+    name = "auth",
+    srcs = ["auth.go"],
+    importpath = "github.com/ziyixi/todofy/kv-store/go/auth",
+    deps = [
+        "//kv-store/go/engine",
+        "//packages/go-access",
+    ],
+)
+
+go_test(
+    name = "auth_test",
+    srcs = ["auth_test.go"],
+    embed = [":auth"],
+    pure = "on",
+)
+
+source_audit_files()

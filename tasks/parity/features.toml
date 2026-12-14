@@ -421,7 +421,8 @@ why = "The browser signs in through Cloudflare Access by itself."
 
 [[feature]]
 id = "mac.updates"
-title = "Update itself from GitHub Releases"
+title = "Update itself from GitHub Releases, and report the running version to Tasks"
+rpcs = ["UpdateMacApp"]
 only = "mac"
 why = "The web is always the deployed version (app.outdated)."
 

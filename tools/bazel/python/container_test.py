@@ -120,12 +120,30 @@ elif args.service == "codex-gateway":
         source=(root / "codex-gateway/tests/image_probe.py").read_bytes(),
     )
 elif args.service == "kv-store":
+    identity = json.loads(
+        subprocess.check_output(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--platform",
+                "linux/amd64",
+                "--pull",
+                "never",
+                "--network",
+                "none",
+                image_id,
+                "identity",
+            ]
+        )
+    )
+    if identity["source_sha"] != sha:
+        raise ValueError("KV store's installed source identity differs from its declared archive")
     run(
         [
             "docker",
             "run",
             "--rm",
-            "-i",
             "--platform",
             "linux/amd64",
             "--pull",
@@ -143,12 +161,9 @@ elif args.service == "kv-store":
             "/data:rw,size=67108864,uid=10001,gid=10001,mode=0755",
             "--env",
             "EXPECTED_SHA=" + sha,
-            "--entrypoint",
-            "python",
             image_id,
-            "-",
-        ],
-        source=(root / "kv-store/tests/image_probe.py").read_bytes(),
+            "probe",
+        ]
     )
 else:
     identity = json.loads(

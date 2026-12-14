@@ -281,6 +281,13 @@ then the manifest and `latest.json`; it keeps the 7 newest and the newest of eac
 most once a UTC day; only the newest manual backup is kept beside them, and the daily schedule stays as it was
 ([manual backup](backup.md#manual-backup-backup_now)). Its operation `backup_verify` reads the newest backup back part by
 part in the same object and the status reports the result ([verification](backup.md#verification-backup_verify)).
+The object also keeps the Mac app's last report of the version it runs (`UpdateMacApp`, `mac-app.ts`, key `mac_app`,
+never in D1 or a backup): the app reports at launch and every half hour, and a report reads the update feed's newest
+release (`appcast.xml` on the `tasks-mac-appcast` release) at most hourly. Each report while the app's build is below
+the feed's adds the time since the one before, at most an hour (a Mac that slept adds nothing), and the count starts
+again when the build rose or caught up. The status reports the builds and the report's age as counters and
+`mac_app_behind` (warning) after six hours behind, for Home's ops items; seven days without a report and it says
+nothing of the app.
 
 `TaskInbox` (`inbox.ts`) creates one task with up to 30 subtasks per call in one D1 batch with its receipt, at most 20
 a day per source, in the project `task_inbox_routes` names for the source while it is live, else the Inbox. It has

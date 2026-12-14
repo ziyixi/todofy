@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+go_library(
+    name = "engine",
+    srcs = [
+        "blobs.go",
+        "engine.go",
+        "ops.go",
+        "sync_ops.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/kv-store/go/engine",
+    deps = ["@org_modernc_sqlite//:sqlite"],
+)
+
+go_test(
+    name = "engine_test",
+    srcs = ["engine_test.go"],
+    embed = [":engine"],
+    pure = "on",
+)
+
+source_audit_files()
