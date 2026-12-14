@@ -350,8 +350,9 @@ A consumer applies the value rules its control flow depends on even on a lenient
 
 Why not ProtoJSON: it renames fields to lowerCamelCase, writes enums as `"STATE_PENDING"`, omits
 `null`s, and its "ignore unknown" mode silently turns every v1 enum value into 0. Why not the official
-Python runtime: about 1 MB more per Python Worker and 2.4-4 times the CPU of today's code, against about
-15 KB of generated standard-library code and codec (todofy-core's upload grew from 482.68 to 499.79 KiB,
+Python runtime (measured while todofy-core was a Python Worker): about 1 MB more per Worker and 2.4-4 times the CPU
+of the generated code, against about 15 KB of generated standard-library code and codec (todofy-core's upload grew
+from 482.68 to 499.79 KiB,
 gzip 136.54 to 142.01 KiB; in local workerd without a memory snapshot, importing `core/intents.py` with it
 costs about 7 ms more than the hand-written version did). The protobuf-es runtime adds about 34 KB gzip to
 a TypeScript Worker that bundles it.
@@ -515,12 +516,12 @@ validation and authentication path. Current budgets and acceptance tests belong 
    milliseconds of its reference machine, scaled by the calibration). Lists of hundreds of items need page sizes
    from that test and the startup warm-up (Large lists, above).
 
-Python: Todofy's backend is a Python Durable Object behind a TypeScript gateway, so the gateway transcodes and
-the object reads and writes the generated Python messages ("What todofy.ui.v1 costs" above). A Python Worker
-that serves HTTP itself would need a transcoder of its own that runs `testdata/http-cases.json`; the profile's
-Python twin already supports every kind these APIs use.
+Python: no Worker runs Python since Todofy's core moved to TypeScript (its gateway transcodes, and its Durable
+Object reads and writes the generated TypeScript messages). A Python service that serves HTTP itself would need a
+transcoder of its own that runs `testdata/http-cases.json`; the profile's Python twin already supports every kind
+these APIs use.
 
-Newsletter (`newsletter.ui.v1`) is the second Python producer behind a TypeScript Worker, a VPS service rather
+Newsletter (`newsletter.ui.v1`) is the one Python producer behind a TypeScript Worker, a VPS service rather
 than a Durable Object. Its console Worker routes and checks each request with the transcoder and forwards it;
 Newsletter decodes it again with the shared `http_routes` ([Personal-cloud Python
 runtime](#personal-cloud-python-runtime): GET bindings whose query parameters are integers or strings, which is why

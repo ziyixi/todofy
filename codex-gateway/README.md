@@ -7,7 +7,8 @@ Provider details stay here. Applications call the Router's generated `modelroute
 
 ## Execution API
 
-The existing Tunnel reaches `/api/codex/v1/model/*`. The equivalent `/api/model/v1/*` paths work locally;
+The data-plane K3s Tunnel (`platform_services_host`) reaches `/api/codex/v1/model/*` through the cluster's
+`codex-gateway` Service. The equivalent `/api/model/v1/*` paths work locally;
 both decode the same generated request types.
 
 - `GET .../models` returns the two native models and supported efforts without starting the SDK.

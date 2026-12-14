@@ -1,6 +1,6 @@
 # Todofy architecture
 
-Two Cloudflare Workers on the Workers Free plan: a thin TypeScript gateway (`todofy`) and a Python
+Two Cloudflare Workers on the Workers Free plan: a thin TypeScript gateway (`todofy`) and a TypeScript
 Worker (`todofy-core`) that hosts one SQLite-backed Durable Object, plus one D1 database and a private R2
 bucket for its weekly backups. Mail Hero delivers each received mail as a `mail.received.v1` webhook; Todofy
 summarizes it through Model Router and keeps the summary for Tasks' Mail page, where the owner turns it into a task, and
@@ -23,7 +23,7 @@ flowchart LR
             Cron["cron */10 min"]
             Mail["Mail entrypoint<br/>(todofy.mail.v1, private bindings)"]
         end
-        subgraph C["Worker todofy-core (Python, no public routes)"]
+        subgraph C["Worker todofy-core (TypeScript, no public routes)"]
             DO["Durable Object TodofyCore (inbox-v1)<br/>single ledger writer, alarm loop, owner API,<br/>reports, weekly backup; budgets and schedule in DO SQLite"]
         end
         D1[("D1 todofy<br/>mail_events, event_transitions,<br/>summaries, daily_reports,<br/>owner_actions, legacy_mail_text")]

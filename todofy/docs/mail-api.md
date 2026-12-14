@@ -23,7 +23,7 @@ Tasks binds `read-write`; the Personal MCP binds `triage`, so Duet and the other
 delete a summary. Any other binding, or a write the access does not cover, is `PERMISSION_DENIED` (`FORBIDDEN`)
 before its body is read.
 Requests and answers are the wire JSON profile through the shared transcoder; each request is one core RPC,
-`mail(method, request)` (`worker/todofy/runtime/mail.py`), whose answer the gateway sends as the core wrote it.
+`mail(method, request)` (`worker/src/runtime/mail.ts`), whose answer the gateway sends as the core wrote it.
 
 ## Methods
 
@@ -43,15 +43,15 @@ decided on the event page. The imported archive is never pending.
 
 ## Mail that needs no action
 
-The summary prompt (`worker/todofy/core/prompts.py`) ends the first line with `无需操作。` when the mail asks nothing
+The summary prompt (`worker/src/core/prompts.ts`) ends the first line with `无需操作。` when the mail asks nothing
 of the owner: a receipt, a confirmation, a notice, a promotion or a newsletter. A mail needs no action exactly when
 its stored brief (`summaries.brief`, the first line) ends with one of the phrases `core/mailbox.NO_ACTION`
 (`无需操作`, `无需处理`, `仅供阅读`, `No action needed` and a few more), after any trailing full stop, exclamation
-mark or space. Python (`core/mailbox.needs_action`) and the D1 filter (`core/sql/mailbox.no_action`, GLOB and
+mark or space. The core (`core/mailbox.needsAction`) and the D1 filter (`core/sql/mailbox.noAction`, GLOB and
 `rtrim` over the same characters) agree by construction; an empty brief, an older summary without a stored brief, or
 one cut at 60 characters needs action, so a doubt keeps the mail in front of the owner.
 
-The daily retention tick (`runtime/retention.py`) dismisses pending mail that needs no action once its summary is
+The daily retention tick (`runtime/retention.ts`) dismisses pending mail that needs no action once its summary is
 72 hours old, at most 100 per tick, as the owner would with `DismissMailItems`. Nothing is deleted: the summary stays
 readable with `GetMailItem`, and only the owner deletes summaries.
 
