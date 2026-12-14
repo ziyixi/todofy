@@ -155,6 +155,9 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_tunnel_cloudflared.platform",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
         "cloudflare_dns_record.platform",
+        "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
+        "cloudflare_zero_trust_tunnel_cloudflared_config.platform_services",
+        "cloudflare_dns_record.platform_services",
         "cloudflare_zero_trust_access_identity_provider.github",
         "cloudflare_zero_trust_access_identity_provider.email",
         "cloudflare_email_routing_rule.mail_hero",
@@ -220,7 +223,13 @@ TOKEN_OUTPUTS = (
     "platform_ops_bootstrap",
     "tasks_mac_bootstrap",
 )
-OUTPUTS = (*PUBLIC_OUTPUTS, *CLIENT_DIGEST_OUTPUTS.values(), "platform_bootstrap", *TOKEN_OUTPUTS)
+OUTPUTS = (
+    *PUBLIC_OUTPUTS,
+    *CLIENT_DIGEST_OUTPUTS.values(),
+    "platform_bootstrap",
+    "platform_services_bootstrap",
+    *TOKEN_OUTPUTS,
+)
 
 
 class Refused(Exception):
@@ -1586,9 +1595,12 @@ def require_hostname_availability(plan: dict, env: dict[str, str], account: str)
 
     profile, resources = load_profile(REPO), load_resources(REPO)
     try:
-        refuse_hostname_conflicts(
-            plan, env.get("CLOUDFLARE_API_TOKEN", ""), account, resources["zone_id"], profile["vps"]["k3s_api_host"]
-        )
+        for host_key in ("k3s_api_host", "platform_services_host"):
+            host = profile["vps"].get(host_key)
+            if host:
+                refuse_hostname_conflicts(
+                    plan, env.get("CLOUDFLARE_API_TOKEN", ""), account, resources["zone_id"], host
+                )
     except BootstrapError as error:
         raise Refused(str(error)) from None
 
@@ -1600,7 +1612,7 @@ def export_platform_credentials(session: Session, env: dict[str, str]) -> None:
     from platform_export import ExportFailed, encrypted_export
 
     try:
-        for output_name in ("platform_bootstrap", *TOKEN_OUTPUTS):
+        for output_name in ("platform_bootstrap", "platform_services_bootstrap", *TOKEN_OUTPUTS):
             encrypted_export(
                 session,
                 env,

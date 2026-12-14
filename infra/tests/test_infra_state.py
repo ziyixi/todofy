@@ -1452,6 +1452,7 @@ class ApplyCommand(InfraTestCase):
             calls,
             [
                 "platform_bootstrap",
+                "platform_services_bootstrap",
                 "codex_gateway_bootstrap",
                 "k3s_api_bootstrap",
                 "kv_store_bootstrap",

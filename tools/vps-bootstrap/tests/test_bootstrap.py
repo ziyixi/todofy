@@ -1067,6 +1067,88 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
 
+    def test_optional_services_connector_token_writes_tunnel_secret_and_applies_manifest(self):
+        bundle = self.bundle()
+        manifest = config.read_json(bundle / "services-tunnel.json")
+        self.assertEqual(len(manifest["items"]), 1)
+        deployment = manifest["items"][0]
+        self.assertEqual(deployment["metadata"]["name"], "platform-services-tunnel")
+        self.assertEqual(deployment["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(deployment["spec"]["replicas"], 2)
+        self.assertEqual(deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"], 0)
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        self.assertEqual(
+            container["env"][0]["valueFrom"]["secretKeyRef"],
+            {"name": "platform-services-tunnel", "key": "token", "optional": False},
+        )
+
+        allowed = prepare.allowed_keys(ROOT)
+        path, private = self.private()
+        accepted_without = config.credentials(path, allowed)
+        self.assertNotIn("services_connector_token", accepted_without)
+        with patch.object(cluster, "apply") as apply_mock:
+            cluster.secrets(
+                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
+                accepted_without,
+            )
+        self.assertNotIn(
+            "platform-services-tunnel",
+            {item["metadata"]["name"] for item in apply_mock.call_args.args[0]["items"]},
+        )
+        with (
+            patch.object(cluster, "apply") as apply_mock,
+            patch.object(cluster, "kubectl") as rollout_mock,
+        ):
+            cluster.services_tunnel(bundle, "personal-cloud", accepted_without)
+            apply_mock.assert_not_called()
+            rollout_mock.assert_not_called()
+
+        private["services_connector_token"] = "s" * 80
+        path.write_text(json.dumps(private))
+        accepted_with = config.credentials(path, allowed)
+        self.assertEqual(accepted_with["services_connector_token"], "s" * 80)
+        with patch.object(cluster, "apply") as apply_mock:
+            cluster.secrets(
+                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
+                accepted_with,
+            )
+        tunnel_secrets = [
+            item
+            for item in apply_mock.call_args.args[0]["items"]
+            if item["metadata"]["name"] == "platform-services-tunnel"
+        ]
+        import base64
+
+        self.assertEqual(len(tunnel_secrets), 1)
+        self.assertEqual(
+            tunnel_secrets[0]["data"],
+            {"token": base64.b64encode(("s" * 80).encode()).decode()},
+        )
+
+        with (
+            patch.object(cluster, "apply") as apply_mock,
+            patch.object(cluster, "kubectl") as rollout_mock,
+        ):
+            cluster.services_tunnel(bundle, "personal-cloud", accepted_with)
+            apply_mock.assert_called_once_with(manifest)
+            rollout_mock.assert_called_once_with(
+                [
+                    "-n",
+                    "personal-cloud",
+                    "rollout",
+                    "status",
+                    "deployment/platform-services-tunnel",
+                    "--timeout=180s",
+                ],
+                timeout=210,
+            )
+
+        private["services_connector_token"] = "bad\ntoken"
+        path.write_text(json.dumps(private))
+        with self.assertRaisesRegex(config.BootstrapError, "SERVICES_CONNECTOR_CREDENTIAL_INVALID"):
+            config.credentials(path, allowed)
+
     def test_legacy_units_are_disabled_after_preservation_without_removing_state(self):
         responses = [
             CompletedProcess([], 0, b"loaded\n", b""),

@@ -29,6 +29,7 @@ class ExportFailed(RuntimeError):
 # one machine identity: its service token with the Access application that admits it.
 ARTIFACTS = {
     "platform_bootstrap": "platform-bootstrap.hpke",
+    "platform_services_bootstrap": "platform-services-bootstrap.hpke",
     "codex_gateway_bootstrap": "codex-gateway-bootstrap.hpke",
     "k3s_api_bootstrap": "k3s-api-bootstrap.hpke",
     "kv_store_bootstrap": "kv-store-bootstrap.hpke",
@@ -137,26 +138,30 @@ def _read_bootstrap_output(
         raise ExportFailed("Bootstrap output unavailable")
     try:
         value = json.loads(result.stdout)
+        is_tunnel = output_name in {"platform_bootstrap", "platform_services_bootstrap"}
         expected = (
-            {"client_id", "client_secret", "tunnel_id"}
+            {"tunnel_id"}
+            if output_name == "platform_services_bootstrap"
+            else {"client_id", "client_secret", "tunnel_id"}
             if output_name == "platform_bootstrap"
             else {"client_id", "client_secret", "app_id", "audience"}
         )
         if set(value) != expected:
             raise ValueError
-        identifier = value["tunnel_id"] if output_name == "platform_bootstrap" else value["app_id"]
+        identifier = value["tunnel_id"] if is_tunnel else value["app_id"]
         if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f-]{36}", identifier):
             raise ValueError
-        if output_name != "platform_bootstrap" and (
+        if not is_tunnel and (
             not isinstance(value["audience"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["audience"])
         ):
             raise ValueError
-        for name in ("client_id", "client_secret"):
-            if not isinstance(value[name], str) or not re.fullmatch(r"[\x21-\x7e]{24,512}", value[name]):
-                raise ValueError
+        if output_name != "platform_services_bootstrap":
+            for name in ("client_id", "client_secret"):
+                if not isinstance(value[name], str) or not re.fullmatch(r"[\x21-\x7e]{24,512}", value[name]):
+                    raise ValueError
     except (TypeError, ValueError, KeyError):
         raise ExportFailed("Invalid bootstrap output") from None
-    if output_name == "platform_bootstrap":
+    if is_tunnel:
         account = session.values["account_id"]
         connector = fetch(f"/accounts/{account}/cfd_tunnel/{value['tunnel_id']}/token")
         if not isinstance(connector, str) or not re.fullmatch(r"[A-Za-z0-9+/=_-]{32,2048}", connector):

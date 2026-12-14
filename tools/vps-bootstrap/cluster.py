@@ -84,7 +84,7 @@ def apply(value: dict) -> None:
 def secrets(profile: dict, private: dict) -> None:
     namespace = profile["namespace"]
     items = []
-    environments = (
+    environments: list[tuple[str, dict[str, str]]] = [
         ("newsletter-settings", private["newsletter_env"]),
         ("newsletter-trigger", private["trigger_env"]),
         ("platform-settings", private["platform_env"]),
@@ -95,7 +95,9 @@ def secrets(profile: dict, private: dict) -> None:
                 "FLEET_REPORT_URL": "https://" + profile["fleet_host"] + "/api/internal/fleet/v1/receipt",
             },
         ),
-    )
+    ]
+    if private.get("services_connector_token"):
+        environments.append(("platform-services-tunnel", {"token": private["services_connector_token"]}))
     for name, variables in environments:
         items.append(
             {
@@ -215,6 +217,25 @@ def held_runtime(bundle: str | Path, namespace: str) -> None:
             ],
             timeout=330,
         )
+
+
+def services_tunnel(bundle: str | Path, namespace: str, private: dict) -> None:
+    """Apply the optional data-plane K3s cloudflared Deployment when its connector token was supplied."""
+    manifest = Path(bundle) / "services-tunnel.json"
+    if not private.get("services_connector_token") or not manifest.is_file():
+        return
+    apply(read_json(manifest))
+    kubectl(
+        [
+            "-n",
+            namespace,
+            "rollout",
+            "status",
+            "deployment/platform-services-tunnel",
+            "--timeout=180s",
+        ],
+        timeout=210,
+    )
 
 
 def services(bundle: str | Path, private: dict, cloudflared: str) -> None:

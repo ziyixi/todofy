@@ -126,6 +126,7 @@ class InfraApplyWorkflow(unittest.TestCase):
             re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values())
         )
         self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/platform-services-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/k3s-api-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/kv-store-bootstrap.hpke", self.code)

@@ -292,7 +292,7 @@ def owner_identity(value: dict, result: dict[str, str], *, generate: bool) -> No
         result.setdefault("MAIL_HERO_RECEIVE_ADDRESS", receive)
 
 
-def vps_credentials(value: dict, configured: dict[str, str], connector: str) -> dict:
+def vps_credentials(value: dict, configured: dict[str, str], connector: str, *, services_connector: str = "") -> dict:
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
@@ -334,6 +334,7 @@ def vps_credentials(value: dict, configured: dict[str, str], connector: str) -> 
         "platform_env": platform,
         "fleet_key": fleet_key,
         "connector_token": connector,
+        **({"services_connector_token": services_connector} if services_connector else {}),
         "old_paths": previous.get("old_paths", {}),
     }
     if "codex_gateway_env" in previous:
