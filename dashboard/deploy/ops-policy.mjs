@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Home validates the ops policy compiled from its selected private source before deployment, with its own parser and
-// registry (the private registration the previous step attached included), and adds it to the secrets map as the
-// ordered parts OPS_POLICY_00 to OPS_POLICY_23 (Cloudflare caps each variable at 5 KB), every one of them so that no
-// older part survives the deploy, replacing any older value. Bazel bundles this script with Home's parser into the
+// registry (the private registration the previous step attached included), and adds it to the secrets map compressed
+// (gzip in base64) as the ordered parts OPS_POLICY_00 to OPS_POLICY_23 (Cloudflare caps each variable at 5 KB), every
+// one of them so that no older part survives the deploy, replacing any older value. Bazel bundles this script with Home's parser into the
 // checked release archive.
 //
 //   node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$RUNNER_TEMP/ops-policy.json"
@@ -13,6 +13,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' };
 import {
+  decodeOpsPolicy,
+  encodeOpsPolicy,
   joinOpsPolicy,
   OPS_POLICY_CHUNK_NAMES,
   OPS_POLICY_ERROR,
@@ -30,7 +32,7 @@ async function attach(secrets, raw) {
   ).registry;
   if (raw === undefined || raw === '') {
     const carried = secrets !== null && typeof secrets === 'object' ? joinOpsPolicy(secrets) : undefined;
-    if (carried !== undefined) await parseOpsPolicy(carried, registry);
+    if (carried !== undefined) await parseOpsPolicy(await decodeOpsPolicy(carried), registry);
     return null;
   }
   await parseOpsPolicy(raw, registry);
@@ -45,7 +47,7 @@ async function attach(secrets, raw) {
       ([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value),
     );
   if (!valid) throw new Error(OPS_POLICY_ERROR);
-  const parts = splitOpsPolicy(raw);
+  const parts = splitOpsPolicy(await encodeOpsPolicy(raw));
   if (!Object.values(parts).every(fitsWorkerSecret)) throw new Error(OPS_POLICY_ERROR);
   const others = Object.fromEntries(Object.entries(secrets).filter(([name]) => !OPS_POLICY_CHUNK_NAMES.includes(name)));
   return { ...others, ...parts };
@@ -73,7 +75,8 @@ try {
     const raw = nonempty(first);
     await parseOpsPolicy(raw, homeCatalog(catalogue).registry);
     // As the release cuts it: a policy that needs more Worker secrets than Home has fails here, not in the release.
-    if (!Object.values(splitOpsPolicy(raw)).every(fitsWorkerSecret)) throw new Error(OPS_POLICY_ERROR);
+    if (!Object.values(splitOpsPolicy(await encodeOpsPolicy(raw))).every(fitsWorkerSecret))
+      throw new Error(OPS_POLICY_ERROR);
     console.log("Ops policy checked against Home's parser, registry and secret split (values not printed).");
   } else {
     const raw = second === undefined ? process.env.OPS_POLICY : nonempty(second);

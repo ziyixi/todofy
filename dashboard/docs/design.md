@@ -26,6 +26,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/item-codes.ts`, `item-codes.json` | The item codes Home raises itself, by source; the JSON is its checked copy that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
@@ -611,17 +612,20 @@ of the private check runs the same bundle on the pinned private revision's compi
 the release instead of reaching Home. The private policy documents and their generator are inputs of the private
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
-**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
-text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut at code points into parts of at most
-4 KiB (`splitOpsPolicy`). It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
+**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release gzips the compiled
+text, writes it in base64 (`encodeOpsPolicy`; the JSON compresses about threefold) and writes that as the ordered
+Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut into parts of at most 4 KiB (`splitOpsPolicy`), 96 KiB in
+all. It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
 adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
-unused one (`joinOpsPolicy`); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
-part fails the text's own checks below. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
+unused one (`joinOpsPolicy`) and expands them (`decodeOpsPolicy`: strict padded base64, gzip, UTF-8, the expanded
+text stopped past its bound); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
+part fails the expansion or the text's own checks below. A joined text that starts with `{` is read as the
+uncompressed JSON earlier releases wrote. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
 `deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
 so an oversized secret fails the release before the upload.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
-most 96 KiB (all twenty-four parts; the private generator's tests hold the committed policy to three quarters of it, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+most 256 KiB (`OPS_POLICY_MAX_BYTES`; the twenty-four parts are the tighter bound, and the private generator's tests hold the committed policy to three quarters of both, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
