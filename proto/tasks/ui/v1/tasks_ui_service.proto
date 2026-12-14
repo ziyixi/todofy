@@ -10,11 +10,12 @@
 // service binding gives generic access with the same protobuf messages, without exposing a machine-auth route: a
 // `read` binding may only read, and a `read-write` binding may also write. A caller that only creates tasks binds the
 // create-only TaskInbox instead (tasks.inbox.v1). Bodies are bounded to 64 KiB.
-// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings and the push device methods requires
-// a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for different input is
-// rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet, UpdateMailCategories and
-// UpdateReminderSettings are value writes: sending the saved value again answers it as saved. A push device is named by
-// its endpoint, so saving the same subscription again updates the same device.
+// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings, UpdateMacApp and the push device
+// methods requires a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for different
+// input is rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet,
+// UpdateMailCategories and UpdateReminderSettings are value writes: sending the saved value again answers it as saved;
+// UpdateMacApp is a report, whose repeats only add the time between them. A push device is named by its endpoint, so
+// saving the same subscription again updates the same device.
 syntax = "proto3";
 
 package tasks.ui.v1;
@@ -518,6 +519,18 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=pushDevices/*}:test"
       body: "*"
     };
+  }
+  // The Mac app reports the version it runs, about every half hour. Tasks compares it with the newest release of the
+  // app's update feed, which it reads at most hourly, and reports an app that keeps running behind to Home
+  // (ops-v1 `mac_app_behind`).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateMacApp(UpdateMacAppRequest) returns (MacApp) {
+    option (google.api.http) = {
+      patch: "/api/tasks/v1/{mac_app.name=macApp}"
+      body: "mac_app"
+    };
+    option (google.api.method_signature) = "mac_app,update_mask";
   }
 }
 
@@ -1462,4 +1475,36 @@ message TestPushDeviceRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "tasks.ziyixi.science/PushDevice"
   ];
+}
+
+// The installed Mac app as it last reported itself, and the newest release of its update feed as Tasks last read it.
+message MacApp {
+  option (google.api.resource) = {
+    type: "tasks.ziyixi.science/MacApp"
+    pattern: "macApp"
+    singular: "macApp"
+    plural: "macApps"
+  };
+
+  // Always macApp.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The installed version (CFBundleShortVersionString), such as 1.0.2923: two to four dot-separated numbers.
+  string version = 2 [(google.api.field_behavior) = REQUIRED];
+  // The installed build (CFBundleVersion), the number the update feed compares: 1 through 1,000,000,000.
+  int32 build = 3 [(google.api.field_behavior) = REQUIRED];
+  // When Tasks received this report.
+  google.protobuf.Timestamp report_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The newest release's version in the update feed; empty until Tasks has read the feed once.
+  string feed_version = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The newest release's build in the update feed; 0 until Tasks has read the feed once.
+  int32 feed_build = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest release in the update feed was published.
+  google.protobuf.Timestamp feed_publish_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// Input to UpdateMacApp.
+message UpdateMacAppRequest {
+  // The installed version and build.
+  MacApp mac_app = 1 [(google.api.field_behavior) = REQUIRED];
+  // version and build, both; empty and * are refused.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }

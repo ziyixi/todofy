@@ -199,6 +199,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // Tasks
   gtd_stale: 'GTD 统计超过 48 小时未更新',
   review_overdue: '每周回顾已超过 10 天',
+  mac_app_behind: 'Mac 版 Tasks 超过 6 小时没更新到最新版',
   // the watch app
   watches_broken: '有监视已失效',
   scheduler_stale: '调度已停止',
@@ -614,6 +615,11 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   overdue: counter('逾期'),
   completed_7d: counter('近 7 天完成'),
   review_age_days: counter('距上次回顾', 'days'),
+  // Tasks' Mac app against its update feed (tasks/worker/src/mac-app.ts); mac_app_behind's metrics
+  mac_app_build: counter('Mac 应用在用版本号', 'id'),
+  mac_feed_build: counter('最新发布版本号', 'id'),
+  mac_report_age_hours: counter('距 Mac 应用上次报告（小时）'),
+  behind_hours: counter('已落后（小时）'),
   // the watch app
   watches_active: counter('正常监视'),
   watches_paused: counter('已暂停监视'),

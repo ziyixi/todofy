@@ -17,6 +17,9 @@
  * Each wake runs them after the jobs; a wake that pushed leaves the backup's steps to the next wake, a second later, so
  * no wake makes more than 50 subrequests. Task mutations call remindersChanged(), which wakes the object at once
  * when a device listens, so an edited time is read again.
+ *
+ * So is the Mac app's last report of its version (mac-app.ts, key `mac_app`), with the update feed's newest release,
+ * which a report reads at most hourly; the status reports an app that keeps running behind it.
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
@@ -47,10 +50,12 @@ import {
   type ReminderValues,
 } from './reminders.ts';
 import type { Env } from './env.ts';
+import { feedDue, readFeed, recordReport, type MacAppReport, type MacAppState } from './mac-app.ts';
 import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
 
 export const JOBS_OBJECT = 'jobs-v1';
+const MAC_APP_KEY = 'mac_app';
 export interface JobsStatus {
   /** When the object first ran (ms). */
   since: number;
@@ -60,6 +65,8 @@ export interface JobsStatus {
   verify: VerifyResult | null;
   /** The backup's second copy (second-copy.ts): not_configured without the BACKUP_COPIES binding. */
   second_copy: CopyFacts;
+  /** The Mac app's last report and the update feed's newest release (mac-app.ts); null before a report. */
+  mac_app: MacAppState | null;
 }
 export class TaskJobs extends DurableObject<Env> {
   private readonly runs: OpRunStore;
@@ -107,7 +114,18 @@ export class TaskJobs extends DurableObject<Env> {
       backup: backup.facts,
       verify: await verifyStatus(this.env, this.ctx.storage),
       second_copy: secondCopyFacts(this.env, this.ctx.storage.kv),
+      mac_app: this.ctx.storage.kv.get<MacAppState>(MAC_APP_KEY) ?? null,
     };
+  }
+
+  /** Records the Mac app's report, reading the update feed first when it is due (FEED_READ_MS). */
+  async reportMacApp(report: MacAppReport): Promise<MacAppState> {
+    const kv = this.ctx.storage.kv;
+    const previous = kv.get<MacAppState>(MAC_APP_KEY);
+    const feed = feedDue(previous, Date.now()) ? await readFeed() : undefined;
+    const state = recordReport(previous, report, feed, Date.now());
+    kv.put(MAC_APP_KEY, state);
+    return state;
   }
 
   /** The reminder settings and the key a device subscribes with. */

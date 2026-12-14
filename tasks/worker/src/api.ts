@@ -18,6 +18,7 @@ import { getPlan, updateWeeklyBet } from './plan.ts';
 import { createFocusEntry, deleteFocusEntry, updateFocusEntry } from './focus-entries.ts';
 import { convertMailItem, getMailCategories, updateMailCategories } from './mail.ts';
 import { getGtdReport } from './gtd-report.ts';
+import { updateMacApp } from './mac-app-api.ts';
 import { getWeeklyReview } from './review.ts';
 import { getGoalCatalog, getKeyResult } from './goal-read.ts';
 import { goalId, keyResultMessage } from './goal-model.ts';
@@ -85,6 +86,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
   createPushDevice: (input, { env }) => createPushDevice(env, input),
   deletePushDevice: (input, { env }) => deletePushDevice(env, input),
   testPushDevice: (input, { env }) => testPushDevice(env, input),
+  updateMacApp: (input, { env }) => updateMacApp(env, input),
   listChanges: (input, { env, now }) => listChanges(env.DB, input, localDate(now, accountZone(env))),
   listCompletions: (input, { env }) => listCompletions(env.DB, input),
   previewDate(input, { env, now }) {

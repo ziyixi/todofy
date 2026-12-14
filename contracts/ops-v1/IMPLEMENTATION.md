@@ -404,6 +404,9 @@ Counters: `database_ready`, `change_sequence`, available `inbox_open`, `inbox_ol
 counted from its first step when none exists. Other signals are `gtd_stale` and `backup_failed`. Tasks stopped creating
 the weekly review task on 2026-12-07, so `review_age_days` and `review_overdue` are no longer reported (Home keeps the
 label for older statuses).
+After the Mac app's first report TaskJobs also supplies its state (`mac-app.ts`): counters `mac_app_build`,
+`mac_feed_build` (0 before a feed read succeeded) and `mac_report_age_hours`, and `mac_app_behind` once the reports
+counted six hours behind the update feed's newest release; all go away after seven days without a report.
 There is no guard capability; `maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
 
 With capability `op_catalog`, `runOp` and `getOpRun` read their input strictly in the Worker (`op-runs.ts`), then
