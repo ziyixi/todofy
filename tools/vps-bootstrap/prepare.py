@@ -162,6 +162,42 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 """,
+        "cloudflared-platform@.service": """[Unit]
+Description=Personal cloud runtime Cloudflare Tunnel (slot %i)
+Wants=network-online.target
+After=network-online.target k3s.service
+[Service]
+Type=notify
+TimeoutStartSec=15
+DynamicUser=true
+LoadCredential=connector-token:/etc/cloudflared/platform-token
+EnvironmentFile=/usr/local/libexec/personal-cloud/slots/%i/slot.env
+ExecStart=/usr/local/libexec/personal-cloud/slots/%i/cloudflared \
+  --no-autoupdate tunnel --metrics ${METRICS_ADDR} run --token-file %d/connector-token
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
+""",
+        "cloudflared-platform-upgrade.path": """[Unit]
+Description=Watch personal cloud connector A/B upgrade request
+[Path]
+PathChanged=/var/lib/personal-cloud/connector-upgrade/request.json
+Unit=cloudflared-platform-upgrade.service
+[Install]
+WantedBy=multi-user.target
+""",
+        "cloudflared-platform-upgrade.service": """[Unit]
+Description=Personal cloud connector A/B slot upgrade
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/personal-cloud/upgrade-connector.py
+""",
         node_address.UNIT: node_address.UNIT_TEXT,
         node_address.NETWORK_MANAGER: node_address.NETWORK_MANAGER_TEXT,
         node_address.RESOLV_CONF: node_address.RESOLV_CONF_TEXT,

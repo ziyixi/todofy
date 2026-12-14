@@ -188,6 +188,33 @@ class SystemdTests(unittest.TestCase):
             self.assertEqual(systemd.daemon("k3s"), {"state": "unknown"})
         self.assertEqual(connection.send_and_get_reply.call_count, 1)
 
+    def test_cloudflared_platform_accepts_active_ab_slot_or_legacy_unit(self):
+        # Slot @a unloaded, slot @b active -> reports active without querying legacy unit.
+        connection = self.connection(
+            [
+                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
+                response(("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_40b_2eservice",), signature="o"),
+                response((("s", "loaded"),), signature="v"),
+                response((("s", "active"),), signature="v"),
+            ]
+        )
+        with patch.object(systemd, "open_dbus_router") as open_bus:
+            open_bus.return_value.__enter__.return_value = connection
+            self.assertEqual(systemd.daemon("cloudflared_platform"), {"state": "active"})
+        # Both @a and @b unloaded, legacy cloudflared-platform.service active -> reports active.
+        legacy = self.connection(
+            [
+                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
+                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
+                response(("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_2eservice",), signature="o"),
+                response((("s", "loaded"),), signature="v"),
+                response((("s", "active"),), signature="v"),
+            ]
+        )
+        with patch.object(systemd, "open_dbus_router") as open_bus:
+            open_bus.return_value.__enter__.return_value = legacy
+            self.assertEqual(systemd.daemon("cloudflared_platform"), {"state": "active"})
+
 
 if __name__ == "__main__":
     unittest.main()

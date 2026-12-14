@@ -932,6 +932,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(os, "geteuid", return_value=0),
             patch.object(host, "complete_bootstrap") as complete,
             patch.object(cluster, "Path", side_effect=path),
+            patch.object(cluster, "directory"),
             patch.object(cluster, "write_file"),
             patch.object(
                 cluster,
@@ -952,7 +953,13 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             startup = command.call_args_list[-1]
             self.assertEqual(
                 startup.args[0],
-                ["systemctl", "enable", "--now", "cloudflared-platform.service"],
+                [
+                    "systemctl",
+                    "enable",
+                    "--now",
+                    "cloudflared-platform@a.service",
+                    "cloudflared-platform-upgrade.path",
+                ],
             )
             self.assertGreater(startup.kwargs["timeout"], 15)
             install.install(bundle, private_path)
