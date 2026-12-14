@@ -91,6 +91,7 @@ copied_source_files(
         "second-copy.ts",
         "shell-apps.ts",
         "shell-rows.ts",
+        "stage-codes.json",
         "state.ts",
         "state-store.ts",
         "state-tick.ts",
@@ -275,10 +276,14 @@ ts_source_library(
     srcs = [":drift-desired.json"],
 )
 
-# The copy of HOME_ITEM_CODES the private ops policy's inventory check reads (test/item-codes.test.ts holds it).
+# The copies of HOME_ITEM_CODES and STAGE_CODES the private ops policy's inventory check reads
+# (test/item-codes.test.ts holds them).
 ts_source_library(
     name = "item-codes_json",
-    srcs = [":item-codes.json"],
+    srcs = [
+        ":item-codes.json",
+        ":stage-codes.json",
+    ],
 )
 
 ts_source_library(
