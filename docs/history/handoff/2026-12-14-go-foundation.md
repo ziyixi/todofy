@@ -1,8 +1,9 @@
 # Go foundation rules, wire JSON codec, shared packages and static base
 
 Branch: wave1a-go-foundation
-Status: ready-to-merge
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 - Registered `[规则 GO-STYLE]` (`gofmt` zero-diff check + `go_sdk.nogo` over `//:__subpackages__` and `@private//:__subpackages__`), extended `[规则 SIZE]` (Go AST checker: file <= 1000 code lines, non-test function <= 120 code lines, cyclomatic complexity <= 20, positional parameters <= 5), extended `[规则 LINT-COVERAGE]` (every tracked `.go` file declared in its directory `BUILD.bazel`) and updated `[规则 SHARED-CODE]` (intra-language sharing + cross-language shared JSON test vectors) in `tools/rules/rules.toml`, `AGENTS.md`, `tools/format.py`, `BUILD.bazel`, `MODULE.bazel`, and `.github/scripts/`.
@@ -11,8 +12,6 @@ Updated: 2026-12-14
 - Implemented pure-stdlib `packages/go-access` and `packages/go-jobkit` (including `.storage-cleanup/<id>.json` rolling retention helper) sharing JSON test vectors (`packages/py-access/testdata/access-cases.json`, `packages/py-jobkit/testdata/jobkit-cases.json`) with `packages/py-access` and `packages/py-jobkit`.
 
 ## Remaining
-- Wait for branch `CI gate` on `wave1a-go-foundation` to pass on Linux.
-- Archive this handoff file to `docs/history/handoff/2026-12-14-go-foundation.md` in the final commit before squash merge.
 - Follow-up private PR to run `@personal_cloud//tools/bazel/go/goclean:go_check` inside `@private//ci:check`.
 
 ## Merge order
