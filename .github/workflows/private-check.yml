@@ -188,6 +188,17 @@ jobs:
             exit 0
           fi
           python3 private/ci/handoff_privacy.py --public-root .
+      # The pinned revision's ops inventory against the codes this tree's app.toml entries declare for their Ops status
+      # (ops/check_inventory.py): a declared code the inventory lacks would reach Home as an item no rule covers. Branch
+      # pushes only, so it never blocks a main deploy; the log gets a fixed code and a count.
+      - name: Check the ops inventory against the apps' declared signals
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: |
+          if [ ! -f private/ops/check_inventory.py ]; then
+            echo "The pinned private revision has no ops inventory check."
+            exit 0
+          fi
+          python3 private/ops/check_inventory.py --parent .
       # The unattended fix runs' gate (ops/fix_gate.py): a branch named claude/ops-fix-* or with an Ops-Fix-Item
       # trailer since the base changes no guarded path, the private files between the two pins included, and stays
       # small. The gate, its floor and its policy come from the private revision the base pins (main's), never from

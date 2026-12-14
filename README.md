@@ -181,10 +181,11 @@ bazel test //contracts/mail-events-v1:check
 # 跑文档链接、代码块围栏与 AGENTS/CLAUDE 索引检查（规则 DOCS）
 bazel test //.github/scripts:docs_test
 
-# 统一格式化（使用 Bazel 锁定的 Prettier 与 Ruff，不手调排版；支持传入指定路径或 --check）
+# 统一格式化（使用 Bazel 锁定的 Prettier、Ruff 与 Go 格式化工具，不手调排版；支持传入指定路径或 --check）
 bazel run //:format
 bazel run //:format_ts -- tasks/worker/src/
 bazel run //:format_py -- tools/format.py
+bazel run //:format_go -- kv-store/go/
 
 # 修改了 <app>/app.toml 或 config/*.toml 后重新生成服务目录、配置与重建顺序
 bazel run //tools/cloud-config:generate_cli
