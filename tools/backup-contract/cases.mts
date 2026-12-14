@@ -5,7 +5,9 @@
  * rule lives in Lean alone. `prefixBackups` covers the layout most cleanups share: one prefix per backup under a root,
  * complete once its manifest object exists. Node builtins only; synthetic objects only.
  */
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /** One copy of a scene; `id` orders copies by age (a larger id is newer). */
 export interface CaseCopy {
@@ -46,11 +48,38 @@ interface RawCase {
   readonly may_delete_pinned: Readonly<Record<string, readonly number[]>>;
 }
 
-const DAY_MS = 86_400_000;
-const read = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`../../contracts/backup-retention-v1/${name}`, import.meta.url), 'utf8'));
+interface Cases {
+  readonly contract: string;
+  /** The SHA-256 of the BackupRetention.lean the cases came from. */
+  readonly statement: string;
+  readonly keeps: readonly string[];
+  readonly cases: readonly RawCase[];
+}
 
-const raw = read('cases.json') as { contract: string; keeps: string[]; cases: RawCase[] };
+const DAY_MS = 86_400_000;
+// Path strings, not URLs: an application's own tsc sees the Workers' global URL type, which node:fs does not take.
+const path = (relative: string): string => fileURLToPath(new URL(`../../${relative}`, import.meta.url).href);
+const read = (name: string): unknown => JSON.parse(readFileSync(path(`contracts/backup-retention-v1/${name}`), 'utf8'));
+
+/**
+ * The cases: beside the registry, where Bazel puts them for a test. An application's own test run outside Bazel reads
+ * the last `bazel build //contracts/backup-retention-v1:cases` instead (README), and only while its `statement` is the
+ * SHA-256 of today's BackupRetention.lean, so it never judges a cleanup by an older contract.
+ */
+function readCases(): Cases {
+  if (existsSync(path('contracts/backup-retention-v1/cases.json'))) return read('cases.json') as Cases;
+  const built = path('bazel-bin/contracts/backup-retention-v1/cases.json');
+  if (!existsSync(built)) throw new Error('no cases.json: run bazel build //contracts/backup-retention-v1:cases');
+  const cases = JSON.parse(readFileSync(built, 'utf8')) as Cases;
+  const lean = createHash('sha256')
+    .update(readFileSync(path('contracts/backup-retention-v1/BackupRetention.lean')))
+    .digest('hex');
+  if (cases.statement !== lean)
+    throw new Error('bazel-bin cases.json is stale: build //contracts/backup-retention-v1:cases');
+  return cases;
+}
+
+const raw = readCases();
 
 /** The cleanup's keep as the cases name it: `7`, or `7d` for one that counts days. */
 const keepName = (entry: Cleanup) => `${String(entry.keep)}${entry.by_day === true ? 'd' : ''}`;

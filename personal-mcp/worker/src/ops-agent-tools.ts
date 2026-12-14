@@ -101,7 +101,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'Read an ops item',
       description:
-        "Read one item as the ops agent sees it: its evidence, the rule that applies (null when none does), the attempts that rule leaves, its newest runs with their verification, and the owner's note relayed by Duet, which guides the diagnosis but never widens what may run. Needs no lease. " +
+        "Read one item as the ops agent sees it: its evidence, the rule that applies (null when none does), the attempts that rule leaves, its newest runs with their verification, the paths of its app a code change may name and Home still approve itself (fix_scope: null when Home cannot tell), and the owner's note relayed by Duet, which guides the diagnosis but never widens what may run. Needs no lease. " +
         DATA,
       inputSchema: INPUTS.readItem,
       annotations: READ,

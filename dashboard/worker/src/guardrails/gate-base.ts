@@ -12,6 +12,7 @@ import type { ItemStorage, ItemStore } from '../items/store.ts';
 import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
 import { securityOf, type Disposition, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
+import type { FixScope } from '../repo-layout.ts';
 import type { PasskeyProofs, PasskeyPurpose, ProofRefusal } from '../passkeys.ts';
 import { DAY_MS } from '../time.ts';
 import { agentCapHit, type OwnerClass } from './caps.ts';
@@ -252,6 +253,8 @@ export interface AgentItemView {
   readonly attempts_left: number;
   /** Its newest runs (ITEM_RUNS_MAX), newest first. */
   readonly runs: readonly AgentRunView[];
+  /** What a code change for it may name and Home still approve itself (repo-layout.ts fixScopeOf); null: unknown. */
+  readonly fix_scope: FixScope | null;
 }
 
 /**

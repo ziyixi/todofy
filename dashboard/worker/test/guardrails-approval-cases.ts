@@ -430,7 +430,13 @@ export function approvalCases(): void {
         owner_note: null,
         approvable: [{ plan_id, fingerprint, home_only: true }],
         token: null,
-        detail: { item: agent.item, rule: agent.rule, attempts_left: agent.attempts_left, runs: agent.runs },
+        detail: {
+          item: agent.item,
+          rule: agent.rule,
+          attempts_left: agent.attempts_left,
+          runs: agent.runs,
+          fix_scope: agent.fix_scope,
+        },
       });
       expect(
         await h.guard.decide(

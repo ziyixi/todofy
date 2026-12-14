@@ -83,6 +83,7 @@ copied_source_files(
         "registry.ts",
         "registry-check.ts",
         "registry-types.ts",
+        "repo-layout.ts",
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
@@ -206,6 +207,19 @@ ts_source_library(
     deps = [
         ":api-types",
         ":github-actions",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "repo-layout",
+    srcs = [":repo-layout.ts"],
+    deps = [
+        ":api-types",
+        ":github-actions",
+        ":guardrails/rules",
+        ":items/schema",
+        ":ops-policy",
         ":time",
     ],
 )
@@ -679,6 +693,7 @@ ts_source_library(
         ":ops-policy",
         ":passkeys",
         ":registry-types",
+        ":repo-layout",
         ":time",
     ],
 )
@@ -824,6 +839,7 @@ ts_source_library(
         ":private-catalog",
         ":registry",
         ":registry-types",
+        ":repo-layout",
         ":backup-overview",
         ":connection-renewal",
         ":verify-due",

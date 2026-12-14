@@ -46,6 +46,7 @@ import {
 } from '../items/schema.ts';
 import type { ItemOutcome } from '../items/store.ts';
 import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
+import { fixScopeOf, storedLayout } from '../repo-layout.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
@@ -910,8 +911,9 @@ export abstract class GuardRound extends GuardBase {
   }
 
   /**
-   * An item as the agent reads it: the item, the rule that applies (none without a valid policy), the attempts it leaves
-   * and its newest runs with their verification. The owner's read carries the same beside its plan (gate-owner.ts).
+   * An item as the agent reads it: the item, the rule that applies (none without a valid policy), the attempts it leaves,
+   * its newest runs with their verification and the paths of its app a code change may name and Home still approve
+   * itself (repo-layout.ts). The owner's read carries the same beside its plan (gate-owner.ts).
    */
   protected itemView(policy: OpsPolicy | null, item: Item, now: number): AgentItemView {
     const rule = policy === null ? null : ruleOf(policy, item, this.inbox.openCodes(item));
@@ -936,6 +938,7 @@ export abstract class GuardRound extends GuardBase {
       rule,
       attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
+      fix_scope: fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now),
     };
   }
 }

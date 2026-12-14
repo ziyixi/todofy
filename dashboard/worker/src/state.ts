@@ -274,6 +274,7 @@ export class HomeState extends HomeTick {
       });
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
+      const layout = await this.readLayout(now);
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
@@ -294,6 +295,7 @@ export class HomeState extends HomeTick {
           drift_calls: drift.calls,
           actions,
           infra_changes: infraChanges,
+          repo_layout: layout,
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,

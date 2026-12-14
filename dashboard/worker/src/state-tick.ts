@@ -66,6 +66,7 @@ import {
 import { targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
+import { pollLayout, storedLayout } from './repo-layout.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
@@ -453,6 +454,17 @@ export abstract class HomeTick extends HomeViews {
     const raw = this.doc<unknown>('infra_changes');
     const result = await pollChanges(this.env, storedChanges(raw), now);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('infra_changes', result.doc, now);
+    return result.outcome;
+  }
+
+  /**
+   * The tick's read of the repository's layout around the guarded paths (repo-layout.ts): at most one request, its
+   * document rewritten only when it changed. Returns the outcome's code for the tick's log.
+   */
+  protected async readLayout(now: number): Promise<string> {
+    const raw = this.doc<unknown>('repo_layout');
+    const result = await pollLayout(this.env, storedLayout(raw), this.policyState?.policy ?? null, now);
+    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('repo_layout', result.doc, now);
     return result.outcome;
   }
 
