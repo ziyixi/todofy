@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 from ziyixi_proto.todofy.ui.v1 import errors_pb
 
-from todofy.core.api_errors import ApiError
-from todofy.core.vocab import Code
+from tests.core_constants import ApiError, Code
 
 # A correct Worker cannot be driven to an unhandled exception from outside.
 UNREACHABLE = {ApiError.INTERNAL_ERROR}

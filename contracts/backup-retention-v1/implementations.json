@@ -156,10 +156,6 @@
     {
       "path": "todofy/worker/src/runtime/backup.ts",
       "cleanup": "todofy"
-    },
-    {
-      "path": "todofy/worker/todofy/runtime/backup.py",
-      "cleanup": "todofy"
     }
   ],
   "other_deleters": [

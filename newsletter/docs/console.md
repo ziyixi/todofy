@@ -11,7 +11,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 ## 监听与身份
 
 - `NEWSLETTER_CONSOLE_PORT`（默认 0 = 关闭；1024–65535，且不能等于主端口）开启同一进程里的第二个监听，生产清单设为 8081，
-  对应宿主机回环端口 18767。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
+  由数据面 K3s Tunnel 经集群内 `Service/newsletter:8081` 访问。这个值只由清单设置，私有 Secret 不能改（`tools/vps-bootstrap/prepare.py` 的 `CONTROLLED`）。
 - 路由正好是生成的 `HTTP_BINDINGS`，每个 `/api/v1/` 换成 `/api/newsletter/v1/`，只有 GET；没有 `/healthz`、文档或任何
   引擎接口，主端口也没有这些路由。
 - 每个请求先核对恰好一个 `Cf-Access-Jwt-Assertion`，再解码或读取：RS256 与密钥 ID、团队 Access 证书、精确的 issuer 与

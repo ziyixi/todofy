@@ -1,7 +1,7 @@
 {
   "name": "todofy",
   "private": true,
-  "description": "Toolchain only: the Worker is Python; wrangler is driven by pywrangler.",
+  "description": "Toolchain package for Todofy's Wrangler builds and real-workerd runtime tests.",
   "scripts": {
     "postinstall": "node ../proto/tools/ensure.mjs",
     "check": "bazel test //todofy:check"

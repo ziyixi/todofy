@@ -11,8 +11,7 @@ imports those locks for builds and tests. Third-party source is downloaded with 
 | Bazel and rules | `.bazelversion`, `MODULE.bazel` | `MODULE.bazel.lock` |
 
 Node members use `catalog:` for external packages and `workspace:*` for shared repository packages. Python members
-declare only the dependencies/extras they need. Do not add member lock files. The Python Worker retains its existing
-`pylock.toml` runtime SDK contract; the VPS executor alone owns the subscribed Codex runtime.
+declare only the dependencies/extras they need. Do not add member lock files. The VPS executor alone owns the subscribed Codex runtime.
 
 The installable `packages/research-datasets` library supports notebook consumers on Python 3.11 and later.
 Its package metadata declares minimum compatible dependency versions; repository builds and tests still use

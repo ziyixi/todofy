@@ -9,7 +9,6 @@ ruff_test(
     config = "//todofy:pyproject.toml",
     data = ["//todofy:python_lint_inputs"],
     paths = [
-        "worker",
         "tests",
         "tools",
         "deploy",
@@ -22,7 +21,6 @@ ruff_test(
     config = "//todofy:pyproject.toml",
     data = ["//todofy:python_lint_inputs"],
     paths = [
-        "worker",
         "tests",
         "tools",
         "deploy",

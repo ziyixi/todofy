@@ -8,9 +8,12 @@ import tomllib
 from typing import Any
 
 import pytest
+from ziyixi_proto.todofy.report.v1 import report_pb
+from ziyixi_proto.wire_json import field_rules
 
 from deploy.deploy_vars import CONFIGS, INJECTED, ROOT, SECRETS
-from todofy.core.report_schema import MAX_TOP_N
+
+MAX_TOP_N = int(field_rules(report_pb.RecommendationReport, "top_n").maximum or 0)
 
 
 def _load(worker: str) -> dict[str, Any]:
@@ -70,7 +73,7 @@ def test_the_committed_vars_are_exactly_the_static_ones() -> None:
 
 
 def test_the_carryover_is_a_production_value() -> None:
-    """The brief carries up to 14 days of mail still awaiting a decision (core/carryover.py)."""
+    """The brief carries up to 14 days of mail still awaiting a decision (core/carryover.ts)."""
     assert _integer(CORE["vars"]["REPORT_CARRYOVER_DAYS"], 0, 14)
 
 
@@ -104,14 +107,14 @@ def test_core_vars() -> None:
     variables = CORE["vars"]
     assert CORE["services"] == [
         {"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}},
-        # Storage's create-only BackupObjects for the backup's second copy (runtime/second_copy.py).
+        # Storage's create-only BackupObjects for the backup's second copy (runtime/second-copy.ts).
         {
             "binding": "BACKUP_COPIES",
             "service": "storage",
             "entrypoint": "BackupObjects",
             "props": {"app": "todofy", "namespace": "todofy-copies"},
         },
-        # The notes application's ArchiveDocument for the daily report's copy (runtime/notes_archive.py).
+        # The notes application's ArchiveDocument for the daily report's copy (runtime/notes-archive.ts).
         {"binding": "NOTES_ARCHIVE", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "todofy"}},
     ]
     assert "GEMINI_API_BASE" not in variables

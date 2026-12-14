@@ -26,8 +26,8 @@ setting, never a value.
     uv run python deploy/deploy_vars.py check
     uv run python deploy/deploy_vars.py secrets core "$RUNNER_TEMP/todofy-core-secrets.json"
     uv run python deploy/deploy_vars.py secrets gateway "$RUNNER_TEMP/todofy-gateway-secrets.json"
-    uv run python deploy/deploy_vars.py exec core -- uv run pywrangler deploy [--dry-run] --config wrangler.toml \\
-        --secrets-file "$RUNNER_TEMP/todofy-core-secrets.json"
+    uv run python deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy [--dry-run] \\
+        --config wrangler.toml --secrets-file "$RUNNER_TEMP/todofy-core-secrets.json"
     uv run python deploy/deploy_vars.py exec gateway -- npx --no-install wrangler deploy [--dry-run] \\
         --config gateway/wrangler.toml --secrets-file "$RUNNER_TEMP/todofy-gateway-secrets.json"
 """

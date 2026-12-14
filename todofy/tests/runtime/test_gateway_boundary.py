@@ -17,6 +17,7 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 from ziyixi_proto.wire_json import from_wire
 
+from tests.core_constants import MESSAGES, ApiError
 from tests.fakes.model_router_fake import ModelRouterFake
 from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import (
@@ -31,7 +32,6 @@ from tests.runtime.harness import (
     start_gateway,
 )
 from tests.runtime.owner_support import PRIVATE_HEADERS, assert_private
-from todofy.core.api_errors import MESSAGES, ApiError
 
 REQUEST_ID = re.compile(r"[0-9a-f]{16}")
 CLIENT_REQUEST_ID = "0123456789abcdef"

@@ -12,6 +12,9 @@ from typing import Any
 import httpx
 import pytest
 
+from tests import core_constants as model_input
+from tests import core_constants as prompts
+from tests.core_constants import EMPTY_WINDOW_SUMMARY
 from tests.fakes.model_router_fake import ModelRouterFake, text_reply
 from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import Worker, start_gateway
@@ -25,8 +28,6 @@ from tests.runtime.reports_support import (  # noqa: F401
     idl_errors,
     probe_fixture,
 )
-from todofy.core import model_input, prompts
-from todofy.core.report_schema import EMPTY_WINDOW_SUMMARY
 
 DAY = 86_400
 HOUR = 3600

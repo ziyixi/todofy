@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import apiErrors from '../../worker/todofy/core/api_errors.py?raw';
 import { MESSAGES } from '../src/http.ts';
 import worker from '../src/index.ts';
 import { bodyText, errorCode, fakes, hooks, logged, NO_CONTENT, owner, send } from './helpers.ts';
@@ -161,12 +162,13 @@ describe('cron', () => {
 });
 
 describe('error messages', () => {
-  it('match the Python ApiError table', () => {
-    const names = new Map([...apiErrors.matchAll(/^ {4}([A-Z_]+) = "([a-z_]+)"$/gm)].map((m) => [m[1], m[2]]));
-    const python = new Map(
-      [...apiErrors.matchAll(/^ {4}ApiError\.([A-Z_]+): "(.+)",$/gm)].map((m) => [names.get(m[1] ?? ''), m[2]]),
+  it('match the todofy-core ApiError table', () => {
+    const source = readFileSync(resolve(import.meta.dirname, '../../worker/src/core/api-errors.ts'), 'utf8');
+    const names = new Map([...source.matchAll(/^ {2}([A-Z_]+): '([a-z_]+)',$/gm)].map((m) => [m[1], m[2]]));
+    const core = new Map(
+      [...source.matchAll(/^ {2}\[ApiError\.([A-Z_]+)\]: '(.+)',$/gm)].map((m) => [names.get(m[1] ?? ''), m[2]]),
     );
-    expect(python.size).toBeGreaterThanOrEqual(Object.keys(MESSAGES).length);
-    for (const [code, message] of Object.entries(MESSAGES)) expect(python.get(code), code).toBe(message);
+    expect(core.size).toBeGreaterThanOrEqual(Object.keys(MESSAGES).length);
+    for (const [code, message] of Object.entries(MESSAGES)) expect(core.get(code), code).toBe(message);
   });
 });

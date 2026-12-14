@@ -5,14 +5,10 @@ from collections.abc import Callable
 
 import pytest
 
+from tests.core_constants import BEGIN, END, SUMMARY_EMAIL, brief_of, content_notice
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
 from tests.fakes.server import retry_after_http_date, retry_after_seconds
 from tests.runtime.harness import Worker, mail_event, transitions
-from todofy.core.contract import parse_mail_event
-from todofy.core.mailbox import brief_of
-from todofy.core.model_input import BEGIN, END
-from todofy.core.prompts import SUMMARY_EMAIL
-from todofy.core.render import content_notice
 
 
 def _arrive(worker: Worker, **fields: object) -> tuple[str, bytes]:
@@ -46,12 +42,12 @@ def test_summary_sends_the_go_prompt_and_fences_the_mail(worker: Worker, fresh_g
 def test_truncated_mail_is_disclosed_to_the_model(worker: Worker, fresh_gemini: ModelRouterFake) -> None:
     event_id = str(uuid.uuid4())
     text = f"长正文开头 marker {event_id}"
-    _, body = _arrive(worker, event_id=event_id, text=text, text_truncated=True, original_text_bytes=300_000)
+    _arrive(worker, event_id=event_id, text=text, text_truncated=True, original_text_bytes=300_000)
 
     worker.wait_event(event_id, {"complete"})
 
     [call] = fresh_gemini.calls_mentioning(event_id)
-    notice = content_notice(parse_mail_event(body))
+    notice = content_notice(text, text_truncated=True, original_text_bytes=300_000)
     assert notice.startswith("正文不完整：")
     assert call.user.index(notice) < call.user.index(f"\n{BEGIN}\n") < call.user.index(text)
 

@@ -1,5 +1,5 @@
 """The ops-v1 stack for runtime tests: a test-only dashboard stand-in in front of the real
-gateway and core, in one `pywrangler dev` process (never shipped).
+gateway and core, in one `wrangler dev` process (never shipped).
 
 The dashboard Worker that will call ``Ops`` does not exist yet, so the probe plays it: a JS
 primary with the two service bindings a dashboard would have to the gateway, ``OPS``

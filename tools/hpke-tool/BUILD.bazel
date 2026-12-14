@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/hpke-tool:__subpackages__"])
+
+go_library(
+    name = "hpke_tool_lib",
+    srcs = [
+        "hpke.go",
+        "main.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/tools/hpke-tool",
+)
+
+go_binary(
+    name = "hpke-tool",
+    embed = [":hpke_tool_lib"],
+    visibility = [
+        "//infra:__subpackages__",
+        "//tools/hpke-tool:__subpackages__",
+    ],
+)
+
+go_test(
+    name = "hpke_tool_test",
+    srcs = ["hpke_test.go"],
+    embed = [":hpke_tool_lib"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":hpke_tool_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

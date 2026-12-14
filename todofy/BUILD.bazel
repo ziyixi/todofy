@@ -1,9 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
-load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:packaging.bzl", "py_package")
 load("//tools/bazel:cloudflare.bzl", "wrangler_release_outdir")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
@@ -29,45 +27,9 @@ filegroup(
     srcs = glob(["migrations/*.sql"]),
 )
 
-py_package(
-    name = "core_proto_sources",
-    packages = ["proto/python/src"],
-    deps = ["//proto:python"],
-)
-
-py_package(
-    name = "core_client_sources",
-    packages = ["packages/model-router-client/python/src"],
-    deps = ["//packages/model-router-client/python/src/model_router_client:package"],
-)
-
-copy_to_directory(
-    name = "core_python_modules",
-    srcs = [
-        ":core_client_sources",
-        ":core_proto_sources",
-        "//tools/bazel/python:pyvenv.cfg",
-        "@workers_runtime_sdk//:files",
-    ],
-    out = "python_modules",
-    exclude_srcs_patterns = [
-        "BUILD.bazel",
-        "WORKSPACE",
-        "WORKSPACE.bazel",
-        "REPO.bazel",
-    ],
-    include_external_repositories = ["*"],
-    root_paths = [
-        "proto/python/src",
-        "packages/model-router-client/python/src",
-        "tools/bazel/python",
-    ],
-)
-
 js_library(
     name = "core_application_sources",
     srcs = [
-        "pylock.toml",
         "wrangler.toml",
     ] + glob(["migrations/*.sql"]),
 )
@@ -135,7 +97,6 @@ filegroup(
     name = "config",
     srcs = [
         "app.toml",
-        "pylock.toml",
         "pyproject.toml",
         "wrangler.toml",
         ":migrations",
@@ -177,7 +138,6 @@ test_suite(
         "//todofy/tools:check",
         "//todofy/web:check",
         "//todofy/worker:check",
-        "//tools/bazel/python:worker_runtime_lock_test",
     ],
 )
 
@@ -210,7 +170,6 @@ filegroup(
         "//todofy/api:python_sources",
         "//todofy/tests:python_sources",
         "//todofy/tools:python_sources",
-        "//todofy/worker:python_sources",
     ],
 )
 
@@ -227,11 +186,6 @@ test_suite(
 test_suite(
     name = "legacy_d1_roundtrip_test",
     tests = ["//todofy/tools/legacy_migration:legacy_d1_roundtrip_test"],
-)
-
-alias(
-    name = "library",
-    actual = "//todofy/worker/todofy:library",
 )
 
 test_suite(
@@ -265,6 +219,12 @@ js_library(
     visibility = ["//todofy:__subpackages__"],
 )
 
+js_library(
+    name = "migrations_lib",
+    srcs = glob(["migrations/*.sql"]),
+    visibility = ["//todofy:__subpackages__"],
+)
+
 exports_files([
     "app.toml",
     "pyproject.toml",
@@ -275,6 +235,6 @@ exports_files([
 # The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
 filegroup(
     name = "operations_test",
-    srcs = ["//todofy/tests/unit:test_op_catalog_declared.py"],
+    srcs = ["//todofy/worker/test:op-catalog-declared.test.ts"],
     visibility = ["//tools/service-catalog:__subpackages__"],
 )

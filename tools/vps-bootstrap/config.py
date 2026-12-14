@@ -103,10 +103,10 @@ def load_bundle(directory: str | Path) -> dict:
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
-    require(isinstance(files, dict) and 10 <= len(files) <= 32, "BUNDLE_FILES_INVALID")
+    require(isinstance(files, dict) and 10 <= len(files) <= 40, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
-            isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_.-]+", relative),
+            isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_@.-]+", relative),
             "BUNDLE_FILES_INVALID",
         )
         require(
@@ -198,9 +198,10 @@ def operations_keys(text: str) -> bool:
 
 def credentials(path: str | Path, allowed: dict) -> dict:
     value = read_json(path, private=True)
-    # Older recovery artifacts may carry the retired gateway environment; it is ignored and never applied.
+    # Older recovery artifacts may carry the retired gateway environment; services_connector_token is optional
+    # while clusters transition to the in-cluster data-plane tunnel.
     require(
-        set(value) - {"codex_gateway_env"}
+        set(value) - {"codex_gateway_env", "services_connector_token"}
         == {
             "schema_version",
             "newsletter_env",
@@ -308,6 +309,14 @@ def credentials(path: str | Path, allowed: dict) -> dict:
         and not any(c.isspace() for c in value["connector_token"]),
         "CONNECTOR_CREDENTIAL_INVALID",
     )
+    if "services_connector_token" in value:
+        services_token = value["services_connector_token"]
+        require(
+            isinstance(services_token, str)
+            and 24 <= len(services_token) <= 16384
+            and not any(c.isspace() for c in services_token),
+            "SERVICES_CONNECTOR_CREDENTIAL_INVALID",
+        )
     require(
         isinstance(value["old_paths"], dict) and set(value["old_paths"]) <= {"data", "auth", "config"},
         "OLD_PATHS_INVALID",
