@@ -46,6 +46,7 @@ HAND_KEPT = {
     "website": "a static site published by the website repository's workflow",
 }
 HOME = "dashboard"
+CANARY = "ui"
 WEBSITE = "website"
 
 
@@ -58,9 +59,10 @@ def units(catalog: Catalog) -> list[str]:
 
 
 def predecessors(catalog: Catalog) -> dict[str, list[str]]:
-    """Each release unit's predecessors: the other units its Workers bind. A binding to Home does not order (Home binds
-    every app and releases last), nor does a binding to a Worker rebuild_order deploys as a placeholder when it closes a
-    cycle (the callee already waits for the caller)."""
+    """Each release unit's predecessors: the other units its Workers bind, plus the vanguard canary `ui` when present
+    in the catalog (so a broken toolchain or release recipe fails on `ui-deploy` before rolling out to other Workers).
+    A binding to Home does not order (Home binds every app and releases last), nor does a binding to a Worker
+    rebuild_order deploys as a placeholder when it closes a cycle (the callee already waits for the caller)."""
     unit_of = {worker["script"]: worker["release"] for worker in catalog.workers}
     order = units(catalog)
     placeholders = set(plan(catalog).placeholders)
@@ -77,6 +79,10 @@ def predecessors(catalog: Catalog) -> dict[str, list[str]]:
     for caller, callee in held:
         if not reaches(graph, callee, caller):
             graph[caller].add(callee)
+    if CANARY in graph:
+        for unit in order:
+            if unit != CANARY:
+                graph[unit].add(CANARY)
     try:
         graphlib.TopologicalSorter(graph).prepare()
     except graphlib.CycleError as error:

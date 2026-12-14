@@ -1388,6 +1388,18 @@ class CiJobsTests(unittest.TestCase):
         graph = release_graph(a=["b"], b=["a"], c=["a"])
         self.assertEqual(ci_jobs.predecessors(graph)["c"], ["a"])
 
+    def test_ui_is_the_vanguard_canary_predecessor_for_every_other_unit(self):
+        graph = release_graph(dashboard=["storage", "tasks"], tasks=["storage"], storage=[], ui=[])
+        self.assertEqual(
+            ci_jobs.predecessors(graph),
+            {"dashboard": ["tasks", "storage", "ui"], "tasks": ["storage", "ui"], "storage": ["ui"], "ui": []},
+        )
+        real = ci_jobs.predecessors(catalog.load_catalog())
+        self.assertEqual(real["ui"], [])
+        for unit, deps in real.items():
+            if unit != "ui":
+                self.assertIn("ui", deps, unit)
+
     def test_every_unit_has_a_job_and_the_hand_kept_ones_are_written_outside_the_region(self):
         loaded = catalog.load_catalog()
         units = ci_jobs.units(loaded)
