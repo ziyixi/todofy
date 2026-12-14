@@ -38,6 +38,7 @@ test_suite(
     name = "check",
     tests = [
         "//tools/backup-contract:check",
+        "//tools/bazel/go:check",
         "//tools/bazel/lean:test_lean_tools",
         "//tools/cloud-bootstrap:check",
         "//tools/cloud-config:check",
@@ -113,6 +114,7 @@ source_audit_files(
         "//tools/bazel/audit:source_audit_files",
         "//tools/bazel/browser:source_audit_files",
         "//tools/bazel/ci:source_audit_files",
+        "//tools/bazel/go:source_audit_files",
         "//tools/bazel/images:source_audit_files",
         "//tools/bazel/lean:source_audit_files",
         "//tools/bazel/lint:source_audit_files",

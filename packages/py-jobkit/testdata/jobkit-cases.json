@@ -1,0 +1,41 @@
+{
+  "description": "Shared jobkit behavior vectors run by both packages/py-jobkit and packages/go-jobkit.",
+  "origins": [
+    {"origin": "https://storage.example.test", "valid": true},
+    {"origin": "http://127.0.0.1:8787", "valid": true},
+    {"origin": "http://storage.example.test", "valid": false},
+    {"origin": "https://storage.example.test/path", "valid": false},
+    {"origin": "ftp://storage.example.test", "valid": false},
+    {"origin": "", "valid": false}
+  ],
+  "codes": [
+    {"code": "valid_code_1", "meaning": "a valid code", "valid": true},
+    {"code": "Upper", "meaning": "meaning", "valid": false},
+    {"code": "with-dash", "meaning": "meaning", "valid": false},
+    {"code": "", "meaning": "meaning", "valid": false},
+    {"code": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "meaning": "meaning", "valid": false},
+    {"code": "no_meaning", "meaning": "", "valid": false}
+  ],
+  "retry_delays": [
+    {"status": 503, "retry_after": "", "attempt": 0, "max_delay": 60, "expect_seconds": 4},
+    {"status": 503, "retry_after": "", "attempt": 1, "max_delay": 60, "expect_seconds": 8},
+    {"status": 503, "retry_after": "", "attempt": 2, "max_delay": 60, "expect_seconds": 16},
+    {"status": 503, "retry_after": "", "attempt": 5, "max_delay": 60, "expect_seconds": 60},
+    {"status": 429, "retry_after": "1", "attempt": 0, "max_delay": 60, "expect_seconds": 1},
+    {"status": 429, "retry_after": "600", "attempt": 0, "max_delay": 60, "expect_seconds": 60}
+  ],
+  "content_hashes": [
+    {"name": "empty", "fill": "", "repeat": 0, "expect_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    {"name": "abc", "fill": "abc", "repeat": 1, "expect_hex": "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"},
+    {"name": "two blocks 4MiB plus 3", "fill": "a", "repeat": 4194307, "expect_hex": "b38aaf2aac5b52176c8f40dcf9f98c3c153fda6b53beee32ad03cb2e44af1635"}
+  ],
+  "storage_errors": [
+    {"op": "put_alone", "statuses": [503, 503, 503, 503], "expect_code": "upload_refused"},
+    {"op": "put_alone", "statuses": [401], "expect_code": "upload_refused"},
+    {"op": "put_alone", "statuses": [0, 0, 0, 0], "expect_code": "upload_unreachable"},
+    {"op": "keys", "statuses": [403], "expect_code": "list_refused"},
+    {"op": "keys", "statuses": [0, 0, 0, 0], "expect_code": "storage_unreachable"},
+    {"op": "read", "statuses": [404], "expect_code": "read_refused"},
+    {"op": "read", "statuses": [0, 0, 0, 0], "expect_code": "storage_unreachable"}
+  ]
+}

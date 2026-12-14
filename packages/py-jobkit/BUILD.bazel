@@ -74,6 +74,7 @@ source_audit_files(
     patterns = ["*"],
     deps = [
         "//packages/py-jobkit/src:source_audit_files",
+        "//packages/py-jobkit/testdata:source_audit_files",
         "//packages/py-jobkit/tests:source_audit_files",
     ],
 )

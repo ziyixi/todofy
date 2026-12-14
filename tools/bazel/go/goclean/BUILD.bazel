@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/bazel/go:__subpackages__"])
+
+go_library(
+    name = "goclean_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/ziyixi/todofy/tools/bazel/go/goclean",
+)
+
+# Invoked by //.github/scripts:audit_test, //:format* and @private//ci:check.
+go_binary(
+    name = "go_check",
+    embed = [":goclean_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "goclean_test",
+    srcs = ["main_test.go"],
+    embed = [":goclean_lib"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":goclean_test"],
+    visibility = ["//tools/bazel/go:__pkg__"],
+)
+
+source_audit_files()

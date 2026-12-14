@@ -1,0 +1,13 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/py-jobkit:__subpackages__"])
+
+exports_files(
+    ["jobkit-cases.json"],
+    visibility = [
+        "//packages/go-jobkit:__subpackages__",
+        "//packages/py-jobkit:__subpackages__",
+    ],
+)
+
+source_audit_files()

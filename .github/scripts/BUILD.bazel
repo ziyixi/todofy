@@ -53,6 +53,13 @@ py_library(
     imports = ["."],
 )
 
+# Shared GO-STYLE / LINT-COVERAGE helper (uncovered_go_files), reusable by the private checkout's Go checks.
+py_library(
+    name = "go_lint_lib",
+    srcs = ["test_go_lint.py"],
+    imports = ["."],
+)
+
 source_manifest(
     name = "repository_sources",
     srcs = "//:repository_audit_files",
@@ -71,6 +78,7 @@ py_test(
     args = ["$(rootpath :repository_sources)"],
     data = [
         ":repository_sources",
+        "//tools/bazel/go/goclean:go_check",
         "//tools/bazel/python:node_binary",
         "@com_github_rhysd_actionlint//cmd/actionlint",
         "@python_deps//ruff:data",
@@ -81,6 +89,8 @@ py_test(
         # test_workflow_lint.py runs the locked actionlint, ShellCheck and zizmor over .github and the shell scripts.
         "ACTIONLINT": "$(rootpath @com_github_rhysd_actionlint//cmd/actionlint)",
         "BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)",
+        # test_go_lint.py runs the locked go/format + go/ast size checker over every tracked Go file.
+        "GO_CHECK": "$(rootpath //tools/bazel/go/goclean:go_check)",
         # test_python_lint.py runs the locked Ruff over every tracked Python file.
         "RUFF": "$(rootpath @python_deps//ruff:data)",
         "SHELLCHECK": "$(rootpath @python_deps//shellcheck_py:data)",

@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:public"])
+
+go_library(
+    name = "wirejson",
+    srcs = [
+        "codec.go",
+        "errors.go",
+        "json_stream.go",
+        "registry.go",
+        "rules.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/proto/go/wirejson",
+    deps = [
+        "//proto/common/wire/v1:go",
+        "@org_golang_google_genproto_googleapis_api//annotations",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//reflect/protoregistry",
+    ],
+)
+
+go_test(
+    name = "wirejson_test",
+    srcs = ["wirejson_test.go"],
+    data = ["//proto/testdata:wire-profile-cases.json"],
+    env = {
+        "WIRE_PROFILE_CASES": "$(rootpath //proto/testdata:wire-profile-cases.json)",
+    },
+    deps = [
+        ":wirejson",
+        "//proto/kvstore/v1:go",
+        "//proto/prototest/v1:go",
+        "//proto/storage/objects/v1:go",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":wirejson_test"],
+)
+
+source_audit_files()

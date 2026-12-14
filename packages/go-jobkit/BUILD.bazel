@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/go-jobkit:__subpackages__"])
+
+# Shared Go VPS batch job helper and StorageObjects client used by public and private services.
+go_library(
+    name = "go-jobkit",
+    srcs = [
+        "jobkit.go",
+        "storage.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/packages/go-jobkit",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "go_jobkit_test",
+    srcs = ["jobkit_test.go"],
+    data = ["//packages/py-jobkit/testdata:jobkit-cases.json"],
+    env = {
+        "JOBKIT_CASES": "$(rootpath //packages/py-jobkit/testdata:jobkit-cases.json)",
+    },
+    deps = [":go-jobkit"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":go_jobkit_test"],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files()

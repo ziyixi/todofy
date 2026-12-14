@@ -30,7 +30,7 @@ fix = "Move the code into packages/ (runtime) or tools/ (tests, build, deploy) a
 
 [[rule]]
 id = "SHARED-CODE"
-rule = "第二个应用要同一段代码时移进 packages/ 或 tools/；与其他应用逐词相同的代码行不超过基线 20 行以上。"
+rule = "同一语言内第二个应用要同一段代码时移进 packages/ 或 tools/（与其他应用逐词相同的代码行不超过基线 20 行以上）；跨语言实现（wire-profile、access、jobkit）由同一份共享 JSON 合同测试向量约束。"
 check = [".github/scripts/test_shared_code.py"]
 ledger = [".github/scripts/shared_code_baseline.json"]
 fix = "Move the copy into packages/ or tools/; after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline"
@@ -52,10 +52,10 @@ fix = "Extend a tools/config base or turn the option on; after fixing an old pro
 
 [[rule]]
 id = "LINT-COVERAGE"
-rule = "每个 TS/JS 文件都落在一个只导入共享预设的 eslint.config.js 之下；ESLint 及其插件只装在根 package.json。"
-check = [".github/scripts/test_lint_coverage.py"]
+rule = "每个 TS/JS 文件都落在一个只导入共享预设的 eslint.config.js 之下（ESLint 及其插件只装在根 package.json），每个 Go 文件都在同目录 BUILD.bazel 中声明以接受 nogo 静态分析。"
+check = [".github/scripts/test_lint_coverage.py", ".github/scripts/test_go_lint.py"]
 ledger = [".github/scripts/lint_coverage_baseline.json"]
-fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool directories) to the directory's BUILD.bazel."
+fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool directories) for TS/JS, or declare the .go file in its directory's BUILD.bazel."
 
 [[rule]]
 id = "LINT-TS"
@@ -97,10 +97,17 @@ ledger = [".github/scripts/python_types_baseline.json"]
 fix = "Annotate the function and fix what mypy reports; after fixing old findings: python3 .github/scripts/test_python_types.py --write-baseline"
 
 [[rule]]
+id = "GO-STYLE"
+rule = "Go 源码只由锁定 Go SDK 的 gofmt 排版零差异，并在 MODULE.bazel 经 go_sdk.nogo 对公开与私有 Go 目标做编译期静态分析。"
+config = ["MODULE.bazel", "tools/bazel/go/nogo_config.json"]
+check = [".github/scripts/test_go_lint.py", "tools/bazel/go/goclean/main.go"]
+fix = "bazel run //:format_go (or gofmt -w <files>); fix what nogo reports on bazel test."
+
+[[rule]]
 id = "SIZE"
-rule = "函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 嵌套 ≤4、文件 ≤1000 行、函数 ≤120 行（测试文件的函数长度与回调嵌套不限）；Python 函数 ≤80 条语句。"
+rule = "函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 与 Go 文件 ≤1000 行、非测试函数 ≤120 行；TS/JS 嵌套 ≤4；Python 函数 ≤80 条语句。"
 config = ["tools/config/eslint.mjs", "tools/config/ruff.toml"]
-check = ["tools/bazel/lint/run-eslint.mjs", ".github/scripts/test_python_lint.py"]
+check = ["tools/bazel/lint/run-eslint.mjs", ".github/scripts/test_python_lint.py", ".github/scripts/test_go_lint.py", "tools/bazel/go/goclean/main.go"]
 ledger = ["**/eslint-suppressions.json", ".github/scripts/python_lint_baseline.json"]
 fix = "Split the function or file; never silence the rule with a disable comment."
 

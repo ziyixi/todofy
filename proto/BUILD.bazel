@@ -235,6 +235,7 @@ test_suite(
     tests = [
         ":lint",
         ":ts_project_typecheck_test",
+        "//proto/go/wirejson:check",
         "//proto/scripts:rules_selftest",
         "//proto/test:tests",
         "//proto/test/python:tests",
@@ -287,6 +288,7 @@ source_audit_files(deps = [
     "//proto/dashboard/ui/v1:source_audit_files",
     "//proto/fleet/telemetry/v1:source_audit_files",
     "//proto/fleet/ui/v1:source_audit_files",
+    "//proto/go/wirejson:source_audit_files",
     "//proto/graph/query/v1:source_audit_files",
     "//proto/graph/review/v1:source_audit_files",
     "//proto/kvstore/v1:source_audit_files",

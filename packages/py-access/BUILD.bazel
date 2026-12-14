@@ -99,6 +99,7 @@ source_audit_files(
     patterns = ["*"],
     deps = [
         "//packages/py-access/src/ziyixi_access:source_audit_files",
+        "//packages/py-access/testdata:source_audit_files",
         "//packages/py-access/testing/ziyixi_access_testing:source_audit_files",
         "//packages/py-access/tests:source_audit_files",
     ],

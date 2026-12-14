@@ -7,6 +7,8 @@ unittest_test(
     name = "test_jobkit",
     size = "small",
     srcs = ["test_jobkit.py"],
+    data = ["//packages/py-jobkit/testdata:jobkit-cases.json"],
+    env = {"JOBKIT_CASES": "$(rootpath //packages/py-jobkit/testdata:jobkit-cases.json)"},
     imports = ["."],
     modules = ["test_jobkit"],
     deps = ["//packages/py-jobkit/src:jobkit"],
