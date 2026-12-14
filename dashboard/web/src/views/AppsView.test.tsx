@@ -593,7 +593,7 @@ describe('应用', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: '存储' }).parentElement).toHaveTextContent('正常'),
     );
-    expect(await within(screen.getByRole('region', { name: '操作' })).findByText('按删除清单清理')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: '操作' })).findByText('从回收区恢复')).toBeInTheDocument();
     const backup = screen.getByRole('region', { name: '备份' });
     expect(backup).not.toHaveTextContent('backup_age_seconds');
     expect(screen.queryByText('total_bytes')).toBeNull();

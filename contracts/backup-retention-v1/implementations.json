@@ -131,6 +131,16 @@
       "keep": 7,
       "pins_proven": true,
       "test": "storage/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "storage-code-copy",
+      "place": "copy",
+      "apps": ["storage"],
+      "source": "storage/worker/src/code-retention.ts",
+      "function": "planCode",
+      "keep": 7,
+      "pins_proven": true,
+      "test": "storage/worker/test/retention-contract.test.ts"
     }
   ],
   "deleters_comment": "Every other file that deletes from a backup bucket (.github/scripts/test_backup_cleanups.py finds them by shape): an executor deletes only what its cleanup's function chose; an other deleter removes objects that are not backup copies. A new deleting file fails that test until it is a cleanup's source or listed here.",

@@ -18,8 +18,29 @@ namespace. Without the secret, no such key exists. While the Fleet key changes, 
 
 The key reaches the namespace `code-copies` only, and only to create objects in batches, stat, list and read them: a
 replacing PUT is refused with 403, and nothing it does can delete or overwrite an object. It reads so that the job
-finds the newest backup and drills it. The namespace starts in tier A. Nothing is retired from it: a backup is a few
-MB a day and a full bundle a week.
+finds the newest backup and drills it. The namespace starts in tier A.
+
+## Retention
+
+Old runs leave by rule, with no approval per run (owner 2026-12-14): `code-copies` is in `BACKUP_ROLLING_RETENTION`,
+and the Alarm's `retention` job plans it once a day (`worker/src/code-retention.ts`, registered with
+[backup-retention-v1](../../contracts/backup-retention-v1/README.md) as `storage-code-copy`). A run's manifest names
+bundle parts in earlier run folders (the week's full bundle under its incremental ones, or the previous bundles when no
+ref moved), its GitHub records and the shared `assets/<sha256>`, so a folder cannot simply go with its manifest. A
+plan:
+
+1. keeps the newest 7 complete runs and the run the newest drill marker proved (every run drills itself, so normally
+   the newest);
+2. reads the manifest of every complete run that stays (kept, newer than the proven run or under 2 days old) and
+   collects every key they name;
+3. retires, from each run folder older than the proven run and at least 2 days old, the files no staying manifest
+   names (its manifest first), and each asset at least 2 days old that none names.
+
+Nothing leaves without a drill marker, or while a staying manifest cannot be read (`manifest_unreadable`, tried again
+an hour later; three failures in a row raise `copy_retention_failed`). Drill markers stay. Every plan then goes
+through the [manifest cleanup](../README.md#manifest-cleanup): roots and entries checked again, a move into the
+namespace's trash, and deletion only after 14 days. The namespace so holds about a week of runs, with the full bundle
+they build on, plus two weeks in the trash.
 
 ## What Storage reports
 
@@ -39,4 +60,5 @@ job drills every run itself.
 ## Restore
 
 Download `/namespaces/code-copies/` from the Dropbox App folder and run the `restore.py` that sits in the newest
-backup folder ([restore](../../tools/code-backup/README.md#restore)).
+backup folder ([restore](../../tools/code-backup/README.md#restore)). The kept runs are the last week's; an older run
+is in `.storage-trash/` for 14 days after it leaves.

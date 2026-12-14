@@ -15,6 +15,7 @@ import {
   prefixBackups,
   type CaseCopy,
 } from '../../../tools/backup-contract/cases.mts';
+import { CODE_FORMAT, codeStaying, planCode } from '../src/code-retention.ts';
 import { GRACE_MS, KEEP, planRetention, type ListedFile } from '../src/copy-retention.ts';
 import { MANIFEST } from '../src/drill.ts';
 import { KV_MANIFEST_FORMAT } from '../src/kv-backup.ts';
@@ -24,11 +25,13 @@ import { COPY_KEEP, COPY_ROOT, copyRetention, type CopyBucket } from '../src/vps
 const vpsEntry = cleanup('storage-vps-copy');
 const kvEntry = cleanup('storage-kv-copy');
 const rollingEntry = cleanup('storage-copy');
+const codeEntry = cleanup('storage-code-copy');
 
 it('is registered with its real keep, as pinning', () => {
   expect(vpsEntry).toMatchObject({ keep: COPY_KEEP, pins_proven: true });
   expect(kvEntry).toMatchObject({ keep: KV_COPY_KEEP, pins_proven: true });
   expect(rollingEntry).toMatchObject({ keep: KEEP, pins_proven: true });
+  expect(codeEntry).toMatchObject({ keep: KEEP, pins_proven: true });
 });
 
 it('retires only what the contract allows on every case for storage-copy', async () => {
@@ -119,4 +122,62 @@ it('deletes only what the contract allows on every case for storage-kv-copy whil
     return deletedIds;
   });
   expect(wrong).toEqual([]);
+});
+
+/** The code backup's run folder of `copy`: `backups/<month>/<job start>/`. */
+const codeRun = (copy: CaseCopy): string => {
+  const stamp = copyTime(copy).toISOString().slice(0, 19).replaceAll(':', '') + 'Z';
+  return `backups/${stamp.slice(0, 7)}/${stamp}/`;
+};
+
+it('retires only what the contract allows on every case for storage-code-copy, never a part a staying run names', async () => {
+  let retired = 0;
+  const wrong = await checkCases(codeEntry, (scene) => {
+    let revision = 0;
+    const now = copyTime(scene.current).getTime() + GRACE_MS + 86_400_000;
+    const listed = (key: string): ListedFile => ({
+      key,
+      revision: 'rev' + String(++revision),
+      size_bytes: 1,
+      content_hash: 'a'.repeat(64),
+      modified_at: copyTime(scene.current).getTime(),
+    });
+    // Every complete run names its own part and, like the week's full bundle, the oldest complete run's.
+    const base = scene.copies.find((copy) => copy.complete);
+    const texts = new Map<string, string>();
+    const backups = scene.copies.flatMap((copy) => {
+      const part = listed(codeRun(copy) + 'todofy/incremental-0001.part');
+      if (!copy.complete) return [part];
+      const parts = [part.key, ...(base === undefined ? [] : [codeRun(base) + 'todofy/incremental-0001.part'])];
+      texts.set(
+        codeRun(copy),
+        JSON.stringify({
+          format: CODE_FORMAT,
+          repositories: [{ name: 'todofy', bundles: parts.map((key) => ({ kind: 'full', parts: [{ key }] })) }],
+        }),
+      );
+      return [part, listed(codeRun(copy) + MANIFEST)];
+    });
+    const stamp = (copy: CaseCopy) => codeRun(copy).split('/')[2] ?? '';
+    const drills = scene.proven === null ? [] : [listed(`drills/2026/${stamp(scene.proven)}.json`)];
+    const input = { namespace: 'code-copies', backups, assets: [], drills, now };
+    const referenced = new Set<string>();
+    for (const prefix of codeStaying(input).staying) {
+      const named = JSON.parse(texts.get(prefix) ?? '{}') as {
+        repositories: { bundles: { parts: { key: string }[] }[] }[];
+      };
+      for (const bundle of named.repositories[0]?.bundles ?? [])
+        for (const part of bundle.parts) referenced.add(part.key);
+    }
+    const plan = planCode({ ...input, referenced });
+    const keys = new Set(plan.entries.map((entry) => entry.key));
+    for (const key of referenced) expect(keys.has(key)).toBe(false);
+    const deleted = scene.copies.filter((copy) =>
+      keys.has(codeRun(copy) + (copy.complete ? MANIFEST : 'todofy/incremental-0001.part')),
+    );
+    retired += deleted.length;
+    return Promise.resolve(deleted.map((copy) => copy.id));
+  });
+  expect(wrong).toEqual([]);
+  expect(retired).toBeGreaterThan(0);
 });

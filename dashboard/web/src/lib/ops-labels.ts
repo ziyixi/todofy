@@ -188,7 +188,6 @@ const REFUSALS: Readonly<Record<string, string>> = {
   policy_draft: '运维策略还是草稿，只能批自检事项。',
   invalid_transition: '事项当前的状态不接受这个决定。',
   not_approvable: '这个方案只能由你自己去做，做完点「我已处理」。',
-  verification_missing: '这个清理要先有一次通过的备份校验。',
   rule_mismatch: '这个方案不在适用规则允许的范围内。',
   op_unknown: '这个操作不在操作目录里。',
   not_available: '这个操作现在不可用。',

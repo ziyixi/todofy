@@ -253,7 +253,7 @@ A provider error still occurs while it is newer than the last success, for a ful
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
 `backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention, `copy_retention_retired` (the copies the newest plans retired). `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention, `copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
@@ -264,10 +264,11 @@ restore fills it.
 ## Manifest cleanup
 
 Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
-manifest in their namespace (`worker/src/cleanup.ts`): the owning app publishes it (content-addressed backups reference
-old packs from new pointers and across namespaces, so only the app's own mark from its pointers can tell what is
-unreachable), or, for a second copy under [rolling retention](#rolling-retention), Storage writes it from the copy's
-own layout. The app writes, with its own key, `.storage-cleanup/<manifest id>.json` in its namespace:
+manifest in their namespace (`worker/src/cleanup.ts`), and only in a namespace under
+[rolling retention](#rolling-retention), by rule and with no approval per run (owner 2026-12-14): Storage writes it
+from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers can tell
+what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
+`.storage-cleanup/<manifest id>.json` in the namespace:
 
 | Field | Value |
 | --- | --- |
@@ -281,11 +282,9 @@ own layout. The app writes, with its own key, `.storage-cleanup/<manifest id>.js
 Nothing else is accepted, and no entry may lie under `.storage-cleanup/` or `.storage-trash/`, repeat another
 (case-insensitively) or be one of the roots. The manifest file is at most 256 KiB.
 
-The owner first switches cleanup on for the namespace in the console (off by default). Home then asks for the
-ops.catalog.v1 operation `cleanup_by_manifest` with the target `<namespace>:<manifest id>`; it is T2 and refused with
-`owner_home_only` unless `via` is `owner_home` (the owner approved it on Home's own page), with `cleanup_disabled`
-while the switch is off, `manifest_reused` for a manifest run before, `busy` while another batch runs, and
-`not_configured`. Storage's Alarm then runs one bounded step a second, none while an object scan runs:
+A plan starts its batch and switches the namespace's cleanup on; a manifest run before is refused
+(`manifest_reused`), as is a second batch while one runs (`busy`). Storage's Alarm then runs one bounded step a second,
+none while an object scan runs:
 
 1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
    `manifest_too_large`, `entry_is_root`).
@@ -297,22 +296,23 @@ while the switch is off, `manifest_reused` for a manifest run before, `busy` whi
    fails the run with that code; an entry a lost move answer left in the trash while its key was written again stays
    there, held.
 4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
-   `restore_trash` (T2 and `owner_home` only, likewise) moves it back; an entry whose key is taken again stays in the
-   trash, held, and is never deleted.
+   ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
+   unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in
+   the trash, held, and is never deleted.
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
-   its trashed revision, and its bytes leave the namespace's total. Switching cleanup off pauses the purge: the batch
-   waits in the trash (the card says so), and the purge goes on at the next Alarm once it is on again.
+   its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
+   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on.
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown on the
-namespace's card. The run reads `running` until the batch is in the trash, then `succeeded` (counters `entries`,
-`bytes`, `moved`) or `failed` with its code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
+namespace's card: running until the batch is in the trash, then trashed (entries, bytes, moved) or failed with its
+code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
 anything outside Storage's App folder are never touched.
 
 ### Rolling retention
 
 Old backups leave a namespace that the deployment variable `BACKUP_ROLLING_RETENTION` lists by rule, with no approval
-per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `kv-copies` and
-`vps-copies`. Starting a batch switches that namespace's cleanup on, so the variable is the switch; every later step,
+per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `kv-copies`,
+`vps-copies` and `code-copies`. Starting a batch switches that namespace's cleanup on, so the variable is the switch; every later step,
 the `proven_root_missing` guard for drilled copies, the trash, the grace period and `restore_trash` are the same
 ([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
 
@@ -326,13 +326,21 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
   cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
   (`RETENTION_NOT_ALLOWED`).
+- **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: a run's
+  manifest names bundle parts in earlier run folders and the shared `assets/<sha256>`, so it keeps the newest 7
+  complete runs and the run the newest drill marker (`drills/<year>/<job start>.json`) proved, reads the manifest of
+  every run that stays, and retires, from each run folder older than the proven run and 2 days old, only the files no
+  staying manifest names (the manifest first), and each asset 2 days old that none names. Without a drill marker, or
+  with a staying manifest it cannot read (`manifest_unreadable`, retried hourly), nothing leaves. Drill markers stay
+  ([code backup](docs/code-backup.md#retention)).
 - **The owning app's plan**, where Storage cannot tell what is reachable: Mail Hero (date snapshots, keep 7 days and
   its lineage hold) invokes BackupObjects `retire` (below) with the id of a manifest it wrote there, and the fixed
   `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
-The private copy and `code-copies` are not listed: no drill proves the private copy, and a code backup's manifests
-reference bundles across folders. Their objects still leave only through Home's `cleanup_by_manifest`.
+The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
+store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. Neither do
+objects of any other namespace: an app's own namespace keeps everything it writes.
 
 ## BackupObjects
 

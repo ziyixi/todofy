@@ -11,7 +11,6 @@ import { RpcError, Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   Cleanup,
-  cleanupProgress,
   GRACE_MS,
   MANIFEST_FORMAT,
   MAX_ENTRIES,
@@ -26,10 +25,20 @@ import {
   STEP_MS,
   trashKey,
   trashRestoreProgress,
+  type BatchRow,
   type Manifest,
 } from '../src/cleanup.ts';
 import type { Dropbox } from '../src/dropbox.ts';
 import { closeStores, stateStore, type StateStore } from './backup-fixture.ts';
+
+/** Where a batch is, as a run would report it: running through its steps, succeeded once in the trash, or failed. */
+function cleanupProgress(batch: BatchRow | null) {
+  if (batch === null) return { state: 'failed', code: 'run_lost' };
+  const counters = { entries: batch.entry_count, bytes: batch.total_bytes, moved: batch.moved };
+  if (['reading', 'checking', 'moving', 'undoing'].includes(batch.phase)) return { state: 'running' };
+  if (batch.phase === 'failed' || batch.code !== '') return { state: 'failed', code: batch.code || 'failed', counters };
+  return { state: 'succeeded', counters };
+}
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const ID = 'manifest-2026-11-28';

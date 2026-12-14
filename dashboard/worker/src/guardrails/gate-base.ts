@@ -296,11 +296,6 @@ export interface HomeFacts {
   readonly health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'>;
 }
 
-/** Whether the latest verification of what a cleanup would delete is green; none exists yet. */
-export type Verification = (app: string, op: string, target: string | null) => 'green' | 'red' | 'missing';
-
-const NO_VERIFICATION: Verification = () => 'missing';
-
 export interface GuardDeps {
   readonly storage: ItemStorage;
   readonly readRows: ReadRows;
@@ -309,7 +304,6 @@ export interface GuardDeps {
   /** HomeState's loaded policy state. */
   readonly policy: () => PolicyState;
   readonly registry: RegistryDef;
-  readonly verification?: Verification;
   /** The owner's passkey proofs (../passkeys.ts Passkeys); without them every proof is unknown. */
   readonly proofs?: PasskeyProofs;
   /** Optional 64-hex Ed25519 seed (OPS_FIX_GRANT_KEY) used to sign Ops-Fix-Grant trailers. */
@@ -442,8 +436,7 @@ export type Approve = Extract<OwnerDecision, { kind: 'approve' }>;
 
 /**
  * An approval past its checks (approvalChecked): Home-only options stay Home's; every approval on Home takes the
- * owner's passkey (spent last, approved), `/ops-owner`'s its one-time token, and a cleanup's verification is checked
- * before either. The approval, its run and the run's audit record the rule the option is checked against
+ * owner's passkey (spent last, approved), `/ops-owner`'s its one-time token. The approval, its run and the run's audit record the rule the option is checked against
  * (docs/design.md §14, Approval). On Home the passkey's proof is for exactly this option: the item, the option's id and
  * fingerprint, and whether only Home takes it; what the inbox would refuse is refused before the proof is spent.
  */
@@ -528,8 +521,6 @@ export abstract class GuardBase {
 
   protected readonly registry: RegistryDef;
 
-  protected readonly verification: Verification;
-
   private readonly proofs: PasskeyProofs;
 
   protected readonly fixGrantKey?: string | undefined;
@@ -557,7 +548,6 @@ export abstract class GuardBase {
     this.inbox = deps.inbox;
     this.state = deps.policy;
     this.registry = deps.registry;
-    this.verification = deps.verification ?? NO_VERIFICATION;
     this.proofs = deps.proofs ?? NO_PROOFS;
     this.fixGrantKey = deps.fixGrantKey;
     this.mergedScopeEnv = deps.mergedScopeEnv;

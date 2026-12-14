@@ -273,7 +273,7 @@ describe('the operations app.toml declares', () => {
   });
 
   it('name the target kind the cleanup parses: `<namespace>:<manifest id>`', () => {
-    expect(Object.values(OPERATION_TABLE).map((op) => op.target)).toEqual([null, 'manifest', 'manifest']);
+    expect(Object.values(OPERATION_TABLE).map((op) => op.target)).toEqual([null, 'manifest']);
     expect(parseTarget('notes:manifest-2026-11-28')).toEqual({ namespace: 'notes', manifestId: 'manifest-2026-11-28' });
     for (const target of [undefined, 'notes', ':manifest-2026-11-28', 'notes:short'])
       expect(parseTarget(target)).toBeNull();

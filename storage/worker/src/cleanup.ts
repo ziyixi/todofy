@@ -1,12 +1,11 @@
 /**
- * Manifest cleanup (README "Manifest cleanup"): the only way Storage removes an object, and never by age. The app that
- * owns a namespace publishes a deletion manifest there, at `.storage-cleanup/<manifest id>.json`: the objects its own
- * mark-and-sweep found unreachable from the considered roots, the pointers (in any namespace) its mark started from. Home
- * runs `cleanup_by_manifest` for the owner, on Home only (op catalog, via `owner_home`), while the owner has switched
- * cleanup on for that namespace in the console (off by default). A namespace under rolling retention
- * (BACKUP_ROLLING_RETENTION) needs no approval per run: Storage writes and starts the plan of a second copy itself
- * (copy-retention.ts), Mail Hero starts its own through BackupObjects `retire` and the KV store through its batch
- * commit. StorageState's Alarm then runs one bounded step at a time (schedule.ts):
+ * Manifest cleanup (README "Manifest cleanup"): the only way Storage removes an object, and never by age. A deletion
+ * manifest at `.storage-cleanup/<manifest id>.json` in the namespace names the objects a rule found unreachable from
+ * the considered roots, the pointers (in any namespace) it started from. Only the namespaces under rolling retention
+ * (BACKUP_ROLLING_RETENTION) have one, by rule and with no approval per run (owner 2026-12-14): Storage writes and
+ * starts the plan of a second copy and of the code backup itself (copy-retention.ts, code-retention.ts), Mail Hero
+ * starts its own through BackupObjects `retire` and the KV store through its batch commit. StorageState's Alarm then
+ * runs one bounded step at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and
@@ -16,7 +15,7 @@
  *             `.storage-trash/<manifest id>/<key>` (a create-only Dropbox move: never autorenamed, never over an object).
  *             A move has no revision precondition, so what it moved is checked against the entry too. A root or entry
  *             that changed undoes the moves made so far (undoing) and fails the run.
- *   trashed   the batch waits GRACE_MS; until then `restore_trash` (Home only, likewise) moves it back (restoring).
+ *   trashed   the batch waits GRACE_MS; until then `restore_trash` (T2, on Home only) moves it back (restoring).
  *   purging   after the grace period, while the namespace's cleanup is still switched on, each entry is deleted at
  *             exactly its trashed revision, and its bytes leave the namespace's quota total. Switched off, the purge
  *             pauses: the batch waits in the trash (a purging one goes back to trashed) until the owner switches it on.
@@ -752,16 +751,6 @@ export class Cleanup {
     log({ purged: batch.purged });
     this.update(batch, { phase: 'purged', finished_at: now, errors: 0 });
   }
-}
-
-/** Where a cleanup_by_manifest run is (op-runs.ts): running through its steps, succeeded once its batch is in the trash
- * (whatever a later restore does), failed with the code that ended it. */
-export function cleanupProgress(batch: BatchRow | null): Progress {
-  if (batch === null) return { state: 'failed', code: 'run_lost' };
-  const counters = { entries: batch.entry_count, bytes: batch.total_bytes, moved: batch.moved };
-  if (['reading', 'checking', 'moving', 'undoing'].includes(batch.phase)) return { state: 'running' };
-  if (batch.phase === 'failed' || batch.code !== '') return { state: 'failed', code: batch.code || 'failed', counters };
-  return { state: 'succeeded', counters };
 }
 
 /** Where a restore_trash run is: running while its batch restores, then succeeded or failed with its code. */

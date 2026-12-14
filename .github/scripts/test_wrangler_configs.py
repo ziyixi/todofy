@@ -937,12 +937,12 @@ class Files(unittest.TestCase):
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)
-        # Every public second copy, the KV store's and the VPS's are under rolling retention (owner 2026-12-14): old
-        # backups leave by rule through manifest cleanup and the 14-day trash grace period, never by an approval per
-        # run. A new app's copy joins the list with it; the private one stays out (no drill proves it).
+        # Every public second copy, the KV store's, the VPS's and the code backup's are under rolling retention (owner
+        # 2026-12-14): old backups leave by rule through manifest cleanup and the 14-day trash grace period, never by an
+        # approval per run. A new app's copy joins the list with it; the private one stays out (no drill proves it).
         self.assertEqual(
             json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_ROLLING_RETENTION"]),
-            sorted([*bound.values(), "kv-copies", "vps-copies"]),
+            sorted([*bound.values(), "code-copies", "kv-copies", "vps-copies"]),
         )
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):
