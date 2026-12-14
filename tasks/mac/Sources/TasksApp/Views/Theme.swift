@@ -23,16 +23,7 @@ enum Theme {
         }
     }
 
-    static func color(hex: String) -> Color {
-        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return Palette.tasksGrey }
-        return Color(
-            .sRGB,
-            red: Double((value >> 16) & 0xff) / 255,
-            green: Double((value >> 8) & 0xff) / 255,
-            blue: Double(value & 0xff) / 255
-        )
-    }
+    static func color(hex: String) -> Color { KitSwatch.color(hex) }
 }
 
 /// The round completion button of a row (CompleteTaskButton): the ring takes the priority colour.
