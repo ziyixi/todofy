@@ -156,6 +156,7 @@ copied_source_files(
         "guardrails-switch-cases.ts",
         "home-operations.test.ts",
         "home-read-golden.test.ts",
+        "item-codes.test.ts",
         "http.test.ts",
         "idl.test.ts",
         "infra-changes.test.ts",
@@ -414,6 +415,25 @@ proto_vitest_test(
         "//dashboard/worker/src:drift",
         "//dashboard/worker/src:idl",
         "//dashboard/worker/src:module_group_18",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "item-codes_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + ["//dashboard/worker/src:item-codes_json"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":item-codes.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:drift",
+        "//dashboard/worker/src:idl",
+        "//dashboard/worker/src:item-codes",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
