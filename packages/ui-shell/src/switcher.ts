@@ -1,16 +1,22 @@
 /**
  * The app switcher: the current app's chip and name as a button in the app's own bar; it opens the list of every
- * owner app by group. Framework-free so the React apps and the plain-TS apps share one implementation: an app
- * gives it an empty element and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open
- * and focus the current app, arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
+ * owner app by group: the public list and the private apps' rows the page was given (rows.ts), by group and order.
+ * Framework-free so the React apps and the plain-TS apps share one implementation: an app gives it an empty element
+ * and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open and focus the current app,
+ * arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
  */
-import { APPS, GROUPS, appUrl, type ShellApp } from './apps.ts';
+import { GROUPS, appUrl, type ShellApp } from './apps.ts';
 import { icon } from './icons.ts';
+import { pageApps } from './page.ts';
+import { shellApps } from './rows.ts';
 
 export interface SwitcherOptions {
-  /** The current app's id (an APPS id, or one of `extra`). */
+  /** The current app's id (an APPS id, one of the page's rows, or one of `extra`). */
   readonly current: string;
-  /** Apps outside the public list (a private app adds itself), placed in their group after the public ones. */
+  /**
+   * Apps outside the public list that the page's rows (page.ts) may lack: a private app's own generated rows. Each id
+   * is listed once; the public list and the page's rows come first.
+   */
   readonly extra?: readonly ShellApp[];
 }
 
@@ -25,7 +31,7 @@ function chip(app: ShellApp): HTMLSpanElement {
 
 /** Renders the switcher into `slot` (replacing its children) and returns a function that removes it. */
 export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): () => void {
-  const apps = [...APPS, ...(options.extra ?? [])];
+  const apps = shellApps(pageApps(), options.extra ?? []);
   const current = apps.find((app) => app.id === options.current);
   if (current === undefined) throw new Error(`unknown app ${options.current}`);
   const menuId = `pc-switcher-menu-${++instances}`;

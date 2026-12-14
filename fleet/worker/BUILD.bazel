@@ -17,7 +17,10 @@ worker_package(
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
         "//fleet/deploy:vars",
     ],
-    kits = ["edge-auth"],
+    kits = [
+        "edge-auth",
+        "ui-shell",
+    ],
     protos = [
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",

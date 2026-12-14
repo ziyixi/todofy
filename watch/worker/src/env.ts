@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "watch" (../../wrangler.toml, ../../docs/design.md §7).
  */
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { FetchFn } from './fetcher.ts';
 import type { WatchState } from './state.ts';
@@ -18,6 +19,8 @@ export interface Env {
   readonly WATCH: DurableObjectNamespace<WatchState>;
   /** The UI's static files (web/dist). */
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   /** Private saved text and screenshots; managed by the Watch snapshot index. */
   readonly EVIDENCE_STORE?: R2Bucket;
   /**

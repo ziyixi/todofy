@@ -354,6 +354,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -446,6 +449,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -523,6 +529,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -566,6 +575,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
       parse5:
         specifier: 'catalog:'
         version: 8.1.1
@@ -716,6 +728,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -829,6 +844,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -921,6 +939,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1385,6 +1406,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -1562,6 +1586,9 @@ importers:
       '@ziyixi/task-dates':
         specifier: workspace:*
         version: link:../../packages/task-dates
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1608,6 +1635,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1839,6 +1869,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1919,6 +1952,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit

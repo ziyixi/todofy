@@ -84,7 +84,7 @@ test('account, database, buckets and the Durable Object', () => {
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailCoordinator'] }]);
 });
 
-test("one service binding: the newest snapshot's second copy, into Storage's namespace for Mail Hero only", () => {
+test("two service bindings: the newest snapshot's second copy into Storage's Mail Hero namespace, and Home's app switcher rows", () => {
   assert.deepEqual(config.services, [
     {
       binding: 'BACKUP_COPIES',
@@ -92,6 +92,7 @@ test("one service binding: the newest snapshot's second copy, into Storage's nam
       entrypoint: 'BackupObjects',
       props: { app: 'mail-hero', namespace: 'mail-hero-copies' },
     },
+    { binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' },
   ]);
 });
 

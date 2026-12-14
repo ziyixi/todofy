@@ -256,9 +256,9 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 （只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），
 所以新账户上 CI 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
-1. 先发占位：`personal-mcp`（入口 `NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
+1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`personal-mcp`（入口 `NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
 2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `mail-hero` → `mailsort` → `todofy-core` → `todofy` → `tasks` → `watch` → `home` → `personal-mcp`。
-   互相绑定的 `home`、`personal-mcp`、`tasks`、`todofy`、`watch` 靠占位打开循环。
+   互相绑定的 `fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
 

@@ -12,6 +12,8 @@ export { HomeApi } from './mcp.ts';
 // Bound only by Personal MCP (role props) and by a reserved private app (app props); no public route reaches them.
 export { OpsAgentApi } from './ops-agent.ts';
 export { OpsReportApi } from './ops-report.ts';
+// Bound by every owner Worker's SHELL: the private apps' switcher rows (shell-apps.ts).
+export { ShellApps } from './shell-apps.ts';
 
 export default {
   fetch(request, env): Promise<Response> {

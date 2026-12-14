@@ -19,6 +19,7 @@ worker_package(
     kits = [
         "edge-auth",
         "ops-kit",
+        "ui-shell",
         "worker-kit",
     ],
     lint_data = ["//recall/worker/test:runtime_fixture_data"],

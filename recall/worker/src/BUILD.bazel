@@ -438,6 +438,7 @@ ts_source_library(
         ":machine",
         ":module_group_23",
         ":reasons",
+        "//packages/ui-shell:lib",
         "//packages/worker-kit:lib",
     ],
 )

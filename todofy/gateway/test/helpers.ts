@@ -91,8 +91,12 @@ export function spaAssets(request: Request): Response {
 }
 
 export type Vars = {
-  [Name in Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES' | 'NEWSLETTER_ARCHIVE'>]?:
-    string | undefined;
+  [
+    Name in Exclude<
+      keyof Env,
+      'ASSETS' | 'SHELL' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES' | 'NEWSLETTER_ARCHIVE'
+    >
+  ]?: string | undefined;
 };
 
 /** A gateway env with fake bindings; the core answers 204 unless `reply` says otherwise. */

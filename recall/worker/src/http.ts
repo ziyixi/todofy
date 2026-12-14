@@ -18,6 +18,7 @@
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP). A refusal
  * is a google.rpc.Status body and one log line with the request ID, status and reason only, never a path or a URL.
  */
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { createFrontDoor } from '@ziyixi/worker-kit';
 import { machineError, toResponse } from './answers.ts';
 import { authenticate, checkCsrf } from './auth.ts';
@@ -39,7 +40,7 @@ export const handleRequest = createFrontDoor<Env>({
   reasons: REASONS,
   errorResponse,
   api: { prefix: API_PREFIX, maxBodyBytes: MAX_BODY_BYTES, target: recall, requestIdHeader: REQUEST_ID_HEADER },
-  assets: (env) => env.ASSETS,
+  assets: (env) => shellAssets(env.ASSETS, env.SHELL),
   beforeLogin: async ({ request, env, url, requestId, head }) => {
     if (url.pathname !== '/api/machine' && !url.pathname.startsWith(MACHINE_PREFIX)) return undefined;
     try {

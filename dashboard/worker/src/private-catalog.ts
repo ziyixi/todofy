@@ -6,6 +6,7 @@ import { DESIRED, type DesiredState } from './drift.ts';
 import { validateRegistry } from './registry-check.ts';
 import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
+import { shellRows, type ShellRow } from './shell-rows.ts';
 
 export const PRIVATE_CATALOG_ERROR = 'PRIVATE_CATALOG_INVALID';
 /** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted (as the ops policy's). */
@@ -50,6 +51,11 @@ export interface PrivateCatalog {
    * Home reads as an ops-v1 status (`body: 'ops_v1'`).
    */
   readonly capabilities?: readonly CapabilityReport[];
+  /**
+   * The private apps' places in the shared app switcher, each naming its page entry (shell-rows.ts), which the parent's
+   * .github/scripts/private_catalog.py adds from their app.toml `[platform.switcher]`.
+   */
+  readonly switcher?: readonly { readonly entry: string; readonly group: string; readonly order: number }[];
 }
 
 export interface HomeCatalog {
@@ -57,6 +63,8 @@ export interface HomeCatalog {
   readonly desired: DesiredState;
   /** Every capability report Home watches: the public apps' (CAPABILITY_REPORTS), then the registration's. */
   readonly capabilities: readonly CapabilityReport[];
+  /** The private apps' switcher rows (none without a registration), which ShellApps serves (shell-apps.ts). */
+  readonly shellApps: readonly ShellRow[];
 }
 
 function requireCatalog(valid: boolean): asserts valid {
@@ -263,7 +271,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   try {
     requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
-    fields(value, ['registry', 'desired'], ['capabilities']);
+    fields(value, ['registry', 'desired'], ['capabilities', 'switcher']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
     requireCatalog(
@@ -282,6 +290,8 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         .map((entry: Record<string, unknown>) => entry.id),
     );
     if (value.capabilities !== undefined) checkCapabilities(value.capabilities, entryIds, reporters);
+    if (value.switcher !== undefined)
+      requireCatalog(privateShellRows(value.switcher, registration.entries) !== undefined);
     checkRows(registration.workers, registration.resources, entryIds);
     checkDesired(
       value.desired,
@@ -296,6 +306,18 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   } catch {
     throw new Error(PRIVATE_CATALOG_ERROR);
   }
+}
+
+/** The registration's switcher rows against its entries and the public ones (shell-rows.ts). */
+function privateShellRows(
+  places: unknown,
+  entries: PrivateCatalog['registry']['entries'],
+): readonly ShellRow[] | undefined {
+  const publicRows = {
+    ids: new Set(REGISTRY.entries.map((entry) => entry.id)),
+    names: new Set(REGISTRY.entries.map((entry) => entry.name)),
+  };
+  return shellRows(places, entries, publicRows, OWNER_ZONE);
 }
 
 function mergeRegistry(extra: PrivateCatalog['registry']): RegistryDef {
@@ -367,13 +389,14 @@ let cachedCatalog: HomeCatalog | undefined;
 /** Empty means the public catalog. A malformed nonempty attachment always refuses configuration. */
 export function homeCatalog(raw?: string): HomeCatalog {
   if (raw === undefined || raw === '')
-    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS };
+    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS, shellApps: [] };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
   const catalog = {
     registry: mergeRegistry(extra.registry),
     desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
     capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],
+    shellApps: privateShellRows(extra.switcher ?? [], extra.registry.entries) ?? [],
   };
   cachedRaw = raw;
   cachedCatalog = catalog;

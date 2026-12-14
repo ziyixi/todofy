@@ -37,6 +37,7 @@ test('the sole production Worker has one exact public host and sends all assets 
     'durable_objects',
     'migrations',
     'observability',
+    'services',
     'vars',
   ];
   assert.deepEqual(Object.keys(config).sort(), keys.sort());
@@ -58,7 +59,9 @@ test('the sole production Worker has one exact public host and sends all assets 
 test('Fleet owns only its SQLite observation object, with no scheduled or business-service bindings', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'FLEET', class_name: 'FleetState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['FleetState'] }]);
-  for (const key of ['triggers', 'services', 'd1_databases', 'r2_buckets', 'kv_namespaces', 'queues', 'ai']) {
+  // The one service binding is Home's read-only app switcher rows, written into the page.
+  assert.deepEqual(config.services, [{ binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' }]);
+  for (const key of ['triggers', 'd1_databases', 'r2_buckets', 'kv_namespaces', 'queues', 'ai']) {
     assert.equal(config[key], undefined, key);
   }
 });

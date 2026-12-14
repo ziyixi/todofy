@@ -97,6 +97,13 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "watch", namespace = "watch-copies" }
 
+# Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
+# into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 # The watch host: the only origin a mutation may come from (CSRF).
 PUBLIC_HOST = "watch.ziyixi.science"

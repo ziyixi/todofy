@@ -111,7 +111,8 @@ export interface FrontDoorOptions<E> {
      */
     readonly mixins?: readonly string[];
   };
-  readonly assets: (env: E) => Fetcher;
+  /** The app's files: its assets binding, or one that rewrites its pages (`@ziyixi/ui-shell/inject` shellAssets). */
+  readonly assets: (env: E) => { fetch(request: Request): Promise<Response> };
   /** Paths answered before the owner login; undefined when the path is not theirs. */
   readonly beforeLogin?: (context: RouteContext<E>) => Promise<Routed | undefined>;
   /** Owner paths answered before the API; undefined when the path is not theirs. */

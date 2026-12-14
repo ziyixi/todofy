@@ -38,6 +38,13 @@ bucket_name = "storage-backups"
 [triggers]
 crons = []
 
+# Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker draws
+# into the switcher its page writes (src/ui.ts). Read-only: no props, and nothing of this app reaches Home.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
 [vars]
 PUBLIC_HOST = "storage.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

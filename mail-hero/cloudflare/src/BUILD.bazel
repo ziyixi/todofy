@@ -74,7 +74,10 @@ copied_source_files(
 ts_source_library(
     name = "native_types",
     srcs = [":native/types.ts"],
-    deps = ["//packages/backup-copy:lib"],
+    deps = [
+        "//packages/backup-copy:lib",
+        "//packages/ui-shell:lib",
+    ],
 )
 
 ts_source_library(
@@ -543,6 +546,7 @@ ts_source_library(
         ":native_ops",
         ":native_security",
         ":native_types",
+        "//packages/ui-shell:lib",
     ],
 )
 

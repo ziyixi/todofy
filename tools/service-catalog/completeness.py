@@ -24,11 +24,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (
     CAPABILITIES,
+    SWITCHER_GROUPS,
     Catalog,
     CatalogError,
     load_catalog,
     platform_block,
     private_capability_reports,
+    private_switcher_places,
     read_toml,
     vault_checklist,
 )
@@ -972,6 +974,23 @@ def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
         for app, block in sorted(apps.items())
         for row in private_capability_reports(block, [entry for entry in entries if owners(entry) == [app]])
     ]
+
+
+def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
+    """The private checkout `root`'s applications' places in the shared app switcher, for Home's private catalogue:
+    each app's `[platform.switcher]` against its entries of the catalogue (as private_capabilities finds them), by
+    group and order."""
+    apps = {
+        path.parent.name: platform_block(read_toml(path), path.parent.name) for path in private_files(root, "app.toml")
+    }
+    places = [
+        place
+        for app, block in sorted(apps.items())
+        for place in private_switcher_places(
+            block, [entry for entry in entries if entry["id"] == app or entry["id"].startswith(f"{app}-")]
+        )
+    ]
+    return sorted(places, key=lambda place: (SWITCHER_GROUPS.index(place["group"]), place["order"], place["entry"]))
 
 
 def main(argv: list[str] | None = None) -> int:

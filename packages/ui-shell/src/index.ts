@@ -6,6 +6,8 @@ export { APPS, GROUPS, appName, appUrl, type AppGroup, type ShellApp } from './a
 export { ICONS, icon, type IconName } from './icons.ts';
 export { mountAppSwitcher, type SwitcherOptions } from './switcher.ts';
 export { switcherHtml, type SwitcherHtmlOptions } from './markup.ts';
+export { pageApps } from './page.ts';
+export { SHELL_APPS_META, shellAppRow, shellAppRows, shellApps } from './rows.ts';
 export {
   MAIL_SUITE,
   mailSuite,

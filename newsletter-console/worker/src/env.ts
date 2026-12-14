@@ -1,5 +1,9 @@
+import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
+
 export interface Env {
   readonly ASSETS: Fetcher;
+  /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
+  readonly SHELL?: ShellAppsSource;
   readonly PUBLIC_HOST: string;
   readonly ACCESS_ISSUER: string;
   /** Absent until "Infra apply" creates the console's Access application: every owner request is then UNAVAILABLE. */
