@@ -101,7 +101,7 @@ ts_project(
         "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
         "//todofy/gateway/src:lib",
-        "//todofy/worker/todofy/core:gateway_error_contract",
+        "//todofy/worker/src/core:gateway_error_contract",
     ],
 )
 
@@ -199,7 +199,7 @@ ts_project(
         "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
         "//todofy/gateway/src:lib",
         "//todofy/gateway/test:test_support",
-        "//todofy/worker/todofy/core:gateway_error_contract",
+        "//todofy/worker/src/core:gateway_error_contract",
         "//tools/workerd-cpu:types",
     ],
 )
@@ -234,7 +234,7 @@ eslint_test(
         "//todofy/gateway/test:lint_data",
         "//todofy/gateway/test:runtime_helpers",
         "//todofy/gateway/test:test_support",
-        "//todofy/worker/todofy/core:gateway_error_contract",
+        "//todofy/worker/src/core:gateway_error_contract",
         "//tools/workerd-cpu:types",
     ],
     sources = ["//todofy/gateway/src:lint_sources"] + ["//todofy/gateway/test:lint_sources"] + glob(

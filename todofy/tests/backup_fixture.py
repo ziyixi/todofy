@@ -1,29 +1,29 @@
-"""D1 reads of the weekly backup (runtime/backup.py): rowid keyset pages, never OFFSET.
+"""Host backup table layout and gzip NDJSON part writer for Todofy's backup/restore tests.
 
-Every table is a rowid table, so a page is a range search on the integer primary
-key: ``rowid > last AND rowid <= max`` reads exactly the rows it returns, and the
-``max`` taken when the job starts bounds the snapshot to the rows that existed
-then. These statements are generated per table rather than written as ``Query``
-constants (a rowid search names no index); tests/unit/test_backup.py checks their
-plans and that each column list is the whole table.
-
-``mail_events.payload`` (up to 1 MiB per row) is left out of the page and read
-by rowid for at most ``DEFERRED_ROWS`` rows at a time, so a page of events never
-holds more than a few MiB of mail.
+Mirrors `todofy/worker/src/core/backup.ts` and `todofy/worker/src/core/sql/backup.ts` so host SQLite
+tests (`tools/test_backup_restore.py`, `tests/runtime/test_backup.py`) can build synthetic backup
+archives without importing the retired Python Worker package.
 """
 
-from typing import NamedTuple
+import hashlib
+import json
+import zlib
+from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
+
+BACKUP_FORMAT = "todofy-d1-backup-v1"
+DEFERRED_ROWS = 8
+_GZIP_WBITS = 31
 
 
 class Table(NamedTuple):
     name: str
-    columns: tuple[str, ...]  # every column, in export order; restore inserts them by name
-    key: tuple[str, ...]  # the primary key (restore appends long values by it)
+    columns: tuple[str, ...]
+    key: tuple[str, ...]
     page_rows: int
-    deferred: str | None = None  # a large column read by rowid after the page
+    deferred: str | None = None
 
-
-DEFERRED_ROWS = 8
 
 MAIL_EVENTS = Table(
     "mail_events",
@@ -120,11 +120,10 @@ OWNER_ACTIONS = Table(
 )
 AUTH_FAILURES = Table("auth_failures", ("hour", "count"), ("hour",), 500)
 DAILY_METRICS = Table("daily_metrics", ("day", "key", "value"), ("day", "key"), 500)
-# In every backup like the rest, so a text that retention deleted from D1 leaves R2 with the
-# backups made before (restores of older backups never depend on a shared copy). Texts reach
-# 1.9 MB, hence the small page.
 LEGACY_MAIL_TEXT = Table("legacy_mail_text", ("event_id", "created_at", "text", "expires_at"), ("event_id",), 8)
-TABLES = {
+MODEL_SETTINGS = Table("model_settings", ("id", "email_model", "report_model", "version"), ("id",), 1)
+
+TABLES: dict[str, Table] = {
     table.name: table
     for table in (
         MAIL_EVENTS,
@@ -136,12 +135,9 @@ TABLES = {
         AUTH_FAILURES,
         DAILY_METRICS,
         LEGACY_MAIL_TEXT,
-        Table("model_settings", ("id", "email_model", "report_model", "version"), ("id",), 1),
+        MODEL_SETTINGS,
     )
 }
-
-# wrangler records applied migrations here; the newest name is the backup's schema version.
-SCHEMA_VERSION = "SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1"
 
 
 def max_rowid(table: Table) -> str:
@@ -149,7 +145,6 @@ def max_rowid(table: Table) -> str:
 
 
 def page(table: Table) -> str:
-    """Bind the last exported rowid, the snapshot's max rowid and the page size."""
     columns = ", ".join(
         f"{column} IS NOT NULL AS _deferred" if column == table.deferred else column for column in table.columns
     )
@@ -157,7 +152,72 @@ def page(table: Table) -> str:
 
 
 def deferred(table: Table, count: int) -> str:
-    """The deferred column of ``count`` rows (1..DEFERRED_ROWS), bound by rowid."""
     return (
         f"SELECT rowid AS _rid, {table.deferred} AS value FROM {table.name} WHERE rowid IN ({', '.join('?' * count)})"
     )
+
+
+def timestamp(seconds: int) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def part_key(prefix: str, table: str, seq: int) -> str:
+    return f"{prefix}{table}/{seq:05d}.ndjson.gz"
+
+
+def slices[T](rows: Sequence[T], flagged: Callable[[T], bool], limit: int) -> Iterator[Sequence[T]]:
+    start = count = 0
+    for index, row in enumerate(rows):
+        if flagged(row):
+            if count == limit:
+                yield rows[start:index]
+                start, count = index, 0
+            count += 1
+    if start < len(rows):
+        yield rows[start:]
+
+
+class Part:
+    """One gzip NDJSON part for synthetic backup archives."""
+
+    def __init__(self) -> None:
+        self._compressor = zlib.compressobj(6, zlib.DEFLATED, _GZIP_WBITS)
+        self._chunks: list[bytes] = []
+        self.rows = 0
+        self.raw_bytes = 0
+
+    def add(self, values: Sequence[Any]) -> None:
+        line = json.dumps(list(values), ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        self.raw_bytes += len(line)
+        self.rows += 1
+        if chunk := self._compressor.compress(line):
+            self._chunks.append(chunk)
+
+    def finish(self) -> tuple[bytes, str]:
+        self._chunks.append(self._compressor.flush())
+        data = b"".join(self._chunks)
+        self._chunks = []
+        return data, hashlib.sha256(data).hexdigest()
+
+
+def table_entry(name: str, columns: Sequence[str], key: Sequence[str], max_rowid: int, parts: list[dict]) -> dict:
+    return {
+        "name": name,
+        "columns": list(columns),
+        "key": list(key),
+        "max_rowid": max_rowid,
+        "rows": sum(part["rows"] for part in parts),
+        "bytes": sum(part["bytes"] for part in parts),
+        "parts": parts,
+    }
+
+
+def manifest(*, started_at: int, finished_at: int, schema_version: str, tables: list[dict]) -> bytes:
+    document = {
+        "format": BACKUP_FORMAT,
+        "started_at": timestamp(started_at),
+        "created_at": timestamp(finished_at),
+        "schema_version": schema_version,
+        "tables": tables,
+    }
+    return json.dumps(document, ensure_ascii=False, indent=1).encode()

@@ -1,6 +1,6 @@
 # Todofy developer notes
 
-Todofy is a TypeScript gateway plus a private Python Durable Object. It owns mail/summary/report data, not Tasks'
+Todofy is a TypeScript gateway plus a private TypeScript Durable Object (`todofy-core`). It owns mail/summary/report data, not Tasks'
 planning or task creation. Read the [gateway contract](gateway-contract.md), [Mail API](mail-api.md) and root proto
 before changing a boundary. Source and current contracts supersede the retired rewrite proposals.
 
@@ -13,7 +13,7 @@ bazel test //todofy/tests/runtime:runtime_tests --local_test_jobs=1
 bazel test //todofy/tests/runtime:test_routing
 ```
 
-Bazel declares the compiled UI, fixed Node/workerd/Pyodide/SDK and synthetic upstreams. A scenario file runs whole,
+Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. A scenario file runs whole,
 in its original order, with its own module-level server and state. Collection/runtime skips fail the target; native
 JUnit is the result record. There are no custom shard weights, manual warm-ups or separate JUnit merger.
 
@@ -25,7 +25,7 @@ not primary-only CLI overrides. Never publish a production config from this deve
 For the interactive paired local server, from `todofy/` after raw-source materialization:
 
 ```sh
-uv run pywrangler dev -c gateway/wrangler.toml -c wrangler.toml \
+pnpm exec wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
   --port 8787 --local-upstream todofy.localhost:8787 \
   --var TODOFY_PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
   --var BUILD_SHA:dev
@@ -36,44 +36,43 @@ uv run pywrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 | Directory/module | Responsibility |
 | --- | --- |
 | `gateway/src/` | Host routing, authentication, CSRF, assets, cron and RPC/transcoder adapters |
-| `worker/todofy/core/` | Host-testable stdlib rules, vocabulary, prompts, validation and SQL definitions |
-| `runtime/coordinator.py` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
-| `runtime/ledger.py` | Frozen events, compare-and-set transitions and owner request receipts |
-| `runtime/model.py`, `model_settings.py` | Provider-neutral Router calls and separate saved mail/report selections |
-| `runtime/reports.py`, `retention.py` | Bounded reports/precompute and retention |
-| `runtime/owner_ui.py`, `mail.py` | Current owner/private Mail methods |
-| `runtime/backup.py`, `metrics.py`, `ops.py` | Daily D1 snapshots, counters and content-free operations |
-| `runtime/op_catalog.py` | ops.catalog.v1 run ledger (object SQLite `op_runs`, not D1) and the alarm's step of a run |
-| `core/sql/` | Every D1 statement and its expected index |
+| `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, prompts, validation and SQL definitions |
+| `worker/src/runtime/coordinator.ts` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
+| `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
+| `worker/src/runtime/model.ts`, `model-settings.ts` | Provider-neutral Router calls and separate saved mail/report selections |
+| `worker/src/runtime/reports.ts`, `retention.ts` | Bounded reports/precompute and retention |
+| `worker/src/runtime/owner-ui.ts`, `mail.ts` | Current owner/private Mail methods |
+| `worker/src/runtime/backup.ts`, `metrics.ts`, `ops.ts` | Daily D1 snapshots, counters and content-free operations |
+| `worker/src/runtime/op-catalog.ts` | ops.catalog.v1 run ledger (object SQLite `op_runs`, not D1) and the alarm's step of a run |
+| `worker/src/core/sql/` | Every D1 statement and its expected index |
 | `migrations/`, `api/`, root `proto/`/`contracts/` | Storage history, machine contract, current messages and frozen fixtures |
-| `tests/unit`, `tests/fakes`, `tests/runtime` | Host rules, loopback providers and real paired workerd scenarios |
+| `worker/test`, `tests/unit`, `tests/fakes`, `tests/runtime` | Vitest core/SQL/contract tests, schema parity tests, loopback providers and real paired workerd scenarios |
 
-`runtime/api.py` holds the ledger readers behind `owner_ui`. The gateway's current public
+`worker/src/runtime/api.ts` holds the ledger readers behind `owner-ui`. The gateway's current public
 entrypoints are `Ops` and `Mail`. Historical column names mentioning Todoist remain data identities, not an active
 integration. Do not rename stored identities during build or doc cleanup.
 
-## 3. Python Workers rules
+## 3. Core Worker rules
 
-- `Default.fetch` returns 404; the core has no public routes. The gateway reaches
+- `default.fetch` returns 404; the core has no public routes. The gateway reaches
   `COORDINATOR.getByName("inbox-v1")` over RPC, with arguments it chose itself.
-- Use `self.env`. Binding access is through JsProxy; absent attributes can raise, so the existing config readers
-  supply defaults. Public config, personal inputs and provider connections keep their existing separate owners.
-- Expected outcomes return the existing plain result objects. Python exceptions lose structured attributes over
-  RPC. Return dictionaries/lists/strings/bytes rather than tuples or element-wise memoryviews.
+- Public config, personal inputs and provider connections keep their existing separate owners.
+- Expected outcomes return plain result objects matching the gateway RPC contract (`gateway-contract.md`).
 - D1 uses `prepare(...).bind(...)`, `first/all/run` and atomic `batch`. DO SQLite uses synchronous
   `ctx.storage.sql.exec`. Alarms use epoch milliseconds; D1/business deadlines use Unix seconds.
-- `runtime/interop.py` owns JS conversion, WebCrypto and bounded stream reading. `to_js` creates plain JS objects;
-  `read_capped` cancels oversized input without buffering the rest.
-- Model transport uses the shared Router client. A deadline bounds headers and body; cancellation aborts the
+- `worker/src/runtime/util.ts` owns bounded stream reading (`readCapped` cancels oversized input without buffering
+  the rest).
+- Model transport uses `@ziyixi/model-router-client`. A deadline bounds headers and body; cancellation aborts the
   binding request. Prompts, input fencing, business retry and token reservation remain Todofy's responsibility.
-- Use host tests for pure rules, real workerd tests for JsProxy/stream/D1/DO behavior, and synthetic providers only.
+- Use Vitest tests (`worker/test/`) for pure rules, SQL plans and contracts, real workerd tests (`tests/runtime/`) for
+  stream/D1/DO behavior, and synthetic providers only.
 
 ## 4. Ledger, SQL and model invariants
 
-Vocabulary comes from `core.vocab`, matching stored CHECK constraints and the generated messages' wire names.
+Vocabulary comes from `worker/src/core/vocab.ts`, matching stored CHECK constraints and the generated messages' wire names.
 User-facing Chinese labels live in the UI's label module. Source/event identities and payload hashes are frozen.
 
-Every D1 statement is a `Query` constant under `core/sql/`, with the key/index it uses. The SQL test discovers these
+Every D1 statement is a `Query` constant under `worker/src/core/sql/`, with the key/index it uses. `worker/test/schema-sql.test.ts` discovers these
 queries and checks their actual query plans. Keep active/due/attention predicates in the existing shared SQL rules,
 not slightly different copies in readers.
 
@@ -116,8 +115,8 @@ ordering. The dated old-client responses were removed on 2026-12-11 ([history](.
 Daily backups freeze their column set, write table parts and the manifest last, and temporarily hold ledger writes.
 Restore into a new empty D1 and verify it before switching bindings under maintenance. Details and actual commands
 are in [setup/recovery](cloudflare-setup.md#7-backups-and-restore). The newest complete backup also goes to Dropbox:
-the core calls Storage's `BackupObjects` over JS RPC (`BACKUP_COPIES`, `worker/todofy/runtime/second_copy.py`, the
-rules of `@ziyixi/backup-copy` kept in `core/second_copy.py`), never while a backup job holds the ledger and only in
+the core calls Storage's `BackupObjects` over JS RPC (`BACKUP_COPIES`, `worker/src/runtime/second-copy.ts`, using
+`@ziyixi/backup-copy`), never while a backup job holds the ledger and only in
 alarm invocations without a summary or run step: under the bucket's keys, the manifest last, never overwriting or
 deleting a copy, its state in the object's SQLite, never in D1. A change to the copy's rules changes both.
 
@@ -138,7 +137,7 @@ The real local harness deliberately handles these observed platform behaviors:
   Local Explorer; bucket file reads happen after the server stops.
 - Each test process/pair owns its ports, registry and persist state. A standalone gateway cannot accidentally reach
   another test's core. Cancellation/deadline tests use actual hangs and socket cleanup, not sleeping assertions.
-- The first core invocation includes Pyodide startup. Bazel supplies the pinned cached bundle and native workerd;
+- Bazel supplies the pinned Node and native workerd;
   it does not perform an unpinned runtime download or run package generation during a test.
 
 Operational views show counts/status, not private content. Use owner health for backup state, Home for shared usage

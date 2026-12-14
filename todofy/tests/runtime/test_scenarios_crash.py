@@ -8,11 +8,11 @@ import time
 
 import pytest
 
+from tests.core_constants import SUMMARY_CRASH_LIMIT
 from tests.fakes.model_router_fake import ModelRouterFake
 from tests.fakes.server import Reply
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import Worker, mail_event
-from todofy.core.backoff import SUMMARY_CRASH_LIMIT
 
 # Long upstream deadlines keep every call in flight until the process dies.
 SLOW = {"MODEL_TIMEOUT_MS": "60000"}

@@ -18,7 +18,6 @@ _RUNTIME_ENV = {
 
 _RUNTIME_IMPORTS = [
     "../..",
-    "../../worker",
 ]
 
 _RUNTIME_TAGS = [
@@ -39,14 +38,14 @@ py_library(
     ),
     imports = [
         "../..",
-        "../../worker",
     ],
     deps = [
         "//proto:python",
+        "//todofy/tests:backup_fixture",
+        "//todofy/tests:core_constants",
         "//todofy/tests:mail_contract",
         "//todofy/tests/fakes:model_router_fake",
         "//todofy/tools:backup_restore",
-        "//todofy/worker:library",
         "@python_deps//cryptography",
         "@python_deps//httpx",
         "@python_deps//jsonschema",
@@ -67,6 +66,7 @@ filegroup(
         "//todofy:wrangler.test.toml",
         "//todofy/api:api_schemas",
         "//todofy/gateway:runtime_test_inputs",
+        "//todofy/tests/unit:unit_fixtures",
         "//todofy/web:bundle",
         "//todofy/worker:runtime_test_inputs",
         "//todofy/worker/test:probes",

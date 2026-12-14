@@ -34,7 +34,7 @@ Checks belong to `//proto:check` and the producer/Home application `:check` root
   valid fixtures get the same verdict from the generated and the legacy schema; the generated schema
   stays inside the keyword subset `validate.mjs` implements.
 - Golden tests (`mail-hero/cloudflare/test/ops-golden.test.mjs`,
-  `todofy/tests/unit/test_ops_golden.py`, `dashboard/worker/test/ops-golden.test.ts`): the exact bytes
+  `todofy/worker/test/ops-golden.test.ts`, `dashboard/worker/test/ops-golden.test.ts`): the exact bytes
   each app answers (or the dashboard sends and keeps) for fixed synthetic state, written by the code
   before the move, and every one valid under the legacy schema. Watch
   (`watch/worker/test/ops-golden.test.ts`) is held to the generated schema and its frozen fixtures.

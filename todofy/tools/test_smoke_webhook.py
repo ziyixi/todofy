@@ -8,8 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
 import pytest
+from ziyixi_proto.wire_json import WireJsonError
 
-from todofy.core.contract import ContractError, parse_mail_event
+from tests.core_constants import parse_mail_event_wire
 from tools.smoke_webhook import EVENT_ID, MAX_BODY_BYTES, encode, smoke_event
 from tools.smoke_webhook import main as smoke_main
 
@@ -32,8 +33,8 @@ class Hooks(BaseHTTPRequestHandler):
             return self.reply(413, "payload_too_large")
         body = self.rfile.read(int(self.headers["content-length"]))
         try:
-            event = parse_mail_event(body)
-        except ContractError:
+            event = parse_mail_event_wire(body)
+        except (ValueError, WireJsonError):
             return self.reply(400, "invalid_event")
         if self.headers.get("idempotency-key") != event.event_id:
             return self.reply(400, "invalid_event")
@@ -66,8 +67,8 @@ def hooks_url() -> Iterator[str]:
 
 
 def test_smoke_event_is_a_valid_needs_review_event() -> None:
-    event = parse_mail_event(encode(smoke_event()))
-    assert event.needs_review and event.unreadable
+    event = parse_mail_event_wire(encode(smoke_event()))
+    assert event.message.needs_review
     assert event.event_id == EVENT_ID
 
 

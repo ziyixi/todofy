@@ -22,10 +22,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ziyixi_proto.wire_json import WireJsonError
 
 from tests import mail_contract
+from tests.core_constants import parse_mail_event_wire
 from tests.unit import mail_cases
-from todofy.core import contract
 
 jsonschema = pytest.importorskip("jsonschema", reason="dev dependency jsonschema is not installed")
 
@@ -144,8 +145,8 @@ def test_both_schemas_accept_integers_above_int32_which_todofy_refuses(fixture, 
         target[field] = value
         assert GENERATED.is_valid(document) and HAND_WRITTEN.is_valid(document), value
         try:
-            contract.parse_mail_event(json.dumps(document).encode())
-        except contract.ContractError as error:
-            assert not todofy_accepts and error.reason == "shape", (value, error.reason)
+            parse_mail_event_wire(json.dumps(document).encode())
+        except WireJsonError:
+            assert not todofy_accepts, value
         else:
             assert todofy_accepts, value

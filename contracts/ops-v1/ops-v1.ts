@@ -6,8 +6,7 @@
  *
  * What is left here is relative to a clock or to a whole message, so no codec can check it: each app checks it in its
  * own code. Dependency-free and erasable-only TypeScript, imported by relative path (the TypeScript Workers bundle
- * it); todofy-core's Python keeps the same numbers (todofy/worker/todofy/core/ops.py, which its tests compare with
- * this file).
+ * it); `todofy-core` keeps the same numbers (`todofy/worker/src/core/ops.ts`).
  */
 export const OPS_LIMITS = {
   /** setGuard: `until` at most this far ahead of the app's clock. */

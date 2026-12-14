@@ -29,7 +29,6 @@ copied_source_files(
         "metrics.test.ts",
         "ops.test.ts",
         "owner.test.ts",
-        "raw.d.ts",
         "routing.test.ts",
         "runtime/fixtures.ts",
         "setup.ts",
@@ -337,7 +336,7 @@ proto_vitest_test(
     deps = [
         "//todofy/gateway/src:index",
         "//todofy/gateway/src:module_group_0",
-        "//todofy/worker/todofy/core:gateway_error_contract",
+        "//todofy/worker/src/core:gateway_error_contract",
     ],
 )
 

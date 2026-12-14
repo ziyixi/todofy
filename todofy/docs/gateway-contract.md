@@ -1,12 +1,12 @@
 # Gateway contract: `todofy` ↔ `todofy-core`
 
-The TypeScript gateway owns HTTP/authentication/assets and cron. The private Python Worker hosts `TodofyCore`, the
+The TypeScript gateway owns HTTP/authentication/assets and cron. The private TypeScript Worker hosts `TodofyCore`, the
 single ledger writer. Model invocation goes through Model Router; task creation belongs to Tasks. Current public
 messages/routes are defined in root proto; this document describes the internal boundary and behavior around it.
 
 ## 1. Ownership and configuration
 
-| Gateway `todofy` | Python core `todofy-core` |
+| Gateway `todofy` | Core `todofy-core` |
 | --- | --- |
 | Owner/hooks hosts, Access, CSRF, machine credentials, assets, cron | No public routes; one SQLite-backed `TodofyCore`, instance `inbox-v1` |
 | `COORDINATOR`, `ASSETS`, Analytics Engine | D1 `DB`, private backup R2, Model Router service binding, Analytics Engine |
@@ -14,8 +14,8 @@ messages/routes are defined in root proto; this document describes the internal 
 | No D1 access | All ledger/model/scheduling work |
 
 The production configs are `gateway/wrangler.toml` and `wrangler.toml`. Read actual variable/binding lists there;
-there is no second configuration table here. Root workspace locks own dependencies. Bazel packages the Python SDK
-from the existing Worker `pylock.toml` contract and both compiled Workers with the UI.
+there is no second configuration table here. Root workspace locks own dependencies. Bazel bundles both TypeScript
+Workers with the UI.
 
 `BUILD_SHA` and maintenance settings reach both Workers through the existing deploy wrapper. The core also receives
 processing pause. Provider secrets remain only in Router. The gateway never binds or queries D1.
@@ -80,11 +80,11 @@ has no public host route; its binding/access is described in [mail-api.md](mail-
 
 ## 3. Internal RPC
 
-`gateway/src/coordinator.ts` and `worker/todofy/runtime/coordinator.py` are the concrete pair. The gateway obtains
+`gateway/src/coordinator.ts` and `worker/src/runtime/coordinator.ts` are the concrete pair. The gateway obtains
 `COORDINATOR.getByName("inbox-v1")`. Client credential/cookie/owner headers are not forwarded; canonical owner identity
 is an argument produced by gateway authentication. The object's normal `fetch` returns 404.
 
-Expected failures are values because a Python exception loses structured attributes across JS RPC. A machine
+Expected failures are returned as plain result objects across RPC. A machine
 `CoreResult` is:
 
 ```text
@@ -120,8 +120,8 @@ binding. Guarding optional backup/retention/metrics work does not stop ingestion
 processing. The protocol and producer-specific signals are in [ops-v1](../../contracts/ops-v1/README.md); the
 operation runs in its [adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
 
-Python exposes methods on its class across RPC, including helpers; only the gateway binds that class. The TypeScript
-interface is kept in step with the Python implementation and exercised by real paired runtime tests.
+Only the gateway binds `TodofyCore`. The gateway's TypeScript interface is kept in step with `TodofyCore` and
+exercised by real paired runtime tests.
 
 ## 4. Storage and lifecycle
 
@@ -156,7 +156,7 @@ bazel test //todofy/gateway:check
 ```
 
 The original paired workerd scenarios exercise real core/gateway/Tasks bindings, local D1/DO, alarms, routing, Access,
-stream limits, crash recovery and assets. They use declared Node/workerd/Pyodide/SDK/UI inputs and synthetic upstreams.
+stream limits, crash recovery and assets. They use declared Node/workerd/UI inputs and synthetic upstreams.
 A skipped runtime case fails its target. CPU tests keep their calibrated budgets and fresh isolates; production
 responses remain pre-encoded to avoid decoding large reports or legacy text again.
 

@@ -1,6 +1,6 @@
 # Todofy build and release
 
-Todofy's public build entry is `//todofy`. It packages the Python core, TypeScript gateway, complete owner UI,
+Todofy's public build entry is `//todofy`. It packages the TypeScript core, TypeScript gateway, complete owner UI,
 original Wrangler configs and migrations. `//todofy:check` is its full check closure; `//todofy:release` also declares
 the scripts the publisher consumes. See the root [CI/CD guide](../../docs/ci-cd.md).
 
@@ -17,9 +17,9 @@ Host tests cover the core, model fakes, contracts, migrations, production config
 and UI keep their real typechecks, unit tests, runtime/CPU checks and bundle-size checks. Shared contract fixtures
 retain their exact wire bytes and legacy validation verdicts.
 
-Each Python workerd scenario file has a separate Bazel target. It starts the original gateway/core/Tasks harness with
-real local D1, Durable Objects, alarms, cron, assets and synthetic upstreams. The pinned Node, workerd, Pyodide archive,
-Python Worker SDK and compiled UI are declared inputs. There is no runtime `uv`/pnpm generation or live credential.
+Each workerd scenario file has a separate Bazel target. It starts the original gateway/core/Tasks harness with
+real local D1, Durable Objects, alarms, cron, assets and synthetic upstreams. The pinned Node, workerd and compiled UI
+are declared inputs. There is no runtime `uv`/pnpm generation or live credential.
 
 CI groups workerd tests serially and retains each test's native JUnit output. Collection/runtime skips fail these
 runtime targets; a successful collect-only or warm-up is not a test pass. The former custom shard planner, duration
@@ -33,7 +33,7 @@ Todofy releases before Tasks, which binds its Mail entrypoint.
 
 The shared Worker recipe checks source and actual configuration under the lock, then verifies/stages the tested
 archive. Wrangler uploads the compiled core and gateway with `--no-bundle`; publication does not rebuild the UI or
-regenerate Python modules. The core keeps the SDK version and artifacts in the existing `pylock.toml` contract.
+re-bundle either Worker.
 
 The existing deploy wrapper still validates/injects operational variables and private inputs. Hostname guards run
 before provider changes. D1 migrations and the core deploy precede the gateway; provider identity, machine-host health

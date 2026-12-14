@@ -15,13 +15,13 @@ from typing import Any
 
 import pytest
 
+from tests import core_constants as ops
 from tests import mail_contract
+from tests.core_constants import SUMMARY_RANGE
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply
 from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import error_code, mail_event, transitions, wait_until
 from tests.runtime.ops_support import OpsStack, start_ops_stack
-from todofy.core import ops
-from todofy.core.prompts import SUMMARY_RANGE
 
 CANARY = mail_contract.fixtures()["canary_event"].read_bytes()
 CANARY_ID = json.loads(CANARY)["event_id"]

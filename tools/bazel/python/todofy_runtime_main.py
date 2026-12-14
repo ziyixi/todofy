@@ -15,8 +15,6 @@ root.mkdir()
 os.environ["BAZEL_BINDIR"] = "."
 for name in ("BAZEL_WRANGLER", "BAZEL_WORKERD"):
     os.environ[name] = str(Path(os.environ[name]).absolute())
-if os.environ.get("BAZEL_PYODIDE"):
-    os.environ["BAZEL_PYODIDE"] = str(Path(os.environ["BAZEL_PYODIDE"]).absolute())
 source = workspace / "todofy"
 app = root / "todofy"
 # Workerd needs writable local databases and generated per-server configs. Only
@@ -35,11 +33,6 @@ for relative in (
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.symlink_to(workspace / relative, target_is_directory=True)
-if pyodide := os.environ.get("BAZEL_PYODIDE"):
-    cache = app / ".wrangler/pyodide-cache"
-    cache.mkdir(parents=True)
-    bundle = Path(pyodide)
-    shutil.copyfile(bundle, cache / bundle.name)
 sys.path[:] = [
     str(root / Path(path).relative_to(workspace)) if Path(path).is_relative_to(workspace / "todofy") else path
     for path in sys.path
