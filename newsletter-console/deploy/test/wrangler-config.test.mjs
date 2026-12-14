@@ -86,7 +86,7 @@ test('public vars match the profile, and an activated AUD must be the recorded r
   assert.deepEqual(Object.keys(config.vars).sort(), keys.sort());
   assert.equal(config.vars.PUBLIC_HOST, `news.${profile.zone}`);
   assert.equal(config.vars.ACCESS_ISSUER, profile.access_issuer);
-  assert.equal(config.vars.NEWSLETTER_ORIGIN, `https://${profile.vps.platform_runtime_host}`);
+  assert.equal(config.vars.NEWSLETTER_ORIGIN, `https://${profile.vps.platform_services_host}`);
   assert.equal(config.vars.HOME_URL, `https://home.${profile.zone}/`);
   assert.equal(config.vars.FLEET_URL, `https://fleet.${profile.zone}/`);
   assert.equal(config.vars.MODEL_ROUTER_URL, `https://models.${profile.zone}/`);

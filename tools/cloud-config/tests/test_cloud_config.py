@@ -210,6 +210,49 @@ SAFETY_BUDGET = "10"
                 )
                 self.assertEqual((root / "model-router/wrangler.toml").read_text(), original)
 
+    def test_data_plane_origins_prefer_services_host_while_ops_stays_on_runtime_host(self):
+        root = self.fixture()
+        (root / "config/cloud.toml").write_text(
+            CLOUD.replace(
+                'platform_runtime_host = "platform-runtime.example.test"\n',
+                'platform_runtime_host = "platform-runtime.example.test"\n'
+                'platform_services_host = "platform-services.example.test"\n',
+            )
+        )
+        for app, config in (
+            (
+                "model-router",
+                'name = "model-router"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
+                'routes = [{ pattern = "model-router.example.test", custom_domain = true }]\n'
+                '[vars]\nCODEX_EXECUTOR_ORIGIN = "https://old.example.test"\n',
+            ),
+            (
+                "newsletter-console",
+                'name = "newsletter-console"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
+                'routes = [{ pattern = "newsletter-console.example.test", custom_domain = true }]\n'
+                '[vars]\nNEWSLETTER_ORIGIN = "https://old.example.test"\n',
+            ),
+            (
+                "dashboard",
+                'name = "home"\naccount_id = "dddddddddddddddddddddddddddddddd"\n'
+                'routes = [{ pattern = "dashboard.example.test", custom_domain = true }]\n'
+                '[vars]\nPLATFORM_OPS_ORIGIN = "https://old.example.test"\n',
+            ),
+        ):
+            (root / app).mkdir(exist_ok=True)
+            (root / app / "app.toml").write_text(MANIFEST.replace("demo", app))
+            (root / app / "wrangler.toml").write_text(config)
+        outputs = generate.generated_files(root)
+        self.assertIn(
+            'CODEX_EXECUTOR_ORIGIN = "https://platform-services.example.test"', outputs["model-router/wrangler.toml"]
+        )
+        self.assertIn(
+            'NEWSLETTER_ORIGIN = "https://platform-services.example.test"', outputs["newsletter-console/wrangler.toml"]
+        )
+        self.assertIn(
+            'PLATFORM_OPS_ORIGIN = "https://platform-runtime.example.test"', outputs["dashboard/wrangler.toml"]
+        )
+
     def test_check_does_not_mutate_and_write_is_idempotent(self):
         root = self.fixture()
         outputs = generate.generated_files(root)
