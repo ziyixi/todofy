@@ -52,13 +52,13 @@ function succeeded(id: string, namespaces: readonly [string, number][]): Scan {
 describe('running totals and the limit', () => {
   it('adds a create and a replacement difference, never below zero, and sums every namespace by tier', () => {
     const { quota } = sqliteStore();
-    quota.add('quant', 1000);
-    quota.add('quant', -300);
+    quota.add('sample', 1000);
+    quota.add('sample', -300);
     quota.add('home', 50);
     quota.add('home', -80);
     quota.add('tasks', 0);
-    quota.setTier('quant', 'a');
-    expect(quota.row('quant')).toMatchObject({ tier: 'a', bytes: 700 });
+    quota.setTier('sample', 'a');
+    expect(quota.row('sample')).toMatchObject({ tier: 'a', bytes: 700 });
     expect(quota.row('home')).toMatchObject({ tier: 'b', bytes: 0 });
     expect(quota.row('tasks')).toMatchObject({ tier: 'b', bytes: 0, reconcile_time: 0 });
     expect(quota.facts()).toEqual({
@@ -80,9 +80,9 @@ describe('running totals and the limit', () => {
     quota.startTier('tasks-copies', 'a');
     expect(quota.row('tasks-copies')).toMatchObject({ tier: 'b', bytes: 40 });
     // A namespace that already wrote keeps its tier too.
-    quota.add('quant', 10);
-    quota.startTier('quant', 'a');
-    expect(quota.row('quant')).toMatchObject({ tier: 'b', bytes: 10 });
+    quota.add('sample', 10);
+    quota.startTier('sample', 'a');
+    expect(quota.row('sample')).toMatchObject({ tier: 'b', bytes: 10 });
   });
 
   it('keeps the limit at or below 500 GB, and refuses tier-B writes once the sum reaches it while tier A writes on', () => {
@@ -94,13 +94,13 @@ describe('running totals and the limit', () => {
         quota.setLimit(value);
       }).toThrow(expect.objectContaining({ reason: 'BAD_REQUEST' }) as Error);
     quota.setLimit(1000);
-    quota.setTier('quant', 'a');
-    quota.add('quant', 799);
+    quota.setTier('sample', 'a');
+    quota.add('sample', 799);
     expect(quota.facts().state).toBe('ok');
     quota.add('home', 1);
     expect(quota.facts().state).toBe('warning');
     quota.refuseWrite('home');
-    quota.add('quant', 200);
+    quota.add('sample', 200);
     expect(quota.facts()).toMatchObject({ used: 1000, state: 'exceeded' });
     expect(() => {
       quota.refuseWrite('home');
@@ -110,7 +110,7 @@ describe('running totals and the limit', () => {
       quota.refuseWrite('newcomer');
     }).toThrow(expect.objectContaining({ reason: 'QUOTA_EXCEEDED' }) as Error);
     expect(() => {
-      quota.refuseWrite('quant');
+      quota.refuseWrite('sample');
     }).not.toThrow();
     // Raising it again, up to the maximum, lets tier B write.
     quota.setLimit(MAX_QUOTA_BYTES);
@@ -126,21 +126,21 @@ describe('running totals and the limit', () => {
 describe('the reconcile with an object scan', () => {
   it('sets each total to what the scan listed plus what was written while it ran, once, and only for the scan it recorded', () => {
     const { quota } = sqliteStore();
-    quota.add('quant', 5000);
+    quota.add('sample', 5000);
     quota.add('gone', 70);
     // An earlier scan that did not reset the counts is never applied.
-    expect(quota.reconcile(succeeded('earlier', [['quant', 1]]), NOW, transaction)).toBe(false);
+    expect(quota.reconcile(succeeded('earlier', [['sample', 1]]), NOW, transaction)).toBe(false);
     quota.scanStarted('scan-1');
-    quota.add('quant', 30);
+    quota.add('sample', 30);
     quota.add('home', 9);
-    const running = { ...succeeded('scan-1', [['quant', 4000]]), state: 'running' as const };
+    const running = { ...succeeded('scan-1', [['sample', 4000]]), state: 'running' as const };
     expect(quota.reconcile(running, NOW, transaction)).toBe(false);
-    expect(quota.reconcile(succeeded('scan-1', [['quant', 4000]]), NOW, transaction)).toBe(true);
-    expect(quota.row('quant')).toMatchObject({ bytes: 4030, reconcile_time: NOW });
+    expect(quota.reconcile(succeeded('scan-1', [['sample', 4000]]), NOW, transaction)).toBe(true);
+    expect(quota.row('sample')).toMatchObject({ bytes: 4030, reconcile_time: NOW });
     // Not listed: only what was written since the scan started.
     expect(quota.row('home')).toMatchObject({ bytes: 9, reconcile_time: NOW });
     expect(quota.row('gone')).toMatchObject({ bytes: 0, reconcile_time: NOW });
-    expect(quota.reconcile(succeeded('scan-1', [['quant', 1]]), NOW + 1, transaction)).toBe(false);
+    expect(quota.reconcile(succeeded('scan-1', [['sample', 1]]), NOW + 1, transaction)).toBe(false);
     expect(quota.facts()).toMatchObject({ used: 4039, reconciled: NOW });
   });
 
@@ -225,24 +225,24 @@ describe('the owner API', () => {
   it('sets a namespace tier, and lists the largest namespaces first', async () => {
     const owner = context();
     owner.quota.add('home', 10);
-    owner.quota.add('quant', 900);
+    owner.quota.add('sample', 900);
     const answer = await handlers.updateNamespace(
       {
-        namespace: create(NamespaceSchema, { name: 'namespaces/quant', tier: Namespace_Tier.A }),
+        namespace: create(NamespaceSchema, { name: 'namespaces/sample', tier: Namespace_Tier.A }),
         updateMask: mask('tier'),
       } as never,
       owner,
     );
     expect(toWire(NamespaceSchema, answer as never)).toMatchObject({
-      name: 'namespaces/quant',
+      name: 'namespaces/sample',
       tier: 'a',
       used_bytes: 900,
     });
     for (const [name, tier, updateMask] of [
-      ['namespaces/quant', Namespace_Tier.UNSPECIFIED, mask('tier')],
+      ['namespaces/sample', Namespace_Tier.UNSPECIFIED, mask('tier')],
       ['namespaces/Bad', Namespace_Tier.A, mask('tier')],
-      ['quant', Namespace_Tier.A, mask('tier')],
-      ['namespaces/quant', Namespace_Tier.B, mask()],
+      ['sample', Namespace_Tier.A, mask('tier')],
+      ['namespaces/sample', Namespace_Tier.B, mask()],
     ] as const) {
       await expect(
         refused(() =>
@@ -255,7 +255,7 @@ describe('the owner API', () => {
       ((await handlers.getOverview({ name: 'overview' } as never, owner)) as Overview).quota as Quota,
     ) as { namespaces: { name: string; tier: string }[] };
     expect(overview.namespaces.map((item) => [item.name, item.tier])).toEqual([
-      ['namespaces/quant', 'a'],
+      ['namespaces/sample', 'a'],
       ['namespaces/home', 'b'],
     ]);
   });

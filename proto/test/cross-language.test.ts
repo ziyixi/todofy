@@ -62,7 +62,7 @@ const SCHEMAS = {
 } satisfies Record<string, DescMessage>;
 /** ops-v1's inputs, read strictly; its outputs are read leniently. */
 const OPS_INPUTS = new Set(['SetGuardInput', 'StartCanaryInput']);
-// npm run test:python uses the same interpreter (todofy-core's Python); PROTO_TEST_PYTHON overrides it.
+// npm run test:python uses the same interpreter (Bazel's pinned Python 3.14); PROTO_TEST_PYTHON overrides it.
 const ROUNDTRIP = process.env['PROTO_TEST_ROUNDTRIP'];
 const PYTHON = ROUNDTRIP
   ? [join(import.meta.dirname, ROUNDTRIP)]
