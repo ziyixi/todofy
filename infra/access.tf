@@ -58,7 +58,7 @@ locals {
     "mail-hero"          = { name = "Mail Hero", domain = "mail-hero.ziyixi.science", more = [], session = "24h" }
     "mailsort"           = { name = "mailsort", domain = "sort.ziyixi.science", more = [], session = "24h" }
     "model-router"       = { name = "Model Router", domain = "models.ziyixi.science", more = [], session = "24h" }
-    "newsletter-console" = { name = "Newsletter", domain = "news.ziyixi.science", more = ["platform-runtime.ziyixi.science/api/newsletter/v1/*", "platform-services.ziyixi.science/api/newsletter/v1/*"], session = "24h" }
+    "newsletter-console" = { name = "Newsletter", domain = "news.ziyixi.science", more = ["platform-services.ziyixi.science/api/newsletter/v1/*"], session = "24h" }
     "personal-mcp"       = { name = "Personal MCP", domain = "mcp.ziyixi.science", more = [], session = "24h" }
     "recall"             = { name = "recall", domain = "recall.ziyixi.science", more = [], session = "24h" }
     "storage"            = { name = "Storage", domain = "storage.ziyixi.science", more = [], session = "24h" }

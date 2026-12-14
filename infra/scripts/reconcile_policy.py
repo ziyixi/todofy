@@ -19,24 +19,6 @@ K3S_APP = "cloudflare_zero_trust_access_application.k3s_api"
 # the request path with a rule's regex, so each one is anchored at the start: the destination's prefix, nothing before.
 PATH_RULES = (
     (
-        "^/api/codex/v1/",
-        "http://127.0.0.1:18766",
-        "cloudflare_zero_trust_access_application.codex_gateway",
-        "/api/codex/v1/*",
-    ),
-    (
-        "^/api/kv/v1/",
-        "http://127.0.0.1:18768",
-        "cloudflare_zero_trust_access_application.kv_store",
-        "/api/kv/v1/*",
-    ),
-    (
-        "^/api/newsletter/v1/",
-        "http://127.0.0.1:18767",
-        'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
-        "/api/newsletter/v1/*",
-    ),
-    (
         "^/api/ops/v1/",
         "http://127.0.0.1:18765",
         "cloudflare_zero_trust_access_application.platform_ops",
