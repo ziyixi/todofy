@@ -11,7 +11,18 @@ group = "services"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = ["host_never_seen", "host_stale", "host_missing", "codex_gateway_unavailable", "codex_login_invalid", "deployment_pending"]
+app_only_signals = [
+  "host_never_seen",
+  "host_stale",
+  "host_missing",
+  "codex_gateway_unavailable",
+  "codex_login_invalid",
+  "deployment_pending",
+  # Fleet's alerts on the gateway's own labelled jobs and Deployments besides the main process (fleet/worker/src/health.ts).
+  "workload_unready",
+  "workload_job_failed",
+  "workload_image_pull_failed",
+]
 order = 5
 position = 32
 [entries.status]

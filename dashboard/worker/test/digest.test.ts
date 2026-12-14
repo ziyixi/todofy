@@ -8,7 +8,15 @@ import { METRICS_MAX_KEYS, OPS_APPS } from '../src/ops-client.ts';
 import type { OpsApp, QuotaRow } from '../src/api-types.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
-import { candidates, cleanMetrics, finalizeItems, itemKey, type DigestInput } from '../src/digest.ts';
+import {
+  candidates as digestCandidates,
+  cleanMetrics,
+  finalizeItems,
+  itemKey,
+  type Candidate,
+  type DigestInput,
+} from '../src/digest.ts';
+import { HOME_ITEM_CODES } from '../src/item-codes.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
 
@@ -48,6 +56,19 @@ function input(overrides: Partial<DigestInput> = {}): DigestInput {
     },
     ...overrides,
   };
+}
+
+/** Every source:code the digest raised in a case here that no status it read carried (the last case reads them). */
+const RAISED = new Set<string>();
+
+/** The digest's candidates, each that no read status carried remembered in RAISED. */
+function candidates(value: DigestInput): Candidate[] {
+  const carried = new Set<string>();
+  for (const [source, health] of [...Object.entries(value.apps), ...Object.entries(value.probed ?? {})])
+    for (const signal of health.status?.signals ?? []) carried.add(itemKey({ source, code: signal.code }));
+  const out = digestCandidates(value);
+  for (const candidate of out) if (!carried.has(itemKey(candidate))) RAISED.add(itemKey(candidate));
+  return out;
 }
 
 function items(overrides: Partial<DigestInput> = {}): OpsReportItem[] {
@@ -808,5 +829,19 @@ describe('digest items', () => {
     expect(codes({ anomalies: [], forecasts: [{ ...lasts, quota: 'd1_rows_read' }] })).toEqual([
       'do_requests_projected_high',
     ]);
+  });
+});
+
+describe("the codes the ops policy's inventory reads", () => {
+  it('lists every code the digest raised of its own in the cases above, by its source or as any entry', () => {
+    expect(RAISED.size).toBeGreaterThan(20);
+    const listed = (source: string, code: string): boolean =>
+      (HOME_ITEM_CODES[source] ?? []).includes(code) ||
+      (!['dashboard', 'cloudflare'].includes(source) && (HOME_ITEM_CODES['*'] ?? []).includes(code));
+    const unlisted = [...RAISED].filter((key) => {
+      const [source = '', code = ''] = key.split(':');
+      return !listed(source, code);
+    });
+    expect(unlisted).toEqual([]);
   });
 });
