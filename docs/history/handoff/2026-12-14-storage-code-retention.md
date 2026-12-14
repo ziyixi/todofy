@@ -8,8 +8,9 @@ Archived: 2026-12-14
 ## Done
 
 - Owner decision 2026-12-14 ("全自动吧"), second step: every Storage cleanup runs by rule, and nothing on Home approves
-  one. `code-copies` joins `BACKUP_ROLLING_RETENTION` (`storage/wrangler.toml`); the private copy stays out until a
-  drill proves Storage's copy of it.
+  one. `code-copies` joins `BACKUP_ROLLING_RETENTION` (`storage/wrangler.toml`); the private copy stays out: its
+  drills now restore from Storage's copy too (private pull request, pinned here), but its primary store keeps every
+  backup, so pruning only the copy would save nothing.
 - `storage/worker/src/code-retention.ts`: the `retention` job's planner for the code backup. A run folder
   `backups/<YYYY-MM>/<stamp>/` with a `manifest.json` is complete; the drill-proven run is the newest
   `drills/<YYYY>/<stamp>.json` marker's. It keeps the newest 7 complete runs and the proven one, retires only runs older

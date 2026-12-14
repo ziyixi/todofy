@@ -338,8 +338,9 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
-The private copy is not listed: no drill of Storage's copy proves it yet, so nothing leaves it. Neither do objects of
-any other namespace: an app's own namespace keeps everything it writes.
+The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
+store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. Neither do
+objects of any other namespace: an app's own namespace keeps everything it writes.
 
 ## BackupObjects
 
