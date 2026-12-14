@@ -331,7 +331,9 @@ that app without a list of its own: its `app.kubernetes.io/part-of` label (on th
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
 the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
 alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
-workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)).
+workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)). An `ops_v1` VPS app lists the workload codes Fleet adds to its
+status (`workload_unready`, `workload_job_failed`, `workload_image_pull_failed`) in its `app_only_signals`, so its
+labels and the ops policy's inventory check cover them.
 
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated

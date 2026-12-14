@@ -181,7 +181,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', provider: 'fleet', binding: 'NEWSLETTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['newsletter_config_current', 'newsletter_config_pending', 'newsletter_config_failed', 'newsletter_config_stale', 'newsletter_config_pinned', 'newsletter_config_unobserved'],
+    app_only_signals: ['newsletter_config_current', 'newsletter_config_pending', 'newsletter_config_failed', 'newsletter_config_stale', 'newsletter_config_pinned', 'newsletter_config_unobserved', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed'],
     order: 2,
   },
   {
@@ -293,7 +293,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', provider: 'fleet', binding: 'CODEX_GATEWAY', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'codex_gateway_unavailable', 'codex_login_invalid', 'deployment_pending'],
+    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'codex_gateway_unavailable', 'codex_login_invalid', 'deployment_pending', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed'],
     order: 5,
   },
   {
