@@ -504,6 +504,107 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(control.main(), 1)
             self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
 
+    def test_a_reconcile_comparison_that_main_moved_past_compares_nothing(self):
+        """Reconcile's Worker comparison (a repair, check-only or not) names the main revision it reviewed; when main
+        moved on to another commit while it waited for the app's lock, it is superseded without reading a receipt, and
+        everything after the selection skips. A receipt completion, a selection that is not a repair, and an answer that
+        names no commit still stop with RECONCILE_MAIN_CHANGED."""
+        reviewed, newer = "b" * 40, "e" * 40
+        main = ("/repos/example/cloud/git/ref/heads/main", {})
+        receipt = [[{"id": 5, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": reviewed}):
+            # Main is still the reviewed revision: the last verified receipt, as before.
+            api = FakeApi([{"object": {"sha": reviewed}}, *receipt])
+            self.assertEqual(select_source("watch", "", True, api, reviewed), {"source_sha": SHA, "private_sha": ""})
+            # Main moved on: superseded, its source the reviewed revision, and nothing else read.
+            api = FakeApi([{"object": {"sha": newer}}])
+            self.assertEqual(
+                select_source("watch", "", True, api, reviewed),
+                {"source_sha": reviewed, "private_sha": "", "superseded": True},
+            )
+            self.assertEqual(api.requests, [main])
+            self.assertEqual(prepare("dashboard", "", True, FakeApi([{"object": {"sha": newer}}]), reviewed), reviewed)
+            for name, answer, options in (
+                ("receipt completion", {"object": {"sha": newer}}, {"record_only": True, "deployment_id": "1"}),
+                ("not a repair", {"object": {"sha": newer}}, {"repair": False}),
+                ("upper-case commit", {"object": {"sha": newer.upper()}}, {}),
+                ("short commit", {"object": {"sha": newer[:39]}}, {}),
+                ("no commit", {"object": {}}, {}),
+                ("null commit", {"object": {"sha": None}}, {}),
+                ("object not a map", {"object": newer}, {}),
+                ("no object", {}, {}),
+                ("not a map", [], {}),
+            ):
+                repair = options.pop("repair", not options.get("record_only", False))
+                api = FakeApi([answer])
+                with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, "^RECONCILE_MAIN_CHANGED$"):
+                    select_source("watch", "", repair, api, reviewed, **options)
+                self.assertEqual(api.requests, [main])
+
+    def test_the_cli_writes_whether_a_reconcile_comparison_was_superseded(self):
+        reviewed, newer = "b" * 40, "e" * 40
+        receipt = [[{"id": 5, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
+        superseded = json.dumps({"event": "reconcile_superseded", "app": "{app}"}) + "\n"
+        rows = (
+            # (app, arguments, answers, exit code, the outputs it writes or None)
+            ("watch", ["--repair"], [{"object": {"sha": newer}}], 0, f"source_sha={reviewed}\nsuperseded=true\n"),
+            (
+                "dashboard",
+                ["--repair"],
+                [{"object": {"sha": newer}}],
+                0,
+                f"source_sha={reviewed}\nprivate_sha=\nsuperseded=true\n",
+            ),
+            (
+                "watch",
+                ["--repair"],
+                [{"object": {"sha": reviewed}}, *receipt],
+                0,
+                f"source_sha={SHA}\nsuperseded=false\n",
+            ),
+            # A receipt completion still fails, and writes nothing a later step could read.
+            ("watch", ["--record-only", "--deployment-id", "1"], [{"object": {"sha": newer}}], 1, None),
+        )
+        for app, arguments, answers, code, written in rows:
+            with (
+                self.subTest(app=app, arguments=arguments, written=written),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                outputs, variables = Path(directory) / "output", Path(directory) / "env"
+                printed = io.StringIO()
+                with (
+                    patch.dict(
+                        os.environ,
+                        {
+                            "GITHUB_REF": "refs/heads/main",
+                            "GITHUB_REPOSITORY": "example/cloud",
+                            "GITHUB_SHA": reviewed,
+                            "GITHUB_OUTPUT": str(outputs),
+                            "GITHUB_ENV": str(variables),
+                        },
+                    ),
+                    patch.object(
+                        sys,
+                        "argv",
+                        ["control.py", "prepare", "--app", app, *arguments, "--expected-main-sha", reviewed],
+                    ),
+                    patch("control.Api", return_value=FakeApi(answers)),
+                    redirect_stdout(printed),
+                ):
+                    self.assertEqual(control.main(), code)
+                if written is None:
+                    self.assertEqual(printed.getvalue(), json.dumps({"error_code": "RECONCILE_MAIN_CHANGED"}) + "\n")
+                    self.assertFalse(outputs.exists())
+                    self.assertFalse(variables.exists())
+                    continue
+                self.assertEqual(outputs.read_text(), written)
+                self.assertEqual(
+                    printed.getvalue(), superseded.replace("{app}", app) if "superseded=true" in written else ""
+                )
+                self.assertEqual(
+                    variables.read_text(), "BUILD_SOURCE_SHA=" + written.split("\n", 1)[0].split("=")[1] + "\n"
+                )
+
     def test_require_ci_success_is_only_a_prepare_option(self):
         for operation in ("preflight", "record"):
             output = io.StringIO()

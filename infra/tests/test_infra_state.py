@@ -1613,6 +1613,15 @@ class ReconcileCommand(InfraTestCase):
         [line] = [line for line in text.splitlines() if '"Infra apply" expect for this plan: ' in line]
         return line.split(": ", 2)[2].split(";", 1)[0]
 
+    def dispatch_line(self, text):
+        """The copy-ready dispatch the summary names, or None."""
+        lines = [line for line in text.splitlines() if "gh workflow run" in line]
+        self.assertLessEqual(len(lines), 1, lines)
+        if not lines:
+            return None
+        self.assertIn("only while main is still this summary's Source", lines[0])
+        return lines[0].split("`")[1]
+
     def test_a_manual_plan_prints_the_expect_that_infra_apply_accepts(self):
         document = plan((["update"], False), (["no-op"], False))
         code, out, err, summary, output, _, _ = self.run_reconcile(document)
@@ -1633,6 +1642,9 @@ class ReconcileCommand(InfraTestCase):
         self.assertNotIn("confirm_destructive", summary)
         self.assertNotIn("plan_key", out + summary + output)
         self.assert_clean(out + err + summary)
+        # The same expect as a command to copy, and nothing else.
+        self.assertEqual(self.dispatch_line(summary), f"gh workflow run infra-apply.yml --ref main -f expect={expect}")
+        self.assertEqual(self.dispatch_line(out), self.dispatch_line(summary))
 
     def test_a_destructive_plan_names_the_confirmation_too(self):
         document = plan((["delete"], False), (["no-op"], False))
@@ -1642,6 +1654,19 @@ class ReconcileCommand(InfraTestCase):
         expect = self.expect_line(summary)
         self.assertEqual(expect, expect_for(document))
         self.assertIn(f"; confirm_destructive {infra_state.CONFIRM_PHRASE} only if", summary)
+        # The copy-ready dispatch leaves the confirmation out: dispatched as it is, Infra apply refuses the plan.
+        command = self.dispatch_line(summary)
+        self.assertEqual(command, f"gh workflow run infra-apply.yml --ref main -f expect={expect}")
+        self.assertNotIn("confirm_destructive", command)
+        self.assertNotIn(infra_state.CONFIRM_PHRASE, command)
+        with self.assertRaises(infra_state.Destructive):
+            infra_state.apply_gate(
+                infra_state.summarize(document)[0],
+                document,
+                *infra_state.parse_expect(command.split("-f expect=", 1)[1]),
+                allow_destructive=False,
+                problems=[],
+            )
         infra_state.apply_gate(
             infra_state.summarize(document)[0],
             document,
@@ -1657,12 +1682,92 @@ class ReconcileCommand(InfraTestCase):
         self.assertEqual(output, "state=needs_manual\n")
         self.assertIn('"Infra apply" would refuse this plan', summary)
         self.assertNotIn("expect for this plan", summary)
+        self.assertIsNone(self.dispatch_line(summary))
 
     def test_no_changes_print_no_expect(self):
         code, out, _, summary, output, _, _ = self.run_reconcile(plan(*[(["no-op"], False)] * 2), plan_exit=0)
         self.assertEqual(code, 0)
         self.assertEqual(output, "state=in_sync\n")
         self.assertNotIn("Infra apply", out + summary)
+        self.assertNotIn("gh workflow run", out + summary)
+
+    def test_the_copy_ready_dispatch_carries_the_expect_alone(self):
+        """Built only from the expect a plan's non-refused instruction names: never the destructive confirmation, the
+        handoff export or its recipient, whatever the plan."""
+        for rows in (
+            [(["update"], False)],
+            [(["delete"], False), (["no-op"], False)],
+            [(["delete", "create"], False)],
+            [(["forget"], False)],
+            [(["no-op"], True), (["update"], True), (["create"], False)],
+        ):
+            document = plan(*rows, outputs=CREATED_AUD)
+            summary = infra_state.summarize(document)[0]
+            command = infra_state.dispatch_command(summary)
+            with self.subTest(rows=rows):
+                self.assertEqual(
+                    command, "gh workflow run infra-apply.yml --ref main -f expect=" + expect_for(document)
+                )
+                self.assertEqual(command.count(" -f "), 1)
+                for forbidden in (
+                    "confirm_destructive",
+                    "export_handoff",
+                    "export_recipient",
+                    infra_state.CONFIRM_PHRASE,
+                ):
+                    self.assertNotIn(forbidden, command)
+                self.assertIn(infra_state.plan_expect(summary), infra_state.apply_instruction(summary, refused=False))
+                self.assertEqual(
+                    infra_state.parse_expect(command.split("-f expect=", 1)[1]),
+                    (infra_state.plan_counts(summary), infra_state.plan_fingerprint(summary)),
+                )
+
+    def test_manual_reasons_reach_the_summary_as_the_address_table_prints_them(self):
+        """Each address the routine repair leaves to a person, with its fixed reason code, in the step summary as well:
+        the address as the plan's own table shows it, a for_each key no committed file spells numbered the same."""
+        document = plan_at(
+            [
+                ('cloudflare_d1_database.app["unseen-first"]', ["no-op"], False),
+                ('cloudflare_zero_trust_access_application.owner["unseen-second"]', ["update"], False),
+                (ADDRESSES[0], ["update"], False),
+            ]
+        )
+        code, out, err, summary, output, _, _ = self.run_reconcile(document)
+        self.assertEqual(code, 2, err)
+        self.assertEqual(output, "state=needs_manual\n")
+        placeholder = 'cloudflare_zero_trust_access_application.owner["<key 2>"]'
+        # The plan's table numbered the no-op row's key first; the reasons keep its numbering.
+        self.assertIn(f"| update | `{placeholder}` |", summary)
+        rows = summary.split("Not repaired automatically, by address:\n\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(
+            rows.splitlines(),
+            [
+                "| Reason | Address |",
+                "| --- | --- |",
+                f"| SENSITIVE_OR_UNSUPPORTED_RESOURCE | `{placeholder}` |",
+                f"| SENSITIVE_OR_UNSUPPORTED_RESOURCE | `{ADDRESSES[0]}` |",
+            ],
+        )
+        event = json.loads(next(line for line in out.splitlines() if line.startswith('{"event": "infra_reconcile"')))
+        self.assertEqual(
+            event["reasons"],
+            [
+                {"address": placeholder, "reason": "SENSITIVE_OR_UNSUPPORTED_RESOURCE"},
+                {"address": ADDRESSES[0], "reason": "SENSITIVE_OR_UNSUPPORTED_RESOURCE"},
+            ],
+        )
+        # The table and its reasons come before the expect line, which still ends the comparison's part.
+        self.assertLess(summary.index("Not repaired automatically"), summary.index("expect for this plan"))
+        for text in (out, err, summary):
+            self.assertNotIn("unseen-", text)
+        self.assert_clean(out + err + summary)
+
+    def test_a_repairable_check_names_no_reasons(self):
+        code, _, err, summary, output, _, _ = self.run_reconcile(self.repairable_dns_plan())
+        self.assertEqual(code, 2, err)
+        self.assertEqual(output, "state=repairable\n")
+        self.assertNotIn("Not repaired automatically", summary)
+        self.assertIsNotNone(self.dispatch_line(summary))
 
     def test_auto_repair_backs_up_state_applies_and_verifies_or_refuses_drift(self):
         repairable = self.repairable_dns_plan()
