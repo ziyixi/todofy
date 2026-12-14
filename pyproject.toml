@@ -22,7 +22,7 @@ constraint-dependencies = [
   "jinja2==3.1.6",
   "jsonschema==4.26.0",
   "kubernetes==36.0.3",
-  "mypy==2.3.1",
+  "mypy==2.4.1",
   "numpy==2.5.5",
   "openai-codex==0.177.3",
   "pandas==2.3.3",
