@@ -98,6 +98,10 @@ def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
     require(cronjobs["newsletter-daily"]["spec"].get("suspend") is True, "BUNDLE_DAILY_NOT_SUSPENDED")
     for item in cronjobs.values():
         item["spec"]["suspend"] = True
+    for item in runtime["items"]:
+        if item.get("kind") == "Deployment" and item.get("metadata", {}).get("name") == "platform-services-tunnel":
+            # The offline clean-host drill never connects out to Cloudflare edge.
+            item["spec"]["replicas"] = 0
     pod = cronjobs["platform-backup"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     require(len(pod["containers"]) == 1, "BUNDLE_BACKUP_POD_CHANGED")
     origins = [item for item in pod["containers"][0]["env"] if item["name"] == "STORAGE_ORIGIN"]

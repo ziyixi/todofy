@@ -46,7 +46,7 @@ The KV store's machine API (`/api/kv/v1/*`) has its own path application, servic
 its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
 
 A dedicated data-plane K3s Tunnel (`platform_services`, CNAME on `platform_services_host`, credentials exported via
-`platform-services-bootstrap.hpke`) runs as an in-cluster Deployment (`platform/k3s/services-tunnel`) and routes
+`platform-services-bootstrap.hpke`) runs as an in-cluster Deployment (`platform/k3s/newsletter/services-tunnel.yaml`) and routes
 `/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
 application audiences. During cutover both the legacy runtime host and the data-plane host are listed as Access
 destinations so Workers can migrate without downtime while the host-level Tunnel keeps the control-plane routes

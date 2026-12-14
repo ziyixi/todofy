@@ -201,10 +201,18 @@ def restore_state(
     return result["outcome"]
 
 
-def held_runtime(bundle: str | Path, namespace: str) -> None:
+def held_runtime(bundle: str | Path, namespace: str, *, services_tunnel_enabled: bool = True) -> None:
     runtime = read_json(Path(bundle) / "runtime.json")
+    if not services_tunnel_enabled:
+        for item in runtime["items"]:
+            if item.get("kind") == "Deployment" and item.get("metadata", {}).get("name") == "platform-services-tunnel":
+                item.setdefault("spec", {})["replicas"] = 0
     apply(runtime)
-    names = [item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"]
+    names = [
+        item["metadata"]["name"]
+        for item in runtime["items"]
+        if item["kind"] == "Deployment" and int(item.get("spec", {}).get("replicas", 1)) > 0
+    ]
     for name in names:
         kubectl(
             [
@@ -217,25 +225,6 @@ def held_runtime(bundle: str | Path, namespace: str) -> None:
             ],
             timeout=330,
         )
-
-
-def services_tunnel(bundle: str | Path, namespace: str, private: dict) -> None:
-    """Apply the optional data-plane K3s cloudflared Deployment when its connector token was supplied."""
-    manifest = Path(bundle) / "services-tunnel.json"
-    if not private.get("services_connector_token") or not manifest.is_file():
-        return
-    apply(read_json(manifest))
-    kubectl(
-        [
-            "-n",
-            namespace,
-            "rollout",
-            "status",
-            "deployment/platform-services-tunnel",
-            "--timeout=180s",
-        ],
-        timeout=210,
-    )
 
 
 def services(bundle: str | Path, private: dict, cloudflared: str) -> None:

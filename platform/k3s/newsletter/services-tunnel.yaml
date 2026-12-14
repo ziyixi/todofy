@@ -75,3 +75,10 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 30
             failureThreshold: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

@@ -23,6 +23,7 @@ NAMES = {
     ("Deployment", "newsletter"),
     ("Deployment", "newsletter-config-sync"),
     ("Deployment", "platform-runtime"),
+    ("Deployment", "platform-services-tunnel"),
     ("CronJob", "newsletter-daily"),
     ("CronJob", "platform-observer"),
     ("CronJob", "platform-backup"),
@@ -254,6 +255,9 @@ class Renderer:
     def _render_deployment(
         self, item: dict, name: str, *, adapter: str, workload: Workload, target: pb.ReleaseTarget, gate_key: str | None
     ) -> None:
+        if name == "platform-services-tunnel":
+            # Keep replicas: 2, RollingUpdate (maxUnavailable: 0), pinned cloudflared image digest, and selector labels.
+            return
         item["spec"]["strategy"] = {"type": "Recreate"}
         item["spec"]["replicas"] = 1
         pod = item["spec"]["template"]
@@ -299,7 +303,11 @@ class Renderer:
         template = item["spec"]
         if kind == "CronJob":
             template = template["jobTemplate"]["spec"]
-        alias = workload.key if kind == "Deployment" and name != "newsletter-config-sync" else name
+        alias = (
+            workload.key
+            if kind == "Deployment" and name not in {"newsletter-config-sync", "platform-services-tunnel"}
+            else name
+        )
         item["metadata"].setdefault("labels", {})[DISCOVERY_LABEL] = alias
         template["template"].setdefault("metadata", {}).setdefault("labels", {})[DISCOVERY_LABEL] = alias
         template["template"].setdefault("metadata", {}).setdefault("annotations", {}).update(
