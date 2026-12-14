@@ -8,7 +8,6 @@ Check: owner: verify origin cutover PR 1b and hostPort cleanup PR 2 complete wit
 
 ## Remaining
 
-1. Verify `Deployment/platform-services-tunnel` rolls out via `VPS deploy` (`2/2 Ready`) with its Secret converged automatically by `k3s-sync-services-tunnel`.
-2. Land PR 1b switching Worker origins (`CODEX_EXECUTOR_ORIGIN`, `NEWSLETTER_ORIGIN`, and `kv-store` consumers) to `platform_services_host`, verify all callers healthy, then land PR 2 removing legacy loopback data-plane routes and `hostPort` bindings (and follow up with Renovate tracking).
+1. Land PR 2 removing legacy loopback data-plane routes (`/api/codex/v1/`, `/api/kv/v1/`, `/api/newsletter/v1/`) and `hostPort` bindings (`18766`/`18767`/`18768`), apply Cloudflare infra, and verify zero-drift reconcile.
 
-Archive this file once steps 1–2 are completed.
+Archive this file once step 1 is completed.

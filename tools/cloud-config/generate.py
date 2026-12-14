@@ -338,15 +338,16 @@ def worker_replacements(name: str, profile: dict, hosts: list[str], variables: d
         replacements["PUBLIC_HOST"] = hosts[0]
     if name == "mail-hero":
         replacements["WEBHOOK_ALLOWED_HOSTS"] = "daily." + profile["zone"]
+    services_host = profile["vps"].get("platform_services_host", profile["vps"]["platform_runtime_host"])
     if name == "model-router":
-        replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + services_host
     if name == "home":
         # The deployment daemon's signed operations method (dashboard/worker/src/platform-ops-client.ts).
         replacements["PLATFORM_OPS_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
     if name == "newsletter-console":
-        # Newsletter's read path on the platform runtime host, gated by the console's own Access application, and
+        # Newsletter's read path on the data-plane tunnel host, gated by the console's own Access application, and
         # the public pages the console links to (Fleet for the host, Model Router for each model call's requests).
-        replacements["NEWSLETTER_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        replacements["NEWSLETTER_ORIGIN"] = "https://" + services_host
         replacements["FLEET_URL"] = "https://fleet." + profile["zone"] + "/"
         replacements["MODEL_ROUTER_URL"] = "https://models." + profile["zone"] + "/"
     if name == "fleet":
