@@ -134,7 +134,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新工作流的权限逐项写注释说明用途（这条由评审把关）。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
-- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
 - 所有界面共用一套设计语言：网页控件出自组件库 `packages/ui-kit`（展示站 `ui/`），不新增浏览器自带的下拉框、日期框、
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。

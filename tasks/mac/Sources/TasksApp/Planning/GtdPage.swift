@@ -9,7 +9,9 @@ import TasksKit
 struct GtdPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.pageWidth) private var pageWidth
-    @State private var tab = "overview"
+    /// The tab the owner picked; until then the one the route names (rule MAC-APPEAR-STATE: read in body, not set in
+    /// onAppear).
+    @State private var picked: String?
     @State private var period = "week"
     @State private var anchor = ""
     @State private var area = ""
@@ -17,6 +19,9 @@ struct GtdPage: View {
     @State private var loading = false
     @State private var error = ""
 
+    private var tab: String {
+        picked ?? (app.route.id == "time" || app.route.id == "completion" ? app.route.id : "overview")
+    }
     private var today: String { report?.today ?? app.today }
     private var range: (String, String) {
         let date = anchor.isEmpty ? today : anchor
@@ -42,7 +47,7 @@ struct GtdPage: View {
                         .accessibilityLabel("Refresh GTD")
                         .disabled(loading)
                 }
-                KitTabs(selection: $tab, options: [("overview", "Overview", nil), ("completion", "Completion", nil), ("time", "Time", nil)])
+                KitTabs(selection: Binding(get: { tab }, set: { picked = $0 }), options: [("overview", "Overview", nil), ("completion", "Completion", nil), ("time", "Time", nil)])
                 toolbar
                 if !error.isEmpty {
                     HStack(spacing: 8) {
@@ -64,7 +69,6 @@ struct GtdPage: View {
         }
         .background(Palette.surface)
         .task(id: "\(range.0)/\(range.1)/\(area)") { await read() }
-        .onAppear { if app.route.id == "time" || app.route.id == "completion" { tab = app.route.id } }
     }
 
     private var toolbar: some View {

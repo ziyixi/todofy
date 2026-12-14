@@ -32,9 +32,31 @@ py_test(
     main = "scripts/check_hit_areas.py",
 )
 
+# A view's starting @State is set as the view is made or derived in body, never in onAppear, where children have
+# already taken their first value (rule MAC-APPEAR-STATE).
+py_test(
+    name = "appear_state_test",
+    srcs = ["scripts/check_appear_state.py"],
+    data = [":sources"],
+    legacy_create_init = False,
+    main = "scripts/check_appear_state.py",
+)
+
+py_test(
+    name = "appear_state_check_test",
+    srcs = [
+        "scripts/check_appear_state.py",
+        "scripts/check_appear_state_test.py",
+    ],
+    legacy_create_init = False,
+    main = "scripts/check_appear_state_test.py",
+)
+
 test_suite(
     name = "check",
     tests = [
+        ":appear_state_check_test",
+        ":appear_state_test",
         ":hit_areas_test",
         ":native_controls_test",
     ],

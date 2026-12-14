@@ -28,12 +28,22 @@ struct TaskTreeRow: View {
     let context: RowContext
     var parentTitle = ""
     var ancestors: [String] = []
-    @State private var expanded = false
+    @State private var expanded: Bool
     @State private var children: [TaskItem] = []
     @State private var nextPage = ""
     @State private var loaded = false
     @State private var pending = false
     @State private var error = ""
+
+    init(task: TaskItem, peers: [TaskItem], context: RowContext, parentTitle: String = "", ancestors: [String] = []) {
+        self.task = task
+        self.peers = peers
+        self.context = context
+        self.parentTitle = parentTitle
+        self.ancestors = ancestors
+        // The remembered open state is read as the row is made, so it draws open at once (rule MAC-APPEAR-STATE).
+        _expanded = State(initialValue: task.childCount > 0 && ExpandedTasks.was(task.id))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -45,7 +55,6 @@ struct TaskTreeRow: View {
             }
             if expanded { branch.padding(.leading, 26) }
         }
-        .onAppear { expanded = task.childCount > 0 && ExpandedTasks.was(task.id) }
         .task(id: TreeKey(expanded: expanded, etag: task.etag, order: context.orderBy, revision: model.mutationRevision)) {
             guard expanded else { return }
             await load(page: "")
