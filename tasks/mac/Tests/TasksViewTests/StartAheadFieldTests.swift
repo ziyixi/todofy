@@ -14,12 +14,9 @@ final class StartAheadFieldTests: XCTestCase {
         }
     }
 
-    override func setUp() async throws {
-        _ = NSApplication.shared
-    }
-
     /// The text of the number box once the field has appeared and settled.
     private func box(_ days: Int) -> String {
+        _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 90), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
