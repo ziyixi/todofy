@@ -3,13 +3,11 @@ name = "todofy"
 version = "0.1.0"
 description = "Turns Mail Hero webhook events into Todoist tasks on Cloudflare Workers."
 requires-python = ">=3.14"
-# The Worker runs stdlib-only on Pyodide. Its one dependency is the generated wire JSON types of the proto/
-# IDL (proto/README.md), itself stdlib only; pywrangler vendors it into python_modules/. Add nothing else.
+# Host test and migration tooling dependencies (todofy-core runs TypeScript under todofy/worker/).
 dependencies = ["ziyixi-proto", "ziyixi-model-router-client"]
 
 [dependency-groups]
 dev = [
-    "workers-py",
     "pytest",
     "pytest-xdist",
     "httpx",
@@ -26,10 +24,10 @@ package = false
 extend = "../tools/config/ruff.toml"
 # Set here too: a pyproject.toml's requires-python (3.14) would otherwise win over the shared 3.13 target.
 target-version = "py313"
-src = ["worker", "."]
+src = ["."]
 
 [tool.pytest.ini_options]
-pythonpath = ["worker", "."]
+pythonpath = ["."]
 testpaths = ["tests", "tools", "deploy"]
 # With pytest-xdist (-n N), each process takes whole files, in the order pytest collected them
 # (the rootdir conftest.py refuses every other mode). Without -n these two options do nothing.

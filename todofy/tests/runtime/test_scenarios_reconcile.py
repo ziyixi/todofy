@@ -9,11 +9,11 @@ import uuid
 
 import pytest
 
+from tests.core_constants import SUMMARY_GIVE_UP_ATTEMPTS
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import Worker, mail_event, reason, sha256_hex, transitions
 from tests.runtime.owner_support import event_row, seed
-from todofy.core.backoff import SUMMARY_GIVE_UP_ATTEMPTS
 
 
 @pytest.fixture(scope="module")

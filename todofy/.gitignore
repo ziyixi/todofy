@@ -3,7 +3,7 @@ node_modules/
 web/node_modules/
 uiassets/dist/
 
-# Python toolchain; pywrangler recreates the vendored SDK
+# Python toolchain (host tests and deploy scripts)
 .venv/
 .venv-workers/
 python_modules/

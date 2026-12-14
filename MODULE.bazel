@@ -143,14 +143,6 @@ use_repo(oci, "distroless_static", "distroless_static_linux_amd64", "python_base
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_archive(
-    name = "workers_runtime_sdk",
-    build_file_content = 'filegroup(name="files",srcs=glob(["**"],exclude=["BUILD.bazel","WORKSPACE"]),visibility=["//visibility:public"])',
-    sha256 = "36209f94984686264db4e1fd410d51ac3460f2a2ab3cc29869699b975e1e1331",
-    type = "zip",
-    urls = ["https://files.pythonhosted.org/packages/94/3d/053deb135d4db2ef6f6c3ccdeb86d7829de3c271f7ae02cec73da8f65891/workers_runtime_sdk-1.9.0-py3-none-any.whl"],
-)
-
-http_archive(
     name = "newsletter_fonts",
     build_file_content = 'exports_files(["data.tar.xz"],visibility=["//visibility:public"])',
     sha256 = "4a2515eb6db3978b897fef9709ed0d2b1f4c6c4df4d83d6c4ef65f71f1b1f502",
@@ -159,13 +151,6 @@ http_archive(
 )
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
-
-http_file(
-    name = "todofy_pyodide",
-    downloaded_file_path = "pyodide_314.0.6_2026-08-17_6.capnp.bin",
-    sha256 = "3c3fd5a4179230e21e018e28b0e735e7c4abd8fe8e4ff39d2fd6bb2ea3a2e260",
-    urls = ["https://pyodide-capnp-bin.edgeworker.net/pyodide_314.0.6_2026-08-17_6.capnp.bin"],
-)
 
 http_file(
     name = "kubectl_linux_amd64",

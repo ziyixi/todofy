@@ -39,7 +39,6 @@ constraint-dependencies = [
   "types-protobuf==7.35.1.20260827",
   "types-pyyaml==6.0.12.20261206",
   "uvicorn==0.52.4",
-  "workers-py==1.17.4",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]

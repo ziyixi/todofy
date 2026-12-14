@@ -44,6 +44,8 @@ def test_per_test_distribution_is_refused_however_the_runtime_tests_are_reached(
 
 
 def test_whole_files_per_process_run() -> None:
-    result = run_pytest("tests/unit/test_backoff.py", "-n", "2", "-q")
+    result = run_pytest(
+        "tests/unit/test_ops_contract.py", "-k", "test_the_schema_is_valid_draft_2020_12", "-n", "2", "-q"
+    )
     assert result.returncode == pytest.ExitCode.OK, result.stdout + result.stderr
     assert REFUSED not in result.stderr

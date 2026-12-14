@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from todofy.core import backup as layout
-from todofy.core.sql import backup as sql
+from tests import backup_fixture as layout
+from tests import backup_fixture as sql
 from tools import backup_restore
 from tools.backup_restore import (
     MANIFEST,

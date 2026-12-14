@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@rules_python//python:defs.bzl", "py_library")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
@@ -181,31 +180,10 @@ test_suite(
     ],
 )
 
-# Legacy Python targets retained during PR 1 cutover; removed in PR 2.
-py_library(
-    name = "library",
-    deps = ["//todofy/worker/todofy:library"],
-)
-
-filegroup(
-    name = "python_sources",
-    srcs = glob(
-        ["**/*.py"],
-        allow_empty = True,
-    ) + ["//todofy/worker/todofy:python_sources"],
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "node_sources",
-    srcs = ["//todofy/worker/todofy:node_sources"],
-)
-
 source_audit_files(
     patterns = ["*"],
     deps = [
         "//todofy/worker/src:source_audit_files",
         "//todofy/worker/test:source_audit_files",
-        "//todofy/worker/todofy:source_audit_files",
     ],
 )

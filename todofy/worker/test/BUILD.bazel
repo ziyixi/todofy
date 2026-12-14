@@ -99,13 +99,52 @@ proto_vitest_test(
     deps = ["//todofy/worker/src/core:backup"],
 )
 
+proto_vitest_test(
+    name = "mail-events-contract_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA + ["//contracts/mail-events-v1:js_cases"],
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":mail-events-contract.test.ts"],
+    deps = ["//todofy/worker/src/core:lib"],
+)
+
+proto_vitest_test(
+    name = "schema-sql_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA + ["//todofy:migrations_lib"],
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":schema-sql.test.ts"],
+    deps = [
+        "//todofy/worker/src/core:lib",
+        "//todofy/worker/src/core/sql:lib",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-golden_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA + ["//todofy/tests/unit:ops_v1_golden"],
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-golden.test.ts"],
+    deps = ["//todofy/worker/src/core:lib"],
+)
+
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
         ":core_test",
+        ":mail-events-contract_test",
         ":op-catalog-declared_test",
+        ":ops-golden_test",
         ":retention-contract_test",
+        ":schema-sql_test",
     ],
 )
 

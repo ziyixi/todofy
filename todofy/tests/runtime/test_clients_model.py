@@ -5,12 +5,11 @@ from dataclasses import replace
 
 import pytest
 
+from tests.core_constants import SUMMARY_EMAIL, user_turn
 from tests.fakes.model_router_fake import GENERATE_PATH, ModelRouterFake, error_reply, text_reply
 from tests.fakes.server import Reply
 from tests.runtime.clients_probe import start_probe
 from tests.runtime.harness import Worker
-from todofy.core.model_input import user_turn
-from todofy.core.prompts import SUMMARY_EMAIL
 
 
 @pytest.fixture(scope="module")

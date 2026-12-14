@@ -16,11 +16,11 @@ import pytest
 from ziyixi_proto.ops.catalog.v1 import op_catalog_pb as pb
 from ziyixi_proto.wire_json import from_wire
 
+from tests import core_constants as op_catalog
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
 from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import mail_event, wait_until
 from tests.runtime.ops_support import OpsStack, start_ops_stack
-from todofy.core import op_catalog
 
 SOURCE = "mail-hero-personal"
 OP = op_catalog.RETRY_STUCK_EVENTS

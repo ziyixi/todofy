@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from tests import backup_fixture as sql
 from tests.runtime.harness import (
     CORE_CONFIG,
     CSRF_SIGNING_KEY,
@@ -31,7 +32,6 @@ from tests.runtime.harness import (
     reason,
     wait_until,
 )
-from todofy.core.sql import backup as sql
 
 BUCKET = "todofy-backups"
 TOOL = ROOT / "tools" / "backup_restore.py"
