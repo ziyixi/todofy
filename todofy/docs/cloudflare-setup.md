@@ -5,7 +5,7 @@ exporter and gated infrastructure flow; do not create a second set of D1/R2/Acce
 
 ## Configuration
 
-`wrangler.toml` owns the private Python core and D1/backups bindings. `gateway/wrangler.toml` owns public hosts, Access,
+`wrangler.toml` owns the private TypeScript core and D1/backups bindings. `gateway/wrangler.toml` owns public hosts, Access,
 assets and cron. Generated identities come from the root public cloud/resource configuration. The core has no public
 route. The owner host is behind Access; hooks hosts use their own machine credentials and must not redirect to Access.
 
@@ -35,7 +35,7 @@ and storage boundaries are in the [gateway contract](gateway-contract.md).
 ## 7. Backups and restore
 
 The coordinator backs D1 up to the private bucket `todofy-backups` every day at 10:00 UTC, and once
-right after its first deploy or whenever the object lost its state (`worker/todofy/runtime/backup.py`;
+right after its first deploy or whenever the object lost its state (`worker/src/runtime/backup.ts`;
 the owner UI's health page shows the last one). Each job writes every table, `legacy_mail_text`
 included, under its own prefix named after the second it started: `backups/<job start>/<table>/<n>.ndjson.gz`
 plus `manifest.json`, written last (tables, columns, row counts, SHA-256 per part, schema version from
@@ -52,8 +52,8 @@ raised after 3 days without a complete backup, and an ops guard (`shed`) holds a
 36 hours since the last complete one.
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`todofy`, `todofy-copies`), which the core's Python calls over JS RPC (`worker/todofy/runtime/second_copy.py`, the
-rules of the shared `@ziyixi/backup-copy` in `core/second_copy.py`), so a loss of the account's R2 leaves a copy
+`todofy`, `todofy-copies`), which the core calls over JS RPC (`worker/src/runtime/second-copy.ts`, with the
+shared `@ziyixi/backup-copy`), so a loss of the account's R2 leaves a copy
 elsewhere ([second copies](../../docs/backup-second-copies.md)). After a backup completes, the alarm copies it a second
 apart in invocations that run no summary or run step, never while a backup job holds the ledger: each step at most 10
 parts or 32 MiB, table by table and the manifest last, each under its key in `todofy-backups` (a part that fits one
