@@ -16,7 +16,7 @@ Archived: 2026-12-14
   parent splits each private app directory around the private policy's guarded paths when it writes the catalogue
   (`fix_splits`, `tools/service-catalog/fix_splits.py`, a port of Home's coversPath/touchesPath held to the shared
   cases, now also `guarded-path-touch-cases.json`), and Home serves that split, checked against its policy again
-  (`repo-layout.ts` `privateFixScope`). `FixScope.paths` may hold 256 (a private split; a public one stays at 128).
+  (`repo-layout.ts` `privateFixScope`). `FixScope.paths` may hold 256 (a private split; a public one stays at 128), recorded in `proto/reviewed-rules.json`.
 - Home approves a code change by the policy only when every scope path lies under a top-level directory of the last
   fresh layout read or a private entry's directory (`repo-layout.ts` `scopeKnown`); without a fresh read nothing is
   judged, as before.
