@@ -176,8 +176,8 @@ A held mail older than an hour raises `pending_stale`, the operation's second ex
 
 ## 3. Todofy
 
-Sources: `todofy/gateway/src/ops.ts`, `worker/todofy/runtime/ops.py`, `core/ops.py`, `core/op_catalog.py`,
-`runtime/op_catalog.py` and `runtime/coordinator.py`.
+Sources: `todofy/gateway/src/ops.ts`, `worker/src/runtime/ops.ts`, `core/ops.ts`, `core/op-catalog.ts`,
+`runtime/op-catalog.ts` and `runtime/coordinator.ts`.
 The gateway forwards the generated services to TodofyCore. The object stores only the guard, last completed job times
 and the operation runs; structured RPC inputs cross as JSON text, and the core returns a value or a bounded error
 code. Todofy creates no Tasks tasks and implements no `reportOps`/digest service.
@@ -550,7 +550,7 @@ Unit and real-binding runtime tests cover the adapter.
 ## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
-(binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, and Todofy's Python `core/second_copy.py` with the same rules;
+(binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
 [docs/backup-second-copies.md](../../docs/backup-second-copies.md)); Mail Hero's keeps only its newest seven snapshots
 there (rolling retention). Without the binding an app copies and reports nothing.
 With the binding, `status()` also carries `second_copy_at_ms` (when the newest complete copy's manifest was created)
@@ -634,7 +634,7 @@ any caller). Until its `until` (§1) every new call of a non-interactive caller 
 `MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's console, calls
 already running and the closing of a conversation go on. Each caller retries in its own way, with no inference IDL
 change: mailsort reads the reason and defers its whole pass, spending no mail's attempts, 5 minutes doubling to an hour
-(it does not read the header), so it resumes within an hour of the end. The Python client keeps only the code, so Todofy
+(it does not read the header), so it resumes within an hour of the end. Todofy's client keeps only the code, so Todofy
 retries each mail on its own backoff, up to 256 minutes inside its 12-attempt, 7-day window, and a 24-hour pause fails
 no mail; its mail can resume up to that backoff after the end, mail waiting more than six hours raises `attention`, and
 each refused attempt's token reservation is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`,

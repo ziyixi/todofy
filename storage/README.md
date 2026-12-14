@@ -352,7 +352,7 @@ caller, or a value that is not exactly such an object, is refused with `CALLER_N
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
 Watch, Todofy, Home, Mail Hero and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
 with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
-Todofy's Python Worker calls it over JS RPC like the others. Every namespace but the private one is also under
+Every namespace but the private one is also under
 [rolling retention](#rolling-retention): Storage plans each itself, except Mail Hero's, which retires its own (`retire`,
 below). Second copies are
 data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the

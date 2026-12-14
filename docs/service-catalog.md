@@ -96,9 +96,10 @@ paths = [""]                   # host itself; "/_/*" is a path scope
 session = "24h"                # 6h, 24h or 168h
 ```
 
-An owner application may also gate paths on the platform runtime host (`vps.platform_runtime_host` in
-`config/cloud.toml`) with `runtime_paths = ["/api/<app>/v1/*"]`: the app's read path into its VPS service, which the
-platform tunnel routes with the same application's audience (`infra/platform.tf`). Only paths under `/api/`, never the
+An owner application may also gate paths on the data-plane tunnel host (`vps.platform_services_host` in
+`config/cloud.toml`, or `vps.platform_runtime_host` where that is absent) with `runtime_paths = ["/api/<app>/v1/*"]`:
+the app's read path into its VPS service, which the data-plane tunnel routes to the in-cluster Service with the same
+application's audience (`infra/platform.tf`). Only paths under `/api/`, never the
 whole host, which the platform's machine application owns. The Newsletter console is the one user.
 
 A Worker with an owner application may serve further connections, each a whole-host application of its own with its
@@ -218,7 +219,7 @@ entry, or one whose status is still `none` with `binding_pending` because Home d
 none of them); Home's own
 operations belong to its own entry, and a VPS application's daemon operations to its entry whose status Fleet provides.
 An application with a `run_op` or `platform_op` operation names `operations_test`, a test of its own
-(a `.test.ts`/`.test.mjs` file, or a Python Worker's `test_*.py`) that reads its `app.toml` and compares the ids, tier,
+(a `.test.ts`/`.test.mjs` file, or a Python service's `test_*.py`, as Newsletter's) that reads its `app.toml` and compares the ids, tier,
 undo, until, target, daily limit and callers (and, for an operation that calls a model, its model spend cap) with the
 operation table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of
 `status()`, so only the application's own test can see them); the dashboard's compares its `home` operations with the
@@ -230,7 +231,8 @@ dashboard have one.
 A TypeScript run ledger's `OPERATION_TABLE` (`packages/ops-kit` `OperationFacts`) is generated: the rows between
 `// BEGIN service-catalog operation-table` and its `END` in the one source file of the application that holds them are
 the application's `run_op` operations, in declaration order, and `--check` refuses them stale. A comment about a row
-goes next to its declaration in `app.toml`. Todofy's core keeps its Python table and the test that compares it.
+goes next to its declaration in `app.toml`. Todofy's core keeps its own hand-written table
+(`todofy/worker/src/core/op-catalog.ts`) and the test that compares it.
 
 ## Platform capabilities
 
