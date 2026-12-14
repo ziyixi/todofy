@@ -9,8 +9,8 @@ pattern with a `# shellcheck disable=SCxxxx # why` line above it.
 
 zizmor (settings in .github/zizmor.yml; offline, pedantic persona) audits .github for security problems. The findings
 that predate this test are frozen in workflow_lint_baseline.json per file and audit: a count that rises fails, one that
-falls passes and says so; `python3 .github/scripts/test_workflow_lint.py --write-baseline` records the current counts
-(after a fix, never to let new findings through).
+falls passes and says so; `python3 .github/scripts/test_workflow_lint.py --write-baseline` records the counts that fell
+after a fix (it only lowers: a count never rises and a new file or audit never joins).
 
 The tools come from ACTIONLINT, SHELLCHECK and ZIZMOR (Bazel's locked binaries in //.github/scripts:audit_test) or
 PATH. Outside Bazel a missing tool skips its test; under Bazel it fails. Needs PyYAML.
@@ -158,6 +158,11 @@ def read_baseline() -> Counter[tuple[str, str]]:
     return Counter({(path, audit): count for path, audits in data.items() for audit, count in audits.items()})
 
 
+def pruned(counts: Counter[tuple[str, str]], baseline: Counter[tuple[str, str]]) -> Counter[tuple[str, str]]:
+    """The baseline with every count lowered to today's: nothing rises and nothing new joins."""
+    return Counter({key: min(count, counts[key]) for key, count in baseline.items() if counts[key] > 0})
+
+
 def write_baseline(counts: Counter[tuple[str, str]]) -> None:
     data: dict[str, dict[str, int]] = {}
     for (path, audit), count in sorted(counts.items()):
@@ -217,6 +222,11 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(up, ["c.yml template-injection: 0 -> 1"])
         self.assertEqual(down, ["a.yml excessive-permissions: 2 -> 1", "b.yml secrets-inherit: 1 -> 0"])
 
+    def test_pruning_only_lowers(self):
+        baseline = Counter({("a.yml", "excessive-permissions"): 2, ("b.yml", "secrets-inherit"): 1})
+        today = Counter({("a.yml", "excessive-permissions"): 3, ("c.yml", "template-injection"): 1})
+        self.assertEqual(pruned(today, baseline), Counter({("a.yml", "excessive-permissions"): 2}))
+
     def test_expressions_are_blanked_to_their_own_length(self):
         script = 'cd ".release-source/${{ inputs.app }}" && echo ${{ github.sha }}'
         blanked = EXPRESSION.sub(lambda match: "_" * len(match.group(0)), script)
@@ -226,14 +236,16 @@ class HelpersTest(unittest.TestCase):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record zizmor's current finding counts")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="lower zizmor's frozen counts to today's (never raise or add one)"
+    )
     args = parser.parse_args()
     zizmor = tool("zizmor")
     if zizmor is None:
         raise SystemExit("no zizmor (set ZIZMOR or put it on PATH)")
     counts = zizmor_findings(zizmor)
     if args.write_baseline:
-        write_baseline(counts)
+        write_baseline(pruned(counts, read_baseline()))
     print(f"zizmor: {sum(counts.values())} findings in {len({path for path, _ in counts})} files")
 
 

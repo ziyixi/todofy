@@ -13,8 +13,10 @@ counts as they stand. With "enforce" true, an owner whose count rises more than 
 move the code to a package (or a tools/ target for tests) rather than copy it. The slack lets an edit inside a stretch
 that is already copied, or an incidental match, pass without touching the baseline; a copied function is longer, and
 the count can never creep past baseline plus slack. A change that removes copies runs
-`python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. While "enforce" is false the
-check only reports.
+`python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. It only lowers the ledger: each
+owner keeps the smaller of its baseline and today's count, an owner at zero leaves, and an owner without an entry
+never joins (it stays held at 0 + SLACK), so a rise within the slack is never recorded. Only a missing ledger, or one
+written for another window, takes today's counts whole. While "enforce" is false the check only reports.
 
 Layering. BUILD and .bzl labels follow the same boundary as imports (test_app_isolation.py covers the imports): an app
 names no other app's targets, shared code under packages/, proto/ and contracts/ names no app, and the website names
@@ -65,6 +67,7 @@ SHARED_FOR = {"website": frozenset({"proto"})}
 WINDOW = 70
 # Lines an owner's count may rise above its baseline before the ratchet fails (see the module docstring).
 SLACK = 20
+KINDS = ("source", "test")
 # One window in SAMPLE is remembered (chosen by its hash, so the choice is the same in every copy). A copied stretch
 # of WINDOW tokens or more still has a sampled window every few tokens; this keeps the table a quarter of the size.
 # A token's number is a hash of its text, never its place in a shared vocabulary, so which windows are sampled does not
@@ -198,26 +201,43 @@ def measure(
     return counts, dict(pairs), by_file
 
 
-def read_baseline() -> dict:
-    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+def read_baseline(path: Path = BASELINE) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
     if set(data) != {"enforce", "window_tokens", "lines"} or not isinstance(data["enforce"], bool):
-        raise ValueError(f"{BASELINE.name} needs exactly enforce, window_tokens and lines")
-    if data["window_tokens"] != WINDOW or set(data["lines"]) != {"source", "test"}:
-        raise ValueError(f"{BASELINE.name} was written for another window or kinds; rewrite it with --write-baseline")
+        raise ValueError(f"{path.name} needs exactly enforce, window_tokens and lines")
+    if data["window_tokens"] != WINDOW or set(data["lines"]) != set(KINDS):
+        raise ValueError(f"{path.name} was written for another window or kinds; rewrite it with --write-baseline")
     for kind, owners in data["lines"].items():
         if not all(isinstance(n, int) and n > 0 for n in owners.values()) or list(owners) != sorted(owners):
-            raise ValueError(f"{BASELINE.name} lines.{kind} holds sorted owners with positive counts")
+            raise ValueError(f"{path.name} lines.{kind} holds sorted owners with positive counts")
     return data
 
 
-def write_baseline(counts: dict[str, Counter]) -> None:
-    enforce = read_baseline()["enforce"] if BASELINE.exists() else False
-    data = {
-        "enforce": enforce,
-        "window_tokens": WINDOW,
-        "lines": {kind: dict(sorted(counts[kind].items())) for kind in ("source", "test")},
+def lowered(counts: dict[str, Counter], lines: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
+    """The baseline's lines with each owner lowered to today's count: none rises, an owner at zero leaves, and an owner
+    without an entry never joins (it stays held at 0 + SLACK)."""
+    return {
+        kind: {
+            owner: min(frozen, counts[kind].get(owner, 0))
+            for owner, frozen in sorted(lines[kind].items())
+            if counts[kind].get(owner, 0) > 0
+        }
+        for kind in KINDS
     }
-    BASELINE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def write_baseline(counts: dict[str, Counter], path: Path = BASELINE) -> None:
+    """Keep the gain of removed copies; the ledger only falls. A missing ledger, or one written for another window or
+    kinds, holds nothing to compare with: today's counts start it (a missing one starts with enforce false)."""
+    stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if stored.get("window_tokens") == WINDOW and set(stored.get("lines", {})) == set(KINDS):
+        baseline = read_baseline(path)
+        enforce, lines = baseline["enforce"], lowered(counts, baseline["lines"])
+    else:
+        enforce = stored.get("enforce") is True
+        lines = {kind: dict(sorted(counts[kind].items())) for kind in KINDS}
+    data = {"enforce": enforce, "window_tokens": WINDOW, "lines": lines}
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def report(counts: dict[str, Counter], pairs: dict, baseline: dict) -> list[str]:
@@ -341,8 +361,8 @@ class SharedCodeTest(unittest.TestCase):
         self.assertFalse(
             details,
             "Code copied between apps grew. Move it to packages/ (runtime) or a tools/ target (tests) instead of "
-            "copying it, or, for an incidental match, rerun `python3 .github/scripts/test_shared_code.py "
-            "--write-baseline` and say why in the PR: " + " | ".join(details),
+            "copying it; the baseline only falls (`--write-baseline` never raises a count or adds an owner): "
+            + " | ".join(details),
         )
 
     def test_baseline_names_only_owners(self):
@@ -416,6 +436,43 @@ class SharedCodeTest(unittest.TestCase):
             over_baseline(beyond, baseline), [("source", "links", 0, SLACK + 1), ("source", "watch", 100, 101 + SLACK)]
         )
 
+    def test_write_baseline_only_lowers(self):
+        # The fix command after removing copies keeps each fall, but a rise within the slack and an owner without an
+        # entry stay unrecorded: they remain held at baseline + SLACK and 0 + SLACK.
+        frozen = {"source": {"dashboard": 162, "links": 164, "watch": 393}, "test": {"tasks": 159, "watch": 728}}
+        today = {
+            "source": Counter({"dashboard": 166, "links": 150, "ui": 12, "watch": 393}),
+            "test": Counter({"tasks": 167, "ui": 12}),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / BASELINE.name
+            path.write_text(json.dumps({"enforce": True, "window_tokens": WINDOW, "lines": frozen}))
+            write_baseline(today, path)
+            written = path.read_text(encoding="utf-8")
+            data = read_baseline(path)
+        self.assertEqual(
+            data["lines"], {"source": {"dashboard": 162, "links": 150, "watch": 393}, "test": {"tasks": 159}}
+        )
+        self.assertTrue(data["enforce"])
+        self.assertEqual(written, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        self.assertEqual(over_baseline(today, data), [])
+
+    def test_a_new_ledger_or_window_takes_todays_counts(self):
+        today = {"source": Counter({"watch": 30, "links": 25}), "test": Counter()}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / BASELINE.name
+            write_baseline(today, path)
+            first = read_baseline(path)
+            other = {"enforce": True, "window_tokens": WINDOW + 10, "lines": {"source": {"watch": 5}, "test": {}}}
+            path.write_text(json.dumps(other))
+            write_baseline(today, path)
+            second = read_baseline(path)
+        self.assertEqual(
+            first,
+            {"enforce": False, "window_tokens": WINDOW, "lines": {"source": {"links": 25, "watch": 30}, "test": {}}},
+        )
+        self.assertEqual(second, {**first, "enforce": True})
+
     def test_layering_flags_crossing_labels(self):
         files = {
             "mailsort/BUILD.bazel": (
@@ -446,7 +503,9 @@ class SharedCodeTest(unittest.TestCase):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current counts as the baseline")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="lower the baseline to today's counts (never raise or add one)"
+    )
     args = parser.parse_args()
     counts, pairs, _ = measure(tracked_files())
     if args.write_baseline:

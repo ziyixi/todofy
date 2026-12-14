@@ -45,7 +45,9 @@ checks that enforce it, the ledgers that freeze findings older than the rule and
 it. `.github/scripts/test_rules_registry.py` keeps the registry true: the checks exist and name their rules, every
 `*_baseline.json` and `eslint-suppressions.json` belongs to a rule, and the citations and the entries match. The
 ledgers count findings per file (and rule): only a rise fails, so two branches that each fix something merge into a
-green main.
+green main. Their writers (`--write-baseline`, `ESLINT_SUPPRESSIONS=prune`) only lower counts and drop entries, never
+raise or add one (`CSS_CHECK=baseline` still writes today's counts whole); freezing every current finding
+(`ESLINT_SUPPRESSIONS=all`, `--write-baseline --all` for Ruff) is only for opening a rule.
 
 Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
@@ -61,7 +63,7 @@ predates the ceilings keeps its findings frozen in the ledgers below. A shared p
 `*.ts` and joins the package's `:check`; a scripts directory (`<app>/deploy`, `<app>/tools`, `tools/<name>`) lints
 with one `scripts_lint()` call over its scripts and plain subdirectories. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
 outside every `eslint.config.js` in a directory that `lint_coverage_baseline.json` does not list; the list only shrinks
-(`--write-baseline` drops directories that are linted now).
+(`--write-baseline` drops directories that are linted now and never adds one).
 A package whose code predates a rule keeps the old findings in its `eslint-suppressions.json` (ESLint's bulk
 suppressions, counted per file and rule): a count that rises fails, one that falls passes.
 `ESLINT_SUPPRESSIONS=prune bazel run //<package>:lint` lowers the counts after a fix; `ESLINT_SUPPRESSIONS=all` freezes
@@ -103,7 +105,8 @@ An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files again
 checkout passes its own `baseline`, keyed by paths from its root). Its `format` test fails on a file Ruff would
 reformat unless that baseline freezes the file's `format` count: only the private checkout's does, for code it may not
 change yet.
-`python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
+`python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix (it never raises a
+count or adds one); `--write-baseline --all` freezes every current finding, only when a rule is first turned on.
 Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
 with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).
 Every function is annotated, except the test functions of `test_*.py` and `conftest.py`, and annotated bodies are
@@ -144,8 +147,9 @@ packages need grants exactly those (`//packages:__subpackages__`, `//<app>:__sub
 `//visibility:public` is kept for labels the private repository names (a `package_group` cannot name another
 repository) and for targets every package uses. `.github/scripts/test_visibility.py` counts the public grants of
 each owner's BUILD and `.bzl` files against the ceilings in `.github/scripts/visibility_baseline.json` and fails when a
-count rises: a new public grant needs its reason in the PR. A narrowed one passes; `--write-baseline` lowers the
-ceiling to keep the gain. Only rises fail, so two branches that each narrow the same owner still merge into a green main.
+count rises: a new public grant raises its owner's ceiling by hand, with its reason in the PR. A narrowed one passes;
+`--write-baseline` lowers the ceiling to keep the gain (it never raises one). Only rises fail, so two branches that
+each narrow the same owner still merge into a green main.
 
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
 Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit
