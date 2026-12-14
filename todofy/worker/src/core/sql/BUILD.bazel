@@ -1,0 +1,41 @@
+load("//tools/bazel:js.bzl", "copied_source_files", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+exports_files(
+    glob(
+        ["*.ts"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = glob(["*.ts"]),
+)
+
+copied_source_files(
+    name = "application_sources_srcs",
+    srcs = glob(["*.ts"]),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(["*.ts"]),
+)
+
+ts_source_library(
+    name = "lib",
+    srcs = glob(["*.ts"]),
+    deps = [
+        "//todofy/worker/src/core:carryover",
+        "//todofy/worker/src/core:mailbox",
+        "//todofy/worker/src/core:vocab",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)

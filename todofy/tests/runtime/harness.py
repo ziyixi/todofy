@@ -6,21 +6,16 @@ TypeScript gateway (primary: port, cron, assets, `--var`) and todofy-core, whose
 go into a generated config because `--var` reaches only the primary.
 
 Safe to run in several pytest processes at once (pytest-xdist, or concurrent shards):
-each process takes its ports from its own range, persist directories come from
-pytest's per-process ``tmp_path_factory``, and the two things every process shares in
-the checkout (pywrangler's vendored ``python_modules/`` and the Pyodide disk cache) are
-prepared under a file lock. See docs/dev-notes.md §1.
+each process takes its ports from its own range and persist directories come from
+pytest's per-process ``tmp_path_factory``. See docs/dev-notes.md §1.
 """
 
 import base64
-import contextlib
-import fcntl
 import functools
 import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import socket
@@ -36,7 +31,6 @@ from typing import Any
 
 import httpx
 import pytest
-import ziyixi_proto
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, status_pb
@@ -47,7 +41,6 @@ from tests.fakes.server import FakeServer, Reply
 ROOT = Path(__file__).resolve().parents[2]
 WRANGLER = Path(os.environ.get("BAZEL_WRANGLER", ROOT / "node_modules" / ".bin" / "wrangler"))
 PROTO_ENSURE = ROOT.parent / "proto" / "tools" / "ensure.mjs"
-PYODIDE_CACHE = ROOT / ".wrangler" / "pyodide-cache"
 STARTUP_TIMEOUT_S = 120
 GATEWAY_CONFIG = "gateway/wrangler.test.toml"
 GATEWAY_AUTH_CONFIG = "gateway/wrangler.test-auth.toml"
@@ -109,82 +102,18 @@ def _free_port() -> int:
     raise RuntimeError(f"no free port in {base}-{base + PORTS_PER_PROCESS - 1}")
 
 
-@contextlib.contextmanager
-def _checkout_lock(name: str) -> Iterator[None]:
-    """An exclusive lock shared by every pytest process in this checkout."""
-    path = ROOT / ".wrangler" / f"{name}.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-
-
-def _vendored_proto_is_current() -> bool:
-    """Whether ``python_modules/ziyixi_proto`` holds the same files as the ``ziyixi_proto`` uv installed.
-
-    pywrangler re-syncs only when pyproject.toml or pylock.toml change, but the generated package changes
-    with proto/ (uv rebuilds the installed copy then: proto/python/pyproject.toml's cache keys), so a
-    stale vendored copy would test the Worker against yesterday's IDL.
-    """
-
-    def files(root: Path) -> dict[Path, bytes] | None:
-        return {path.relative_to(root): path.read_bytes() for path in root.rglob("*.py")} if root.is_dir() else None
-
-    return files(Path(ziyixi_proto.__file__).parent) == files(ROOT / "python_modules" / "ziyixi_proto")
-
-
 @functools.cache
 def _ensure_synced() -> None:
-    """`pywrangler sync` once per process, before the first server; `pywrangler dev` would run it
-    before every start (and rebuild ``python_modules/`` whenever pyproject.toml or pylock.toml is
-    newer), then run this same `wrangler dev`. A no-op once synced, unless the vendored proto package
-    is stale (then forced); the lock keeps concurrent processes from rebuilding it under each other's
-    servers.
-
-    pywrangler builds ziyixi-proto inside Pyodide, which cannot run the generator, from proto/'s source
-    tree, so that tree's generated code is made current first (a no-op in ~0.1 s when it is): uv may have
-    installed the package from its wheel cache without touching the tree (proto/README.md)."""
+    """Ensure generated proto sources exist when running outside Bazel."""
     if os.environ.get("BAZEL_WRANGLER"):
-        if not _vendored_proto_is_current() or not (ROOT / "python_modules/workers").is_dir():
-            raise RuntimeError("The declared Worker vendor must match the generated host proto package")
-        if not _pyodide_cached():
-            raise RuntimeError("The fixed Pyodide bundle must be declared before a Bazel runtime test starts")
         return
-    with _checkout_lock("pywrangler-sync"):
-        subprocess.run(
-            ["node", str(PROTO_ENSURE)],
-            env=os.environ | {"PROTO_PYTHON": sys.executable},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        force = [] if _vendored_proto_is_current() else ["--force"]
-        subprocess.run(
-            [sys.executable, "-m", "pywrangler", "sync", *force],
-            cwd=ROOT,
-            env=os.environ | {"CI": "true", "WRANGLER_SEND_METRICS": "false"},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-
-
-def _pyodide_cached() -> bool:
-    return any(PYODIDE_CACHE.glob("pyodide_*.capnp.bin"))
-
-
-@contextlib.contextmanager
-def _pyodide_download_guard() -> Iterator[None]:
-    """Until the Pyodide bundle is in the disk cache, one server at a time starts (and downloads it),
-    so concurrent processes never write or read a half-written bundle."""
-    if _pyodide_cached():
-        yield
-        return
-    with _checkout_lock("pyodide-cache"):
-        yield
+    subprocess.run(
+        ["node", str(PROTO_ENSURE)],
+        env=os.environ | {"PROTO_PYTHON": sys.executable},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
 
 def _b64url(data: bytes) -> str:
@@ -202,31 +131,14 @@ def _ensure_assets() -> None:
 
 
 @functools.cache
-def _cached_workerd() -> Path:
-    """A workerd launcher with a Pyodide disk cache.
-
-    Without one, every workerd start downloads the ~14 MB Pyodide bundle from
-    pyodide-capnp-bin.edgeworker.net (wrangler passes no cache flag), and a
-    slow or dropped download stalls or kills the dev server. Miniflare runs the
-    binary named by MINIFLARE_WORKERD_PATH. workerd 1.20261207 has only the bundle
-    cache flag (it dropped --pyodide-package-disk-cache-dir and refuses it).
-    """
-    # The same platform binary miniflare would pick.
+def _workerd_path() -> str:
+    """The platform workerd binary miniflare runs."""
     workerd = os.environ.get("BAZEL_WORKERD")
-    if not workerd:
-        workerd = subprocess.run(
-            ["node", "-p", "require('workerd').default"], cwd=ROOT, capture_output=True, text=True, check=True
-        ).stdout.strip()
-    PYODIDE_CACHE.mkdir(parents=True, exist_ok=True)
-    cache = shlex.quote(str(PYODIDE_CACHE))
-    script = f'#!/bin/sh\nexec {shlex.quote(workerd)} "$@" --pyodide-bundle-disk-cache-dir={cache}\n'
-    launcher = PYODIDE_CACHE.parent / "workerd-with-pyodide-cache"
-    if not launcher.exists() or launcher.read_text() != script:
-        staged = launcher.with_suffix(f".{os.getpid()}")
-        staged.write_text(script)
-        staged.chmod(0o755)
-        staged.replace(launcher)
-    return launcher
+    if workerd:
+        return workerd
+    return subprocess.run(
+        ["node", "-p", "require('workerd').default"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 def _wrangler(*args: str) -> subprocess.CompletedProcess[str]:
@@ -318,13 +230,10 @@ class Worker:
 
     def start(self) -> None:
         _ensure_synced()
-        with _pyodide_download_guard():
-            self._start()
+        self._start()
 
     def _start(self) -> None:
         port = _free_port()
-        # The wrangler `pywrangler dev` would run (`npx wrangler` resolves to it), without pywrangler's
-        # per-start `sync` check and `wrangler --version` call: ~1 s less per server.
         command = [str(WRANGLER), "dev"]
         for config in self.configs:
             command += ["--config", config]
@@ -355,7 +264,7 @@ class Worker:
                 | {
                     "CI": "true",
                     "WRANGLER_SEND_METRICS": "false",
-                    "MINIFLARE_WORKERD_PATH": str(_cached_workerd()),
+                    "MINIFLARE_WORKERD_PATH": _workerd_path(),
                     # A private dev registry: the gateway's todofy-core binding must never reach
                     # another test server's core (or a missing core must stay missing).
                     "WRANGLER_REGISTRY_PATH": str(self.persist_to / "registry"),
@@ -578,7 +487,7 @@ def start_worker(config: str, state: Path, variables: dict[str, str]) -> Iterato
     source = Path(config)
     document = tomllib.loads(source.read_text())
     bridge = attach_model_router(document, state, variables)
-    generated = source.with_name("wrangler-model-test.json")
+    generated = source.with_suffix(".model-test.json")
     generated.write_text(json.dumps(document))
     yield from _run(Worker([str(generated), str(bridge)], str(generated), state, variables))
 
@@ -621,8 +530,7 @@ def start_gateway(
     only it, and the gateway runs on its config's own vars.
 
     Gateway vars stay ``--var``; core vars are written with the core test config into a
-    ``wrangler.test-run-<uuid>.json`` at the repo root (a Python config must sit next to
-    ``python_modules/``), removed when the Worker stops for good.
+    ``wrangler.test-run-<uuid>.json`` at the app root, removed when the Worker stops for good.
     """
     shared = {name: value for name, value in variables.items() if name in SHARED_VARS}
     gateway = {name: value for name, value in variables.items() if GATEWAY_VARS.fullmatch(name)} | shared

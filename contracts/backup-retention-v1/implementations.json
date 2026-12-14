@@ -55,11 +55,11 @@
       "id": "todofy",
       "place": "bucket",
       "apps": ["todofy"],
-      "source": "todofy/worker/todofy/core/backup.py",
-      "function": "expired_prefixes",
+      "source": "todofy/worker/src/core/backup.ts",
+      "function": "expiredPrefixes",
       "keep": 7,
       "pins_proven": false,
-      "test": "todofy/tests/unit/test_backup_retention_contract.py"
+      "test": "todofy/worker/test/retention-contract.test.ts"
     },
     {
       "id": "model-router",
@@ -152,6 +152,10 @@
     {
       "path": "mail-hero/cloudflare/src/native/native-backup-artifacts.ts",
       "cleanup": "mail-hero"
+    },
+    {
+      "path": "todofy/worker/src/runtime/backup.ts",
+      "cleanup": "todofy"
     },
     {
       "path": "todofy/worker/todofy/runtime/backup.py",

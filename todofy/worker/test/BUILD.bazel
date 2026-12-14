@@ -1,0 +1,120 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//todofy/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+COMMON_TEST_DATA = [
+    "//todofy/worker:package_json",
+    "//todofy/worker:test_config",
+    ":backup_copy_link",
+    ":model_router_client_link",
+    ":ops_kit_link",
+]
+
+filegroup(
+    name = "probes",
+    srcs = [
+        "clients-probe.ts",
+        "reports-probe.ts",
+    ],
+)
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//todofy:__subpackages__"],
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = glob(
+        ["*.ts"],
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        ["**/*.ts"],
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+workspace_link(
+    name = "backup_copy_link",
+    src = "//packages/backup-copy:pkg",
+    project = "todofy/worker",
+)
+
+workspace_link(
+    name = "model_router_client_link",
+    src = "//packages/model-router-client:pkg",
+    project = "todofy/worker",
+)
+
+workspace_link(
+    name = "ops_kit_link",
+    src = "//packages/ops-kit:pkg",
+    project = "todofy/worker",
+)
+
+proto_vitest_test(
+    name = "core_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":core.test.ts"],
+    deps = ["//todofy/worker/src:lib"],
+)
+
+proto_vitest_test(
+    name = "op-catalog-declared_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        "//todofy:app_toml",
+        "//todofy/worker:node_modules/smol-toml",
+    ],
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":op-catalog-declared.test.ts"],
+    deps = ["//todofy/worker/src/core:lib"],
+)
+
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA + ["//tools/backup-contract:lib"],
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = ["//todofy/worker/src/core:backup"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [
+        ":core_test",
+        ":op-catalog-declared_test",
+        ":retention-contract_test",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":unit_tests"],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)

@@ -81,11 +81,10 @@ def test_both_workers_share_account_date_and_public_host() -> None:
 
 
 def test_core_shape() -> None:
-    # pywrangler reads the Python version from this file only: 2026-09-08 + python_workers = Python 3.14.
     assert CONFIGS["core"] == ROOT / "wrangler.toml"
     assert CORE["compatibility_date"] == "2026-09-08"
-    assert CORE["compatibility_flags"] == ["python_workers"]
-    assert (ROOT / CORE["main"]).is_file() and (ROOT / CORE["base_dir"]).is_dir()
+    assert "compatibility_flags" not in CORE and "base_dir" not in CORE
+    assert (ROOT / CORE["main"]).is_file()
     assert CORE["migrations"] == [
         {"tag": "v1", "new_sqlite_classes": ["TodofyCoordinator"]},
         {"tag": "v2", "renamed_classes": [{"from": "TodofyCoordinator", "to": "TodofyCore"}]},
@@ -176,9 +175,7 @@ CORE_TEST_CONFIG = ROOT / "wrangler.test.toml"
 GATEWAY_TEST_CONFIGS = ("gateway/wrangler.test.toml", "gateway/wrangler.test-auth.toml")
 CORE_SHAPE = (
     "main",
-    "base_dir",
     "compatibility_date",
-    "compatibility_flags",
     "migrations",
     "analytics_engine_datasets",
     "services",

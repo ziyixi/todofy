@@ -8,14 +8,12 @@ _RUNTIME_DATA = [
     ":runtime_data",
     "//tools/bazel:wrangler",
     "//tools/bazel/python:workerd_path",
-    "@todofy_pyodide//file",
 ]
 
 _RUNTIME_ENV = {
     "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
     "BAZEL_WRANGLER": "$(rootpath //tools/bazel:wrangler)",
     "BAZEL_WORKERD": "$(rootpath //tools/bazel/python:workerd_path)",
-    "BAZEL_PYODIDE": "$(rootpath @todofy_pyodide//file)",
 }
 
 _RUNTIME_IMPORTS = [
@@ -48,6 +46,7 @@ py_library(
         "//todofy/tests:mail_contract",
         "//todofy/tests/fakes:model_router_fake",
         "//todofy/tools:backup_restore",
+        "//todofy/worker:library",
         "@python_deps//cryptography",
         "@python_deps//httpx",
         "@python_deps//jsonschema",
@@ -62,7 +61,6 @@ filegroup(
         "//contracts:fixtures",
         "//todofy:conftest.py",
         "//todofy:core_application_sources",
-        "//todofy:core_python_modules",
         "//todofy:migrations",
         "//todofy:package.json",
         "//todofy:pyproject.toml",
@@ -70,6 +68,8 @@ filegroup(
         "//todofy/api:api_schemas",
         "//todofy/gateway:runtime_test_inputs",
         "//todofy/web:bundle",
+        "//todofy/worker:runtime_test_inputs",
+        "//todofy/worker/test:probes",
     ],
 )
 

@@ -1,0 +1,27 @@
+{
+  "name": "todofy-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Todofy core Worker (Worker \"todofy-core\"): hosts the TodofyCore Durable Object.",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //todofy/worker:typecheck_tests",
+    "test": "bazel test //todofy/worker:unit_tests",
+    "lint": "bazel test //todofy/worker:lint",
+    "check": "bazel test //todofy:check"
+  },
+  "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/model-router-client": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "smol-toml": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
