@@ -1,0 +1,7 @@
+{
+  "_base": {
+    "exclude_files": {
+      "\\.pb\\.go$": "Generated protobuf code is produced by protoc-gen-go."
+    }
+  }
+}

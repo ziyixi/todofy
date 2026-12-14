@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "TOOLS_NOGO", "nogo")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/bazel/go:__subpackages__"])
+
+# Compile-time static analysis for every Go package in this repo and @private (rule GO-STYLE).
+nogo(
+    name = "nogo",
+    config = "nogo_config.json",
+    visibility = ["//visibility:public"],
+    deps = TOOLS_NOGO,
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        "//tools/bazel/go/goclean:check",
+        "//tools/bazel/go/sqlite_smoke:check",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(deps = [
+    "//tools/bazel/go/goclean:source_audit_files",
+    "//tools/bazel/go/sqlite_smoke:source_audit_files",
+])

@@ -1,4 +1,5 @@
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_go//proto:def.bzl", "go_proto_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
@@ -13,6 +14,12 @@ proto_library(
 alias(
     name = "ts",
     actual = "//proto/ts:common_wire_v1_ts",
+)
+
+go_proto_library(
+    name = "go",
+    importpath = "github.com/ziyixi/todofy/proto/common/wire/v1",
+    proto = ":proto",
 )
 
 exports_files(["wire.proto"])

@@ -93,8 +93,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
-- 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
-  BUILD 标签不指向其他应用、共享代码不指向应用 [规则 SHARED-CODE]。
+- 同一语言内第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
+  BUILD 标签不指向其他应用、共享代码不指向应用；跨语言实现（`wire-profile`、`access`、`jobkit`）由同一份共享 JSON 合同测试向量约束 [规则 SHARED-CODE]。
 - target 只对需要它的包可见（`//<app>:__subpackages__`、`//packages:__subpackages__`、`:__pkg__`）；`//visibility:public`
   只留给私有仓库引用的标签（package_group 不能指向另一个仓库）和确实人人都用的目标，增加要说明理由 [规则 VISIBILITY]。
 - `packages/<name>` 以 `workspace:*` 写进使用者的 package.json，依赖由根 `pnpm-lock.yaml` 锁定，编译进各应用；不是独立服务。
@@ -119,9 +119,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
-- 体量与复杂度有上限，TS/JS 与 Python 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
+- 体量与复杂度有上限，TS/JS、Python 与 Go 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
-  Python 用 `ruff format` [规则 PY-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
+  Python 用 `ruff format` [规则 PY-STYLE]，Go 用锁定 SDK 的 `gofmt` 并由 `go_sdk.nogo` 覆盖公开与私有 Go 目标做编译期静态分析 [规则 GO-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
   区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
 - 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
   不用 `!important` 抢优先级 [规则 CSS]。

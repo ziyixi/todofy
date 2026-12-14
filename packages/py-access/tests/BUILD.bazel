@@ -7,6 +7,8 @@ unittest_test(
     name = "test_access",
     size = "small",
     srcs = ["test_access.py"],
+    data = ["//packages/py-access/testdata:access-cases.json"],
+    env = {"ACCESS_CASES": "$(rootpath //packages/py-access/testdata:access-cases.json)"},
     imports = ["."],
     modules = ["test_access"],
     deps = [

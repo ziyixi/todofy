@@ -14,6 +14,7 @@ from pathlib import Path
 
 TS_SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".css"})
 PY_SUFFIX = ".py"
+GO_SUFFIX = ".go"
 CHUNK_SIZE = 200
 
 
@@ -95,11 +96,25 @@ def run_ruff(ruff: Path, repo: Path, files: list[str], *, check: bool) -> None:
         subprocess.run([*base, *files[start : start + CHUNK_SIZE]], cwd=repo, check=True)
 
 
+def run_gofmt(go_check: Path, repo: Path, files: list[str], *, check: bool) -> None:
+    """Format or check Go files with Bazel's locked Go go/format checker."""
+    if not files:
+        return
+    base = [str(go_check), "-mode=format", "-root", str(repo)]
+    if not check:
+        base.append("-write")
+    for start in range(0, len(files), CHUNK_SIZE):
+        subprocess.run([*base, *files[start : start + CHUNK_SIZE]], cwd=repo, check=True)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Format workspace files using Bazel's pinned Prettier and Ruff.")
+    parser = argparse.ArgumentParser(
+        description="Format workspace files using Bazel's pinned Prettier, Ruff and Go formatter."
+    )
     parser.add_argument("--prettier", type=Path, required=True, help="Bazel-built Prettier binary")
     parser.add_argument("--ruff", type=Path, required=True, help="Bazel-locked Ruff binary")
-    parser.add_argument("--mode", choices=("all", "ts", "py"), default="all")
+    parser.add_argument("--go-check", type=Path, required=True, help="Bazel-built Go format checker")
+    parser.add_argument("--mode", choices=("all", "ts", "py", "go"), default="all")
     parser.add_argument("--check", action="store_true", help="Verify formatting without modifying files")
     parser.add_argument("--repo", default=None, help="Target repository directory (default: BUILD_WORKSPACE_DIRECTORY)")
     parser.add_argument("paths", nargs="*", help="Optional files or directories relative to the repository root")
@@ -107,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
 
     prettier = args.prettier.resolve()
     ruff = args.ruff.resolve()
+    go_check = args.go_check.resolve()
     workspace = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[1])).resolve()
     repo = resolve_repo(args.repo)
 
@@ -114,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         run_prettier(prettier, repo, workspace, select_files(repo, args.paths, TS_SUFFIXES), check=args.check)
     if args.mode in ("all", "py"):
         run_ruff(ruff, repo, select_files(repo, args.paths, frozenset({PY_SUFFIX})), check=args.check)
+    if args.mode in ("all", "go"):
+        run_gofmt(go_check, repo, select_files(repo, args.paths, frozenset({GO_SUFFIX})), check=args.check)
     return 0
 
 

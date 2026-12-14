@@ -70,9 +70,9 @@ SLACK = 20
 # A token's number is a hash of its text, never its place in a shared vocabulary, so which windows are sampled does not
 # depend on which other files exist or the order they are read in (otherwise an unrelated change moves the counts).
 SAMPLE = 4
-SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"})
+SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go"})
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "testdata"})
-TEST_NAME = re.compile(r"\.(?:test|spec)\.|^test_|_test\.py$")
+TEST_NAME = re.compile(r"\.(?:test|spec)\.|^test_|_test\.(?:py|go)$")
 # Copied on purpose and checked as copies elsewhere: contract fixtures and the vendored schemas in contracts/.
 SKIP_DIRS = frozenset({"node_modules", "fixtures"})
 TOKEN = re.compile(

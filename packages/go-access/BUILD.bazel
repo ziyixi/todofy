@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/go-access:__subpackages__"])
+
+# Shared Go Cloudflare Access assertion verifier used by public and private VPS services.
+go_library(
+    name = "go-access",
+    srcs = ["access.go"],
+    importpath = "github.com/ziyixi/todofy/packages/go-access",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "go_access_test",
+    srcs = ["access_test.go"],
+    data = ["//packages/py-access/testdata:access-cases.json"],
+    env = {
+        "ACCESS_CASES": "$(rootpath //packages/py-access/testdata:access-cases.json)",
+    },
+    deps = [":go-access"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":go_access_test"],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files()

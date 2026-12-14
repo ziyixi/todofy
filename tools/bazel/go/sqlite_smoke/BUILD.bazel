@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/bazel/go:__pkg__"])
+
+# Verifies pure-Go (no cgo) modernc.org/sqlite builds cleanly and includes FTS5 + VACUUM INTO.
+go_test(
+    name = "sqlite_smoke_test",
+    srcs = ["sqlite_test.go"],
+    pure = "on",
+    deps = ["@org_modernc_sqlite//:sqlite"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":sqlite_smoke_test"],
+)
+
+source_audit_files()

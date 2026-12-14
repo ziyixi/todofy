@@ -340,5 +340,48 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(sorted(imported - set(sys.stdlib_module_names) - {"__future__"}), [])
 
 
+class SharedVectorsTests(unittest.TestCase):
+    """Runs the cross-language JSON vectors shared with packages/go-jobkit."""
+
+    def test_shared_jobkit_vectors(self):
+        path = Path(os.environ.get("JOBKIT_CASES", Path(__file__).parents[1] / "testdata" / "jobkit-cases.json"))
+        vectors = json.loads(path.read_text(encoding="utf-8"))
+        for tc in vectors["origins"]:
+            with self.subTest(section="origins", origin=tc["origin"]):
+                if tc["valid"]:
+                    jobkit.StorageObjects(tc["origin"], KEY)
+                else:
+                    with self.assertRaisesRegex(jobkit.JobError, "^storage_origin_invalid$"):
+                        jobkit.StorageObjects(tc["origin"], KEY)
+        for tc in vectors["codes"]:
+            with self.subTest(section="codes", code=tc["code"]):
+                if tc["valid"]:
+                    jobkit.declare_codes({tc["code"]: tc["meaning"]})
+                else:
+                    with self.assertRaises(ValueError):
+                        jobkit.declare_codes({tc["code"]: tc["meaning"]})
+        for tc in vectors["retry_delays"]:
+            with self.subTest(section="retry_delays", case=tc):
+                headers = {"retry-after": tc["retry_after"]} if tc["retry_after"] else {}
+                got = jobkit.retry_delay(jobkit.Response(tc["status"], headers), tc["attempt"], tc["max_delay"])
+                self.assertEqual(got, tc["expect_seconds"])
+        for tc in vectors["content_hashes"]:
+            with self.subTest(section="content_hashes", name=tc["name"]):
+                data = tc["fill"].encode() * tc["repeat"]
+                self.assertEqual(jobkit.content_hash(data), tc["expect_hex"])
+        for tc in vectors["storage_errors"]:
+            with self.subTest(section="storage_errors", case=tc):
+                store = jobkit.StorageObjects(ORIGIN, KEY, transport=Storage(tc["statuses"]), sleep=lambda _: None)
+                with self.assertRaisesRegex(jobkit.JobError, f"^{tc['expect_code']}$"):
+                    if tc["op"] == "put_alone":
+                        store.put("b/manifest.json", b"{}", alone=True)
+                    elif tc["op"] == "keys":
+                        store.keys("a/")
+                    elif tc["op"] == "read":
+                        store.read("a/missing", 10)
+                    else:
+                        raise AssertionError(f"unknown op {tc['op']}")
+
+
 if __name__ == "__main__":
     unittest.main()

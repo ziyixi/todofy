@@ -1,6 +1,7 @@
 """The Access assertion check for both callers: what is admitted, what is refused, key outages and policy files."""
 
 import json
+import os
 import pathlib
 import tempfile
 import time
@@ -208,6 +209,70 @@ class PolicyFileTests(unittest.TestCase):
             with self.subTest(content=content[:40]):
                 self.path.write_bytes(content)
                 self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
+
+
+class SharedVectorsTests(unittest.TestCase):
+    """Runs the cross-language JSON vectors shared with packages/go-access."""
+
+    def test_shared_access_vectors(self):
+        default_path = pathlib.Path(__file__).parents[1] / "testdata" / "access-cases.json"
+        path = pathlib.Path(os.environ.get("ACCESS_CASES", str(default_path)))
+        vectors = json.loads(path.read_text(encoding="utf-8"))
+        for tc in vectors["policy_validation"]:
+            with self.subTest(section="policy_validation", case=tc["name"]):
+                if tc["valid"]:
+                    access.AccessVerifier(
+                        tc["issuer"], tc["audience"], caller=tc["caller"], client_digest=tc["client_digest"]
+                    )
+                else:
+                    with self.assertRaises(ValueError):
+                        access.AccessVerifier(
+                            tc["issuer"], tc["audience"], caller=tc["caller"], client_digest=tc["client_digest"]
+                        )
+        with tempfile.TemporaryDirectory() as tmp:
+            policy_path = pathlib.Path(tmp) / "policy.json"
+            for tc in vectors["policy_files"]:
+                with self.subTest(section="policy_files", case=tc["name"]):
+                    policy_path.write_text(tc["content"], encoding="utf-8")
+                    got = access.policy_verifier(policy_path, caller=tc["caller"])
+                    self.assertEqual(got is not None, tc["valid"])
+        now = int(time.time())
+        for tc in vectors["token_cases"]:
+            with self.subTest(section="token_cases", case=tc["name"]):
+                digest = fx.client_digest(vectors["client_name"]) if tc.get("pin_client_digest") else None
+                verifier = access.AccessVerifier(
+                    vectors["issuer"],
+                    vectors["audience"],
+                    caller=tc["caller"],
+                    client_digest=digest,
+                    jwks_client=fx.LocalKeys(),
+                )
+                token_caller = tc.get("token_caller", tc["caller"])
+                claims = {
+                    "iss": vectors["issuer"],
+                    "aud": [vectors["audience"]],
+                    **({"common_name": vectors["client_name"]} if token_caller == "service" else {}),
+                    **tc.get("claims", {}),
+                }
+                if "exp_offset" in tc:
+                    claims["exp"] = now + tc["exp_offset"]
+                if "iat_offset" in tc:
+                    claims["iat"] = now + tc["iat_offset"]
+                if "nbf_offset" in tc:
+                    claims["nbf"] = now + tc["nbf_offset"]
+                headers = {"kid": tc["kid"]} if "kid" in tc else None
+                token = fx.assertion(
+                    caller=token_caller,
+                    key=OTHER if tc.get("wrong_key") else fx.KEY,
+                    headers=headers,
+                    drop=tuple(tc.get("drop", ())),
+                    **claims,
+                )
+                if tc["expect"] == "allow":
+                    verifier.verify(token)
+                else:
+                    with self.assertRaises(access.InvalidAccessTokenError):
+                        verifier.verify(token)
 
 
 if __name__ == "__main__":
