@@ -1,8 +1,9 @@
 # A private application's review sampling, rules and pack tally
 
 Branch: claude/project-thread-dxoeip
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -17,11 +18,12 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Merge the private PR, point the gitlink at its squash commit, merge this one.
+- None. The private PR merged; the gitlink points at its squash commit. What to look at after the release is in the
+  private repository's own follow-up notes.
 
 ## Merge order
 
-After the private PR.
+After the private PR (merged).
 
 ## Evidence
 
