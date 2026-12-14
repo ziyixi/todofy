@@ -13,10 +13,10 @@ research = ["pandas", "pyarrow"]
 
 [tool.uv]
 package = false
-required-version = "==0.13.4"
+required-version = "==0.13.14"
 constraint-dependencies = [
   "cryptography==50.0.2",
-  "fastapi==0.141.1",
+  "fastapi==0.167.0",
   "httpx==0.29.0",
   "jeepney==0.9.0",
   "jinja2==3.1.6",
@@ -38,7 +38,7 @@ constraint-dependencies = [
   "shellcheck-py==0.11.0.1",
   "types-protobuf==7.35.1.20260827",
   "types-pyyaml==6.0.12.20261206",
-  "uvicorn==0.52.4",
+  "uvicorn==0.56.0",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]
