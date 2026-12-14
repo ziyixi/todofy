@@ -33,6 +33,30 @@ export function ruleCases(): void {
   // ---- 4.2 #3, #4: item and rule -----------------------------------------------------------------------------
 
   describe('the rule that applies to the item', () => {
+    it('carries what a code change for the item may name, from the repository layout Home last read', async () => {
+      const h = await ready();
+      const item = newItem(h, 'synthetic_backup_late');
+      const scope = () => {
+        const view = h.guard.agentItem('ops', item.id, ROUND + HOUR);
+        if (!view.ok) throw new Error(view.code);
+        return view.fix_scope;
+      };
+      expect(scope()).toBeNull();
+      const top = { checked_at: ROUND, tried_at: ROUND, failures: 0, truncated: false, policy: '' };
+      h.docs.putDoc(
+        'repo_layout',
+        {
+          version: 1,
+          configured: true,
+          entries: { '': { ...top, paths: ['mail-hero', 'synthetic'] } },
+          next_read_at: 0,
+          consecutive_failures: 0,
+        },
+        ROUND,
+      );
+      expect(scope()).toEqual({ root: 'mail-hero', paths: ['mail-hero'], truncated: false });
+    });
+
     it("runs the t1_op rule's operation on the item and waits for its verification", async () => {
       const h = await ready();
       const lease = await checkIn(h);

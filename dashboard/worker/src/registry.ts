@@ -28,6 +28,7 @@ import {
   ACTIONS_CALLS_PER_TICK,
   CHANGES_CALLS_PER_TICK,
   DRIFT_CALLS_PER_TICK,
+  LAYOUT_CALLS_PER_TICK,
   VIEW_BODY_BUDGET,
   VIEW_BODY_PER_SOURCE,
   VIEW_BUDGET_SOURCES,
@@ -1419,7 +1420,7 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
  * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
- * read (at most CHANGES_CALLS_PER_TICK).
+ * read (at most CHANGES_CALLS_PER_TICK), the repository layout's read (at most LAYOUT_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
@@ -1433,7 +1434,8 @@ export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
     2 * canaries +
     DRIFT_CALLS_PER_TICK +
     ACTIONS_CALLS_PER_TICK +
-    CHANGES_CALLS_PER_TICK
+    CHANGES_CALLS_PER_TICK +
+    LAYOUT_CALLS_PER_TICK
   );
 }
 

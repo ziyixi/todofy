@@ -10,3 +10,11 @@ how its application names and marks copies, and how it calls its cleanup. Its ow
 ```sh
 bazel test //tools/backup-contract:check
 ```
+
+The cases file (`cases.json`) is built, never committed. Under Bazel it sits beside `implementations.json`. An
+application's own test run outside Bazel (its `vitest run`) reads the last built one instead, so
+build it first and again after `BackupRetention.lean` changes; a file from an older statement is refused:
+
+```sh
+bazel build //contracts/backup-retention-v1:cases   # writes bazel-bin/contracts/backup-retention-v1/cases.json
+```

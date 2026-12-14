@@ -91,7 +91,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1) and the merges of one watched path (§4.2), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one tree of the repository's layout (§4.3), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -166,6 +166,26 @@ It is information, never a warning: the digest has no item for it. The brief lis
 `infra_changes`), `unavailable` after two failed reads in a row, or two of one path (the other paths' reads succeed
 between its tries), or while a path is unread for 12 hours, `not_configured`
 without the token, and a full read whose window holds one reports even when no reason is listed.
+
+### 4.3 Repository layout for fix scopes
+
+The ops round cannot read the repository, and Home approves a code change itself only when its scope touches no guarded
+path (§11, approval by the policy; §14). So that the round can still name such a scope, a tick makes at most one more
+GET with the same token and repository (`LAYOUT_CALLS_PER_TICK`, in `outboundPerTick()`,
+[`repo-layout.ts`](../worker/src/repo-layout.ts)): `main`'s top-level tree, or the whole tree (`main:<dir>`, recursive)
+of one top-level directory that is named like a rule's item source and holds a guarded path without being guarded
+whole; of those not read for six hours (a directory's also as soon as the policy's hash changed), the one tried least
+recently. Nothing is read without the token or a loaded policy. Of an answer, read up to 1 MiB without following
+redirects, Home keeps only the top-level directories' names and, per such directory, its split: the directory broken
+down along the way to its guarded paths into the files and directories that touch none (at most 128, sorted,
+`truncated` past that), with the policy hash it was split under; never a SHA, a size or a URL. A directory `main` lacks
+is kept as absent. A failed read waits as §4.1's do.
+
+The agent's `readItem` carries the result as `fix_scope` for the item's app (its source): the directory itself when it
+holds no guarded path, nothing when the policy guards it whole, otherwise the kept split with every path checked against
+the policy again (one a newer guarded path touches is left out until the next read). It is null without a policy, a
+directory of the app's name or a layout read within two days. It is information only: approval still checks the
+scope the plan names, and the fix run's gate and the merged-commit check still refuse a guarded file.
 
 ## 5. Scheduled decisions
 
@@ -484,7 +504,8 @@ numbers, timestamps and ids only, by ops-v1's formats.
 **Approval by the policy.** With the private policy's `fix_run.auto_approve`, Home approves a code change itself, so no
 code fix waits for the owner: the recommendation of a plan that is a code change touching no guarded path, on an item
 that is neither of the security class nor the self-test, while the agent mode is `allow_t1`, at most
-`attempts.max_per_item_rule` times per item within `attempts.window_days`. It approves on escalation, and again at a fix
+`attempts.max_per_item_rule` times per item within `attempts.window_days` (the round takes the scope from the item's
+`fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, and again at a fix
 run's `readFixes` inside its window for the items a run gave back; past the bound the item stays with the owner. The
 approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
 `private/ops/prompts/fix-run.md`) first checks whether development caused the signal (a release, an open pull request,
@@ -833,7 +854,8 @@ and, for what only Home takes, Home's relative path. Nothing calls it until Pers
 | `owner` | `readBrief` (ops_brief), `readItem` (ops_item_get), `decide` (ops_decide), `command` (ops_command), `resetSelftest` (ops_selftest) |
 
 `readItem` answers each connection its own view: the agent the item with its evidence, the rule that applies, the
-attempts it leaves, its newest runs and the owner's note; the owner the plan (conclusion, cause, options), the options
+attempts it leaves, its newest runs, the owner's note and `fix_scope`, what a code change may name and Home still
+approve itself (§4.3); the owner the plan (conclusion, cause, options), the options
 it may approve and, while the command switch allows an approval, a fresh decision token, and beside them `detail`, the
 item as the agent reads it (evidence, times, attempts, the rule that applies, the newest runs): every item in full, a
 security item too, which takes no token and each of whose options is `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,

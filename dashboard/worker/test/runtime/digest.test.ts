@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
-import { fixture } from './harness.ts';
+import { agentPolicyBindings, fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
 import { ACTIONS_ENABLED_WORKFLOWS } from '../../src/github-actions.ts';
 
@@ -298,6 +298,36 @@ describe('GitHub Actions on main', () => {
       url('personal-cloud-reconcile.yml'),
     ]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
+  });
+
+  it("reads main's top-level tree once the ops policy is loaded, and keeps only the directories' names", async () => {
+    h = await startFlows({
+      queueProbe: true,
+      bindings: {
+        ...(await agentPolicyBindings()),
+        CANARY_UTC_HOUR: '23',
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      },
+    });
+    // src/repo-layout.ts treeUrl's top level (its module reaches Workers-only types, so the Node suite does not import it).
+    const top = `https://api.github.com/repos/${REPOSITORY}/git/trees/main`;
+    h.routes.set(top, () =>
+      Response.json({
+        sha: 'd'.repeat(40),
+        tree: [
+          { path: 'mail-hero', type: 'tree', sha: 'e'.repeat(40) },
+          { path: 'README.md', type: 'blob', sha: 'f'.repeat(40), size: 3 },
+        ],
+        truncated: false,
+      }),
+    );
+    await h.tick('2026-09-29T10:00:00Z');
+    expect(h.outboundLog.filter((sent) => sent.includes('/git/trees/'))).toEqual([top]);
+    expect(await (await h.queue()).probeDoc('repo_layout')).toMatchObject({
+      configured: true,
+      entries: { '': { paths: ['mail-hero'], failures: 0 } },
+    });
   });
 
   it('reads the CI and infrastructure merges one watched path a tick, keeps them for the brief, and reports no item', async () => {
