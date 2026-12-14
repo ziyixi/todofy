@@ -20,12 +20,18 @@ package dashboard.mcp.v1;
 import "common/wire/v1/wire.proto";
 import "dashboard/ui/v1/attention.proto";
 import "dashboard/ui/v1/home_view.proto";
+import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/field_behavior.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "HomeServiceProto";
 option java_package = "science.ziyixi.dashboard.mcp.v1";
+option (common.wire.v1.formats) = {
+  name: "EntryId"
+  pattern: "[a-z][a-z0-9-]{0,31}"
+  description: "A Home registry entry's id; an ops-v1 entry's is its app's ops-v1 name."
+};
 
 // The private HomeApi entrypoint; reads only HomeState's existing cached projection.
 service HomeService {
@@ -33,6 +39,37 @@ service HomeService {
   rpc ReadHome(ReadHomeRequest) returns (ReadHomeResponse);
   // Current cached account usage projection across Free and Paid quota windows.
   rpc ReadUsage(ReadUsageRequest) returns (ReadUsageResponse);
+  // One app's last ops-v1 status as Home cached it: its counters, modes, signals and guard, the numbers and codes
+  // ReadHome's entries summarize into a level and one metric. It calls no app.
+  rpc ReadAppStatus(ReadAppStatusRequest) returns (ReadAppStatusResponse);
+}
+
+// The entry to read.
+message ReadAppStatusRequest {
+  // A registry entry id, as ReadHome's entries name it.
+  string entry = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EntryId"
+  ];
+}
+
+// One entry's cached status. Counters, modes and signals are content-free numbers and codes (ops-v1).
+message ReadAppStatusResponse {
+  // When Home built this answer.
+  string generated_at = 1 [(google.api.field_behavior) = REQUIRED];
+  // The Home release that read the cached state.
+  string build = 2 [(google.api.field_behavior) = REQUIRED];
+  // The entry's last status() attempt and last successful answer, as the ops view shows them; null when the registry
+  // has no entry of that id whose status Home reads.
+  optional dashboard.ui.v1.AppDetail app = 3 [(google.api.field_behavior) = REQUIRED];
+  // Every entry whose status Home reads, in registry order: what `entry` may name.
+  repeated string entries = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "EntryId"
+      max_items: 64
+    }
+  ];
 }
 
 // Empty input for ReadUsage.

@@ -217,17 +217,32 @@ export interface OpsInputs {
   readonly statuses: Readonly<Record<string, StatusDoc>>;
 }
 
-/**
- * The ops view: the guard, the canary, the digest and one card per app whose status Home reads, an ops_v1 entry's (its
- * Ops entrypoint) and a public_http entry's whose probe answers an OpsStatus (`body: 'ops_v1'`).
- */
+/** The ops view: the guard, the canary, the digest and one card per app whose status Home reads (appDetails). */
 export function opsResponse(
   base: ShellFields,
   { guard, canary, digest, statuses }: OpsInputs,
   registry: RegistryDef = REGISTRY,
 ): OpsView {
   const flow = registry.flows.find((f) => f.canary !== null);
-  const apps = registry.entries
+  return {
+    name: VIEW_NAMES.ops,
+    ...base,
+    guard,
+    canary: { ...canary, id: flow?.canary?.id ?? 'mail-todofy' },
+    digest,
+    apps: appDetails(statuses, registry),
+  };
+}
+
+/**
+ * One card per entry whose status Home reads, in registry order: an ops_v1 entry's (its Ops entrypoint) and a
+ * public_http entry's whose probe answers an OpsStatus (`body: 'ops_v1'`). The ops view and HomeService.ReadAppStatus.
+ */
+export function appDetails(
+  statuses: Readonly<Record<string, StatusDoc>>,
+  registry: RegistryDef = REGISTRY,
+): AppDetail[] {
+  return registry.entries
     .filter(
       (entry) =>
         entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1'),
@@ -244,14 +259,6 @@ export function opsResponse(
         status_at: isoOrNull(doc?.status_at),
       };
     });
-  return {
-    name: VIEW_NAMES.ops,
-    ...base,
-    guard,
-    canary: { ...canary, id: flow?.canary?.id ?? 'mail-todofy' },
-    digest,
-    apps,
-  };
 }
 
 // ---- serialization ---------------------------------------------------------------------------------

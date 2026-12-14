@@ -121,6 +121,10 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
   什么都没变时不留。主人不批准任何事。
 - `cloud_status({})` 返回 Home 的缓存服务状态和当前未关闭提醒。核对 `generated_at`、各项 `checked_at` 及 `refresh`
   时间；返回成功不说明来源刚刷新。工具不会刷新服务、关闭提醒或改变降载。
+- `cloud_app_status({app})` 读一个应用在 Home 缓存的完整 ops-v1 状态：全部计数（counters）、开关（modes）、当前信号、
+  降载和最近备份，`app` 用 `cloud_status` 里条目的 `id`。要核对某个应用的新计数或信号时用它，不必登录 Home 网页。
+  `app` 为 null 表示 Home 不读这个条目的状态，`entries` 列出可读的条目。它同样不调用应用、不刷新；核对 `checked_at`
+  与 `status_at`。
 - `connection_status({})` 检查连接和 ChatGPT 侧的订阅投递状态。`send_test_event` 只用于验证 ChatGPT 事件连接，
   在 Claude 中不要调用。
 

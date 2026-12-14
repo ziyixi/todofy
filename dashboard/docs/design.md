@@ -401,6 +401,11 @@ occurrences above the saved sequence, at most 256 in sequence order; a cursor ah
 not an event history: a short-lived condition recovered between reads is not replayed. Missing control capacity and
 stale evidence remain explicit.
 
+`HomeApi.readAppStatus({entry})` answers one entry's card of the ops view (`AppDetail`): its last status attempt and
+last successful ops-v1 answer with every counter, mode, signal and guard, which readHome's entries reduce to a level
+and one metric. `app` is null for an id Home reads no status for, and `entries` lists the ids it does. It reads the
+stored statuses only and calls no app.
+
 ## 10. Checks and release
 
 `bazel test //dashboard:check` covers the original unit, UI, runtime, CPU, tooling, compiler, lint and budget checks.
