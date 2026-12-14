@@ -183,11 +183,23 @@ unittest_test(
     deps = ["//tools/vps-bootstrap:repair_gate"],
 )
 
+unittest_test(
+    name = "test_connector_upgrade",
+    srcs = ["test_connector_upgrade.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_connector_upgrade"],
+    deps = ["//tools/vps-bootstrap:connector_upgrade"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_binaries",
         ":test_bootstrap",
+        ":test_connector_upgrade",
         ":test_node_address",
         ":test_observer_policy",
         ":test_reader",

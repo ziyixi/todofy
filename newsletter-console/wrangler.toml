@@ -45,4 +45,4 @@ ACCESS_AUDIENCE = "75d9c94147c7b2e435fbe456afca104a3524af1b107e1f79daaa1a34d3ac8
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # Newsletter's read path (/api/newsletter/v1/) lives on the platform runtime host, behind the console's own Access
 # application; generated from config/cloud.toml.
-NEWSLETTER_ORIGIN = "https://platform-runtime.ziyixi.science"
+NEWSLETTER_ORIGIN = "https://platform-services.ziyixi.science"

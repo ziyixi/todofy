@@ -214,6 +214,11 @@ def platform_identity(profile: dict, resources: dict) -> str:
         "platform_zone": profile["zone"],
         "fleet_hostname": profile["platform_hostname"],
         "platform_runtime_hostname": profile["vps"]["platform_runtime_host"],
+        **(
+            {"platform_services_hostname": profile["vps"]["platform_services_host"]}
+            if "platform_services_host" in profile["vps"]
+            else {}
+        ),
         "platform_k3s_api_hostname": profile["vps"]["k3s_api_host"],
         "platform_access_team": profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com"),
     }
@@ -333,15 +338,16 @@ def worker_replacements(name: str, profile: dict, hosts: list[str], variables: d
         replacements["PUBLIC_HOST"] = hosts[0]
     if name == "mail-hero":
         replacements["WEBHOOK_ALLOWED_HOSTS"] = "daily." + profile["zone"]
+    services_host = profile["vps"].get("platform_services_host", profile["vps"]["platform_runtime_host"])
     if name == "model-router":
-        replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + services_host
     if name == "home":
         # The deployment daemon's signed operations method (dashboard/worker/src/platform-ops-client.ts).
         replacements["PLATFORM_OPS_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
     if name == "newsletter-console":
-        # Newsletter's read path on the platform runtime host, gated by the console's own Access application, and
+        # Newsletter's read path on the data-plane tunnel host, gated by the console's own Access application, and
         # the public pages the console links to (Fleet for the host, Model Router for each model call's requests).
-        replacements["NEWSLETTER_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        replacements["NEWSLETTER_ORIGIN"] = "https://" + services_host
         replacements["FLEET_URL"] = "https://fleet." + profile["zone"] + "/"
         replacements["MODEL_ROUTER_URL"] = "https://models." + profile["zone"] + "/"
     if name == "fleet":

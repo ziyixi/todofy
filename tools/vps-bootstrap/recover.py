@@ -30,6 +30,9 @@ RUNTIME_NAMES = {"platform-runtime", "platform-runtime-config", "platform-releas
 # Host files added after a host's original install; its installed bundle has no copy to compare.
 LATER_HOST_FILES = {
     "personal-cloud-systemd-observer-v1",
+    "cloudflared-platform@.service",
+    "cloudflared-platform-upgrade.path",
+    "cloudflared-platform-upgrade.service",
     node_address.UNIT,
     node_address.NETWORK_MANAGER,
     node_address.RESOLV_CONF,

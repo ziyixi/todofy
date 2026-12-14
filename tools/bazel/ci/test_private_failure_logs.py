@@ -18,6 +18,8 @@ import private_failure_logs as logs
 
 KEY = hashlib.sha1(b"synthetic private tree").hexdigest()
 OTHER_KEY = hashlib.sha256(b"another synthetic private tree").hexdigest()
+SALT = hashlib.sha256(b"synthetic private failure logs salt").hexdigest()
+OTHER_SALT = hashlib.sha256(b"another synthetic failure logs salt").hexdigest()
 REVISION = hashlib.sha1(b"synthetic private commit").hexdigest()
 SECRET_LINE = "FAIL: @@+local_repository+private//synthetic/hidden:case_test"
 
@@ -109,6 +111,34 @@ class Seal(unittest.TestCase):
                 self.assertFalse(self.kept.exists())
                 self.assertFalse(self.output.exists())
 
+    def test_salted_seal_requires_both_tree_key_and_256bit_salt(self):
+        code, out, err = self.run_main(
+            {logs.KEY_VARIABLE: KEY, logs.SALT_VARIABLE: SALT, logs.REVISION_VARIABLE: REVISION}
+        )
+        self.assertEqual((code, out, err), (0, "PRIVATE_FAILURE_LOGS_SEALED files=2\n", ""))
+        data = self.output.read_bytes()
+        self.assertTrue(data.startswith(logs.MAGIC_V2))
+        self.assertNotIn(SALT.encode(), data)
+        self.assertNotIn(b"synthetic", data)
+        revision, bundle = logs.open_sealed(data, KEY.encode(), salt=SALT)
+        self.assertEqual(revision, REVISION)
+        self.assertEqual(
+            files_of(bundle),
+            {"attempts.log": b"synthetic attempt line\n", "bazel.log": (SECRET_LINE + "\n").encode()},
+        )
+        for bad_key, bad_salt in ((KEY.encode(), None), (KEY.encode(), OTHER_SALT), (OTHER_KEY.encode(), SALT)):
+            with self.assertRaises(logs.Failure) as caught:
+                logs.open_sealed(data, bad_key, salt=bad_salt)
+            self.assertEqual(caught.exception.code, logs.MAC_MISMATCH)
+
+    def test_invalid_salt_refuses_and_removes_unsealed_output(self):
+        self.assertEqual(
+            self.run_main({logs.KEY_VARIABLE: KEY, logs.SALT_VARIABLE: "not-hex", logs.REVISION_VARIABLE: REVISION}),
+            (1, "", logs.KEY_INVALID + "\n"),
+        )
+        self.assertFalse(self.kept.exists())
+        self.assertFalse(self.output.exists())
+
     def test_an_existing_output_is_never_overwritten(self):
         self.output.write_text("earlier")
         code, out, err = self.run_main({logs.KEY_VARIABLE: KEY, logs.REVISION_VARIABLE: REVISION})
@@ -139,6 +169,27 @@ class Seal(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((target / "bazel.log").read_text(), SECRET_LINE + "\n")
         self.assertNotIn("synthetic", result.stdout + result.stderr)
+
+        # Also verify salted v2 round-trip when the private commit includes ci/failure_logs_salt.hex.
+        (repository / "ci").mkdir()
+        (repository / "ci/failure_logs_salt.hex").write_text(SALT + "\n")
+        subprocess.run([*git, "add", "ci/failure_logs_salt.hex"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "synthetic salt"], check=True)
+        v2_rev = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        v2_tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
+        self.kept.mkdir()
+        (self.kept / "bazel.log").write_text(SECRET_LINE + "\n")
+        v2_out = self.root / "sealed-v2.bin"
+        logs.seal(self.kept, v2_out, v2_tree.encode(), v2_rev, salt=SALT)
+        v2_target = self.root / "opened-v2"
+        v2_res = subprocess.run(
+            [sys.executable, str(helper), str(v2_out), str(v2_target), "--repository", str(repository)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(v2_res.returncode, 0, v2_res.stderr)
+        self.assertEqual((v2_target / "bazel.log").read_text(), SECRET_LINE + "\n")
 
 
 class Format(unittest.TestCase):

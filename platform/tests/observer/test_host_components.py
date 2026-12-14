@@ -42,6 +42,29 @@ class HostComponentTests(unittest.TestCase):
             with patch.object(host_components, "CONNECTOR_MAX_BYTES", 8):
                 self.assertEqual(host_components.connector_state(pinned, binary), "unknown")
 
+    def test_the_connector_directory_resolves_active_ab_slot_and_falls_back_to_legacy_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old_bytes = b"old connector build"
+            new_bytes = b"new connector build"
+            old_sha = hashlib.sha256(old_bytes).hexdigest()
+            new_sha = hashlib.sha256(new_bytes).hexdigest()
+            # Pre-A/B host: no active-slot file, only legacy cloudflared binary.
+            (root / "cloudflared").write_bytes(old_bytes)
+            self.assertEqual(host_components.connector_state(old_sha, root), "current")
+            self.assertEqual(host_components.connector_state(new_sha, root), "outdated")
+            # A/B host: active-slot points to slot b while slot a holds the previous build.
+            (root / "slots/a").mkdir(parents=True)
+            (root / "slots/b").mkdir(parents=True)
+            (root / "slots/a/cloudflared").write_bytes(old_bytes)
+            (root / "slots/b/cloudflared").write_bytes(new_bytes)
+            (root / "active-slot").write_text("b\n", encoding="utf-8")
+            self.assertEqual(host_components.connector_state(new_sha, root), "current")
+            self.assertEqual(host_components.connector_state(old_sha, root), "outdated")
+            # Invalid active-slot name fails closed as unknown.
+            (root / "active-slot").write_text("../etc\n", encoding="utf-8")
+            self.assertEqual(host_components.connector_state(new_sha, root), "unknown")
+
     def versions(self, value):
         resource = patch.object(host_components, "files")
         files = resource.start()

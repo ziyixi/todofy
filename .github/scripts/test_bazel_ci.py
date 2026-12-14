@@ -1889,6 +1889,73 @@ exec "$SYNTHETIC_GIT" "$@"
                         ),
                     )
 
+    def test_private_ops_inventory_check_runs_on_branch_pushes_only(self):
+        """The pinned private revision's ops inventory check reads this tree's app.toml files on branch pushes, never on
+        main or a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes
+        through."""
+        name = "Check the ops inventory against the apps' declared signals"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        matching = [index for index, step in enumerate(steps) if step.get("name") == name]
+        self.assertEqual(len(matching), 1)
+        index = matching[0]
+        step = steps[index]
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
+        for key in ("env", "with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        self.assertIn("[ ! -f private/ops/check_inventory.py ]", step["run"])
+        self.assertEqual(step["run"].count("python3 private/ops/check_inventory.py --parent ."), 1)
+        checkout = next(
+            position for position, entry in enumerate(steps) if entry.get("with", {}).get("path") == "private"
+        )
+        setup = next(
+            position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
+        )
+        self.assertLess(checkout, index)
+        self.assertLess(index, setup)
+
+        # A python3 stub first on PATH stands in for the check: the step's job is only the guard and passing the
+        # verdict through.
+        for code in (None, 0, 1, 2):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                work = temporary / "work"
+                work.mkdir()
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                stub = tools / "python3"
+                stub.write_text(
+                    "#!/bin/sh\n"
+                    f'echo "python3 $*" >> "{calls}"\n'
+                    "echo 'synthetic inventory verdict'\n"
+                    f"exit {code or 0}\n"
+                )
+                stub.chmod(0o755)
+                if code is not None:
+                    (work / "private/ops").mkdir(parents=True)
+                    (work / "private/ops/check_inventory.py").write_text("")
+                # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=work,
+                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                logged = calls.read_text().splitlines() if calls.exists() else []
+                if code is None:
+                    expected = (0, "The pinned private revision has no ops inventory check.\n", "", [])
+                else:
+                    expected = (
+                        code,
+                        "synthetic inventory verdict\n",
+                        "",
+                        ["python3 private/ops/check_inventory.py --parent ."],
+                    )
+                self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
+
     def test_private_fix_run_gate_runs_main_pins_gate_on_branch_pushes_and_fails_a_fix_branch_without_it(self):
         """The fix-run gate checks every branch push against the merge base, with no secret, token or input in its
         script. The gate that runs is the one of the private revision the base pins (the baseline checkout when the
@@ -2314,7 +2381,8 @@ exec "$SYNTHETIC_GIT" "$@"
     OPEN_SEALED = (
         "import io, json, sys, tarfile\n"
         "import private_failure_logs as logs\n"
-        "revision, bundle = logs.open_sealed(open(sys.argv[1], 'rb').read(), sys.argv[2].encode())\n"
+        "salt = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None\n"
+        "revision, bundle = logs.open_sealed(open(sys.argv[1], 'rb').read(), sys.argv[2].encode(), salt=salt)\n"
         "with tarfile.open(fileobj=io.BytesIO(bundle), mode='r:gz') as archive:\n"
         "    files = {m.name: archive.extractfile(m).read().decode() for m in archive.getmembers()}\n"
         "print(json.dumps({'revision': revision, 'files': files}))\n"
@@ -2381,8 +2449,10 @@ exec "$SYNTHETIC_GIT" "$@"
                 data = sealed.read_bytes()
                 self.assertNotIn(b"synthetic", data)
                 self.assertNotIn(self.PRIVATE_TREE.encode(), data)
+                salt_file = ROOT / "private/ci/failure_logs_salt.hex"
+                salt_arg = salt_file.read_text().strip() if salt_file.is_file() else ""
                 opened = subprocess.run(
-                    [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE],
+                    [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE, salt_arg],
                     cwd=ROOT / "tools/bazel/ci",
                     env={key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
                     capture_output=True,
@@ -2668,7 +2738,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertNotIn("private_operation", inputs)
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access"],
+            ["observer-access", "services-tunnel-secret"],
         )
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
@@ -2776,7 +2846,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self,
     ):
         for name, job in self.jobs.items():
-            if name == "observer-access":
+            if name in ("observer-access", "services-tunnel-secret"):
                 self.assertEqual(job["permissions"]["id-token"], "write")
                 self.assertEqual(job["uses"], "./.github/workflows/private-release.yml")
                 self.assertNotIn("steps", job)
@@ -3209,7 +3279,7 @@ class PrivateLaneOnly(unittest.TestCase):
         # The private release left in CI: Observer workload access, the one private-release.yml caller.
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access"],
+            ["observer-access", "services-tunnel-secret"],
         )
 
     def test_the_pending_comparison_runs_for_main_pushes_and_fails_closed(self):

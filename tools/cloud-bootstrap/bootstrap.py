@@ -161,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
                 **captured_secrets(credentials, configured, fresh=args.mode == "fresh"),
             }
             private["connector_token"] = credentials["connector_token"]
+            if credentials.get("services_connector_token"):
+                private["services_connector_token"] = credentials["services_connector_token"]
             private["service_tokens"] = credentials.get("service_tokens", {})
             update_private(args.private_file, private, REPO)
             event("cloud_in_sync", inventory_updated=True)
@@ -177,12 +179,17 @@ def main(argv: list[str] | None = None) -> int:
         connector = private.get("connector_token", private.get("vps", {}).get("connector_token", ""))
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
+        services_connector = private.get(
+            "services_connector_token", private.get("vps", {}).get("services_connector_token", "")
+        )
+        if services_connector and not isinstance(services_connector, str):
+            raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
         # A fresh environment starts with one token; the release token can be narrowed later
         # (README "Cloudflare token 权限").
         configured.update({"CF_DEPLOY_TOKEN": configured.get("CF_API_TOKEN", "")})
         private["github_secrets"] = configured
         update_private(args.private_file, private, REPO)
-        vps = vps_credentials(private, configured, connector)
+        vps = vps_credentials(private, configured, connector, services_connector=services_connector or "")
         if args.output.exists():
             if read_document(args.output, REPO) != vps:
                 raise BootstrapError("VPS_PRIVATE_OUTPUT_MISMATCH")

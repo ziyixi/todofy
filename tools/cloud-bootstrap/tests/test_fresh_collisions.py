@@ -184,6 +184,75 @@ class FreshCollisions(unittest.TestCase):
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_HOSTNAME_CONFLICT"):
             self.hostname_guard(target, [page([]), page([]), page([{"domain": "*.example.invalid"}])])
 
+    def test_services_hostname_introduction_allows_managed_apps_and_refuses_others(self):
+        from fresh_collisions import SERVICES_HOSTNAME_APPS, refuse_hostname_conflicts
+
+        hostname = "platform-services.example.invalid"
+        target = {
+            "resource_changes": [
+                {
+                    "address": "cloudflare_dns_record.platform_services",
+                    "change": {"actions": ["create"], "after": {"name": hostname}},
+                },
+                {
+                    "address": "cloudflare_zero_trust_access_application.codex_gateway",
+                    "change": {
+                        "actions": ["update"],
+                        "before": {
+                            "id": "codex-app",
+                            "destinations": [{"type": "public", "uri": "runtime.invalid/api/codex/v1/*"}],
+                        },
+                        "after": {
+                            "id": "codex-app",
+                            "destinations": [
+                                {"type": "public", "uri": "runtime.invalid/api/codex/v1/*"},
+                                {"type": "public", "uri": f"{hostname}/api/codex/v1/*"},
+                            ],
+                        },
+                    },
+                },
+            ]
+        }
+        calls = []
+
+        def run(documents):
+            calls.clear()
+            responses = iter(documents)
+
+            def fetch(token, path, parameters):
+                calls.append((path, parameters))
+                return next(responses)
+
+            refuse_hostname_conflicts(
+                target,
+                "synthetic-private-token",
+                ACCOUNT,
+                ZONE,
+                hostname,
+                page_fetch=fetch,
+                dns_address="cloudflare_dns_record.platform_services",
+                app_addresses=SERVICES_HOSTNAME_APPS,
+            )
+
+        run(
+            [
+                page([]),
+                page([]),
+                page([{"id": "codex-app", "destinations": [{"type": "public", "uri": f"{hostname}/api/codex/v1/*"}]}]),
+            ]
+        )
+        self.assertEqual(len(calls), 3)
+        with self.assertRaisesRegex(BootstrapError, "PLATFORM_HOSTNAME_CONFLICT"):
+            run(
+                [
+                    page([]),
+                    page([]),
+                    page(
+                        [{"id": "other-app", "destinations": [{"type": "public", "uri": f"{hostname}/api/codex/v1/*"}]}]
+                    ),
+                ]
+            )
+
     def test_worker_domains_use_the_documented_single_page_exact_hostname_query(self):
         target = self.hostname_plan(dns_actions=["create"])
         self.hostname_guard(target, [page([]), {"success": True, "result": []}, page([])])

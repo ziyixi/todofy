@@ -14,7 +14,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
 | Selected GitHub and email-PIN identity providers (the apps here allow GitHub only) | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
-| Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |
+| Dedicated runtime and data-plane K3s Tunnels, CNAMEs and machine Access apps | `platform.tf` |
 | D1 databases and private R2 buckets | `storage.tf`; existence and identities, not application data |
 | Router request-body expiry | `storage.tf`; seven days in the request-body bucket. The backup bucket's lifecycle only aborts unfinished uploads: Router keeps its backups in code |
 | Retired resource transitions | `retired.tf`, paired with the guard's explicit retirement list |
@@ -42,9 +42,15 @@ admits only Home's service token. Its Tunnel rule sends the path to the same loo
 application's audience; the release API keeps its own application and credential. The token's credentials leave only
 through the encrypted one-time handoff, as the inference token's do.
 
-The KV store's machine API (`/api/kv/v1/*` on the runtime host) has its own path application, service token and
-non-identity policy. Its Tunnel rule sends the path to the KV store's loopback listener only with that application's
-audience, and its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
+The KV store's machine API (`/api/kv/v1/*`) has its own path application, service token and non-identity policy, and
+its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
+
+A dedicated data-plane K3s Tunnel (`platform_services`, CNAME on `platform_services_host`, credentials exported via
+`platform-services-bootstrap.hpke`) runs as an in-cluster Deployment (`platform/k3s/newsletter/services-tunnel.yaml`) and routes
+`/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
+application audiences. During cutover both the legacy runtime host and the data-plane host are listed as Access
+destinations so Workers can migrate without downtime while the host-level Tunnel keeps the control-plane routes
+(`/api/ops/v1/*`, the release daemon, and the Kubernetes API).
 
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can

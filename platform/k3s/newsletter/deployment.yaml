@@ -34,10 +34,8 @@ spec:
             - containerPort: 8080
               hostPort: 8765
               hostIP: 127.0.0.1
-            # The owner console's read-only listener; the platform tunnel's /api/newsletter/v1/ rule reaches it.
+            # The owner console's read-only listener; the data-plane K3s tunnel reaches it via Service/newsletter:8081.
             - containerPort: 8081
-              hostPort: 18767
-              hostIP: 127.0.0.1
               name: console
           envFrom:
             - secretRef:

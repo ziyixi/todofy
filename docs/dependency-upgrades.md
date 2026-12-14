@@ -49,6 +49,8 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | GitHub Actions in the release recipe | `worker-release.yml` and `.github/actions/` | Weekly run |
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
 | Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
+| Data-plane cloudflared image | `platform/k3s/newsletter/services-tunnel.yaml` tag + digest; `VPS deploy` rolls with `maxUnavailable: 0` | Renovate |
+| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together | Weekly run |
 
 Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
 library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the

@@ -65,13 +65,16 @@ unittest_test(
         "//infra:python_sources",
         "//infra:variables.tf",
         "//tools:repository_test_data",
+        "//tools/hpke-tool:hpke-tool",
     ],
+    env = {
+        "HPKE_TOOL_BIN": "$(rootpath //tools/hpke-tool:hpke-tool)",
+    },
     imports = [
         ".",
         "../scripts",
     ],
     modules = ["test_platform_export"],
-    target_compatible_with = ["@platforms//os:linux"],
     deps = ["//infra/scripts:platform_export"],
 )
 

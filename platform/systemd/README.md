@@ -1,12 +1,23 @@
 # Host boundary / 宿主边界
 
-Only standard K3s and the dedicated `cloudflared-platform.service` run as new host
-systemd services. The one-shot `personal-cloud-node-address.service` only creates K3s's
+Only standard K3s and the dedicated control-plane connector units (`cloudflared-platform@.service` A/B slots `a`/`b`,
+plus `cloudflared-platform-upgrade.path` and `cloudflared-platform-upgrade.service`, alongside legacy
+`cloudflared-platform.service` on pre-A/B hosts) run as new host systemd services. The one-shot
+`personal-cloud-node-address.service` only creates K3s's
 [fixed node address](../../tools/vps-bootstrap/README.md#fixed-node-address-and-dns) before K3s starts
 and leaves no process. Bootstrap renders their public units. It leaves the existing
 SSH Tunnel and other host units untouched. Daemon and observer both run from the
 same versioned platform image inside K3s; no host observer executable, Python
 runtime installation, account, long-lived Kubernetes token or timer is created.
+
+Host control-plane connector upgrades use a single-file controlled trigger directory
+(`/var/lib/personal-cloud/connector-upgrade/request.json`, watched by `cloudflared-platform-upgrade.path`). The
+oneshot helper validates a strict version and SHA-256, downloads the official binary into the inactive slot under
+`/usr/local/libexec/personal-cloud/slots/{a,b}/cloudflared`, starts the inactive `cloudflared-platform@{a,b}.service`
+on its dedicated loopback metrics port (`127.0.0.1:2001` for `a`, `127.0.0.1:2002` for `b`), requires both HTTP 200 on
+`/ready` and `cloudflared_tunnel_ha_connections >= 2` on `/metrics`, and only then flips `active-slot`, updates the
+compatibility copy `/usr/local/libexec/personal-cloud/cloudflared`, and stops the previous slot; any failed check stops
+and removes the candidate slot while leaving the active slot untouched.
 
 `platform-observer` is a five-minute CronJob with Forbid concurrency. Its main process keeps UID/GID 10001,
 no Linux capabilities, no privilege escalation, a read-only root filesystem and an
@@ -19,8 +30,9 @@ The main container's host metadata mounts are all read-only: `/proc/meminfo` and
 (Files: PID 1's file is the host network namespace, while the Pod's own `/proc/net/dev` shows only the Pod's
 interfaces), and the statvfs targets for the root and K3s filesystems, never read or listed: the public
 `/usr/lib/os-release` File (a file has no subtree or nested mounts) and the `/var/lib/rancher/k3s` Directory
-(K3s's agent and server state are root-only); and the platform connector's binary
-`/usr/local/libexec/personal-cloud/cloudflared` (File), which the observer only hashes against the image's pinned build.
+(K3s's agent and server state are root-only); and the platform connector's read-only directory `/usr/local/libexec/personal-cloud` (Directory), from which the
+observer reads `active-slot` (`a`/`b`) and hashes the active slot binary `slots/<slot>/cloudflared` (falling back to
+`cloudflared` on pre-A/B hosts) against the image's pinned build.
 Kernel-wide `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, the boot ID and, on ZFS, the world-readable
 `/proc/spl/kstat/zfs/arcstats` are the host's inside any Pod and need no mount.
 A standard init container from the same immutable image uses the host's existing UID65534 (`nobody`)

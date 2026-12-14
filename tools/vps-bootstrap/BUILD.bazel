@@ -32,6 +32,12 @@ py_library(
 )
 
 py_library(
+    name = "connector_upgrade",
+    srcs = ["connector_upgrade.py"],
+    imports = ["."],
+)
+
+py_library(
     name = "firewall",
     srcs = ["firewall.py"],
     imports = ["."],

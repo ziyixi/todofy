@@ -10,6 +10,12 @@ HOSTNAME_APPS = (
     'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
     "cloudflare_zero_trust_access_application.k3s_api",
 )
+# The managed Access applications that may gate paths on the data-plane services hostname (infra/platform.tf).
+SERVICES_HOSTNAME_APPS = (
+    "cloudflare_zero_trust_access_application.codex_gateway",
+    "cloudflare_zero_trust_access_application.kv_store",
+    'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
+)
 PAGE_SIZE = 50
 MAX_PAGES = 20
 ENDPOINTS = {
@@ -165,17 +171,25 @@ def refuse_conflicts(plan: dict, token: str, account: str, zone: str, *, page_fe
 
 
 def refuse_hostname_conflicts(
-    plan: dict, token: str, account: str, zone: str, hostname: str, *, page_fetch: PageFetch = list_page
+    plan: dict,
+    token: str,
+    account: str,
+    zone: str,
+    hostname: str,
+    *,
+    page_fetch: PageFetch = list_page,
+    dns_address: str = 'cloudflare_dns_record.platform["k3s-api"]',
+    app_addresses: tuple[str, ...] = HOSTNAME_APPS,
 ) -> None:
-    """Check the Kubernetes hostname only when its DNS or an Access destination for it is introduced. The managed
-    applications that may hold the hostname (HOSTNAME_APPS) are not conflicts, so one can hand it to the other."""
+    """Check a platform hostname only when its DNS or an Access destination for it is introduced. The managed
+    applications that may hold the hostname (app_addresses) are not conflicts, so one can hand it to another."""
     changes = {item.get("address"): item.get("change", {}) for item in plan.get("resource_changes", [])}
-    dns = changes.get('cloudflare_dns_record.platform["k3s-api"]', {})
-    apps = [changes.get(address, {}) for address in HOSTNAME_APPS]
+    dns = changes.get(dns_address, {})
+    apps = [changes.get(address, {}) for address in app_addresses]
     added = any(
         app.get("actions") in (["create"], ["update"])
-        and hostname in _domains(app.get("after") or {})
-        and hostname not in _domains(app.get("before") or {})
+        and hostname in {uri.partition("/")[0] for uri in _domains(app.get("after") or {})}
+        and hostname not in {uri.partition("/")[0] for uri in _domains(app.get("before") or {})}
         for app in apps
     )
     if dns.get("actions") != ["create"] and not added:

@@ -189,7 +189,7 @@ class BootstrapBoundaries(unittest.TestCase):
         )
         self.assertEqual(
             volumes["connector"]["hostPath"],
-            {"path": "/usr/local/libexec/personal-cloud/cloudflared", "type": "File"},
+            {"path": "/usr/local/libexec/personal-cloud", "type": "Directory"},
         )
         host_paths = [item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item]
         self.assertNotIn("/", host_paths)

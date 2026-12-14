@@ -963,7 +963,9 @@ def _access_rule(state: _Loading, app: str, raw: object) -> dict:
             route_path(path, f"{app}.access runtime path", wildcard=True).startswith("/api/"),
             f"{app}.access runtime path",
         )
-        rule["destinations"].append(state.profile["vps"]["platform_runtime_host"] + path)
+        services_host = state.profile["vps"].get("platform_services_host")
+        target_host = services_host or state.profile["vps"]["platform_runtime_host"]
+        rule["destinations"].append(target_host + path)
     return rule
 
 

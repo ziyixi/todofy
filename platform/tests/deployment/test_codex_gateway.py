@@ -401,8 +401,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
         environment = {item["name"]: item["value"] for item in container["env"] if "value" in item}
         self.assertEqual(environment["CODEX_HOME"], "/var/lib/newsletter-auth")
         self.assertNotIn("DATA_DIR", environment)
-        self.assertEqual(container["ports"][0]["hostIP"], "127.0.0.1")
-        self.assertEqual(container["ports"][0]["hostPort"], 18766)
+        self.assertEqual(container["ports"], [{"containerPort": 8080}])
         secrets = [item["valueFrom"]["secretKeyRef"] for item in container["env"] if "valueFrom" in item]
         self.assertEqual(secrets, [])
         self.assertNotIn("ACCESS_ISSUER", environment)

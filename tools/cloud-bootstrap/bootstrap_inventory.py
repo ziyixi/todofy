@@ -48,6 +48,9 @@ PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
     'cloudflare_dns_record.platform["runtime"]',
     'cloudflare_dns_record.platform["k3s-api"]',
+    "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
+    "cloudflare_zero_trust_tunnel_cloudflared_config.platform_services",
+    "cloudflare_dns_record.platform_services",
 }
 # Personal MCP's operations connections (infra/access.tf): created by IaC, like the Codex inference identity.
 OPERATIONS_ADDRESSES = {

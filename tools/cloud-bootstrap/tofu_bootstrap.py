@@ -22,7 +22,12 @@ from cloud_api import (
     request,
     verify_target,
 )
-from fresh_collisions import refuse_conflicts, refuse_hostname_conflicts
+from fresh_collisions import (
+    HOSTNAME_APPS,
+    SERVICES_HOSTNAME_APPS,
+    refuse_conflicts,
+    refuse_hostname_conflicts,
+)
 from generate import bootstrap_infra_files
 from private_input import BootstrapError
 from state_imports import adopt as import_state
@@ -180,14 +185,22 @@ def run(
         bootstrap_gate(plan, mode, tuple(creates))
         if mode in ("fresh", "extend"):
             refuse_conflicts(plan, token, values["account_id"], resources["zone_id"], page_fetch=page_fetch)
-            refuse_hostname_conflicts(
-                plan,
-                token,
-                values["account_id"],
-                resources["zone_id"],
-                profile["vps"]["k3s_api_host"],
-                page_fetch=page_fetch,
-            )
+            for host_key, dns_address, app_addresses in (
+                ("k3s_api_host", 'cloudflare_dns_record.platform["k3s-api"]', HOSTNAME_APPS),
+                ("platform_services_host", "cloudflare_dns_record.platform_services", SERVICES_HOSTNAME_APPS),
+            ):
+                host = profile["vps"].get(host_key)
+                if host:
+                    refuse_hostname_conflicts(
+                        plan,
+                        token,
+                        values["account_id"],
+                        resources["zone_id"],
+                        host,
+                        page_fetch=page_fetch,
+                        dns_address=dns_address,
+                        app_addresses=app_addresses,
+                    )
         if check_only:
             return {
                 "actions": dict(infra_state.counts(summary)),
@@ -219,6 +232,16 @@ def run(
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
         credentials["connector_token"] = connector
+        services_bootstrap = output(session, "platform_services_bootstrap")
+        services_tunnel_id = services_bootstrap.get("tunnel_id")
+        if not isinstance(services_tunnel_id, str) or not services_tunnel_id:
+            raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
+        services_connector = fetch(
+            token, "/accounts/" + values["account_id"] + "/cfd_tunnel/" + services_tunnel_id + "/token"
+        )
+        if not isinstance(services_connector, str) or not services_connector:
+            raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
+        credentials["services_connector_token"] = services_connector
         # Every other machine identity's token, which the Workers that present or accept it need (bootstrap.py
         # SERVICE_TOKEN_SECRETS); without this they would wait for the encrypted one-time handoff.
         credentials["service_tokens"] = {

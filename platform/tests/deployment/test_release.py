@@ -660,7 +660,7 @@ class Rendering(unittest.TestCase):
 
     def test_only_baked_resources_and_fixed_repository_images_can_be_rendered(self):
         values = Renderer(CONFIG, asset=asset()).render(TARGETS, IDENTITY)
-        self.assertEqual(len(values), 11)
+        self.assertEqual(len(values), 12)
         self.assertTrue(all(item["metadata"]["namespace"] == CONFIG.namespace for item in values))
         for item in values:
             if item["kind"] == "CronJob":
@@ -698,6 +698,19 @@ class Rendering(unittest.TestCase):
                     )
                     self.assertFalse(pod["automountServiceAccountToken"])
             if item["kind"] == "Deployment":
+                if item["metadata"]["name"] == "platform-services-tunnel":
+                    self.assertEqual(item["spec"]["replicas"], 2)
+                    self.assertEqual(
+                        item["spec"]["strategy"],
+                        {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}},
+                    )
+                    containers = item["spec"]["template"]["spec"]["containers"]
+                    self.assertEqual(len(containers), 1)
+                    self.assertRegex(
+                        containers[0]["image"],
+                        r"^docker\.io/cloudflare/cloudflared:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$",
+                    )
+                    continue
                 self.assertEqual(item["spec"]["strategy"], {"type": "Recreate"})
                 expected = (
                     "ghcr.io/example/project-platform@" + TARGETS[1].image_digest

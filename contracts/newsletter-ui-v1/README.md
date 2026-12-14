@@ -30,14 +30,14 @@ engine's work.
 
 ## Transport and authentication
 
-The console has one owner Access application, `newsletter-console`, with two destinations: the console's host and
-`/api/newsletter/v1/*` on the platform runtime host (`platform_runtime_host` in `config/cloud.toml`). Both use the
+The console has one owner Access application, `newsletter-console`, gating the console's host and
+`/api/newsletter/v1/*` on the data-plane tunnel host (`platform_services_host` in `config/cloud.toml`). Both use the
 shared owner policies and identity providers, so one owner login, and one audience, covers both.
 
 1. The browser reaches the console Worker through that application. The Worker verifies the owner's assertion with
    `packages/edge-auth` (signature, issuer, the console's audience, lifetime, the owner's address) before anything
    else.
-2. The Worker forwards an admitted request to `https://<platform runtime host>/api/newsletter/v1/<rest>`, always as a
+2. The Worker forwards an admitted request to `https://<platform services host>/api/newsletter/v1/<rest>`, always as a
    `GET` (it answers a `HEAD` from that without the body): the binding's `/api/v1/` becomes `/api/newsletter/v1/`, and
    the query string is kept. The only credential it sends is the assertion it has just verified, in the
    `cf-access-token` header, which Access reads for requests that are not a browser's. It never stores, logs or echoes

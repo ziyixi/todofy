@@ -27,6 +27,7 @@ RESOURCE_KEYS = {
     ("Deployment", "newsletter"): "newsletter",
     ("Deployment", "newsletter-config-sync"): "newsletter-config-sync",
     ("Deployment", "platform-runtime"): "platform-runtime",
+    ("Deployment", "platform-services-tunnel"): "platform-services-tunnel",
     ("CronJob", "newsletter-daily"): "newsletter-daily",
     ("CronJob", "platform-observer"): "platform-observer",
     ("CronJob", "platform-backup"): "platform-backup",

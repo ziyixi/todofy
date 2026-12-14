@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -333,3 +334,63 @@ class ImageReleaseTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "Missing Actions output file"),
             ):
                 image_release.main()
+
+    def test_push_image_retries_transient_errors_with_exponential_backoff(self):
+        target = "ghcr.io/fixture/example-platform:service-" + "a" * 40
+        delays: list[float] = []
+        stderr = io.StringIO()
+        stdout = io.StringIO()
+        side_effects = [
+            subprocess.CalledProcessError(1, ["docker", "push", target], output="bc237119e87f: Pushed\nunknown blob\n"),
+            subprocess.CalledProcessError(
+                1, ["docker", "push", target], output="received unexpected HTTP status: 502 Bad Gateway\n"
+            ),
+            subprocess.CompletedProcess(["docker", "push", target], 0, stdout="latest: digest: sha256:abc\n"),
+        ]
+        with (
+            patch.object(image_release.subprocess, "run", side_effect=side_effects) as run,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            image_release.push_image(target, max_attempts=4, initial_backoff=2.0, sleep=delays.append)
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(delays, [2.0, 4.0])
+        self.assertIn("latest: digest: sha256:abc", stdout.getvalue())
+        self.assertIn("unknown blob", stderr.getvalue())
+        self.assertIn("retrying in 2.0s", stderr.getvalue())
+        self.assertIn("retrying in 4.0s", stderr.getvalue())
+
+    def test_push_image_fails_fast_on_non_transient_errors_and_exhausted_retries(self):
+        target = "ghcr.io/fixture/example-platform:service"
+        for output in ("denied: permission_denied\n", "unauthorized: authentication required\n", ""):
+            delays: list[float] = []
+            with (
+                self.subTest(output=output),
+                patch.object(
+                    image_release.subprocess,
+                    "run",
+                    side_effect=subprocess.CalledProcessError(1, ["docker", "push", target], output=output),
+                ) as run,
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                image_release.push_image(target, max_attempts=4, initial_backoff=2.0, sleep=delays.append)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(delays, [])
+
+        exhausted_delays: list[float] = []
+        with (
+            patch.object(
+                image_release.subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(1, ["docker", "push", target], stderr="BLOB_UPLOAD_UNKNOWN"),
+            ) as run,
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            image_release.push_image(target, max_attempts=4, initial_backoff=2.0, sleep=exhausted_delays.append)
+        self.assertEqual(run.call_count, 4)
+        self.assertEqual(exhausted_delays, [2.0, 4.0, 8.0])
+
+        with self.assertRaisesRegex(ValueError, "max_attempts"):
+            image_release.push_image(target, max_attempts=0)

@@ -17,7 +17,7 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     prevent FTS5 operator injection.
   - Per-namespace byte quotas and monotonic `dirty_seq` tracking.
 - **Dual ingress authentication (`go/auth/`, `go/server/`)**:
-  - Public listener (`:8080`, bound to `127.0.0.1:18768` behind the platform Cloudflare Tunnel): verifies the Cloudflare
+  - Public listener (`:8080`, reached via `Service/kv-store:8080` behind the data-plane K3s Cloudflare Tunnel): verifies the Cloudflare
     Access service-token JWT (`packages/go-access`) **before** reading the request body, then verifies a constant-time
     SHA-256 `Bearer kv_<token>` credential mapped strictly to one server-owned `namespace`.
   - Internal listener (`:8081`, k3s `ClusterIP` only): verifies `Bearer kv_<token>` -> single `namespace` isolation for
