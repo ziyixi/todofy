@@ -1,0 +1,57 @@
+{
+  "test/runtime/backup-runner.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 3
+    }
+  },
+  "test/runtime/backup.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 7
+    }
+  },
+  "test/runtime/catalog.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 4
+    }
+  },
+  "test/runtime/cpu.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 2
+    }
+  },
+  "test/runtime/goals.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 7
+    }
+  },
+  "test/runtime/gtd-report.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 7
+    }
+  },
+  "test/runtime/jobs.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 2
+    }
+  },
+  "test/runtime/planning.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 18
+    }
+  },
+  "test/runtime/read-budget.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 20
+    }
+  },
+  "test/runtime/reminders.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 6
+    }
+  },
+  "test/runtime/task-ordering.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 4
+    }
+  }
+}
