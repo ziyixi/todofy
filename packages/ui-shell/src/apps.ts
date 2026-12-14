@@ -52,7 +52,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/', order: 4 },
   { id: 'ui', name: '组件库', group: 'ops', icon: 'notebook-pen', hue: 'teal', host: 'ui', path: '/', order: 5 },
   // END service-catalog switcher
-]
+];
 
 /**
  * Where an app opens, in the zone of the page that links to it (`home.example.org` links to `tasks.example.org`).
