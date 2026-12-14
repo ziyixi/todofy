@@ -26,4 +26,4 @@ Archived: 2026-12-11
 
 ## Remaining
 
-Moved to [handoff/tasks-mac-followup.md](../../../handoff/tasks-mac-followup.md).
+Moved to [handoff/tasks-mac-followup.md](2026-12-14-tasks-mac-followup.md) (archived 2026-12-14).
