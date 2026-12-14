@@ -1,4 +1,4 @@
-"""Encrypt the new platform credentials to an owner-held, one-time CMS recipient.
+"""Encrypt the new platform credentials to an owner-held HPKE (MLKEM768-X25519) recipient.
 
 Only the encrypted artifact leaves the runner. This module never emits a secret or a raw
 provider response, and does not need a GitHub token with permission to write secrets.
@@ -6,11 +6,12 @@ provider response, and does not need a GitHub token with permission to write sec
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
 import re
-import ssl
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -27,56 +28,103 @@ class ExportFailed(RuntimeError):
 # Each sensitive output's encrypted artifact (infra-apply.yml uploads each one). Every output but platform_bootstrap is
 # one machine identity: its service token with the Access application that admits it.
 ARTIFACTS = {
-    "platform_bootstrap": "platform-bootstrap.cms",
-    "codex_gateway_bootstrap": "codex-gateway-bootstrap.cms",
-    "k3s_api_bootstrap": "k3s-api-bootstrap.cms",
-    "kv_store_bootstrap": "kv-store-bootstrap.cms",
-    "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.cms",
-    "platform_ops_bootstrap": "platform-ops-bootstrap.cms",
-    "tasks_mac_bootstrap": "tasks-mac-bootstrap.cms",
+    "platform_bootstrap": "platform-bootstrap.hpke",
+    "codex_gateway_bootstrap": "codex-gateway-bootstrap.hpke",
+    "k3s_api_bootstrap": "k3s-api-bootstrap.hpke",
+    "kv_store_bootstrap": "kv-store-bootstrap.hpke",
+    "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.hpke",
+    "platform_ops_bootstrap": "platform-ops-bootstrap.hpke",
+    "tasks_mac_bootstrap": "tasks-mac-bootstrap.hpke",
 }
 
+RECIPIENT_HEADER = "-----BEGIN TODOFY HPKE MLKEM768-X25519 PUBLIC KEY-----"
+RECIPIENT_FOOTER = "-----END TODOFY HPKE MLKEM768-X25519 PUBLIC KEY-----"
+RECIPIENT_KEY_BYTES = 1216
+ENVELOPE_MAGIC = b"TODOFY-HPKE-V1\n"
+REPO = Path(__file__).resolve().parents[2]
+_HPKE_TOOL_CACHE: dict[str, str] = {}
 
-# The dispatch's expected SHA-256 fingerprint of the recipient certificate (DER, as `openssl x509 -fingerprint -sha256`
-# prints it, colons optional); when set, a certificate with another fingerprint is refused before anything is read.
+# The dispatch's expected SHA-256 fingerprint of the raw HPKE public key bytes (as `bazel run //tools/hpke-tool --
+# fingerprint` prints it, colons optional); when set, a key with another fingerprint is refused before anything is read.
 FINGERPRINT_ENV = "VPS_BOOTSTRAP_CERT_SHA256"
 
 
+def decode_recipient(pem_text: str) -> bytes:
+    """Strictly decode a PEM-framed MLKEM768-X25519 public key into its 1216 raw bytes."""
+    if not isinstance(pem_text, str) or len(pem_text) > 8192:
+        raise ValueError("invalid recipient size")
+    lines = [line.strip() for line in pem_text.strip().splitlines()]
+    if len(lines) < 3 or lines[0] != RECIPIENT_HEADER or lines[-1] != RECIPIENT_FOOTER:
+        raise ValueError("invalid recipient PEM framing")
+    body = "".join(lines[1:-1])
+    if not body or ":" in body:
+        raise ValueError("invalid recipient PEM body")
+    try:
+        raw = base64.b64decode(body.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError) as error:
+        raise ValueError("invalid recipient base64") from error
+    if len(raw) != RECIPIENT_KEY_BYTES:
+        raise ValueError("invalid recipient key length")
+    return raw
+
+
+def recipient_fingerprint(pem_text: str) -> str:
+    """Lowercase SHA-256 hex digest of the recipient's raw MLKEM768-X25519 public key bytes."""
+    return hashlib.sha256(decode_recipient(pem_text)).hexdigest()
+
+
 def recipient_problem(env: dict[str, str]) -> str | None:
-    """PLATFORM_EXPORT_RECIPIENT_MISMATCH when an expected fingerprint is set and the certificate has another one."""
+    """PLATFORM_EXPORT_RECIPIENT_MISMATCH when an expected fingerprint is set and the key has another one."""
     expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
-    certificate = env.get("VPS_BOOTSTRAP_CERT", "")
-    if not expected or not certificate:
+    recipient = env.get("VPS_BOOTSTRAP_CERT", "")
+    if not expected or not recipient:
         return None
     try:
-        actual = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate.strip() + "\n")).hexdigest()
+        actual = recipient_fingerprint(recipient)
     except ValueError:
         return "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
     return None if actual == expected else "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
 
 
-def encrypted_export(
+def _hpke_tool_binary(env: dict[str, str]) -> str:
+    """Resolve `//tools/hpke-tool:hpke-tool` from env override or a single Bazel build."""
+    override = env.get("HPKE_TOOL_BIN") or os.environ.get("HPKE_TOOL_BIN", "")
+    if override:
+        return override
+    cached = _HPKE_TOOL_CACHE.get(str(REPO))
+    if cached and Path(cached).is_file():
+        return cached
+    built = subprocess.run(
+        ["bazel", "build", "--noshow_progress", "//tools/hpke-tool:hpke-tool"],
+        cwd=REPO,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
+    if built.returncode != 0:
+        raise ExportFailed("Credential encryption tool unavailable")
+    queried = subprocess.run(
+        ["bazel", "cquery", "--noshow_progress", "--output=files", "//tools/hpke-tool:hpke-tool"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    paths = [line.strip() for line in queried.stdout.splitlines() if line.strip()]
+    if queried.returncode != 0 or len(paths) != 1:
+        raise ExportFailed("Credential encryption tool unavailable")
+    binary = str((REPO / paths[0]).resolve())
+    _HPKE_TOOL_CACHE[str(REPO)] = binary
+    return binary
+
+
+def _read_bootstrap_output(
     session: Session,
-    env: dict[str, str],
     fetch: Callable[[str], object],
     directory: Path,
-    *,
-    output_name: str = "platform_bootstrap",
-) -> None:
-    """Read only the managed bootstrap output and this tunnel's connector token."""
-    certificate = env.get("VPS_BOOTSTRAP_CERT", "")
-    if not certificate:
-        return
-    if output_name not in ARTIFACTS:
-        raise ExportFailed("Invalid bootstrap output selection")
-    if (
-        len(certificate) > 8192
-        or not certificate.startswith("-----BEGIN CERTIFICATE-----\n")
-        or not certificate.rstrip().endswith("-----END CERTIFICATE-----")
-    ):
-        raise ExportFailed("Invalid bootstrap recipient")
-    if recipient_problem(env):
-        raise ExportFailed("PLATFORM_EXPORT_RECIPIENT_MISMATCH")
+    output_name: str,
+) -> dict[str, object]:
     result = subprocess.run(
         [session.tofu.binary, "output", "-json", output_name],
         cwd=directory,
@@ -115,33 +163,54 @@ def encrypted_export(
             raise ExportFailed("Tunnel connector credential unavailable")
         value["connector_token"] = connector
     value["version"] = 1
-    cert_path = session.work / "bootstrap-recipient.pem"
-    cert_path.write_text(certificate)
-    cert_path.chmod(0o600)
+    return value
+
+
+def encrypted_export(
+    session: Session,
+    env: dict[str, str],
+    fetch: Callable[[str], object],
+    directory: Path,
+    *,
+    output_name: str = "platform_bootstrap",
+) -> None:
+    """Read only the managed bootstrap output and seal it to the owner's HPKE recipient."""
+    recipient = env.get("VPS_BOOTSTRAP_CERT", "")
+    if not recipient:
+        return
+    if output_name not in ARTIFACTS:
+        raise ExportFailed("Invalid bootstrap output selection")
+    try:
+        decode_recipient(recipient)
+    except ValueError:
+        raise ExportFailed("Invalid bootstrap recipient") from None
+    if recipient_problem(env):
+        raise ExportFailed("PLATFORM_EXPORT_RECIPIENT_MISMATCH")
     target = Path(env["RUNNER_TEMP"]) / ARTIFACTS[output_name]
+    if target.exists():
+        raise FileExistsError(str(target))
+    value = _read_bootstrap_output(session, fetch, directory, output_name)
+    pub_path = session.work / "bootstrap-recipient.pem"
+    pub_path.write_text(recipient.strip() + "\n", encoding="utf-8")
+    pub_path.chmod(0o600)
+    encrypted_tmp = session.work / f"{output_name}.hpke.tmp"
+    encrypted_tmp.unlink(missing_ok=True)
+    binary = _hpke_tool_binary(env)
     encrypted = subprocess.run(
-        [
-            "openssl",
-            "cms",
-            "-encrypt",
-            "-aes-256-gcm",
-            "-binary",
-            "-outform",
-            "DER",
-            "-recip",
-            str(cert_path),
-            "-keyopt",
-            "rsa_padding_mode:oaep",
-            "-keyopt",
-            "rsa_oaep_md:sha256",
-        ],
+        [binary, "encrypt", "--pub", str(pub_path), "--out", str(encrypted_tmp)],
         input=json.dumps(value).encode(),
         capture_output=True,
         timeout=60,
         check=False,
     )
-    if encrypted.returncode != 0 or not encrypted.stdout:
+    try:
+        if encrypted.returncode != 0 or not encrypted_tmp.is_file():
+            raise ExportFailed("Credential encryption failed")
+        ciphertext = encrypted_tmp.read_bytes()
+    finally:
+        encrypted_tmp.unlink(missing_ok=True)
+    if not ciphertext.startswith(ENVELOPE_MAGIC) or len(ciphertext) <= len(ENVELOPE_MAGIC):
         raise ExportFailed("Credential encryption failed")
     descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as handle:
-        handle.write(encrypted.stdout)
+        handle.write(ciphertext)
