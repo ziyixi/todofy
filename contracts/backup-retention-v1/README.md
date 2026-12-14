@@ -1,9 +1,10 @@
 # Backup retention v1
 
 What a backup cleanup may delete. Every application that keeps its own backups deletes old copies after each new one
-completes; ten places in the repository do that, in two languages and several layouts. The rules, what they guarantee
-and why each one exists live in one Lean file, [BackupRetention.lean](BackupRetention.lean). Nothing is generated from
-Lean: every cleanup stays hand-written and runs the cases Lean exports.
+completes; the thirteen places in [implementations.json](implementations.json) do that, in two languages and several
+layouts. The rules, what they guarantee and why each one exists live in one Lean file,
+[BackupRetention.lean](BackupRetention.lean). Nothing is generated from Lean: every cleanup stays hand-written and runs
+the cases Lean exports.
 
 ## Rules
 

@@ -157,58 +157,63 @@ it('creates, reads and lists in the namespace its binding names, and refuses eve
   expect(await overview()).toMatchObject({ used_bytes: 3 * body.byteLength });
 }, 120_000);
 
-it('lets a namespace under rolling retention start its own cleanup, and no other', async () => {
+it('lets an app that retires its own copy start its cleanup under rolling retention, and no other', async () => {
   const bytes = (text: string) => new TextEncoder().encode(text);
-  const create = async (key: string, text: string) => {
+  const NS = 'mail-hero-copies';
+  const CALLERS = '{"home":"home-copies","mail-hero":"mail-hero-copies"}';
+  const create = async (binding: 'allowed' | 'retiring', key: string, text: string) => {
     const body = bytes(text);
-    const answer = await current?.backupObjects('allowed', 'create', [key, body.byteLength, HASH(body)], body);
+    const answer = await current?.backupObjects(binding, 'create', [key, body.byteLength, HASH(body)], body);
     if (answer === undefined || !('ok' in answer)) throw new Error('rejected: ' + JSON.stringify(answer));
     return answer.ok as { key: string; revision: string; size_bytes: number; content_hash: string };
   };
   const ID = 'retention-20261210t000000z';
-  const publish = async (id: string) => {
-    const kept = await create(`snapshots/new-${id}/manifest.json`, '{"kept":true}');
-    const old = await create(`snapshots/old-${id}/part.bin`, 'old part ' + id);
+  const publish = async (id: string, binding: 'allowed' | 'retiring' = 'retiring', namespace = NS) => {
+    const kept = await create(binding, `snapshots/new-${id}/manifest.json`, '{"kept":true}');
+    const old = await create(binding, `snapshots/old-${id}/part.bin`, 'old part ' + id);
     const manifest = {
       format: 'storage-cleanup-v1',
       manifest_id: id,
-      namespace: 'home-copies',
+      namespace,
       created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      roots: [{ namespace: 'home-copies', key: kept.key, revision: kept.revision }],
+      roots: [{ namespace, key: kept.key, revision: kept.revision }],
       entries: [old],
     };
-    await create(`.storage-cleanup/${id}.json`, JSON.stringify(manifest));
+    await create(binding, `.storage-cleanup/${id}.json`, JSON.stringify(manifest));
     return old;
   };
 
   // Without the namespace in BACKUP_ROLLING_RETENTION, retire is refused and nothing moves.
-  current = await harness();
+  current = await harness(false, { callers: CALLERS });
   await current.connect();
   const kept = await publish(ID);
-  expect(await current.backupObjects('allowed', 'retire', [ID])).toEqual({ error: 'RETENTION_NOT_ALLOWED' });
-  expect(current.provider.files.has('/namespaces/home-copies/' + kept.key)).toBe(true);
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ error: 'RETENTION_NOT_ALLOWED' });
+  expect(current.provider.files.has(`/namespaces/${NS}/` + kept.key)).toBe(true);
   await current.dispose();
 
-  // Listed, its own app starts the cleanup: the manifest is checked and its entries wait in the trash.
-  current = await harness(false, { retention: '["home-copies"]' });
+  // Listed, its own app starts the cleanup: the manifest is checked and its entries wait in the trash. A listed
+  // namespace whose retention Storage plans itself (home's) takes no app's manifest.
+  current = await harness(false, { callers: CALLERS, retention: '["home-copies","mail-hero-copies"]' });
   await current.connect();
+  await publish('home-' + ID, 'allowed', 'home-copies');
+  expect(await current.backupObjects('allowed', 'retire', ['home-' + ID])).toEqual({ error: 'RETENTION_NOT_ALLOWED' });
   const old = await publish(ID);
-  expect(await current.backupObjects('allowed', 'retire', ['Not An Id'])).toEqual({ error: 'BAD_REQUEST' });
+  expect(await current.backupObjects('retiring', 'retire', ['Not An Id'])).toEqual({ error: 'BAD_REQUEST' });
   for (const binding of ['other', 'stranger', 'bare'] as const) {
     expect(await current.backupObjects(binding, 'retire', [ID]), binding).toEqual({ error: 'CALLER_NOT_ALLOWED' });
   }
-  expect(await current.backupObjects('allowed', 'retire', [ID])).toEqual({ ok: { manifest_id: ID } });
-  const trashed = '/namespaces/home-copies/.storage-trash/' + ID + '/' + old.key;
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ ok: { manifest_id: ID } });
+  const trashed = `/namespaces/${NS}/.storage-trash/` + ID + '/' + old.key;
   for (let attempt = 0; attempt < 100 && !current.provider.files.has(trashed); attempt++)
     await new Promise((resolve) => setTimeout(resolve, 100));
   expect(current.provider.files.has(trashed)).toBe(true);
-  expect(current.provider.files.has('/namespaces/home-copies/' + old.key)).toBe(false);
+  expect(current.provider.files.has(`/namespaces/${NS}/` + old.key)).toBe(false);
   // Once only, and the namespace's cleanup now reads on (the deployment variable is its switch).
-  expect(await current.backupObjects('allowed', 'retire', [ID])).toEqual({ error: 'MANIFEST_REUSED' });
+  expect(await current.backupObjects('retiring', 'retire', [ID])).toEqual({ error: 'MANIFEST_REUSED' });
   const overview = await (
     await current.owner('overview')
   ).json<{ quota: { namespaces?: { name: string; cleanup_enabled?: boolean }[] } }>();
-  expect(overview.quota.namespaces?.find((row) => row.name === 'namespaces/home-copies')).toMatchObject({
+  expect(overview.quota.namespaces?.find((row) => row.name === `namespaces/${NS}`)).toMatchObject({
     cleanup_enabled: true,
   });
 }, 120_000);

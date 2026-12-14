@@ -51,10 +51,10 @@ export function callerNamespace(allowlist: ReadonlyMap<string, string>, props: C
 }
 
 /**
- * The namespaces whose owning app may start its own manifest cleanup, with no approval per run (BackupObjects `retire`
- * or a fixed backup client's `.storage-cleanup/` commit): BACKUP_ROLLING_RETENTION, a JSON array of namespaces the
- * allowlist or `extra` fixed backup namespaces admit. Each batch still waits its grace period in the trash. A value
- * that is not exactly that admits none.
+ * The namespaces whose old backups leave by rule, with no approval per run (Storage's own plan, copy-retention.ts, or
+ * the owning app's: BackupObjects `retire` or a fixed backup client's `.storage-cleanup/` commit):
+ * BACKUP_ROLLING_RETENTION, a JSON array of namespaces the allowlist or `extra` fixed backup namespaces admit. Each
+ * batch still waits its grace period in the trash. A value that is not exactly that admits none.
  */
 export function retentionNamespaces(
   value: string | undefined,

@@ -55,9 +55,11 @@ ACCESS_AUDIENCE = "1ca727574ca3794f6a3fe7d16127223f5045d8ee669f26beb688da91d1fd1
 # BEGIN service-catalog second-copy-callers
 BACKUP_OBJECT_CALLERS = '{"home":"home-copies","links":"links-copies","mail-hero":"mail-hero-copies","mailsort":"mailsort-copies","personal-mcp":"personal-mcp-copies","private-backup":"private-backup-copies","tasks":"tasks-copies","todofy":"todofy-copies","watch":"watch-copies"}'
 # END service-catalog second-copy-callers
-# The namespaces whose own app retires old backups by manifest with no approval per run (README "Manifest cleanup"):
-# their cleanup is switched on, and each batch still goes through the trash and the grace period.
-BACKUP_ROLLING_RETENTION = '["mail-hero-copies","kv-copies"]'
+# The namespaces whose old backups leave by rule with no approval per run (README "Rolling retention", owner
+# 2026-12-14): every second copy above but the private one, the KV store's and the VPS's. Storage plans each of them
+# itself (src/copy-retention.ts) but Mail Hero's and the KV store's, whose own apps publish their plans; every batch
+# still goes through the manifest cleanup's checks, trash and grace period.
+BACKUP_ROLLING_RETENTION = '["home-copies","kv-copies","links-copies","mail-hero-copies","mailsort-copies","personal-mcp-copies","tasks-copies","todofy-copies","vps-copies","watch-copies"]'
 # Monthly restore drills (docs/restore-drill.md): each copy above but the private one, and Storage's own backup, is
 # restored into a scratch Durable Object and checked against its manifest. Anything but "on" stops them.
 RESTORE_DRILLS = "on"

@@ -15,12 +15,15 @@ import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
 import { CODE_CLIENT_ID, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
+import { retentionDue, retentionState, retentionStep, SELF_RETIRING } from './copy-retention.ts';
 import {
   drillDue,
   drilledApps,
+  DRILL_EXCLUDED,
   drillState,
   drillStep,
   dropboxSource,
+  MANIFEST,
   MAX_WIDTH,
   provenBackup,
   SCRATCH_NAME,
@@ -364,6 +367,7 @@ export class StorageState extends DurableObject<Env> {
         own_drill: Infinity,
         copy: Infinity,
         kv_copy: Infinity,
+        retention: Infinity,
       };
     }
     const scanning = storedScan(this.store)?.state === 'running';
@@ -378,13 +382,79 @@ export class StorageState extends DurableObject<Env> {
       own_drill: this.drills() ? ownDrillDue(this.ctx.storage, this.env.STORAGE_BACKUPS, Date.now()) : Infinity,
       copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity,
       kv_copy: this.kvCopies() ? kvCopyDue(kvCopyState(this.ctx.storage.kv)) : Infinity,
+      // A plan waits while a batch runs (one at a time) or a scan lists, and needs the connection to write its manifest.
+      retention:
+        scanning || this.cleanup.active() !== null || this.store.connection() === null
+          ? Infinity
+          : retentionDue(
+              retentionState(this.ctx.storage.kv),
+              this.plannedNamespaces(),
+              (app) => provenBackup(drillState(this.ctx.storage.kv), app),
+              Date.now(),
+            ),
     };
   }
 
   private rollingNamespaces(): ReadonlySet<string> {
     return retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, callers(this.env.BACKUP_OBJECT_CALLERS), [
       KV_NAMESPACE,
+      VPS_NAMESPACE,
     ]);
+  }
+
+  /**
+   * The rolling namespaces whose retention Storage plans itself (copy-retention.ts), each with the app its drill names
+   * it by: every listed second copy but those whose own app retires (Mail Hero) or that no drill proves, and the VPS's.
+   */
+  private plannedNamespaces(): ReadonlyMap<string, string> {
+    const rolling = this.rollingNamespaces();
+    const planned = new Map<string, string>();
+    for (const [app, namespace] of callers(this.env.BACKUP_OBJECT_CALLERS))
+      if (rolling.has(namespace) && !SELF_RETIRING.has(app) && !DRILL_EXCLUDED.has(app)) planned.set(namespace, app);
+    if (rolling.has(VPS_NAMESPACE)) planned.set(VPS_NAMESPACE, VPS_APP);
+    return planned;
+  }
+
+  /** The manifest a cleanup in `namespace` must keep as a root: the drill-proven backup's, while it exists. */
+  private requiredRoot(namespace: string): string | undefined {
+    const drills = drillState(this.ctx.storage.kv);
+    if (namespace === KV_NAMESPACE) return provenBackup(drills, KV_APP);
+    const app = this.plannedNamespaces().get(namespace);
+    const proven = app === undefined ? undefined : provenBackup(drills, app);
+    return proven === undefined ? undefined : proven + MANIFEST;
+  }
+
+  /** One rolling-retention plan (copy-retention.ts): its manifest is written as Storage, its batch started like retire. */
+  private async runRetention(now: number): Promise<void> {
+    await retentionStep(
+      {
+        kv: this.ctx.storage.kv,
+        dropbox: this.dropbox,
+        namespaces: this.plannedNamespaces(),
+        proven: (app) => provenBackup(drillState(this.ctx.storage.kv), app),
+        write: async (namespace, key, body) => {
+          const written = await writeObject({ namespace, access: Client_Access.APPEND }, this.dropbox, {
+            key,
+            mode: { '.tag': 'add' },
+            length: body.byteLength,
+            expectedHash: null,
+            body: new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(body);
+                controller.close();
+              },
+            }),
+          });
+          this.quota.add(namespace, written.addedBytes);
+        },
+        start: (namespace, id, at) => {
+          this.quota.setCleanup(namespace, true);
+          this.cleanup.start(namespace, id, 'retention', at);
+          console.log(JSON.stringify({ cleanup: { retention: namespace } }));
+        },
+      },
+      now,
+    );
   }
 
   private async startKvRollingCleanup(manifestId: string): Promise<void> {
@@ -594,10 +664,8 @@ export class StorageState extends DurableObject<Env> {
       const job = dueJob(this.dues(), now);
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
       else if (job === 'scan') await this.runScanJob();
-      else if (job === 'cleanup')
-        await this.cleanup.step(this.dropbox, this.quota, now, (ns) =>
-          ns === KV_NAMESPACE ? provenBackup(drillState(this.ctx.storage.kv), KV_APP) : undefined,
-        );
+      else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
+      else if (job === 'retention') await this.runRetention(now);
       else if (job === 'drill') await this.runDrill(now);
       else if (job === 'own_drill') await this.runOwnDrill(now);
       else if (job === 'copy' && this.env.STORAGE_BACKUPS !== undefined) {
@@ -768,6 +836,7 @@ export class StorageState extends DurableObject<Env> {
       ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(this.ctx.storage.kv) }),
       ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),
       ...(this.kvCopies() ? { kvCopy: kvCopyState(this.ctx.storage.kv) } : {}),
+      ...(this.plannedNamespaces().size > 0 ? { retention: retentionState(this.ctx.storage.kv) } : {}),
     });
     return withCredentials(
       status,
@@ -888,7 +957,8 @@ export class StorageState extends DurableObject<Env> {
     try {
       if (restoreUnfinished(this.ctx.storage)) restoreRunning();
       if (typeof manifestId !== 'string' || parseTarget(namespace + ':' + manifestId) === null) badRequest();
-      if (!this.rollingNamespaces().has(namespace)) {
+      // A namespace Storage plans itself takes no app's manifest: its own planner is the only one that retires there.
+      if (!this.rollingNamespaces().has(namespace) || this.plannedNamespaces().has(namespace)) {
         throw new Error('RETENTION_NOT_ALLOWED');
       }
       if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');

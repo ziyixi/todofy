@@ -38,7 +38,9 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     `32 MiB` object ceiling), commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`, and—while still holding
     `<data-dir>/.sync.lock`—publishes `.storage-cleanup/kv-rolling-<stamp>.json` keeping the newest 7 complete base
     manifests, any drill-proven base returned in `x-storage-proven-backup`, their deltas, and all referenced
-    `objects/<sha256>` (`BACKUP_ROLLING_RETENTION`).
+    `objects/<sha256>` (`BACKUP_ROLLING_RETENTION`). An incomplete manifest leaves only once its key's time is 2 days
+    old, and an unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
+    `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none).
   - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
     and rebuilds `kv_fts`.
 

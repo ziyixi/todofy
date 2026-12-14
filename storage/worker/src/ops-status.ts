@@ -12,10 +12,12 @@
  * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
  * drill.ts with Storage's own drill from restore.ts; metric `apps`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
  * vps_copy_stale (warning, vps-copy.ts), code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
- * `has_backup`, `has_drill`), and machine_auth_refused (warning, refusals.ts: many refused application keys in a UTC
- * day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
+ * `has_backup`, `has_drill`), copy_retention_failed (warning, copy-retention.ts: a second copy's rolling retention
+ * keeps failing; metric `namespaces`) and machine_auth_refused (warning, refusals.ts: many refused application keys in
+ * a UTC day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
  * backup_age_seconds, restore_drill_passed_apps, restore_drill_failed_apps, `drill_<app>_age_hours` per app,
- * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours and machine_refused_today.
+ * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
+ * machine_refused_today.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -23,6 +25,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps, type BackupFacts } from './backup.ts';
 import { codeOps, type CodeBackupState } from './code-backup.ts';
+import { retentionOps, type RetentionState } from './copy-retention.ts';
 import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
@@ -68,6 +71,8 @@ export interface StatusFacts {
   readonly kvCopy?: KvCopyState | null;
   /** The code backup's runs and drills (code-backup.ts); absent without its key. */
   readonly code?: CodeBackupState | null;
+  /** Rolling retention of the second copies Storage plans (copy-retention.ts); absent when it plans none. */
+  readonly retention?: RetentionState | null;
 }
 
 type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
@@ -94,7 +99,10 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
 
 type OpsPart = { readonly counters: Record<string, number>; readonly signals: readonly Item[] };
 
-/** Refused keys' counters and signals, then the drill's, the VPS's, the KV store's and the code backup's when known. */
+/**
+ * Refused keys' counters and signals, then the drill's, the VPS's, the KV store's, the code backup's and the rolling
+ * retention's when known.
+ */
 function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
   const parts: OpsPart[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
@@ -104,6 +112,7 @@ function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
   if (facts.kv !== undefined) parts.push(kvOps(facts.kv, now));
   if (facts.kvCopy !== undefined) parts.push(kvCopyOps(facts.kvCopy, facts.kv?.at ?? null, now));
   if (facts.code !== undefined) parts.push(codeOps(facts.code, now));
+  if (facts.retention !== undefined) parts.push(retentionOps(facts.retention));
   return parts;
 }
 
