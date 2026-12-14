@@ -1527,9 +1527,8 @@ def text_change_features(
                 elif sec_name == "risk_factors":
                     if st_s == "ok":
                         entry["sim_rf"] = cos_f
-                elif sec_name == "mdna":
-                    if st_s == "ok":
-                        entry["sim_mdna"] = cos_f
+                elif sec_name == "mdna" and st_s == "ok":
+                    entry["sim_mdna"] = cos_f
 
             for info in grouped_filings.values():
                 by_cik.setdefault(info["cik"], []).append(

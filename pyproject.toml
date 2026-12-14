@@ -34,7 +34,7 @@ constraint-dependencies = [
   "pytest-xdist==3.8.0",
   "pyyaml==6.0.4",
   "PyJWT==2.15.1",
-  "ruff==0.16.9",
+  "ruff==0.17.7",
   "shellcheck-py==0.11.0.1",
   "types-protobuf==7.35.1.20260827",
   "types-pyyaml==6.0.12.20261206",
