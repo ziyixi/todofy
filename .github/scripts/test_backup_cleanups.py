@@ -73,8 +73,8 @@ def backup_deleters() -> set[str]:
 
 
 def definition(name: str) -> re.Pattern:
-    """A TypeScript or Python definition of `name`."""
-    return re.compile(rf"(?:\bfunction\s+{name}\b|\bdef\s+{name}\b|\bconst\s+{name}\s*=)")
+    """A TypeScript, Python or Go definition of `name`."""
+    return re.compile(rf"(?:\bfunction\s+{name}\b|\bdef\s+{name}\b|\bfunc\s+{name}\b|\bconst\s+{name}\s*=)")
 
 
 class BackupCleanups(unittest.TestCase):

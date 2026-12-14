@@ -134,9 +134,6 @@ test_suite(
     name = "check",
     tests = [
         ":container_test",
-        ":go_tests",
-        ":ruff_check_test",
-        ":ruff_format_test",
         ":tests",
     ],
     visibility = ["//visibility:public"],
@@ -146,7 +143,6 @@ filegroup(
     name = "config",
     srcs = [
         "app.toml",
-        "pyproject.toml",
         "//config:cloud.toml",
         "//config:resources.toml",
     ],
@@ -154,31 +150,8 @@ filegroup(
 )
 
 source_audit_files(
-    patterns = [
-        "*",
-        "src/**",
-        "tests/**",
-    ],
-    deps = [
-        "//kv-store/checks:source_audit_files",
-        "//kv-store/go:source_audit_files",
-        "//kv-store/src/kv_store:source_audit_files",
-        "//kv-store/tests:source_audit_files",
-    ],
-)
-
-exports_files(
-    ["pyproject.toml"],
-    visibility = ["//kv-store:__subpackages__"],
-)
-
-filegroup(
-    name = "python_lint_inputs",
-    srcs = [
-        "pyproject.toml",
-        "//kv-store/src/kv_store:python_sources",
-        "//kv-store/tests:python_sources",
-    ],
+    patterns = ["*"],
+    deps = ["//kv-store/go:source_audit_files"],
 )
 
 filegroup(
@@ -192,27 +165,7 @@ container_image_test(
     sources = ":container_probe_inputs",
 )
 
-alias(
-    name = "library",
-    actual = "//kv-store/src/kv_store:library",
-)
-
-test_suite(
-    name = "go_tests",
-    tests = ["//kv-store/go:tests"],
-)
-
-test_suite(
-    name = "ruff_check_test",
-    tests = ["//kv-store/checks:ruff_check_test"],
-)
-
-test_suite(
-    name = "ruff_format_test",
-    tests = ["//kv-store/checks:ruff_format_test"],
-)
-
 test_suite(
     name = "tests",
-    tests = ["//kv-store/tests"],
+    tests = ["//kv-store/go:tests"],
 )
