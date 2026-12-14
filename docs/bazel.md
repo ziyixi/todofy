@@ -75,8 +75,8 @@ the website keeps its own ESLint, for Next.js's configuration. The private check
 Every lint test also checks its files' formatting: Prettier with the root `.prettierrc.yaml` (120 columns, single
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
 `.prettierignore` names (files a generator checks byte for byte). `bazel run //:format` formats the repository's
-TypeScript, JavaScript, CSS and Python with the locked Prettier and Ruff (`//:format_ts` or `//:format_py` for one
-language; paths after `--` narrow it, `--check` only checks); `pnpm format` does the Prettier part with the root's
+TypeScript, JavaScript, CSS, Python and Go with the locked Prettier, Ruff and Go SDK formatter (`//:format_ts`,
+`//:format_py` or `//:format_go` for one language; paths after `--` narrow it, `--check` only checks); `pnpm format` does the Prettier part with the root's
 install; `PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a
 hand-written file carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration
 around a region inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py`
@@ -110,6 +110,13 @@ Every function is annotated, except the test functions of `test_*.py` and `conft
 checked. Each file is checked from its import root (the nearest directory above it without `__init__.py`), with the
 other roots of its top-level directory on `MYPYPATH`; third-party packages are left out (`--no-site-packages`), so the
 answer is the same on every machine. Counts per file and error code may not rise above `python_types_baseline.json`.
+
+Go has one style too (rule GO-STYLE): the locked Go SDK's formatter must leave every Go file unchanged, and
+`go_sdk.nogo` in `MODULE.bazel` (`tools/bazel/go/nogo_config.json`) runs static analysis on every public and private
+Go target as it compiles. `.github/scripts/test_go_lint.py` (in the same audit) checks the formatting with
+`tools/bazel/go/goclean`, which also holds Go to the size ceilings (1,000 lines per file, 120 lines per non-test
+function, complexity 20, 5 parameters), and fails a Go file that no `go_library`, `go_binary` or `go_test` in its
+directory's `BUILD.bazel` declares, so nogo sees every file; the private checkout runs the same in `@private//ci:go_lint_test`.
 
 Workflows, composite actions and shell scripts have their linters in the same audit
 (`.github/scripts/test_workflow_lint.py`, with locked binaries: actionlint from the root `go.mod`'s tools, ShellCheck and

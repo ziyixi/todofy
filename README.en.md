@@ -176,10 +176,11 @@ bazel test //contracts/mail-events-v1:check
 # Check living Markdown links, code fences, and AGENTS.md/CLAUDE.md index (rule DOCS)
 bazel test //.github/scripts:docs_test
 
-# Auto-format code with Bazel's locked Prettier and Ruff (accepts optional paths or --check)
+# Auto-format code with Bazel's locked Prettier, Ruff and Go formatter (accepts optional paths or --check)
 bazel run //:format
 bazel run //:format_ts -- tasks/worker/src/
 bazel run //:format_py -- tools/format.py
+bazel run //:format_go -- kv-store/go/
 
 # Regenerate cloud configs, catalog, CI release jobs, and rebuild order after editing app.toml / config/*.toml
 bazel run //tools/cloud-config:generate_cli

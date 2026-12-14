@@ -48,9 +48,8 @@ its credentials leave only through the encrypted one-time handoff (`kv-store-boo
 A dedicated data-plane K3s Tunnel (`platform_services`, CNAME on `platform_services_host`, credentials exported via
 `platform-services-bootstrap.hpke`) runs as an in-cluster Deployment (`platform/k3s/newsletter/services-tunnel.yaml`) and routes
 `/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
-application audiences. During cutover both the legacy runtime host and the data-plane host are listed as Access
-destinations so Workers can migrate without downtime while the host-level Tunnel keeps the control-plane routes
-(`/api/ops/v1/*`, the release daemon, and the Kubernetes API).
+application audiences, and those applications list only the data-plane host. The host-level Tunnel keeps only the
+control-plane routes (`/api/ops/v1/*`, the release daemon, and the Kubernetes API).
 
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can
@@ -130,6 +129,10 @@ There are two write paths for these resources, both on main and under the same i
    plans again and applies only a plan with the same actions on the same addresses. Attribute values and the source
    revision are not compared, so dispatch it only while `main` is still the summary's `Source`. Its
    destructive-confirmation input is only for an explicitly reviewed retirement.
+
+With `export_handoff`, Infra apply also writes each encrypted one-time handoff as an HPKE (`MLKEM768-X25519`) `.hpke`
+artifact for the recipient public key in `VPS_BOOTSTRAP_CERT`, refused unless its SHA-256 fingerprint equals
+`export_recipient_sha256`; [tools/hpke-tool](../tools/hpke-tool/README.md) makes the key pair and decrypts an artifact.
 
 Private operations' `infra-apply` is a third, separate path: it writes only the private application's own
 infrastructure, under that application's release lock and its own reviewed plan fingerprint.
