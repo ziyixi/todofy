@@ -1,8 +1,9 @@
 # Pin a private application's daily held check and full duplicate scan
 
 Branch: claude/project-thread-3qzqb2
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -14,12 +15,13 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Merge after the private PR, then repoint the gitlink to the private squash merge commit.
+- None here. The checks after its release are in the private repository's follow-up handoff.
 
 ## Merge order
 
-After the private PR.
+After the private PR (merged); the gitlink is the private squash merge commit.
 
 ## Evidence
 
-- Pending the first pin run.
+- The pin run's private plan, check and all three private test shards passed on the private branch head; the
+  private PR was then squash-merged and the gitlink repointed to that commit.
