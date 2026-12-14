@@ -1,0 +1,22 @@
+{
+  "test/kv-copy.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 3
+    }
+  },
+  "test/quota.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 1
+    }
+  },
+  "test/scan.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 1
+    }
+  },
+  "test/vps-copy.test.ts": {
+    "@typescript-eslint/no-unsafe-class-instance-assignment": {
+      "count": 1
+    }
+  }
+}
