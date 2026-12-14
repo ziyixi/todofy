@@ -304,6 +304,8 @@ export interface GuardDeps {
   /** HomeState's loaded policy state. */
   readonly policy: () => PolicyState;
   readonly registry: RegistryDef;
+  /** The private registration entries' app directories (`private/<dir>`) by entry id (../private-catalog.ts). */
+  readonly fixRoots?: Readonly<Record<string, string>>;
   /** The owner's passkey proofs (../passkeys.ts Passkeys); without them every proof is unknown. */
   readonly proofs?: PasskeyProofs;
   /** Optional 64-hex Ed25519 seed (OPS_FIX_GRANT_KEY) used to sign Ops-Fix-Grant trailers. */
@@ -520,6 +522,7 @@ export abstract class GuardBase {
   protected readonly state: () => PolicyState;
 
   protected readonly registry: RegistryDef;
+  protected readonly fixRoots: Readonly<Record<string, string>>;
 
   private readonly proofs: PasskeyProofs;
 
@@ -548,6 +551,7 @@ export abstract class GuardBase {
     this.inbox = deps.inbox;
     this.state = deps.policy;
     this.registry = deps.registry;
+    this.fixRoots = deps.fixRoots ?? {};
     this.proofs = deps.proofs ?? NO_PROOFS;
     this.fixGrantKey = deps.fixGrantKey;
     this.mergedScopeEnv = deps.mergedScopeEnv;

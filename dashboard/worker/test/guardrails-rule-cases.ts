@@ -16,6 +16,7 @@ import {
   checkIn,
   DAY,
   draft,
+  harness,
   HOUR,
   MINUTE,
   newItem,
@@ -55,6 +56,36 @@ export function ruleCases(): void {
         ROUND,
       );
       expect(scope()).toEqual({ root: 'mail-hero', paths: ['mail-hero'], truncated: false });
+    });
+
+    it("carries a private entry's app directory as the root, whole while no guarded path touches it", async () => {
+      const roots = { 'synthetic-ops': 'private/synthetic', 'synthetic-two': 'private/synthetic/guarded' };
+      const h = await harness(
+        (value) => {
+          at(at(value, 'policy'), 'home_only').guarded_paths = ['private/synthetic/guarded/**'];
+        },
+        undefined,
+        { fixRoots: roots },
+      );
+      const scope = (app: string) => {
+        const view = h.guard.agentItem('ops', newItem(h, 'synthetic_backup_late', { app }).id, ROUND + HOUR);
+        if (!view.ok) throw new Error(view.code);
+        return view.fix_scope;
+      };
+      // No tree of the private repository is read: a directory a guarded path touches is left to the owner whole.
+      expect(scope('synthetic-ops')).toEqual({ root: 'private/synthetic', paths: [], truncated: false });
+      expect(scope('synthetic-two')).toEqual({ root: 'private/synthetic/guarded', paths: [], truncated: false });
+      const open = await harness(undefined, undefined, { fixRoots: roots });
+      const view = open.guard.agentItem(
+        'ops',
+        newItem(open, 'synthetic_backup_late', { app: 'synthetic-ops' }).id,
+        ROUND,
+      );
+      expect(view.ok && view.fix_scope).toEqual({
+        root: 'private/synthetic',
+        paths: ['private/synthetic'],
+        truncated: false,
+      });
     });
 
     it("runs the t1_op rule's operation on the item and waits for its verification", async () => {

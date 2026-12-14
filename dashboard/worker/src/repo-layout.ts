@@ -342,9 +342,21 @@ function fresh(doc: LayoutDoc, key: string, now: number): LayoutEntry | null {
 /**
  * The fix scope of an item of `app` (its source): null without a policy, a fresh layout, or a top-level directory of
  * that name. A split directory's paths are checked against the policy now, so one a newer guarded path touches is left
- * out until the next read splits it again.
+ * out until the next read splits it again. A private app's entry (`privateRoot`, its directory as the private catalogue
+ * names it) is its directory whole when no guarded path touches it, and otherwise nothing Home approves itself: Home
+ * reads no private tree to split it.
  */
-export function fixScopeOf(policy: OpsPolicy | null, doc: LayoutDoc, app: string, now: number): FixScope | null {
+export function fixScopeOf(
+  policy: OpsPolicy | null,
+  doc: LayoutDoc,
+  app: string,
+  now: number,
+  privateRoot?: string,
+): FixScope | null {
+  if (privateRoot !== undefined) {
+    if (policy === null) return null;
+    return { root: privateRoot, paths: touchesGuarded(policy, [privateRoot]) ? [] : [privateRoot], truncated: false };
+  }
   const top = fresh(doc, TOP, now);
   if (policy === null || !doc.configured || top?.paths?.includes(app) !== true) return null;
   if (guardedWhole(policy, app)) return { root: app, paths: [], truncated: false };
@@ -356,4 +368,24 @@ export function fixScopeOf(policy: OpsPolicy | null, doc: LayoutDoc, app: string
     paths: split.paths.filter((path) => !touchesGuarded(policy, [path])),
     truncated: split.truncated,
   };
+}
+
+/**
+ * Whether every path of a code change's `scope` lies where the repository has code: under a top-level directory of
+ * `main`'s last fresh read, or under a private app's directory (`privateRoots`). Without a fresh read of the top level
+ * nothing is judged (true), so an approval then checks only the guarded paths, as before the layout was read.
+ */
+export function scopeKnown(
+  doc: LayoutDoc,
+  scope: readonly string[],
+  privateRoots: readonly string[],
+  now: number,
+): boolean {
+  const top = fresh(doc, TOP, now)?.paths;
+  if (!doc.configured || top == null) return true;
+  return scope.every((path) =>
+    path.startsWith('private/')
+      ? privateRoots.some((root) => coversPath(root, path))
+      : top.includes(path.split('/')[0] ?? ''),
+  );
 }

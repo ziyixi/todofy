@@ -421,7 +421,9 @@ capability for longer than its deadline (a backup 26 hours, a second copy 3 days
 is the app's directory name or starts with it and a hyphen), read from the one entry Home reads as an ops-v1 status
 (`body = "ops_v1"`): `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
 `restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
-entry no app (or two) owns fails the generation.
+entry no app (or two) owns fails the generation. The same step adds each entry's app directory as the parent sees it
+(`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home gives the ops round as the root of a code
+change's scope for that entry's items.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

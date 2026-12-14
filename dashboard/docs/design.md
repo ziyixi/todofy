@@ -184,8 +184,13 @@ is kept as absent. A failed read waits as §4.1's do.
 The agent's `readItem` carries the result as `fix_scope` for the item's app (its source): the directory itself when it
 holds no guarded path, nothing when the policy guards it whole, otherwise the kept split with every path checked against
 the policy again (one a newer guarded path touches is left out until the next read). It is null without a policy, a
-directory of the app's name or a layout read within two days. It is information only: approval still checks the
-scope the plan names, and the fix run's gate and the merged-commit check still refuse a guarded file.
+directory of the app's name or a layout read within two days. An item of a private registration entry gets its app's
+directory instead, as the private catalogue names it (`fix_roots`, `private/<dir>`, from the parent's
+`.github/scripts/private_catalog.py`): whole when no guarded path touches it, otherwise nothing Home approves itself,
+since Home reads no private tree. It is information only: approval still checks the scope the plan names, and the fix
+run's gate and the merged-commit check still refuse a guarded file. An approval by the policy also needs every path of
+the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
+code (an entry's id, say) stays with the owner; without a fresh read that is not judged.
 
 ## 5. Scheduled decisions
 

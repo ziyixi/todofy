@@ -56,6 +56,18 @@ export interface PrivateCatalog {
    * .github/scripts/private_catalog.py adds from their app.toml `[platform.switcher]`.
    */
   readonly switcher?: readonly { readonly entry: string; readonly group: string; readonly order: number }[];
+  /**
+   * Each entry's app directory as the parent sees it (`private/<dir>`), which the parent's
+   * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): the root of a code change's scope that
+   * Home gives the ops round for an item of that entry (repo-layout.ts fixScopeOf).
+   */
+  readonly fix_roots?: readonly FixRoot[];
+}
+
+/** A registration entry's app directory in the parent's tree. */
+export interface FixRoot {
+  readonly entry: string;
+  readonly root: string;
 }
 
 export interface HomeCatalog {
@@ -65,6 +77,8 @@ export interface HomeCatalog {
   readonly capabilities: readonly CapabilityReport[];
   /** The private apps' switcher rows (none without a registration), which ShellApps serves (shell-apps.ts). */
   readonly shellApps: readonly ShellRow[];
+  /** The registration entries' app directories (`private/<dir>`) by entry id; none without a registration. */
+  readonly fixRoots: Readonly<Record<string, string>>;
 }
 
 function requireCatalog(valid: boolean): asserts valid {
@@ -155,6 +169,19 @@ function checkCapabilities(
     keys.push(`${String(report.source)}:${String(report.capability)}`);
   }
   requireCatalog(new Set(keys).size === keys.length);
+}
+
+/** A private app directory: under `private/`, a scope path a plan may name (items/schema.ts). */
+const FIX_ROOT = /^private(?:\/[a-z0-9][a-z0-9_-]*)+$/;
+
+/** The entries' app directories: each of an entry of the registration, once, under `private/`. */
+function checkFixRoots(roots: unknown, entryIds: ReadonlySet<unknown>): void {
+  requireCatalog(Array.isArray(roots) && roots.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  for (const row of roots) {
+    fields(row, ['entry', 'root']);
+    requireCatalog(entryIds.has(row.entry) && typeof row.root === 'string' && FIX_ROOT.test(row.root));
+  }
+  requireCatalog(new Set(roots.map((row: Record<string, unknown>) => row.entry)).size === roots.length);
 }
 
 /** The registration's Workers and resources: each of one of its entries, none of them a public one. */
@@ -271,7 +298,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   try {
     requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
-    fields(value, ['registry', 'desired'], ['capabilities', 'switcher']);
+    fields(value, ['registry', 'desired'], ['capabilities', 'switcher', 'fix_roots']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
     requireCatalog(
@@ -292,6 +319,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     if (value.capabilities !== undefined) checkCapabilities(value.capabilities, entryIds, reporters);
     if (value.switcher !== undefined)
       requireCatalog(privateShellRows(value.switcher, registration.entries) !== undefined);
+    if (value.fix_roots !== undefined) checkFixRoots(value.fix_roots, entryIds);
     checkRows(registration.workers, registration.resources, entryIds);
     checkDesired(
       value.desired,
@@ -389,7 +417,7 @@ let cachedCatalog: HomeCatalog | undefined;
 /** Empty means the public catalog. A malformed nonempty attachment always refuses configuration. */
 export function homeCatalog(raw?: string): HomeCatalog {
   if (raw === undefined || raw === '')
-    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS, shellApps: [] };
+    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS, shellApps: [], fixRoots: {} };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
   const catalog = {
@@ -397,6 +425,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
     desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
     capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],
     shellApps: privateShellRows(extra.switcher ?? [], extra.registry.entries) ?? [],
+    fixRoots: Object.fromEntries((extra.fix_roots ?? []).map((row) => [row.entry, row.root])),
   };
   cachedRaw = raw;
   cachedCatalog = catalog;

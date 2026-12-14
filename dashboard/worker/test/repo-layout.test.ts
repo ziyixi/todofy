@@ -17,6 +17,7 @@ import {
   fixScopeOf,
   listedTree,
   pollLayout,
+  scopeKnown,
   splitDirs,
   splitTree,
   storedLayout,
@@ -343,5 +344,27 @@ describe('the fix scope', () => {
     const newer = policyOf([...GUARDED, 'alpha/worker/test/drill.test.ts'], undefined, 'c');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).not.toContain('alpha/worker/test');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).toContain('alpha/worker/src/drill.ts');
+  });
+
+  it("names a private entry's app directory whole, or nothing while a guarded path touches it, with no tree read", () => {
+    const whole = policyOf([...GUARDED, 'private/**']);
+    const scope = (policy: OpsPolicy | null, root: string) => fixScopeOf(policy, NO_LAYOUT, 'demo-ops', NOW, root);
+    expect(scope(POLICY, 'private/demo')).toEqual({ root: 'private/demo', paths: ['private/demo'], truncated: false });
+    expect(scope(whole, 'private/demo')).toEqual({ root: 'private/demo', paths: [], truncated: false });
+    expect(scope(policyOf(['private/demo/gateway/src/worker.mjs']), 'private/demo')?.paths).toEqual([]);
+    expect(scope(null, 'private/demo')).toBeNull();
+  });
+
+  it('knows a scope under a top-level directory of the last fresh read or a private app directory, and judges none without one', async () => {
+    const { doc } = await ticks(1);
+    const known = (scope: string[], at = NOW) => scopeKnown(doc, scope, ['private/demo'], at);
+    expect(known(['beta', 'alpha/worker/src/drill.ts', 'private/demo', 'private/demo/gateway/src'])).toBe(true);
+    // An entry's id, a root file, another private directory: no code a fix run could change there.
+    expect(known(['beta-ops'])).toBe(false);
+    expect(known(['README.md'])).toBe(false);
+    expect(known(['private/other'])).toBe(false);
+    expect(known(['private/demo-two'])).toBe(false);
+    expect(known(['beta-ops'], NOW + LAYOUT_STALE_MS + 1)).toBe(true);
+    expect(scopeKnown(NO_LAYOUT, ['beta-ops'], [], NOW)).toBe(true);
   });
 });

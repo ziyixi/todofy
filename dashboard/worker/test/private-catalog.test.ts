@@ -32,6 +32,7 @@ describe('optional private registration', () => {
       desired: DESIRED,
       capabilities: CAPABILITY_REPORTS,
       shellApps: [],
+      fixRoots: {},
     });
     expect(homeCatalog('')).toEqual(homeCatalog());
     const catalog = homeCatalog(raw);
@@ -199,6 +200,32 @@ describe('optional private registration', () => {
           }),
         ),
       ).toThrow(PRIVATE_CATALOG_ERROR);
+  });
+
+  it("names each private entry's app directory, under private/ and once", () => {
+    const edit = (roots: unknown): string => JSON.stringify({ ...structuredClone(fixture), fix_roots: roots });
+    // Without the field the registration names none (a release that predates it).
+    expect(homeCatalog(raw).fixRoots).toEqual({});
+    const roots = [
+      { entry: 'demo-one', root: 'private/demo' },
+      { entry: 'demo-two', root: 'private/nested/demo-two' },
+    ];
+    expect(homeCatalog(edit(roots)).fixRoots).toEqual({
+      'demo-one': 'private/demo',
+      'demo-two': 'private/nested/demo-two',
+    });
+    const one = { entry: 'demo-one', root: 'private/demo' };
+    for (const fixRoots of [
+      'private/demo',
+      [{ ...one, entry: 'tasks' }],
+      [{ ...one, root: 'demo' }],
+      [{ ...one, root: 'private' }],
+      [{ ...one, root: 'private/../tasks' }],
+      [{ ...one, root: 'private/Demo' }],
+      [{ ...one, extra: true }],
+      [one, one],
+    ])
+      expect(() => parsePrivateCatalog(edit(fixRoots))).toThrow(PRIVATE_CATALOG_ERROR);
   });
 
   it("makes the private apps' switcher rows from their places and page entries", () => {

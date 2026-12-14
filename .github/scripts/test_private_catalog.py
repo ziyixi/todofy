@@ -136,6 +136,14 @@ class PrivateCatalogue(unittest.TestCase):
                     },
                 ],
             )
+            # Both entries' code lives in the app's directory, as the parent sees it.
+            self.assertEqual(
+                json.loads(output.read_text())["fix_roots"],
+                [
+                    {"entry": "synthetic", "root": "private/synthetic"},
+                    {"entry": "synthetic-ops", "root": "private/synthetic"},
+                ],
+            )
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertEqual(
                 sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"]

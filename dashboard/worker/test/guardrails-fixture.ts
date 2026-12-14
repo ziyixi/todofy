@@ -241,6 +241,8 @@ export interface Harness {
 }
 
 export interface HarnessOptions {
+  /** The private registration entries' app directories by entry id. */
+  readonly fixRoots?: Readonly<Record<string, string>>;
   readonly fixGrantKey?: string | undefined;
   readonly mergedScopeEnv?: MergedScopeEnv | undefined;
   readonly scopeFetch?: ScopeFetch | undefined;
@@ -290,6 +292,7 @@ export async function harness(
       inbox: items,
       policy: () => h.state,
       registry,
+      ...(options.fixRoots === undefined ? {} : { fixRoots: options.fixRoots }),
       proofs,
       fixGrantKey: options.fixGrantKey,
       mergedScopeEnv: options.mergedScopeEnv,

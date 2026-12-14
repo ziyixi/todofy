@@ -46,7 +46,7 @@ import {
 } from '../items/schema.ts';
 import type { ItemOutcome } from '../items/store.ts';
 import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
-import { fixScopeOf, storedLayout } from '../repo-layout.ts';
+import { fixScopeOf, scopeKnown, storedLayout } from '../repo-layout.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
@@ -470,7 +470,8 @@ export abstract class GuardRound extends GuardBase {
 
   /**
    * Home approves `item`'s code change itself when the policy's fix_run.auto_approve says so: the recommendation of its
-   * plan, only a code change that touches no guarded path, on an item in needs_owner that is neither of the security
+   * plan, only a code change that touches no guarded path and names only code the repository has (repo-layout.ts
+   * scopeKnown), on an item in needs_owner that is neither of the security
    * class nor Home's self-test, while the agent may act, and at most the attempts' count of such approvals per item
    * within their window (a fix that keeps failing comes back to the owner). The fix runs then take it like an owner's approval: in their windows, within the day's merges and the CI-failure limit, and
    * only inside the plan's scope (private/ops/prompts/fix-run.md, whose gates CI enforces). Returns the item as it is
@@ -481,6 +482,9 @@ export abstract class GuardRound extends GuardBase {
     const option = item.plan.recommendation;
     if (option.type !== 'code_change' || isSelftest(item) || securityClass(policy, item)) return item;
     if (approvalHomeOnly(policy, item, option)) return item;
+    // A scope that names no code the repository has (an entry's id, say) is no change a fix run could land.
+    const layout = storedLayout(this.docs.doc('repo_layout'));
+    if (!scopeKnown(layout, option.scope, Object.values(this.fixRoots), now)) return item;
     if (this.switches.effective('agent_mode', this.state()) !== 'allow_t1') return item;
     const since = now - policy.policy.attempts.window_days * DAY_MS;
     if (this.autoApprovals(item.number, since) >= policy.policy.attempts.max_per_item_rule) return item;
@@ -938,7 +942,7 @@ export abstract class GuardRound extends GuardBase {
       rule,
       attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
-      fix_scope: fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now),
+      fix_scope: fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now, this.fixRoots[item.app]),
     };
   }
 }

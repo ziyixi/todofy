@@ -392,6 +392,7 @@ export abstract class HomeStore extends DurableObject<Env> {
       inbox: this.inbox,
       policy: () => this.policyState ?? POLICY_MISSING,
       registry: guarded,
+      fixRoots: catalog.fixRoots,
       proofs: this.passkeys,
       fixGrantKey: env.OPS_FIX_GRANT_KEY,
       mergedScopeEnv: env,
