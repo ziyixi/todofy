@@ -1,8 +1,9 @@
 # One app's cached status for the Claude connection
 
 Branch: claude/project-thread-tdw92e
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -16,11 +17,13 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Merge after `CI gate` is green.
+- None on the branch: Home and Personal MCP release from `main`.
 
 ## Evidence
 
-- Local Bazel: Home and Personal MCP typecheck, lint, entrypoint, runtime HomeState and tool tests.
+- Local Bazel: Home and Personal MCP typecheck, lint, entrypoint, runtime HomeState and tool tests; proto format,
+  lint, api-lint and profile-breaking checks.
+- PR 662: `CI gate` on the branch.
 
 ## After release
 
