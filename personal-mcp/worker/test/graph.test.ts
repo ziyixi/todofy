@@ -200,7 +200,7 @@ it('passes on whether a refuted link ended, and when', async () => {
       entity: entity(ACME, 'Synthetic Acme'),
       edges: [
         { ...LINK, polarity: 'refutes', support_clusters: 0, refute_clusters: 1, ended: true, ended_year: 2000 },
-        { ...LINK, edge_id: `${'f'.repeat(32)}`, polarity: 'refutes', support_clusters: 0, refute_clusters: 1 },
+        { ...LINK, edge_id: 'f'.repeat(32), polarity: 'refutes', support_clusters: 0, refute_clusters: 1 },
       ],
     },
   });
