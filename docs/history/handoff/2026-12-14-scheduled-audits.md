@@ -1,8 +1,9 @@
 # Weekly audit runbooks, branch cleanup and their reports
 
 Branch: claude/project-thread-9zsch6
-Status: in-progress
+Status: merged
 Updated: 2026-12-14
+Archived: 2026-12-14
 
 ## Done
 
@@ -14,13 +15,18 @@ Updated: 2026-12-14
 - Personal MCP `run_report` accepts the new runs (`rules_audit`, `ci_health`, `branch_hygiene`, `security_recheck`);
   the morning brief relays up to six reports.
 
+- Private runbooks for the private additions and the monthly security recheck, merged in the private repository
+  first. They are documentation only, so this branch keeps main's gitlink; the next pin carries them, and the
+  scheduled runs read the private `origin/main` directly.
+
 ## Remaining
 
-- Private runbooks for the private additions and the monthly security recheck (private repository first, then pin).
+- None on this branch. The first runs and the first cleanup workflow run are tracked in
+  the `scheduled-audits-acceptance` follow-up.
 
 ## Merge order
 
-Private pull request first, then this one with the private merge commit pinned.
+Private pull request first (documentation only, not pinned here), then this one.
 
 ## Evidence
 
