@@ -1,17 +1,21 @@
 /**
- * copyRetention, the VPS backups' second copy, against contracts/backup-retention-v1 (tools/backup-contract): on every
- * case Lean exports, each copy it deletes must be one the contract lets it delete. It runs after a copy completed (the
- * case's current copy, the newest). Its registry entry must state COPY_KEEP. Synthetic objects only.
+ * Storage's cleanups against contracts/backup-retention-v1 (tools/backup-contract): copyRetention (the VPS backups' copy
+ * in R2), kvCopyRetention (the KV store's) and planRetention (the rolling retention Storage plans for the apps' second
+ * copies in Dropbox). On every case Lean exports, each copy one deletes must be one the contract lets it delete. Each runs
+ * after a copy completed (the case's current copy, the newest). Their registry entries must state their real keep.
+ * Synthetic objects only.
  */
 import { expect, it } from 'vitest';
 import {
   CaseBucket,
   checkCases,
   cleanup,
+  copyPrefix,
   copyTime,
   prefixBackups,
   type CaseCopy,
 } from '../../../tools/backup-contract/cases.mts';
+import { GRACE_MS, KEEP, planRetention, type ListedFile } from '../src/copy-retention.ts';
 import { MANIFEST } from '../src/drill.ts';
 import { KV_MANIFEST_FORMAT } from '../src/kv-backup.ts';
 import { KV_COPY_KEEP, KV_COPY_ROOT, kvCopyRetention, type KvCopyBucket } from '../src/kv-copy.ts';
@@ -19,10 +23,45 @@ import { COPY_KEEP, COPY_ROOT, copyRetention, type CopyBucket } from '../src/vps
 
 const vpsEntry = cleanup('storage-vps-copy');
 const kvEntry = cleanup('storage-kv-copy');
+const rollingEntry = cleanup('storage-copy');
 
 it('is registered with its real keep, as pinning', () => {
   expect(vpsEntry).toMatchObject({ keep: COPY_KEEP, pins_proven: true });
   expect(kvEntry).toMatchObject({ keep: KV_COPY_KEEP, pins_proven: true });
+  expect(rollingEntry).toMatchObject({ keep: KEEP, pins_proven: true });
+});
+
+it('retires only what the contract allows on every case for storage-copy', async () => {
+  let retired = 0;
+  const wrong = await checkCases(rollingEntry, (scene) => {
+    let revision = 0;
+    const listed = (key: string): ListedFile => ({
+      key,
+      revision: 'rev' + String(++revision),
+      size_bytes: 1,
+      content_hash: 'a'.repeat(64),
+      modified_at: copyTime(scene.current).getTime(),
+    });
+    const backups = scene.copies.flatMap((copy) => [
+      listed(copyPrefix(copy) + 'tables/a/00001.ndjson.gz'),
+      ...(copy.complete ? [listed(copyPrefix(copy) + MANIFEST)] : []),
+    ]);
+    const plan = planRetention({
+      namespace: 'tasks-copies',
+      backups,
+      evidence: [],
+      referenced: new Set(),
+      proven: scene.proven === null ? undefined : copyPrefix(scene.proven),
+      // A day after the grace period, so the grace hides nothing the rules would let it retire.
+      now: copyTime(scene.current).getTime() + GRACE_MS + 86_400_000,
+    });
+    const deleted = scene.copies.filter((copy) => plan.entries.some((entry) => entry.key.startsWith(copyPrefix(copy))));
+    retired += deleted.length;
+    return Promise.resolve(deleted.map((copy) => copy.id));
+  });
+  expect(wrong).toEqual([]);
+  // The cases reach copies it does retire, so the check above is not empty.
+  expect(retired).toBeGreaterThan(0);
 });
 
 it('deletes only what the contract allows on every case for storage-vps-copy', async () => {

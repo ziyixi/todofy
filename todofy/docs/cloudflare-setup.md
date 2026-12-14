@@ -64,7 +64,7 @@ first; three in a row end the copy `storage_error`, and a copy that ended failed
 later, three times for a backup. With a complete copy, the ops status reports `second_copy_at_ms` and
 `second_copy_backup_at_ms`, and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy
 of a backup from the last three days). Without the binding nothing is copied or reported. Its state is the object's
-SQLite row `second_copy_state`, which no backup holds; nothing deletes a copy yet. To restore from it, download the
+SQLite row `second_copy_state`, which no backup holds. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days. To restore from it, download the
 namespace's `backups/<job start>/` into a bucket and restore as below.
 
 Before Tasks backed itself up, each backup also held the Tasks app's D1 (`backups/<job start>/tasks/` and the

@@ -126,7 +126,7 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
   bounds (at most 33 calls). On an account that has its bucket the check is one listing and ends `present`.
 
 The copy's state is the KV key `second_copy`, and the check's `second_copy_pull`; no backup holds them and no restore
-writes them. Nothing deletes a copy yet, and `BackupObjects` has no delete.
+writes them. `BackupObjects` has no delete; Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days.
 
 To restore from the copy after R2 is lost: download a `backups/<job start>/` prefix from the namespace (Storage's
 console or its API), put its parts and then its manifest into the new bucket under the same keys, and name that

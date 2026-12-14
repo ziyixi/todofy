@@ -246,13 +246,14 @@ Dropbox:
 | `kv_copy_stale` | warning | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`) |
 | `code_backup_stale` | warning | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`) |
 | `code_drill_stale` | warning | With that key, no run's restore drill passed for 8 days (metric `has_drill`) |
+| `copy_retention_failed` | warning | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`) |
 | `machine_auth_refused` | warning | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`) |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
 `backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention, `copy_retention_retired` (the copies the newest plans retired). `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
@@ -263,9 +264,10 @@ restore fills it.
 ## Manifest cleanup
 
 Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
-manifest the app that owns a namespace publishes there (`worker/src/cleanup.ts`): content-addressed backups reference
+manifest in their namespace (`worker/src/cleanup.ts`): the owning app publishes it (content-addressed backups reference
 old packs from new pointers and across namespaces, so only the app's own mark from its pointers can tell what is
-unreachable. The app writes, with its own key, `.storage-cleanup/<manifest id>.json` in its namespace:
+unreachable), or, for a second copy under [rolling retention](#rolling-retention), Storage writes it from the copy's
+own layout. The app writes, with its own key, `.storage-cleanup/<manifest id>.json` in its namespace:
 
 | Field | Value |
 | --- | --- |
@@ -306,14 +308,31 @@ namespace's card. The run reads `running` until the batch is in the trash, then 
 `bytes`, `moved`) or `failed` with its code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
 anything outside Storage's App folder are never touched.
 
-A namespace under rolling retention starts its own batches instead, with no approval per run: a Worker caller invokes
-BackupObjects `retire` (below) with the id of a manifest it wrote there, and the fixed `kv-copies` backup client commits
-`.storage-cleanup/<manifest id>.json` after its base backup while holding its local sync lock (receiving any
-drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it). Storage takes either only for a
-namespace its deployment variable `BACKUP_ROLLING_RETENTION` lists (`mail-hero-copies` and `kv-copies`). Starting the
-batch switches that namespace's cleanup on, so the variable is the switch; every later step, the `proven_root_missing`
-guard for drilled copies, the trash, the grace period and `restore_trash` are the same
+### Rolling retention
+
+Old backups leave a namespace that the deployment variable `BACKUP_ROLLING_RETENTION` lists by rule, with no approval
+per run (owner 2026-12-14): every second copy in `BACKUP_OBJECT_CALLERS` but the private one, `kv-copies` and
+`vps-copies`. Starting a batch switches that namespace's cleanup on, so the variable is the switch; every later step,
+the `proven_root_missing` guard for drilled copies, the trash, the grace period and `restore_trash` are the same
 ([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
+
+- **Storage's own plan** (`worker/src/copy-retention.ts`), for every such copy in the shared
+  `backups/<job start>/` layout (each app's copy and `vps-copies`): the Alarm's `retention` job plans one namespace at a
+  time, once a day and at once after a drill proves another backup. It lists `backups/` (and `evidence/`) and keeps the
+  newest 7 complete backups and the newest one a [restore drill](docs/restore-drill.md) proved. Only folders strictly
+  older than that proven backup leave, complete or not, and only once they are 2 days old (by their folder name); a
+  manifest leaves before its parts. Watch's shared `evidence/` objects leave only when no kept manifest names them and
+  they are 2 days old. Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the
+  plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
+  cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
+  (`RETENTION_NOT_ALLOWED`).
+- **The owning app's plan**, where Storage cannot tell what is reachable: Mail Hero (date snapshots, keep 7 days and
+  its lineage hold) invokes BackupObjects `retire` (below) with the id of a manifest it wrote there, and the fixed
+  `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
+  sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
+
+The private copy and `code-copies` are not listed: no drill proves the private copy, and a code backup's manifests
+reference bundles across folders. Their objects still leave only through Home's `cleanup_by_manifest`.
 
 ## BackupObjects
 
@@ -325,8 +344,9 @@ caller, or a value that is not exactly such an object, is refused with `CALLER_N
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
 Watch, Todofy, Home, Mail Hero and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
 with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
-Todofy's Python Worker calls it over JS RPC like the others. Mail Hero's namespace is also under rolling retention
-(`retire`, below). Second copies are
+Todofy's Python Worker calls it over JS RPC like the others. Every namespace but the private one is also under
+[rolling retention](#rolling-retention): Storage plans each itself, except Mail Hero's, which retires its own (`retire`,
+below). Second copies are
 data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
 owner may set it to B in the console like any other, and that choice stays.
 
@@ -336,7 +356,7 @@ owner may set it to B in the console like any other, and that choice stays.
 | `stat` | key | Its `ObjectMetadata`, or null when it is absent |
 | `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
 | `get` | key | `{metadata, body}`: its `ObjectMetadata` and its content as a stream, or null when it is absent |
-| `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention only) |
+| `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention that Storage does not plan itself only) |
 
 Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
 checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B

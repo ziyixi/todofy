@@ -5,9 +5,10 @@ Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into 
 Personal MCP, the links app, Mailsort, Watch and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md); Todofy's Python Worker with the same rules in
 `todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
-shared library too, and its namespace keeps only the newest seven: a [rolling retention](#rolling-retention) retires
-older snapshots and the object files no kept snapshot names, so the copy does not keep mail Mail Hero's own retention
-deletes.
+shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
+restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
+2026-12-14), and Mail Hero's also the object files no kept snapshot names, so the copy does not keep mail Mail Hero's
+own retention deletes.
 This page describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
 1,000,000 Durable Objects requests a billing period includes. It uses only counts that follow from the code; a live
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
@@ -66,8 +67,8 @@ snapshots-v2/<date>/<id>/...               a snapshot's control files and databa
 
 A copy is complete only once its `manifest.json` is there, so a later retention can delete a whole snapshot by its
 manifest: the parts it names, then the manifest, and an `evidence/` copy or a Mail Hero object file once no kept
-manifest names it (as Watch's own retention does in R2). Only Mail Hero's copy has such a retention (below); the
-others are never deleted, and BackupObjects has no delete;
+manifest names it (as Watch's own retention does in R2). Every copy but the private application's has such a retention
+(below); BackupObjects itself has no delete;
 `latest.json`, `state.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
 the newest manifest is the newest key under its prefix; a marker's facts are its manifest's hash, size and file
 count). To restore Mail Hero from the copy, put a snapshot's directory and the object files its manifest names (from
@@ -86,7 +87,7 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 | `create` (one object, at most 32 MiB, create-only) | 1 | 1 | one Dropbox upload |
 | `stat` (one key) | 1 | 1 | one Dropbox metadata read |
 | `list` (one page, at most 100 objects; only Mail Hero's copy lists) | 1 | 1 | one Dropbox listing read |
-| `retire` (one cleanup manifest; only a namespace under rolling retention) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
+| `retire` (one cleanup manifest; only Mail Hero's copy) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
 | `get` (one key of the caller's own namespace; only a pull-back) | 1 | 1 | one Dropbox download |
 
 The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request of
@@ -201,15 +202,43 @@ compare against the period's remaining requests, put the live values in: `P_app`
 `backup_verify` run, `P_mh_db` and `N_mh_objects` from Mail Hero's newest manifest (its `database` and `object`
 files), and the period's own count of Durable Objects requests so far from Home's Cloudflare page.
 
-## Growth without a retention
+## Growth
 
-Nothing deletes the other apps' copies, so each of their namespaces grows by about one backup a day: `365 × B_app` a
-year for `B_app` the bytes of its newest backup (the sum of its manifest's parts), and Watch's also by its new
-evidence. A backup of 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota, so until the apps' `B_app`
-together near a gigabyte no retention is needed for years. Read `B_app` from each manifest and the namespaces' bytes
-from Storage's console (its scan) to check.
+Under the rolling retention a namespace holds the drill-proven backup and every newer one (a drill runs every 30 days,
+so up to about 37 with the newest seven), and its trash what the last 14 days retired (about 30 right after a drill):
+about `70 × B_app` at most for `B_app` the bytes of one backup (the sum of its manifest's parts), and Watch's also the
+evidence they name. Only the
+private application's copy and the code backup's `code-copies` grow by about one backup a day (`365 × B_app` a year;
+10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota). Read `B_app` from each manifest and the namespaces'
+bytes from Storage's console (its scan) to check.
 
 ## Rolling retention
+
+Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists by rule, with no approval per run
+(owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
+but the private application's, `kv-copies` and `vps-copies`. Each batch goes through the same
+[manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
+the namespace's trash and deleted after the 14-day grace period, restorable from Storage's console until then.
+
+Storage plans every copy in the shared `backups/<job start>/` layout itself (`storage/worker/src/copy-retention.ts`,
+registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) as `storage-copy`):
+
+- Its Alarm's `retention` job plans one namespace at a time, once a day each, and at once after a drill proves another
+  backup. It lists `backups/` (and Watch's `evidence/`) and keeps the newest seven complete backups (those with their
+  `manifest.json`) and the newest backup a [restore drill](../storage/docs/restore-drill.md) proved.
+- It retires only folders strictly older than that proven backup, complete or not, and only once their folder's time
+  is two days old, a manifest before its parts. So a copy leaves only after a newer one is known to restore, and a copy
+  being written is never touched. Without a passed drill, or with the proven backup gone from the copy, nothing leaves
+  (the drill's own `restore_drill_stale` reports that).
+- An `evidence/` object leaves when no kept manifest names it and it is two days old (Dropbox's `server_modified`);
+  when a kept manifest cannot be read, none does that day.
+- It writes `.storage-cleanup/rolling-<UTC time>.json` as Storage (the proven backup's manifest among its roots, so the
+  cleanup fails with nothing moved if that backup changed) and starts the batch; one cut at the manifest's bounds goes on
+  an hour later, and a failed plan is retried hourly (`copy_retention_failed` after three in a row). BackupObjects
+  `retire` is refused there.
+- Its cost a day per namespace: one Alarm invocation and a recursive listing (`⌈files / 500⌉` calls), plus Watch's kept
+  manifests read for their evidence; then the cleanup's own steps, a few dozen Alarm invocations for a backup's parts.
+  Together far under 1% of the Durable Objects allowance.
 
 Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
 (the originals after 7 days, the other content after 30) included. So it keeps the newest seven complete snapshots
@@ -248,11 +277,13 @@ names, the object files at their shared path, against its size and SHA-256
 Mail Hero's restore code. Mail Hero's drill stays declared pending until the copy's rotation keeps the snapshot a drill
 proved (`handoff/mail-hero-copy-drill.md`).
 
-The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/src/kv_store/sync.py`) is the second namespace under
-`BACKUP_ROLLING_RETENTION`: immediately after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
+The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/src/kv_store/sync.py`) plans its own too: immediately
+after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
 (so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
 `x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
 base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
-(at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). Storage verifies that any
+(at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). An incomplete manifest leaves
+only once its key's time is two days old, and an unreferenced object only once every plan for two days found it
+unreferenced (first-seen times kept beside the database, since a listing carries none). Storage verifies that any
 existing drill-proven base is rooted (`proven_root_missing`) before moving entries into `.storage-trash/` for the
 14-day grace period, while `kv-copy.ts` keeps the matching deduplicated R2 second copy under `storage-backups/kv-copies/`.

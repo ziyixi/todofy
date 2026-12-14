@@ -7,10 +7,12 @@
  *
  * It creates objects (create-only, a streamed body of at most 32 MiB whose length and Dropbox content hash Storage and
  * Dropbox both check), reads one object's metadata, lists a prefix and reads an object back (a restore on a new account,
- * whose own bucket is empty, fetches its copy: only what the app itself wrote); there is no replacement and no delete. A namespace under rolling retention (BACKUP_ROLLING_RETENTION) may also `retire`: start the manifest
- * cleanup of a deletion manifest it wrote, with no approval per run; the cleanup checks it like any other, and its
- * objects wait the grace period in the trash (README "Manifest cleanup"). Its writes count in the namespace's quota total and are refused at the quota like any write into a tier-B
- * namespace. A refusal rejects with the Storage reason of the HTTP routes (QUOTA_EXCEEDED, REVISION_CONFLICT, ...), or
+ * whose own bucket is empty, fetches its copy: only what the app itself wrote); there is no replacement and no delete.
+ * A namespace under rolling retention (BACKUP_ROLLING_RETENTION) whose plan Storage does not write itself
+ * (copy-retention.ts: every one but Mail Hero's) may also `retire`: start the manifest cleanup of a deletion manifest
+ * it wrote, with no approval per run; the cleanup checks it like any other, and its objects wait the grace period in
+ * the trash (README "Manifest cleanup"). Its writes count in the namespace's quota total and are refused at the quota
+ * like any write into a tier-B namespace. A refusal rejects with the Storage reason of the HTTP routes (QUOTA_EXCEEDED, REVISION_CONFLICT, ...), or
  * CALLER_NOT_ALLOWED; answers are storage.objects.v1 wire JSON written by the codec.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -73,7 +75,10 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
     });
   }
 
-  /** Starts the cleanup of `.storage-cleanup/<manifestId>.json`, which the caller wrote; refused outside rolling retention. */
+  /**
+   * Starts the cleanup of `.storage-cleanup/<manifestId>.json`, which the caller wrote; refused outside rolling retention
+   * and where Storage writes the plan itself (RETENTION_NOT_ALLOWED).
+   */
   retire(manifestId: string): Promise<WireObject> {
     return reasoned(
       async () => JSON.parse(await this.state().backupObjectRetire(this.namespace(), manifestId)) as WireObject,

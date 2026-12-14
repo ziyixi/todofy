@@ -241,9 +241,12 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新包 `ghcr.io/ziyixi/todofy-newsletter` 由 monorepo Actions 创建/发布；不为旧 `newsletter` 包新增 monorepo Write 权限。
   现有 VPS 继续使用原镜像；切换必须符合任务授权并按 digest 验证。
 - Storage：[README](storage/README.md)。共享 Dropbox 对象接口按应用命名空间隔离；供应商授权只由 Storage 持有，消费者只持自己的应用权限。
-  保留已有文件与独立 Recall 归档：对象只经所属应用发布、在 Home 上由 owner 批准执行的删除清单移出，先进命名空间回收站 14 天再删除，
-  从不按时间删除，也不碰 Recall 归档；不把 VPS 缓存当作远端持久确认。唯一不经 Home 逐次批准的是 `BACKUP_ROLLING_RETENTION`
-  列出的命名空间（owner 2026-12-10 与 2026-12-13 决定：`mail-hero-copies` 与 `kv-copies`，各自只留最新 7 份完整快照及月度演练已证明版本）：由所属应用自己发布删除清单触发同一清理，检查、回收站和宽限期不变。
+  保留已有文件与独立 Recall 归档：对象只经删除清单移出，先进命名空间回收站 14 天再删除，从不按时间删除，也不碰 Recall 归档；
+  不把 VPS 缓存当作远端持久确认。备份副本的旧版本按规则全自动清理、不经 Home 逐次批准（owner 2026-12-14 决定，取代 2026-12-10
+  与 2026-12-13 只限 `mail-hero-copies`、`kv-copies` 的做法）：`BACKUP_ROLLING_RETENTION` 列出除私有应用外的每个第二副本、
+  `kv-copies` 与 `vps-copies`。标准布局的由 Storage 自己出清单：保留最新 7 份完整备份和月度演练已证明的那份，只删比它更旧、
+  且已过 2 天宽限的；Mail Hero 与 KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。
+  其余命名空间仍只经所属应用发布、在 Home 上由 owner 批准执行的删除清单移出。
 
 长期边界与实现导航见 [architecture](docs/architecture.md)；迁移与回退背景见 [history](docs/history.md)。
 执行应用命令时进入它自己的目录，不把根导航、AGENTS 或 HANDOFF 当成重复的配置来源。

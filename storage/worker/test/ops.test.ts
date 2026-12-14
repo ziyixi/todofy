@@ -393,7 +393,7 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy, kv_copy order, and arms for the earliest next one', () => {
+  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy, kv_copy, retention order, and arms for the earliest next one', () => {
     const base = {
       restore: Infinity,
       backup: Infinity,
@@ -403,12 +403,15 @@ describe('the Alarm scheduler', () => {
       own_drill: Infinity,
       copy: Infinity,
       kv_copy: Infinity,
+      retention: Infinity,
     };
     expect(dueJob({ ...base, backup: NOW, drill: NOW - 1 }, NOW)).toBe('drill');
     expect(dueJob({ ...base, backup: NOW, drill: NOW, copy: NOW - 1 }, NOW)).toBe('copy');
     expect(dueJob({ ...base, drill: NOW, copy: NOW }, NOW)).toBe('drill');
     expect(dueJob({ ...base, copy: NOW, kv_copy: NOW - 1 }, NOW)).toBe('kv_copy');
     expect(dueJob({ ...base, copy: NOW, kv_copy: NOW }, NOW)).toBe('copy');
+    expect(dueJob({ ...base, cleanup: NOW, retention: NOW }, NOW)).toBe('cleanup');
+    expect(dueJob({ ...base, kv_copy: NOW, retention: NOW - 1 }, NOW)).toBe('retention');
     expect(dueJob({ ...base, backup: NOW + 5, scan: NOW + 1 }, NOW)).toBeNull();
     expect(dueJob({ ...base, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
     expect(dueJob({ ...base, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
@@ -431,9 +434,10 @@ describe('the Alarm scheduler', () => {
       own_drill: NOW,
       copy: NOW,
       kv_copy: NOW,
+      retention: NOW,
     };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 14; at += 1000) {
+    for (let at = NOW; ran.length < 16; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
@@ -447,6 +451,7 @@ describe('the Alarm scheduler', () => {
       'own_drill',
       'copy',
       'kv_copy',
+      'retention',
       'backup',
       'scan',
       'cleanup',
@@ -454,6 +459,7 @@ describe('the Alarm scheduler', () => {
       'own_drill',
       'copy',
       'kv_copy',
+      'retention',
     ]);
   });
 });

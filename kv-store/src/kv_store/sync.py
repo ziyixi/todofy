@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import calendar
 import contextlib
 import fcntl
 import gzip
@@ -29,6 +30,11 @@ BASE_MANIFEST_RE = re.compile(r"^manifests/\d{4}-\d{2}-\d{2}T\d{6}Z-base\.json$"
 DELTA_MANIFEST_RE = re.compile(r"^manifests/\d{4}-\d{2}-\d{2}T\d{6}Z-delta\.json$")
 OBJECT_KEY_RE = re.compile(r"^objects/[0-9a-f]{64}$")
 KEEP_BASES = 7
+# An object or incomplete manifest leaves only after this long: an object unreferenced in every emitter run over that
+# time (local ledger `UNREFERENCED_LEDGER`, since a listing carries no times), a manifest by the time in its key.
+CLEANUP_GRACE_SECONDS = 2 * 86_400
+UNREFERENCED_LEDGER = ".cleanup-unreferenced.json"
+MANIFEST_STAMP_RE = re.compile(r"^manifests/(\d{4}-\d{2}-\d{2}T\d{6}Z)-")
 KV_CLEANUP_NAMESPACE = "kv-copies"
 CLEANUP_MANIFEST_FORMAT = "storage-cleanup-v1"
 CLEANUP_MAX_ENTRIES = 1000
@@ -125,6 +131,50 @@ def plan_kv_retention(
     }
 
 
+def manifest_old_enough(key: str, now: float, grace: float = CLEANUP_GRACE_SECONDS) -> bool:
+    """Whether a manifest's key names a time at least `grace` before `now` (never for a key without one)."""
+    match = MANIFEST_STAMP_RE.match(key)
+    if match is None:
+        return False
+    try:
+        stamp = calendar.timegm(time.strptime(match.group(1), "%Y-%m-%dT%H%M%SZ"))
+    except ValueError:
+        return False
+    return now - stamp >= grace
+
+
+def unreferenced_long_enough(
+    unreferenced: Iterable[str],
+    first_seen: Mapping[str, float],
+    now: float,
+    grace: float = CLEANUP_GRACE_SECONDS,
+) -> tuple[list[str], dict[str, float]]:
+    """The keys unreferenced since at least `grace` before `now`, and the ledger to keep (only today's unreferenced)."""
+    ledger = {key: min(float(first_seen.get(key, now)), now) for key in set(unreferenced)}
+    return sorted(key for key, seen in ledger.items() if now - seen >= grace), ledger
+
+
+def _read_ledger(path: Path) -> dict[str, float]:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    return {
+        str(key): float(value)
+        for key, value in doc.items()
+        if OBJECT_KEY_RE.fullmatch(str(key)) and isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+
+
+def _write_ledger(path: Path, ledger: Mapping[str, float]) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=".tmp-ledger-", dir=str(path.parent))
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(dict(sorted(ledger.items())), handle, separators=(",", ":"))
+    os.replace(temporary, path)
+
+
 def _parse_remote_manifest(raw: bytes) -> dict[str, Any] | None:
     try:
         doc = json.loads(raw.decode("utf-8"))
@@ -206,8 +256,12 @@ def _bounded_cleanup_payload(
     return final_payload, len(entries)
 
 
-def _emit_dropbox_cleanup_locked(storage: StorageObjects, *, ts: float) -> dict[str, Any]:
-    """Publishes `.storage-cleanup/<id>.json` while holding `.sync.lock` so zero uploads are in flight."""
+def _emit_dropbox_cleanup_locked(storage: StorageObjects, *, ts: float, data_dir: Path) -> dict[str, Any]:
+    """Publishes `.storage-cleanup/<id>.json` while holding `.sync.lock` so zero uploads are in flight.
+
+    Old complete manifests leave by the keep rule; an incomplete manifest and an unreferenced object only after
+    CLEANUP_GRACE_SECONDS (an object unreferenced in every run over that time, by the ledger in `data_dir`).
+    """
     manifest_items = storage.list_objects("manifests/")
     pinned = storage.proven_backup
     manifest_by_key = {str(item["key"]): item for item in manifest_items}
@@ -263,11 +317,15 @@ def _emit_dropbox_cleanup_locked(storage: StorageObjects, *, ts: float) -> dict[
         roots.append({"namespace": KV_CLEANUP_NAMESPACE, "key": pinned, "revision": str(pinned_meta["revision"])})
 
     root_keys = {root["key"] for root in roots}
+    incomplete = [key for key in plan["delete_incomplete"] if manifest_old_enough(key, ts)]
+    ledger_path = data_dir / UNREFERENCED_LEDGER
+    objects, ledger = unreferenced_long_enough(plan["delete_objects"], _read_ledger(ledger_path), ts)
+    _write_ledger(ledger_path, ledger)
     candidates: list[dict[str, Any]] = []
-    for key in [*plan["delete_bases"], *plan["delete_incomplete"], *plan["delete_deltas"]]:
+    for key in [*plan["delete_bases"], *incomplete, *plan["delete_deltas"]]:
         if key not in root_keys and key in manifest_by_key:
             candidates.append(manifest_by_key[key])
-    for key in plan["delete_objects"]:
+    for key in objects:
         if key not in root_keys and key in object_by_key:
             candidates.append(object_by_key[key])
 
@@ -404,7 +462,7 @@ def _snapshot_base_locked(
     storage.put(manifest_key, manifest_bytes, alone=True)
     engine.commit_base_meta(manifest_key, snap_seq, uploaded_shas)
     try:
-        cleanup_info = _emit_dropbox_cleanup_locked(storage, ts=ts)
+        cleanup_info = _emit_dropbox_cleanup_locked(storage, ts=ts, data_dir=engine.data_dir)
     except JobError as err:
         cleanup_info = {"cleanup_manifest": None, "cleanup_entries": 0, "cleanup_skipped": err.code}
     return {

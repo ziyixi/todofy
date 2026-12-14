@@ -61,7 +61,7 @@ interface FinishEntry {
 }
 
 /** A JSON-argument call's fields the fake reads: a path, a listing cursor and a page size. */
-type ListArgument = { path?: string; cursor?: string; limit?: number };
+type ListArgument = { path?: string; cursor?: string; limit?: number; recursive?: boolean };
 
 export class FakeDropbox {
   readonly files = new Map<string, File>();
@@ -69,6 +69,8 @@ export class FakeDropbox {
   readonly calls: { readonly path: string; readonly argument: unknown }[] = [];
   refreshes = 0;
   listPages: readonly ProviderPage[] | null = null;
+  /** A listing that is not recursive answers a folder's own entries, its subfolders as folders, as Dropbox does. */
+  childrenOnly = false;
   batchFault:
     | 'start_rate'
     | 'append_rate'
@@ -361,6 +363,7 @@ export class FakeDropbox {
     const offset = Number(continued?.[1] ?? 0),
       limit = Number(continued?.[2] ?? argument.limit ?? 100),
       root = continued?.[3] ?? argument.path ?? '';
+    if (this.childrenOnly && continued === null && argument.recursive === false) return this.children(root);
     const matching = [...this.files]
       .filter(([path]) => path.startsWith(root + '/'))
       .sort(([a], [b]) => a.localeCompare(b));
@@ -373,6 +376,22 @@ export class FakeDropbox {
       has_more: more,
       cursor: more ? `synthetic-page:${String(offset + limit)}:${String(limit)}:${root}` : 'synthetic-provider-cursor',
     });
+  }
+
+  /** A folder's own files and subfolders, in one page. */
+  private children(root: string): Response {
+    const files = [...this.files].filter(([path]) => path.startsWith(root + '/'));
+    const folders = new Set<string>();
+    const entries: Record<string, unknown>[] = [];
+    for (const [path, file] of files) {
+      const rest = path.slice(root.length + 1);
+      const slash = rest.indexOf('/');
+      if (slash < 0) entries.push({ '.tag': 'file', ...this.metadata(path, file) });
+      else folders.add(rest.slice(0, slash));
+    }
+    for (const name of folders) entries.push({ '.tag': 'folder', name, path_display: root + '/' + name });
+    if (entries.length === 0) return Response.json({ error_summary: 'path/not_found/' }, { status: 409 });
+    return Response.json({ entries, has_more: false, cursor: 'synthetic-provider-cursor' });
   }
 }
 
@@ -390,6 +409,8 @@ export async function harness(
     readonly kvKey?: string;
     readonly codeKey?: string;
     readonly retention?: string;
+    /** BACKUP_OBJECT_CALLERS instead of home's alone. */
+    readonly callers?: string;
   } = {},
 ): Promise<{
   readonly provider: FakeDropbox;
@@ -400,10 +421,11 @@ export async function harness(
   ops(method: string, ...args: unknown[]): Promise<OpsAnswer>;
   /**
    * One call of the BackupObjects entrypoint through a binding with props: `allowed` (home, home-copies), `other` (home
-   * asking for quant), `stranger` (an app the allowlist does not name) or `bare` (no props). A body is create's stream.
+   * asking for quant), `stranger` (an app the allowlist does not name), `bare` (no props) or `retiring` (mail-hero,
+   * mail-hero-copies: an app that retires its own copy, allowed when `callers` names it). A body is create's stream.
    */
   backupObjects(
-    binding: 'allowed' | 'other' | 'stranger' | 'bare',
+    binding: 'allowed' | 'other' | 'stranger' | 'bare' | 'retiring',
     method: string,
     args: unknown[],
     body?: Uint8Array,
@@ -443,7 +465,7 @@ export async function harness(
               DEV_AUTH_BYPASS: 'true',
               BUILD_SHA: 'test',
               DEV_USAGE_FLUSH_MS: '50',
-              BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}',
+              BACKUP_OBJECT_CALLERS: options.callers ?? '{"home":"home-copies"}',
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
               ...(options.kvKey === undefined ? {} : { KV_BACKUP_KEY: options.kvKey }),
@@ -492,6 +514,11 @@ export async function harness(
                 props: { app: 'stranger', namespace: 'home-copies' },
               },
               bare: { name: 'storage', entrypoint: 'BackupObjects' },
+              retiring: {
+                name: 'storage',
+                entrypoint: 'BackupObjects',
+                props: { app: 'mail-hero', namespace: 'mail-hero-copies' },
+              },
             },
           },
         ],

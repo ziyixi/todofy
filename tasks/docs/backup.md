@@ -122,7 +122,7 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
   that copy back under the same keys (daily copies under `backups/` only), the manifest last, and points `latest.json` at it when the bucket has
   none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
-  `present`. Nothing deletes a copy yet; for an older copy, download its `backups/<job start>/` (or `manual/...`) into a bucket and restore as below.
+  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (`manual/` copies stay); for an older copy, download its `backups/<job start>/` (or `manual/...`) into a bucket and restore as below.
 
 ## Recent mistake: Time Travel (within 7 days)
 

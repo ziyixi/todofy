@@ -29,12 +29,16 @@ from kv_store.auth import NamespaceGrant, TokenPolicy
 from kv_store.engine import INLINE_LIMIT_BYTES, KvEngine, KvError, PutSpec, fts_literal_query
 from kv_store.server import create_app
 from kv_store.sync import (
+    CLEANUP_GRACE_SECONDS,
     KV_MANIFEST_FORMAT,
+    UNREFERENCED_LEDGER,
     flush_delta,
     kv_storage_key,
     make_remote_blob_fetcher,
+    manifest_old_enough,
     restore_from_storage,
     snapshot_base,
+    unreferenced_long_enough,
 )
 
 TOKEN_ALPHA = "kv_alpha_secret_token_0123456789abcdef"
@@ -361,6 +365,22 @@ class KvEngineAndSyncTests(unittest.TestCase):
         finally:
             restored.close()
 
+    def test_cleanup_grace_keeps_new_manifests_and_newly_unreferenced_objects(self) -> None:
+        now = 1_797_000_000.0
+        # `now` is 2026-12-11T14:40:00Z: a manifest two days and a minute older leaves, one a minute younger stays,
+        # and a key without a time never leaves.
+        self.assertTrue(manifest_old_enough("manifests/2026-12-09T143900Z-base.json", now))
+        self.assertFalse(manifest_old_enough("manifests/2026-12-09T144100Z-delta.json", now))
+        self.assertFalse(manifest_old_enough("manifests/latest.json", now))
+        a, b, c = (f"objects/{n:064x}" for n in (1, 2, 3))
+        old = now - CLEANUP_GRACE_SECONDS
+        # `a` was unreferenced long enough, `b` only for an hour, `c` is new; a key referenced again leaves the ledger.
+        ready, ledger = unreferenced_long_enough([a, b, c], {a: old, b: now - 3600, "objects/gone": old}, now)
+        self.assertEqual(ready, [a])
+        self.assertEqual(ledger, {a: old, b: now - 3600, c: now})
+        # A time from the future counts as now.
+        self.assertEqual(unreferenced_long_enough([a], {a: now + 10}, now), ([], {a: now}))
+
     def test_snapshot_base_emits_rolling_cleanup_manifest_and_pins_proven_backup(self) -> None:
         report_key = "c" * 64
         key = kv_storage_key(report_key)
@@ -400,7 +420,14 @@ class KvEngineAndSyncTests(unittest.TestCase):
                 server.objects[obj_key] = b"orphan"
                 server.revisions[obj_key] = f"rev-orphan-{idx}"
 
-            drain1 = snapshot_base(engine, storage, now=1_797_000_000 + 10 * 86_400)
+            # Unreferenced objects leave only once every run over the grace period found them unreferenced: the run
+            # that first sees the orphans plans none of them, the one two days later plans them.
+            seen = snapshot_base(engine, storage, now=1_797_000_000 + 10 * 86_400)
+            seen_doc = json.loads(server.objects[seen["cleanup_manifest"]].decode("utf-8"))
+            self.assertFalse(any(e["key"].startswith("objects/0000") for e in seen_doc["entries"]))
+            ledger = json.loads((self.root / "rolling-data" / UNREFERENCED_LEDGER).read_text(encoding="utf-8"))
+            self.assertEqual(ledger[f"objects/{10_000:064x}"], 1_797_000_000 + 10 * 86_400)
+            drain1 = snapshot_base(engine, storage, now=1_797_000_000 + 12 * 86_400)
             self.assertEqual(drain1["cleanup_entries"], 1000)
             drain1_doc = json.loads(server.objects[drain1["cleanup_manifest"]].decode("utf-8"))
             self.assertLessEqual(len(server.objects[drain1["cleanup_manifest"]]), 256 * 1024)
@@ -408,7 +435,7 @@ class KvEngineAndSyncTests(unittest.TestCase):
             for entry in drain1_doc["entries"]:
                 server.objects.pop(entry["key"], None)
 
-            drain2 = snapshot_base(engine, storage, now=1_797_000_000 + 11 * 86_400)
+            drain2 = snapshot_base(engine, storage, now=1_797_000_000 + 13 * 86_400)
             self.assertGreater(drain2["cleanup_entries"], 0)
             self.assertLess(drain2["cleanup_entries"], 200)
         finally:

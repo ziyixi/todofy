@@ -166,6 +166,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   kv_copy_stale: 'KV 存储备份副本过旧',
   code_backup_stale: '代码仓库备份过旧',
   code_drill_stale: '代码仓库恢复演练过期',
+  copy_retention_failed: '备份副本自动清理一直失败',
   machine_auth_refused: '存储拒绝了大量未知密钥',
   capability_unreported: '声明的能力没有上报',
   cluster_degraded: 'k3s 集群降级',
