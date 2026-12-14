@@ -24,6 +24,18 @@ Area: reconcile, infra, ci
   `confirm_destructive`、`export_handoff` 或接收方指纹。
 - 文档：`docs/ci-cd.md`（新节 “A newer main under the lock”，交付核对与“看计划、应用变更”两行）、
   `infra/README.md`、`tools/cloud-release/README.md`、根 `AGENTS.md` 的交付证据一句。
+- 评审后的第二个提交只改文档：被跳过的比对何时再比对并不相同。基础设施与 VPS 由更新 `main` 自己 CI（或其后 lane）之后的
+  对账再比对；Worker 只在每日定时、lane 自己的每日运行之后的对账和手动 `check`/`repair` 里比对，更新 `main` 的对账不比对
+  Worker，所以被跳过的 Worker 比对要等下一次这类运行。Home 把 GitHub 自己发起、这样成功结束的对账算作成功，会清掉此前的
+  `actions_reconcile_failed`（包括前一天每日运行发现的 Worker 漂移），虽然它在那里什么都没比对；基础设施与 VPS 在运行摘要里
+  写明，Worker 只在选源步骤日志里写 `reconcile_superseded`。新节也写明 `RECONCILE_MAIN_UNVERIFIED`（任一修订不是完整
+  提交 SHA；`gh api` 读 `main` 失败时在此之前以 gh 自己的错误失败），并把首句改为“拿到锁的比对任务”。第一个提交的说明里
+  “更新的 main 反正会有自己的对账”只对基础设施与 VPS 成立，以本节为准。
+- 不需要 `Release-All: true`：本分支改了共享配方（`worker-release.yml`，以及经 `:artifact` → `:control` 进入
+  `//tools/cloud-release:worker_recipe` 的 `control.py`），但发布路径上唯一的改动是 Model Router 连接检查步骤的 `if:`，
+  Model Router 的 `Recipe check` 会运行这一步（配方检查从不设 `superseded`）；`prepare` 新增的跳过分支只在
+  `--repair --expected-main-sha` 下可达，而只有对账的 Worker 比对传 `expected_main_sha`，CI、lane、金丝雀与 Release-All 的
+  发布都不会走到它；没有 Worker 的部署内容改变。合并者若想按字面规则执行，在 squash 提交的 trailer 块里加上它也无害。
 
 ## 实测证据
 
@@ -35,10 +47,16 @@ Area: reconcile, infra, ci
   步骤的 `if` 为假；以子进程运行真实 `control.main` 的 Worker 比对（被取代时退出 0、只读 `main` 一次、不读回执）
   与回执补全（仍失败）；`Require resolved infrastructure drift` 的状态、标志与任务结果组合；原因表与地址表同号的
   占位（去掉同号修正时该用例失败）；复制即用的派发命令只含 `expect`。
-- 未做：没有在 Actions 上实测；没有跑 Bazel 与分支 `CI gate`。
+- 第二个提交（只改文档与本文件）后重跑并通过：`docs_audit`；`tools/handoff` 的 `handoff_check.py --repo .`、
+  `test_handoff_check`、`test_handoff_reap`；`.github/scripts` 的 `test_reconcile_workflow`、`test_worker_release_workflow`、
+  `test_infra_workflow`、`test_private_lane_workflow`、`test_rules_registry`；私有仓库对公开 handoff 的只读隐私扫描（0 条）。
+- 未做：没有在 Actions 上实测；没有跑 Bazel 与分支 `CI gate`。本机上 `.github/scripts` 的 `test_bazel_ci`（私有 Bazel 截止
+  时间日志用例）与 `test_private_release_workflow`（私有发布诊断）因环境失败，`infra/tests` 的 `test_platform_export` 与
+  `tools/handoff` 的 `test_private_name_contract` 需要 Bazel 提供的输入而没有运行；它们都不涉及本分支改动的文件，由 CI 覆盖。
 
 ## 上线后检查
 
 - 合并后的 `main` CI：共享配方变更只真正发布金丝雀 Newsletter console，其余 Worker 跑只读的配方检查。
-- 下一次在等锁期间 `main` 前进的自然对账以 `success` 结束，摘要写明未比对；见
+- 下一次在等锁期间 `main` 前进的自然对账以 `success` 结束，并写明未比对（基础设施与 VPS 在摘要，Worker 在选源日志）；
+  基础设施与 VPS 由更新 `main` 的对账再比对，Worker 由下一次每日运行、lane 每日运行之后的对账或手动 `check` 再比对；见
   `handoff/reconcile-superseded-acceptance.md`。

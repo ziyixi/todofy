@@ -664,16 +664,26 @@ lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
 
 ### A newer main under the lock
 
-Each comparison job (infrastructure, the VPS, each Worker) waits for its production lock, behind a release or another
-reconcile, and then checks that `main` is still the revision the run compares. When `main` has moved on, the run
-compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure and VPS jobs
-record `superseded=true`, say so in their summary (`A newer main revision arrived while this job waited for the ...
-lock`) and skip every later step, and a Worker comparison's `prepare` answers `superseded=true`
-(`reconcile_superseded`), so every step after the source selection skips. Each concludes `success`, and Require
-resolved infrastructure drift passes only for that flag with no state at all. A plan the comparison reached is judged
-as before: `needs_manual` and `repairable` still fail it, and so does any failure of the job, a `main` answer that is
-not a full commit SHA among them. Require the private lane result still fails for a lane failure that stands, and the
-newer `main` gets its own reconcile.
+A comparison job (infrastructure, the VPS, each Worker) that reaches its production lock, which it may wait for behind
+a release or another reconcile, checks that `main` is still the revision the run compares. When `main` has moved on,
+the run compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure and
+VPS jobs record `superseded=true`, say so in the run summary (`A newer main revision arrived while this job waited for
+the ... lock`) and skip every later step, and a Worker comparison's `prepare` answers `superseded=true`, so every step
+after the source selection skips (only that step's log says so, with `reconcile_superseded`; the run summary has no
+line for it). Each concludes `success`, and Require resolved infrastructure drift passes only for that flag with no
+state at all. A plan the comparison reached is judged as before: `needs_manual` and `repairable` still fail it, and so
+does any failure of the job. The infrastructure and VPS rechecks fail with `RECONCILE_MAIN_UNVERIFIED` when either
+revision is not a full commit SHA, and a failed `gh api` read of `main` fails them before that with gh's own error.
+Require the private lane result still fails for a lane failure that stands.
+
+What a run passed over is compared again later, but not equally soon. The newer `main`'s own reconcile, after its CI
+or the lane run that follows it succeeds, compares infrastructure and the VPS. A Worker is compared only by the daily
+run, the reconcile after the lane's own daily run and a manual `check` or `repair`, as the paragraph before this
+section says, so a Worker comparison passed over in one of them waits for the next. Home counts a passed-over run
+that GitHub started (daily, or after CI or the lane) as a successful reconcile, so it clears a standing
+`actions_reconcile_failed`, including one for Worker drift the previous daily run found, which the reconcile after the
+lane's daily run would otherwise keep failing on. A green run is evidence of no drift only for the comparisons that
+ran: check the summary for the line above and each Worker job for a skipped comparison.
 
 An owner's VPS `resume` and Worker `record` still fail with `RECONCILE_MAIN_CHANGED` there: they finish one held
 release or receipt, which the owner dispatches again on `main`. A release never takes this path: CI, the lane and the

@@ -99,7 +99,10 @@ once its CI passes), daily and on a manual `check`. Its summary shows the addres
 repair, it lists each address it leaves to a person with its fixed reason code (the address as the table shows it),
 then ends with the Infra apply `expect` for that plan's actions and addresses and the `gh workflow run` command that
 passes it (`expect` alone), or says that Infra apply would refuse it. When `main` moves on while the job waits for the
-infrastructure lock, it compares nothing and says so; that run's newer `main` gets its own comparison.
+infrastructure lock, it compares nothing, says so in the summary and succeeds; the reconcile after the newer `main`'s
+own CI compares infrastructure instead. When nothing else in that run fails, Home counts it as a successful reconcile
+and clears an earlier failure although it compared no infrastructure
+([A newer main under the lock](../docs/ci-cd.md#a-newer-main-under-the-lock)).
 These production checks are separate from account-free source tests.
 
 | Result | Meaning | Next step |
