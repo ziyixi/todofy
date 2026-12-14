@@ -1,9 +1,9 @@
 """The exact Google APIs sources already pinned by proto/buf.lock."""
 
 _GOOGLEAPIS_ARCHIVES = {
-    "c17df5b2beca46928cc87d5656bd5343": struct(
-        sha256 = "1315dd905a4acad93c42ea7ad642cc6f1150837944ed338c6ebdf772c7e093c5",
-        digest = "b5:648a01e0170d4512dea7d564016165decd1ed6e34bef79fe54753e51ad7e27545709ad9157d7551270147d551155c595a2fb0bf5bb33b1c83040ddbce915c604",
+    "8ac61b9e502343289c8c42b17aa5b245": struct(
+        sha256 = "c92ebdf67edc41d38bfdb07878a9e03ad3e68641e4cffa5e33088cd2d38d4bd7",
+        digest = "b5:0318e73c2dec49c5742f0c119642a5cb7fcd9e2d5200a2b478bc1efd93f7aaa06d5431f5e1e5713095101fc990b026a806fa429af80432ec8d1ceefbe07bb817",
     ),
 }
 
