@@ -2671,7 +2671,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertNotIn("private_operation", inputs)
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access"],
+            ["observer-access", "services-tunnel-secret"],
         )
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
@@ -2779,7 +2779,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self,
     ):
         for name, job in self.jobs.items():
-            if name == "observer-access":
+            if name in ("observer-access", "services-tunnel-secret"):
                 self.assertEqual(job["permissions"]["id-token"], "write")
                 self.assertEqual(job["uses"], "./.github/workflows/private-release.yml")
                 self.assertNotIn("steps", job)
@@ -3212,7 +3212,7 @@ class PrivateLaneOnly(unittest.TestCase):
         # The private release left in CI: Observer workload access, the one private-release.yml caller.
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access"],
+            ["observer-access", "services-tunnel-secret"],
         )
 
     def test_the_pending_comparison_runs_for_main_pushes_and_fails_closed(self):

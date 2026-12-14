@@ -60,7 +60,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("private-deploy", self.jobs)
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access"],
+            ["observer-access", "services-tunnel-secret"],
         )
         self.assertEqual(
             [
@@ -171,6 +171,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "needs.vps-bootstrap-bundle.result": "success",
                 "needs.codex-gateway-image.result": "success",
                 "needs.observer-access.result": "success",
+                "needs.services-tunnel-secret.result": "success",
             }
         )
         self.assertFalse(self.condition("fleet-deploy"))
@@ -212,20 +213,28 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(access["permissions"], publisher["permissions"])
         self.assertEqual(publisher["concurrency"]["cancel-in-progress"], "false")
-        self.assertTrue({"fleet-deploy", "observer-access"} <= set(self.jobs["vps-deploy"]["needs"]))
+        self.assertTrue(
+            {"fleet-deploy", "observer-access", "services-tunnel-secret"} <= set(self.jobs["vps-deploy"]["needs"])
+        )
         self.context.update(
             {
                 "needs.changes.outputs.platform_deploy": "true",
                 "needs.newsletter-deploy.result": "success",
                 "needs.platform-image.result": "success",
                 "needs.vps-bootstrap-bundle.result": "success",
+                "needs.services-tunnel-secret.result": "success",
             }
         )
         self.assertTrue(self.condition("observer-access"))
+        self.assertTrue(self.condition("services-tunnel-secret"))
         for status in ("failure", "cancelled", "skipped"):
             self.context["needs.observer-access.result"] = status
             self.assertFalse(self.condition("vps-deploy"), status)
         self.context["needs.observer-access.result"] = "success"
+        for status in ("failure", "cancelled", "skipped"):
+            self.context["needs.services-tunnel-secret.result"] = status
+            self.assertFalse(self.condition("vps-deploy"), status)
+        self.context["needs.services-tunnel-secret.result"] = "success"
         self.assertTrue(self.condition("vps-deploy"))
         for prerequisite in ("changes", "gate", "private"):
             self.context[f"needs.{prerequisite}.result"] = "failure"
@@ -281,6 +290,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "k3s-plan",
             "k3s-apply",
             "k3s-cutover",
+            "k3s-sync-services-tunnel",
             "restore-check",
             "runtime-restart",
             "runtime-terminate",
@@ -545,6 +555,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         passed = {name: f"${{{{ secrets.{name} }}}}" for name in transport}
         for path, job in (
             (".github/workflows/ci.yml", "observer-access"),
+            (".github/workflows/ci.yml", "services-tunnel-secret"),
             (".github/workflows/private-ops.yml", "operate"),
             (".github/workflows/private-deploy.yml", "release"),
         ):
@@ -553,6 +564,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertEqual({name: caller.get(name) for name in transport}, passed)
         self.assertFalse(optional & set(self.jobs["observer-access"]["secrets"]))
         self.assertEqual(self.jobs["observer-access"]["with"]["operation"], "k3s-apply")
+        self.assertEqual(optional & set(self.jobs["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
+        self.assertEqual(self.jobs["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
         settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
         infra = settings | {
             "infra-plan",
@@ -1117,6 +1130,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             passed,
             {
                 ("ci.yml", "observer-access"): (None, None),
+                ("ci.yml", "services-tunnel-secret"): (None, None),
                 ("private-deploy.yml", "release"): ("${{ needs.select.outputs.source }}", "true"),
                 ("private-ops.yml", "operate"): (
                     "${{ needs.context.outputs.source }}",

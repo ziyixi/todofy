@@ -104,8 +104,9 @@ def install(bundle: str | Path, private_file: str | Path) -> None:
     cluster.apply(read_json(Path(bundle) / "foundation.json"))
     cluster.secrets(profile, private)
     event("state_restore", cluster.restore_state(bundle, profile["namespace"]))
-    cluster.held_runtime(bundle, profile["namespace"])
-    cluster.services_tunnel(bundle, profile["namespace"], private)
+    cluster.held_runtime(
+        bundle, profile["namespace"], services_tunnel_enabled=bool(private.get("services_connector_token"))
+    )
     node_address.in_cluster_read(profile["namespace"])
     node_address.public_lookup(profile["namespace"], profile["fleet_host"])
     event("runtime", "held")

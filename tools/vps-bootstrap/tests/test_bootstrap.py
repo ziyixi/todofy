@@ -58,7 +58,7 @@ class BootstrapTests(unittest.TestCase):
             "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
         }
         runtime = prepare.render(ROOT, SHA, images)
-        self.assertEqual(len(runtime["items"]), 14)
+        self.assertEqual(len(runtime["items"]), 15)
         configured = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-runtime-config")
         self.assertEqual(
             {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},
@@ -1067,12 +1067,15 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
 
-    def test_optional_services_connector_token_writes_tunnel_secret_and_applies_manifest(self):
-        bundle = self.bundle()
-        manifest = config.read_json(bundle / "services-tunnel.json")
-        self.assertEqual(len(manifest["items"]), 1)
-        deployment = manifest["items"][0]
-        self.assertEqual(deployment["metadata"]["name"], "platform-services-tunnel")
+    def test_optional_services_connector_token_writes_tunnel_secret_and_scales_runtime_deployment(self):
+        runtime = prepare.render(ROOT, SHA, IMAGES)
+        tunnels = [
+            item
+            for item in runtime["items"]
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+        ]
+        self.assertEqual(len(tunnels), 1)
+        deployment = tunnels[0]
         self.assertEqual(deployment["metadata"]["namespace"], "personal-cloud")
         self.assertEqual(deployment["spec"]["replicas"], 2)
         self.assertEqual(deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"], 0)
@@ -1096,13 +1099,25 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             "platform-services-tunnel",
             {item["metadata"]["name"] for item in apply_mock.call_args.args[0]["items"]},
         )
+
+        bundle = self.base / "tunnel-bundle"
+        with patch.object(prepare, "render", return_value=runtime):
+            prepare.prepare(ROOT, SHA, IMAGES, bundle)
+
         with (
             patch.object(cluster, "apply") as apply_mock,
             patch.object(cluster, "kubectl") as rollout_mock,
         ):
-            cluster.services_tunnel(bundle, "personal-cloud", accepted_without)
-            apply_mock.assert_not_called()
-            rollout_mock.assert_not_called()
+            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=False)
+            applied_tunnel = next(
+                item
+                for item in apply_mock.call_args.args[0]["items"]
+                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+            )
+            self.assertEqual(applied_tunnel["spec"]["replicas"], 0)
+            self.assertFalse(
+                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
+            )
 
         private["services_connector_token"] = "s" * 80
         path.write_text(json.dumps(private))
@@ -1130,18 +1145,15 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(cluster, "apply") as apply_mock,
             patch.object(cluster, "kubectl") as rollout_mock,
         ):
-            cluster.services_tunnel(bundle, "personal-cloud", accepted_with)
-            apply_mock.assert_called_once_with(manifest)
-            rollout_mock.assert_called_once_with(
-                [
-                    "-n",
-                    "personal-cloud",
-                    "rollout",
-                    "status",
-                    "deployment/platform-services-tunnel",
-                    "--timeout=180s",
-                ],
-                timeout=210,
+            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=True)
+            applied_tunnel = next(
+                item
+                for item in apply_mock.call_args.args[0]["items"]
+                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
+            )
+            self.assertEqual(applied_tunnel["spec"]["replicas"], 2)
+            self.assertTrue(
+                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
             )
 
         private["services_connector_token"] = "bad\ntoken"

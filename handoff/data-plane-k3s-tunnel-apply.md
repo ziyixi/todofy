@@ -1,17 +1,14 @@
-# Data-plane K3s cloudflared tunnel apply and cutover
+# Data-plane K3s cloudflared tunnel cutover and cleanup
 
 Branch: none
 Status: follow-up
 Updated: 2026-12-14
 Area: infra
-Check: owner: dispatch Infra apply for platform_services tunnel, deploy platform-services-tunnel on K3s, then land origin cutover and hostPort cleanup PRs
+Check: owner: verify origin cutover PR 1b and hostPort cleanup PR 2 complete with zero-drift reconcile
 
 ## Remaining
 
-1. Complete `handoff/hpke-recipient-rotation.md` first if `VPS_BOOTSTRAP_CERT` has not yet been rotated to the HPKE recipient public key.
-2. Read the `expect=...` line printed by `Personal cloud reconcile` on `main` after the pre-apply PR merges (creating `platform_services` tunnel, tunnel config, and CNAME, and updating `destinations` on `codex_gateway`, `kv_store`, and `newsletter-console`).
-3. Dispatch `Infra apply` on `main` with that `expect` value and `export_handoff: true` + `export_recipient_sha256: <fingerprint>`, then decrypt `platform-services-bootstrap.hpke` locally to obtain the data-plane connector token.
-4. Create `Secret/platform-services-tunnel` (`token` key) in namespace `personal-cloud` on K3s and apply `platform/k3s/services-tunnel`, verifying both replicas reach Ready (`2/2`) and the tunnel shows Healthy in Cloudflare Zero Trust.
-5. Land PR 1b to switch generated Worker origins (`CODEX_EXECUTOR_ORIGIN`, `NEWSLETTER_ORIGIN`, and `kv-store` consumers) from `platform_runtime_host` to `platform_services_host`, verify production health across all callers, and then land PR 2 to remove the legacy host-loopback data-plane routes and `hostPort` bindings (and enable Renovate tracking of `platform/versions.json` afterwards).
+1. Verify `Deployment/platform-services-tunnel` rolls out via `VPS deploy` (`2/2 Ready`) with its Secret converged automatically by `k3s-sync-services-tunnel`.
+2. Land PR 1b switching Worker origins (`CODEX_EXECUTOR_ORIGIN`, `NEWSLETTER_ORIGIN`, and `kv-store` consumers) to `platform_services_host`, verify all callers healthy, then land PR 2 removing legacy loopback data-plane routes and `hostPort` bindings (and follow up with Renovate tracking).
 
-Archive this file once steps 1–5 are completed.
+Archive this file once steps 1–2 are completed.
