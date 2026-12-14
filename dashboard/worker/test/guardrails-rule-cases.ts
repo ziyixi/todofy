@@ -72,16 +72,31 @@ export function ruleCases(): void {
         if (!view.ok) throw new Error(view.code);
         return view.fix_scope;
       };
-      // No tree of the private repository is read: a directory a guarded path touches is left to the owner whole.
+      // No tree of the private repository is read: a directory a guarded path touches is left to the owner whole
+      // unless the private catalogue carries its split.
       expect(scope('synthetic-ops')).toEqual({ root: 'private/synthetic', paths: [], truncated: false });
       expect(scope('synthetic-two')).toEqual({ root: 'private/synthetic/guarded', paths: [], truncated: false });
+      const split = { paths: ['private/synthetic/README.md', 'private/synthetic/web'], truncated: false };
+      const splitted = await harness(
+        (value) => {
+          at(at(value, 'policy'), 'home_only').guarded_paths = ['private/synthetic/guarded/**'];
+        },
+        undefined,
+        { fixRoots: roots, fixSplits: { 'private/synthetic': split } },
+      );
+      const view = splitted.guard.agentItem(
+        'ops',
+        newItem(splitted, 'synthetic_backup_late', { app: 'synthetic-ops' }).id,
+        ROUND + HOUR,
+      );
+      expect(view.ok && view.fix_scope).toEqual({ root: 'private/synthetic', ...split });
       const open = await harness(undefined, undefined, { fixRoots: roots });
-      const view = open.guard.agentItem(
+      const whole = open.guard.agentItem(
         'ops',
         newItem(open, 'synthetic_backup_late', { app: 'synthetic-ops' }).id,
         ROUND,
       );
-      expect(view.ok && view.fix_scope).toEqual({
+      expect(whole.ok && whole.fix_scope).toEqual({
         root: 'private/synthetic',
         paths: ['private/synthetic'],
         truncated: false,

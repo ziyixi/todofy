@@ -112,6 +112,17 @@ js_library(
 )
 
 # The synthetic compiled ops policy the release step's check runs against (//dashboard/deploy:ops-policy_test).
+# Home's path semantics as cases, for the parent's Python port that splits private app directories
+# (tools/service-catalog/fix_splits.py).
+filegroup(
+    name = "guarded_path_cases",
+    srcs = [
+        "fixtures/guarded-path-cases.json",
+        "fixtures/guarded-path-touch-cases.json",
+    ],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
+
 js_library(
     name = "ops_policy_fixture",
     srcs = ["fixtures/ops-policy.json"],
@@ -137,6 +148,7 @@ copied_source_files(
         "drift-fixture.ts",
         "evaluate.test.ts",
         "fixtures/guarded-path-cases.json",
+        "fixtures/guarded-path-touch-cases.json",
         "fixtures/model-router-ok.json",
         "fixtures/newsletter-console-ok.json",
         "fixtures/personal-mcp-ok.json",
@@ -765,6 +777,7 @@ proto_vitest_test(
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
         ":fixtures/guarded-path-cases.json",
+        ":fixtures/guarded-path-touch-cases.json",
         ":fixtures/ops-policy.json",
         ":guardrails-approval-cases.ts",
         ":guardrails-fixture.ts",

@@ -17,6 +17,7 @@ import {
   fixScopeOf,
   listedTree,
   pollLayout,
+  privateFixScope,
   scopeKnown,
   splitDirs,
   splitTree,
@@ -346,13 +347,27 @@ describe('the fix scope', () => {
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).toContain('alpha/worker/src/drill.ts');
   });
 
-  it("names a private entry's app directory whole, or nothing while a guarded path touches it, with no tree read", () => {
+  it("names a private entry's app directory whole, nothing when guarded whole, else the catalogue's split", () => {
     const whole = policyOf([...GUARDED, 'private/**']);
-    const scope = (policy: OpsPolicy | null, root: string) => fixScopeOf(policy, NO_LAYOUT, 'demo-ops', NOW, root);
+    const touched = policyOf(['private/demo/gateway/src/worker.mjs']);
+    const split = {
+      paths: ['private/demo/README.md', 'private/demo/gateway/src/query.mjs', 'private/demo/web'],
+      truncated: true,
+    };
+    const scope = (policy: OpsPolicy | null, root: string, given?: typeof split) =>
+      privateFixScope(policy, root, given);
     expect(scope(POLICY, 'private/demo')).toEqual({ root: 'private/demo', paths: ['private/demo'], truncated: false });
-    expect(scope(whole, 'private/demo')).toEqual({ root: 'private/demo', paths: [], truncated: false });
-    expect(scope(policyOf(['private/demo/gateway/src/worker.mjs']), 'private/demo')?.paths).toEqual([]);
-    expect(scope(null, 'private/demo')).toBeNull();
+    expect(scope(whole, 'private/demo', split)).toEqual({ root: 'private/demo', paths: [], truncated: false });
+    // No tree of the private repository is read: without the catalogue's split nothing is approved by the policy.
+    expect(scope(touched, 'private/demo')).toEqual({ root: 'private/demo', paths: [], truncated: false });
+    expect(scope(touched, 'private/demo', split)).toEqual({ root: 'private/demo', ...split });
+    // A split is checked against the policy now: a path a newer guarded entry touches is left out.
+    const newer = policyOf(['private/demo/gateway/src/worker.mjs', 'private/demo/web/src/api.ts']);
+    expect(scope(newer, 'private/demo', split)?.paths).toEqual([
+      'private/demo/README.md',
+      'private/demo/gateway/src/query.mjs',
+    ]);
+    expect(scope(null, 'private/demo', split)).toBeNull();
   });
 
   it('knows a scope under a top-level directory of the last fresh read or a private app directory, and judges none without one', async () => {

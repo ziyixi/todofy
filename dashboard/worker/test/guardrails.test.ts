@@ -21,6 +21,7 @@ import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../s
 import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import guardedPathCases from './fixtures/guarded-path-cases.json';
+import guardedPathTouchCases from './fixtures/guarded-path-touch-cases.json';
 import {
   checkIn,
   DAY,
@@ -450,24 +451,10 @@ describe('properties', () => {
   });
 
   it("counts a scope entry that names a directory on the way to a guarded entry's fixed start as touching it", () => {
-    const cases: [string, string, boolean][] = [
-      ['synthetic/guarded/**', 'synthetic', true],
-      ['synthetic/guarded/**', 'synthetic/guarded', true],
-      ['synthetic/guarded/**', 'synthetic/app', false],
-      ['synthetic/guarded/**', 'synthetic/guarded/deep/step.ts', true],
-      ['synthetic/guarded/**', 'other', false],
-      ['alpha/beta/gamma.ts', 'alpha', true],
-      ['alpha/beta/gamma.ts', 'alpha/beta', true],
-      ['alpha/beta/gamma.ts', 'alpha/beta/delta.ts', false],
-      ['synthetic/*/deep/**', 'synthetic/x', true],
-      ['synthetic/*/deep/**', 'synthetic/x/shallow', false],
-      ['synthetic/**/deep/*', 'synthetic', true],
-      ['synthetic/**/deep/*', 'synthetic/app/step.ts', false],
-      // An entry with no fixed start covers files by their name only: a directory entry never leads to it here.
-      ['**/SYNTH.md', 'synthetic', false],
-      ['**/SYNTH.md', 'synthetic/SYNTH.md', true],
-    ];
-    for (const [pattern, path, touched] of cases)
+    // The shared cases (with the parent's Python port in tools/service-catalog/fix_splits.py); an entry with no fixed
+    // start covers files by their name only, so a directory entry never leads to it.
+    expect(guardedPathTouchCases.cases.length).toBeGreaterThanOrEqual(20);
+    for (const { pattern, path, touched } of guardedPathTouchCases.cases)
       expect(touchesPath(pattern, path), `${pattern} ${path}`).toBe(touched);
   });
 

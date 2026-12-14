@@ -186,8 +186,12 @@ holds no guarded path, nothing when the policy guards it whole, otherwise the ke
 the policy again (one a newer guarded path touches is left out until the next read). It is null without a policy, a
 directory of the app's name or a layout read within two days. An item of a private registration entry gets its app's
 directory instead, as the private catalogue names it (`fix_roots`, `private/<dir>`, from the parent's
-`.github/scripts/private_catalog.py`): whole when no guarded path touches it, otherwise nothing Home approves itself,
-since Home reads no private tree. It is information only: approval still checks the scope the plan names, and the fix
+`.github/scripts/private_catalog.py`): whole when no guarded path touches it, nothing when one covers it, otherwise the
+split the parent wrote into the same catalogue (`fix_splits`, at most 256 paths, from the private checkout's tracked
+files and its ops policy's guarded paths, `tools/service-catalog/fix_splits.py`, whose port of the path semantics
+answers the same shared cases as `rules.ts`), each path checked against the policy again as a public split is
+(`repo-layout.ts` `privateFixScope`); without a split, nothing Home approves itself, since Home reads no private tree.
+It is information only: approval still checks the scope the plan names, and the fix
 run's gate and the merged-commit check still refuse a guarded file. An approval by the policy also needs every path of
 the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
 code (an entry's id, say) stays with the owner; without a fresh read that is not judged.

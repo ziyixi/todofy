@@ -12,7 +12,7 @@ import type { ItemStorage, ItemStore } from '../items/store.ts';
 import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
 import { securityOf, type Disposition, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
-import type { FixScope } from '../repo-layout.ts';
+import type { FixScope, PrivateSplit } from '../repo-layout.ts';
 import type { PasskeyProofs, PasskeyPurpose, ProofRefusal } from '../passkeys.ts';
 import { DAY_MS } from '../time.ts';
 import { agentCapHit, type OwnerClass } from './caps.ts';
@@ -306,6 +306,8 @@ export interface GuardDeps {
   readonly registry: RegistryDef;
   /** The private registration entries' app directories (`private/<dir>`) by entry id (../private-catalog.ts). */
   readonly fixRoots?: Readonly<Record<string, string>>;
+  /** Those directories' splits by directory (../private-catalog.ts), which fixScopeOf serves for a private item. */
+  readonly fixSplits?: Readonly<Record<string, PrivateSplit>>;
   /** The owner's passkey proofs (../passkeys.ts Passkeys); without them every proof is unknown. */
   readonly proofs?: PasskeyProofs;
   /** Optional 64-hex Ed25519 seed (OPS_FIX_GRANT_KEY) used to sign Ops-Fix-Grant trailers. */
@@ -523,6 +525,7 @@ export abstract class GuardBase {
 
   protected readonly registry: RegistryDef;
   protected readonly fixRoots: Readonly<Record<string, string>>;
+  protected readonly fixSplits: Readonly<Record<string, PrivateSplit>>;
 
   private readonly proofs: PasskeyProofs;
 
@@ -552,6 +555,7 @@ export abstract class GuardBase {
     this.state = deps.policy;
     this.registry = deps.registry;
     this.fixRoots = deps.fixRoots ?? {};
+    this.fixSplits = deps.fixSplits ?? {};
     this.proofs = deps.proofs ?? NO_PROOFS;
     this.fixGrantKey = deps.fixGrantKey;
     this.mergedScopeEnv = deps.mergedScopeEnv;

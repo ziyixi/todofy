@@ -339,24 +339,18 @@ function fresh(doc: LayoutDoc, key: string, now: number): LayoutEntry | null {
   return entry === undefined || checked === null || now - checked > LAYOUT_STALE_MS ? null : entry;
 }
 
+/** A private app directory's split as the private catalogue carries it (private-catalog.ts FixSplit). */
+export interface PrivateSplit {
+  readonly paths: readonly string[];
+  readonly truncated: boolean;
+}
+
 /**
  * The fix scope of an item of `app` (its source): null without a policy, a fresh layout, or a top-level directory of
  * that name. A split directory's paths are checked against the policy now, so one a newer guarded path touches is left
- * out until the next read splits it again. A private app's entry (`privateRoot`, its directory as the private catalogue
- * names it) is its directory whole when no guarded path touches it, and otherwise nothing Home approves itself: Home
- * reads no private tree to split it.
+ * out until the next read splits it again.
  */
-export function fixScopeOf(
-  policy: OpsPolicy | null,
-  doc: LayoutDoc,
-  app: string,
-  now: number,
-  privateRoot?: string,
-): FixScope | null {
-  if (privateRoot !== undefined) {
-    if (policy === null) return null;
-    return { root: privateRoot, paths: touchesGuarded(policy, [privateRoot]) ? [] : [privateRoot], truncated: false };
-  }
+export function fixScopeOf(policy: OpsPolicy | null, doc: LayoutDoc, app: string, now: number): FixScope | null {
   const top = fresh(doc, TOP, now);
   if (policy === null || !doc.configured || top?.paths?.includes(app) !== true) return null;
   if (guardedWhole(policy, app)) return { root: app, paths: [], truncated: false };
@@ -367,6 +361,23 @@ export function fixScopeOf(
     root: app,
     paths: split.paths.filter((path) => !touchesGuarded(policy, [path])),
     truncated: split.truncated,
+  };
+}
+
+/**
+ * The fix scope of an item of a private app's entry: its directory (`root`, as the private catalogue names it) whole
+ * when no guarded path touches it, nothing when one covers it, and otherwise the split the parent wrote into the
+ * catalogue (`split`; Home reads no private tree), checked against the policy now as a public split is, so a path a
+ * newer guarded entry touches is left out; without a split, nothing Home approves itself. Null without a policy.
+ */
+export function privateFixScope(policy: OpsPolicy | null, root: string, split?: PrivateSplit): FixScope | null {
+  if (policy === null) return null;
+  if (guardedWhole(policy, root)) return { root, paths: [], truncated: false };
+  if (!touchesGuarded(policy, [root])) return { root, paths: [root], truncated: false };
+  return {
+    root,
+    paths: (split?.paths ?? []).filter((path) => !touchesGuarded(policy, [path])),
+    truncated: split?.truncated ?? false,
   };
 }
 

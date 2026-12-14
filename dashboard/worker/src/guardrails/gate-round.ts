@@ -46,7 +46,7 @@ import {
 } from '../items/schema.ts';
 import type { ItemOutcome } from '../items/store.ts';
 import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
-import { fixScopeOf, scopeKnown, storedLayout } from '../repo-layout.ts';
+import { fixScopeOf, privateFixScope, scopeKnown, storedLayout } from '../repo-layout.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
@@ -937,12 +937,16 @@ export abstract class GuardRound extends GuardBase {
       counters: run.counters,
       verify: this.verdict(policy, run, item),
     }));
+    const root = this.fixRoots[item.app];
     return {
       item,
       rule,
       attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
-      fix_scope: fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now, this.fixRoots[item.app]),
+      fix_scope:
+        root === undefined
+          ? fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now)
+          : privateFixScope(policy, root, this.fixSplits[root]),
     };
   }
 }
