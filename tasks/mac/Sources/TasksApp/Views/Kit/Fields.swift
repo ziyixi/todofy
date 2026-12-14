@@ -213,7 +213,7 @@ struct KitOptionMark<Value: Hashable>: View {
 
     var body: some View {
         if !option.swatch.isEmpty {
-            Circle().fill(Theme.color(hex: option.swatch)).frame(width: 8, height: 8).frame(width: 14)
+            Circle().fill(KitSwatch.color(option.swatch)).frame(width: 8, height: 8).frame(width: 14)
         } else if !option.icon.isEmpty {
             Image(systemName: option.icon).font(.system(size: 12)).foregroundStyle(option.iconColor ?? Palette.muted).frame(width: 14)
         }
