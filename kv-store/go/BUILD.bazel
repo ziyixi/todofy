@@ -1,0 +1,24 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+test_suite(
+    name = "tests",
+    tests = [
+        "//kv-store/go/auth:auth_test",
+        "//kv-store/go/engine:engine_test",
+        "//kv-store/go/server:server_test",
+        "//kv-store/go/sync:retention_contract_test",
+        "//kv-store/go/sync:sync_test",
+    ],
+)
+
+source_audit_files(
+    deps = [
+        "//kv-store/go/auth:source_audit_files",
+        "//kv-store/go/cmd/kv-store:source_audit_files",
+        "//kv-store/go/engine:source_audit_files",
+        "//kv-store/go/server:source_audit_files",
+        "//kv-store/go/sync:source_audit_files",
+    ],
+)

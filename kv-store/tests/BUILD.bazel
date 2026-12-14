@@ -62,10 +62,32 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_kv_store_blackbox",
+    size = "medium",
+    srcs = ["test_kv_store_blackbox.py"],
+    data = ["//kv-store/go/cmd/kv-store"],
+    env = {"GO_KV_STORE_BIN": "$(rootpath //kv-store/go/cmd/kv-store)"},
+    imports = [
+        ".",
+        "..",
+        "../src",
+    ],
+    modules = ["tests.test_kv_store_blackbox"],
+    deps = [
+        "//kv-store/src/kv_store:library",
+        "//packages/py-access:library",
+        "//packages/py-jobkit:library",
+        "//proto:python_runtime",
+        "//proto/kvstore/v1:python",
+    ],
+)
+
 test_suite(
     name = "tests",
     tests = [
         ":test_kv_store",
+        ":test_kv_store_blackbox",
         ":test_retention_contract",
     ],
 )

@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+go_library(
+    name = "server",
+    srcs = [
+        "rpc_error.go",
+        "server.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/kv-store/go/server",
+    deps = [
+        "//kv-store/go/auth",
+        "//kv-store/go/engine",
+        "//packages/go-access",
+        "//proto/go/wirejson",
+        "//proto/kvstore/v1:go",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = ["server_test.go"],
+    embed = [":server"],
+    pure = "on",
+    deps = [
+        "//kv-store/go/auth",
+        "//kv-store/go/engine",
+        "//packages/go-access",
+    ],
+)
+
+source_audit_files()
