@@ -105,6 +105,7 @@ def install(bundle: str | Path, private_file: str | Path) -> None:
     cluster.secrets(profile, private)
     event("state_restore", cluster.restore_state(bundle, profile["namespace"]))
     cluster.held_runtime(bundle, profile["namespace"])
+    cluster.services_tunnel(bundle, profile["namespace"], private)
     node_address.in_cluster_read(profile["namespace"])
     node_address.public_lookup(profile["namespace"], profile["fleet_host"])
     event("runtime", "held")

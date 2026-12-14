@@ -202,6 +202,20 @@ class EncryptedBootstrap(unittest.TestCase):
         self.assertFalse((self.root / "platform-bootstrap.hpke").exists())
         self.assertEqual(self.paths, [])
 
+    def test_platform_services_handoff_exports_only_tunnel_id_and_connector_token(self):
+        self.value = {"tunnel_id": "00000000-0000-4000-8000-000000000001"}
+        self.export("platform_services_bootstrap")
+        target = self.root / "platform-services-bootstrap.hpke"
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        raw = target.read_bytes()
+        self.assertTrue(raw.startswith(platform_export.ENVELOPE_MAGIC))
+        self.assertNotIn(self.connector.encode(), raw)
+        self.assertEqual(self.paths, ["/accounts/account/cfd_tunnel/" + self.value["tunnel_id"] + "/token"])
+        self.assertEqual(
+            self.decrypt(target),
+            {"tunnel_id": self.value["tunnel_id"], "connector_token": self.connector, "version": 1},
+        )
+
     def test_export_does_not_overwrite_an_existing_handoff(self):
         self.export()
         first = (self.root / "platform-bootstrap.hpke").read_bytes()

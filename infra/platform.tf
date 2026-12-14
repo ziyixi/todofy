@@ -127,11 +127,14 @@ resource "cloudflare_zero_trust_access_policy" "codex_gateway" {
 }
 
 resource "cloudflare_zero_trust_access_application" "codex_gateway" {
-  account_id                 = var.account_id
-  name                       = "Codex inference machine API"
-  type                       = "self_hosted"
-  domain                     = "${local.platform_runtime_hostname}/api/codex/v1/*"
-  destinations               = [{ type = "public", uri = "${local.platform_runtime_hostname}/api/codex/v1/*" }]
+  account_id = var.account_id
+  name       = "Codex inference machine API"
+  type       = "self_hosted"
+  domain     = "${local.platform_runtime_hostname}/api/codex/v1/*"
+  destinations = [
+    { type = "public", uri = "${local.platform_runtime_hostname}/api/codex/v1/*" },
+    { type = "public", uri = "${local.platform_services_hostname}/api/codex/v1/*" },
+  ]
   app_launcher_visible       = false
   auto_redirect_to_identity  = false
   enable_binding_cookie      = false
@@ -168,11 +171,14 @@ resource "cloudflare_zero_trust_access_policy" "kv_store" {
 }
 
 resource "cloudflare_zero_trust_access_application" "kv_store" {
-  account_id                 = var.account_id
-  name                       = "KV store machine API"
-  type                       = "self_hosted"
-  domain                     = "${local.platform_runtime_hostname}/api/kv/v1/*"
-  destinations               = [{ type = "public", uri = "${local.platform_runtime_hostname}/api/kv/v1/*" }]
+  account_id = var.account_id
+  name       = "KV store machine API"
+  type       = "self_hosted"
+  domain     = "${local.platform_runtime_hostname}/api/kv/v1/*"
+  destinations = [
+    { type = "public", uri = "${local.platform_runtime_hostname}/api/kv/v1/*" },
+    { type = "public", uri = "${local.platform_services_hostname}/api/kv/v1/*" },
+  ]
   app_launcher_visible       = false
   auto_redirect_to_identity  = false
   enable_binding_cookie      = false
@@ -338,6 +344,90 @@ resource "cloudflare_dns_record" "platform" {
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+# Data-plane K3s cloudflared tunnel (platform/k3s/services-tunnel): routes codex-gateway, kv-store and the Newsletter
+# console read API directly to in-cluster ClusterIP Services with zero-downtime RollingUpdate, decoupled from the
+# host-level control-plane systemd tunnel (platform).
+resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" {
+  account_id = var.account_id
+  name       = "todofy-platform-services"
+  config_src = "cloudflare"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform_services" {
+  account_id = var.account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.platform_services.id
+  config = {
+    ingress = [
+      {
+        hostname = local.platform_services_hostname
+        path     = "^/api/codex/v1/"
+        service  = "http://codex-gateway.personal-cloud.svc.cluster.local:8080"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      {
+        hostname = local.platform_services_hostname
+        path     = "^/api/kv/v1/"
+        service  = "http://kv-store.personal-cloud.svc.cluster.local:8080"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.kv_store.aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      {
+        hostname = local.platform_services_hostname
+        path     = "^/api/newsletter/v1/"
+        service  = "http://newsletter.personal-cloud.svc.cluster.local:8081"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.owner["newsletter-console"].aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      { service = "http_status:404" },
+    ]
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_dns_record" "platform_services" {
+  zone_id = local.platform_zone_id
+  name    = local.platform_services_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.platform_services.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Never print this output. The private exporter encrypts it to the owner's HPKE recipient.
+output "platform_services_bootstrap" {
+  sensitive = true
+  value = {
+    tunnel_id = cloudflare_zero_trust_tunnel_cloudflared.platform_services.id
   }
 }
 

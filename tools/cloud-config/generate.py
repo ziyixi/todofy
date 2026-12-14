@@ -214,6 +214,11 @@ def platform_identity(profile: dict, resources: dict) -> str:
         "platform_zone": profile["zone"],
         "fleet_hostname": profile["platform_hostname"],
         "platform_runtime_hostname": profile["vps"]["platform_runtime_host"],
+        **(
+            {"platform_services_hostname": profile["vps"]["platform_services_host"]}
+            if "platform_services_host" in profile["vps"]
+            else {}
+        ),
         "platform_k3s_api_hostname": profile["vps"]["k3s_api_host"],
         "platform_access_team": profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com"),
     }

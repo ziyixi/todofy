@@ -88,6 +88,16 @@ def foundation(root: Path, profile: dict) -> dict:
     return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
+def services_tunnel_manifest(root: Path, profile: dict) -> dict:
+    import yaml
+
+    items = list(yaml.safe_load_all((root / "platform/k3s/services-tunnel/deployment.yaml").read_text()))
+    namespace = profile["vps"]["namespace"]
+    for item in items:
+        item.setdefault("metadata", {})["namespace"] = namespace
+    return {"apiVersion": "v1", "kind": "List", "items": items}
+
+
 def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
     profile, _ = verified_images(root, sha, images)
     require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
@@ -103,6 +113,7 @@ def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
 
     write("foundation.json", foundation(root, profile))
     write("runtime.json", runtime)
+    write("services-tunnel.json", services_tunnel_manifest(root, profile))
     write("allowedkeys.json", allowed_keys(root))
     shutil.copyfile(root / "platform/versions.json", output / "versions.json")
     templates = {

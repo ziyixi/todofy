@@ -486,7 +486,11 @@ class CatalogTests(unittest.TestCase):
         # The console's one application also gates Newsletter's read path on the platform runtime host.
         self.assertEqual(
             rules["newsletter-console"]["destinations"],
-            ["news.ziyixi.science", "platform-runtime.ziyixi.science/api/newsletter/v1/*"],
+            [
+                "news.ziyixi.science",
+                "platform-runtime.ziyixi.science/api/newsletter/v1/*",
+                "platform-services.ziyixi.science/api/newsletter/v1/*",
+            ],
         )
 
     def test_runtime_paths_are_exact_api_paths_on_the_profile_runtime_host(self):
