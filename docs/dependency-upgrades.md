@@ -50,9 +50,9 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
 | Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
 
-Renovate does not touch the private submodule's gitlink, the notebook library's compatibility floors
-(`packages/research-datasets`), `requires-python`, the Python image base digest or the checksummed downloads in
-`MODULE.bazel`; the weekly run moves those.
+Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
+library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the
+checksummed downloads in `MODULE.bazel`; the weekly run moves those.
 
 `test_dependency_workspaces` fails while `uv.lock` was not resolved from the current pins, and rules_js fails if the
 lock ever holds two Vitest versions (`MODULE.bazel` hoists Vitest by name): a half-done upgrade is red, never
@@ -108,8 +108,13 @@ push to it.
    - **Cloudflare toolchain:** catalog esbuild equals the esbuild version wrangler pins, or Vite and Vitest split
      into two copies. Tests that pin wrangler or workerd internals move with it (the runtime test harness's workerd
      flags, the Mailsort and Recall secrets-kept tests over wrangler's CLI, the cloud-release fixtures of wrangler's
-     error text). No per-Worker canary exists (every bundle is built by the same wrangler), so merge it when nothing
-     else is in flight, watch every Worker's release and production probes, and revert at the first failure.
+     error text). Advance each app's `compatibility_date` in lockstep with `wrangler` (never past the pinned `workerd`
+     ceiling); `test_wrangler_configs` holds every test config and runtime test harness to its owning production
+     `compatibility_date` and `compatibility_flags`. `ui-deploy` acts as the vanguard canary across all Worker releases
+     — completing a real bundle, static assets upload, and live HTTP probes before any other Worker deploys — while D1
+     migrations, Durable Objects, Queues, and scheduled triggers remain covered by each app's own release probes and
+     step 2's rollback procedure. Merge Cloudflare toolchain upgrades alone when nothing else is in flight, watch every
+     Worker's release and production probes, and revert at the first failure.
    - **Node.js:** `node.toolchain` in `MODULE.bazel`, `.node-version`, `engines` in `package.json` for a major, the
      module lock (`bazel mod deps --lockfile_mode=update`) and the version line in [dependencies.md](dependencies.md).
    - **Go:** `go_sdk.download` in `MODULE.bazel`, the `toolchain` line in `go.mod`, the module lock.

@@ -2855,7 +2855,8 @@ exec "$SYNTHETIC_GIT" "$@"
         import ci_jobs
 
         derived = ci_jobs.predecessors(catalog.load_catalog(ROOT))
-        self.assertEqual(set(derived["storage"]), set())
+        self.assertEqual(set(derived["ui"]), set())
+        self.assertEqual(set(derived["storage"]), {"ui"})
         self.assertIn("storage", derived["todofy"])
         self.assertIn("personal-mcp", derived["dashboard"])
         for unit, predecessors in derived.items():

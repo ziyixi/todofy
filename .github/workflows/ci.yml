@@ -916,13 +916,14 @@ jobs:
   # BEGIN service-catalog worker-deploys
   mail-hero-deploy:
     name: mail-hero deploy
-    needs: [changes, gate, worker-recipe-check, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mail_hero_deploy == 'true' }}
     permissions:
@@ -943,7 +944,7 @@ jobs:
 
   todofy-deploy:
     name: todofy deploy
-    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -951,6 +952,7 @@ jobs:
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.todofy_deploy == 'true' }}
     permissions:
@@ -971,13 +973,14 @@ jobs:
 
   links-deploy:
     name: links deploy
-    needs: [changes, gate, worker-recipe-check, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.links_deploy == 'true' }}
     permissions:
@@ -997,7 +1000,7 @@ jobs:
 
   watch-deploy:
     name: watch deploy
-    needs: [changes, gate, worker-recipe-check, tasks-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, tasks-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1005,6 +1008,7 @@ jobs:
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.watch_deploy == 'true' }}
     permissions:
@@ -1024,12 +1028,13 @@ jobs:
 
   website-relay-deploy:
     name: website-relay deploy
-    needs: [changes, gate, worker-recipe-check]
+    needs: [changes, gate, worker-recipe-check, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.website_relay_deploy == 'true' }}
     permissions:
@@ -1047,12 +1052,13 @@ jobs:
 
   fleet-deploy:
     name: fleet deploy
-    needs: [changes, gate, worker-recipe-check]
+    needs: [changes, gate, worker-recipe-check, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.fleet_deploy == 'true' }}
     permissions:
@@ -1074,7 +1080,7 @@ jobs:
 
   mailsort-deploy:
     name: mailsort deploy
-    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1082,6 +1088,7 @@ jobs:
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mailsort_deploy == 'true' }}
     permissions:
@@ -1101,12 +1108,13 @@ jobs:
 
   recall-deploy:
     name: recall deploy
-    needs: [changes, gate, worker-recipe-check]
+    needs: [changes, gate, worker-recipe-check, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.recall_deploy == 'true' }}
     permissions:
@@ -1126,7 +1134,7 @@ jobs:
 
   tasks-deploy:
     name: tasks deploy
-    needs: [changes, gate, worker-recipe-check, todofy-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, todofy-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1134,6 +1142,7 @@ jobs:
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
       && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.tasks_deploy == 'true' }}
     permissions:
@@ -1151,7 +1160,7 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [changes, gate, worker-recipe-check, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1162,6 +1171,7 @@ jobs:
       && (needs.recall-deploy.result == 'success' || needs.changes.outputs.recall_deploy != 'true')
       && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -1181,12 +1191,13 @@ jobs:
 
   storage-deploy:
     name: storage deploy
-    needs: [changes, gate, worker-recipe-check]
+    needs: [changes, gate, worker-recipe-check, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.storage_deploy == 'true' }}
     permissions:
@@ -1413,13 +1424,14 @@ jobs:
 
   model-router-deploy:
     name: Model Router deploy
-    needs: [changes, gate, worker-recipe-check, codex-gateway-deploy]
+    needs: [changes, gate, worker-recipe-check, codex-gateway-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && (needs.codex-gateway-deploy.result == 'success' || needs.changes.outputs.codex_gateway_deploy != 'true' || vars.VPS_DEPLOY_ENABLED != 'true')
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.model_router_deploy == 'true' }}
     permissions:
@@ -1438,12 +1450,13 @@ jobs:
 
   newsletter-console-deploy:
     name: Newsletter console deploy
-    needs: [changes, gate, vps-deploy]
+    needs: [changes, gate, vps-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.vps-deploy.result == 'success' || needs.vps-deploy.result == 'skipped')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.newsletter_console_deploy == 'true' }}
     permissions:
@@ -1464,11 +1477,12 @@ jobs:
 
   website-deploy:
     name: Website deploy
-    needs: [changes, gate]
+    needs: [changes, gate, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.website_deploy == 'true' }}
     runs-on: ubuntu-24.04
