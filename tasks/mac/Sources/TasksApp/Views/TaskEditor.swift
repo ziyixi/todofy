@@ -604,31 +604,6 @@ struct PasteAwareTitleField: View {
     }
 }
 
-/// Start ahead (StartAheadPicker): days or weeks before the deadline that the task appears in Parked.
-struct StartAheadField: View {
-    @Binding var days: Int
-    let deadline: String
-    let disabled: Bool
-    @State private var weeks = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            KitNumberField(value: Binding(get: { days == 0 ? 0 : days / (weeks ? 7 : 1) }, set: {
-                days = min(365, max(0, $0) * (weeks ? 7 : 1))
-            }), width: 46, range: 0...365)
-            KitSegmented(selection: Binding(get: { weeks }, set: { value in
-                let amount = Double(days) / (weeks ? 7 : 1)
-                weeks = value
-                days = min(365, max(0, Int((amount * (value ? 7 : 1)).rounded())))
-            }), options: [(false, "days"), (true, "weeks")], small: true)
-        }
-        .padding(.leading, 8)
-        .disabled(disabled)
-        .help(deadline.isEmpty ? "Add a deadline to set its start window." : "Appears in Parked when the start window opens.")
-        .onAppear { weeks = days > 0 && days % 7 == 0 }
-    }
-}
-
 /// Subtasks and steps of a task (TaskChildren): read on open, add (a step takes an estimate), complete, delete.
 struct TaskChildrenSection: View {
     @Environment(AppModel.self) private var model

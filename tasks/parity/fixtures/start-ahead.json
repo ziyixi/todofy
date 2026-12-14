@@ -1,0 +1,67 @@
+{
+  "about": "Start ahead (task.field.start-ahead): the days a task keeps, and the number and unit the details show. A flow opens the details on `days`, then each step types a number or picks a unit and gives the days, number and unit after it; `reopen` is the field when the details open again on the saved days.",
+  "maxDays": 365,
+  "open": [
+    { "days": 0, "amount": 0, "unit": "days" },
+    { "days": 3, "amount": 3, "unit": "days" },
+    { "days": 7, "amount": 1, "unit": "weeks" },
+    { "days": 14, "amount": 2, "unit": "weeks" },
+    { "days": 30, "amount": 30, "unit": "days" },
+    { "days": 364, "amount": 52, "unit": "weeks" },
+    { "days": 365, "amount": 365, "unit": "days" }
+  ],
+  "flows": [
+    {
+      "name": "weeks picked, then 1 typed, saves 7 days and opens again as 1 week",
+      "days": 0,
+      "steps": [
+        { "pick": "weeks", "days": 0, "amount": 0, "unit": "weeks" },
+        { "type": 1, "days": 7, "amount": 1, "unit": "weeks" }
+      ],
+      "reopen": { "days": 7, "amount": 1, "unit": "weeks" }
+    },
+    {
+      "name": "7 typed in days saves 7 days and opens again as 1 week",
+      "days": 0,
+      "steps": [{ "type": 7, "days": 7, "amount": 7, "unit": "days" }],
+      "reopen": { "days": 7, "amount": 1, "unit": "weeks" }
+    },
+    {
+      "name": "the unit stays while a number is typed",
+      "days": 0,
+      "steps": [
+        { "type": 1, "days": 1, "amount": 1, "unit": "days" },
+        { "type": 14, "days": 14, "amount": 14, "unit": "days" },
+        { "type": 140, "days": 140, "amount": 140, "unit": "days" }
+      ],
+      "reopen": { "days": 140, "amount": 20, "unit": "weeks" }
+    },
+    {
+      "name": "picking a unit keeps the number",
+      "days": 3,
+      "steps": [{ "pick": "weeks", "days": 21, "amount": 3, "unit": "weeks" }],
+      "reopen": { "days": 21, "amount": 3, "unit": "weeks" }
+    },
+    {
+      "name": "weeks back to days",
+      "days": 14,
+      "steps": [{ "pick": "days", "days": 2, "amount": 2, "unit": "days" }],
+      "reopen": { "days": 2, "amount": 2, "unit": "days" }
+    },
+    {
+      "name": "a year at most",
+      "days": 0,
+      "steps": [
+        { "pick": "weeks", "days": 0, "amount": 0, "unit": "weeks" },
+        { "type": 60, "days": 365, "amount": 52, "unit": "weeks" }
+      ],
+      "reopen": { "days": 365, "amount": 365, "unit": "days" }
+    },
+    {
+      "name": "cleared",
+      "days": 7,
+      "steps": [{ "type": 0, "days": 0, "amount": 0, "unit": "weeks" }],
+      "reopen": { "days": 0, "amount": 0, "unit": "days" }
+    }
+  ]
+}

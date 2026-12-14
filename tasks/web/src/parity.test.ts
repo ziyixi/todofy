@@ -16,6 +16,15 @@ import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
 import {
+  START_AHEAD_MAX_DAYS,
+  openStartAhead,
+  pickStartAheadUnit,
+  startAheadAmount,
+  typeStartAhead,
+  type StartAhead,
+  type StartAheadUnit,
+} from './start-ahead';
+import {
   batchKeepsSelection,
   isSubtreeBatchAction,
   planBatchUndo,
@@ -191,5 +200,36 @@ it('targets batches and plans Undo as task-lifecycle-v2 says', () => {
     expect(plan.undo, item.name).toEqual(
       item.undo.map((step) => ({ call: step.call, task: idOf(step.task), paths: step.paths })),
     );
+  }
+});
+
+interface StartAheadShown {
+  days: number;
+  amount: number;
+  unit: StartAheadUnit;
+}
+
+it('reads and changes the start-ahead field as the fixtures say', () => {
+  const file = fixture<{
+    maxDays: number;
+    open: StartAheadShown[];
+    flows: {
+      name: string;
+      days: number;
+      steps: (StartAheadShown & { pick?: StartAheadUnit; type?: number })[];
+      reopen: StartAheadShown;
+    }[];
+  }>('start-ahead');
+  expect(START_AHEAD_MAX_DAYS).toBe(file.maxDays);
+  const shown = (field: StartAhead): StartAheadShown => ({ ...field, amount: startAheadAmount(field) });
+  for (const item of file.open) expect(shown(openStartAhead(item.days))).toEqual(item);
+  for (const flow of file.flows) {
+    let field = openStartAhead(flow.days);
+    for (const { pick, type, ...want } of flow.steps) {
+      if (pick !== undefined) field = pickStartAheadUnit(field, pick);
+      if (type !== undefined) field = typeStartAhead(field, type);
+      expect(shown(field), flow.name).toEqual(want);
+    }
+    expect(shown(openStartAhead(field.days)), flow.name).toEqual(flow.reopen);
   }
 });

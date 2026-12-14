@@ -5,6 +5,21 @@ import TasksKit
 // scripts/check_native_controls.py keeps stock pickers, menus, toggles, date pickers, forms, alerts and sheets out of
 // the rest of the app; this folder is the one place that wraps a system text field in its own chrome.
 
+/// A project or label colour from its hex code ("#db4035"), grey when it cannot be read (Theme.color(hex:)). Here
+/// so that the kit needs nothing from the rest of the app (the view tests compile it on its own).
+enum KitSwatch {
+    static func color(_ hex: String) -> Color {
+        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return Palette.tasksGrey }
+        return Color(
+            .sRGB,
+            red: Double((value >> 16) & 0xff) / 255,
+            green: Double((value >> 8) & 0xff) / 255,
+            blue: Double(value & 0xff) / 255
+        )
+    }
+}
+
 /// The kit's buttons: primary (accent fill), secondary (paper with a hairline), tint (soft accent), quiet (no fill
 /// until hover), danger and quiet danger. 30 pt high, 26 pt when small.
 struct KitButtonStyle: ButtonStyle {

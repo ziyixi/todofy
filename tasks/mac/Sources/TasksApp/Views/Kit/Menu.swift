@@ -35,7 +35,7 @@ struct KitMenuRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if !swatch.isEmpty {
-                    Circle().fill(Theme.color(hex: swatch)).frame(width: 8, height: 8).frame(width: 16)
+                    Circle().fill(KitSwatch.color(swatch)).frame(width: 8, height: 8).frame(width: 16)
                 } else if !icon.isEmpty {
                     Image(systemName: icon)
                         .font(.system(size: 13))

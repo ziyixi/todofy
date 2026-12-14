@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { Clock3 } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
+import {
+  START_AHEAD_MAX_DAYS,
+  openStartAhead,
+  pickStartAheadUnit,
+  startAheadAmount,
+  typeStartAhead,
+  type StartAheadUnit,
+} from '../start-ahead';
 
 // feature: task.field.start-ahead
 export function StartAheadPicker({
@@ -14,8 +22,10 @@ export function StartAheadPicker({
   disabled: boolean;
   onChange: (days: number) => void;
 }) {
-  const [unit, setUnit] = useState(() => (days > 0 && days % 7 === 0 ? 'weeks' : 'days'));
-  const scale = unit === 'weeks' ? 7 : 1;
+  // The unit the details open in; it changes only when picked (start-ahead.ts).
+  const [unit, setUnit] = useState<StartAheadUnit>(() => openStartAhead(days).unit);
+  const field = { days, unit };
+  const amount = startAheadAmount(field);
   return (
     <div className="start-ahead-field">
       <span className="property-heading">Start ahead</span>
@@ -25,11 +35,12 @@ export function StartAheadPicker({
           aria-label="Start ahead amount"
           type="number"
           min={0}
-          max={Math.floor(365 / scale)}
-          value={days ? days / scale : ''}
+          max={startAheadAmount({ days: START_AHEAD_MAX_DAYS, unit })}
+          step={1}
+          value={amount || ''}
           placeholder="0"
           disabled={disabled}
-          onChange={(event) => onChange(Math.min(365, Math.max(0, Number(event.target.value) || 0) * scale))}
+          onChange={(event) => onChange(typeStartAhead(field, Number(event.target.value)).days)}
         />
         <Select
           label="Start ahead unit"
@@ -41,10 +52,9 @@ export function StartAheadPicker({
             { value: 'weeks', label: 'weeks' },
           ]}
           onChange={(next) => {
-            const nextScale = next === 'weeks' ? 7 : 1;
-            const amount = days / scale;
-            setUnit(next);
-            onChange(Math.min(365, Math.max(0, Math.round(amount * nextScale))));
+            const picked = pickStartAheadUnit(field, next);
+            setUnit(picked.unit);
+            onChange(picked.days);
           }}
         />
       </span>
