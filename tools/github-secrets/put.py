@@ -54,7 +54,10 @@ def put(onepassword: OnePassword, manifest: Manifest, title: str, value: str) ->
 
 def status(onepassword: OnePassword, manifest: Manifest) -> list[str]:
     items = onepassword.items()
-    lines = [f"{name}: {'in 1Password' if items.get(manifest.title(name)) else 'MISSING'}" for name in manifest.secrets]
+    missing = {name: "unset (optional)" if name in manifest.optional else "MISSING" for name in manifest.secrets}
+    lines = [
+        f"{name}: {'in 1Password' if items.get(manifest.title(name)) else missing[name]}" for name in manifest.secrets
+    ]
     token = "in 1Password" if items.get(manifest.token_item) else "MISSING"
     return [*sorted(lines), f"(sync's GitHub token): {token}"]
 

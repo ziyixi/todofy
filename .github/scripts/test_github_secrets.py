@@ -73,6 +73,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(set(data["retired"]["names"]) & set(readers()), set())
         self.assertEqual(list(data["secrets"]), sorted(data["secrets"]))
         self.assertEqual(data["retired"]["names"], sorted(data["retired"]["names"]))
+        self.assertEqual(data["optional"]["names"], sorted(data["optional"]["names"]))
 
     def test_the_tool_accepts_the_file(self):
         sys.path.insert(0, str(REPO / TOOL))

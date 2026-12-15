@@ -630,8 +630,9 @@ its scope (the production environment, or the repository for the few that a job 
 ([tools/github-secrets](../tools/github-secrets/README.md)). A run reads only the items that changed since the last
 one, so the hourly runs stay far inside 1Password's request limits, and the deploys themselves read GitHub's copies as
 before. A secret changed or deleted on GitHub is put back from 1Password and fails the run, a secret the file does not
-name fails it and stays, and a name under `[retired]` is deleted. `.github/scripts/test_github_secrets.py` holds the
-file to the names the workflows read and allows no other code to write a GitHub secret [规则 SECRETS].
+name fails it and stays, a name under `[optional]` may stay unset on both sides, and a name under `[retired]` is
+deleted. `.github/scripts/test_github_secrets.py` holds the file to the names the workflows read and allows no other
+code to write a GitHub secret [规则 SECRETS].
 
 ## Production ordering and recovery
 

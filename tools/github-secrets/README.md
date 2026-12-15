@@ -2,7 +2,8 @@
 
 This repository's GitHub Actions secrets are copies. Their source is 1Password: each secret is one item, titled
 `todofy/github/<NAME>`, in the vault and with the tag that [`config/github-secrets.toml`](../../config/github-secrets.toml)
-names, and that file lists every secret a workflow reads with its scope (`production` or `repository`). The
+names, and that file lists every secret a workflow reads with its scope (`production` or `repository`), and under
+`[optional]` the ones that may hold no value. The
 [Secrets sync](../../.github/workflows/secrets-sync.yml) workflow copies the items into GitHub; nothing else writes a
 GitHub secret ([规则 SECRETS](../rules/rules.toml)).
 
@@ -23,6 +24,7 @@ edit time it had when the sync last wrote it.
 | Item changed | Reads that item and writes the secret | green |
 | Secret changed or deleted on GitHub since the last write | Writes the item's value back | red: `SECRETS_SYNC_EDITED_ON_GITHUB` / `SECRETS_SYNC_DELETED_ON_GITHUB` |
 | The file names a secret with no item | Leaves GitHub as it is | red: `SECRETS_SYNC_MISSING_ITEM` |
+| An `[optional]` secret with no item and no GitHub copy | Nothing | green |
 | GitHub has a secret the file does not name | Leaves it | red: `SECRETS_SYNC_UNMANAGED` |
 | A copy in the other scope | Leaves it | red: `SECRETS_SYNC_WRONG_SCOPE` |
 | A name under `[retired]` is on GitHub | Deletes it | green |
@@ -62,7 +64,7 @@ GitHub never returns a value, so the values already on GitHub are copied by a wo
 short-lived service account that can also write the vault, `put.py sync --mode adopt` runs the Adopt step, which reads
 each named secret (`GITHUB_SECRET_<NAME>`) and creates the items that do not exist yet (it never replaces one), then
 `put.py root` sets the read-only account again. A name the Adopt run finds on neither side fails it
-(`SECRETS_SYNC_NOT_ON_GITHUB`).
+(`SECRETS_SYNC_NOT_ON_GITHUB`), unless it is `[optional]`.
 
 ## A fresh account
 

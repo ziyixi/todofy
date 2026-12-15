@@ -6,7 +6,12 @@ Updated: 2026-12-15
 
 ## Done on this branch
 
-- `config/github-secrets.toml`: every Actions secret a workflow reads, with its scope; `[retired]` names the sync deletes.
+- `config/github-secrets.toml`: every Actions secret a workflow reads, with its scope; `[optional]` names that may stay
+  unset; `[retired]` names the sync deletes.
+- Live names compared with the file on 2026-12-15 (names and edit dates only): GitHub holds 36 (4 repository, 32
+  production; no other environment and no Dependabot secret holds any). The 13 names the workflows read that GitHub
+  does not hold are `[optional]`; the two GitHub holds that nothing reads are `[retired]`, so the first sync deletes
+  them.
 - `tools/github-secrets`: `sync.py` (the workflow's job: copies changed items, puts back hand edits and deletions,
   reports unmanaged secrets, deletes retired ones, keeps a ledger artifact), `put.py` (the owner's side: `set`,
   `token`, `root`, `status`, `sync`), `secrets_store.py` (manifest, `op` and `gh`; values only on stdin), tests with a
@@ -28,10 +33,8 @@ Updated: 2026-12-15
    on GitHub while items are missing.
 2. On the owner's machine: store the sync's GitHub token (`put.py token`), `put.py root --write`, `put.py sync --mode
    adopt`, then `put.py root` (read-only again), then `put.py sync --mode check` and `put.py sync`.
-3. Compare the live secret names with the file: a name GitHub has and the file does not is reported as unmanaged; move
-   names no workflow reads to `[retired]` once their values are known to live elsewhere.
-4. Watch the next CI and deploy runs on `main` stay green with the synced copies.
-5. Follow-up: Home watches `secrets-sync.yml` failures (ACTIONS_WORKFLOWS and its private ops policy rule).
+3. Watch the next CI and deploy runs on `main` stay green with the synced copies.
+4. Follow-up: Home watches `secrets-sync.yml` failures (ACTIONS_WORKFLOWS and its private ops policy rule).
 
 ## Checks after merge
 

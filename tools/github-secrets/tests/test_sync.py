@@ -29,6 +29,10 @@ ALPHA = "production"
 BETA = "production"
 GAMMA = "repository"
 MISSING = "production"
+SPARE = "production"
+
+[optional]
+names = ["SPARE"]
 
 [retired]
 names = ["OLD"]
@@ -224,7 +228,21 @@ class FirstRun(Case):
         self.assertIn("::error::SECRETS_SYNC_UNMANAGED STRAY", output)
         self.assertIn("::notice::SECRETS_SYNC_UNUSED_ITEM EXTRA", output)
         self.assertNotIn("OP_SERVICE_ACCOUNT_TOKEN", output)
+        self.assertNotIn("SPARE", output)
         self.assertEqual(set(json.loads(ledger.read_text())["secrets"]), {"ALPHA", "BETA", "GAMMA"})
+
+    def test_an_optional_secret_left_unset_passes_and_one_only_on_github_fails(self):
+        self.fake.item("todofy/github/MISSING", "value-of-missing")
+        self.assertEqual(self.sync()[0], 0)
+        self.fake.secret("production", "SPARE", "spare-value")
+        code, output, _ = self.sync()
+        self.assertEqual(code, 1)
+        self.assertIn("::error::SECRETS_SYNC_MISSING_ITEM SPARE", output)
+        self.fake.item("todofy/github/SPARE", "item-value-of-spare")
+        self.fake.calls.clear()
+        self.assertEqual(self.sync()[0], 0)
+        self.assertEqual(self.written(), ["SPARE"])
+        self.assertEqual(self.fake.github[("production", "SPARE")]["value"], "item-value-of-spare")
 
     def test_check_writes_nothing_and_keeps_no_ledger(self):
         code, output, ledger = self.sync("check")
@@ -311,6 +329,8 @@ class Adopt(Case):
         self.assertIn("MISSING: copied into 1Password (trailing line break dropped)", output)
         self.assertIn("ALPHA: already in 1Password", output)
         self.assertIn("::error::SECRETS_SYNC_NOT_ON_GITHUB GAMMA", output)
+        self.assertIn("SPARE: unset (optional)", output)
+        self.assertNotIn("SECRETS_SYNC_NOT_ON_GITHUB SPARE", output)
         self.assertFalse(ledger.exists())
         self.assertEqual(self.written(), [])
 
@@ -364,6 +384,13 @@ class Manifest(unittest.TestCase):
                     path.write_text(MANIFEST.replace('ALPHA = "production"', line))
                     with self.assertRaises(secrets_store.SecretsError):
                         secrets_store.load_manifest(path)
+
+    def test_an_optional_name_must_be_a_listed_secret(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.toml"
+            path.write_text(MANIFEST.replace('names = ["SPARE"]', 'names = ["SPARE", "UNLISTED"]'))
+            with self.assertRaises(secrets_store.SecretsError):
+                secrets_store.load_manifest(path)
 
     def test_a_value_loses_trailing_line_breaks_and_must_not_be_empty(self):
         self.assertEqual(secrets_store.valid("abc\r\n"), "abc")

@@ -46,6 +46,8 @@ class Manifest:
     prefix: str
     token_item: str
     secrets: Mapping[str, str]
+    # Names a workflow reads that may hold no value: no item and no GitHub copy is fine.
+    optional: frozenset[str]
     retired: frozenset[str]
 
     def title(self, name: str) -> str:
@@ -64,13 +66,15 @@ class Item:
 def load_manifest(path: Path = MANIFEST) -> Manifest:
     try:
         data = tomllib.loads(path.read_text())
-        onepassword, secrets, retired = data["onepassword"], data["secrets"], data["retired"]["names"]
+        onepassword, secrets = data["onepassword"], data["secrets"]
+        optional, retired = data["optional"]["names"], data["retired"]["names"]
         manifest = Manifest(
             vault=onepassword["vault"],
             tag=onepassword["tag"],
             prefix=onepassword["prefix"],
             token_item=onepassword["token_item"],
             secrets=dict(secrets),
+            optional=frozenset(optional),
             retired=frozenset(retired),
         )
     except (OSError, ValueError, KeyError, TypeError):
@@ -82,6 +86,7 @@ def load_manifest(path: Path = MANIFEST) -> Manifest:
         or any(not isinstance(name, str) or NAME.fullmatch(name) is None for name in names)
         or any(name == ROOT or name.startswith("GITHUB_") for name in names)
         or set(manifest.secrets) & manifest.retired
+        or not manifest.optional <= set(manifest.secrets)
         or any(scope not in SCOPES for scope in manifest.secrets.values())
     ):
         raise SecretsError("SECRETS_MANIFEST_INVALID")

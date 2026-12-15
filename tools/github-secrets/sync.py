@@ -84,6 +84,8 @@ def plan_secret(
     if (other(scope), name) in github:
         plan.findings.append(Finding("SECRETS_SYNC_WRONG_SCOPE", name))
     found = items.get(manifest.title(name), [])
+    if not found and name in manifest.optional and (scope, name) not in github:
+        return
     if len(found) != 1:
         plan.findings.append(Finding("SECRETS_SYNC_MISSING_ITEM" if not found else "SECRETS_SYNC_DUPLICATE_ITEM", name))
         if entry is not None:
@@ -207,6 +209,8 @@ def adopt(manifest: Manifest, onepassword: OnePassword, environ: Mapping[str, st
         value = environ.get("GITHUB_SECRET_" + name, "")
         if items.get(manifest.title(name)):
             lines.append(f"{name}: already in 1Password")
+        elif not value and name in manifest.optional:
+            lines.append(f"{name}: unset (optional)")
         elif not value:
             findings.append(Finding("SECRETS_SYNC_NOT_ON_GITHUB", name))
         else:
