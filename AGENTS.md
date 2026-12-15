@@ -191,7 +191,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
-  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入。
+  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
+  `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
+  `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。

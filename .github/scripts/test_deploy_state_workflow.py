@@ -1,0 +1,124 @@
+"""Checks of .github/workflows/deploy-state.yml and config/github-variables.toml (tools/deploy-state/README.md).
+
+The declared variables are every variable a workflow or action reads, no more; the workflow passes each one by name to
+the record step and to no other step; only the record job on main writes, and only its own branch through the API; a
+fresh account's bootstrap writes each variable it creates in the scope the file declares. Standard library and the
+locked PyYAML (workflow_sources.workflow_data) only.
+"""
+
+import re
+import sys
+import tomllib
+import unittest
+from pathlib import Path
+
+from workflow_sources import workflow_data
+
+REPO = Path(__file__).absolute().parents[2]
+WORKFLOW = REPO / ".github" / "workflows" / "deploy-state.yml"
+DECLARED = REPO / "config" / "github-variables.toml"
+READ = re.compile(r"(?<![\w./-])vars\.([A-Za-z_]\w*)")
+
+
+def declared() -> dict[str, dict]:
+    return tomllib.loads(DECLARED.read_text())["variables"]
+
+
+class DeclaredVariables(unittest.TestCase):
+    def test_every_variable_a_workflow_reads_is_declared_and_nothing_else(self):
+        sources = sorted([*(REPO / ".github/workflows").glob("*.yml"), *(REPO / ".github/actions").rglob("*.yml")])
+        read = {name for path in sources if path != WORKFLOW for name in READ.findall(path.read_text())}
+        self.assertEqual(set(declared()), read)
+
+    def test_each_declaration_is_sorted_and_explained(self):
+        names = list(declared())
+        self.assertEqual(names, sorted(names))
+        for name, table in declared().items():
+            with self.subTest(name=name):
+                self.assertTrue(table["why"].strip())
+                self.assertIn(table["scope"], {"repository", "environment"})
+
+    def test_a_fresh_account_creates_each_variable_in_the_declared_scope(self):
+        sys.path.insert(0, str(REPO / "tools/cloud-bootstrap"))
+        try:
+            import github_config
+            import private_input
+        finally:
+            sys.path.remove(str(REPO / "tools/cloud-bootstrap"))
+        tables = declared()
+        created = {name: "repository" for name in github_config.DEFAULT_VARIABLES} | {
+            name: "environment" for name in github_config.ENVIRONMENT_VARIABLES
+        }
+        # The derived variables are repository variables (github_config.initialize's extra_variables).
+        created |= {
+            name: "repository" for name in private_input.derived_variables({"DASHBOARD_OPS_FIX_GRANT_KEY": "0" * 64})
+        }
+        for name, scope in created.items():
+            with self.subTest(name=name):
+                self.assertEqual(tables[name]["scope"], scope)
+
+
+class DeployStateWorkflow(unittest.TestCase):
+    text: str
+    data: dict
+    jobs: dict
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = WORKFLOW.read_text()
+        cls.data = workflow_data(WORKFLOW)
+        cls.jobs = cls.data["jobs"]
+
+    def step(self, job: str) -> dict:
+        [step] = [step for step in self.jobs[job]["steps"] if "run" in step]
+        return step
+
+    def test_runs_after_main_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
+        on = self.data["on"]
+        self.assertEqual(on["workflow_run"]["workflows"], ["Personal cloud reconcile", "Infra apply"])
+        self.assertEqual(on["workflow_run"]["branches"], ["main"])
+        self.assertIn("schedule", on)
+        self.assertIn("workflow_dispatch", on)
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertEqual(self.data["concurrency"]["cancel-in-progress"], "false")
+
+    def test_the_record_job_passes_every_declared_variable_by_name(self):
+        env = self.step("record")["env"]
+        passed = {
+            key.removeprefix("DEPLOY_STATE_VAR_"): value for key, value in env.items() if key.startswith("DEPLOY")
+        }
+        self.assertEqual(passed, {name: "${{ vars." + name + " }}" for name in declared()})
+        self.assertEqual(set(READ.findall(self.text)), set(declared()))
+        self.assertEqual(self.text.count("vars."), len(declared()))
+        self.assertNotIn("toJSON(vars)", self.text)
+
+    def test_only_the_record_job_on_main_writes_and_it_records_no_deployment(self):
+        record, read = self.jobs["record"], self.jobs["read"]
+        self.assertIn("github.ref == 'refs/heads/main'", record["if"])
+        self.assertIn("github.event.workflow_run.conclusion != 'skipped'", record["if"])
+        self.assertEqual(read["if"], "github.ref != 'refs/heads/main'")
+        self.assertEqual(record["environment"], {"name": "production", "deployment": "false"})
+        self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
+        self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
+        self.assertNotIn("environment", read)
+        self.assertEqual(self.step("record")["run"], "python3 tools/deploy-state/state.py --variables --publish")
+        self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/state.py")
+        self.assertNotIn("DEPLOY_STATE_VAR_", str(read))
+        for job in (record, read):
+            checkout = job["steps"][0]
+            self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+            self.assertEqual(checkout["with"]["persist-credentials"], "false")
+            self.assertNotIn("secrets.", str(job))
+
+    def test_the_trigger_paths_cover_what_the_job_runs(self):
+        paths = self.data["on"]["push"]["paths"]
+        for path in (".github/workflows/deploy-state.yml", "config/github-variables.toml", "tools/deploy-state/**"):
+            self.assertIn(path, paths)
+        source = (REPO / "tools/deploy-state/state.py").read_text()
+        for module in re.findall(r"^from (\w+) import", source, re.MULTILINE):
+            if (REPO / "tools/cloud-release" / (module + ".py")).exists():
+                self.assertIn("tools/cloud-release/" + module + ".py", paths)
+
+
+if __name__ == "__main__":
+    unittest.main()
