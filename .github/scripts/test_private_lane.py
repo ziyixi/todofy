@@ -163,11 +163,11 @@ class FakeApi:
             return {"total_count": len(listing), "jobs": listing[(page - 1) * 100 : page * 100]}
         if path == BASE + "/actions/workflows/ci.yml/runs?branch=main&per_page=30":
             return {"workflow_runs": self.history}
-        if path == BASE + "/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=50":
+        if path == BASE + "/actions/workflows/ci.yml/runs?branch=main&per_page=50":
             return self.completed if not isinstance(self.completed, list) else {"workflow_runs": self.completed}
         green = re.fullmatch(
             re.escape(BASE) + r"/actions/workflows/ci\.yml/runs\?head_sha=([0-9a-f]{40})"
-            r"&status=completed&per_page=50",
+            r"&per_page=50",
             path,
         )
         if green:
@@ -620,7 +620,7 @@ class Select(unittest.TestCase):
         for prefix in (
             BASE + "/actions/runs/",
             BASE + "/git/ref/",
-            BASE + "/actions/workflows/ci.yml/runs?branch=main&status=completed",
+            BASE + "/actions/workflows/ci.yml/runs?branch=main&per_page=50",
             BASE + "/actions/workflows/ci.yml/",
             BASE + "/deployments?environment=prod",
         ):
@@ -1546,7 +1546,7 @@ class LaneRunApi:
             return {"jobs": self.jobs[(page - 1) * 100 : page * 100]}
         if path == BASE + "/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30":
             return {"workflow_runs": self.lane_runs}
-        if path == BASE + f"/actions/workflows/ci.yml/runs?head_sha={SOURCE}&status=completed&per_page=50":
+        if path == BASE + f"/actions/workflows/ci.yml/runs?head_sha={SOURCE}&per_page=50":
             return {"workflow_runs": self.green}
         raise AssertionError("unexpected request")
 

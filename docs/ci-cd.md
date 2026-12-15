@@ -302,7 +302,7 @@ and no forward check. So a release that waited for the lock, or a re-run of an o
 puts an older pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
-whose own newest completed CI run on `main` (push or dispatch, among the 50 newest completed runs) succeeded, with that
+whose own newest completed CI run on `main` (push or dispatch, among the 50 newest runs) succeeded, with that
 commit's gitlink (`private_lane.py source`, which prints `PRIVATE_LANE_SOURCE source=<sha> revision=<sha>` and fails
 with `PRIVATE_LANE_NOT_GREEN` when there is none). A dispatch while `main` moves faster than CI therefore still finds a
 green source instead of failing the private entry point's own CI check.
@@ -428,7 +428,7 @@ one concurrency group: a running one is never cancelled, and a newer one replace
 because it picks its source and reads what is released when it runs.
 
 Its `select` job (`.github/scripts/private_lane.py`) picks the run's **source**: the newest commit on the run's
-history whose own newest completed CI run on `main` (push or dispatch, among the 50 newest completed runs) succeeded.
+history whose own newest completed CI run on `main` (push or dispatch, among the 50 newest runs) succeeded.
 A CI run still in flight never stops the run. Without such a commit it stops with `ci_not_green`, when the source is
 older than the newest released parent (read on `main`'s history) with `superseded`, so gitlinks only move forward, and
 when the triggering CI run is running again (a re-run) with `ci_busy`.

@@ -49,7 +49,8 @@ HOME_MARKER = "Defer Home to the private lane"
 JOB_PAGES = 5
 JOBS_PER_PAGE = 100
 # The CI runs on main read for a deferred Home deploy, newest first; for CI's result at a commit; and the newest
-# completed ones read for the run's source.
+# ones read for the run's source. No run list is filtered by status: GitHub's status-filtered listing can lag the
+# runs by half an hour and more, so the completed runs are picked from the plain listing.
 OWED_RUNS = 30
 GREEN_RUNS = 50
 
@@ -371,9 +372,9 @@ def job_conclusions(
 
 def newest_green(api: private_source.Api, repository: str, git: Git, sha: str) -> str | None:
     """The newest commit on `sha`'s history whose newest completed CI push or dispatch run on main (its latest attempt)
-    succeeded, among the GREEN_RUNS newest completed CI runs on main; None when there is none. main is linear, so of
+    succeeded, among the GREEN_RUNS newest CI runs on main; None when there is none. main is linear, so of
     two such commits one is the other's ancestor."""
-    query = f"branch=main&status=completed&per_page={GREEN_RUNS}"
+    query = f"branch=main&per_page={GREEN_RUNS}"
     runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?{query}"), "workflow_runs")
     newest: dict[str, dict[str, Any]] = {}
     for run in runs[:GREEN_RUNS]:
@@ -412,7 +413,7 @@ def on_main(api: private_source.Api, repository: str, sha: str) -> bool:
 
 def ci_green(api: private_source.Api, repository: str, sha: str, branch: str) -> bool:
     """Whether the newest completed CI push or dispatch run on `branch` at `sha` (its latest attempt) succeeded."""
-    query = f"head_sha={sha}&status=completed&per_page={GREEN_RUNS}"
+    query = f"head_sha={sha}&per_page={GREEN_RUNS}"
     runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?{query}"), "workflow_runs")
     kept = []
     for run in runs[:GREEN_RUNS]:

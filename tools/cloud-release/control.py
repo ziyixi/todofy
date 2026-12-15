@@ -213,7 +213,7 @@ def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: st
         + repository
         + "/actions/workflows/ci.yml/runs?head_sha="
         + sha
-        + "&event=push&branch=main&status=completed&per_page=50"
+        + "&event=push&branch=main&per_page=50"
     )
     if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
@@ -246,13 +246,10 @@ def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: st
 
 
 def require_green_ci(github: Api, repository: str, sha: str) -> None:
-    """The newest completed main push or dispatch run of CI at the source must have succeeded."""
+    """The newest completed main push or dispatch run of CI at the source must have succeeded. The listing is not
+    filtered by status, which GitHub's index can apply half an hour and more after a run completed."""
     listing = github.call(
-        "/repos/"
-        + repository
-        + "/actions/workflows/ci.yml/runs?head_sha="
-        + sha
-        + "&branch=main&status=completed&per_page=50"
+        "/repos/" + repository + "/actions/workflows/ci.yml/runs?head_sha=" + sha + "&branch=main&per_page=50"
     )
     if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ReleaseError("RELEASE_CI_NOT_GREEN")

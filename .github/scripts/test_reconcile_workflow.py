@@ -976,9 +976,7 @@ class LaneApi:
             f"{base}/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30": {
                 "workflow_runs": self.lane_runs
             },
-            f"{base}/actions/workflows/ci.yml/runs?head_sha={self.SHA}&status=completed&per_page=50": {
-                "workflow_runs": self.green
-            },
+            f"{base}/actions/workflows/ci.yml/runs?head_sha={self.SHA}&per_page=50": {"workflow_runs": self.green},
         }
         return answers[path]
 
