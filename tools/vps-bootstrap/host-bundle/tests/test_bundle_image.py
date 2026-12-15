@@ -354,10 +354,10 @@ class ImageTests(unittest.TestCase):
             printed = io.StringIO()
             with self.subTest(code=code), patch.dict(os.environ, failing), contextlib.redirect_stdout(printed):
                 self.assertEqual(bundle_image.main(arguments), 1)
-                first, warning = printed.getvalue().splitlines()
+                first, annotation = printed.getvalue().splitlines()
                 self.assertEqual(json.loads(first)["code"], code)
-                # The job continues on error until PR 7: the code is also a warning annotation.
-                self.assertEqual(warning, f"::warning title=VPS bundle publish::{first}")
+                # The code is also an error annotation on the run the failure turns red.
+                self.assertEqual(annotation, f"::error title=VPS bundle publish::{first}")
 
 
 if __name__ == "__main__":

@@ -3389,11 +3389,11 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_the_bundle_publisher_pushes_the_checked_tar_and_attests_its_digest(self):
         """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact (only the bytes
         whose digest and size the bundle job answered), without Bazel or a build cache, and attests the digest it
-        pushed before the registry logout, as publish-image does. Until the host converge job consumes the image
-        (series PR 7) it continues on error, so it never holds back the run's releases."""
+        pushed before the registry logout, as publish-image does. Deploy's host converge job acts on the image, so a
+        failure fails the run."""
         job = self.jobs["vps-bundle-publish"]
         self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
-        self.assertEqual(job["continue-on-error"], "true")
+        self.assertNotIn("continue-on-error", job)
         # Its `image` output only once the provenance is attested: VPS host waits on that, not on the job's result.
         self.assertEqual(
             job["outputs"], {"image": "${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}"}
@@ -3407,7 +3407,7 @@ exec "$SYNTHETIC_GIT" "$@"
         )
         package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
         self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
-        # Only when the bundle job packed a tar: its pack step continues on error until PR 7, and sets no outputs then.
+        # Only when the bundle job answered the packed tar's digest and size.
         for clause in (
             "!cancelled()",
             "needs.gate.result == 'success'",

@@ -2,15 +2,16 @@ name: VPS host
 
 # The GitHub side of root's host converge agent (contracts/host-converge-v1), called by CI's `vps-host` job on main
 # after `VPS bundle publish`. The intent job signs this commit's intent: the trust policy names this file as the
-# token's job_workflow_ref and ci.yml as its workflow_ref, so only CI's call on main signs one a host accepts. The
-# converge job reads the intent back with the published bundle's own host agent. Nothing reaches a host from here yet.
-# For now (series PR 5) the file has no trigger of its own: a standalone dispatch would only re-send the daemon's
-# stored intent, which needs the daemon RPCs PR 6 and 7 add. When a dispatch is added, the intent job must not run on
-# it (such a token's workflow_ref is this file, which the policy refuses).
-# Until the host converge job consumes the intent (PR 7), neither job fails the run: a failed intent is a warning,
-# and the converge job reports a missing intent or token as one. Each job's timeout-minutes is its script's own bound
-# plus room for its checkout, so a slow registry or token service ends as a code, not a cancelled job; CI's run (and so
-# Deploy, which waits for it) is held back at most the two together, 19 minutes (docs/ci-cd.md).
+# token's job_workflow_ref and ci.yml as its workflow_ref, so only CI's call on main signs one a host accepts. It
+# uploads the intent and its token as the `vps-host-intent-<sha>` artifact, which Deploy's host converge job (deploy.yml
+# `host-converge`) hands to the release daemon; nothing reaches a host from this file. The converge job reads the
+# intent back with the published bundle's own host agent. The file has no trigger of its own and must never get one:
+# a dispatched intent job's token names this file as its workflow_ref, which the policy refuses, and re-sending the
+# daemon's stored intent is vps-host-converge.yml's, which signs nothing.
+# A failed intent job fails the run (Deploy then releases nothing from it); the read-back is report-only and continues
+# on error. Each job's timeout-minutes is its script's own bound plus room for its checkout, so a slow registry or
+# token service ends as a code, not a cancelled job; CI's run (and so Deploy, which waits for it) is held back at most
+# the two together, 19 minutes (docs/ci-cd.md).
 on:
   workflow_call:
     inputs:
@@ -27,14 +28,13 @@ permissions:
   contents: read
 
 jobs:
-  # The token is not secret: it proves only this intent, so it is a plain job output and is not masked.
+  # The token is not secret: it proves only this intent, so it is a plain job output and artifact and is not masked.
   intent:
     name: Sign the host converge intent
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     # host_intent.py's git, fetch and curl bounds come to at most 500 seconds.
     timeout-minutes: 12
-    continue-on-error: true
     # The token's environment claim; the trust policy requires production.
     environment: production
     permissions:
@@ -63,9 +63,18 @@ jobs:
           python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar"
           --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES"
           --policy contracts/host-converge-v1/trust-policy-production.json --github-output "$GITHUB_OUTPUT"
+          --artifact-dir "$RUNNER_TEMP/vps-host-intent"
+      # Deploy's host converge job downloads it from this run (by this commit's name) and checks it again.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-host-intent-${{ github.sha }}
+          path: ${{ runner.temp }}/vps-host-intent
+          if-no-files-found: error
+          retention-days: 30
 
   # Read only: the bundle image pulled anonymously and the agent's `verify` against GitHub's published keys. Its answer
-  # is a notice or a warning and never fails the run.
+  # is a notice or a warning and never fails the run: it continues on error because it reads GitHub's keys live, and
+  # the host agent runs the same `verify` itself before it acts.
   converge:
     name: Verify the signed bundle
     needs: [intent]

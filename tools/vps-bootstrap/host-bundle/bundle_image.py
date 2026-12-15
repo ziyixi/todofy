@@ -23,10 +23,11 @@ only to the registry's own scheme and host (blobs are served from GitHub's packa
 A push gives up once PUSH_DEADLINE_SECONDS have passed since it started, and a pull once the deadline its caller set
 (host_verify.py's) has passed: the deadline is checked before every request and every pause between attempts, and a
 request waits at most the time left (BUNDLE_IMAGE_DEADLINE). So the publish job ends with its own code inside its
-timeout-minutes instead of being cancelled at it, which is not the handled failure continue-on-error is there for.
+timeout-minutes instead of being cancelled at it.
 
-Standard library only: CI runs it with the runner's python3. Any failure is one fixed code; `push` also prints it as a
-warning annotation (the publish job continues on error until the host converge job consumes the image, series PR 7).
+Standard library only: CI runs it with the runner's python3. Any failure is one fixed code; `push` also prints it as an
+error annotation, and the failure fails the publish job and with it CI: Deploy's host converge job (deploy.yml
+`host-converge`) reads the image this job pushed.
 """
 
 import argparse
@@ -449,8 +450,8 @@ def main(argv: list[str] | None = None) -> int:
     print(line, flush=True)
     if result["status"] == "published":
         return 0
-    # The job continues on error until PR 7, so the code is also an annotation on the run.
-    print(f"::warning title={TITLE}::{line}", flush=True)
+    # The code is also an annotation on the run, which the failure turns red.
+    print(f"::error title={TITLE}::{line}", flush=True)
     return 1
 
 
