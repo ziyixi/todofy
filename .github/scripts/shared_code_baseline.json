@@ -7,7 +7,7 @@
       "fleet": 86,
       "links": 120,
       "mail-hero": 74,
-      "mailsort": 362,
+      "mailsort": 274,
       "model-router": 63,
       "newsletter-console": 71,
       "packages/backup-kit": 9,
@@ -15,11 +15,11 @@
       "packages/worker-kit": 4,
       "personal-mcp": 82,
       "proto": 20,
-      "recall": 176,
+      "recall": 103,
       "storage": 47,
       "tasks": 107,
       "todofy": 79,
-      "watch": 353
+      "watch": 294
     },
     "test": {
       "dashboard": 286,

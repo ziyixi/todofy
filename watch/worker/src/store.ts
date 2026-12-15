@@ -21,6 +21,7 @@
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the
  * owner API behind Access.
  */
+import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
   CHANGES_KEPT,
   CONFIRMED_KEPT,
@@ -296,20 +297,12 @@ export interface LedgerRow {
   browser_exhausted: number;
 }
 
-type Value = string | number | null | ArrayBuffer;
+export type { RowMeter } from '@ziyixi/worker-kit/store';
 
-/** Rows read and written since the meter was last taken (cursor.rowsRead and rowsWritten, summed). */
-export interface RowMeter {
-  read: number;
-  written: number;
-}
-
-export class Store {
-  private readonly sql: SqlStorage;
-  private meter: RowMeter = { read: 0, written: 0 };
-
+/** WatchState's store on worker-kit's MeteredStore (the row meter, meta and the request log; no recent errors). */
+export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
-    this.sql = sql;
+    super(sql, { requestTtlMs: REQUEST_ID_TTL_MS });
   }
 
   /** Creates or upgrades the schema (in the constructor's blockConcurrencyWhile). */
@@ -377,67 +370,12 @@ export class Store {
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }
 
-  /** The rows read and written since the last call (the workerd tests' row budgets), and a fresh count. */
-  takeMeter(): RowMeter {
-    const taken = this.meter;
-    this.meter = { read: 0, written: 0 };
-    return taken;
-  }
-
-  /** Adds to the meter (a test hook puts back what its own query read). */
-  addMeter(meter: RowMeter): void {
-    this.meter.read += meter.read;
-    this.meter.written += meter.written;
-  }
-
-  /** Runs a statement to its end and counts its rows. */
-  // The row type is the caller's statement of the query's columns, as in `all`.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(
-    query: string,
-    params: Value[],
-  ): { rows: T[]; written: number } {
-    const cursor = this.sql.exec<T>(query, ...params);
-    const rows = cursor.toArray();
-    this.meter.read += cursor.rowsRead;
-    this.meter.written += cursor.rowsWritten;
-    return { rows, written: cursor.rowsWritten };
-  }
-
   private version(): number {
     const exists =
       this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).toArray().length > 0;
     if (!exists) return 0;
     const row = this.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).toArray()[0];
     return row === undefined ? 0 : Number(row.value);
-  }
-
-  all<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T[] {
-    return this.exec<T>(query, params).rows;
-  }
-
-  // The row type is the caller's statement of the query's columns, as in `all`.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  one<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T | undefined {
-    return this.all<T>(query, ...params)[0];
-  }
-
-  run(query: string, ...params: Value[]): number {
-    return this.exec(query, params).written;
-  }
-
-  // ---- meta ----------------------------------------------------------------------------------------------------------
-
-  getMeta(key: string): string | null {
-    return this.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key)?.value ?? null;
-  }
-
-  setMeta(key: string, value: string): void {
-    this.run(
-      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      key,
-      value,
-    );
   }
 
   // ---- watches -------------------------------------------------------------------------------------------------------
@@ -718,27 +656,6 @@ export class Store {
       fetches,
       browserMs,
       exhausted ? 1 : 0,
-    );
-  }
-
-  // ---- request IDs (AIP-155) -----------------------------------------------------------------------------------------
-
-  request(requestId: string, now: number): { rpc: string; resource: string; response: string } | undefined {
-    return this.one<{ rpc: string; resource: string; response: string }>(
-      `SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`,
-      requestId,
-      now - REQUEST_ID_TTL_MS,
-    );
-  }
-
-  putRequest(requestId: string, rpc: string, resource: string, response: string, now: number): void {
-    this.run(
-      `INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`,
-      requestId,
-      rpc,
-      resource,
-      response,
-      now,
     );
   }
 

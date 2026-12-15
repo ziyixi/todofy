@@ -9,7 +9,8 @@ import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailsort/ui/v2/errors_pb';
 import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
-import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
+import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { statusResponses } from '@ziyixi/worker-kit/status';
 
 /** ErrorInfo.domain: the API's name (MailsortUiService's default_host). */
 export const API_DOMAIN = 'sort.ziyixi.science';
@@ -181,22 +182,8 @@ export function maskPaths(mask: Parameters<typeof updatePaths>[0]): '*' | readon
   }
 }
 
-/** The LocalizedMessage of a reason. */
-export function localize(reason: string): { locale: string; message: string } | undefined {
-  return isReason(reason) ? { locale: 'zh-CN', message: REASONS[reason].zh } : undefined;
-}
-
-/** A Status response for the Worker's own refusals (before MailsortState's transcoder). */
-export function errorResponse(error: RpcError, requestId: string, head = false): Response {
-  const body = statusBody(error, { domain: API_DOMAIN, requestId, localized: localize(error.reason) });
-  const response = new Response(head ? null : JSON.stringify(body), {
-    status: error.httpStatus,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
-  });
-  for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
-  return response;
-}
+/**
+ * The LocalizedMessage of a reason, and the Status response for the Worker's own refusals (before MailsortState's
+ * transcoder): worker-kit's, from this table.
+ */
+export const { localize, errorResponse } = statusResponses(API_DOMAIN, REASONS);

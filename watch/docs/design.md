@@ -213,7 +213,8 @@ not memory.
 
 ## 6. WatchState's storage
 
-`worker/src/store.ts`; regular history is pruned, while an undelivered outbox row stays until Tasks accepts it.
+`worker/src/store.ts`, on `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta and the AIP-155 request
+log); regular history is pruned, while an undelivered outbox row stays until Tasks accepts it.
 The schema includes the delivery inbox, immutable change context, private evidence indexes and
 `backup_evidence` ([backup.md](backup.md): every table but `previews` and that record is backed up). After an alarm the watches whose checks may have added rows are pruned
 (`pruneWatches`, through the `(watch_id, state, id)` index: only that watch's rows are read); the global tables at
