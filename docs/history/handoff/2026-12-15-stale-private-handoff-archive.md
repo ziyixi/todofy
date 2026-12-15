@@ -1,9 +1,10 @@
 # Pin a private docs-only change that archives a finished handoff
 
 Branch: claude/project-thread-writzf
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
 Area: handoff
+Archived: 2026-12-15
 
 ## Done
 
@@ -11,8 +12,7 @@ Area: handoff
 
 ## Remaining
 
-- Merge the private pull request on `PRIVATE_MERGE_READY`, re-pin its merge commit and archive this file in the
-  same push, then squash-merge once `CI gate` is green.
+None. The private half merged on `PRIVATE_MERGE_READY`; this branch pins its merge commit.
 
 ## Merge order
 
