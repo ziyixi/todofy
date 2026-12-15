@@ -23,11 +23,11 @@
 }
 .review-lane {
   min-width: 0;
-  min-height: 170px;
-  padding: 9px 7px 12px;
+  min-height: 160px;
+  padding: 12px 8px 10px;
   background: var(--plus-surface);
-  border: 1px solid var(--plus-line);
-  border-radius: 7px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
   transition:
     border-color 160ms ease,
     background-color 160ms ease;
@@ -48,8 +48,8 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 1px 4px 9px;
-  margin-bottom: 7px;
+  padding: 0 6px 4px;
+  margin-bottom: 6px;
   border-bottom: 2px solid transparent;
 }
 .review-lane.is-over .review-lane-header {
@@ -78,47 +78,52 @@
   display: grid;
   /* Cards never widen their lane, whatever their text. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 7px;
+  gap: 8px;
 }
 .review-lane[data-lane='committed'] .review-lane-cards {
   grid-template-columns: repeat(var(--review-columns), minmax(0, 1fr));
 }
+/* ui: plan/cards — the Mac's card: paper with a hairline, an area bar inside its left edge, the title over one
+   muted line; it lifts a little under the pointer. */
 .planning-outcome-card {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 7px;
   width: 100%;
-  /* One height everywhere: 8 + 8 padding, 2 border, a two-line title (39), 4 gap and the meta
-     line (16). Nothing is clipped; the content fits by construction. */
-  height: 77px;
-  padding: 8px;
-  border-radius: 6px;
+  padding: 9px 9px 9px 21px;
+  border-radius: 9px;
   color: var(--plus-text);
   text-align: left;
   cursor: pointer;
   transition:
     border-color 120ms ease,
-    background-color 120ms ease;
+    box-shadow 120ms ease;
 }
 /* The card's frame and fill name .plus-root too, to rank above the `.plus-root button` reset. */
 .plus-root .planning-outcome-card {
   border: 1px solid var(--plus-line);
-  border-left: 3px solid var(--area-color, var(--plus-area-none));
   background: var(--plus-bg);
+  box-shadow: 0 1px 2px var(--pc-shade-0a);
+}
+.planning-outcome-card::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--area-color, var(--plus-area-none));
 }
 .planning-outcome-card:focus-visible {
   outline: 2px solid var(--plus-accent);
   outline-offset: 2px;
 }
 /* In Review and in Week's Committed a card drags with its row (see .review-draggable below): it takes the row's
-   cursor and leaves room for the grip on its left and the complete button on its right. */
+   cursor and leaves room for the complete button on its right; the grip takes the area bar's place on hover. */
 :is(.review-draggable, .planning-commitment) > .planning-outcome-card {
   cursor: inherit;
-}
-.review-draggable > .planning-outcome-card,
-.planning-commitment > .planning-outcome-card,
-.review-drag-preview > .planning-outcome-card {
-  padding-left: 25px;
 }
 .review-draggable > .planning-outcome-card,
 .planning-commitment > .planning-outcome-card {
@@ -128,37 +133,19 @@
 .plus-root .planning-outcome-card:hover,
 .plus-root .review-draggable:hover > .planning-outcome-card,
 .plus-root .planning-commitment:hover > .planning-outcome-card {
-  background: linear-gradient(var(--plus-hover), var(--plus-hover)), var(--plus-bg);
+  border-color: var(--pc-border);
+  box-shadow: 0 3px 8px var(--pc-shade-12);
 }
 .planning-outcome-card.is-selected {
   --plus-muted: var(--plus-selected-text);
 }
 .plus-root .planning-outcome-card.is-selected {
   border-color: var(--plus-accent);
-  border-left-color: var(--area-color, var(--plus-area-none));
   background: var(--plus-selected);
-}
-.planning-priority-mark {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
-  color: var(--plus-priority);
-  --plus-priority: var(--plus-p4);
-}
-.planning-priority-mark[data-priority='4'] {
-  --plus-priority: var(--plus-p1);
-}
-.planning-priority-mark[data-priority='3'] {
-  --plus-priority: var(--plus-p2);
-}
-.planning-priority-mark[data-priority='2'] {
-  --plus-priority: var(--plus-p3);
 }
 .planning-outcome-content {
   min-width: 0;
   flex: 1;
-  height: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -174,9 +161,9 @@
 .planning-outcome-title {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 19.5px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 18px;
 }
 /* The clamp is on the text, so the full-title bubble under it is never clipped. */
 .planning-outcome-title .planning-full-title-text {
@@ -186,13 +173,12 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* One left-aligned line at the bottom, never wrapping: the card keeps its height at any width. */
+/* One left-aligned line under the title, never wrapping. */
 .planning-outcome-meta {
   display: flex;
   flex-wrap: nowrap;
   gap: 7px;
   align-items: center;
-  margin-top: auto;
   min-width: 0;
   color: var(--plus-muted);
   font-size: 12px;
@@ -296,7 +282,8 @@
 }
 .review-drag-handle {
   position: absolute;
-  inset: 0 auto 0 4px;
+  z-index: 1;
+  inset: 0 auto 0 2px;
   width: 17px;
   padding: 0;
   display: grid;
@@ -412,6 +399,73 @@
 .review-draggable > .planning-complete,
 .planning-commitment > .planning-complete {
   position: absolute;
-  top: 10px;
-  right: 9px;
+  top: 8px;
+  right: 7px;
+}
+/* With a pointer, the grip and the complete button show on hover or keyboard focus, as the Mac card's actions do;
+   the grip then takes the area bar's place. Hidden by opacity alone, both stay in the tab order. */
+@media (hover: hover) {
+  :is(.review-draggable, .planning-commitment) > :is(.review-drag-handle, .planning-complete) {
+    opacity: 0;
+  }
+  :is(.review-draggable, .planning-commitment):is(:hover, :focus-within)
+    > :is(.review-drag-handle, .planning-complete) {
+    opacity: 1;
+  }
+  :is(.review-draggable, .planning-commitment):is(:hover, :focus-within) > .planning-outcome-card::before {
+    opacity: 0;
+  }
+}
+/* Week's Committed list: a row each, its area a dot before the title; no meta line, frame or shadow. */
+.planning-commitment-grid .planning-commitment:is(.is-insert-before, .is-insert-after)::before {
+  top: auto;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 2px;
+}
+.planning-commitment-grid .planning-commitment.is-insert-before::before {
+  top: -2px;
+}
+.planning-commitment-grid .planning-commitment.is-insert-after::before {
+  bottom: -2px;
+}
+.plus-root .planning-commitment-grid .planning-commitment > .planning-outcome-card {
+  padding: 6px 30px 6px 24px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+}
+.plus-root .planning-commitment-grid .planning-commitment:hover > .planning-outcome-card {
+  border-color: transparent;
+  background: var(--plus-hover);
+  box-shadow: none;
+}
+.plus-root .planning-commitment-grid .planning-outcome-card.is-selected {
+  border-color: transparent;
+  background: var(--plus-selected);
+}
+.planning-commitment-grid .planning-outcome-card::before {
+  top: 12px;
+  bottom: auto;
+  left: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.planning-commitment-grid .planning-outcome-card .planning-outcome-meta {
+  display: none;
+}
+.planning-commitment-grid .planning-outcome-title {
+  font-size: 13px;
+  font-weight: 400;
+}
+.planning-commitment-grid .planning-outcome-card.is-selected .planning-outcome-title {
+  color: var(--plus-selected-text);
+}
+.planning-commitment-grid .planning-complete {
+  top: 3px;
+  right: 2px;
 }

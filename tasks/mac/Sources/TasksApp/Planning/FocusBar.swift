@@ -2,6 +2,7 @@ import SwiftUI
 import TasksKit
 
 // feature: focus.timer
+// ui: focus/mini-timer
 /// The running session as a glass pill at the bottom of every page but Focus: a small ring, the step and its task,
 /// the clock, Pause or Resume, Stop, and a button that opens Focus. Reads the timer the menu bar keeps fresh.
 struct FocusBar: View {

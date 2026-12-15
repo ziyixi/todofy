@@ -63,6 +63,7 @@ interface Props {
 }
 
 // feature: plan.weekly-review
+// ui: plan/review
 /**
  * Four weekly review lines with counts and jump targets, and another while deadlines lack a
  * start-ahead choice. It only guides: every write is one of the owner's existing single-task

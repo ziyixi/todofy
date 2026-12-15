@@ -14,6 +14,17 @@ enum Theme {
     static let boardWidth: CGFloat = 1500
 
     /// The flag colour of a priority (1 is the highest; 4 and 0 are none), as TaskMetadata and PriorityPicker show it.
+    /// A date's colour by its tone (UiSpec.dateTone; the web's TONE_COLOR).
+    static func tone(_ tone: UiSpec.DateTone) -> Color {
+        switch tone {
+        case .overdue: Palette.tasksOverdue
+        case .today: Palette.tasksGreen
+        case .tomorrow: Palette.tasksViolet
+        case .later: Palette.tasksPurple
+        case .quiet: Palette.muted
+        }
+    }
+
     static func priority(_ priority: Int) -> Color {
         switch priority {
         case 1: return Palette.tasksRed

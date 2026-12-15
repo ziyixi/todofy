@@ -115,6 +115,7 @@ final class Overlays {
         if dialog == nil { stopKeys() }
     }
 
+    // ui: task.menu/confirm
     /// A confirmation over the window (the web's confirm dialogs): Cancel and one action, optionally a second one.
     func confirm(_ title: String, message: String = "", action confirm: String, destructive: Bool = true,
                  other: (title: String, action: () -> Void)? = nil, _ action: @escaping () -> Void)

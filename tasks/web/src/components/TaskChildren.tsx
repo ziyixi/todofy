@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { Plus } from 'lucide-react';
-import { Select } from '@ziyixi/ui-kit';
+import { ProgressBar, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Task } from '../api';
 import { useLatestRead } from '../useLatestRead';
 import { todayDate } from '../dates';
@@ -232,6 +232,33 @@ function ChildComposer({
 }
 
 /** One kind's group: its heading with the count and Add, its rows and, while adding, the composer. */
+// ui: task.details/children
+/** "1 of 3" and a bar (the Mac app's TaskChildrenSection), None without children, … while they load. */
+function ChildProgress({
+  loading,
+  done,
+  total,
+  kind,
+}: {
+  loading: boolean;
+  done: number;
+  total: number;
+  kind: ChildKind;
+}) {
+  if (loading) return <span>…</span>;
+  if (!total) return <span>None</span>;
+  return (
+    <>
+      <span>
+        {done} of {total}
+      </span>
+      <span className="task-child-progress">
+        <ProgressBar value={done} max={total} label={kind === 'step' ? 'Steps done' : 'Subtasks done'} />
+      </span>
+    </>
+  );
+}
+
 function ChildGroup({
   kind,
   rows,
@@ -258,11 +285,12 @@ function ChildGroup({
   confirmation: (child: Task) => ReactNode;
   composer: ReactNode;
 }) {
+  const done = rows.filter((child) => child.completed).length;
   return (
     <section className="task-child-group" aria-label={kind === 'step' ? 'Steps' : 'Subtasks'}>
       <h3>
         {kind === 'step' ? 'Steps' : 'Subtasks'}
-        <span>{loading ? '…' : `${rows.filter((child) => child.completed).length}/${rows.length}`}</span>
+        <ChildProgress loading={loading} done={done} total={rows.length} kind={kind} />
         <button
           type="button"
           className="text-button task-child-add-trigger"
@@ -273,13 +301,6 @@ function ChildGroup({
           {kind === 'step' ? 'Add step' : 'Add subtask'}
         </button>
       </h3>
-      {(loading || !rows.length) && (
-        <p className="muted child-empty">
-          {kind === 'step'
-            ? 'Add a small action to arrange in your week.'
-            : 'Add another outcome or part of this task.'}
-        </p>
-      )}
       {rows.map((child) => (
         <TaskChildRow
           key={child.id}

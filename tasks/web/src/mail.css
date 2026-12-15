@@ -23,92 +23,151 @@
   margin: 0;
   list-style: none;
 }
+/* ui: mail/row */
+/* A mail as the Mac draws it: an envelope tile, the title and brief, the day on the right; opened, a card. */
 .native-mail-item {
-  border-bottom: 1px solid var(--line);
-  padding: 12px 0 9px;
+  border-radius: 12px;
+}
+.native-mail-item[data-open] {
+  margin: 6px 0;
+  border: 1px solid var(--pc-line);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow-raised);
+}
+.native-mail-item:not([data-open]):hover {
+  background: var(--pc-hover);
 }
 .native-mail-row {
   display: flex;
   align-items: start;
-  gap: 12px;
+  gap: 10px;
+  padding: 12px 14px;
 }
 .native-mail-preview {
   display: flex;
   align-items: start;
-  gap: 7px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
-  text-align: left;
   padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
 }
-.native-mail-preview > svg {
-  margin-top: 3px;
+.native-mail-tile {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--pc-surface-2);
   color: var(--muted);
 }
-.native-mail-preview > span {
+.native-mail-tile[data-linked] {
+  background: var(--pc-ok-bg);
+  color: var(--pc-ok);
+}
+.native-mail-text {
+  display: grid;
+  gap: 3px;
   min-width: 0;
 }
 .native-mail-preview strong {
+  overflow: hidden;
   font-size: 14px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .native-mail-brief {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.native-mail time {
+.native-mail-item[data-open] .native-mail-preview strong,
+.native-mail-item[data-open] .native-mail-brief {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.native-mail-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--pc-ok);
+  font-size: 12.5px;
+}
+/* The day, or on a pointer or focus over a closed row, quick Create task and Delete in its place. */
+.native-mail-trailing {
+  display: grid;
   flex-shrink: 0;
-  padding-top: 2px;
-  font-size: 11px;
-  color: var(--muted);
+  justify-items: end;
+}
+.native-mail-trailing > * {
+  grid-area: 1 / 1;
+}
+.native-mail time {
+  /* The day sits under the quick actions, which take the pointer. */
+  pointer-events: none;
+  padding-top: 1px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.native-mail-quick {
+  display: flex;
+  gap: 2px;
+  margin-top: -3px;
+  opacity: 0;
+}
+.native-mail-item:hover .native-mail-quick,
+.native-mail-trailing:focus-within .native-mail-quick {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .native-mail-item:not([data-open]):hover time {
+    opacity: 0;
+  }
+}
+.native-mail-trailing:focus-within time {
+  opacity: 0;
+}
+/* ui: mail/open */
+.native-mail-card {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px 60px;
+}
+.native-mail-summary {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--pc-line);
+  color: var(--pc-fg-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .native-mail-actions {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 7px;
+  align-items: center;
+  gap: 6px;
 }
-.native-mail-category {
-  display: inline-flex;
-  gap: 4px;
-  font-size: 11px;
-  padding: 3px 6px;
+.native-mail-make {
+  margin-right: 4px;
   color: var(--muted);
-  border: 1px solid var(--line);
-}
-.native-mail-category > span {
+  font-size: 12.5px;
   white-space: nowrap;
 }
-.native-mail-create {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  padding: 4px 7px;
-  color: var(--accent);
-  font-weight: 500;
-}
-.native-mail-create:hover:not(:disabled),
-.native-mail-preview:hover {
-  color: var(--accent);
-}
-.native-mail-delete {
-  color: var(--muted);
-}
-.native-mail-summary {
-  margin: 13px 0 10px 22px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 1.65;
+.native-mail-spacer {
+  flex: 1;
 }
 .native-mail-more {
   display: block;
@@ -180,14 +239,12 @@
   .native-mail .view-header {
     flex-wrap: wrap;
   }
-  .native-mail-row {
-    flex-wrap: wrap;
-    gap: 5px;
+  .native-mail-card {
+    padding-left: 14px;
   }
-  .native-mail-row time {
-    margin-left: 22px;
-  }
-  .native-mail-actions {
-    gap: 6px;
+}
+@media (hover: none) {
+  .native-mail-quick {
+    display: none;
   }
 }

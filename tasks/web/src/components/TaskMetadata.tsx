@@ -3,6 +3,8 @@ import type { Catalog, Task } from '../api';
 import { dateLabel } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
 import { planningDraft, TASK_OPTIONS } from '../task-planning';
+import { scheduledTime } from '../task-schedule';
+import { dateTone, TONE_COLOR } from '../ui-spec';
 import './task-metadata.css';
 
 const stages: Record<string, string> = {
@@ -35,18 +37,25 @@ function propertyText(task: Task, today: string) {
   return properties.join(' · ');
 }
 
-/** The date, overdue when past and open, with the time in the task's zone for a timed task. */
+// ui: lists/row.date
+/** The date in its tone (ui-spec dateTone: overdue, today, tomorrow, else quiet), with a timed task's time on 24 hours. */
 function DueDate({ task, due, today, timeZone }: { task: Task; due: string; today: string; timeZone: string }) {
+  const tone = dateTone(due, today, 'row', task.completed);
   return (
-    <span className={due < today && !task.completed ? 'overdue' : ''} data-due={task.dueDatetime ? 'timed' : 'date'}>
+    <span
+      className={tone === 'overdue' ? 'overdue' : ''}
+      style={{ color: TONE_COLOR[tone] }}
+      data-tone={tone}
+      data-due={task.dueDatetime ? 'timed' : 'date'}
+    >
       <CalendarDays size={12} />
       {dateLabel(due, today)}
-      {task.dueDatetime &&
-        ` ${new Date(task.dueDatetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: task.dueTimezone || timeZone || undefined })}`}
+      {task.dueDatetime && ` ${scheduledTime(task.dueDatetime, task.dueTimezone || timeZone)}`}
     </span>
   );
 }
 
+// ui: lists/row.meta
 export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Catalog; today: string }) {
   const due = task.dueDate || task.dueDatetime.slice(0, 10);
   const text = propertyText(task, today);

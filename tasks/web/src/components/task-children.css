@@ -18,6 +18,13 @@
   font-weight: 400;
   color: var(--subtle);
 }
+.task-child-progress {
+  display: inline-flex;
+  width: 72px;
+}
+.task-child-progress > .pc-progress {
+  width: 100%;
+}
 .task-child-add-trigger {
   display: inline-flex;
   align-items: center;

@@ -134,6 +134,7 @@ struct FocusPage: View {
         }
     }
 
+    // ui: focus/settings
     /// Timer kind, Pause when away and Show completed, in one quiet line under the session.
     private func settings(active: Bool, done: Int) -> some View {
         HStack(spacing: 14) {
@@ -157,6 +158,7 @@ struct FocusPage: View {
         }
     }
 
+    // ui: focus/queue
     private func upNextSection(_ ids: [String], shown: String, isToday: Bool, emptyDay: Bool) -> some View {
         let minutes = ids.reduce(0) { $0 + model.minutes($1) }
         let unknown = ids.filter { model.minutes($0) == 0 }.count
@@ -202,6 +204,7 @@ struct FocusPage: View {
 }
 
 // feature: focus.timer
+// ui: focus/hero
 /// The session card: a ring with the clock, the step and its task, and Pause or Resume, Done, Stop. Before a session
 /// starts it offers the first step of the day. Only this card ticks every second.
 struct FocusHero: View {
@@ -431,6 +434,7 @@ struct FocusRow: View {
 }
 
 // feature: focus.records
+// ui: focus/records
 /// A day's time records (FocusEntries): each with its start, task and duration; add a manual record, change, delete.
 struct FocusRecords: View {
     @State private var model = PlanningModel.shared

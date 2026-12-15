@@ -1,8 +1,20 @@
-import { ExecutionFields, type ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
-import { Folder, Target, X } from 'lucide-react';
-import { Select } from '@ziyixi/ui-kit';
+import { useState, type ReactNode } from 'react';
+import type { ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
+import {
+  Briefcase,
+  CalendarRange,
+  ChevronDown,
+  ChevronUp,
+  CirclePause,
+  CirclePlay,
+  LayoutGrid,
+  Repeat2,
+  Target,
+  X,
+  Zap,
+} from 'lucide-react';
+import { Segmented, Select, Switch } from '@ziyixi/ui-kit';
 import type { PlanningDraft } from '../task-planning';
-import type { ReactNode } from 'react';
 import './task-planning.css';
 
 const STAGES = [
@@ -17,6 +29,25 @@ const AREAS = [
   { value: 'work', label: 'Work' },
   { value: 'personal', label: 'Personal' },
 ];
+const EFFORTS = [
+  { value: '', label: 'Not set' },
+  { value: 'deep', label: 'Deep work' },
+  { value: 'shallow', label: 'Shallow work' },
+];
+const MODES: readonly { value: ExecutionMode; label: string; hint: string }[] = [
+  { value: 'steps', label: 'Steps', hint: 'Plan the steps beneath this task.' },
+  { value: 'standalone', label: 'Standalone', hint: 'Schedule this task directly in Plan or Focus.' },
+  { value: 'quick', label: 'Quick', hint: 'A short standalone action for the Quick tray.' },
+];
+/** The folded line's words for a stage (the Mac app's planningSummary). */
+const STAGE_SUMMARY: Record<string, string> = {
+  quarterly: 'This quarter',
+  monthly: 'This month',
+  weekly: 'This week',
+  committed: 'Committed',
+};
+/** Folding Planning is remembered until it is opened again (the Mac app's tasks.details.planning-folded). */
+const FOLDED_KEY = 'tasks.details.planning-folded';
 
 /** Flags that details offer no switch for: a saved one shows as a chip that can only clear it. */
 const CLEARABLE = [
@@ -55,69 +86,176 @@ export function SavedPlanningFlags({
   );
 }
 
+/** One planning property (the Mac app's PropertyRow): its icon and name, then its control. */
+function PlanningRow({
+  icon,
+  label,
+  off,
+  title,
+  className = '',
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  /** Does not apply now: the name greys out like its disabled control. */
+  off?: boolean;
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`task-planning-row ${className}`} data-off={off ? '' : undefined} title={title}>
+      <span className="task-planning-row-label" aria-hidden="true">
+        {icon}
+        {label}
+      </span>
+      <span className="task-planning-row-value">{children}</span>
+    </div>
+  );
+}
+
+/** "Not planned · Work · Routine": the folded line. */
+export function planningSummary(value: PlanningDraft) {
+  const area = AREAS.find((item) => item.value === value.area && item.value !== 'unassigned')?.label;
+  return [STAGE_SUMMARY[value.stage] ?? 'Not planned', area, value.routine ? 'Routine' : undefined]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function readFolded() {
+  try {
+    return localStorage.getItem(FOLDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function storeFolded(folded: boolean) {
+  try {
+    if (folded) localStorage.setItem(FOLDED_KEY, '1');
+    else localStorage.removeItem(FOLDED_KEY);
+  } catch {
+    // A browser without storage folds for this dialog only.
+  }
+}
+
+/** The fold line: Planning, what it holds, and a chevron. */
+function PlanningFold({ value, folded, onToggle }: { value: PlanningDraft; folded: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="task-planning-fold" aria-expanded={!folded} onClick={onToggle}>
+      <span className="task-planning-row-label">
+        <LayoutGrid size={14} aria-hidden="true" />
+        Planning
+      </span>
+      <span className="task-planning-summary">{planningSummary(value)}</span>
+      {folded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronUp size={12} aria-hidden="true" />}
+    </button>
+  );
+}
+
 // feature: task.planning
+// ui: task.details/planning
+/**
+ * Planning in task details (the Mac app's planningSection): a line that folds it, then one row each for Stage,
+ * Context, saved status flags, Goal, Effort, Execution and Routine. It shows open unless the owner folded it.
+ */
 export function TaskPlanningFields({
   value,
   onChange,
   onExecutionChange,
   disabled,
   goal,
+  effort,
+  onEffortChange,
 }: {
   value: PlanningDraft;
   onChange: <K extends keyof PlanningDraft>(field: K, value: PlanningDraft[K]) => void;
   onExecutionChange: (mode: ExecutionMode) => void;
   disabled: boolean;
   goal?: ReactNode;
+  effort?: string;
+  onEffortChange?: (effort: string) => void;
 }) {
-  const mode = value.quick ? 'quick' : value.singleAction ? 'standalone' : 'steps';
+  const [folded, setFolded] = useState(readFolded);
+  const mode: ExecutionMode = value.quick ? 'quick' : value.singleAction ? 'standalone' : 'steps';
+  const toggle = () => {
+    storeFolded(!folded);
+    setFolded(!folded);
+  };
   // A Quick action goes straight to a day and is never planned by stage: Quick clears the stage and greys it out.
   return (
     <section className="task-planning-fields" aria-label="Task planning">
-      <div className="task-planning-selects">
-        <div
-          className="task-planning-select"
-          data-off={value.quick ? '' : undefined}
-          title={value.quick ? 'A Quick action has no planning stage.' : undefined}
-        >
-          <span className="task-planning-label" aria-hidden="true">
-            <Target size={16} />
-            Planning
-          </span>
-          <span className="task-planning-select-control">
+      <PlanningFold value={value} folded={folded} onToggle={toggle} />
+      {!folded && (
+        <div className="task-planning-rows">
+          <PlanningRow
+            icon={<CalendarRange size={14} />}
+            label="Stage"
+            off={value.quick}
+            title={value.quick ? 'A Quick action has no planning stage.' : undefined}
+          >
             <Select
               label="Planning stage"
+              plain
               value={value.stage}
               disabled={disabled || value.quick}
               options={STAGES}
               onChange={(stage) => onChange('stage', stage)}
             />
-          </span>
-        </div>
-        <div className="task-planning-select">
-          <span className="task-planning-label" aria-hidden="true">
-            <Folder size={16} />
-            Context
-          </span>
-          <span className="task-planning-select-control">
+          </PlanningRow>
+          <PlanningRow icon={<Briefcase size={14} />} label="Context">
             <Select
               label="Task context"
+              plain
               value={value.area}
               disabled={disabled}
               options={AREAS}
               onChange={(area) => onChange('area', area)}
             />
-          </span>
+          </PlanningRow>
+          {(value.waiting || value.onHold) && (
+            <PlanningRow icon={<CirclePause size={14} />} label="Status">
+              <SavedPlanningFlags value={value} onClear={(field) => onChange(field, false)} disabled={disabled} />
+            </PlanningRow>
+          )}
+          {goal && (
+            <PlanningRow icon={<Target size={14} />} label="Goal" className="task-goal-field">
+              {goal}
+            </PlanningRow>
+          )}
+          {onEffortChange && (
+            <PlanningRow icon={<Zap size={14} />} label="Effort">
+              <Select
+                label="Effort"
+                plain
+                value={effort ?? ''}
+                disabled={disabled}
+                options={EFFORTS}
+                onChange={onEffortChange}
+              />
+            </PlanningRow>
+          )}
+          <PlanningRow
+            icon={<CirclePlay size={14} />}
+            label="Execution"
+            className="task-planning-execution"
+            title={MODES.find((item) => item.value === mode)?.hint}
+          >
+            <Segmented
+              label="Execution"
+              options={MODES}
+              value={mode}
+              disabled={disabled}
+              onChange={onExecutionChange}
+            />
+          </PlanningRow>
+          <PlanningRow icon={<Repeat2 size={14} />} label="Routine">
+            <Switch checked={value.routine} disabled={disabled} onChange={(checked) => onChange('routine', checked)}>
+              <span className="visually-hidden">Routine</span>
+            </Switch>
+          </PlanningRow>
         </div>
-      </div>
-      <SavedPlanningFlags value={value} onClear={(field) => onChange(field, false)} disabled={disabled} />
-      {goal && <div className="task-goal-field">{goal}</div>}
-      <ExecutionFields
-        mode={mode}
-        routine={value.routine}
-        onModeChange={onExecutionChange}
-        onRoutineChange={(checked) => onChange('routine', checked)}
-        disabled={disabled}
-      />
+      )}
     </section>
   );
 }

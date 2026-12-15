@@ -93,7 +93,7 @@ for (const origin of ['context', 'more'] as const) {
     };
     await open();
     const dialog = page.getByRole('dialog', {
-      name: 'Delete task',
+      name: 'Delete task?',
       exact: true,
     });
     const confirm = dialog.getByRole('button', {

@@ -95,7 +95,7 @@
     },
     {
       "customType": "regex",
-      "description": "Host K3s pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
+      "description": "Host K3s pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass. It reaches the host only through the owner converge, one minor at a time.",
       "managerFilePatterns": ["/^platform/versions\\.json$/"],
       "matchStrings": ["\"k3s\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "k3s-io/k3s",
@@ -103,7 +103,7 @@
     },
     {
       "customType": "regex",
-      "description": "Host kubectl pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
+      "description": "kubectl entry in platform/versions.json: installed nowhere (the host runs K3s's own `k3s kubectl`), so a bump changes no host; kept current with the weekly pass.",
       "managerFilePatterns": ["/^platform/versions\\.json$/"],
       "matchStrings": ["\"kubectl\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "kubernetes/kubernetes",
@@ -337,6 +337,13 @@
       "automerge": false,
       "addLabels": ["deps:pass"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The owner converge moves K3s forward one minor at a time (Kubernetes skips none), so each minor gets its own update rather than a jump to the newest. Out of the VPS host binaries group so each K3s minor has its own ungrouped dashboard entry (branch renovate/k3s-io-k3s-1.N.x; patches of the current minor share renovate/k3s-io-k3s-1.x) apart from the host cloudflared; inside the group separateMultipleMinor would also split each minor, as minor-1.N-vps-host-binaries. The converge's CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED is the guard; this only keeps the proposals one minor apart.",
+      "matchFileNames": ["platform/versions.json"],
+      "matchDepNames": ["k3s-io/k3s"],
+      "groupName": null,
+      "separateMultipleMinor": true
     },
     {
       "description": "Installed from a GitHub release URL, not from PyPI.",

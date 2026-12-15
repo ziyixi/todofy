@@ -1,8 +1,23 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, RefreshCw, Target } from 'lucide-react';
-import { Select } from '@ziyixi/ui-kit';
-import type { GoalProgress as Progress, KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Flag,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Repeat2,
+  Sparkles,
+  Target,
+} from 'lucide-react';
+import type {
+  GoalProgress as Progress,
+  KeyResult,
+  KeyResultSummary,
+  Objective,
+} from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
@@ -136,13 +151,15 @@ function RetryError({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
-/** The heading with the year's Previous and Next, Refresh, and the menu that adds and edits goals. */
+// ui: goals/year
+/** The title with the year's Previous and Next beside it, then the menu that adds and edits goals, and Refresh. */
 function GoalsHeader({
   displayedYear,
   changeYear,
   refreshing,
   refresh,
   objective,
+  keyResult,
   showArchived,
   toggleArchived,
   edit,
@@ -152,15 +169,16 @@ function GoalsHeader({
   refreshing: boolean;
   refresh: () => void;
   objective: Objective | undefined;
+  keyResult: KeyResult | undefined;
   showArchived: boolean;
   toggleArchived: () => void;
   edit: (editor: EditorState) => void;
 }) {
   return (
-    <header className="view-header">
-      <div>
+    <header className="view-header goals-header">
+      <div className="goals-title">
         <h1>Goals</h1>
-        <div className="goal-year">
+        <div className="goal-year" role="group" aria-label="Year">
           <button
             className="icon-button"
             aria-label="Previous year"
@@ -169,7 +187,7 @@ function GoalsHeader({
           >
             <ChevronLeft size={15} />
           </button>
-          <span>{displayedYear ?? '…'} · Annual goals</span>
+          <span>{displayedYear ?? '…'}</span>
           <button
             className="icon-button"
             aria-label="Next year"
@@ -181,9 +199,6 @@ function GoalsHeader({
         </div>
       </div>
       <div className="view-tools">
-        <button className="icon-button" aria-label="Refresh Goals" disabled={refreshing} onClick={refresh}>
-          <RefreshCw size={16} />
-        </button>
         <Menu.Root>
           <Menu.Trigger className="icon-button" aria-label="Manage goals">
             <MoreHorizontal size={19} />
@@ -197,16 +212,26 @@ function GoalsHeader({
                 </Menu.Item>
                 {objective && (
                   <>
-                    <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'keyResult', objective })}>
-                      <Plus size={15} />
-                      Add key result
-                    </Menu.Item>
                     <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'objective', objective })}>
                       <Pencil size={15} />
                       Edit objective
                     </Menu.Item>
+                    <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'keyResult', objective })}>
+                      <Plus size={15} />
+                      Add key result
+                    </Menu.Item>
                   </>
                 )}
+                {objective && keyResult && (
+                  <Menu.Item
+                    className="task-menu-item"
+                    onClick={() => edit({ kind: 'keyResult', objective, keyResult })}
+                  >
+                    <Pencil size={15} />
+                    Edit key result
+                  </Menu.Item>
+                )}
+                <Menu.Separator className="task-menu-separator" />
                 <Menu.Item className="task-menu-item" onClick={toggleArchived}>
                   {showArchived ? 'Hide archived goals' : 'Show archived goals'}
                 </Menu.Item>
@@ -214,8 +239,58 @@ function GoalsHeader({
             </Menu.Positioner>
           </Menu.Portal>
         </Menu.Root>
+        <button className="icon-button" aria-label="Refresh Goals" disabled={refreshing} onClick={refresh}>
+          <RefreshCw size={16} />
+        </button>
       </div>
     </header>
+  );
+}
+
+/** A result's ring: an outcome's share of confirmed milestones, or its kind's icon. */
+function GoalRing({ summary }: { summary: KeyResultSummary }) {
+  const outcome = summary.kind === 'outcome' && summary.milestoneCount > 0;
+  const percent = outcome ? Math.round((summary.completedMilestoneCount / summary.milestoneCount) * 100) : 0;
+  const Icon = summary.kind === 'routine' ? Repeat2 : summary.kind === 'exploration' ? Sparkles : Flag;
+  return (
+    <span className="goal-ring" aria-hidden="true">
+      <svg className="goal-ring-track-svg" viewBox="0 0 30 30">
+        <circle className="goal-ring-track" cx="15" cy="15" r="13.75" />
+        {outcome && (
+          <circle
+            className="goal-ring-value"
+            cx="15"
+            cy="15"
+            r="13.75"
+            pathLength={100}
+            strokeDasharray={`${percent} 100`}
+          />
+        )}
+      </svg>
+      {outcome ? <b>{percent}</b> : <Icon size={12} strokeWidth={2.4} />}
+    </span>
+  );
+}
+
+// ui: goals/results
+/** The objective's key results as cards, each with its ring; the chosen one is outlined. */
+function ResultCards({ results, chosenId }: { results: KeyResultSummary[]; chosenId: string }) {
+  return (
+    <div className="goal-results" role="group" aria-label="Key results">
+      {results.map((result) => (
+        <button
+          key={result.id}
+          type="button"
+          className="goal-result-card"
+          aria-pressed={result.id === chosenId}
+          onClick={() => showGoal(result.id)}
+        >
+          <GoalRing summary={result} />
+          <span className="goal-result-title">{result.title}</span>
+          {(result.archived || result.objectiveArchived) && <span className="goal-archived">Archived</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -252,29 +327,7 @@ function GoalChooser({
           ))}
         </div>
       )}
-      {objective && (
-        <div className="goal-result-nav">
-          <Select
-            label="Key result"
-            showLabel
-            value={chosenId}
-            options={results.map((result) => ({
-              value: result.id,
-              label: `${result.title}${result.archived || result.objectiveArchived ? ' · Archived' : ''}`,
-            }))}
-            onChange={showGoal}
-          />
-          {selectedGoal && (
-            <button
-              className="icon-button"
-              aria-label="Edit key result"
-              onClick={() => edit({ kind: 'keyResult', objective, keyResult: selectedGoal })}
-            >
-              <Pencil size={15} />
-            </button>
-          )}
-        </div>
-      )}
+      {objective && results.length > 0 && <ResultCards results={results} chosenId={chosenId} />}
       {(!objectives.length || (!chosenId && !results.length)) && (
         <div className="empty-state">
           <Target size={30} />
@@ -310,6 +363,7 @@ function GoalDetail({
   saving,
   onUpdate,
   editFocus,
+  editResult,
   progress,
   related,
 }: {
@@ -319,6 +373,7 @@ function GoalDetail({
   saving: boolean;
   onUpdate: (values: MessageInitShape<typeof KeyResultSchema>, paths: string[]) => Promise<void>;
   editFocus: () => void;
+  editResult: () => void;
   progress: ReactNode;
   related: ReactNode;
 }) {
@@ -339,6 +394,7 @@ function GoalDetail({
           timeZone={timeZone}
           saving={saving}
           onUpdate={onUpdate}
+          onEdit={editResult}
         >
           {progress}
         </GoalDefinition>
@@ -474,6 +530,7 @@ export default function GoalsPage({
         refreshing={catalogRead.loading}
         refresh={() => void page.refresh()}
         objective={objective}
+        keyResult={selectedGoal}
         showArchived={showArchived}
         toggleArchived={() => page.setShowArchived((current) => !current)}
         edit={setEditor}
@@ -502,6 +559,7 @@ export default function GoalsPage({
           saving={page.saving}
           onUpdate={page.updateResult}
           editFocus={() => setFocusEditor(true)}
+          editResult={() => setEditor({ kind: 'keyResult', objective, keyResult: selectedGoal })}
           progress={
             <>
               <RetryError error={progressRead.error} retry={() => void readProgress()} />

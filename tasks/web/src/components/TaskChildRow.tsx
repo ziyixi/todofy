@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { CalendarDays, Check, Circle, Flag, GripVertical, Repeat2, Trash2 } from 'lucide-react';
 import type { Task } from '../api';
 import { dateLabel } from '../dates';
+import { minutesLabel } from '../ui-spec';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
 
 export function TaskChildRow({
@@ -77,9 +78,7 @@ export function TaskChildRow({
           </span>
         )}
       </button>
-      {child.kind === 'step' && (
-        <span className="child-estimate">{child.durationMinutes ? `${child.durationMinutes}m` : 'No estimate'}</span>
-      )}
+      {child.durationMinutes > 0 && <span className="child-estimate">{minutesLabel(child.durationMinutes)}</span>}
       <button
         type="button"
         className="icon-button child-delete"
