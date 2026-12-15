@@ -131,7 +131,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
-  新工作流的权限逐项写注释说明用途（这条由评审把关）。
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
+  所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
