@@ -21,6 +21,7 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import discover
 from .host_components import host_components
+from .host_converge import host_converge_status
 from .metrics import host_memory, node_metrics
 from .newsletter_outcomes import configuration, outcomes
 from .provenance import source_sha
@@ -241,6 +242,14 @@ def components(kubelet_versions: list[str], env: dict[str, str]) -> list[dict[st
         return None
 
 
+def converge_status() -> dict[str, Any] | None:
+    """Host converge observation from root's status directory; any failure leaves the heartbeat without it."""
+    try:
+        return host_converge_status()
+    except Exception:  # noqa: BLE001 — an optional observation never costs the heartbeat.
+        return None
+
+
 def observe(env: dict[str, str], sequence: int) -> bytes:
     namespace = env.get("FLEET_KUBE_NAMESPACE", "personal-cloud")
     kubelet_versions: list[str] = []
@@ -276,8 +285,9 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         "metrics": telemetry(namespace, pods),
         "workload_inventory": workload_inventory,
         "host_components": components(kubelet_versions, env),
+        "host_converge": converge_status(),
     }
-    for key in ("disk_used_percent", "memory_used_percent", "metrics", "host_components"):
+    for key in ("disk_used_percent", "memory_used_percent", "metrics", "host_components", "host_converge"):
         if value[key] is None:
             value.pop(key)
     for section in ("cluster", "newsletter"):

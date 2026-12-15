@@ -110,7 +110,32 @@
               }
             ]
           },
-          "observer_source_sha": "1111111111111111111111111111111111111111"
+          "observer_source_sha": "1111111111111111111111111111111111111111",
+          "host_components": [
+            {"component": "k3s", "state": "current"},
+            {"component": "cloudflared", "state": "current"}
+          ],
+          "host_converge": {
+            "armed": true,
+            "agent": {
+              "state": "converged",
+              "code": "CONVERGED",
+              "epoch": 1,
+              "sequence": 42,
+              "source_sha": "1111111111111111111111111111111111111111",
+              "retry_streak": 0,
+              "update_time": "2026-10-03T00:00:00Z"
+            },
+            "arm": {
+              "mode": "first",
+              "epoch": 1,
+              "sequence": 42,
+              "source_sha": "1111111111111111111111111111111111111111",
+              "floor_epoch": 1,
+              "floor_sequence": 42,
+              "update_time": "2026-10-02T23:55:00Z"
+            }
+          }
         },
         "receive_time": "2026-10-03T00:05:00Z"
       }

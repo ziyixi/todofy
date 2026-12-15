@@ -236,6 +236,10 @@ class BootstrapBoundaries(unittest.TestCase):
             volumes["connector"]["hostPath"],
             {"path": "/usr/local/libexec/personal-cloud", "type": "Directory"},
         )
+        self.assertEqual(
+            volumes["host-converge"]["hostPath"],
+            {"path": "/var/lib/personal-cloud/host-converge", "type": "DirectoryOrCreate"},
+        )
         host_paths = [item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item]
         self.assertNotIn("/", host_paths)
         self.assertNotIn("/proc", host_paths)
@@ -339,6 +343,7 @@ class BootstrapBoundaries(unittest.TestCase):
                 "root-fs",
                 "k3s-fs",
                 "connector",
+                "host-converge",
             },
         )
 

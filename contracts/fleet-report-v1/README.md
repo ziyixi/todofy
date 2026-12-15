@@ -74,6 +74,15 @@ against the pinned build's SHA-256. Each row carries only its `state`: `current`
 than the pin, or another connector build) or `unknown` (unreadable). Fleet warns `host_component_outdated` on its own
 status while any row is `outdated`; an image without pins sends no rows.
 
+Optional `host_converge` reports the host converge agent's state read read-only from root's status directory
+([host-converge-v1](../host-converge-v1/README.md)): `armed` (`status/protocol`), `agent` (`status/status.json`, without
+`root_nonce`), `arm` (`status/arm.json`) and `arm_refusal` (`status/arm-refusal.json`, categories and public digests
+only). Fleet raises `host_converge_locked` (critical) on a lockout or host error (`lockout`, `HOST_REVIEW_REQUIRED`,
+`HOST_LOCK_INVALID`, `AGENT_CONFIG_INVALID`), `host_converge_failed` (warning) on a rollback or terminal/rejected answer,
+`host_converge_blocked` (warning, with `retry_streak`) when a retryable code repeats 3+ times, `host_arm_refused`
+(warning) when an arm refusal is unresolved by a newer arm, and `host_converge_in_progress` (info) during intermediate
+states. An unarmed host with no refusal emits no alert. `host_converge.json` is the synthetic fixture.
+
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles
 (`root`, `k3s`, `state`), summed byte counters of physical

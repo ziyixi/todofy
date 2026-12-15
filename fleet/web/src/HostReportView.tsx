@@ -1,5 +1,6 @@
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { daemonLabel, label, time } from './format.ts';
+import { HostConvergeView } from './HostConvergeView.tsx';
 import { Mark } from './Mark.tsx';
 import { RuntimeView } from './RuntimeView.tsx';
 import { NewsletterConfigView } from './NewsletterConfigView.tsx';
@@ -62,6 +63,10 @@ export function HostReportView({ report, now }: { report: HostReport; now: numbe
           </ul>
         </section>
       </div>
+      <section>
+        <h2>宿主组件与收敛</h2>
+        <HostConvergeView components={report.host_components} converge={report.host_converge} />
+      </section>
       <section>
         <h2>工作负载就绪</h2>
         <WorkloadInventoryView inventory={report.workload_inventory} />

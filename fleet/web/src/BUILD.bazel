@@ -61,6 +61,8 @@ copied_source_files(
     srcs = [
         "App.test.tsx",
         "App.tsx",
+        "HostConvergeView.test.tsx",
+        "HostConvergeView.tsx",
         "HostReportView.tsx",
         "Mark.tsx",
         "NewsletterConfigView.test.tsx",
@@ -183,9 +185,21 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__HostConvergeView",
+    srcs = [":HostConvergeView.tsx"],
+    deps = [
+        ":src__Mark",
+        ":src__format",
+        "//fleet/web:node_modules/react",
+        "//proto/fleet/telemetry/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__HostReportView",
     srcs = [":HostReportView.tsx"],
     deps = [
+        ":src__HostConvergeView",
         ":src__Mark",
         ":src__NewsletterConfigView",
         ":src__RuntimeView",
@@ -285,6 +299,7 @@ js_library(
     name = "lib",
     deps = [
         ":src__App",
+        ":src__HostConvergeView",
         ":src__HostReportView",
         ":src__Mark",
         ":src__NewsletterConfigView",
@@ -326,6 +341,7 @@ proto_vitest_test(
     tests = [":App.test.tsx"],
     deps = [
         ":src__App",
+        ":src__HostConvergeView",
         ":src__HostReportView",
         ":src__Mark",
         ":src__NewsletterConfigView",
@@ -349,6 +365,25 @@ proto_vitest_test(
         "//fleet/web:node_modules/vitest",
         "//proto/fleet/ui/v1:ts",
         "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__HostConvergeView_test",
+    config = "//fleet/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "fleet/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":HostConvergeView.test.tsx"],
+    deps = [
+        ":src__HostConvergeView",
+        ":src__Mark",
+        ":src__format",
+        "//fleet/web:node_modules/@testing-library/jest-dom",
+        "//fleet/web:node_modules/@testing-library/react",
+        "//fleet/web:node_modules/vitest",
+        "//proto/fleet/telemetry/v1:ts",
     ],
 )
 
