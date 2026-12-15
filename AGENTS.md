@@ -216,7 +216,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   `MERGE_READY` 就直接合并该 head，不为追上 main 再合入重跑；`MERGE_MAIN_FIRST`（冲突，或两边改了同一文件）才合入 main
   一次、等绿后再问（[合并绿色分支](docs/ci-cd.md#merging-a-green-branch)）。main 对合并后的代码树跑累计计划、只发布通过的部分；
   合并者看含其提交的最新 main 运行，变红立即修。main 在代码树相同、分支运行与其 `CI gate` 成功、
-  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划。
+  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划，其中已合并 PR 的
+  绿色运行在相同输入下通过的检查不重跑（`merged`）。
   回退开关是仓库变量 `CI_REUSE_MODE=sha`。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和
