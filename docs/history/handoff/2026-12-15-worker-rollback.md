@@ -41,7 +41,7 @@ the new version serving until a later commit fixed it, and Deploy then retried t
 
 - `tools/cloud-release/tests/test_worker_rollback.py` (11 tests), `.github/scripts/test_worker_release_workflow.py`
   (new: every non-dry-run Worker deploy in every release is preceded by a note of the same directory and config, the
-  migrated flag follows the D1 apply, the rollback runs last on failure), `test_composite_actions.py`, mypy types,
+  migrated flag follows the D1 apply, the rollback runs last on failure), `test_composite_actions.py`, `test_wrangler_configs.py` (Links and Watch end with the rollback step), mypy types,
   ruff, actionlint and zizmor.
 - `tools/deploy-state/tests/test_desired.py` (Quarantine: failures counted once per run and per commit, success ends
   them, backoff doubles to a day, a newer commit releases at once; a run names itself only when it releases),
