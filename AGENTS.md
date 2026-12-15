@@ -15,6 +15,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
+| 每周巡检：规则、CI 健康、分支与 PR | [规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
 | 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
@@ -111,7 +112,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - 机器能判断的规则都写成检查，登记在 [tools/rules/rules.toml](tools/rules/rules.toml)：每条一个编号，写明执行它的检查、
   冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
-  再登记，再在这里引用编号。
+  再登记，再在这里引用编号。每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查。
 - 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
   两个各自改进的分支合并后 main 仍是绿的。不用 `--write-baseline`、`ESLINT_SUPPRESSIONS=all` 或 `CSS_CHECK=baseline`
   放过新问题；`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用。
@@ -131,7 +132,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
-  新工作流的权限逐项写注释说明用途（这条由评审把关）。
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
+  所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。

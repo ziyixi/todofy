@@ -2,8 +2,11 @@
 
 The parent then adds the private applications' capability reports (tools/service-catalog/completeness.py
 `private_capabilities`), from their app.toml `[platform]` and the catalogue's entries, which Home's
-`capability_unreported` follows, and their places in the shared app switcher (`private_switcher`, from
-`[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists.
+`capability_unreported` follows, their places in the shared app switcher (`private_switcher`, from
+`[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists, and each entry's
+app directory (`private_fix_roots`), which Home gives the ops round as the root of a code change's scope, and each
+such directory split around the private ops policy's guarded paths (tools/service-catalog/fix_splits.py), which Home
+serves as the paths a code change may name and Home still approve itself.
 
 The revision is the selected parent's exact gitlink (`--source gitlink`, the default), the newest released private
 source on the parent's history (`--source released`, see private_source.py), or an exact `--revision` a repair
@@ -22,6 +25,7 @@ import private_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/service-catalog"))
 import completeness
+import fix_splits
 
 SOURCE_ERROR = "PRIVATE_CATALOG_SOURCE_INVALID"
 GENERATION_ERROR = "PRIVATE_CATALOG_GENERATION_FAILED"
@@ -110,15 +114,19 @@ def generate(root: str | Path, output: str | Path, expected: str | None = None) 
 
 
 def add_capabilities(private_root: Path, output: Path) -> None:
-    """Adds the private applications' capability reports and their places in the shared app switcher to the written
-    catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
+    """Adds the private applications' capability reports, their places in the shared app switcher, their entries' app
+    directories and those directories' splits to the written catalogue, when it has any (a new 0600 file replaces it;
+    nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
         return
+    roots = completeness.private_fix_roots(private_root, entries)
     added = {
         "capabilities": completeness.private_capabilities(private_root, entries),
         "switcher": completeness.private_switcher(private_root, entries),
+        "fix_roots": roots,
+        "fix_splits": fix_splits.private_fix_splits(private_root, roots),
     }
     added = {key: rows for key, rows in added.items() if rows}
     if not added:

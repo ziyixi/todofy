@@ -17,6 +17,8 @@ import {
   fixScopeOf,
   listedTree,
   pollLayout,
+  privateFixScope,
+  scopeKnown,
   splitDirs,
   splitTree,
   storedLayout,
@@ -343,5 +345,41 @@ describe('the fix scope', () => {
     const newer = policyOf([...GUARDED, 'alpha/worker/test/drill.test.ts'], undefined, 'c');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).not.toContain('alpha/worker/test');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).toContain('alpha/worker/src/drill.ts');
+  });
+
+  it("names a private entry's app directory whole, nothing when guarded whole, else the catalogue's split", () => {
+    const whole = policyOf([...GUARDED, 'private/**']);
+    const touched = policyOf(['private/demo/gateway/src/worker.mjs']);
+    const split = {
+      paths: ['private/demo/README.md', 'private/demo/gateway/src/query.mjs', 'private/demo/web'],
+      truncated: true,
+    };
+    const scope = (policy: OpsPolicy | null, root: string, given?: typeof split) =>
+      privateFixScope(policy, root, given);
+    expect(scope(POLICY, 'private/demo')).toEqual({ root: 'private/demo', paths: ['private/demo'], truncated: false });
+    expect(scope(whole, 'private/demo', split)).toEqual({ root: 'private/demo', paths: [], truncated: false });
+    // No tree of the private repository is read: without the catalogue's split nothing is approved by the policy.
+    expect(scope(touched, 'private/demo')).toEqual({ root: 'private/demo', paths: [], truncated: false });
+    expect(scope(touched, 'private/demo', split)).toEqual({ root: 'private/demo', ...split });
+    // A split is checked against the policy now: a path a newer guarded entry touches is left out.
+    const newer = policyOf(['private/demo/gateway/src/worker.mjs', 'private/demo/web/src/api.ts']);
+    expect(scope(newer, 'private/demo', split)?.paths).toEqual([
+      'private/demo/README.md',
+      'private/demo/gateway/src/query.mjs',
+    ]);
+    expect(scope(null, 'private/demo', split)).toBeNull();
+  });
+
+  it('knows a scope under a top-level directory of the last fresh read or a private app directory, and judges none without one', async () => {
+    const { doc } = await ticks(1);
+    const known = (scope: string[], at = NOW) => scopeKnown(doc, scope, ['private/demo'], at);
+    expect(known(['beta', 'alpha/worker/src/drill.ts', 'private/demo', 'private/demo/gateway/src'])).toBe(true);
+    // An entry's id, a root file, another private directory: no code a fix run could change there.
+    expect(known(['beta-ops'])).toBe(false);
+    expect(known(['README.md'])).toBe(false);
+    expect(known(['private/other'])).toBe(false);
+    expect(known(['private/demo-two'])).toBe(false);
+    expect(known(['beta-ops'], NOW + LAYOUT_STALE_MS + 1)).toBe(true);
+    expect(scopeKnown(NO_LAYOUT, ['beta-ops'], [], NOW)).toBe(true);
   });
 });

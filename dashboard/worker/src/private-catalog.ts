@@ -3,6 +3,7 @@ import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { CAPABILITY_REPORTS, REPORTED_CAPABILITIES, type CapabilityReport } from './capability-report.ts';
 import { DESIRED, type DesiredState } from './drift.ts';
+import { isScopePath } from './items/schema.ts';
 import { validateRegistry } from './registry-check.ts';
 import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
@@ -56,7 +57,37 @@ export interface PrivateCatalog {
    * .github/scripts/private_catalog.py adds from their app.toml `[platform.switcher]`.
    */
   readonly switcher?: readonly { readonly entry: string; readonly group: string; readonly order: number }[];
+  /**
+   * Each entry's app directory as the parent sees it (`private/<dir>`), which the parent's
+   * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): the root of a code change's scope that
+   * Home gives the ops round for an item of that entry (repo-layout.ts fixScopeOf).
+   */
+  readonly fix_roots?: readonly FixRoot[];
+  /**
+   * Each of those directories that a guarded path of the private ops policy touches without covering it, split around
+   * them as repo-layout.ts splitTree splits a public one (the parent's tools/service-catalog/fix_splits.py): Home reads
+   * no private tree, so the parent does it when it writes the catalogue. fixScopeOf checks each path against the policy
+   * again when it serves one.
+   */
+  readonly fix_splits?: readonly FixSplit[];
 }
+
+/** A registration entry's app directory in the parent's tree. */
+export interface FixRoot {
+  readonly entry: string;
+  readonly root: string;
+}
+
+/** A private app directory's split: its paths no guarded path touched when the parent wrote it, sorted. */
+export interface FixSplit {
+  readonly root: string;
+  readonly paths: readonly string[];
+  /** More paths exist than listed. */
+  readonly truncated: boolean;
+}
+
+/** Paths per split (the agent's FixScope.paths max_items). */
+export const PRIVATE_FIX_SPLIT_MAX = 256;
 
 export interface HomeCatalog {
   readonly registry: RegistryDef;
@@ -65,6 +96,10 @@ export interface HomeCatalog {
   readonly capabilities: readonly CapabilityReport[];
   /** The private apps' switcher rows (none without a registration), which ShellApps serves (shell-apps.ts). */
   readonly shellApps: readonly ShellRow[];
+  /** The registration entries' app directories (`private/<dir>`) by entry id; none without a registration. */
+  readonly fixRoots: Readonly<Record<string, string>>;
+  /** Those directories' splits by directory; none without a registration or for a directory not split. */
+  readonly fixSplits: Readonly<Record<string, Omit<FixSplit, 'root'>>>;
 }
 
 function requireCatalog(valid: boolean): asserts valid {
@@ -155,6 +190,37 @@ function checkCapabilities(
     keys.push(`${String(report.source)}:${String(report.capability)}`);
   }
   requireCatalog(new Set(keys).size === keys.length);
+}
+
+/** A private app directory: under `private/`, a scope path a plan may name (items/schema.ts). */
+const FIX_ROOT = /^private(?:\/[a-z0-9][a-z0-9_-]*)+$/;
+
+/** The entries' app directories: each of an entry of the registration, once, under `private/`. */
+function checkFixRoots(roots: unknown, entryIds: ReadonlySet<unknown>): void {
+  requireCatalog(Array.isArray(roots) && roots.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  for (const row of roots) {
+    fields(row, ['entry', 'root']);
+    requireCatalog(entryIds.has(row.entry) && typeof row.root === 'string' && FIX_ROOT.test(row.root));
+  }
+  requireCatalog(new Set(roots.map((row: Record<string, unknown>) => row.entry)).size === roots.length);
+}
+
+/** The directories' splits: each of a directory `fix_roots` names, once, with distinct paths under it. */
+function checkFixSplits(splits: unknown, roots: ReadonlySet<unknown>): void {
+  requireCatalog(Array.isArray(splits) && splits.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  for (const row of splits) {
+    fields(row, ['root', 'paths', 'truncated']);
+    const { root, paths } = row;
+    requireCatalog(
+      roots.has(root) &&
+        typeof row.truncated === 'boolean' &&
+        Array.isArray(paths) &&
+        paths.length <= PRIVATE_FIX_SPLIT_MAX &&
+        paths.every((path) => isScopePath(path) && path.startsWith(`${String(root)}/`)) &&
+        new Set(paths).size === paths.length,
+    );
+  }
+  requireCatalog(new Set(splits.map((row: Record<string, unknown>) => row.root)).size === splits.length);
 }
 
 /** The registration's Workers and resources: each of one of its entries, none of them a public one. */
@@ -271,7 +337,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   try {
     requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
-    fields(value, ['registry', 'desired'], ['capabilities', 'switcher']);
+    fields(value, ['registry', 'desired'], ['capabilities', 'switcher', 'fix_roots', 'fix_splits']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
     requireCatalog(
@@ -292,6 +358,12 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     if (value.capabilities !== undefined) checkCapabilities(value.capabilities, entryIds, reporters);
     if (value.switcher !== undefined)
       requireCatalog(privateShellRows(value.switcher, registration.entries) !== undefined);
+    if (value.fix_roots !== undefined) checkFixRoots(value.fix_roots, entryIds);
+    if (value.fix_splits !== undefined)
+      checkFixSplits(
+        value.fix_splits,
+        new Set(Array.isArray(value.fix_roots) ? value.fix_roots.map((row: Record<string, unknown>) => row.root) : []),
+      );
     checkRows(registration.workers, registration.resources, entryIds);
     checkDesired(
       value.desired,
@@ -389,7 +461,14 @@ let cachedCatalog: HomeCatalog | undefined;
 /** Empty means the public catalog. A malformed nonempty attachment always refuses configuration. */
 export function homeCatalog(raw?: string): HomeCatalog {
   if (raw === undefined || raw === '')
-    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS, shellApps: [] };
+    return {
+      registry: REGISTRY,
+      desired: DESIRED,
+      capabilities: CAPABILITY_REPORTS,
+      shellApps: [],
+      fixRoots: {},
+      fixSplits: {},
+    };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
   const catalog = {
@@ -397,6 +476,10 @@ export function homeCatalog(raw?: string): HomeCatalog {
     desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
     capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],
     shellApps: privateShellRows(extra.switcher ?? [], extra.registry.entries) ?? [],
+    fixRoots: Object.fromEntries((extra.fix_roots ?? []).map((row) => [row.entry, row.root])),
+    fixSplits: Object.fromEntries(
+      (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),
+    ),
   };
   cachedRaw = raw;
   cachedCatalog = catalog;

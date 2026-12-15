@@ -772,7 +772,8 @@ function observedItem(
  * The observed items (design-v2 §3.1/§3.4: the strip and the badges never say less than the views):
  * one per cause, in this order, each skipped when an item already explains it —
  * 1. an entry (tile) at warning/critical/unknown, unless a digest item of that entry has the same
- *    code (its signals, app_unreachable, app_down); target: the tile;
+ *    code (its signals, app_unreachable, app_down); target: the tile; a failed probe's item carries the status
+ *    code it answered (metrics.http_status), as a stage's does;
  * 2. a flow stage at those levels whose cause is not already listed (same entry and code, or an item
  *    targeting that stage, such as a canary failure); target: the stage;
  * 3. a Worker whose error rate is warning/critical, unless its entry already has an error_rate item;
@@ -803,6 +804,15 @@ function explainedIn(
   return existing.some(same) || out.some(same);
 }
 
+/**
+ * A failed probe's evidence when it decided `reason`: the status code it answered (none after a timeout or a network
+ * error). The endpoint is the entry's own probe in the registry, so the item's source names it.
+ */
+function probeMetrics(doc: ProbeDoc | undefined, reason: string): Record<string, number> {
+  if (doc === undefined || doc.ok || doc.http_status === null) return {};
+  return reason === (doc.reason ?? doc.error ?? 'http_status') ? { http_status: doc.http_status } : {};
+}
+
 /** 1. The tiles at an observed level that no digest item explains. */
 function observedEntries(
   existing: readonly AttentionItem[],
@@ -818,7 +828,7 @@ function observedEntries(
     const metrics =
       state.reason === 'error_rate'
         ? errorRateMetrics(entryScripts(entry.id, registry), evaluation.scripts, evaluation.now)
-        : {};
+        : probeMetrics(evaluation.probes[entry.id], state.reason);
     out.push(observedItem(entry.id, state.reason, state.level, { view: 'home', entry: entry.id }, metrics));
   }
 }
@@ -844,7 +854,7 @@ function observedStages(
       const metrics =
         stage.reason === 'error_rate'
           ? errorRateMetrics(stageScripts(stageDef, registry), evaluation.scripts, evaluation.now)
-          : {};
+          : probeMetrics(evaluation.probes[entryId], stage.reason);
       out.push(
         observedItem(
           entryId,

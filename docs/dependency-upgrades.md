@@ -50,7 +50,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
 | Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
 | Data-plane cloudflared image | `platform/k3s/newsletter/services-tunnel.yaml` tag + digest; `VPS deploy` rolls with `maxUnavailable: 0` | Renovate |
-| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together | Weekly run |
+| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together. Not approved until the host has run the A/B converge (follow-up `handoff/vps-host-ab-converge.md`): before it the host has no upgrade path, so Fleet's `host_component_outdated` could not clear | Weekly run |
 
 Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
 library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the

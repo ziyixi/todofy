@@ -38,8 +38,8 @@ Kernel-wide `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, the boot ID and, on Z
 A standard init container from the same immutable image uses the host's existing UID65534 (`nobody`)
 and GID10001 to read `/run/dbus/system_bus_socket` (Socket, read-only). D-Bus authenticates the Unix
 identity on the host; a UID present only inside an image is insufficient for the host's user policy.
-The probe uses the dedicated [AppArmor profile](../apparmor/README.md), loaded once by
-bootstrap. It preserves the pinned containerd baseline and permits only the fixed D-Bus
+The probe uses the dedicated [AppArmor profile](../apparmor/README.md), loaded by
+bootstrap; owner recovery reloads a newer release on an installed host. It preserves the pinned containerd baseline and permits only the fixed D-Bus
 methods needed by this probe. AppArmor does not inspect method arguments; the application
 selects the four unit aliases and two properties, and the Polkit guard remains mandatory.
 The main observer retains RuntimeDefault. The probe receives only that socket and a temporary emptyDir, with no ServiceAccount token,
