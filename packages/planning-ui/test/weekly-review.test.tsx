@@ -397,17 +397,17 @@ it('Plan steps also works while Week is open, folded, on another commitment and 
 it("keeps this week's commitments for next week only on Saturday, when clicked", async () => {
   const actions = createPrototype(false, '2026-10-17');
   const update = vi.spyOn(actions, 'updateTask');
+  // A commitment saved on Saturday (in the task's details) is kept already: no second write is offered.
+  const tools = (await actions.load()).plan.tasks.find((task) => task.id === 'tools')!;
+  await actions.updateTask(tools, { stage: 'committed' });
+  // ReadPlan lists it among next week's commitments, as Tasks does after that write.
+  const load = actions.load.bind(actions);
+  actions.load = async (...args) => {
+    const data = await load(...args);
+    return { ...data, plan: { ...data.plan, nextWeekTaskIds: [...data.plan.nextWeekTaskIds, 'tools'] } };
+  };
   renderApp(actions);
   await screen.findByRole('region', { name: 'Committed' });
-  // A commitment saved on Saturday from the board is kept already: no second write is offered.
-  fireEvent.click(screen.getByRole('button', { name: /^Try the new charting library,/u }));
-  const editor = within(screen.getByRole('region', { name: 'Steps & timing' }));
-  await choose(editor.getByLabelText('Planning'), 'Committed');
-  fireEvent.click(
-    editor.getAllByRole('button', { name: 'Save' }).find((button) => !(button as HTMLButtonElement).disabled)!,
-  );
-  await waitFor(() => expect(update).toHaveBeenCalledOnce());
-  fireEvent.click(editor.getByRole('button', { name: 'Close' }));
   const review = openReview();
   const next = within(line(review, "Next week's commitments and goals"));
   expect(next.getByText(/chosen in Plan on Saturday/u)).toBeTruthy();

@@ -106,6 +106,19 @@ class CheckUiTest(unittest.TestCase):
         self.write("tasks/web/src/Stray.tsx", "export const stray = 1;\n")
         self.assertTrue(any("Stray.tsx" in problem for problem in self.check()))
 
+    def test_shared_holds_only_what_draws_nothing(self) -> None:
+        # [shared] is not fingerprinted, so a view there would change unseen: it belongs to a screen or [only].
+        self.write("tasks/web/src/App.tsx", 'export const app = <div className="frame" />;\n')
+        self.assertTrue(any("App.tsx: in [shared] but draws" in p for p in self.check()))
+        self.write("tasks/web/src/App.tsx", "export const app = 1;\n")
+        kit = "tasks/mac/Sources/TasksApp/Kit.swift"
+        web = '[shared]\nweb = ["tasks/web/src/App.tsx"]\n'
+        self.write("tasks/parity/ui.toml", MANIFEST.replace(web + "mac = []", web + f'mac = ["{kit}"]'))
+        self.write(kit, "struct KitButton: View { var body: some View { EmptyView() } }\n")
+        self.assertTrue(any("Kit.swift: in [shared] but draws" in p for p in self.check()))
+        self.write(kit, "enum Kit { static let gap = 8 }\n")
+        self.assertFalse(any("in [shared] but draws" in p for p in self.check()))
+
     def test_elements_need_markers_and_todos_only_shrink(self) -> None:
         self.write("tasks/mac/Sources/TasksApp/Menu.swift", "// ui: menu/captions\nlet menu = 1\n")
         self.assertTrue(any("menu/items: no `ui: menu/items` comment in the Mac client" in p for p in self.check()))

@@ -12,9 +12,13 @@
 import {
   copyDue,
   copyFacts,
-  copyOps,
+  copySignals,
+  copyStale,
   familyParts,
+  isCount,
+  isRecord,
   manifestJson,
+  newestOf,
   runCopy,
   type BackupObjects,
   type CopyDeps,
@@ -31,9 +35,6 @@ export interface CopyEnv {
   readonly BACKUPS?: R2Bucket;
   readonly BACKUP_COPIES?: BackupObjects;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** The evidence copies a manifest names, each under EVIDENCE_ROOT; none in one without them, null when malformed. */
 function evidence(manifest: Record<string, unknown>): SourceObject[] | null {
@@ -64,11 +65,6 @@ export function sharedEvidence(manifest: string): ReadonlySet<string> {
 }
 
 function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
-  const backup = backupFacts(store);
-  const newest =
-    backup.last_key !== '' && backup.last_backup_at !== null
-      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
-      : null;
   return {
     kv,
     copies: env.BACKUP_COPIES,
@@ -79,7 +75,7 @@ function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
       pullRoot: BACKUP_ROOT,
       pullLatest: LATEST,
     },
-    newest,
+    newest: newestOf(backupFacts(store)),
   };
 }
 
@@ -104,15 +100,10 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv, store: Store): CopyFac
  * configured.
  */
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
-  if (facts === null) return { counters: {}, signals: [] };
-  const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return {
-    counters,
-    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
-  };
+  return copySignals(facts, now, BACKUP_STALE_MS, Severity.WARNING);
 }
 
 /** `second_copy_stale` at `now` (secondCopyOps' warning): what the backup status (GetBackupStatus) says of the copy. */
 export function secondCopyStale(facts: CopyFacts, now: number): boolean {
-  return copyOps(facts, now, BACKUP_STALE_MS).warnings.some((warning) => warning.code === 'second_copy_stale');
+  return copyStale(facts, now, BACKUP_STALE_MS);
 }

@@ -104,6 +104,8 @@ class Workflow(unittest.TestCase):
         self.workflow = workflow_data(WORKFLOW)
         self.jobs = self.workflow["jobs"]
         self.ci = workflow_data(ROOT / ".github/workflows/ci.yml")
+        # The Deploy workflow releases Home from desired.json; the lane's redeploy uses the same recipe call.
+        self.deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")
 
     def runs(self, job, context, **options):
         """Whether Actions runs `job`, its status functions reading every job in its needs chain as GitHub does."""
@@ -178,7 +180,7 @@ class Workflow(unittest.TestCase):
                 "home": {"contents": "read"},
                 "home-artifact": {"contents": "read"},
                 # Exactly the permissions of ci.yml's Home deploy.
-                "home-deploy": self.ci["jobs"]["dashboard-deploy"]["permissions"],
+                "home-deploy": self.deploy["jobs"]["dashboard-deploy"]["permissions"],
                 "deferred": {},
                 "settle": {"contents": "read"},
             },
@@ -746,8 +748,8 @@ class Workflow(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("home-deploy", lane_context(**changes)))
         self.assertFalse(self.runs("home-deploy", lane_context(), cancelled=True))
-        # ci.yml's Home deploy recipe, from this run's archive, with main still here and CI green here required.
-        caller = self.ci["jobs"]["dashboard-deploy"]
+        # Deploy's Home deploy recipe, from this run's archive, with main still here and CI green here required.
+        caller = self.deploy["jobs"]["dashboard-deploy"]
         self.assertEqual(deploy["uses"], caller["uses"])
         self.assertEqual(deploy["secrets"], caller["secrets"])
         self.assertEqual(deploy["permissions"], caller["permissions"])

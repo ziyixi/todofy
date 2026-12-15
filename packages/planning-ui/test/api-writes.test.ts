@@ -71,7 +71,7 @@ it('writes same-day sorting, cross-day movement, pool placement and removal as o
   expect(await api.moveTaskToDay('d', undefined, thursday)).toEqual([
     { date: thursday.date, taskIds: ['d'], completedTaskIds: [] },
   ]);
-  expect(await api.addToDay('e', tuesday.date)).toEqual([
+  expect(await api.moveTaskToDay('e', undefined, tuesday)).toEqual([
     { date: tuesday.date, taskIds: ['other', 'b', 'e'], completedTaskIds: [] },
   ]);
   expect(await api.removeFromDay('other', tuesday.date)).toEqual([
@@ -125,10 +125,11 @@ it('retries a move whose answer was lost with the same request ID', async () => 
     if (ids.length === 1) return Promise.reject(new TypeError('Synthetic response loss'));
     return Promise.resolve(Response.json({ days: [{ day: '2026-10-13', task_ids: ['a'] }] }));
   });
-  await expect(api.addToDay('a', '2026-10-13')).rejects.toThrow();
-  await api.addToDay('a', '2026-10-13');
+  const day = (date: string) => ({ date, taskIds: [], completedTaskIds: [] });
+  await expect(api.moveTaskToDay('a', undefined, day('2026-10-13'))).rejects.toThrow();
+  await api.moveTaskToDay('a', undefined, day('2026-10-13'));
   // A different move is a different request.
-  await api.addToDay('a', '2026-10-14');
+  await api.moveTaskToDay('a', undefined, day('2026-10-14'));
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
 });
@@ -182,9 +183,9 @@ it('creates each new step in Tasks, in order, under IDs fixed for its add, and a
   for (const index of [0, 1])
     for (const key of ['task_id', 'request_id']) expect(query(index + 2).get(key)).toBe(query(index).get(key));
   expect(ids).toEqual([query(0).get('task_id'), query(1).get('task_id')]);
-  expect(await api.addToDay(ids[0]!, '2026-10-13')).toEqual([
-    { date: '2026-10-13', taskIds: [ids[0]], completedTaskIds: [] },
-  ]);
+  expect(
+    await api.moveTaskToDay(ids[0]!, undefined, { date: '2026-10-13', taskIds: [], completedTaskIds: [] }),
+  ).toEqual([{ date: '2026-10-13', taskIds: [ids[0]], completedTaskIds: [] }]);
   // Another add is new steps.
   requests.length = 0;
   await api.createSteps(outcome, steps.slice(0, 1), '33333333-3333-4333-8333-333333333333');

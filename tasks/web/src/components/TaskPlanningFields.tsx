@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import type { ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
 import {
   Briefcase,
   CalendarRange,
@@ -14,7 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Segmented, Select, Switch } from '@ziyixi/ui-kit';
-import type { PlanningDraft } from '../task-planning';
+import type { ExecutionMode, PlanningDraft } from '../task-planning';
 import './task-planning.css';
 
 const STAGES = [

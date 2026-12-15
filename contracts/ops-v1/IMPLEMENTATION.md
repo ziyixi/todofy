@@ -107,7 +107,11 @@ day (both pruned on the next new run); a repeated `run_id` within that time answ
 started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 These rules, the strict input reading and the answer's codec are the shared ledger's (`packages/ops-kit`), which
-every app's ledger below uses.
+every app's ledger below uses. So is the entrypoint's result of runOp and getOpRun (`answers.ts`: the input read before
+the ledger's object is reached, every rejection an ops-v1 code or `not_found`) for every app but Mail Hero and Todofy,
+which answer over HTTP; the backup_now host whose run queues the daily backup's job (`jobs.ts`: Mailsort, Watch and
+Personal MCP); and the status writer and meta-row guard of the apps whose state is one SQLite object (`status.ts`:
+Mailsort, Watch and Recall, shed support a parameter that only Watch passes, with its 36-hour bound).
 
 `mail-hero/app.toml` declares `backup_now` and `retry_failed_deliveries` as `ops-catalog.ts`'s `OPERATION_TABLE` holds
 them (both T1, idempotent, no target or until, any caller; once and four times a UTC day), and `pause_sending` (T2,
@@ -564,9 +568,13 @@ binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the fi
 copy job's first step found gone from the namespace or changed in size, until a later check finds none). Mail Hero has
 one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
-state) for 60 days before retiring them. Without the binding nothing is reported. Each reads only its object's copy
-state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`; Todofy's
-the SQLite row `second_copy_state`) and the backup
+state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
+above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
+Tasks, Personal MCP, Mailsort, Watch and the links app take them through `copySignals`, which gives each warning as an
+ops-v1 signal of the app's own WARNING; Mail Hero and Todofy map `copyOps`' warnings to their signals themselves (Home,
+not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
+copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`;
+Todofy's the SQLite row `second_copy_state`) and the backup
 state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,
 which reads `state.json` once, and only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
 through an operation; a restore never reads it.

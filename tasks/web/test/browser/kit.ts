@@ -73,9 +73,9 @@ export interface Box {
 }
 
 /**
- * A popup's box once it has settled. A kit popup is visible while it still grows in (its 120 ms entrance) and a Base UI
- * popup before its positioner has placed it, so one read right after it shows can catch it in between: the box is
- * read until two reads in a row agree.
+ * A popup's box once it has settled. The tests run with reduced motion (playwright.config.ts), so a kit popup no longer
+ * grows in, but a Base UI popup is visible before its positioner has placed it, so one read right after it shows can
+ * catch it in between: the box is read until two reads in a row agree. Read every popup's box this way.
  */
 export async function settledBox(locator: Locator): Promise<Box> {
   const seen: { previous: Box | null; settled: Box | null } = { previous: null, settled: null };

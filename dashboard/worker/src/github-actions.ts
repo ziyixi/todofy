@@ -57,13 +57,16 @@ export const ACTIONS_WORKFLOWS = [
   // reconcile and both Infra apply workflows; it also fails on an Actions variable that differs from
   // config/github-variables.toml.
   { file: 'deploy-state.yml', code: 'actions_deploy_state_failed' },
+  // The copy of the Actions secrets from 1Password (tools/github-secrets), hourly and on pushes to main that change
+  // config/github-secrets.toml; it also fails on a secret changed, deleted or added by hand on GitHub.
+  { file: 'secrets-sync.yml', code: 'actions_secrets_sync_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 
 /**
  * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the two drills,
- * the content release, the code backup, the automatic infrastructure apply and the record of what production runs.
- * One that is disabled (by hand or for inactivity), or missing from the listing, is reported.
+ * the content release, the code backup, the automatic infrastructure apply, the record of what production runs and the
+ * secrets sync. One that is disabled (by hand or for inactivity), or missing from the listing, is reported.
  */
 export const ACTIONS_ENABLED_WORKFLOWS = [
   'ci.yml',
@@ -76,6 +79,7 @@ export const ACTIONS_ENABLED_WORKFLOWS = [
   'code-backup.yml',
   'infra-auto-apply.yml',
   'deploy-state.yml',
+  'secrets-sync.yml',
 ] as const;
 /** The warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled. */
 export const ACTIONS_DISABLED_CODE = 'actions_workflow_disabled';

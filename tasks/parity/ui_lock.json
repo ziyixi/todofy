@@ -3,21 +3,25 @@
 
   "date.panel": {"web": "21f1fbcd4a31bc2f", "mac": "c80b10c555553ec9"},
 
-  "focus": {"web": "68af3788c8eec7c0", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: the session card above the day (ring, clock, In focus, the step's task, Pause, Done, Stop) and the glass timer bar on every page with Open Focus; the web keeps the bar on Focus for its mini timer window toggle"},
+  "focus": {"web": "0f07e9ec1beff8f3", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
-  "goals": {"web": "21a79c6befe343cd", "mac": "0c70e9420f33ed2a", "one_sided": "web: web catches up with the Mac: the year beside the title, key result cards with rings, Edit key result beside the title and in the menu, stage chips and a count on supporting tasks"},
+  "goals": {"web": "6c0a2ed6febd3f7b", "mac": "5afd6d80bd21a4ea"},
 
   "gtd": {"web": "0936b27de4940a03", "mac": "a826e6e3dfe58a5a"},
+
+  "kit": {"web": "61ae515b4545acc8", "mac": "8b95f039bb35bf49"},
 
   "lists": {"web": "dc8a17e1d603173c", "mac": "3de151bae52bf2fe", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"},
 
   "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
 
-  "plan": {"web": "1f0e8fa608ce3ecd", "mac": "4232a2264d6a6535", "one_sided": "web: web catches up with the Mac: the bets become one card with each area's n of m meter, the toolbar is one row, outcome cards take the Mac's area bar and steps line, and Week puts Committed beside Next steps; the Mac does not change"},
+  "plan": {"web": "d2392a3fe20b26a7", "mac": "33dbb1f7cdd67bf3"},
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
-  "task.details": {"web": "b446ea08d1421ab7", "mac": "022f10d6758a7a6b", "one_sided": "web: the date panel styles moved out of the shared picker CSS into the date panel; the date field shows its repeat rule (date.panel/field)"},
+  "shell": {"web": "e0e4942ac1d5b268", "mac": "406e5acc24a90865", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
+
+  "task.details": {"web": "e8eed6f267c854a5", "mac": "f306292e1beab494", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
   "task.menu": {"web": "ec891a00242df8da", "mac": "010389f09ed5ba46", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"}
 }

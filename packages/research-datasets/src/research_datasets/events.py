@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import clocks
+from .cells import object_cells
 from .clocks import GRACE_NS, NAT, NEVER
 from .constants import (
     NOT_LISTED_CODES,
@@ -114,11 +115,9 @@ def story_keys(news_versions: pd.DataFrame | None) -> pd.DataFrame | None:
     frame = news_versions
     if "provider_updated_at" in frame.columns:
         frame = frame.sort_values(["provider_updated_at", "story_key"], kind="stable", na_position="last")
-    story = frame["story_key"].to_numpy(dtype=object)
-    event = frame["event_id"].to_numpy(dtype=object)
-    source = (
-        frame["source"].to_numpy(dtype=object) if "source" in frame.columns else np.full(len(frame), None, dtype=object)
-    )
+    story = object_cells(frame["story_key"])
+    event = object_cells(frame["event_id"])
+    source = object_cells(frame["source"]) if "source" in frame.columns else np.full(len(frame), None, dtype=object)
     keep = np.fromiter(
         (isinstance(s, str) and s != "" and e is not None for s, e in zip(story, event, strict=True)),
         bool,
@@ -229,7 +228,7 @@ def _rows(
     }
     public, invalid = clocks.public_clocks(frame, zones)
     links = frame["asset_ids"] if "asset_ids" in frame.columns else pd.Series(None, index=frame.index, dtype=object)
-    exploded = pd.Series(links.to_numpy(dtype=object), index=np.arange(len(frame)))
+    exploded = pd.Series(object_cells(links), index=np.arange(len(frame)))
     exploded = exploded.explode().dropna()
     asset_code = assets.get_indexer(exploded.astype(str))
     pairs = pd.DataFrame(
@@ -243,11 +242,11 @@ def _rows(
     pair_clock = np.full(len(pair_row), NAT, dtype=np.int64)
     if policy == "observed_content" and len(pair_row):
         cells = (
-            frame["asset_first_seen_at"].to_numpy(dtype=object)
+            object_cells(frame["asset_first_seen_at"])
             if "asset_first_seen_at" in frame.columns
             else np.full(len(frame), None, dtype=object)
         )
-        names = assets.to_numpy(dtype=object)
+        names = object_cells(assets)
         raw = np.empty(len(pair_row), dtype=object)
         last, current = -1, {}
         for position, (row, asset) in enumerate(zip(pair_row.tolist(), pair_asset.tolist(), strict=True)):
@@ -276,25 +275,25 @@ def _row_stories(frame: pd.DataFrame, stories: pd.DataFrame | None) -> np.ndarra
     """A version's own story key, else its article's earliest text version's key."""
     result = np.full(len(frame), None, dtype=object)
     if stories is not None and not stories.empty and "event_id" in frame.columns:
-        event = frame["event_id"].to_numpy(dtype=object)
+        event = object_cells(frame["event_id"])
         lookup = pd.Series(
-            stories["story_key"].to_numpy(dtype=object),
+            object_cells(stories["story_key"]),
             index=pd.MultiIndex.from_arrays([stories["source"], stories["event_id"]]),
         )
-        found = lookup.reindex(
-            pd.MultiIndex.from_arrays([frame["source"].astype(str), [str(value) for value in event]])
-        ).to_numpy(dtype=object)
+        found = object_cells(
+            lookup.reindex(pd.MultiIndex.from_arrays([frame["source"].astype(str), [str(value) for value in event]]))
+        )
         known = _present(event) & np.fromiter((isinstance(value, str) for value in found), bool, len(found))
         result[known] = found[known]
     if "story_key" in frame.columns:
-        own = frame["story_key"].to_numpy(dtype=object)
+        own = object_cells(frame["story_key"])
         present = _present(own)
         result[present] = own[present]
     return result
 
 
 def _carried(frame: pd.DataFrame, column: str, chain: np.ndarray) -> pd.Series:
-    cells = frame[column].to_numpy(dtype=object)
+    cells = object_cells(frame[column])
     values = pd.Series(np.where(_present(cells), cells, None), dtype=object)
     return values.groupby(chain).ffill()
 
@@ -302,7 +301,7 @@ def _carried(frame: pd.DataFrame, column: str, chain: np.ndarray) -> pd.Series:
 def _carried_kinds(frame: pd.DataFrame, chain: np.ndarray) -> list[tuple[str, ...]]:
     """Carry forward ``event_kinds`` per observation chain, or classify from form/items."""
     if "event_kinds" in frame.columns:
-        raw_cells = frame["event_kinds"].to_numpy(dtype=object)
+        raw_cells = object_cells(frame["event_kinds"])
         out: list[tuple[str, ...]] = []
         last_chain = -1
         current: tuple[str, ...] = ()
@@ -316,9 +315,9 @@ def _carried_kinds(frame: pd.DataFrame, chain: np.ndarray) -> list[tuple[str, ..
         return out
     from .sec_events import classify_sec_filing
 
-    forms = _carried(frame, "form", chain).to_numpy(dtype=object)
+    forms = object_cells(_carried(frame, "form", chain))
     items = (
-        _carried(frame, "items", chain).to_numpy(dtype=object)
+        object_cells(_carried(frame, "items", chain))
         if "items" in frame.columns
         else np.full(len(frame), "", dtype=object)
     )
@@ -450,7 +449,7 @@ def _reconstructed(
     counts = np.zeros(shape, dtype=np.int64)
     timed = first[owner] != NEVER
     if timed.any():
-        uid = rows.frame["event_uid"].astype(str).to_numpy(dtype=object)[low:high][latest]
+        uid = object_cells(rows.frame["event_uid"].astype(str))[low:high][latest]
         kept = _first_of_story(
             asset[timed],
             rows.story[low:high][latest][owner[timed]],
@@ -528,7 +527,7 @@ def _observed(
     kept_chain = np.logical_or.reduceat(passes, starts)
     keep = kept_chain[chain]
     captures = tuple(
-        clocks.instants(frame[name].to_numpy(dtype=object))
+        clocks.instants(object_cells(frame[name]))
         if name in frame.columns
         else np.full(len(frame), NAT, dtype=np.int64)
         for name in ("content_first_seen_at", "observation_recorded_at")
@@ -616,7 +615,7 @@ def _observed(
     seen[hit["entry"].to_numpy(dtype=np.int64)] = True
     latest = np.r_[starts[1:], len(frame)] - 1
     story = rows.story[low:high][latest][entry_chain]
-    uid = frame["event_uid"].astype(str).to_numpy(dtype=object)[latest][entry_chain]
+    uid = object_cells(frame["event_uid"].astype(str))[latest][entry_chain]
     counted = _story_counted(
         seen, entry_key, entry_asset, entry_first, decision, story=story, uid=uid, intervals=intervals
     )
@@ -784,11 +783,11 @@ def _parse_checks(checks: pd.DataFrame, source: str, assets: pd.Index, vocabular
     frame = checks
     if frame is None or frame.empty or "source" not in frame.columns:
         frame = pd.DataFrame(columns=["source"])
-    frame = frame[frame["source"].to_numpy(dtype=object) == source]
+    frame = frame[object_cells(frame["source"]) == source]
 
     def column(name: str) -> np.ndarray:
         if name in frame.columns:
-            return frame[name].to_numpy(dtype=object)
+            return object_cells(frame[name])
         return np.full(len(frame), None, dtype=object)
 
     asset = assets.get_indexer(pd.Index(column("asset_id")).astype(str))

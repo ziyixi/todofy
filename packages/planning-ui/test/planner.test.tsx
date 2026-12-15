@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { WeeklyGoals } from '../src/WeeklyGoals';
-import { TaskBreadcrumb } from '../src/TaskBreadcrumb';
 import { DEFAULT_PLAN_VIEW, mergePlanView, type PlanViewPatch, type PlanViewState } from '../src/plan-view-state';
 import { createPrototype } from './fixture';
 
@@ -286,15 +285,6 @@ it("draws each card's edge in its area's colour, with Work and Personal dots as 
   expect(tray.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
   for (const step of tray.querySelectorAll<HTMLElement>('.planning-tray-step[data-task-id]'))
     expect(step.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
-});
-
-it("draws the breadcrumb's bar in the task's area colour", async () => {
-  const { plan } = await props();
-  const step = plan.tasks.find((task) => task.id === 'measure')!;
-  render(<TaskBreadcrumb task={step} tasks={plan.tasks} language="en" />);
-  const crumb = screen.getByLabelText('Parent task');
-  expect(crumb.textContent).toBe('Make the home desk comfortable');
-  expect(crumb.style.getPropertyValue('--area-color')).toBe('var(--plus-area-personal)');
 });
 
 it('keeps timed steps readable while preventing their move, and marks rather than rejects long steps', async () => {

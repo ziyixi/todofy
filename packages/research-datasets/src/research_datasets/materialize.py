@@ -28,6 +28,7 @@ from . import candidates as _candidates
 from . import clocks
 from . import fundamentals_derived as _fund
 from . import labels as _labels
+from .cells import object_cells
 from .client import DatasetError
 from .constants import DEFAULT_HORIZONS, KEYS
 from .extra_features import risk_free_daily as _risk_free_daily
@@ -191,8 +192,8 @@ class PublicSecFilings:
         frame = read(*args, **kwargs)
         if not isinstance(frame, pd.DataFrame) or "accepted_at" not in frame.columns:
             return frame
-        filed = frame["filing_date"].to_numpy(dtype=object) if "filing_date" in frame.columns else None
-        public = clocks.sec_public_instants(frame["accepted_at"].to_numpy(dtype=object), filed)
+        filed = object_cells(frame["filing_date"]) if "filing_date" in frame.columns else None
+        public = clocks.sec_public_instants(object_cells(frame["accepted_at"]), filed)
         frame = frame.drop(columns="filing_date") if added else frame.copy()
         frame["accepted_at"] = clocks.new_york_text(public)
         return frame
@@ -520,7 +521,7 @@ def _build_anchors(
             sess_idxs = sess_idxs[keep_mask]
             dv21 = dv21[keep_mask]
 
-    dec_ns = clocks.instants(cands["decision_at"].to_numpy(dtype=object))
+    dec_ns = clocks.instants(object_cells(cands["decision_at"]))
 
     # PIT fund_snap_id & causal event cursors per anchor row
     n = len(cands)
@@ -633,7 +634,7 @@ def _build_anchors(
             "asset_id": pd.Series(aids, dtype=object),
             "signal_session": pd.Series(sig_days, dtype=object),
             "entry_session": pd.Series(entry_vals, dtype=object),
-            "decision_at": pd.to_datetime(cands["decision_at"], utc=True),
+            "decision_at": pd.to_datetime(cands["decision_at"], utc=True).dt.as_unit("ns"),
             "in_universe": in_uni,
             "is_benchmark": is_bench,
             "asset_idx": asset_idxs,

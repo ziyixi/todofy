@@ -56,7 +56,7 @@ export function planningChanges(
   };
 }
 
-/** Steps, Standalone or Quick (planning-ui's ExecutionMode). */
+/** Steps, Standalone or Quick. */
 export type ExecutionMode = 'steps' | 'standalone' | 'quick';
 /**
  * The draft after details choose an execution mode: Quick clears the stage, since a Quick action goes straight to a day
@@ -72,4 +72,13 @@ export function chooseExecution(
   if (mode === 'quick') return { ...next, stage: 'none' };
   if (next.stage === 'none' && !base.quick) return { ...next, stage: base.stage };
   return next;
+}
+
+/**
+ * Whether a task takes new steps: a Standalone or Quick task is one action of its own, so neither Plan's Next steps nor
+ * the details offer Add step for it (subtasks stay). The Mac app's PlanLogic.takesSteps answers the same
+ * (tasks/parity/fixtures/execution.json takesSteps).
+ */
+export function takesSteps(flags: readonly string[]): boolean {
+  return !flags.includes('task') && !flags.includes('quick');
 }

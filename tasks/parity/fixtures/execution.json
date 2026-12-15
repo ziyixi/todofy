@@ -36,5 +36,15 @@
       "mode": "steps",
       "expect": { "stage": "none", "singleAction": false, "quick": false }
     }
-  ]
+  ],
+  "takesSteps": {
+    "about": "Whether a task takes new steps (web task-planning.ts takesSteps, Mac PlanLogic.takesSteps): a Standalone or Quick task is one action of its own, so neither Plan's Next steps nor the details offer Add step for it. Subtasks stay. Planning flags as the Worker answers them; quick without task is an older write's.",
+    "cases": [
+      { "name": "a task done in steps", "flags": [], "takes": true },
+      { "name": "waiting or in progress still takes steps", "flags": ["waiting", "active"], "takes": true },
+      { "name": "a Standalone action", "flags": ["task"], "takes": false },
+      { "name": "a Quick action", "flags": ["quick", "task"], "takes": false },
+      { "name": "Quick alone implies Standalone", "flags": ["quick"], "takes": false }
+    ]
+  }
 }

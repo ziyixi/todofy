@@ -1,5 +1,13 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { readTimer, startTimer, stubPlanning, tasksToday, type PlanningState, type SeedTask } from './planning-stub';
+import {
+  readTimer,
+  startTimer,
+  stopTimer,
+  stubPlanning,
+  tasksToday,
+  type PlanningState,
+  type SeedTask,
+} from './planning-stub';
 
 // The Idle Detection API is real in headless Chromium. Stubbed: the permission, granted through browser-level CDP
 // (Playwright's grantPermissions refuses idle-detection; no prompt can show headless), and the OS's idle and lock
@@ -9,6 +17,8 @@ import { readTimer, startTimer, stubPlanning, tasksToday, type PlanningState, ty
 test.use({ serviceWorkers: 'block' });
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
+  // No session outlives its test (stopTimer).
+  await stopTimer();
 });
 
 const MIN = 60_000;

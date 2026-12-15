@@ -12,7 +12,10 @@
 #   `todo = "web" | "mac"` with why: a client that does not draw it yet; ui_todo_baseline.json lists today's todos and
 #   only shrinks (`--write-baseline` after closing one).
 # - [only]: files of one client that draw nothing the other has (the phone layout, the menu bar, Shortcuts).
-# - [shared]: each client's app shell, data and helpers, which draw no screen of their own.
+# - [shared]: each client's data, state and helpers, which draw nothing. What every screen shares and does draw is a
+#   screen of its own: `shell` (window, sidebar frame, dialog frame, notices) and `kit` (the controls: the component
+#   library packages/ui-kit on the web, Views/Kit on the Mac, paired component by component in
+#   packages/ui-kit/components.toml), so a change to only them is checked like any screen.
 # Every source file of both clients is in one of these, so a new screen cannot slip past.
 # Facts both clients must use (dialog sizes, notice times, menu order, date labels) are in fixtures/ui.json, which both
 # test suites read, like the behaviour fixtures.
@@ -119,8 +122,6 @@ web = [
   "tasks/web/src/components/property-pickers.css",
   "tasks/web/src/components/label-picker.css",
   "tasks/web/src/components/goal-picker.css",
-  "packages/planning-ui/src/ExecutionFields.tsx",
-  "packages/planning-ui/src/execution-fields.css",
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Views/TaskEditor.swift",
@@ -155,6 +156,10 @@ title = "The description rendered as markdown; a double-click edits it, links st
 [[screen.element]]
 id = "children"
 title = "Steps and Subtasks with an n of m count and a progress bar"
+
+[[screen.element]]
+id = "children.add"
+title = "Add step and Add subtask on their headings; a Standalone or Quick task offers no Add step (fixture execution takesSteps)"
 
 [[screen.element]]
 id = "dependencies"
@@ -284,10 +289,7 @@ web = [
   "packages/planning-ui/src/QuickTasks.tsx",
   "packages/planning-ui/src/AddStep.tsx",
   "packages/planning-ui/src/WeeklyReview.tsx",
-  "packages/planning-ui/src/TaskEditor.tsx",
-  "packages/planning-ui/src/StepEditor.tsx",
-  "packages/planning-ui/src/TaskBreadcrumb.tsx",
-  "packages/planning-ui/src/TaskDependencies.tsx",
+  "packages/planning-ui/src/LeadSelect.tsx",
   "packages/planning-ui/src/CompleteTaskButton.tsx",
   "packages/planning-ui/src/FullTitle.tsx",
   "packages/planning-ui/src/StatusMarks.tsx",
@@ -297,7 +299,6 @@ web = [
   "packages/planning-ui/src/review-board.css",
   "packages/planning-ui/src/weekly-goals.css",
   "packages/planning-ui/src/weekly-review.css",
-  "packages/planning-ui/src/dependencies.css",
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Planning/PlanPage.swift",
@@ -313,8 +314,12 @@ id = "toolbar"
 title = "One row: Review or Week, and the area filters"
 
 [[screen.element]]
+id = "review-button"
+title = "Weekly review at the end of the toolbar row (Refresh alone beside the title); its checklist opens under the row"
+
+[[screen.element]]
 id = "cards"
-title = "An outcome card: an area bar, the title, then its steps (No steps yet without any) and deadline"
+title = "An outcome card: an area bar, the title, then its steps line (fixtures/ui.json planCard: No steps yet, N steps · M planned) and deadline"
 
 [[screen.element]]
 id = "lanes"
@@ -422,6 +427,7 @@ web = [
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Planning/GoalsPage.swift",
+  "tasks/mac/Sources/TasksApp/Planning/GoalSupport.swift",
   "tasks/mac/Sources/TasksApp/Planning/GoalEditor.swift",
 ]
 
@@ -435,7 +441,15 @@ title = "Key results as a row of cards with progress rings (an outcome's milesto
 
 [[screen.element]]
 id = "support"
-title = "Tasks supporting this goal with their count, each with its Review lane stage (Committed, This week)"
+title = "Tasks supporting this goal with their count, each with its completion, Review lane stage (Committed, This week) and Open; Steps opens a task's steps with their estimates; More tasks, Arrange in Plan"
+
+[[screen.element]]
+id = "support.add"
+title = "Add task for this goal: a new task in the details dialog with the key result chosen"
+
+[[screen.element]]
+id = "support.add-step"
+title = "Add step on a supporting task's row (on hover; not for a Standalone or Quick task): opens its steps with a field, Return adds one of 30 minutes, Escape or Cancel closes"
 
 [[screen.element]]
 id = "notes"
@@ -477,9 +491,29 @@ title = "Reminder settings (the web's Notifications dialog, the Mac's Settings w
 web = ["tasks/web/src/components/NotificationsDialog.tsx", "tasks/web/src/components/notifications.css"]
 mac = ["tasks/mac/Sources/TasksApp/App/SettingsView.swift"]
 
-[only]
-# The phone layout, Web Push and the browser tab; the menu bar, Shortcuts, the widget data and self-update.
+[[screen]]
+id = "shell"
+title = "The app shell: the window and its sidebar frame, page columns, the dialogs' frame and the notices, and Plan and Focus' page frame"
 web = [
+  "tasks/web/src/App.tsx",
+  "tasks/web/src/styles.css",
+  "tasks/web/src/components/Dialog.tsx",
+  "packages/planning-ui/src/App.tsx",
+  "packages/planning-ui/src/styles.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/App/RootView.swift", "tasks/mac/Sources/TasksApp/Views/Theme.swift"]
+
+[[screen]]
+id = "kit"
+title = "The controls every screen is drawn with: buttons, fields, choices, menus, popovers, dialogs, notices (packages/ui-kit/components.toml pairs each with its Mac type)"
+web = ["packages/ui-kit/src/*.tsx", "packages/ui-kit/src/kit.css", "packages/ui-kit/src/words.ts"]
+mac = ["tasks/mac/Sources/TasksApp/Views/Kit/*.swift"]
+
+[only]
+# The phone layout, Web Push, the browser tab and the error page; the menu bar, Shortcuts, the widget data and
+# self-update.
+web = [
+  "tasks/web/src/components/ErrorBoundary.tsx",
   "tasks/web/src/components/PhoneTabBar.tsx",
   "tasks/web/src/components/QuickAddSheet.tsx",
   "tasks/web/src/components/quick-add-sheet.css",
@@ -502,24 +536,16 @@ mac = [
 ]
 
 [shared]
-# The app shell (window, sidebar layout, dialogs' frame, notices), the controls kit, data, state and helpers. Their
-# behaviour is pinned by fixtures/ (both test suites) and their looks by the design tokens.
+# Data, state and helpers, which draw nothing (check_ui.py refuses a view, markup or a stylesheet here): their behaviour
+# is pinned by fixtures/ (both test suites).
 web = [
-  "tasks/web/src/App.tsx",
   "tasks/web/src/main.tsx",
-  "tasks/web/src/styles.css",
-  "tasks/web/src/components/Dialog.tsx",
-  "tasks/web/src/components/ErrorBoundary.tsx",
   "tasks/web/src/*.ts",
   "tasks/web/src/gtd/model.ts",
-  "packages/planning-ui/src/App.tsx",
-  "packages/planning-ui/src/styles.css",
   "packages/planning-ui/src/*.ts",
+  "packages/ui-kit/src/*.ts",
 ]
 mac = [
-  "tasks/mac/Sources/TasksApp/App/RootView.swift",
-  "tasks/mac/Sources/TasksApp/Views/Theme.swift",
-  "tasks/mac/Sources/TasksApp/Views/Kit/*.swift",
   "tasks/mac/Sources/TasksApp/Model/*.swift",
   "tasks/mac/Sources/TasksApp/Planning/PlanningModel.swift",
   "tasks/mac/Sources/TasksApp/Planning/IdleWatcher.swift",

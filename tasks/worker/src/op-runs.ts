@@ -14,16 +14,7 @@
  */
 import { durableSql, OpLedger, type OperationFacts, type OpRun, type Progress, type RunOpInput } from '@ziyixi/ops-kit';
 
-export {
-  OP_CATALOG_ERROR_CODES,
-  opsCall,
-  parseRunId,
-  parseRunOpInput,
-  REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS,
-  type OperationFacts,
-  type Progress,
-} from '@ziyixi/ops-kit';
+export { REFUSED_RETENTION_MS, RUN_RETENTION_MS, type OperationFacts, type Progress } from '@ziyixi/ops-kit';
 
 /** What Ops.status() reports: the entrypoint answers ops.catalog.v1; Tasks has no guard. */
 export const OPS_CAPABILITIES: readonly string[] = ['op_catalog'];

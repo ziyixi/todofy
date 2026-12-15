@@ -24,6 +24,7 @@ import pandas as pd
 
 from . import clocks
 from .candidates import ensure_samples
+from .cells import object_cells
 from .clocks import NAT, NEVER
 from .concepts import LEGACY_TAG_ORDER, PERIODIC_ANNUAL_FORMS
 from .constants import (
@@ -181,7 +182,7 @@ def _per_value(values: Any, function: Callable[[Any], Any], dtype: Any) -> np.nd
 
 def _column(frame: pd.DataFrame, name: str, default: Any = None) -> np.ndarray:
     if name in frame.columns:
-        return frame[name].to_numpy(dtype=object)
+        return object_cells(frame[name])
     return np.full(len(frame), default, dtype=object)
 
 
@@ -210,7 +211,7 @@ def _sequences(frame: pd.DataFrame) -> np.ndarray:
     if pd.api.types.is_integer_dtype(column.dtype) and not column.isna().any():
         values = column.to_numpy(dtype=np.int64)
     else:
-        cells = column.to_numpy(dtype=object)
+        cells = object_cells(column)
         if not all(isinstance(value, (int, np.integer)) and not isinstance(value, bool) for value in cells):
             raise error
         values = cells.astype(np.int64)
@@ -817,6 +818,18 @@ def _feature_columns(
     return columns
 
 
+def _text_column(column: Any, index: pd.Index) -> Any:
+    """An object array of text (None for missing) as a ``str`` column whatever its rows hold: pandas infers ``str``
+    only when some row has text, so a column that is missing everywhere would otherwise come out as objects."""
+    if (
+        isinstance(column, np.ndarray)
+        and column.dtype == object
+        and all(v is None or isinstance(v, str) for v in column)
+    ):
+        return pd.Series(column, index=index, dtype="str")
+    return column
+
+
 def _features(
     inputs: FactInputs,
     samples: pd.DataFrame,
@@ -838,7 +851,7 @@ def _features(
                 "value": result[2],
                 "status": pd.Categorical.from_codes(result[0], STATUSES),
             }
-        data.update({f"{metric}_{name}": column for name, column in fields.items()})
+        data.update({f"{metric}_{name}": _text_column(column, samples.index) for name, column in fields.items()})
     result = pd.concat([samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1)
     result.attrs["parameters"] = {
         "metrics": dict(metrics),
@@ -1066,6 +1079,7 @@ def _ratios(
         value, status = derived[metric]
         data[f"{metric}_value"] = value
         data[f"{metric}_status"] = names[status] if provenance else pd.Categorical.from_codes(status, RATIO_STATUSES)
+    data = {name: _text_column(column, samples.index) for name, column in data.items()}
     result = pd.concat([samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1)
     result.attrs["parameters"] = {
         "currency": currency,

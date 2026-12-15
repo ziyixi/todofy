@@ -1398,7 +1398,8 @@ def release_graph(**bindings: list[str]) -> SimpleNamespace:
 
 
 class CiJobsTests(unittest.TestCase):
-    """CI's per-Worker release jobs (ci_jobs.py, written into .github/workflows/ci.yml by catalog.py)."""
+    """The per-Worker release jobs (ci_jobs.py, written by catalog.py into .github/workflows/ci.yml for the units CI
+    releases and into .github/workflows/deploy.yml for the controlled ones)."""
 
     def test_a_unit_waits_for_the_units_it_binds_but_not_for_home(self):
         graph = release_graph(dashboard=["storage", "tasks"], tasks=["storage", "dashboard"], storage=[])
@@ -1428,22 +1429,33 @@ class CiJobsTests(unittest.TestCase):
                 self.assertIn("ui", deps, unit)
 
     def test_every_unit_has_a_job_and_the_hand_kept_ones_are_written_outside_the_region(self):
+        """CI's own units (CI_RELEASED) have a job in ci.yml, generated in its region or hand-kept outside it; every
+        other unit is controlled and has its generated job in deploy.yml (Home in its own region), none in ci.yml."""
         loaded = catalog.load_catalog()
         units = ci_jobs.units(loaded)
         self.assertLessEqual(set(ci_jobs.HAND_KEPT), set(units))
-        text = (catalog.REPO / ".github/workflows/ci.yml").read_text()
-        region = (
-            "\n"
-            + text.split("# BEGIN service-catalog worker-deploys\n", 1)[1].split(
-                "# END service-catalog worker-deploys", 1
-            )[0]
-        )
-        outside = text.replace(region[1:], "")
+
+        def split(path: str, name: str) -> tuple[str, str]:
+            text = (catalog.REPO / path).read_text()
+            region = (
+                "\n"
+                + text.split(f"# BEGIN service-catalog {name}\n", 1)[1].split(f"# END service-catalog {name}", 1)[0]
+            )
+            return region, text.replace(region[1:], "")
+
+        ci_region, ci_outside = split(".github/workflows/ci.yml", "worker-deploys")
+        deploy_region, _ = split(".github/workflows/deploy.yml", "controlled-deploys")
+        home_region, _ = split(".github/workflows/deploy.yml", "home-deploy")
+        controlled = set(ci_jobs.controlled_units(loaded))
+        self.assertEqual(controlled, set(units) - set(ci_jobs.CI_RELEASED))
         for unit in units:
             with self.subTest(unit=unit):
                 header = f"\n  {unit}-deploy:\n"
-                self.assertEqual(header in region, unit not in ci_jobs.HAND_KEPT)
-                self.assertEqual(header in outside, unit in ci_jobs.HAND_KEPT)
+                hand_kept_in_ci = unit in ci_jobs.HAND_KEPT and unit not in controlled
+                self.assertEqual(header in ci_region, unit in ci_jobs.CI_RELEASED and not hand_kept_in_ci)
+                self.assertEqual(header in ci_outside, hand_kept_in_ci)
+                self.assertEqual(header in deploy_region, unit in controlled and unit != "dashboard")
+                self.assertEqual(header in home_region, unit == "dashboard")
 
     def test_the_reconcile_compares_every_unit_the_release_recipe_publishes(self):
         loaded = catalog.load_catalog()

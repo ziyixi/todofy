@@ -85,6 +85,17 @@
       { "received": "2025-12-31T20:00:00Z", "expect": "Dec 31, 2025" }
     ]
   },
+  "planCard": {
+    "about": "An outcome card's steps line on Plan: No steps yet (Area not set without an area) without open steps, else how many, then how many are planned on a day of the shown week once any are.",
+    "cases": [
+      { "steps": 0, "planned": 0, "noArea": false, "expect": "No steps yet" },
+      { "steps": 0, "planned": 0, "noArea": true, "expect": "Area not set" },
+      { "steps": 1, "planned": 0, "noArea": false, "expect": "1 step" },
+      { "steps": 3, "planned": 0, "noArea": true, "expect": "3 steps" },
+      { "steps": 1, "planned": 1, "noArea": false, "expect": "1 step · 1 planned" },
+      { "steps": 4, "planned": 2, "noArea": false, "expect": "4 steps · 2 planned" }
+    ]
+  },
   "gtdMetrics": {
     "about": "The GTD metric strip of each view, in order, and each figure's title.",
     "overview": ["planned-tasks", "planned-steps", "tasks-completed", "steps-completed", "routines"],

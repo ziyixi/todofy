@@ -1,0 +1,37 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { Dialog } from './Dialog';
+
+beforeAll(() => {
+  // jsdom has no modal dialogs: opening and closing only set the attribute.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
+afterEach(cleanup);
+
+it('keeps the rest of the double click that opened it from closing it or pressing its controls', () => {
+  const close = vi.fn();
+  const press = vi.fn();
+  render(
+    <Dialog title="Synthetic task" onClose={close}>
+      <button onClick={press}>Synthetic control</button>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Synthetic task' });
+  const control = screen.getByRole('button', { name: 'Synthetic control' });
+  // The second press and click of the double click whose first click opened it.
+  expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
+  fireEvent.click(dialog, { detail: 2 });
+  fireEvent.click(control, { detail: 2 });
+  expect(close).not.toHaveBeenCalled();
+  expect(press).not.toHaveBeenCalled();
+  // A single press is left alone, and a click on the backdrop still closes it.
+  fireEvent.click(control, { detail: 1 });
+  expect(press).toHaveBeenCalledOnce();
+  fireEvent.click(dialog, { detail: 1 });
+  expect(close).toHaveBeenCalledOnce();
+});
