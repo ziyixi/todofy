@@ -115,7 +115,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | --- | --- | --- |
 | [tasks](tasks/README.md) | Personal tasks, Plan, Focus, Goals, GTD (Web PWA + native Mac app) | Cloudflare |
 | [mail-hero](mail-hero/README.md) | Dedicated mail ingress, R2/D1 archive, and frozen webhook delivery | Cloudflare |
-| [todofy](todofy/README.md) | Mail summarization, daily reports, and private Mail API (TS gateway + Python DO) | Cloudflare |
+| [todofy](todofy/README.md) | Mail summarization, daily reports, and private Mail API (TS gateway + TS Durable Object core) | Cloudflare |
 | [mailsort](mailsort/README.md) | Gmail reading-queue classification (P1–P4) and archiving | Cloudflare |
 | [recall](recall/README.md) | Browsing timeline, full-text search, extensions, and Dropbox archive | Cloudflare |
 | [watch](watch/README.md) | Deterministic webpage, feed, and JSON change inbox | Cloudflare |

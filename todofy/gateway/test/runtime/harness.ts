@@ -1,11 +1,11 @@
 /**
  * workerd harness of the gateway alone: bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "todofy", next to a stand-in "todofy-core" whose TodofyCore object answers every RPC method from canned values
- * (the gateway cannot tell it from the Python object: it sees the same method names and answers), and a stand-in
- * "tasks" that only forwards to the gateway's Mail entrypoint, as Tasks' MAIL binding does. With it the
+ * (the gateway cannot tell it from the real TodofyCore object: it sees the same method names and answers), and a
+ * stand-in "tasks" that only forwards to the gateway's Mail entrypoint, as Tasks' MAIL binding does. With it the
  * gateway's own CPU per request is measured in workerd (./cpu.test.ts), Access verified as in production (a
  * synthetic issuer whose keys the outbound handler serves), the CSRF check included. The whole pair, with the real
- * Python core, D1 and the UI, is the runtime suite in ../../../tests/runtime. All data is synthetic; nothing leaves
+ * core, D1 and the UI, is the runtime suite in ../../../tests/runtime. All data is synthetic; nothing leaves
  * the process.
  */
 import { mkdtemp, rm } from 'node:fs/promises';

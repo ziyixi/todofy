@@ -421,7 +421,7 @@ export async function harness(
   ops(method: string, ...args: unknown[]): Promise<OpsAnswer>;
   /**
    * One call of the BackupObjects entrypoint through a binding with props: `allowed` (home, home-copies), `other` (home
-   * asking for quant), `stranger` (an app the allowlist does not name), `bare` (no props) or `retiring` (mail-hero,
+   * asking for sample), `stranger` (an app the allowlist does not name), `bare` (no props) or `retiring` (mail-hero,
    * mail-hero-copies: an app that retires its own copy, allowed when `callers` names it). A body is create's stream.
    */
   backupObjects(
@@ -507,7 +507,7 @@ export async function harness(
                 entrypoint: 'BackupObjects',
                 props: { app: 'home', namespace: 'home-copies' },
               },
-              other: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'quant' } },
+              other: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'sample' } },
               stranger: {
                 name: 'storage',
                 entrypoint: 'BackupObjects',
