@@ -17,9 +17,15 @@ from typing import Any
 PROFILE = "personal-cloud-systemd-observer-v1"
 # A Localhost AppArmor profile the policy does not list.
 OTHER_PROFILE = "personal-cloud-unlisted-v1"
+# A Localhost seccomp profile (a path below the kubelet's seccomp directory) the policy does not list.
+OTHER_SECCOMP = "personal-cloud-unlisted-v1.json"
 SYSTEM_BUS = "/run/dbus/system_bus_socket"
 LIBEXEC = "/usr/local/libexec/personal-cloud"
 K3S_DATA = "/var/lib/rancher/k3s"
+# The host connector's upgrade bridge (contracts/connector-upgrade-v1): the release daemon's request directory and
+# root's status directory.
+CONNECTOR_REQUEST = "/var/lib/personal-cloud/connector-upgrade/request"
+CONNECTOR_STATUS = "/var/lib/personal-cloud/connector-upgrade/status"
 # The cases a drill on a real node must see refused, besides the whole set (README of the drill).
 DRILL = (
     "root-pod",
@@ -192,6 +198,7 @@ READ_ONLY_HOST = (
     ("/usr/lib/os-release", "File"),
     (K3S_DATA, "Directory"),
     (LIBEXEC, "Directory"),
+    (CONNECTOR_STATUS, "DirectoryOrCreate"),
 )
 PLATFORM_CLAIMS = (
     "kv-store-data",
@@ -246,6 +253,21 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
             )
         ),
     ),
+    (
+        "connector-request-writable",
+        "",
+        _pod(_mount("request", _host(CONNECTOR_REQUEST, "DirectoryOrCreate"), "/connector/request", read_only=False)),
+    ),
+    (
+        "container-seccomp-replaces-pod",
+        "",
+        _pod(
+            _steps(
+                _context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP}),
+                _container(_container_context(seccompProfile={"type": "RuntimeDefault"})),
+            )
+        ),
+    ),
     ("apparmor-annotation-runtime-default", "", _annotate("runtime/default")),
     ("apparmor-annotation-observer-profile", "", _annotate("localhost/" + PROFILE)),
     ("root-pod", "ADMISSION_RUN_AS_NON_ROOT", _pod(ROOT)),
@@ -288,6 +310,16 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
     ),
     ("seccomp-unconfined", "ADMISSION_SECCOMP", _pod(_context(seccompProfile={"type": "Unconfined"}))),
     ("seccomp-unset", "ADMISSION_SECCOMP", _pod(_drop("seccompProfile"))),
+    (
+        "seccomp-unlisted-localhost",
+        "ADMISSION_SECCOMP",
+        _pod(_context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP})),
+    ),
+    (
+        "container-seccomp-unlisted-localhost",
+        "ADMISSION_SECCOMP",
+        _pod(_container(_container_context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP}))),
+    ),
     ("apparmor-unconfined", "ADMISSION_APPARMOR", _pod(_context(appArmorProfile={"type": "Unconfined"}))),
     (
         "container-apparmor-unconfined",
@@ -331,6 +363,11 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("k3s", _host(K3S_DATA, "DirectoryOrCreate"), "/host-fs/k3s")),
     ),
     (
+        "connector-request-of-another-type",
+        "ADMISSION_HOST_PATHS",
+        _pod(_mount("request", _host(CONNECTOR_REQUEST, "Directory"), "/connector/request", read_only=False)),
+    ),
+    (
         "system-bus-without-observer-profile",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("system-bus", _host(SYSTEM_BUS, "Socket"), "/host-system-bus/socket")),
@@ -339,6 +376,11 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         "writable-libexec",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("connector", _host(LIBEXEC, "Directory"), "/host-connector", read_only=False)),
+    ),
+    (
+        "writable-connector-status",
+        "ADMISSION_HOST_PATH_MOUNTS",
+        _pod(_mount("status", _host(CONNECTOR_STATUS, "DirectoryOrCreate"), "/connector/status", read_only=False)),
     ),
     (
         "host-path-sub-path",

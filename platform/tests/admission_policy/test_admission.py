@@ -86,7 +86,9 @@ class PolicyShape(unittest.TestCase):
             POLICY.volume_types, {"persistentVolumeClaim", "emptyDir", "configMap", "projected", "hostPath"}
         )
         self.assertEqual(POLICY.apparmor_profiles, {admission_cases.PROFILE})
-        self.assertTrue(all(entry.access == "ro" for entry in POLICY.host_paths))
+        # An empty list: no Localhost seccomp profile is admitted.
+        self.assertEqual(POLICY.seccomp_profiles, frozenset())
+        self.assertLessEqual({entry.access for entry in POLICY.host_paths}, {"ro", "rw"})
         # A host file's profile is one a container may run under, and each (path, type) is listed once.
         self.assertLessEqual({entry.profile for entry in POLICY.host_paths} - {""}, POLICY.apparmor_profiles)
         pairs = [(entry.path, entry.type) for entry in POLICY.host_paths]
@@ -118,6 +120,16 @@ class PolicyShape(unittest.TestCase):
             (v["hostPath"]["path"], v["hostPath"]["type"]) for item in views for v in item.volumes if "hostPath" in v
         }
         self.assertEqual(host, {(entry.path, entry.type) for entry in POLICY.host_paths})
+        # A host file listed writable is one a workload mounts writable.
+        writable = {
+            (v["hostPath"]["path"], v["hostPath"]["type"])
+            for item in views
+            for container in item.containers
+            for mount in container.get("volumeMounts", [])
+            for v in item.volumes
+            if v["name"] == mount["name"] and "hostPath" in v and not mount.get("readOnly", False)
+        }
+        self.assertEqual(writable, {(entry.path, entry.type) for entry in POLICY.host_paths if entry.access == "rw"})
         kinds = {key for item in views for volume in item.volumes for key in volume if key != "name"}
         self.assertLessEqual(kinds, POLICY.volume_types)
         profiles = {
@@ -130,6 +142,17 @@ class PolicyShape(unittest.TestCase):
             if profile.get("type") == "Localhost"
         }
         self.assertEqual(profiles, POLICY.apparmor_profiles)
+        # Empty on both sides today: no workload runs under a Localhost seccomp profile, and the policy lists none.
+        seccomp = {
+            profile["localhostProfile"]
+            for item in views
+            for profile in (
+                item.security.get("seccompProfile", {}),
+                *(container.get("securityContext", {}).get("seccompProfile", {}) for container in item.containers),
+            )
+            if profile.get("type") == "Localhost"
+        }
+        self.assertEqual(seccomp, POLICY.seccomp_profiles)
 
     def test_the_claims_are_the_bootstrap_storage_claims(self):
         storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))
@@ -233,6 +256,24 @@ class Cases(unittest.TestCase):
         other = copy.deepcopy(case.resource)
         other["spec"]["volumes"][0]["hostPath"]["type"] = "DirectoryOrCreate"
         self.assertEqual(admission.denials(policy, other), [])
+
+    def test_a_listed_localhost_seccomp_profile_is_admitted_and_a_containers_profile_replaces_the_pods_whole(self):
+        listed = admission_cases.OTHER_SECCOMP
+        policy = dataclasses.replace(POLICY, seccomp_profiles=frozenset({listed}))
+        found = {case.name: case.resource for case in admission_cases.cases(NAMESPACE, IMAGE)}
+        for name in ("seccomp-unlisted-localhost", "container-seccomp-unlisted-localhost"):
+            with self.subTest(case=name):
+                self.assertEqual(admission.denials(POLICY, found[name]), ["ADMISSION_SECCOMP"])
+                self.assertEqual(admission.denials(policy, found[name]), [])
+        # A container's Localhost type never borrows the Pod's listed profile name: it names its own.
+        pod = copy.deepcopy(found["seccomp-unlisted-localhost"])
+        pod["spec"]["containers"][0]["securityContext"]["seccompProfile"] = {
+            "type": "Localhost",
+            "localhostProfile": "personal-cloud-other-v1.json",
+        }
+        self.assertEqual(admission.denials(policy, pod), ["ADMISSION_SECCOMP"])
+        pod["spec"]["containers"][0]["securityContext"]["seccompProfile"] = {"type": "RuntimeDefault"}
+        self.assertEqual(admission.denials(POLICY, pod), [])
 
     def test_the_service_account_is_read_as_the_api_server_leaves_it(self):
         """An empty name is unset (default), and the deprecated field counts only when the name is unset."""

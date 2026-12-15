@@ -8,20 +8,19 @@ tunnel). Then:
 1. the install must restore Newsletter's database from the newest complete backup (`restored`), and finish held;
 2. the restored file must hold exactly the expected backup's drill rows, and Newsletter must have opened it;
 3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
-4. installing again must change nothing (`already_initialized`);
-5. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
+4. the platform namespace's admission policy, which the install applied with the foundation and bound with Deny, must
+   have admitted every workload above (the release daemon's upgrade bridge mounts among them) and refuse the crafted
+   cases (admission_drill.py);
+5. installing again must change nothing (`already_initialized`);
+6. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
    then change nothing (pre_ab_host.py);
-6. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
+7. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
    standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
    gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
    conflicting builds and unsafe request files, answer HOST_BUSY (changing nothing) while the shared host lock is held
    or a converge is in progress, and the bundle's converge must be refused while the drill holds that lock and refuse
    its own connector pin once the helper committed later builds.
-
-After the backup round trip, the admission phase (admission_drill.py) checks that the platform namespace's admission
-policy, which the install applied with the foundation and bound with Deny, admitted every workload above and refuses
-the crafted cases.
 
 Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
 that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage answers

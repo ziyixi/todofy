@@ -2,9 +2,9 @@
 
 Each rule below mirrors one validation of the policy, under the code its message starts with and in the policy's
 order, so `denials` answers the codes Kubernetes would refuse a request with, first code first (the API server reports
-the first). The allowlists (service accounts, claims, host ports, AppArmor profiles, host files) and the volume kinds
-are read from the policy itself; only the fixed words of the CEL (Strict, ALL, Default, the seccomp and AppArmor
-types, the loopback address, the AppArmor annotation's prefix and values) are repeated here.
+the first). The allowlists (service accounts, claims, host ports, AppArmor and seccomp profiles, host files) and the
+volume kinds are read from the policy itself; only the fixed words of the CEL (Strict, ALL, Default, the seccomp and
+AppArmor types, the loopback address, the AppArmor annotation's prefix and values) are repeated here.
 
 Two places answer the crafted cases of admission_cases.py: the tests in platform/tests/admission_policy with this
 mirror, and the clean-host drill with the real CEL on a node. The drill is a workflow of its own, outside the CI gate,
@@ -41,7 +41,8 @@ RESOURCES = {
 }
 SUBRESOURCES = (("", "pods/ephemeralcontainers"),)
 APPARMOR_ANNOTATION = "container.apparmor.security.beta.kubernetes.io/"
-SECCOMP_TYPES = ("RuntimeDefault", "Localhost")
+# The seccomp type a container may run under without naming a listed Localhost profile.
+SECCOMP_DEFAULT = "RuntimeDefault"
 # The AppArmor types a container may run under without naming a Localhost profile (none set: the runtime's default).
 APPARMOR_DEFAULTS = ("", "RuntimeDefault")
 APPARMOR_DEFAULT_ANNOTATION = "runtime/default"
@@ -71,6 +72,7 @@ class Policy:
     claims: frozenset[str]
     host_ports: frozenset[int]
     apparmor_profiles: frozenset[str]
+    seccomp_profiles: frozenset[str]
     host_paths: tuple[HostPath, ...]
     volume_types: frozenset[str]
     document: Json
@@ -130,6 +132,7 @@ def load(directory: Path = DIRECTORY) -> Policy:
         claims=frozenset(literal(variables["claims"])),
         host_ports=frozenset(literal(variables["hostPorts"])),
         apparmor_profiles=frozenset(literal(variables["appArmorProfiles"])),
+        seccomp_profiles=frozenset(literal(variables["seccompProfiles"])),
         host_paths=tuple(HostPath(**item) for item in literal(variables["hostPaths"])),
         volume_types=frozenset(kinds),
         document=document,
@@ -224,8 +227,23 @@ def proc_mount(_policy: Policy, item: View) -> bool:
     return all(field(c, "securityContext", "procMount", default="Default") == "Default" for c in item.containers)
 
 
-def seccomp(_policy: Policy, item: View) -> bool:
-    return all(effective(item, c, "seccompProfile", "type", default="") in SECCOMP_TYPES for c in item.containers)
+def seccomp_profile(policy: Policy, profile: object) -> bool:
+    """A seccomp profile field (absent: {}) is the runtime's default or a listed Localhost profile."""
+    kind = field(profile, "type", default="")
+    return kind == SECCOMP_DEFAULT or (
+        kind == "Localhost" and field(profile, "localhostProfile", default="") in policy.seccomp_profiles
+    )
+
+
+def seccomp(policy: Policy, item: View) -> bool:
+    """A container's own profile replaces the Pod's whole, type and Localhost profile alike."""
+    return all(
+        seccomp_profile(
+            policy,
+            field(c, "securityContext", "seccompProfile", default=field(item.security, "seccompProfile", default={})),
+        )
+        for c in item.containers
+    )
 
 
 def apparmor_profile(policy: Policy, profile: object) -> bool:
