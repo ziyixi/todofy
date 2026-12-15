@@ -15,7 +15,7 @@
 
   "mail": {"web": "429622b8296e8b42", "mac": "71617ac51aa8358c"},
 
-  "plan": {"web": "d2392a3fe20b26a7", "mac": "a1f19139151de856", "one_sided": "mac: The Mac's Plan cards drop their own ellipsis and right-click menus and show Complete and Start, as the web's cards do."},
+  "plan": {"web": "d2392a3fe20b26a7", "mac": "ce3652ce4502fd0f", "one_sided": "mac: The Mac's Plan cards drop their own ellipsis and right-click menus and show Complete and Start, as the web's cards do."},
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 

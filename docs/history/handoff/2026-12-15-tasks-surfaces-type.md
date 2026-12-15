@@ -1,8 +1,9 @@
 # Tasks: the last one-sided dialogs, and one type scale for web and Mac
 
 Branch: claude/project-thread-3wxfzh
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
@@ -24,4 +25,4 @@ Area: tasks
 
 ## To do
 
-- Merge after `CI gate` and the Tasks Mac app workflow are green.
+- Merge after `CI gate` and the Tasks Mac app workflow are green; the Mac run measures every scene and runs UiSpecTests.
