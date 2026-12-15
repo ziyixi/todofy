@@ -82,23 +82,17 @@ Review／Week、Review 的领域过滤、本周周回顾是否展开及勾选、
 
 ### 任务执行方式
 
-Step、Standalone 和 Quick 在 Plan、Focus 中共用估时面板，原生任务详情也提供可选的 Estimate。日期中的具体时间仍可设置。日历优先显示任务已设的时刻（按任务时区，未设时按账户时区），其次是估时；既没有时刻也没有估时的 Quick 写 Quick，不显示“?”，也不计入未估时数量。Focus 卡片和“下一步”托盘同样先显示 Quick 的估时。已有估时和用时记录保留，不自动填一个固定时长。
+Step、Standalone 和 Quick 的估时在 Tasks 的任务详情里设置（可选的 Estimate），Plan 和 Focus 打开的就是它。日期中的具体时间仍可设置。日历优先显示任务已设的时刻（按任务时区，未设时按账户时区），其次是估时；既没有时刻也没有估时的 Quick 写 Quick，不显示“?”，也不计入未估时数量。Focus 卡片和“下一步”托盘同样先显示 Quick 的估时。已有估时和用时记录保留，不自动填一个固定时长。
 
-原生任务详情和 Plan 的任务编辑器共用 `ExecutionFields`（`src/ExecutionFields.tsx`）：Execution 的分段单选为 Steps、Standalone、Quick，旁边是独立的 Routine 开关。Steps 安排任务下的小步骤，清除 `task`、`quick`；Standalone 直接安排任务，设置 `task` 并清除 `quick`；Quick 同时设置两项。这不会改变 `kind`，已有 `quick` 也按可独立安排处理。
+Tasks 的任务详情（`tasks/web/src/components/TaskPlanningFields.tsx`，Mac 同样）：Execution 的分段单选为 Steps、Standalone、Quick，旁边是独立的 Routine 开关。Steps 安排任务下的小步骤，清除 `task`、`quick`；Standalone 直接安排任务，设置 `task` 并清除 `quick`；Quick 同时设置两项。这不会改变 `kind`，已有 `quick` 也按可独立安排处理。
 
 任务编辑器不再提供进行中、等待中、暂缓或搁置的手动开关。保存的 `active`、`waiting`、`onhold`、`parked` 保留原有含义，修改 Execution、Routine 或其他无关字段时不清除它们。选择规划范围仍移出搁置；Tasks 原生详情把保存的 Waiting、On hold 显示为只能清除的小标签，在那里选择规划范围也同时清除 `waiting`（Plan 隐藏等待项，看不到它们）。看板的“开始”和拖动、依赖与截止日期规则照旧。原生详情的 Steps、Subtasks 各在标题行提供 Add step、Add subtask，展开对应输入框。
 
 布局参照 Tasks 的[已确认界面](../../../tasks/docs/images/task-interface-approved.png)；侧栏的分组和项目树由 [Tasks](../../../tasks/docs/design.md#task-interface) 管理。
 
-### 步骤面板
+### 打开任务
 
-步骤（`kind=step`）的规划范围和领域跟随所属事项，它唯一的规划信息是用时。所以在 Plan 和 Focus 里打开步骤时，弹出的是只设用时的面板（`src/StepEditor.tsx`），外观与任务详情相同：标题和关闭按钮，“在任务详情中编辑日期、描述和项目。打开任务”一行，所属任务条（领域色），然后一行“预计用时 [15 分钟] [30 分钟] [60 分钟] [90 分钟] [自定义]”。对话框以标题命名。
-
-- 预设是 `aria-pressed` 按钮，等于已存用时的那个按下，都在 `role=group`、名称“预计用时：{标题}”里。自定义框接受 1–1440 的整数分钟，回车或离开时保存；不合法的值不保存，标成 `aria-invalid`，离开时恢复。Esc 先恢复已存的值，再按一次关闭面板。已存值不是预设时显示在框里，没有估时的步骤没有按下的预设。没有“未估时”选项，也没有“超过 2 小时”那句（卡片上的警示色就够了）。
-- 规划范围、领域、Execution、Routine、子任务、添加步骤、截止日期和依赖都不在这里，“打开任务”打开 Tasks 的完整任务详情。
-- 选择立即显示为按下，这一步的卡片变暗等待，标题旁出现等待标记；宿主写 Tasks 的 `duration_minutes` 并返回保存的时长和任务新的 etag（`{ estimate, etag }`），确认后直接合并，不整表读取，按下的预设不会闪回旧值。等待期间预设只是 `aria-disabled`，不响应点击，焦点留在按下的按钮上；面板只按任务 ID 挂载，保存不会重新挂载它。保存后读屏读出“已保存预计用时：60 分钟”。失败时现有横幅说明“更改未保存，已恢复”，按下的预设回到已存的值。
-- 面板下方提供“删除步骤”。点击后在原面板内确认，先聚焦“取消”；Esc 取消并把焦点还给“删除步骤”。确认后通过同一个写入队列调用原生 DeleteTask，带当前 etag 和固定请求 ID；成功关闭面板并重新读取，失败留在面板内由现有错误区域说明，可用同一请求 ID 重试。日期队列、依赖和用时记录沿用 Tasks 的原生删除规则。
-- Standalone 和 Quick 也打开同一面板，删除操作按实际类型显示“删除任务”。任务有子任务时，确认文字同 Tasks 自己的对话框：“删除「标题」及其子任务？”／`Delete “title” and its children?`，因为 DeleteTask 连同后代一起删除。其他任务仍打开完整的规划详情；其中“步骤与时间”添加小步骤的用时同样是 15／30／60／90 分钟，默认 30，没有“未估时”。估时保存只修改 `duration_minutes`，保留任务类型、所属任务、执行标记和具体时刻。
+Plan 和 Focus 没有自己的编辑器。点开卡片、步骤或日历里的一项，都用宿主的 `onOpenTask` 打开 Tasks 自己的任务详情，与 Mac 端相同：步骤打开 Tasks 的步骤详情（标题、描述、日期、用时、依赖），其他任务打开完整详情（Execution、规划范围、领域、截止日期与提前开始、依赖、Steps 与 Subtasks、删除）。详情保存后宿主增加 `refreshRevision`，Plan 和 Focus 重新读取。由单击打开时，双击的第二下落在对话框上，由宿主的对话框吞掉，不会关闭它或按下其中的控件。
 
 ### 单击与双击
 
@@ -300,7 +294,6 @@ Plan、规划事实、依赖、Focus 的队列、计时和用时记录都是 Tas
 | 完成勾选框            | `src/CompleteTaskButton.tsx`                                                    |
 | 截断标题的完整浮层    | `src/FullTitle.tsx`、`src/planner.css`                                          |
 | Week 事项总览与小步骤 | `src/PlanningWeek.tsx`、`src/AddStep.tsx`、`src/QuickTasks.tsx`                 |
-| 步骤的用时面板        | `src/StepEditor.tsx`                                                            |
 | 日期队列与投放位置    | `src/PlanningCalendar.tsx`、`src/planning-week.css`                             |
 | 所属事项与领域色      | `src/planning-outcomes.ts`                                                      |
 | Focus 的每日列表与计时 | `src/FocusView.tsx`、`src/FocusBlock.tsx`、`src/focus.css`                     |
@@ -316,5 +309,3 @@ Plan、规划事实、依赖、Focus 的队列、计时和用时记录都是 Tas
 | Plan 视图的记忆       | `src/plan-view-state.ts`                                                        |
 | 邮件归类对话框        | `src/MailCategories.tsx`、`src/mail.ts`、`src/mail-categories.css`              |
 | 依赖的规则与文字      | `src/dependencies.ts`                                                           |
-| 任务详情的“依赖”段    | `src/TaskDependencies.tsx`、`src/dependencies.css`                              |
-| 任务执行方式与 Routine | `src/ExecutionFields.tsx`、`src/execution-fields.css`                           |
