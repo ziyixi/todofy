@@ -1,15 +1,16 @@
-# 守护进程 RPC：SetHostIntent、StartHostConverge 与 GetNodeStatus.host
-
 Branch: claude/project-thread-299qaa-daemon-rpc
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
+
+# 守护进程 RPC：SetHostIntent、StartHostConverge 与 GetNodeStatus.host
 
 系列 `handoff/host-converge-github.md` 的 PR 6。设计与规则见
 `platform/src/personal_cloud/deployment/README.md`「Host converge」和 `contracts/host-converge-v1/README.md`
 「The daemon's side」。GitHub 操作 VPS：下面没有一步要谁在 VPS 上做什么。
 
-## 已完成（分支已推送，PR 待 CI 与演练）
+## 已完成（#805）
 
 - proto：两个新方法、`GetNodeStatus` 的 `view=host` 与 `NodeStatus.host`、`HostConverge.agent_request_id`、五个原因码；
   Schema 重新生成；buf lint/format/breaking、api-linter、profile_breaking 与 `gen_schema --check` 本地通过。
@@ -56,28 +57,19 @@ Area: platform, vps
 16. **发布范围含 Fleet。** `fleet/telemetry/v1` 引用 `runtime.proto`，Bazel 会连带发布 Fleet 的 Worker 与静态资源；
     行为不变（Fleet 报告从不带 `host`），任何 `runtime.proto` 改动都如此。
 
-## 只有 CI 或演练能证明
+## 实测证据
 
-- Bazel 目标（新 BUILD 条目、`test_platform_runtime` 读 `host-converge-v1/fixtures/intent.json`、
-  `test_release_ledger_contract`）只在 CI 跑；本地按模块用同一锁定依赖跑过。
-- 真实 CEL 准入、kubelet 建父目录、收敛接受它、只读挂载看到后建的子目录、重启后布局不变：只在 `Clean VPS drill`。
-- 真实 ghcr.io 匿名拉取 blob 未经验证；PR 7 的收敛 job 第一次运行时看 `error_code`。
+- 分支 `CI gate` 通过（含 Bazel 下的 `test_platform_runtime`、`deployment_test_host_converge` 与 mypy 棘轮；测试辅助函数
+  的类型在第一次运行后补上）。
+- 分支 `Clean VPS drill` 通过：`daemon_host_unarmed`（父目录由 kubelet 建，视图与 start 都答 `UNARMED`）、`host_agent`
+  照旧、`daemon_host_armed`（重启后布局不变，start 答 `INTENT_NOT_CURRENT`）；准入阶段（含新增的子路径用例）
+  通过。
+- 本地：`test_host_converge` 53 个（两个截止时间用例不改源码就失败）、平台各套件、收敛与演练测试、proto 检查、ruff。
+- 没验证：真实 ghcr.io 匿名取 blob 与被接受的尝试端到端，由 PR 7 的收敛 job 与 PR 9 之后的验收证明。
 
-## 上线后检查
+## 合并之后
 
-本 PR 的平台发布到达仍未 arm 的生产主机，带新卷与准入白名单。只从 GitHub 与 Fleet 读：
-
-- 合并 SHA 的 Deploy 里平台与 Fleet 发布成功，Fleet 显示 `platform-runtime` 在该 SHA 上 ready。
-- 同 SHA 的 Personal cloud reconcile 干净；之后第一次定时运行仍干净；host converge v2 的下一次运行
-  （`handoff/host-converge-v2-acceptance.md`）没有 `CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`。
-
-## 合并顺序与后续
-
-- 本 PR 独立于 PR 7；PR 7 依赖它的方法与 host 视图，须以远小于 agent 回显等待（默认 120 s）的间隔轮询
-  `GetNodeStatus?view=host`，按 `agent_request_id` 对照 `host.agent.request_id`。
-- 准入：生产主机早于准入策略，不受影响；PR 2 之后、本 PR 之前新装的主机会拒绝新模板，直到 `host-arm`（PR 9）
-  送来新策略（`platform/k3s/admission/README.md`「Delivery」）。
-- 合并前最后一个提交：本文件移到 `docs/history/handoff/<日期>-host-daemon-rpc.md`（`Status: merged`），系列文件
-  第 6 项改为已合入，并新建 `handoff/host-daemon-rpc-acceptance.md`（`Branch: none`、`Status: follow-up`、
-  `Area: platform, vps`、`Check: actions: personal-cloud-reconcile.yml since=<合并次日> branch=main event=schedule
-  min=1`），写入上面的上线后检查。
+上线后检查移到 `handoff/host-daemon-rpc-acceptance.md`。PR 7 照上面第 4、5、6、12 条接线：按 `agent_request_id` 对照
+root 的状态，以远小于 120 s 的间隔轮询 `GetNodeStatus?view=host`，把 `NOT_FOUND`、`UNIMPLEMENTED`、
+`INVALID_ARGUMENT` 读作 `HOST_INTENT_UNSUPPORTED`，`HOST_INTENT_STALE` 读作已被取代；部署命令行把
+`HOST_CONVERGE_IN_PROGRESS` 当作忙。
