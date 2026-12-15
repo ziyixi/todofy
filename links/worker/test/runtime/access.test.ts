@@ -6,7 +6,7 @@
  * carries a token costs the same for a private key as for an unknown one (no timing oracle, src/resolve.ts).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accessClaims, testIssuer, type TestIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { reasonOf, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
 
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';

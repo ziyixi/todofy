@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
@@ -22,6 +23,16 @@ unittest_test(
     deps = [
         "//tools/cloud-config:cloud_profile",
         "//tools/service-catalog:catalog",
+    ],
+)
+
+# The cases each app's deploy wrapper and committed-config tests (<app>/deploy/test/deploy-vars.test.mjs,
+# wrangler-config.test.mjs) share, in those tests' data; never in a release (they import node:test).
+js_library(
+    name = "app_cases",
+    srcs = [
+        "deploy-vars-cases.mjs",
+        "wrangler-config-cases.mjs",
     ],
 )
 

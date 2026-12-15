@@ -242,8 +242,9 @@ the default unconfigured input deliberately fails when someone tries to build a 
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,
 fixtures, config and tools; whole-Worker runtime tests depend on the whole Worker they execute, and their harnesses
-share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it). Tests keep their
-original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
+share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it), whose
+synthetic Access issuer the unit suites list as data too; the apps' deploy wrapper and committed-config tests share the
+cases of `//tools/cloud-config/tests:app_cases` the same way. Tests keep their original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
 raw developer materialization and Python wheels consume those providers rather than running another generator.
 
 ## CI and caches

@@ -52,11 +52,11 @@ COMMON_TEST_DATA_3 = [
     ":fixtures/personal-mcp-ok.json",
     ":fixtures/storage-ok.json",
     ":graphql-fixture.ts",
-    ":jwt.ts",
     ":wire-conformance.ts",
     ":runtime_fixture_data",
     ":test_support",
     "//contracts:ops-v1/fixtures",
+    "//tools/worker-test:lib",
 ]
 
 COMMON_TEST_DATA_4 = [
@@ -176,7 +176,6 @@ copied_source_files(
         "items-fixture.ts",
         "items-machine.test.ts",
         "items-store.test.ts",
-        "jwt.ts",
         "limits.test.ts",
         "mcp.test.ts",
         "op-catalog-client.test.ts",
@@ -676,10 +675,10 @@ proto_vitest_test(
     ":ui_shell_link",
         ":cloudflare-workers.ts",
         ":http_test_edge_auth_link",
-        ":jwt.ts",
         ":wire-conformance.ts",
         "//dashboard/worker:node_modules/vitest",
         "//dashboard/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "dashboard/worker",
     runner = vitest.vitest_test,
