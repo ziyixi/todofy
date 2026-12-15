@@ -135,6 +135,14 @@ jobs:
           # A verified release writes the private repository's ledger document here (private/ci/ledger.py); it stays
           # on the runner and the next step publishes it.
           PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
+          # The in-cluster release agent's read-only key (the checkout key) and the runner files of the document it
+          # observes and its public key, which the last step publishes with the ledger (private/agent/lane.py).
+          PRIVATE_AGENT_READ_KEY: ${{ inputs.operation == 'release' && secrets.private_ssh_key || '' }}
+          # The ledger's write key, for an application the agent applies: its release publishes each phase document
+          # and waits for the agent before it goes on (private/agent/lane.py; the entry point drops it otherwise).
+          PRIVATE_LEDGER_KEY: ${{ inputs.operation == 'release' && secrets.private_ledger_key || '' }}
+          PRIVATE_DESIRED_FILE: ${{ runner.temp }}/private-desired.json
+          PRIVATE_RECIPIENT_FILE: ${{ runner.temp }}/private-recipient.pem
           PRIVATE_INFRA_EXPECT: ${{ inputs.expect }}
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
@@ -209,6 +217,13 @@ jobs:
           if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then
             echo "::notice::PRIVATE_DIAGNOSTIC_UNAVAILABLE"
           fi
+          # The release agent's step after a verified release never fails it; its code names no application.
+          agent=$(sed -n -E 's/^\{"event": "private_agent", "outcome": "([A-Za-z0-9_]{1,80})"\}$/\1/p' "$log" | tail -n 1)
+          case "$agent" in
+            '') ;;
+            AGENT_*|DESIRED_*|K3S_*) echo "::notice::PRIVATE_AGENT=$agent" ;;
+            *) echo "::notice::PRIVATE_AGENT=OTHER" ;;
+          esac
           if [ "$status" = 0 ]; then
             echo "::notice::${outcome}_COMPLETE"
           else
@@ -270,13 +285,20 @@ jobs:
         if: inputs.operation == 'release'
         env:
           PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
+          PRIVATE_DESIRED_FILE: ${{ runner.temp }}/private-desired.json
+          PRIVATE_RECIPIENT_FILE: ${{ runner.temp }}/private-recipient.pem
           PRIVATE_LEDGER_KEY: ${{ secrets.private_ledger_key }}
         run: |
-          trap 'rm -f "$PRIVATE_LEDGER_FILE"' EXIT
+          trap 'rm -f "$PRIVATE_LEDGER_FILE" "$PRIVATE_DESIRED_FILE" "$PRIVATE_RECIPIENT_FILE"' EXIT
           if [ -z "$PRIVATE_LEDGER_KEY" ]; then
             echo "::notice::PRIVATE_LEDGER_UNCONFIGURED"
           elif [ ! -s "$PRIVATE_LEDGER_FILE" ]; then
             echo "::notice::PRIVATE_LEDGER_NO_DOCUMENT"
           else
-            python3 private/ci/ledger.py publish --file "$PRIVATE_LEDGER_FILE"
+            set -- --file "$PRIVATE_LEDGER_FILE"
+            # The release agent's files join the same commit when the release left them (an older pin leaves none).
+            if [ -e "$PRIVATE_DESIRED_FILE" ] || [ -e "$PRIVATE_RECIPIENT_FILE" ]; then
+              set -- "$@" --desired "$PRIVATE_DESIRED_FILE" --recipient "$PRIVATE_RECIPIENT_FILE"
+            fi
+            python3 private/ci/ledger.py publish "$@"
           fi
