@@ -326,6 +326,7 @@ extension SidebarGroup where Action == EmptyView {
 enum CatalogMenu {
     static func open(kind: CatalogKind, id: String) {
         let overlays = Overlays.shared
+        // surface: catalog.menu
         overlays.show("catalog-\(id)", at: overlays.mouse()) {
             CatalogMenuPanel(kind: kind, id: id)
         }

@@ -29,8 +29,11 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   fails `//tasks/parity:check` until the other client makes the same change in the same PR, or the lock records why it
   belongs to one (rule TASKS-UI-PARITY). Both clients mark the code of each element with `ui: <screen>/<element>`; an
   element one client does not draw yet is a todo, and the todo list only shrinks. Facts both must use (dialog sizes,
-  notice times, menu order, date colours) are in `parity/fixtures/ui.json`, which both test suites read. How to add a
-  screen or element, and how to picture both clients side by side: [parity/README.md](parity/README.md).
+  notice times, menu order, date colours) are in `parity/fixtures/ui.json`, which both test suites read. Every dialog,
+  popup and menu is listed in `parity/fixtures/surfaces.json` and marked `surface: <id>` where each client opens it;
+  the main ones are measured in both clients against the same synthetic task (size, title, fields, buttons), so a new
+  dialog or one that drifts fails. How to add a screen, element or surface, and how to picture both clients side by
+  side: [parity/README.md](parity/README.md).
 - The installed PWA uses online task data. Do not add offline writes or private-data caching without a real need.
 - Todoist is not a task source; no code reads or writes it.
 - Preserve imported IDs, archived state, history and source completion counts. API access and a green build

@@ -440,6 +440,7 @@ export function SchedulePicker({
           {label}
         </span>
       )}
+      {/* surface: date.panel */}
       <Popover.Root open={open} onOpenChange={onOpenChange}>
         {!anchor && (
           <ScheduleTrigger

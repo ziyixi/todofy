@@ -187,6 +187,7 @@ function DisplayMenu({ props, listPage }: { props: Props; listPage: boolean }) {
       onSelect: () => setOrderBy(order.value),
     })),
   ];
+  // surface: view.display
   return <MenuButton label="Display" size="s" align="end" items={items} />;
 }
 

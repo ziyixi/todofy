@@ -40,9 +40,11 @@ enum PreviewSnapshots {
             ("focus", Route(page: .focus)), ("mail", Route(page: .mail)), ("goals", Route(page: .goals)),
             ("gtd", Route(page: .gtd)),
         ]
+        // Each scene's dialog or popup is also written as its surface report (Views/Kit/SurfaceAudit.swift).
+        let audit = SurfaceAudit.shared
         for (label, size) in sizes {
             let prefix = label.isEmpty ? "" : "\(label)-"
-            mainWindow()?.setContentSize(size)
+            resize(to: size)
             defaults.set("list", forKey: "tasks.upcoming-layout")
             defaults.set("review", forKey: "plan.tab")
             for (name, route) in pages {
@@ -67,29 +69,33 @@ enum PreviewSnapshots {
                 await model.openTask(first.id)
                 await pause(2)
                 capture(prefix + "today-details", in: directory)
+                audit.write("task.details", in: directory, prefix: prefix)
                 // One of its steps: a narrow dialog with only the date and the estimate.
                 let children = try? await model.api.listTasks(.with { $0.parentId = first.id; $0.pageSize = 20 })
                 if let step = children?.tasks.first(where: { $0.kind == "step" && !$0.completed }) {
                     await model.openTask(step.id, previous: [first.id])
                     await pause(2)
                     capture(prefix + "step-details", in: directory)
+                    audit.write("step.details", in: directory, prefix: prefix)
                 }
                 // The task again, for the date panel over its right column.
                 await model.openTask(first.id)
                 await pause(1)
             }
-            // The date panel over the details, as the Date row opens it.
+            // The date panel over the details, as the task's Date row opens it: its day and repeat, and no time (a task
+            // done in steps has none; the web's scene opens the same).
             if let root = Overlays.shared.root {
                 // Beside the dialog's right column, where the Date property sits.
                 let dialog = DetailsDialog.size(in: root.bounds.size)
                 let column = (root.bounds.width + dialog.width) / 2 - 272
                 let today = model.today
                 Overlays.shared.show("snapshot-date", at: CGRect(x: max(8, column - 300), y: 150, width: 0, height: 0)) {
-                    DatePanel(value: DateChoice(date: today, time: "14:00", rule: "RRULE:FREQ=WEEKLY"), showsTime: true,
+                    DatePanel(value: DateChoice(date: today, time: "", rule: "RRULE:FREQ=MONTHLY;INTERVAL=3"), showsTime: false,
                               showsRepeat: true) { _, _ in }
                 }
                 await pause(1.5)
                 capture(prefix + "date-panel", in: directory)
+                audit.write("date.panel", in: directory, prefix: prefix)
                 Overlays.shared.close()
             }
             // A mail opened into its card, and the key result editor over Goals.
@@ -105,6 +111,7 @@ enum PreviewSnapshots {
             model.route = Route(page: .goals)
             await pause(3)
             capture(prefix + "goal-editor", in: directory)
+            audit.write("goal.editor", in: directory, prefix: prefix)
             GoalsPage.snapshotEdit = false
             Overlays.shared.close()
             model.route = Route(page: .today)
@@ -112,17 +119,20 @@ enum PreviewSnapshots {
             model.addTask()
             await pause(1.5)
             capture(prefix + "new-task", in: directory)
+            audit.write("new.task", in: directory, prefix: prefix)
             model.editor = nil
-            // A row's menu (as right-click opens it) and a delete confirmation.
+            // A row's menu (as right-click opens it) and a delete confirmation, for the task the details showed.
             await pause(1)
-            if let first = model.tasks.first, let root = Overlays.shared.root {
+            if let first = model.tasks.first(where: { $0.childCount > 0 }) ?? model.tasks.first, let root = Overlays.shared.root {
                 TaskMenu.open(first, at: CGRect(x: root.bounds.width * 0.42, y: 210, width: 0, height: 0)) {}
                 await pause(1.5)
                 capture(prefix + "task-menu", in: directory)
+                audit.write("task.menu", in: directory, prefix: prefix)
                 Overlays.shared.close()
                 TaskMenu.confirmDelete(first, model: model)
                 await pause(1)
                 capture(prefix + "confirm", in: directory)
+                audit.write("confirm", as: "confirm.delete-task", in: directory, prefix: prefix)
                 Overlays.shared.dismissDialog()
             }
             // The label editor over Labels & filters.
@@ -130,6 +140,7 @@ enum PreviewSnapshots {
             model.catalogEditor = CatalogEditorRequest(kind: .label, label: model.catalog.labels.first)
             await pause(1.5)
             capture(prefix + "label-editor", in: directory)
+            audit.write("catalog.editor", in: directory, prefix: prefix)
             model.catalogEditor = nil
         }
         defaults.set(layout, forKey: "tasks.upcoming-layout")
@@ -278,6 +289,21 @@ enum PreviewSnapshots {
         guard let picture = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
         view.cacheDisplay(in: bounds, to: picture)
         try? picture.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+
+    /// Sizes the main window's content. A screen shorter than the size (a CI runner's) would clip the window to itself
+    /// and shrink the dialogs measured against the surface spec, so in a snapshot run the window's class keeps any
+    /// frame it is given (an override of constrainFrameRect on that class only; this run quits when it is done).
+    private static func resize(to size: NSSize) {
+        guard let window = mainWindow() else { return }
+        window.setContentSize(size)
+        guard let content = window.contentView, content.frame.height + 0.5 < size.height else { return }
+        let selector = #selector(NSWindow.constrainFrameRect(_:to:))
+        if let method = class_getInstanceMethod(NSWindow.self, selector) {
+            let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
+            class_replaceMethod(type(of: window), selector, imp_implementationWithBlock(keep), method_getTypeEncoding(method))
+        }
+        window.setContentSize(size)
     }
 
     private static func mainWindow() -> NSWindow? {

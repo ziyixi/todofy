@@ -88,7 +88,7 @@ const DATE_ICONS: Record<TaskMenuDate, { label: string; icon: ReactNode }> = {
   'next-weekend': { label: 'Next weekend', icon: <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} /> },
   'next-week': { label: 'Next week', icon: <CalendarArrowUp size={17} style={{ color: 'var(--tasks-purple)' }} /> },
   'no-date': { label: 'No date', icon: <Ban size={16} style={{ color: 'var(--subtle)' }} /> },
-  more: { label: 'More dates', icon: <Ellipsis size={17} style={{ color: 'var(--muted)' }} /> },
+  more: { label: 'More dates…', icon: <Ellipsis size={17} style={{ color: 'var(--muted)' }} /> },
 };
 
 /** A shortcut's day: next week is the coming Sunday, next weekend the coming Saturday (Mac Vocabulary). */

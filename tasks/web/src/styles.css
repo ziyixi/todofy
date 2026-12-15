@@ -220,12 +220,14 @@ h1 {
 .primary-button:hover {
   background: var(--pc-accent-fg);
 }
+/* As the Mac kit's: the bordered button reads in regular weight, the filled red one in Tasks' own red. */
 .secondary-button {
   border: 1px solid var(--pc-border);
   background: var(--pc-surface-2);
+  font-weight: 400;
 }
 .danger-button {
-  background: var(--pc-danger);
+  background: var(--pc-todo-red);
   color: var(--pc-on-accent);
 }
 .danger {

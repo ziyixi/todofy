@@ -109,6 +109,7 @@ struct GoalsPage: View {
         let year = year
         let result = result
         let anchor = overlays.rect(of: moreAnchor.view)
+        // surface: goals.menu
         overlays.show("goals-more", at: anchor) {
             KitMenuPanel(width: 230) {
                 KitMenuRow(title: "Add objective", icon: "plus") {
@@ -144,6 +145,8 @@ struct GoalsPage: View {
             await readResult(shownResultId)
         }
         .environment(app)
+        .auditSurface("goal.editor")
+        // surface: goal.editor, goal.focus
         if let level {
             overlays.replace(level: level, key: "goal-editor", content: { content })
         } else {
@@ -384,6 +387,7 @@ struct GoalsPage: View {
                     evidence = entry.evidenceUrl
                     composing = true
                 }, delete: {
+                    // surface: confirm.delete-progress
                     Overlays.shared.confirm("Delete progress note?", message: "This removes the note and its evidence link.",
                                             action: "Delete note") {
                         Task { await deleteProgress(entry) }

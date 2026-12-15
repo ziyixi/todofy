@@ -199,6 +199,7 @@ function GoalsHeader({
         </div>
       </div>
       <div className="view-tools">
+        {/* surface: goals.menu */}
         <Menu.Root>
           <Menu.Trigger className="icon-button" aria-label="Manage goals">
             <MoreHorizontal size={19} />
