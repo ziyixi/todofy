@@ -459,7 +459,7 @@ export function roundCases(): void {
       // last failure is its first.
       const cases: [unknown, GuardCode][] = [
         [undefined, 'plan_incomplete'],
-        [draft({ params: { hours: 2 } }), 'invalid_input'],
+        [draft({ params: { hours: 2 } }), 'plan_out_of_bounds'],
         [draft({ type: 'runtime_op', op: 'shed', target: 'mail-hero' }), 'op_not_allowed'],
       ];
       for (const [plan, refusal] of cases) {
@@ -703,6 +703,30 @@ export function roundCases(): void {
       );
       expect(audit(h).filter((row) => row.op === 'auto_approve')).toEqual([]);
       expect(audit(off).filter((row) => row.op === 'auto_approve')).toEqual([]);
+    });
+
+    it('leaves the owner a code change whose scope names no code the repository has, once Home read its top level', async () => {
+      const h = await ready(auto());
+      const top = { checked_at: ROUND, tried_at: ROUND, failures: 0, truncated: false, policy: '' };
+      h.docs.putDoc(
+        'repo_layout',
+        {
+          version: 1,
+          configured: true,
+          entries: { '': { ...top, paths: ['synthetic'] } },
+          next_read_at: 0,
+          consecutive_failures: 0,
+        },
+        ROUND,
+      );
+      const lease = await checkIn(h);
+      // An entry's id instead of a directory, as the ops round once named a private app's.
+      const named = await escalate(h, lease, capacity(h, 1), draft({ scope: ['synthetic-ops'] }), {
+        rule: 'R-mail-hero-43',
+      });
+      expect(named.state).toBe('needs_owner');
+      const real = await escalate(h, lease, capacity(h, 2), draft(), { rule: 'R-mail-hero-43' });
+      expect(real.state).toBe('approved_pending_fix');
     });
 
     it('approves again at a fix run what a run gave back, at most the attempts allow per item, then leaves it to the owner', async () => {
