@@ -155,13 +155,20 @@ The kind fixes the rest, so a policy of one kind can never accept the other kind
 
 A policy file that breaks any of this is `POLICY_INVALID`; installed on the host, the agent answers
 `HOST_STATE_INVALID`. The production policy is the committed
-[trust-policy-production.json](trust-policy-production.json), in root's canonical bytes; its generator test
-(`tools/vps-bootstrap/tests/test_bundle_agent.py`) renders it from the repository's configuration and the agent's own
-parser reads it (`host-agent/production_policy_test.go`), and the bundle carries it as `trust-policy.json`. The
-clean-host drill renders a drill policy for its own repository, branch and event and puts it in its copy of the bundle
-in place of the production one ([agent_inputs.py](../../tools/vps-bootstrap/drill/agent_inputs.py)), so no production
-policy is ever installed on its runner. The installed policy's `kind` never changes on a host, and it is replaced only
-by a higher `(epoch, sequence)`. The fixtures' repository and ID are synthetic.
+[trust-policy-production.json](trust-policy-production.json), in root's canonical bytes, the one reviewed home of the
+repository's numeric ID and the policy's epoch. `tools/vps-bootstrap/bundle_agent.py --repository-id <id>` writes it for
+the repository `config/cloud.toml` names, keeping the committed epoch unless `--epoch` raises it (a lower one is
+refused); `tools/vps-bootstrap/tests/test_bundle_agent.py` checks the committed bytes are that rendering, and the
+agent's own parser reads them (`host-agent/production_policy_test.go`). A move to another repository rewrites it
+([rebuild step 2](../../docs/rebuild.md#2-填两份配置)). The bundle carries it as `trust-policy.json`, and the bundle
+build itself refuses a policy of any other kind (`TRUST_POLICY_NOT_PRODUCTION`) or of another repository than
+`config/cloud.toml`'s (`TRUST_POLICY_REPOSITORY_MISMATCH`), so no bundle ships a drill policy. The ID, which no offline
+check knows, is checked against the running repository's on every clean-host drill run
+(`DRILL_REPOSITORY_ID_MISMATCH`). The clean-host drill renders a drill policy for its own repository, branch and event
+and puts it in its copy of the bundle in place of the production one
+([agent_inputs.py](../../tools/vps-bootstrap/drill/agent_inputs.py)), so no production policy is ever installed on its
+runner. The installed policy's `kind` never changes on a host, and it is replaced only by a higher `(epoch, sequence)`.
+The fixtures' repository and ID are synthetic.
 
 ## Bundle
 

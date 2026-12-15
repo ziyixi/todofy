@@ -25,7 +25,15 @@ its sequence: CI's `main` bundle job (`package-vps`) passes `git rev-list --coun
 history; on any other ref, and in any build without the define, the sequence is the sentinel 0, which no host agent
 accepts (`sequence_invalid`) and no converge installs (`CONVERGE_BUNDLE_UNSEQUENCED`). The
 [clean-host drill](drill/README.md) passes a fixed 100: its host is new on every run. The build refuses an agent
-binary larger than the 16 MiB the installer reads from a bundle file (`HOST_AGENT_TOO_LARGE`).
+binary larger than the 16 MiB the installer reads from a bundle file (`HOST_AGENT_TOO_LARGE`), and a trust policy of
+any kind but production (`TRUST_POLICY_NOT_PRODUCTION`) or of another repository than
+[cloud.toml](../../config/cloud.toml)'s (`TRUST_POLICY_REPOSITORY_MISMATCH`): the drill puts its own policy in its copy
+after the build. The committed policy holds the repository's numeric ID and the policy's epoch; after a move to another
+repository, `bundle_agent.py` writes it for the new one ([rebuild step 2](../../docs/rebuild.md#2-填两份配置)):
+
+```sh
+python3 tools/vps-bootstrap/bundle_agent.py --repository-id "$(gh api repos/<owner>/<repository> --jq .id)"
+```
 
 The gateway value may be empty for an existing paired release. Both paired images remain required. The original validators reject foreign repositories, mutable tags, partial digests and invalid source identities. The rule uses the declared public profile, reviewed YAML, AppArmor policy, installer sources and fixed kubectl; it does not read host credentials, apply resources or contact the VPS.
 
@@ -106,15 +114,16 @@ in the contract's form, names no build.
 
 `install.py` refuses a second bundle on an installed host and recovery keeps the host's layout, connector units and
 binaries, so a host installed before the A/B slots, one whose slot units are older than its bundle's, or one whose K3s
-or connector is older than [versions.json](../../platform/versions.json), changes only through the owner-run converge
-(`converge.py`), in the owner VPS bootstrap session, with the bundle of the currently accepted platform release:
+or connector is older than [versions.json](../../platform/versions.json), changes only through the converge
+(`converge.py`) with the bundle of the currently accepted platform release. Its first form takes the install bundle;
+the [clean-host drill](drill/README.md) runs it so on its own disposable host:
 
 ```sh
 /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
 ```
 
-Root's [host converge agent](#host-converge-agent) runs the same script from the bundle it staged, as
-[contracts/host-converge-v1](../../contracts/host-converge-v1/README.md#converge) describes:
+On the GitHub-driven path, root's [host converge agent](#host-converge-agent) runs the same script from the bundle it
+staged, as [contracts/host-converge-v1](../../contracts/host-converge-v1/README.md#converge) describes:
 
 ```text
 /usr/bin/python3 -E -s <stage>/bundle/installer/converge.py --arm <state>/armed.json --intent <stage>/intent.json \

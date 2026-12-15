@@ -662,6 +662,10 @@ class WorkflowTests(unittest.TestCase):
         paths = self.workflow[True]["push"]["paths"]
         for path in ("contracts/host-converge-v1/**", "tools/vps-bootstrap/**", "tools/bazel/python/bootstrap_bundle*"):
             self.assertIn(path, paths)
+        # The contract's prose alone does not: only its policy and fixtures reach the bundle and its checks.
+        self.assertGreater(
+            paths.index("!contracts/host-converge-v1/README.md"), paths.index("contracts/host-converge-v1/**")
+        )
 
 
 if __name__ == "__main__":

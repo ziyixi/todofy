@@ -1,4 +1,4 @@
-"""Owner-run converge of an installed host to its bundle's A/B connector slots and pinned host binaries.
+"""Converge of an installed host to its bundle's A/B connector slots and pinned host binaries.
 
 A host installed before the A/B slots runs one connector unit, `cloudflared-platform.service`, and install.py refuses a
 second bundle on an installed host, so only a new disk gets the slots. This moves such a host to them, and on any

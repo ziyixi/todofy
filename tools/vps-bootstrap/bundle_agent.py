@@ -9,12 +9,24 @@ built: the bundle's installer/ leaves it out, and nothing on a host imports it.
 The sequence is `git rev-list --count --first-parent` of the `main` commit, passed to Bazel as
 `--define=TODOFY_BUNDLE_SEQUENCE=<n>`. A build without it (a local or branch build) writes the sentinel 0, which no host
 agent and no converge accepts.
+
+The production policy the build takes is the committed PRODUCTION_POLICY, the one reviewed home of the repository's
+numeric ID and the policy's epoch; the build refuses any other kind (TRUST_POLICY_NOT_PRODUCTION) and a repository that
+is not config/cloud.toml's (TRUST_POLICY_REPOSITORY_MISMATCH). Run as a script, this module writes that file for the
+repository config/cloud.toml names (docs/rebuild.md step 2, after a move to another repository):
+
+  python3 tools/vps-bootstrap/bundle_agent.py --repository-id "$(gh api repos/<owner>/<repository> --jq .id)"
+
+The epoch stays the committed policy's unless --epoch raises it; a lower one is refused.
 """
 
+import argparse
 import hashlib
 import json
 import re
 import shutil
+import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,8 +38,10 @@ import observer_policy
 from config import BUNDLE_FILE_BYTES, BootstrapError, checksum, fail, require
 
 PROTOCOL = "host-converge-v1"
-# The committed production policy, relative to the repository; its generator test renders it from config/cloud.toml.
+# The committed production policy, relative to the repository: main() writes it, and test_bundle_agent checks it is
+# the rendering for config/cloud.toml's repository.
 PRODUCTION_POLICY = "contracts/host-converge-v1/trust-policy-production.json"
+PROFILE = "config/cloud.toml"
 AGENT = "installer/host-agent"
 POLICY = "trust-policy.json"
 SEQUENCE = "sequence.json"
@@ -251,8 +265,8 @@ def add_agent(
     output: Path, *, agent: Path, units: Path, policy: Path, sequence: int, sha: str, repository: str
 ) -> None:
     """Write the agent's files into the bundle at `output` (before its manifest): the binary (0755), the three units
-    from the directory `units`, which holds exactly them, the policy file as given (a valid canonical policy of the
-    bundle's own `repository`), `sequence.json` with the policy's epoch, and `arm-baseline.json`."""
+    from the directory `units`, which holds exactly them, the policy file as given (a valid canonical production policy
+    of the bundle's own `repository`), `sequence.json` with the policy's epoch, and `arm-baseline.json`."""
     require(agent.is_file() and agent.stat().st_size > 0, "HOST_AGENT_MISSING")
     # A larger file passes here and only fails when converge reads the bundle on the host.
     require(agent.stat().st_size <= BUNDLE_FILE_BYTES, "HOST_AGENT_TOO_LARGE")
@@ -262,6 +276,9 @@ def add_agent(
     )
     raw = policy.read_bytes()
     rendered = check_policy(raw)
+    # A host keeps the kind of the first policy it installs, so a drill policy here would leave a host that never takes
+    # a production token. Every bundle ships production; the drill puts its own policy in its copy after the build.
+    require(rendered["kind"] == "production", "TRUST_POLICY_NOT_PRODUCTION")
     require(rendered["repository"] == repository, "TRUST_POLICY_REPOSITORY_MISMATCH")
     shutil.copyfile(agent, output / AGENT)
     (output / AGENT).chmod(0o755)
@@ -271,3 +288,36 @@ def add_agent(
     (output / POLICY).write_bytes(raw)
     (output / SEQUENCE).write_bytes(encode(sequence_file(rendered["epoch"], sequence, sha)))
     (output / BASELINE).write_bytes(encode(arm_baseline(output)))
+
+
+def production_policy(root: Path, repository_id: str, epoch: int | None = None) -> bytes:
+    """The committed production policy's bytes for the repository `root`'s config/cloud.toml names: its numeric ID
+    and the committed policy's epoch, or a higher `epoch` (TRUST_POLICY_EPOCH_LOWER below it)."""
+    repository = tomllib.loads((root / PROFILE).read_text()).get("repository", "")
+    committed = root / PRODUCTION_POLICY
+    current = check_policy(committed.read_bytes())["epoch"] if committed.is_file() else 1
+    if epoch is None:
+        epoch = current
+    require(type(epoch) is int and epoch >= current, "TRUST_POLICY_EPOCH_LOWER")
+    return encode(render_policy("production", repository=repository, repository_id=repository_id, epoch=epoch))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Write PRODUCTION_POLICY for this checkout (the module docstring); one JSON line answers."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repository-id", required=True, help="GitHub's numeric ID of the repository")
+    parser.add_argument("--epoch", type=int, help="a higher epoch than the committed policy's (default: keep it)")
+    args = parser.parse_args(argv)
+    root = Path(__file__).resolve().parents[2]
+    try:
+        raw = production_policy(root, args.repository_id, args.epoch)
+    except BootstrapError as error:
+        print(json.dumps({"event": "production_policy", "status": "failed", "code": str(error)}), file=sys.stderr)
+        return 1
+    (root / PRODUCTION_POLICY).write_bytes(raw)
+    print(json.dumps({"event": "production_policy", "status": "written", "path": PRODUCTION_POLICY}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

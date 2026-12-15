@@ -54,6 +54,13 @@ cloud_private="$HOME/.config/todofy-cloud/bootstrap.json"
 cloud_repo="<owner>/<repository>"
 ```
 
+换了 GitHub 仓库时，按新仓库的数字 ID 重写主机 agent 的生产信任策略（[host-converge-v1](../contracts/host-converge-v1/README.md#trust-policy)
+固定仓库名与 ID；bundle 构建拒绝仓库名与 `cloud.toml` 不符的策略，clean-host 演练核对 ID），与配置一起提交：
+
+```sh
+"$cloud_python" tools/vps-bootstrap/bundle_agent.py --repository-id "$(gh api "repos/$cloud_repo" --jq .id)"
+```
+
 首次准备新文件：
 
 ```sh

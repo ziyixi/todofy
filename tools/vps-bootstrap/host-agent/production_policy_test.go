@@ -11,7 +11,8 @@ import (
 
 // productionPolicyPath is the committed production trust policy beside the fixtures
 // (contracts/host-converge-v1/trust-policy-production.json), which the bootstrap bundle carries as trust-policy.json.
-// Its generator test (tools/vps-bootstrap/tests/test_bundle_agent.py) renders it from config/cloud.toml.
+// tools/vps-bootstrap/bundle_agent.py writes it for config/cloud.toml's repository, and
+// tools/vps-bootstrap/tests/test_bundle_agent.py checks the committed bytes are that rendering.
 func productionPolicyPath() string {
 	return filepath.Join(filepath.Dir(fixturePath()), "trust-policy-production.json")
 }

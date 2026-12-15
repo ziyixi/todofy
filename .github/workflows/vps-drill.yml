@@ -20,8 +20,10 @@ on:
       - go.mod
       - go.sum
       - platform/**
-      # The host agent's contract: its production trust policy and fixtures go into the bundle and its checks.
+      # The host agent's contract: its production trust policy and fixtures go into the bundle and its checks; its prose
+      # does not.
       - contracts/host-converge-v1/**
+      - '!contracts/host-converge-v1/README.md'
       - newsletter/**
       - '!newsletter/docs/**'
       - tools/bazel/images/**

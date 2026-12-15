@@ -71,24 +71,15 @@ SELFTEST_OK = b'{"code":"SELFTEST_OK","protocol":"host-converge-v1","revision":1
 
 def with_agent(path: Path, *, agent: bytes = AGENT, sequence: int = SEQUENCE, kind: str = "production") -> Path:
     """The bundle with the host agent's files (bundle_agent.add_agent, as prepare writes them), listed in its
-    manifest; files a call before wrote are replaced."""
+    manifest; files a call before wrote are replaced. A drill bundle is built with the production policy, which the
+    drill's own policy then replaces, as the drill does (drill/agent_inputs.py)."""
     manifest = json.loads((path / "manifest.json").read_text())
     inputs = path.parent / (path.name + "-agent-inputs")
     shutil.rmtree(inputs, ignore_errors=True)
     inputs.mkdir()
     (inputs / "host-agent").write_bytes(agent)
     repository = manifest["profile"]["repository"]
-    if kind == "drill":
-        policy = bundle_agent.render_policy(
-            kind,
-            repository=repository,
-            repository_id=REPOSITORY_ID,
-            epoch=1,
-            ref="refs/heads/drill",
-            event_names=("workflow_dispatch",),
-        )
-    else:
-        policy = bundle_agent.render_policy(kind, repository=repository, repository_id=REPOSITORY_ID, epoch=1)
+    policy = bundle_agent.render_policy("production", repository=repository, repository_id=REPOSITORY_ID, epoch=1)
     (inputs / "trust-policy.json").write_bytes(bundle_agent.encode(policy))
     for name in bundle_agent.FILES:
         (path / name).unlink(missing_ok=True)
@@ -101,6 +92,16 @@ def with_agent(path: Path, *, agent: bytes = AGENT, sequence: int = SEQUENCE, ki
         sha=SHA,
         repository=repository,
     )
+    if kind == "drill":
+        drill = bundle_agent.render_policy(
+            kind,
+            repository=repository,
+            repository_id=REPOSITORY_ID,
+            epoch=1,
+            ref="refs/heads/drill",
+            event_names=("workflow_dispatch",),
+        )
+        (path / bundle_agent.POLICY).write_bytes(bundle_agent.encode(drill))
     for name in bundle_agent.FILES:
         manifest["files"][name] = sha((path / name).read_bytes())
     (path / "manifest.json").write_text(json.dumps(manifest))

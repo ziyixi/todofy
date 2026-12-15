@@ -65,13 +65,55 @@ class PolicyTests(unittest.TestCase):
         value = json.loads(raw)
         self.assertEqual(value["kind"], "production")
         self.assertGreaterEqual(value["epoch"], 1)
-        rendered = bundle_agent.render_policy(
-            "production", repository=repository(), repository_id=value["repository_id"], epoch=value["epoch"]
+        self.assertEqual(
+            bundle_agent.production_policy(ROOT, value["repository_id"]),
+            raw,
+            "config/cloud.toml names another repository: write the policy for it with "
+            '`python3 tools/vps-bootstrap/bundle_agent.py --repository-id "$(gh api repos/<repository> --jq .id)"` '
+            "(docs/rebuild.md step 2)",
         )
-        self.assertEqual(bundle_agent.encode(rendered), raw)
-        self.assertEqual(bundle_agent.check_policy(raw), rendered)
+        self.assertEqual(value["repository"], repository())
+        self.assertEqual(
+            bundle_agent.check_policy(raw),
+            bundle_agent.render_policy(
+                "production", repository=repository(), repository_id=value["repository_id"], epoch=value["epoch"]
+            ),
+        )
         # The fixtures' synthetic identity never stands in for the real one.
         self.assertNotEqual(value["repository_id"], EXAMPLE["repository_id"])
+
+    def test_the_writer_renders_the_configured_repository_and_never_lowers_the_epoch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "config").mkdir()
+            (root / "config/cloud.toml").write_text('version = 1\nrepository = "example-owner/example-repo"\n')
+            # No committed policy yet: epoch 1.
+            self.assertEqual(bundle_agent.production_policy(root, "123456789"), fixture("policy-production-test.json"))
+            committed = root / bundle_agent.PRODUCTION_POLICY
+            committed.parent.mkdir(parents=True)
+            committed.write_bytes(
+                bundle_agent.encode(bundle_agent.render_policy("production", **{**EXAMPLE, "epoch": 3}))
+            )
+            # A move to another repository keeps the committed epoch, or raises it.
+            (root / "config/cloud.toml").write_text('version = 1\nrepository = "other-owner/other-repo"\n')
+            moved = json.loads(bundle_agent.production_policy(root, "987654321"))
+            self.assertEqual(
+                (moved["repository"], moved["repository_id"], moved["epoch"]),
+                ("other-owner/other-repo", "987654321", 3),
+            )
+            self.assertEqual(json.loads(bundle_agent.production_policy(root, "987654321", 4))["epoch"], 4)
+            refused = {"TRUST_POLICY_EPOCH_LOWER": ("987654321", 2), "TRUST_POLICY_INVALID": ("0987", None)}
+            for code, (repository_id, epoch) in refused.items():
+                with self.subTest(code), self.assertRaises(config.BootstrapError) as refusal:
+                    bundle_agent.production_policy(root, repository_id, epoch)
+                self.assertEqual(str(refusal.exception), code)
+            # The script's answer, and the committed file it writes, in a copy of the checkout's layout.
+            module = root / "tools/vps-bootstrap/bundle_agent.py"
+            module.parent.mkdir(parents=True)
+            with patch.object(bundle_agent, "__file__", str(module)), patch("sys.stdout"), patch("sys.stderr"):
+                self.assertEqual(bundle_agent.main(["--repository-id", "987654321"]), 0)
+                self.assertEqual(bundle_agent.main(["--repository-id", "987654321", "--epoch", "1"]), 1)
+            self.assertEqual(json.loads(committed.read_bytes())["repository"], "other-owner/other-repo")
 
     def test_the_renderer_refuses_what_the_agent_refuses(self):
         refused = [
@@ -263,11 +305,24 @@ class BundleTests(unittest.TestCase):
         )
         pretty = self.base / "pretty-policy.json"
         pretty.write_text(json.dumps(json.loads(self.policy.read_bytes()), indent=2))
+        # A valid drill policy of this very repository: the drill swaps its own in after the build, never before.
+        drill = self.base / "drill-policy.json"
+        drill.write_bytes(
+            bundle_agent.encode(
+                bundle_agent.render_policy(
+                    "drill",
+                    **{**EXAMPLE, "repository": repository()},
+                    ref="refs/heads/drill",
+                    event_names=["push"],
+                )
+            )
+        )
         cases = {
             "HOST_AGENT_MISSING": {"agent": empty},
             "HOST_AGENT_TOO_LARGE": {"agent": large},
             "HOST_AGENT_UNITS_INVALID": {"agent_units": two_units},
             "TRUST_POLICY_INVALID": {"policy": pretty},
+            "TRUST_POLICY_NOT_PRODUCTION": {"policy": drill},
             "TRUST_POLICY_REPOSITORY_MISMATCH": {"policy": other},
         }
         cases_with_extra = [*cases.items(), ("HOST_AGENT_UNITS_INVALID", {"agent_units": extra_unit})]
