@@ -1,6 +1,6 @@
 Branch: claude/project-thread-jpto9q
-Status: in-progress
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-15
 
 # Take animation races out of the web tests
 
@@ -23,6 +23,14 @@ The three test-stability follow-ups the dependency follow-up branch left (archiv
 
 ## Evidence
 
-- Local Bazel, 4 parallel jobs: the 42 component test targets × 12 runs = 504 runs, 0 failures.
+- Component tests, local Bazel, 4 parallel jobs: the 42 targets × 12 runs, twice (the second without cached
+  results) = 1,008 runs, 0 failures. Nothing to fix there.
+- Website: the lightbox test 15 times on desktop and 15 on the phone profile with retries off, 30 passed. A probe
+  run showed one holder shown when the lightbox first becomes visible and three 350–800 ms later, so the old 400 ms
+  often ended before the opening did (CI's two Playwright retries hid that).
+- Branch CI: both browser shards ran all 41 Tasks browser tests with reduced motion and the website browser tests;
+  `CI gate` green.
 
 ## Not done
+
+- No check enforces `settledBox` (see above); the convention lives in `tasks/AGENTS.md`.
