@@ -314,7 +314,8 @@ The catalogue's parent-side generator (`.github/scripts/private_catalog.py` and 
 is the one the `private-catalog` action's `generator-root` names: Home's release runs the selected source's
 (`.release-source`, from which Home's archive and its catalogue parser were built), never the triggering commit's,
 whose newer fields an older Home would refuse with `PRIVATE_CATALOG_INVALID`; reconciliation's checkout is its source,
-and the private lane's comparison runs its own generator for both private commits.
+and the private lane's Home comparison runs its source's generator, the one its `Dashboard deploy` runs, for both
+private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
@@ -398,7 +399,8 @@ release is from a newer commit (CI's own `Dashboard deploy` of a later push), th
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the source (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
   reach the commit of Home's receipt, or that commit is not on the run's history;
-- `digest`: R's catalogue or compiled policy differs from those of Home's current private commit;
+- `digest`: R's catalogue or compiled policy differs from those of Home's current private commit (the source's
+  generator writes both catalogues);
 - `force_home`: the dispatch asked for it.
 
 `home` prints `PRIVATE_LANE_HOME redeploy=<b> reason=<owed|digest|force_home|current>`. `Private lane settled` checks
