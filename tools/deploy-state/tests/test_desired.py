@@ -303,7 +303,14 @@ class FakeApi:
         return answer
 
 
-def runs_answer(runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = ()) -> dict:
+def runs_answer(
+    runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = (), recent: tuple[dict, ...] = ()
+) -> dict:
+    """The green runs as the status-filtered list has them, and the newest runs unfiltered (`recent`, apart from a run
+    still in progress)."""
+    unfiltered = f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event={{}}&per_page={desired.RECENT_PAGE}"
+    running = {"id": 98, "head_sha": S3, "head_branch": "main", "event": "push", "status": "in_progress"}
+
     def page(event: str, found: list[dict]) -> tuple[str, dict]:
         path = (
             f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=success"
@@ -326,7 +333,11 @@ def runs_answer(runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = ()
             + [{"id": 99, "head_sha": S3, "head_branch": "main", "event": event, "conclusion": "success"}]
         }
 
-    return dict([page("push", runs), page("workflow_dispatch", list(dispatches))])
+    _, newest = page("push", list(recent))
+    return dict([page("push", runs), page("workflow_dispatch", list(dispatches))]) | {
+        unfiltered.format("push"): {"workflow_runs": [running, *newest["workflow_runs"]]},
+        unfiltered.format("workflow_dispatch"): {"workflow_runs": []},
+    }
 
 
 def zipped(document: dict) -> bytes:
@@ -396,6 +407,12 @@ class Record(unittest.TestCase):
             desired.summary(found, folded),
             f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=3 due=2 held=0 unknown=0 failed=0",
         )
+
+    def test_a_green_run_the_filtered_list_does_not_show_yet_is_read_from_the_newest_runs(self):
+        found = desired.green_runs(
+            FakeApi(runs_answer([run(10, S1, T1)], recent=(run(11, S2, T2), run(10, S1, T1)))), REPO
+        )
+        self.assertEqual([item["id"] for item in found], [10, 11])
 
     def test_dispatches_before_the_first_followed_one_are_history_and_later_ones_are_followed(self):
         previous = desired.initial(self.OBSERVED["units"], run(10, S1, T1))

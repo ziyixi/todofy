@@ -30,6 +30,8 @@ ledger and the same controller.
   `services-tunnel-secret` so this run's private lock users finish first): unless a lane run is queued or running on
   main, it dispatches Private lane on main (`PRIVATE_LANE_IN_FLIGHT runs=<n>`, `PRIVATE_LANE_STARTED`). The lane picks
   its own source. `tools/bazel/ci/metrics.py` classifies the job as `private-lane`.
+- `green_runs` also reads the 10 newest CI runs of the event unfiltered: the status-filtered list still lacked the CI
+  run of the previous merge seven minutes after it succeeded, so the Deploy run right after it folded nothing.
 - Home needs no change: its 发布 page already reads `private` from both files and counts its verdict.
 - Docs: `tools/deploy-state/README.md`, `docs/ci-cd.md` (workflow table, Private lane, Desired and observed state),
   the lane workflow's and `private_lane.py`'s headers, the lane's purpose in `config/github-workflows.toml`.

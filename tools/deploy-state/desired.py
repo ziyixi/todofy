@@ -55,6 +55,10 @@ FORMAT = "deploy-desired-v1"
 CONTROLLERS = ("shadow", "on")
 CI_WORKFLOW = "ci.yml"
 GREEN_PAGE = 50  # main's newest green CI push runs read per record
+# GitHub's run list filtered by status can lag minutes behind the run (2026-12-15: a run that succeeded at 10:15 was
+# still missing from it at 10:22, so the Deploy run after it folded nothing). The newest runs of the event, unfiltered,
+# are read too and kept when they succeeded.
+RECENT_PAGE = 10
 FOLD_MAX = 20  # green runs folded per record; the rest wait for the next one
 HOLD_HORIZON = timedelta(days=30)
 WHY_MAX = 200
@@ -219,12 +223,11 @@ def plan_units(plan: Mapping[str, object]) -> tuple[dict[str, str], set[str]]:
 
 def green_runs(api: Reader, repository: str, event: str = "push") -> list[dict]:
     """main's green CI runs of one event (a push, or a dispatch), oldest first: {id, source, tree, run, created}."""
-    path = (
-        f"/repos/{repository}/actions/workflows/{CI_WORKFLOW}/runs"
-        f"?branch=main&event={event}&status=success&per_page={GREEN_PAGE}"
-    )
-    found = []
-    for run in state.read_list(api, path, "workflow_runs"):
+    base = f"/repos/{repository}/actions/workflows/{CI_WORKFLOW}/runs?branch=main&event={event}"
+    listed = state.read_list(api, f"{base}&status=success&per_page={GREEN_PAGE}", "workflow_runs")
+    listed += state.read_list(api, f"{base}&per_page={RECENT_PAGE}", "workflow_runs")
+    found: dict[int, dict] = {}
+    for run in listed:
         head = run.get("head_commit")
         source, tree = run.get("head_sha"), head.get("tree_id") if isinstance(head, dict) else None
         if (
@@ -238,16 +241,14 @@ def green_runs(api: Reader, repository: str, event: str = "push") -> list[dict]:
             and SHA.fullmatch(tree)
         ):
             created = run.get("created_at")
-            found.append(
-                {
-                    "id": run["id"],
-                    "source": source,
-                    "tree": tree,
-                    "run": run.get("html_url"),
-                    "created": created if isinstance(created, str) and INSTANT.fullmatch(created) else None,
-                }
-            )
-    return sorted(found, key=lambda run: run["id"])
+            found[run["id"]] = {
+                "id": run["id"],
+                "source": source,
+                "tree": tree,
+                "run": run.get("html_url"),
+                "created": created if isinstance(created, str) and INSTANT.fullmatch(created) else None,
+            }
+    return sorted(found.values(), key=lambda run: run["id"])
 
 
 def dispatched(api: Reader, repository: str, run: Mapping[str, object], known: set[str]) -> list[str]:

@@ -76,7 +76,8 @@ every Deploy release reads what to run.
   and its base is the previous green run's commit, so the plans chain. Deploy replays each plan's release selection with
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
   recipe's other users, recorded as `check`) and sets each released unit to that run's commit. Runs are folded oldest
-  first, at most 20 per record. A run not after the folded commit is skipped; a plan whose base is not the folded commit
+  first, at most 20 per record. GitHub's run list filtered by status can lag minutes behind a run, so the 10 newest
+  runs are read unfiltered too and kept when they succeeded. A run not after the folded commit is skipped; a plan whose base is not the folded commit
   or one of its ancestors leaves a gap, and every unit is then set to that run's commit
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
