@@ -13,7 +13,7 @@ Archived: 2026-12-15
   its own entry restores its family's newest entry of the same week, then of the same lockfiles, then any.
   `test_bazel_ci.py` covers the keys; `tools/bazel/ci/README.md` describes them (its old "trims to 1.5 GiB" and
   "keys carry the revision" sentences no longer matched the workflow).
-- The private gitlink moves to the private repository's change: its web pages' mutations now run the latest committed
+- The private gitlink moves to the private repository's merge of this branch: its web pages' mutations now run the latest committed
   render (a wrapper and a test), and its root handoff is shorter. Details stay in that repository's archive.
 
 ## Remaining
