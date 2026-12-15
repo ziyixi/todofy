@@ -134,8 +134,11 @@ export class TaskJobs extends DurableObject<Env> {
     return { ...readSettings(kv), webPushKey: (await vapidKeys(kv)).publicKey };
   }
 
-  async updateReminderSettings(values: ReminderValues): Promise<ReminderValues & { webPushKey: string }> {
-    writeSettings(this.ctx.storage.kv, values);
+  /** Applies only the named fields to the stored settings. Reading and writing happen here, with no await between
+   * them, so two requests that change different fields at once both keep their change. */
+  async updateReminderSettings(change: Partial<ReminderValues>): Promise<ReminderValues & { webPushKey: string }> {
+    const kv = this.ctx.storage.kv;
+    writeSettings(kv, { ...readSettings(kv), ...change });
     await this.wake();
     return this.reminderSettings();
   }

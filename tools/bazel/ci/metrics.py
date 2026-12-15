@@ -84,6 +84,8 @@ JOB_RULES = [
         (r"^Recipe check \(.+\)( / .+ (production release|receipt only))?$", "recipe-check"),
         (r"^.+ deploy( / .+ (production release|receipt only))?$", "worker-release"),
         (r"^CI gate$", "gate"),
+        # A branch push's first job: it force-cancels the branch's older runs and checks nothing.
+        (r"^Cancel superseded runs$", "supersede"),
     )
 ]
 PRIVATE_CATEGORIES = frozenset({"private-check", "private-release", "private-lane"})

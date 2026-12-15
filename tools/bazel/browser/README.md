@@ -36,4 +36,8 @@ Ephemeral Linux CI prepares OS libraries with `bazel run //tools/bazel/browser:i
 locked Playwright CLI. The private check job runs `:install_chromium_dependencies` first when its selected targets
 include a private `*browser_test`. The website release needs only `:install_chromium_dependencies`. These are explicit host
 preparation operators, separate from the pinned browser archives and ordinary checks. They are not installation
-commands for the owner's Chrome or phone.
+commands for the owner's Chrome or phone. Playwright refreshes every apt source first, and the GitHub-hosted Ubuntu
+image carries a `packages.microsoft.com` source no browser library comes from; when that host answers 403 the refresh
+exits 100. So on a GitHub-hosted runner (`RUNNER_ENVIRONMENT=github-hosted`, discarded after its job) both operators
+remove the apt source files that name that host before they run `playwright install-deps`
+([`install_dependencies.py`](install_dependencies.py)); on any other machine they change no source.

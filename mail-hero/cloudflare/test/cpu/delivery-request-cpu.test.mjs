@@ -46,6 +46,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import {
+  assertBelow,
   COLD_ISOLATES,
   CPU_TEST_TIMEOUT_MS,
   FREE_CPU_MS,
@@ -293,14 +294,8 @@ test(
     );
     assert.equal(reference.size, 4);
     for (const { label, first, median: warm } of reference.values()) {
-      assert.ok(
-        first < WORKER_COLD_BOUND_MS,
-        `${label}: first run, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
-      );
-      assert.ok(
-        warm < WORKER_WARM_BOUND_MS,
-        `${label}: warm median, the median of ${COLD_ISOLATES} isolates: ${warm.toFixed(2)} reference ms`,
-      );
+      assertBelow(`${label}: first run, the median of ${COLD_ISOLATES} isolates`, first, WORKER_COLD_BOUND_MS);
+      assertBelow(`${label}: warm median, the median of ${COLD_ISOLATES} isolates`, warm, WORKER_WARM_BOUND_MS);
     }
     // The coordinator runs on the same machine at the same moment as the Worker, so its isolate's numbers are divided by
     // the Worker isolate's speed too.
@@ -310,9 +305,6 @@ test(
     console.log(
       `cpu coordinator per send or resend, reference ms, ${runs.length} isolate(s): median ${median(sends).toFixed(2)}, max ${Math.max(...sends).toFixed(2)}`,
     );
-    assert.ok(
-      Math.max(...coordinator) < COORDINATOR_BOUND_MS,
-      `coordinator: the slowest /deliveries/create ${Math.max(...coordinator).toFixed(2)} reference ms`,
-    );
+    assertBelow('coordinator: the slowest /deliveries/create', Math.max(...coordinator), COORDINATOR_BOUND_MS);
   },
 );

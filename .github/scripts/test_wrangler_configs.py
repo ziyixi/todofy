@@ -1387,6 +1387,8 @@ class Workflow(unittest.TestCase):
                 "gate",
                 # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
                 "home-lane-marker",
+                # A branch push's canceller of its older runs: actions: write alone, no checkout, no secret.
+                "supersede",
             },
         )
         for name, block in before.items():

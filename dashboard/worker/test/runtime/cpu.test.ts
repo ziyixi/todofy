@@ -16,6 +16,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -109,7 +110,7 @@ describe('workerd CPU of the cron tick', () => {
     console.log(
       `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): first < ${COLD_BOUND_MS.toFixed(2)}, warm median < ${WARM_BOUND_MS.toFixed(2)}`,
     );
-    expect(reference.get(COLD_LABEL)?.first, COLD_LABEL).toBeLessThan(COLD_BOUND_MS);
-    expect(reference.get(WARM_LABEL)?.median, 'a warm tick').toBeLessThan(WARM_BOUND_MS);
+    assertBelow(COLD_LABEL, reference.get(COLD_LABEL)?.first, COLD_BOUND_MS);
+    assertBelow('a warm tick', reference.get(WARM_LABEL)?.median, WARM_BOUND_MS);
   });
 });

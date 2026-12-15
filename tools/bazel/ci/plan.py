@@ -47,6 +47,12 @@ TD_VERSION = "target-determinator v0.34.0"
 VERIFIED_SCOPES = ("full", "partial")
 FULL_SCOPE_SELECTOR = "verified branch plan of this tree and base (full scope)"
 PARTIAL_SCOPE_NOTE = "leaves the verified branch run checked are not rerun (partial scope)"
+# A branch push with a verified ancestor (`releases.py baseline`): leaves affected since the base but not since that
+# ancestor have the inputs its green run checked.
+INCREMENTAL_NOTE = "only leaves also affected since the verified ancestor {ancestor} (incremental)"
+INCREMENTAL_FALLBACK = (
+    "INCREMENTAL_FALLBACK: the comparison with the verified ancestor failed; every affected leaf runs"
+)
 # The fast lane: full scope whose plan reruns and releases nothing on main, planned without Bazel (`releases.py
 # baseline` decides it before any Bazel step). Each code names the first thing that keeps a verified plan out of it.
 FAST_LANE_REFUSALS = (
@@ -661,6 +667,12 @@ def main() -> None:
         help="full: rerun only the verified plan's main_always leaves; partial: drop the leaves it checked",
     )
     parser.add_argument(
+        "--verified-ancestor",
+        default="",
+        help="A branch push: an ancestor commit whose code tree has a green branch run (releases.py baseline); run"
+        " only the leaves affected both since the base and since it",
+    )
+    parser.add_argument(
         "--fast-lane",
         action="store_true",
         help="full scope that reruns and releases nothing (releases.py baseline decided it): planned without Bazel",
@@ -676,6 +688,14 @@ def main() -> None:
         parser.error("a verified branch plan applies only to a push plan with the release catalog")
     if args.app and args.release_input_query is None:
         parser.error("--app requires the release catalog from --release-input-query")
+    if args.verified_ancestor and (
+        not OBJECT_ID.fullmatch(args.verified_ancestor)
+        or args.verified_plan is not None
+        or args.app
+        or args.resume_vps_release
+        or args.base is None
+    ):
+        parser.error("--verified-ancestor takes a commit ID, for a branch push plan with an explicit --base")
     if args.resume_vps_release and args.app not in {
         "newsletter",
         "platform",
@@ -741,6 +761,22 @@ def main() -> None:
     if verified is not None:
         leaves = unproven_leaves(selected, verified, tree, main_always)
         selector += "; " + PARTIAL_SCOPE_NOTE
+    if args.verified_ancestor:
+        # Releases, recipes and main_always keep the full selection: main may reuse this plan as its own.
+        try:
+            since, _ = affected_targets(
+                args.verified_ancestor,
+                args.bazel,
+                args.determinator,
+                args.bazel_startup_option,
+                candidates=candidates,
+                before=baseline_targets(args.verified_ancestor, args.bazel, args.bazel_startup_option, False),
+            )
+        except Exception:  # noqa: BLE001 - only the saving is lost: every affected leaf runs.
+            print(INCREMENTAL_FALLBACK)
+        else:
+            leaves = leaves & since
+            selector += "; " + INCREMENTAL_NOTE.format(ancestor=args.verified_ancestor)
     groups = target_groups(xml, leaves)
     write_plan(
         args.output,

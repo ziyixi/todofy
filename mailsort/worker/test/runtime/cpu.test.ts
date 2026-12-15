@@ -18,6 +18,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -423,20 +424,20 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
       console.log(
         `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(1)}, median < ${WORKER_BOUND_MS.toFixed(1)}; ${OBJECT} API < ${OBJECT_API_BOUND_MS.toFixed(0)}, alarm < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
       );
-      expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
+      assertBelow(COLD_LABEL, get(COLD_LABEL).first, WORKER_COLD_BOUND_MS);
       for (const { label, first, median } of reference.values()) {
         if (label.endsWith(`: ${HANDLER}`)) {
-          expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
-          expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
+          assertBelow(`${label}, first run`, first, WORKER_COLD_BOUND_MS);
+          assertBelow(`${label}, warm median`, median, WORKER_BOUND_MS);
         } else if (label.endsWith(`: ${OBJECT}`)) {
-          expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+          assertBelow(label, first, OBJECT_API_BOUND_MS);
         }
       }
-      expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      assertBelow(ALARM, get(ALARM).first, OBJECT_ALARM_BOUND_MS);
       console.log(`cpu backup (reference ms): step < ${OBJECT_BACKUP_BOUND_MS.toFixed(0)}`);
-      expect(get(BACKUP).first, BACKUP).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
-      expect(get(COPY).first, COPY).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
-      expect(get(RESTORE).first, RESTORE).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
+      assertBelow(BACKUP, get(BACKUP).first, OBJECT_BACKUP_BOUND_MS);
+      assertBelow(COPY, get(COPY).first, OBJECT_BACKUP_BOUND_MS);
+      assertBelow(RESTORE, get(RESTORE).first, OBJECT_BACKUP_BOUND_MS);
       // The cold request, the alarm pass, 8 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
       // step, a copy step and a restore step.
       expect(reference.size).toBe(1 + 1 + 2 * 10 + 3);

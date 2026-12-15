@@ -33,7 +33,12 @@
 // injected 5 ms cold regression; WARM_BOUND_MS stays 4.5 ms.
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  assertBelow,
+  COLD_ISOLATES,
+  CPU_TEST_TIMEOUT_MS,
+  measureInIsolates,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { bundle, startIsolate } from './isolate.mjs';
 
 /** The bound of an isolate's first build of an event (median of COLD_ISOLATES isolates), in reference milliseconds. */
@@ -100,14 +105,8 @@ for (const name of CASES) {
         `cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): first build < ${COLD_BOUND_MS}, warm median < ${WARM_BOUND_MS}`,
       );
       const { first, median } = reference.get(label);
-      assert.ok(
-        first < COLD_BOUND_MS,
-        `${label}, the isolate's first build, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
-      );
-      assert.ok(
-        median < WARM_BOUND_MS,
-        `${label}, warm median, the median of ${COLD_ISOLATES} isolates: ${median.toFixed(2)} reference ms`,
-      );
+      assertBelow(`${label}, the isolate's first build, the median of ${COLD_ISOLATES} isolates`, first, COLD_BOUND_MS);
+      assertBelow(`${label}, warm median, the median of ${COLD_ISOLATES} isolates`, median, WARM_BOUND_MS);
     },
   );
 }

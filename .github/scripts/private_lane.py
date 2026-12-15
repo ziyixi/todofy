@@ -402,7 +402,7 @@ def on_main(api: private_source.Api, repository: str, sha: str) -> bool:
     head = main_head(api, repository)
     if head == sha:
         return True
-    comparison = _get(api, f"/repos/{repository}/compare/{sha}...{head}?per_page=1")
+    comparison = _get(api, f"/repos/{repository}/compare/{sha}...{head}" + private_source.COMPARE_STATUS_PAGE)
     status = comparison.get("status") if isinstance(comparison, dict) else None
     if status not in ("ahead", "identical", "behind", "diverged"):
         raise Refused(UNAVAILABLE)

@@ -27,8 +27,9 @@ VERSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # A var value is a single printable line: Wrangler takes NAME:value as one argument.
 VAR_VALUE = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,1023}")
 # Cloudflare can answer with the version it served before for a few seconds after a deploy, and a read can fail outright
-# in that time (production.sh): a mismatch or a failed read is read again after each of these waits.
-READ_BACK_WAITS = (5, 10, 15)
+# in that time (production.sh, which waits the same): a mismatch or a failed read is read again after each of these
+# waits. On 12-11 two releases kept reading the old and the new version in turn for more than the first three waits.
+READ_BACK_WAITS = (5, 10, 15, 30, 30)
 # The reads that failed rather than answered: read again, as a mismatch is. A split or an invalid version id is an
 # answer, and refuses at once.
 UNREADABLE = frozenset({"WORKER_DEPLOYMENT_UNREADABLE", "WORKER_VERSION_UNREADABLE"})
