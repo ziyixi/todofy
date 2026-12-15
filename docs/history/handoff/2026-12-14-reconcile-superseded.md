@@ -11,7 +11,7 @@ Area: reconcile, infra, ci
 - Personal cloud reconcile 的比对任务（基础设施、VPS、每个 Worker）在拿到各自的生产锁后发现 `main` 已前进时，
   不再失败：基础设施与 VPS 的重新核对步骤写 `superseded=true`，在摘要里说明，并跳过之后的每一步；Worker 比对的
   `control.py prepare --repair --expected-main-sha` 答 `superseded=true`（事件 `reconcile_superseded`），共享配方在
-  选源之后的步骤（含 Model Router 的连接检查）全部跳过。三者都以 `success` 结束，与 `context` 在任何锁之前遇到更新
+  选源之后凡是比对、构建、部署或记录的步骤（含 Model Router 的连接检查）全部跳过，源码检出与读取代码树仍运行。三者都以 `success` 结束，与 `context` 在任何锁之前遇到更新
   `main` 的做法一致。
 - `Require resolved infrastructure drift` 只在 `superseded=true`、基础设施任务成功且没有任何状态时放行；比对到的
   `needs_manual` 与 `repairable` 照旧失败，任务失败、`main` 回答不是完整提交 SHA 也照旧失败。
@@ -56,7 +56,9 @@ Area: reconcile, infra, ci
 
 ## 上线后检查
 
-- 合并后的 `main` CI：共享配方变更只真正发布金丝雀 Newsletter console，其余 Worker 跑只读的配方检查。
+- 合并后的 `main` CI：squash 提交带 `Release-All: true`，所以全部 14 个 Worker 用不变的代码真正发布一次，不跑配方检查
+  （`git log -1 --format='%(trailers:key=Release-All)' <squash SHA>` 应打印这一行）。若只看到金丝雀发布和配方检查，
+  说明 trailer 没落进 squash 提交的 trailer 块，按 `docs/ci-cd.md` 补一个带 trailer 的提交。
 - 下一次在等锁期间 `main` 前进的自然对账以 `success` 结束，并写明未比对（基础设施与 VPS 在摘要，Worker 在选源日志）；
   基础设施与 VPS 由更新 `main` 的对账再比对，Worker 由下一次每日运行、lane 每日运行之后的对账或手动 `check` 再比对；见
   `handoff/reconcile-superseded-acceptance.md`。

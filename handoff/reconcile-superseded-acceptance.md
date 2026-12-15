@@ -18,8 +18,8 @@ owner's `resume` or `record` still fails with `RECONCILE_MAIN_CHANGED`. Tested l
 The path needs `main` to move while a comparison waits behind a release or another reconcile, which happens on its
 own on a busy day. On the first such run, check that it concluded `success` and that it says so: an infrastructure or
 VPS job in the run summary (`A newer main revision arrived while this job waited for the ... lock`), a Worker job only
-in its `Select the checked source under the release lock` log (`reconcile_superseded`), with every later step
-skipped. Then check what compares it instead: for infrastructure and the VPS, the reconcile after the newer `main`'s
+in its `Select the checked source under the release lock` log (`reconcile_superseded`), with `Compare actual
+configuration` and every release step skipped. Then check what compares it instead: for infrastructure and the VPS, the reconcile after the newer `main`'s
 own CI or lane run; for a Worker, the next daily run, the reconcile after the lane's daily run or a manual `check`,
 not the newer `main`'s reconcile, which compares no Worker. If Home showed `actions_reconcile_failed` before that run,
 the success cleared it although the run compared nothing there. A reconcile that still fails at a lock recheck, or a

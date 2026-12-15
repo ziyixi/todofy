@@ -43,7 +43,7 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    the app's latest verified GitHub Deployment; a supplied SHA must equal that record's SHA.
    `--expected-main-sha` (reconcile only) additionally checks that the reviewed main revision has not changed. When
    it has, a repair or check compares nothing: `prepare` answers `superseded=true` (`reconcile_superseded`) and every
-   later step skips. A `--record-only` receipt completion, or a `main` answer that is not a full commit SHA, still
+   step that compares, builds, deploys or records skips (the source checkout and its tree read still run). A `--record-only` receipt completion, or a `main` answer that is not a full commit SHA, still
    fails with `RECONCILE_MAIN_CHANGED`.
    `--require-ci-success` (the workflow's `require_ci_success`, off by default and not set by CI or reconcile)
    additionally requires the newest completed `main` push or dispatch run of CI at the source to have succeeded

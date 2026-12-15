@@ -669,7 +669,8 @@ a release or another reconcile, checks that `main` is still the revision the run
 the run compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure and
 VPS jobs record `superseded=true`, say so in the run summary (`A newer main revision arrived while this job waited for
 the ... lock`) and skip every later step, and a Worker comparison's `prepare` answers `superseded=true`, so every step
-after the source selection skips (only that step's log says so, with `reconcile_superseded`; the run summary has no
+that compares, builds, deploys or records skips (the source checkout and its tree read still run; only the
+selection step's log says so, with `reconcile_superseded`; the run summary has no
 line for it). Each concludes `success`, and Require resolved infrastructure drift passes only for that flag with no
 state at all. A plan the comparison reached is judged as before: `needs_manual` and `repairable` still fail it, and so
 does any failure of the job. The infrastructure and VPS rechecks fail with `RECONCILE_MAIN_UNVERIFIED` when either
