@@ -40,12 +40,12 @@ import { backupStatus, withBackupWrite } from './backup.ts';
 import { coordinatorRequest } from './capacity.ts';
 import { canaryActionID, requestDelivery } from './pipeline.ts';
 import { HttpError } from './security.ts';
-import { isCode, opsError, parseGuardInput, timestamp } from './ops-guard.ts';
+import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
-import { OP_CATALOG_ERROR_CODES, opsCall, withSecretFingerprints } from '@ziyixi/ops-kit';
+import { OP_CATALOG_ERROR_CODES, opsCall, opsError, withSecretFingerprints } from '@ziyixi/ops-kit';
 
 type SeverityName = wire.Signal['severity'];
 export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
