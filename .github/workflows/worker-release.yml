@@ -192,12 +192,15 @@ jobs:
           python3 tools/cloud-release/control.py preflight --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source "${args[@]}"
       # A release takes the newest released private source on the selected source's history. A repair restores the
       # private commit its receipt recorded, or the selected source's gitlink for a receipt from before that record.
+      # The generator is the selected source's, which built the Home archive that validates and serves the catalogue,
+      # never this run's: a newer one adds fields an older Home refuses (PRIVATE_CATALOG_INVALID).
       - name: Generate Home registration from the selected private source
         id: private_catalog
         if: inputs.app == 'dashboard' && steps.preflight.outputs.required == 'true'
         uses: ./.github/actions/private-catalog
         with:
           source-root: .release-source
+          generator-root: .release-source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/private-catalog.json
           ops-policy-file: ${{ runner.temp }}/ops-policy.json

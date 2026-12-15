@@ -297,6 +297,11 @@ commit (`.github/scripts/private_source.py`; no such record, or one that is malf
 with a fixed `PRIVATE_SOURCE_*` code). Home's receipt records the commit as `private_sha`, and a repair restores its
 receipt's own private inputs (the selected source's exact gitlink for a receipt from before that field). The pull
 request gate of the private check still checks the pinned gitlink's compiled policy.
+The catalogue's parent-side generator (`.github/scripts/private_catalog.py` and the service-catalog modules it imports)
+is the one the `private-catalog` action's `generator-root` names: Home's release runs the selected source's
+(`.release-source`, from which Home's archive and its catalogue parser were built), never the triggering commit's,
+whose newer fields an older Home would refuse with `PRIVATE_CATALOG_INVALID`; reconciliation's checkout is its source,
+and the private lane's comparison runs its own generator for both private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
