@@ -28,6 +28,10 @@ on:
     secrets:
       private_ssh_key:
         required: true
+      # The private repository's write deploy key for its own deploy-state ledger branch; optional: only a `release`
+      # publishes the ledger, and without the key it says so and releases as before.
+      private_ledger_key:
+        required: false
       # The infrastructure secrets and the deploy settings are optional: a caller passes them only for an operation
       # whose pinned entry point keeps them (its NEEDS table), so a cluster-only operation's runner never holds them.
       CF_API_TOKEN:
@@ -128,6 +132,9 @@ jobs:
           PRIVATE_PARENT_SHA: ${{ inputs.source || github.sha }}
           PRIVATE_REVISION: ${{ inputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
+          # A verified release writes the private repository's ledger document here (private/ci/ledger.py); it stays
+          # on the runner and the next step publishes it.
+          PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
           PRIVATE_INFRA_EXPECT: ${{ inputs.expect }}
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
@@ -220,3 +227,20 @@ jobs:
           path: ${{ runner.temp }}/private-migration-gates-report.cms
           retention-days: 3
           if-no-files-found: ignore
+      # The private repository's own ledger of what each private application runs (private/ci/README.md,
+      # "Deploy-state ledger"): a verified `release` left its document on the runner, and only this step holds the
+      # write deploy key that pushes it to that repository's `deploy-state` branch. The log gets fixed codes only.
+      - name: Record the release on the private ledger
+        if: inputs.operation == 'release'
+        env:
+          PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
+          PRIVATE_LEDGER_KEY: ${{ secrets.private_ledger_key }}
+        run: |
+          trap 'rm -f "$PRIVATE_LEDGER_FILE"' EXIT
+          if [ -z "$PRIVATE_LEDGER_KEY" ]; then
+            echo "::notice::PRIVATE_LEDGER_UNCONFIGURED"
+          elif [ ! -s "$PRIVATE_LEDGER_FILE" ]; then
+            echo "::notice::PRIVATE_LEDGER_NO_DOCUMENT"
+          else
+            python3 private/ci/ledger.py publish --file "$PRIVATE_LEDGER_FILE"
+          fi

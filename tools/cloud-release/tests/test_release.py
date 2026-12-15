@@ -310,7 +310,7 @@ class ReleaseTests(unittest.TestCase):
                         (
                             "/repos/example/cloud/actions/workflows/ci.yml/runs?head_sha="
                             + SHA
-                            + "&branch=main&status=completed&per_page=50",
+                            + "&branch=main&per_page=50",
                             {},
                         )
                     ],

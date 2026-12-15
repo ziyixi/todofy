@@ -117,6 +117,7 @@ jobs:
       require_forward: ${{ inputs.operation == 'release' || inputs.operation == 'finish-worker' }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+      private_ledger_key: ${{ inputs.operation == 'release' && secrets.TODOFY_PRIVATE_LEDGER_KEY || '' }}
       CF_API_TOKEN: ${{ needs.context.outputs.infra == 'true' && secrets.CF_API_TOKEN || '' }}
       INFRA_STATE_PASSPHRASE: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_STATE_PASSPHRASE || '' }}
       INFRA_TFVARS: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_TFVARS || '' }}

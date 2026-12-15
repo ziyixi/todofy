@@ -303,7 +303,7 @@ and no forward check. So a release that waited for the lock, or a re-run of an o
 puts an older pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
-whose own newest completed CI run on `main` (push or dispatch, among the 50 newest completed runs) succeeded, with that
+whose own newest completed CI run on `main` (push or dispatch, among the 50 newest runs) succeeded, with that
 commit's gitlink (`private_lane.py source`, which prints `PRIVATE_LANE_SOURCE source=<sha> revision=<sha>` and fails
 with `PRIVATE_LANE_NOT_GREEN` when there is none). A dispatch while `main` moves faster than CI therefore still finds a
 green source instead of failing the private entry point's own CI check.
@@ -439,7 +439,7 @@ one concurrency group: a running one is never cancelled, and a newer one replace
 because it picks its source and reads what is released when it runs.
 
 Its `select` job (`.github/scripts/private_lane.py`) picks the run's **source**: the newest commit on the run's
-history whose own newest completed CI run on `main` (push or dispatch, among the 50 newest completed runs) succeeded.
+history whose own newest completed CI run on `main` (push or dispatch, among the 50 newest runs) succeeded.
 A CI run still in flight never stops the run. Without such a commit it stops with `ci_not_green`, when the source is
 older than the newest released parent (read on `main`'s history) with `superseded`, so gitlinks only move forward, and
 when the triggering CI run is running again (a re-run) with `ci_busy`.
@@ -469,7 +469,12 @@ On `ready`, the lane's `Private deploy` runs Private release with the source and
 secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
 holds the private release lock it first requires the source to still be on `main` and forward of the newest release
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
-the next lane run releases from its own newest green source. `home` then compares Home's inputs against R: the
+the next lane run releases from its own newest green source. A verified release then records what each private
+application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
+private ledger`, the only one that holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`;
+`PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so
+the per-application details stay private while this repository's ledger names only the private unit's commit and
+state. `home` then compares Home's inputs against R: the
 gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
 then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
 The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
