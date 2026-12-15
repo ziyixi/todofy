@@ -79,8 +79,8 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules-selftest.sh`
    proves the rules bite (76 cases, on `tasks/inbox/v1`, `watch/ui/v1`, `ops/v1`, `dashboard/ui/v1`, `todofy/report/v1`,
    `mailhero/webhook/v1` and `prototest`, the retirement of a package, a file, an enum value, an allowed value, an rpc
-   with its request and a field among them), and `test/python/test_profile_breaking.py` checks the directions on
-   synthetic images.
+   with its request and a field among them; Bazel deals them over four shards), and
+   `test/python/test_profile_breaking.py` checks the directions on synthetic images.
 
    Reviewed output-rule corrections are recorded in `reviewed-rules.json` with their exact old/new values and
    rollout reason. The CLI permits only that one registered field rule when all other rules and field identity
