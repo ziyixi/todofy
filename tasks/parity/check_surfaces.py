@@ -34,20 +34,22 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
     "web": [("tasks/web/src", ".tsx"), ("packages/planning-ui/src", ".tsx")],
     "mac": [("tasks/mac/Sources/TasksApp", ".swift")],
 }
-# The frames themselves, which open whatever their callers hand them: the web's host Dialog, the Mac kit (its overlay
-# layer, menus and selects) and the Mac's preview scenes. A select is a control of the surface it sits on, not a
-# surface: the web's Select and Combobox roots and the Mac's KitSelect are compared as `select` fields.
+# The frames themselves, which open whatever their callers hand them: the web's host Dialog and ConfirmCard, the Mac
+# kit (its overlay layer, menus and selects) and the Mac's preview scenes. A select is a control of the surface it sits
+# on, not a surface: the web's Select and Combobox roots and the Mac's KitSelect are compared as `select` fields.
 FRAMES = {
-    "web": ("tasks/web/src/components/Dialog.tsx",),
+    "web": ("tasks/web/src/components/Dialog.tsx", "tasks/web/src/components/ConfirmCard.tsx"),
     "mac": ("tasks/mac/Sources/TasksApp/Views/Kit/", "tasks/mac/Sources/TasksApp/App/PreviewSnapshots.swift"),
 }
 OPENERS = {
     "web": re.compile(
-        r"<(?:Dialog|KitDialog|dialog|MenuButton)\b|<(?:Menu|ContextMenu|Popover)\.(?:Root|SubmenuRoot)\b"
+        r"<(?:Dialog|KitDialog|ConfirmCard|dialog|MenuButton)\b"
+        r"|<(?:Menu|ContextMenu|Popover)\.(?:Root|SubmenuRoot)\b"
         r"|\brole=\"(?:dialog|alertdialog|menu)\""
     ),
     "mac": re.compile(
-        r"\b(?:overlays|Overlays\.shared)\.(?:show|push|open|replace|confirm)\(|\bKitModal\(|\bTaskEditorSheet\("
+        r"\b(?:overlays|Overlays\.shared)\.(?:show|push|open|replace|confirm|present)\("
+        r"|\bKitModal\(|\bTaskEditorSheet\("
     ),
 }
 MARKER = re.compile(r"\bsurface: ([a-z0-9][a-z0-9.-]*(?:, [a-z0-9][a-z0-9.-]*)*)")

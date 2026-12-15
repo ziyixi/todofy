@@ -11,6 +11,7 @@ RESTARTABLE = frozenset({"codex-gateway", "newsletter"})
 @dataclass(frozen=True)
 class Intent:
     retry_seconds: int
+    rollback_after: int
     drain_wait_seconds: int
     drain_stale_seconds: int
     drain_restart: tuple[str, ...]
@@ -23,7 +24,7 @@ def _table(value: object, keys: set[str]) -> dict:
     return value
 
 
-def _seconds(value: object, low: int, high: int) -> int:
+def _bounded(value: object, low: int, high: int) -> int:
     if type(value) is not int or not low <= value <= high:
         raise ValueError("invalid_intent")
     return value
@@ -40,7 +41,7 @@ def parse(text: str) -> Intent:
     _table(value, {"version", "release", "drain", "rollout"})
     if value["version"] != 1 or type(value["version"]) is not int:
         raise ValueError("invalid_intent")
-    release = _table(value["release"], {"retry_seconds"})
+    release = _table(value["release"], {"retry_seconds", "rollback_after"})
     drain = _table(value["drain"], {"wait_seconds", "stale_seconds", "restart"})
     rollout = _table(value["rollout"], {"poll_seconds"})
     restart = drain["restart"]
@@ -51,17 +52,18 @@ def parse(text: str) -> Intent:
         or not all(isinstance(name, str) and name in RESTARTABLE for name in restart)
     ):
         raise ValueError("invalid_intent")
-    wait = _seconds(drain["wait_seconds"], 60, 7200)
-    stale = _seconds(drain["stale_seconds"], 60, 7200)
+    wait = _bounded(drain["wait_seconds"], 60, 7200)
+    stale = _bounded(drain["stale_seconds"], 60, 7200)
     # A remedy that waited longer than the drain itself would never run before the release stops.
     if stale >= wait:
         raise ValueError("invalid_intent")
     return Intent(
-        retry_seconds=_seconds(release["retry_seconds"], 60, 86400),
+        retry_seconds=_bounded(release["retry_seconds"], 60, 86400),
+        rollback_after=_bounded(release["rollback_after"], 1, 10),
         drain_wait_seconds=wait,
         drain_stale_seconds=stale,
         drain_restart=tuple(restart),
-        rollout_poll_seconds=_seconds(rollout["poll_seconds"], 30, 3600),
+        rollout_poll_seconds=_bounded(rollout["poll_seconds"], 30, 3600),
     )
 
 

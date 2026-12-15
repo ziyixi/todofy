@@ -34,6 +34,8 @@ struct KitTextField: View {
             }
             .textFieldStyle(.plain)
             .font(font)
+            // A text area's lines as the web's (line-height 1.4).
+            .lineSpacing(axis == .vertical ? 2.5 : 0)
             .foregroundStyle(Palette.fg)
             .focused($focused)
             .onSubmit(onSubmit)
@@ -48,7 +50,7 @@ struct KitTextField: View {
             }
         }
         .padding(.horizontal, bare ? 0 : 11)
-        .padding(.vertical, axis == .vertical && !bare ? 8 : 0)
+        .padding(.vertical, axis == .vertical && !bare ? 9 : 0)
         .frame(minHeight: bare ? 0 : height)
         .background {
             if !bare { RoundedRectangle(cornerRadius: 8).fill(Palette.surface) }
@@ -144,6 +146,8 @@ struct KitSelect<Value: Hashable>: View {
     var plain = false
     var placeholder = "Choose"
     var width: CGFloat = 248
+    /// A taller field where the web's form draws one (its catalog editor's Color: 36).
+    var height: CGFloat?
     var valueColor: Color?
     /// A trigger of the details' right column: full width, 15 pt, its chevron at the far end.
     var column = false
@@ -170,7 +174,7 @@ struct KitSelect<Value: Hashable>: View {
             }
             .font(.system(size: column ? 15 : 13))
             .padding(.horizontal, column ? 7 : (plain ? 8 : 10))
-            .frame(minHeight: column ? 34 : (plain ? 28 : 30))
+            .frame(minHeight: height ?? (column ? 34 : (plain ? 28 : 30)))
             .background {
                 if !plain {
                     RoundedRectangle(cornerRadius: 8).fill(Palette.surface)

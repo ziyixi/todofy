@@ -300,6 +300,31 @@ unittest_test(
 )
 
 unittest_test(
+    name = "deployment_test_rollback",
+    size = "small",
+    srcs = ["test_rollback.py"],
+    data = [
+        "//platform:manifests",
+        "//platform:pyproject.toml",
+    ],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+        "../status_daemon",
+    ],
+    modules = ["tests.deployment.test_rollback"],
+    deps = [
+        ":fixtures",
+        ":package",
+        "//platform/src/personal_cloud/deployment:controller",
+        "//platform/src/personal_cloud/deployment:intent",
+        "//proto:python_runtime",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
+unittest_test(
     name = "deployment_test_rollout",
     size = "small",
     srcs = ["test_rollout.py"],
@@ -325,13 +350,13 @@ unittest_test(
     ],
 )
 
-# store.py's ledger against contracts/release-ledger-v1's traces (built by Lean, so Linux x86-64 only).
+# store.py's ledger against contracts/release-ledger-v2's traces (built by Lean, so Linux x86-64 only).
 unittest_test(
     name = "deployment_test_release_ledger_contract",
     size = "medium",
     srcs = ["test_release_ledger_contract.py"],
     data = [
-        "//contracts/release-ledger-v1:cases",
+        "//contracts/release-ledger-v2:cases",
         "//platform:pyproject.toml",
     ],
     imports = [
@@ -418,6 +443,7 @@ test_suite(
         ":deployment_test_reconcile",
         ":deployment_test_release",
         ":deployment_test_release_ledger_contract",
+        ":deployment_test_rollback",
         ":deployment_test_rollout",
         ":deployment_test_router",
     ],

@@ -201,6 +201,7 @@ struct LabelsField: View {
             .buttonStyle(KitHoverFill())
             .kitAnchor(anchor)
             .auditControl("picker", label: chosen.isEmpty ? "Add labels" : "Edit labels")
+            .opensSurface("label.picker", open)
         }
     }
 
@@ -253,7 +254,7 @@ private struct LabelChecklist: View {
 
     var body: some View {
         let labels = model.catalog.labels.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
-        KitMenuPanel(width: 240) {
+        KitMenuPanel(width: 260) {
             KitTextField(prompt: "Search labels", text: $search, icon: "magnifyingglass", height: 30, autofocus: true)
                 .padding(2)
                 .padding(.bottom, 4)
@@ -277,12 +278,14 @@ private struct LabelChecklist: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(KitHoverFill())
+                        .auditControl("checkbox", label: label.title)
                     }
                     if labels.isEmpty { Text("No labels").font(.system(size: 12.5)).foregroundStyle(Palette.muted).padding(10) }
                 }
             }
             .frame(height: min(CGFloat(max(labels.count, 1)) * 30, 300))
         }
+        .auditSurface("label.picker")
     }
 }
 
@@ -345,6 +348,7 @@ struct GoalField: View {
         .disabled(disabled)
         .kitAnchor(anchor)
         .auditControl("picker", label: label)
+        .opensSurface("goal.picker", open)
         .task { await store.load() }
     }
 
@@ -368,52 +372,77 @@ private struct GoalList: View {
     @State private var store = GoalStore.shared
     @State private var search = ""
 
+    // As the web's GoalPicker: a search row with Refresh over one list, No goal first, then every open key result with
+    // its objective under its title, a check at the right of the chosen one; 320 × 320.
     var body: some View {
-        KitMenuPanel(width: 320) {
-            HStack(spacing: 4) {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
                 KitTextField(prompt: "Search goals", text: $search, icon: "magnifyingglass", height: 30, autofocus: true)
                 Button {
                     Task { await store.load(force: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .buttonStyle(.kitIcon(size: 30))
+                .buttonStyle(.kitIcon(size: 24))
                 .disabled(store.loading)
                 .help("Refresh goals")
+                .accessibilityLabel("Refresh goals")
             }
-            .padding(2)
-            .padding(.bottom, 4)
-            if !store.error.isEmpty { Text(store.error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8) }
+            .padding(6)
+            Rectangle().fill(Palette.line).frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    KitMenuRow(title: "None", icon: "circle.slash", checked: selected.isEmpty) { pick("") }
-                    ForEach(groups, id: \.objective) { group in
-                        KitMenuCaption(title: group.objective)
-                        ForEach(group.results, id: \.id) { result in
-                            KitMenuRow(title: result.title, icon: "target", checked: result.id == selected) { pick(result.id) }
+                    option(title: "No goal", objective: "", id: "")
+                    if store.loading, store.catalog == nil {
+                        message("Loading goals…")
+                    } else if !store.error.isEmpty {
+                        message(store.error, color: Palette.danger)
+                    } else {
+                        ForEach(matches, id: \.result.id) { match in
+                            option(title: match.result.title, objective: match.objective, id: match.result.id)
                         }
+                        if matches.isEmpty { message("No matching goals") }
                     }
-                    if store.loading, store.catalog == nil { KitLoading(text: "Reading goals…").padding(10) }
                 }
+                .padding(4)
             }
-            .frame(height: min(30 + CGFloat(groups.count) * 27 + CGFloat(groups.reduce(0) { $0 + $1.results.count }) * 30
-                + (store.loading && store.catalog == nil ? 36 : 0), 340))
         }
+        .frame(width: 320, height: 320)
+        .glass()
+        .auditSurface("goal.picker")
     }
 
-    private struct Group {
-        var objective: String
-        var results: [TasksApi.KeyResultSummary]
-    }
-
-    private var groups: [Group] {
-        (store.catalog?.objectives.filter { !$0.archived } ?? []).compactMap { objective in
-            let results = (store.catalog?.keyResults ?? []).filter {
-                $0.objectiveId == objective.id && !$0.archived
-                    && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)
-                        || objective.title.localizedCaseInsensitiveContains(search))
+    private func option(title: String, objective: String, id: String) -> some View {
+        Button {
+            pick(id)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 13)).foregroundStyle(Palette.fg)
+                    if !objective.isEmpty { Text(objective).font(.system(size: 11)).foregroundStyle(Palette.muted) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if id == selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.fg) }
             }
-            return results.isEmpty ? nil : Group(objective: objective.title, results: results)
+            .padding(8)
+            .frame(minHeight: 34)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KitHoverFill())
+        .auditControl("item", label: title)
+    }
+
+    private func message(_ text: String, color: Color = Palette.muted) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(color).padding(10)
+    }
+
+    private var matches: [(result: TasksApi.KeyResultSummary, objective: String)] {
+        let objectives = (store.catalog?.objectives ?? []).filter { !$0.archived }
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return (store.catalog?.keyResults ?? []).compactMap { result in
+            guard !result.archived, let objective = objectives.first(where: { $0.id == result.objectiveId }) else { return nil }
+            let words = "\(result.title) \(objective.title)"
+            return query.isEmpty || words.localizedCaseInsensitiveContains(query) ? (result, objective.title) : nil
         }
     }
 }

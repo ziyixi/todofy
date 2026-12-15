@@ -157,6 +157,7 @@ struct TaskListPage: View {
             }
             .buttonStyle(.kit(.quiet, small: true))
             .kitAnchor(displayAnchor)
+            .opensSurface("view.display", openDisplay)
             .help("Display options")
             if model.route.page != .completed {
                 Button {
@@ -208,7 +209,7 @@ struct TaskListPage: View {
         let model = model
         // surface: view.display
         overlays.show("display", at: overlays.rect(of: displayAnchor.view)) {
-            DisplayPanel(model: model)
+            DisplayPanel(model: model).auditSurface("view.display")
         }
     }
 
@@ -640,14 +641,12 @@ struct SelectionBar: View {
                 Button { Task { await model.batch(.duplicate) } } label: { barLabel("Duplicate", "plus.square.on.square") }
                     .buttonStyle(.kit(.quiet, small: true))
                 Button {
-                    let count = model.selected.count
-                    // surface: confirm.delete-tasks
-                    Overlays.shared.confirm("Delete \(count) tasks?", message: "The selected tasks and their subtasks will be deleted.",
-                                            action: "Delete \(count) tasks") { Task { await model.batch(.delete) } }
+                    confirmDelete()
                 } label: {
                     barLabel("Delete", "trash")
                 }
                 .buttonStyle(.kit(.dangerQuiet, small: true))
+                .opensSurface("confirm.delete-tasks", confirmDelete)
             }
             .disabled(disabled)
             Spacer(minLength: 4)
@@ -657,6 +656,16 @@ struct SelectionBar: View {
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentBg.opacity(0.55)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent.opacity(0.18)))
+    }
+
+    /// Asks before deleting the selection, in the web's words (TaskSelectionBar).
+    private func confirmDelete() {
+        let count = model.selected.count
+        let model = model
+        // surface: confirm.delete-tasks
+        Overlays.shared.confirm("Delete \(count) \(count == 1 ? "task" : "tasks")?",
+                                message: "The selected \(count == 1 ? "task and its subtasks" : "tasks and their subtasks") will be deleted.",
+                                action: count == 1 ? "Delete task" : "Delete tasks") { Task { await model.batch(.delete) } }
     }
 
     private func barLabel(_ title: String, _ icon: String) -> some View {
@@ -765,25 +774,19 @@ private struct DisplayPanel: View {
     let model: AppModel
 
     var body: some View {
-        @Bindable var model = model
-        KitMenuPanel(width: 240) {
+        // As the web's Display menu: Show completed tasks as a checked row, then Sort by; 214 wide, no icons.
+        KitMenuPanel(width: 214) {
             if model.route.page != .completed {
                 // feature: view.include-completed
-                HStack {
-                    Text("Show completed tasks").font(.system(size: 13)).foregroundStyle(Palette.fg)
-                    Spacer()
-                    KitSwitch(isOn: $model.includeCompleted, label: "Show completed tasks", showLabel: false)
+                KitMenuRow(title: "Show completed tasks", checked: model.includeCompleted) {
+                    model.includeCompleted.toggle()
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 34)
                 KitMenuDivider()
             }
             // feature: view.sort
             KitMenuCaption(title: "Sort by")
             ForEach(Vocabulary.orders, id: \.0) { order in
-                KitMenuRow(title: order.1, icon: ["sort_order": "line.3.horizontal", "title": "textformat", "priority": "flag",
-                                                  "due_date": "calendar"][order.0] ?? "",
-                           checked: model.orderBy == order.0) {
+                KitMenuRow(title: order.1, checked: model.orderBy == order.0) {
                     model.orderBy = order.0
                     Overlays.shared.close()
                 }

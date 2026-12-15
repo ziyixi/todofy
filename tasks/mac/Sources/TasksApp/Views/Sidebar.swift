@@ -324,11 +324,12 @@ extension SidebarGroup where Action == EmptyView {
 /// A project's, label's or filter's menu (CatalogMenu) on right-click: Edit, Favorite, Archive.
 @MainActor
 enum CatalogMenu {
-    static func open(kind: CatalogKind, id: String) {
+    /// Opens at the mouse (a right-click), or at `anchor`.
+    static func open(kind: CatalogKind, id: String, at anchor: CGRect? = nil) {
         let overlays = Overlays.shared
         // surface: catalog.menu
-        overlays.show("catalog-\(id)", at: overlays.mouse()) {
-            CatalogMenuPanel(kind: kind, id: id)
+        overlays.show("catalog-\(id)", at: anchor ?? overlays.mouse()) {
+            CatalogMenuPanel(kind: kind, id: id).auditSurface("catalog.menu")
         }
     }
 }
@@ -340,7 +341,7 @@ private struct CatalogMenuPanel: View {
 
     var body: some View {
         let overlays = Overlays.shared
-        KitMenuPanel(width: 220) {
+        KitMenuPanel(width: 256) {
             KitMenuRow(title: "Edit", icon: "pencil") {
                 overlays.close()
                 model.editCatalog(kind, id: id)

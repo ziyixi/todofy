@@ -322,6 +322,10 @@
   color: inherit;
   font-size: inherit;
 }
+/* A form's checkbox reads at the form's size, as the catalog editor's (and the Mac's) do. */
+.goal-form .goal-checkbox .pc-check {
+  font-size: 12px;
+}
 .goal-result-completion {
   margin-top: 12px;
   color: var(--muted);

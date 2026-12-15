@@ -52,7 +52,8 @@ private struct KitButtonBody: View {
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? 9 : 12)
-            .frame(minHeight: small ? 26 : 30)
+            // The web's buttons: 34 high (min-height 32 and 7 px padding), 26 when small.
+            .frame(minHeight: small ? 26 : 34)
             .background(RoundedRectangle(cornerRadius: radius).fill(fill))
             .overlay {
                 if kind == .secondary { RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.border) }
@@ -302,6 +303,8 @@ struct KitCheckbox: View {
     @Binding var isOn: Bool
     var label = ""
     var round = false
+    /// The label's size: 13 pt, or a form's 12 pt.
+    var fontSize: CGFloat = 13
 
     var body: some View {
         Button {
@@ -309,8 +312,10 @@ struct KitCheckbox: View {
         } label: {
             HStack(spacing: 8) {
                 KitCheckMark(on: isOn, round: round)
-                if !label.isEmpty { Text(label).font(.system(size: 13)).foregroundStyle(Palette.fg) }
+                if !label.isEmpty { Text(label).font(.system(size: fontSize)).foregroundStyle(Palette.fg) }
             }
+            // The web's checkbox row is its label's line (22 px), not only the 17 px box.
+            .frame(minHeight: 22)
             .contentShape(Rectangle())
         }
         .buttonStyle(.kitBare)

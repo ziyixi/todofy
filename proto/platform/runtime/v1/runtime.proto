@@ -281,7 +281,8 @@ message Release {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).max_items = 16
   ];
-  // Safe fixed reason for a held/failed release; raw exceptions and provider responses are forbidden.
+  // Safe fixed reason for a held/failed release, or RELEASE_ROLLED_BACK for a release the daemon sent back to the
+  // workloads' previous ready targets; raw exceptions and provider responses are forbidden.
   optional string error_code = 9 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "ReleaseErrorCode"

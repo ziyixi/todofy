@@ -37,6 +37,11 @@ class Record:
     source_release: str = ""
 
     @property
+    def rolled_back(self) -> bool:
+        """Whether the release went back to the workloads' previous ready targets (Store.roll_back)."""
+        return "rolled_back_from" in self.body
+
+    @property
     def etag(self) -> str:
         return hashlib.sha256(f"{self.identity}:{self.revision}".encode()).hexdigest()[:32]
 
@@ -105,7 +110,15 @@ class Store:
         with self.transaction() as database:
             previous = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
             if previous:
-                if previous["body"] != frozen:
+                # Compared with the body it was created with: a create of a release that went back answers with it as
+                # it stands (RELEASE_ROLLED_BACK).
+                original = json.loads(previous["body"]).get("rolled_back_from")
+                created = (
+                    previous["body"]
+                    if original is None
+                    else json.dumps(original, sort_keys=True, separators=(",", ":"))
+                )
+                if created != frozen:
                     raise error(
                         "ALREADY_EXISTS",
                         ErrorReason.RELEASE_CONFLICT,
@@ -245,17 +258,22 @@ class Store:
 
     def accepted_targets(self, keys: set[str]) -> tuple[dict, ...]:
         """One metadata query per configured workload; retain older independent releases."""
-        result = []
         with self.transaction() as database:
-            for key in sorted(keys):
-                row = database.execute(
-                    "SELECT target.value FROM releases, json_each(releases.body, '$.targets') AS target "
-                    "WHERE releases.phase='ready' AND json_extract(target.value, '$.workload_key')=? "
-                    "ORDER BY releases.created DESC, releases.rowid DESC LIMIT 1",
-                    (key,),
-                ).fetchone()
-                if row:
-                    result.append(json.loads(row[0]))
+            return self._accepted(database, keys)
+
+    @staticmethod
+    def _accepted(database: sqlite3.Connection, keys: set[str]) -> tuple[dict, ...]:
+        """Each workload's target in its newest ready release, sorted by workload."""
+        result = []
+        for key in sorted(keys):
+            row = database.execute(
+                "SELECT target.value FROM releases, json_each(releases.body, '$.targets') AS target "
+                "WHERE releases.phase='ready' AND json_extract(target.value, '$.workload_key')=? "
+                "ORDER BY releases.created DESC, releases.rowid DESC LIMIT 1",
+                (key,),
+            ).fetchone()
+            if row:
+                result.append(json.loads(row[0]))
         return tuple(result)
 
     def active(self) -> Record | None:
@@ -280,6 +298,50 @@ class Store:
                 " WHERE identity=?",
                 (phase, checkpoint, now(), error_code, json.dumps(observed), identity),
             )
+
+    def continuations(self, identity: str) -> int:
+        """How often the release was continued after it stopped (by the controller or an explicit resume)."""
+        with self.transaction() as database:
+            row = database.execute("SELECT COUNT(*) FROM resume_receipts WHERE identity=?", (identity,)).fetchone()
+        return int(row[0])
+
+    def roll_back(self, identity: str, etag: str, gate_key: str, checkpoint: str) -> Record:
+        """Send a stopped release back to what its workloads deploy now (each one's target in its newest ready
+        release, all of one earlier source), once: it keeps its identity and creation identity, the body it was created
+        with stays in the body's `rolled_back_from` (a daemon without this code reads only `request_id` and `targets`,
+        so it carries the release on), and it continues at `checkpoint` under the admission key it began with. A
+        repair, a release that already went back, and one whose workloads deploy no single earlier source are
+        refused."""
+        with self.transaction() as database:
+            row = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
+            if row is None:
+                raise error("NOT_FOUND", ErrorReason.RELEASE_NOT_FOUND, "The release was not found.")
+            record = self._record(row)
+            if record.etag != etag:
+                raise error("ABORTED", ErrorReason.ETAG_MISMATCH, "Read the current release before sending it back.")
+            keys = {target["workload_key"] for target in record.body["targets"]}
+            previous = self._accepted(database, keys)
+            sources = {target["source_sha"] for target in previous}
+            if (
+                record.phase not in {"held", "failed"}
+                or record.rolled_back
+                or record.source_release
+                or {target["workload_key"] for target in previous} != keys
+                or len(sources) != 1
+                or sources == {target["source_sha"] for target in record.body["targets"]}
+            ):
+                raise error(
+                    "FAILED_PRECONDITION",
+                    ErrorReason.RELEASE_NOT_HELD,
+                    "Only a stopped release whose workloads deploy one earlier source goes back, once.",
+                )
+            body = {"request_id": record.body["request_id"], "targets": list(previous), "rolled_back_from": record.body}
+            database.execute(
+                "UPDATE releases SET body=?, gate_key=?, phase='applying', checkpoint=?,"
+                " revision=revision+1, updated=?, error_code='' WHERE identity=?",
+                (json.dumps(body, sort_keys=True, separators=(",", ":")), gate_key, checkpoint, now(), identity),
+            )
+        return self.get(identity)
 
     def resume(self, identity: str, etag: str, request_id: str) -> Record:
         with self.transaction() as database:

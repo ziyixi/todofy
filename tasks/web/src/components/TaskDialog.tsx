@@ -10,12 +10,11 @@ import {
   type SetStateAction,
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
-import { Dialog as KitDialog } from '@ziyixi/ui-kit';
 import type { Catalog, Task, TaskDraft } from '../api';
 import { api, describeError } from '../api';
 import { Dialog } from './Dialog';
 import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
-import { DeleteChoice } from './DeleteChoice';
+import { ConfirmCard } from './ConfirmCard';
 import { TaskFields } from './TaskFields';
 import { TaskChildren } from './TaskChildren';
 import { TaskPlanningFields } from './TaskPlanningFields';
@@ -647,35 +646,17 @@ function DeleteConfirm({
 }) {
   return (
     // surface: confirm.delete-task
-    <KitDialog
-      open
-      variant="confirm"
-      hideClose
+    <ConfirmCard
       title={isStep ? 'Delete step?' : 'Delete task?'}
-      onClose={onKeep}
-      footer={
-        <DeleteChoice
-          keep="Cancel"
-          remove={isStep ? 'Delete step' : 'Delete task'}
-          keepClass="secondary-button"
-          removeClass="danger-button"
-          disabled={busy}
-          confirmButton={confirmButton}
-          onKeyDown={onKeyDown}
-          onKeep={onKeep}
-          onRemove={onRemove}
-        />
-      }
+      remove={isStep ? 'Delete step' : 'Delete task'}
+      busy={busy}
+      error={error}
+      keys={{ confirmButton, onKeyDown }}
+      onKeep={onKeep}
+      onRemove={onRemove}
     >
-      <p className="task-delete-copy">
-        “{title}”{isStep ? ' will be deleted.' : ' and its subtasks will be deleted.'}
-      </p>
-      {error && (
-        <p role="alert" className="error-message">
-          {error}
-        </p>
-      )}
-    </KitDialog>
+      “{title}”{isStep ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+    </ConfirmCard>
   );
 }
 
