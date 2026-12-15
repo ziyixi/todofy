@@ -28,16 +28,23 @@ ENVIRON = {"GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_ID": REPOSITORY_ID, "GI
 DIGEST = "sha256:" + "9" * 64
 
 
-def intent(**changes) -> bytes:
-    fields = {
-        "epoch": 1,
-        "repository_id": REPOSITORY_ID,
-        "source_sha": SOURCE,
-        "sequence": 42,
-        "bundle_sha256": BUNDLE,
-        "bundle_bytes": SIZE,
-    }
-    return bundle_tar.intent(**(fields | changes))
+def intent(
+    *,
+    epoch: int = 1,
+    repository_id: str = REPOSITORY_ID,
+    source_sha: str = SOURCE,
+    sequence: int = 42,
+    bundle_sha256: str = BUNDLE,
+    bundle_bytes: int = SIZE,
+) -> bytes:
+    return bundle_tar.intent(
+        epoch=epoch,
+        repository_id=repository_id,
+        source_sha=source_sha,
+        sequence=sequence,
+        bundle_sha256=bundle_sha256,
+        bundle_bytes=bundle_bytes,
+    )
 
 
 def token(audience: object) -> bytes:

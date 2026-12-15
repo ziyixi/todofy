@@ -254,8 +254,9 @@ def main() -> int:
             release_name=args.release_name,
         )
         print(json.dumps({"event": "vps_reconcile", **result}, separators=(",", ":")))
-        if isinstance(result.get("host"), dict):
-            print(report_line(result["host"]))
+        host = result.get("host")
+        if isinstance(host, dict):
+            print(report_line(host))
         if result.get("result") == "not_compared":
             print(f"::notice title=VPS reconcile::not compared: {HOST_HELD}")
         return 0
