@@ -13,6 +13,7 @@ export {
   OBJECTS_PER_STEP,
   RETRY_MS,
   STEP_BYTES,
+  newestOf,
   validKey,
   type BackupObjects,
   type CopyDeps,
@@ -21,16 +22,20 @@ export {
   type CopyListing,
   type CopySource,
   type CopyState,
+  type LastBackup,
   type Newest,
   type SourceObject,
 } from './copy.ts';
-export { familyParts, manifestJson } from './manifest.ts';
+export { familyParts, isCount, isRecord, manifestJson, partObjects } from './manifest.ts';
 export {
   COPY_FAILURES,
   COPY_STATUSES,
   copyFacts,
   copyOps,
+  copySignals,
+  copyStale,
   type CopyFacts,
+  type CopySignal,
   type CopyStatus,
   type CopyWarning,
 } from './status.ts';

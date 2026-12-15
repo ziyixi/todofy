@@ -11,7 +11,10 @@ model requests, the existing write ledger, daily retention and the daily backup 
 bucket `mailsort-backups`, which a restore loads into an empty object ([backup and restore](backup.md)). Model Router selects and executes the configured
 native model; its VPS Codex executor has no Gmail credentials, saved jobs or autonomous scheduler.
 
-`state.ts` owns API dispatch and Alarm lifecycle. `pipeline.ts` owns a bounded pass. `gmail.ts` owns Google access;
+`state.ts` owns API dispatch and Alarm lifecycle. `store.ts` owns the schema, tables and retention on
+`@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
+`reasons.ts` owns the reason table, whose Status responses come from `@ziyixi/worker-kit/status`. `pipeline.ts` owns a
+bounded pass. `gmail.ts` owns Google access;
 `classification-model.ts` calls Model Router through the shared `modelrouter.inference.v1` client. Provider
 protocols and credentials stay in Router and its executor. Defaults are bundled from `prompts/priority-classification.txt` and
 `prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports

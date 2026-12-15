@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { CalendarDays, Check, ChevronDown, Circle, MoreHorizontal, Plus } from 'lucide-react';
-import { planningWeekStart } from '@ziyixi/planning-ui/domain';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, Check, ChevronDown, Circle, ListPlus, MoreHorizontal, Plus } from 'lucide-react';
+import { DEFAULT_STEP_MINUTES, planningWeekStart } from '@ziyixi/planning-ui/domain';
+import { Button, Tag } from '@ziyixi/ui-kit';
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
-import { api, type Task } from '../api';
+import { api, describeError, type Task } from '../api';
+import { takesSteps } from '../task-planning';
+import { minutesLabel } from '../ui-spec';
 import { useLatestRead } from '../useLatestRead';
 
 type Completion = (task: Task) => Promise<string | undefined>;
@@ -48,10 +51,21 @@ export function GoalRelatedTasks({
       <WeekBets plan={plan} keyResultId={keyResultId} keyResultTitle={keyResultTitle} />
       <section className="goal-related-list" aria-labelledby="goal-tasks-heading">
         <div className="goal-section-heading">
-          <h3 id="goal-tasks-heading">Tasks supporting this goal</h3>
+          <h3 id="goal-tasks-heading">
+            Tasks supporting this goal
+            {tasks.length > 0 && (
+              <>
+                {' '}
+                <span className="goal-task-count">{tasks.length}</span>
+              </>
+            )}
+          </h3>
+          {/* feature: goals.related-tasks.add */}
+          {/* ui: goals/support.add */}
           <button
             className="icon-button"
             aria-label="Add task for this goal"
+            title="Add task for this goal"
             onClick={() => onCreateTask(keyResultId, keyResultTitle)}
           >
             <Plus size={16} />
@@ -95,6 +109,7 @@ export function GoalRelatedTasks({
   );
 }
 
+// feature: goals.related-tasks.complete
 function TaskCompletion({ task, onComplete }: { task: Task; onComplete: Completion }) {
   const [busy, setBusy] = useState(false);
   return (
@@ -124,6 +139,7 @@ function RelatedTask({
   onCompleteTask: Completion;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [steps, setSteps] = useState<Task[]>();
   const [nextPage, setNextPage] = useState('');
   const {
@@ -140,7 +156,11 @@ function RelatedTask({
       setNextPage(listed.nextPageToken);
     },
   });
-  const stage = task.stage === 'committed' ? 'Committed' : task.stage === 'weekly' ? 'Weekly' : '';
+  // ui: goals/support
+  // The Review lane's stage, as the Mac labels it: a task scheduled or due within the week reads This week too.
+  const stage = task.boardStage === 'committed' ? 'Committed' : task.boardStage === 'weekly' ? 'This week' : '';
+  // A task done in steps takes new ones here; a Standalone or Quick one is one action of its own (takesSteps).
+  const stepsOpen = !task.completed && takesSteps(task.planningFlags);
   return (
     <div className={`goal-task ${task.completed ? 'is-completed' : ''}`}>
       <div className="goal-task-row">
@@ -148,53 +168,187 @@ function RelatedTask({
         <button className="goal-task-title" onClick={() => onOpenTask(task.id)}>
           {task.title}
         </button>
-        {stage && <span className="goal-stage">{stage}</span>}
+        {stage && <Tag tone={task.boardStage === 'committed' ? 'accent' : 'outline'}>{stage}</Tag>}
+        {stepsOpen && (
+          // ui: goals/support.add-step
+          <button
+            className={`icon-button goal-add-step ${adding ? 'is-open' : ''}`}
+            aria-label={`Add step to ${task.title}`}
+            title="Add step"
+            onClick={() => {
+              setExpanded(true);
+              setAdding(true);
+            }}
+          >
+            <ListPlus size={16} />
+          </button>
+        )}
         <button className="icon-button" aria-label={`Open ${task.title}`} onClick={() => onOpenTask(task.id)}>
           <MoreHorizontal size={16} />
         </button>
       </div>
-      {task.childCount > 0 && (
+      {(task.childCount > 0 || adding || Boolean(steps?.length)) && (
         <button
           className="text-button goal-steps-toggle"
           aria-expanded={expanded}
-          onClick={() => setExpanded((current) => !current)}
+          onClick={() => {
+            setExpanded((current) => !current);
+            if (expanded) setAdding(false);
+          }}
         >
           <ChevronDown size={14} className={expanded ? 'is-expanded' : ''} />
           Steps{expanded && <span> · inherit this goal</span>}
         </button>
       )}
       {expanded && (
-        <div className="goal-steps">
-          {loading && !steps && (
-            <p className="goal-muted" role="status">
-              Loading steps…
-            </p>
-          )}
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
-          {steps?.map((step) => (
-            <div className={`goal-step ${step.completed ? 'is-completed' : ''}`} key={step.id}>
-              <TaskCompletion task={step} onComplete={onCompleteTask} />
-              <button className="goal-task-title" onClick={() => onOpenTask(step.id)}>
-                {step.title}
-              </button>
-              <span className="goal-step-estimate">
-                {step.durationMinutes ? `${step.durationMinutes}m` : 'No estimate'}
-              </span>
-            </div>
-          ))}
-          {steps?.length === 0 && !loading && (
-            <p className="goal-muted">No Steps. Open the task to see its Subtasks.</p>
-          )}
-          {nextPage && (
-            <button className="text-button" disabled={loading} onClick={() => void readSteps(nextPage)}>
-              More children
-            </button>
-          )}
+        <StepList
+          task={task}
+          steps={steps}
+          loading={loading}
+          error={error}
+          more={nextPage ? () => void readSteps(nextPage) : undefined}
+          adding={adding}
+          onOpenTask={onOpenTask}
+          onCompleteTask={onCompleteTask}
+          onAdded={(step) => setSteps((current) => [...(current ?? []), step])}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A supporting task's Steps: each one done or opened here, more on request, and the field that adds the next. */
+function StepList({
+  task,
+  steps,
+  loading,
+  error,
+  more,
+  adding,
+  onOpenTask,
+  onCompleteTask,
+  onAdded,
+  onClose,
+}: {
+  task: Task;
+  steps?: Task[];
+  loading: boolean;
+  error: string;
+  more?: () => void;
+  adding: boolean;
+  onOpenTask: (id: string) => void;
+  onCompleteTask: Completion;
+  onAdded: (step: Task) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="goal-steps">
+      {loading && !steps && (
+        <p className="goal-muted" role="status">
+          Loading steps…
+        </p>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      {steps?.map((step) => (
+        <div className={`goal-step ${step.completed ? 'is-completed' : ''}`} key={step.id}>
+          <TaskCompletion task={step} onComplete={onCompleteTask} />
+          <button className="goal-task-title" onClick={() => onOpenTask(step.id)}>
+            {step.title}
+          </button>
+          <span className="goal-step-estimate">
+            {step.durationMinutes ? minutesLabel(step.durationMinutes) : 'No estimate'}
+          </span>
         </div>
+      ))}
+      {steps?.length === 0 && !loading && !adding && (
+        <p className="goal-muted">No Steps. Open the task to see its Subtasks.</p>
+      )}
+      {more && (
+        <button className="text-button" disabled={loading} onClick={more}>
+          More children
+        </button>
+      )}
+      {adding && <StepComposer task={task} onAdded={onAdded} onClose={onClose} />}
+    </div>
+  );
+}
+
+// feature: goals.related-tasks.add
+/**
+ * A new step of a supporting task, with the planning default estimate; it inherits the task's goal. Return adds and
+ * keeps the field open for the next one; Escape or Cancel closes it.
+ */
+function StepComposer({ task, onAdded, onClose }: { task: Task; onAdded: (step: Task) => void; onClose: () => void }) {
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(crypto.randomUUID());
+  const input = useRef<HTMLInputElement>(null);
+  // The field takes focus as it opens, as autoFocus would.
+  useEffect(() => input.current?.focus(), []);
+  async function add() {
+    const name = title.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const step = await api.createTask({
+        requestId: requestId.current,
+        taskId: requestId.current,
+        task: {
+          title: name,
+          parentId: task.id,
+          projectId: task.projectId,
+          sectionId: task.sectionId,
+          priority: 4,
+          kind: 'step',
+          durationMinutes: DEFAULT_STEP_MINUTES,
+        },
+      });
+      requestId.current = crypto.randomUUID();
+      setTitle('');
+      onAdded(step);
+    } catch (reason) {
+      setError(describeError(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="goal-step-composer">
+      <input
+        ref={input}
+        aria-label={`New step of ${task.title}`}
+        placeholder="Add an executable step"
+        value={title}
+        disabled={busy}
+        onChange={(event) => setTitle(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void add();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      <Button size="s" kind="primary" disabled={busy || !title.trim()} onClick={() => void add()}>
+        Add
+      </Button>
+      <Button size="s" kind="quiet" onClick={onClose}>
+        Cancel
+      </Button>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
       )}
     </div>
   );

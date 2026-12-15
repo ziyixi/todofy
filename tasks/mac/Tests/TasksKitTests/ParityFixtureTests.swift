@@ -142,6 +142,15 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testTakesSteps() throws {
+        let file = try XCTUnwrap(fixture("execution")["takesSteps"] as? [String: Any])
+        for item in try XCTUnwrap(file["cases"] as? [[String: Any]]) {
+            let name = item["name"] as? String ?? ""
+            let flags = try XCTUnwrap(item["flags"] as? [String], name)
+            XCTAssertEqual(PlanLogic.takesSteps(flags: flags), item["takes"] as? Bool, name)
+        }
+    }
+
     func testExecutionChoice() throws {
         let cases = try XCTUnwrap(fixture("execution")["cases"] as? [[String: Any]])
         func draft(_ value: [String: Any]) -> PlanningDraft {

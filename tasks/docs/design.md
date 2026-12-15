@@ -44,12 +44,15 @@ A Step's own details are a narrow one-column dialog: title, description, its dat
 it takes from its parent and its dependencies. It keeps its parent's project, deadline, priority and labels, so it
 shows none of them, nor planning.
 Each list's header opens its own compact Add step or Add subtask input; Escape closes it and returns focus to the header action.
+A Standalone or Quick task is one action of its own: its Steps list offers no Add step, as Plan's Next steps do not
+(`takesSteps`, `parity/fixtures/execution.json`); its subtasks and any steps it already has stay.
 It reads a task's children only when its GetTask reply counts some (`child_count`).
 Native task details and Plan's task editor share an Execution choice: Steps clears `task` and `quick`, Standalone
 sets `task` and clears `quick`, and Quick sets both. The choice does not change `kind`. A Quick action is never planned
 by stage: choosing Quick clears the stage and greys the stage choice out; in details, leaving Quick before saving brings
-back the saved stage (`parity/fixtures/execution.json`). Routine has its own switch. Existing
-Quick state is projected as standalone without a database backfill. Steps, Standalone and Quick share the
+back the saved stage (`parity/fixtures/execution.json`). The Worker stores no stage for a Quick task whatever a write
+names, and reads one an older write left as none; `migrations/0012_quick_no_stage.sql` cleared those once. Routine has
+its own switch. Existing Quick state is projected as standalone without a database backfill. Steps, Standalone and Quick share the
 same execution panel in Plan and Focus, with estimate presets and custom whole minutes. Task details expose
 the optional estimate for all three. Quick keeps clock-time editing; calendar cards carry its existing
 configured time and timezone, or the Quick label if untimed.
@@ -177,7 +180,7 @@ classifications. The rules are the Worker's (`worker/src/planning.ts`): a commit
 (`committed_week`, a stable Monday ID, the next one when chosen on Saturday) and reads as `weekly` once that week has ended, with
 no write. Planning weeks run Sunday through Saturday in the account time zone; Saturday midnight starts the new week,
 Sunday choices belong to it and Monday causes no extra rollover. Stored Monday goal/history IDs and daily queue dates stay unchanged;
-newly parking a task clears its stage and `active`; Quick implies Standalone action; no deadline means
+newly parking a task clears its stage and `active`; Quick implies Standalone action and has no stage; no deadline means
 no start-ahead days. Each Task answers its rolled `stage`, Review's lane (`board_stage`), `must_start` and
 `missing_lead` for Tasks' today.
 The facts, dependencies, goals and lane orders Todofy kept before this were copied in once on 2026-10-20

@@ -54,7 +54,6 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
   await expect(native.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(native.getByRole('spinbutton', { name: 'Duration (minutes)', exact: true })).toBeVisible();
   await native.getByRole('button', { name: 'Date', exact: true }).click();
-  await native.getByRole('button', { name: 'Time options', exact: true }).click();
   await expectTime(native, '13:25');
   await expect(native.getByRole('textbox', { name: 'Time: hours', exact: true })).toBeEnabled();
   await native.locator('.schedule-popup').press('Escape');
@@ -64,10 +63,11 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
   await page.getByRole('tab', { name: 'Week', exact: true }).click();
   const quick = page.getByRole('region', { name: 'Quick tasks', exact: true });
   await quick.getByRole('button', { name: `${title}, Unassigned`, exact: true }).click();
-  const planning = page.getByRole('dialog', { name: title, exact: true });
-  await expect(planning).toBeVisible();
-  await expect(planning.getByRole('spinbutton', { name: 'Estimate', exact: true })).toBeVisible();
+  // Plan opens Tasks' own details, with the optional estimate.
+  await expect(native).toBeVisible();
+  await expect(native.getByRole('spinbutton', { name: 'Duration (minutes)', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(native).toHaveCount(0);
   const day = page.locator(`.planning-calendar-day[data-date="${today}"]`);
   await dragToDay(
     page,

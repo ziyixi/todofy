@@ -6,7 +6,6 @@ import {
   ChartLine,
   ChevronDown,
   ChevronRight,
-  Folder,
   Hash,
   Inbox,
   LayoutGrid,
@@ -183,7 +182,6 @@ function ProjectRow({
   onToggle: () => void;
 }) {
   const { onEditCatalog, onCatalogSaved, onError } = handlers;
-  const Icon = depth === 0 ? Folder : Hash;
   const selected = isActive(route, 'project', project.id);
   return (
     <CatalogMenu
@@ -201,7 +199,8 @@ function ProjectRow({
           aria-current={selected ? 'page' : undefined}
           target={project.archived ? undefined : { page: 'project', id: project.id }}
         >
-          <Icon size={20} style={{ color: project.color || undefined }} />
+          {/* ui: lists/sidebar.projects: a dot in the project's colour, as on the Mac */}
+          <span className="sidebar-project-dot" style={{ background: project.color || 'var(--tasks-grey)' }} />
           <span>{project.title}</span>
           <CategoryCount catalog={catalog} view="project" id={project.id} />
         </TaskCategoryLink>

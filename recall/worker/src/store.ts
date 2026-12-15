@@ -16,6 +16,7 @@
  * ones against the daily read budget (DAILY_READ_BUDGET), and the workerd tests read both. Nothing here logs: rows
  * hold the owner's browsing.
  */
+import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import { ACTIVE_MS, DAY, ERRORS_KEPT, REQUEST_ID_TTL_MS, USAGE_KEPT_DAYS } from './limits.ts';
 
 export const SCHEMA_VERSION = 7;
@@ -221,12 +222,7 @@ export const SCHEMA_V7: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS op_runs_open ON op_runs (started_at) WHERE outcome IS NULL`,
 ];
 
-export type Value = string | number | null | ArrayBuffer;
-
-export interface RowMeter {
-  read: number;
-  written: number;
-}
+export type { RowMeter, SqlValue as Value } from '@ziyixi/worker-kit/store';
 
 export interface PageRow extends Record<string, SqlStorageValue> {
   rowid: number;
@@ -395,17 +391,23 @@ export function hostOfKey(key: string): string {
   return trimmed.startsWith('[') ? trimmed : trimmed.split('.').reverse().join('.');
 }
 
-export class Store {
-  private meter: RowMeter = { read: 0, written: 0 };
+/**
+ * RecallState's store on worker-kit's MeteredStore (the row meter, meta, the recent errors and the request log under its
+ * `method`, `answer` and `time_ms` columns); every statement's rows are also charged to the day's usage (`counted`).
+ */
+export class Store extends MeteredStore {
   /** Rows written and read since they were last added to today's usage. */
   private unbilled = 0;
   private unbilledReads = 0;
   /** Rows written since the object started (for a log line's difference). */
   private writtenTotal = 0;
-  private readonly sql: SqlStorage;
 
   constructor(sql: SqlStorage) {
-    this.sql = sql;
+    super(sql, {
+      requestTtlMs: REQUEST_ID_TTL_MS,
+      requestColumns: { rpc: 'method', response: 'answer', at: 'time_ms' },
+      errorsKept: ERRORS_KEPT,
+    });
   }
 
   /** Creates or upgrades the schema; the first migration makes the feed's identity. */
@@ -493,30 +495,12 @@ export class Store {
     }
   }
 
-  takeMeter(): RowMeter {
-    const taken = this.meter;
-    this.meter = { read: 0, written: 0 };
-    return taken;
-  }
-
-  addMeter(meter: RowMeter): void {
-    this.meter.read += meter.read;
-    this.meter.written += meter.written;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(
-    query: string,
-    params: readonly Value[],
-  ): { rows: T[]; written: number } {
-    const cursor = this.sql.exec<T>(query, ...params);
-    const rows = cursor.toArray();
-    this.meter.read += cursor.rowsRead;
-    this.meter.written += cursor.rowsWritten;
-    this.unbilled += cursor.rowsWritten;
-    this.unbilledReads += cursor.rowsRead;
-    this.writtenTotal += cursor.rowsWritten;
-    return { rows, written: cursor.rowsWritten };
+  /** Every statement's rows, metered and charged to the day's usage at the end of the call (chargeRows). */
+  protected override counted(read: number, written: number): void {
+    super.counted(read, written);
+    this.unbilled += written;
+    this.unbilledReads += read;
+    this.writtenTotal += written;
   }
 
   /** Rows written since the object started: the difference of two reads is what the code between them wrote. */
@@ -548,40 +532,7 @@ export class Store {
     );
   }
 
-  all<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T[] {
-    return this.exec<T>(query, params).rows;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  one<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T | undefined {
-    return this.all<T>(query, ...params)[0];
-  }
-
-  run(query: string, ...params: Value[]): number {
-    return this.exec(query, params).written;
-  }
-
-  count(query: string, ...params: Value[]): number {
-    return this.one<{ n: number }>(query, ...params)?.n ?? 0;
-  }
-
   // ---- meta ----------------------------------------------------------------------------------------------------------
-
-  getMeta(key: string): string | null {
-    return this.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key)?.value ?? null;
-  }
-
-  setMeta(key: string, value: string): void {
-    this.run(
-      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      key,
-      value,
-    );
-  }
-
-  deleteMeta(...keys: string[]): void {
-    for (const key of keys) this.run(`DELETE FROM meta WHERE key = ?`, key);
-  }
 
   feedId(): string {
     return this.getMeta('feed_id') ?? '';
@@ -627,21 +578,6 @@ export class Store {
   /** Writes a transaction's gathered changes to the running totals, one row per total that changed. */
   addCounters(deltas: CounterDeltas): void {
     for (const [name, delta] of Object.entries(deltas) as [Counter, number][]) this.addCounter(name, delta);
-  }
-
-  /** The newest few error codes (newest first). */
-  errors(): string[] {
-    try {
-      const value: unknown = JSON.parse(this.getMeta('recent_errors') ?? '[]');
-      return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-    } catch {
-      return [];
-    }
-  }
-
-  pushError(code: string): void {
-    const codes = [code, ...this.errors().filter((item) => item !== code)].slice(0, ERRORS_KEPT);
-    this.setMeta('recent_errors', JSON.stringify(codes));
   }
 
   // ---- usage and the write budget ----------------------------------------------------------------------------------
@@ -707,27 +643,6 @@ export class Store {
     );
     this.unbilled -= written;
     this.unbilledReads -= read;
-  }
-
-  // ---- the request log (AIP-155) -----------------------------------------------------------------------------------
-
-  request(requestId: string, now: number): { method: string; resource: string; answer: string } | undefined {
-    return this.one<{ method: string; resource: string; answer: string }>(
-      `SELECT method, resource, answer FROM requests WHERE request_id = ? AND time_ms > ?`,
-      requestId,
-      now - REQUEST_ID_TTL_MS,
-    );
-  }
-
-  putRequest(requestId: string, method: string, resource: string, answer: string, now: number): void {
-    this.run(
-      `INSERT OR REPLACE INTO requests (request_id, method, resource, answer, time_ms) VALUES (?, ?, ?, ?, ?)`,
-      requestId,
-      method,
-      resource,
-      answer,
-      now,
-    );
   }
 
   // ---- retention -----------------------------------------------------------------------------------------------------

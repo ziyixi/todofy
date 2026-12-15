@@ -262,7 +262,6 @@ js_library(
         ":planning-outcomes",
         ":review-lanes",
         ":row-drag",
-        ":weekly-review",
         "//packages/planning-ui:node_modules/@dnd-kit/collision",
         "//packages/planning-ui:node_modules/@dnd-kit/dom",
         "//packages/planning-ui:node_modules/@dnd-kit/react",
@@ -343,55 +342,13 @@ js_library(
 )
 
 js_library(
-    name = "TaskDependencies",
-    srcs = [":TaskDependencies.tsx"],
-    types = [":TaskDependencies.tsx"],
+    name = "LeadSelect",
+    srcs = [":LeadSelect.tsx"],
+    types = [":LeadSelect.tsx"],
     deps = [
-        ":StatusMarks",
-        ":dependency_rules",
-        ":domain",
-        ":i18n",
-        ":model",
-        "//packages/planning-ui:node_modules/lucide-react",
-        "//packages/planning-ui:node_modules/react",
-    ],
-)
-
-js_library(
-    name = "execution-fields_css",
-    srcs = [":execution-fields.css"],
-    deps = [],
-)
-
-js_library(
-    name = "ExecutionFields",
-    srcs = [":ExecutionFields.tsx"],
-    types = [":ExecutionFields.tsx"],
-    deps = [
-        ":execution-fields_css",
         ":i18n",
         ":model",
         "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
-        "//packages/planning-ui:node_modules/lucide-react",
-        "//packages/planning-ui:node_modules/react",
-    ],
-)
-
-js_library(
-    name = "TaskEditor",
-    srcs = [":TaskEditor.tsx"],
-    types = [":TaskEditor.tsx"],
-    deps = [
-        ":ExecutionFields",
-        ":StatusMarks",
-        ":TaskDependencies",
-        ":dependency_rules",
-        ":domain",
-        ":i18n",
-        ":model",
-        ":planning-outcomes",
-        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
-        "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
 )
@@ -403,8 +360,8 @@ js_library(
     deps = [
         ":BetGoal",
         ":BetText",
+        ":LeadSelect",
         ":PlanningCalendar",
-        ":TaskEditor",
         ":announce",
         ":bets",
         ":dependency_rules",
@@ -442,9 +399,10 @@ js_library(
         ":model",
         ":plan-view-state",
         ":plan-visibility",
-        ":planning-outcomes",
         ":review-lanes",
         ":weekly-review",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
+        "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
 )
@@ -500,12 +458,30 @@ js_library(
 )
 
 js_library(
+    name = "FocusHero",
+    srcs = [":FocusHero.tsx"],
+    types = [":FocusHero.tsx"],
+    deps = [
+        ":domain",
+        ":i18n",
+        ":model",
+        ":planning-outcomes",
+        ":StatusMarks",
+        ":useIdlePause",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
+        "//packages/planning-ui:node_modules/lucide-react",
+        "//packages/planning-ui:node_modules/react",
+    ],
+)
+
+js_library(
     name = "FocusView",
     srcs = [":FocusView.tsx"],
     types = [":FocusView.tsx"],
     deps = [
         ":FocusBlock",
         ":FocusEntries",
+        ":FocusHero",
         ":PlanningCalendar",
         ":StatusMarks",
         ":dependency_rules",
@@ -528,48 +504,18 @@ js_library(
 )
 
 js_library(
-    name = "TaskBreadcrumb",
-    srcs = [":TaskBreadcrumb.tsx"],
-    types = [":TaskBreadcrumb.tsx"],
-    deps = [
-        ":domain",
-        ":model",
-        ":planning-outcomes",
-        "//packages/planning-ui:node_modules/react",
-    ],
-)
-
-js_library(
-    name = "StepEditor",
-    srcs = [":StepEditor.tsx"],
-    types = [":StepEditor.tsx"],
-    deps = [
-        ":StatusMarks",
-        ":TaskBreadcrumb",
-        ":announce",
-        ":domain",
-        ":i18n",
-        ":model",
-        ":plan-updates",
-        "//packages/planning-ui:node_modules/lucide-react",
-        "//packages/planning-ui:node_modules/react",
-    ],
-)
-
-js_library(
     name = "WeeklyGoals",
     srcs = [":WeeklyGoals.tsx"],
     types = [":WeeklyGoals.tsx"],
     deps = [
         ":BetGoal",
         ":BetText",
-        ":PlanningCalendar",
         ":announce",
         ":bets",
         ":domain",
         ":i18n",
         ":model",
-        "//packages/planning-ui:node_modules/lucide-react",
+        ":planning-outcomes",
         "//packages/planning-ui:node_modules/react",
     ],
 )
@@ -629,8 +575,6 @@ js_library(
         ":PlanView",
         ":PlanningCalendar",
         ":StatusMarks",
-        ":StepEditor",
-        ":TaskEditor",
         ":WeeklyGoals",
         ":announce",
         ":app-data",
@@ -639,7 +583,6 @@ js_library(
         ":idle-pause",
         ":model",
         ":picture-in-picture",
-        ":plan-updates",
         ":plan-view-state",
         ":planning-outcomes",
         ":useIdlePause",
@@ -680,12 +623,6 @@ js_library(
 )
 
 js_library(
-    name = "dependencies_css",
-    srcs = [":dependencies.css"],
-    deps = [],
-)
-
-js_library(
     name = "focus_css",
     srcs = [":focus.css"],
     deps = [],
@@ -697,9 +634,7 @@ js_library(
     types = [":index.ts"],
     deps = [
         ":App",
-        ":ExecutionFields",
-        ":TaskDependencies",
-        ":TaskEditor",
+        ":LeadSelect",
         ":api",
         ":model",
         ":plan-view-state",
@@ -756,7 +691,6 @@ js_library(
     name = "styles_css",
     srcs = [":styles.css"],
     deps = [
-        ":dependencies_css",
         ":focus_css",
         ":mail-categories_css",
         ":planner_css",
@@ -777,11 +711,12 @@ copied_source_files(
         "BetGoal.tsx",
         "BetText.tsx",
         "CompleteTaskButton.tsx",
-        "ExecutionFields.tsx",
         "FocusBlock.tsx",
         "FocusEntries.tsx",
+        "FocusHero.tsx",
         "FocusView.tsx",
         "FullTitle.tsx",
+        "LeadSelect.tsx",
         "MailCategories.tsx",
         "MiniTimer.tsx",
         "PlanView.tsx",
@@ -790,10 +725,6 @@ copied_source_files(
         "QuickTasks.tsx",
         "ReviewBoard.tsx",
         "StatusMarks.tsx",
-        "StepEditor.tsx",
-        "TaskBreadcrumb.tsx",
-        "TaskDependencies.tsx",
-        "TaskEditor.tsx",
         "WeeklyGoals.tsx",
         "WeeklyReview.tsx",
         "announce.ts",

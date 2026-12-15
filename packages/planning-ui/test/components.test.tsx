@@ -2,33 +2,24 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
+import { WeeklyGoals } from '../src/WeeklyGoals';
 import { createPrototype } from './fixture';
-import type { EstimateResult, FocusRange, PlusActions, PlusData } from '../src/model';
-import { choose, settle, shown } from './setup';
+import type { FocusRange, PlusActions, PlusData } from '../src/model';
+import { settle } from './setup';
 afterEach(cleanup);
-it('commits a candidate in one action and moves it into the committed group', async () => {
+it("opens a card's task in the host's task dialog, writing nothing itself", async () => {
   const actions = createPrototype();
   const update = vi.spyOn(actions, 'updateTask');
-  const load = vi.spyOn(actions, 'load');
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  const open = vi.fn();
+  render(<App actions={actions} view="plan" language="en" onOpenTask={open} onSettings={() => {}} />);
   fireEvent.click(
     await screen.findByRole('button', {
       name: /^Clear out the old development branch,/,
     }),
   );
-  await choose(screen.getByRole('button', { name: /^Planning/u }), 'Committed');
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((button) => !(button as HTMLButtonElement).disabled)!,
-  );
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole('region', { name: 'Committed' })).getByText('Clear out the old development branch'),
-    ).toBeTruthy(),
-  );
-  expect(update).toHaveBeenCalledOnce();
-  // Only the edited field is written; the unchanged area is not sent again.
-  expect(update.mock.calls[0]?.[1]).toEqual({ stage: 'committed' });
-  expect(load).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledExactlyOnceWith('cleanup');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(update).not.toHaveBeenCalled();
 });
 it("shows a step's own start window in Parked while its parent occupies the commitment quota", async () => {
   const actions = createPrototype();
@@ -60,7 +51,11 @@ it("shows a step's own start window in Parked while its parent occupies the comm
     name: 'Write the introduction, Deadline tomorrow, Wed, Oct 14, Work, No priority',
   });
   expect(card.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
-  expect(screen.getByText(/3\/5 work/)).toBeTruthy();
+  // The bets above the board count it once, by its parent.
+  const { container } = render(<WeeklyGoals plan={plan} language="en" busy={false} run={vi.fn()} actions={actions} />);
+  expect(within(container).getByRole('meter', { name: 'Work commitments' }).getAttribute('aria-valuetext')).toBe(
+    '3 of 5',
+  );
 });
 // A guard against a future cap: Week's Committed has none, and wraps every commitment into rows.
 it('shows every commitment in Week, eleven of them included, each with its complete button', async () => {
@@ -116,7 +111,7 @@ it('stopping a session preserves the task and queue; checkbox completes it', asy
   expect(load).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByLabelText('Stop session'));
   await waitFor(() => expect(screen.queryByLabelText('Stop session')).toBeNull());
-  expect(screen.getByText('Write the introduction')).toBeTruthy();
+  expect(within(screen.getByRole('list', { name: "Today's steps" })).getByText('Write the introduction')).toBeTruthy();
   expect(load).toHaveBeenCalledTimes(1);
   mounted.rerender(<App {...props} view="plan" />);
   await screen.findByRole('region', { name: 'Committed' });
@@ -135,7 +130,7 @@ it('retries uncertain completion with the same request identity and keeps failed
   render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
   fireEvent.click(await screen.findByLabelText('Complete task: Write the introduction'));
   await screen.findByRole('alert');
-  expect(screen.getByText('Write the introduction')).toBeTruthy();
+  expect(within(screen.getByRole('list', { name: "Today's steps" })).getByText('Write the introduction')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Complete task: Write the introduction'));
   await waitFor(() => expect(screen.queryByText('Write the introduction')).toBeNull());
   expect(complete.mock.calls[0]?.[1]).toBe(complete.mock.calls[1]?.[1]);
@@ -316,26 +311,6 @@ it("names another week's done steps from that week's read", async () => {
   expect(done.closest('[data-task-id="done-next-week"]')?.textContent).toContain('Ship the small website refresh');
 });
 
-it("persists and clears an existing step's estimate through the task editor, each write under the etag the last one gave", async () => {
-  const actions = createPrototype();
-  const update = vi.spyOn(actions, 'updateEstimate');
-  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
-  fireEvent.click(
-    await screen.findByRole('button', {
-      name: 'Write the introduction',
-    }),
-  );
-  const estimate = screen.getByRole('button', { name: /^Estimate/u });
-  await choose(estimate, '45m');
-  await waitFor(() => expect(shown(estimate)).toBe('45m'));
-  expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBe(45);
-  await choose(estimate, 'Not estimated');
-  await waitFor(() => expect(shown(estimate)).toBe('Not estimated'));
-  expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBeUndefined();
-  // An estimate is a write of the task, which answers its new etag: the next write goes under it.
-  const first = await (update.mock.results[0]!.value as Promise<EstimateResult>);
-  expect(update.mock.calls[1]![0].etag).toBe(first.etag);
-});
 it('selects a Week commitment on a click, keeps it selected, and opens its panel on a double-click', async () => {
   const actions = createPrototype();
   const { plan, focus, days } = await actions.load();
@@ -380,36 +355,4 @@ it('selects a Week commitment on a click, keeps it selected, and opens its panel
     }),
   );
   expect(editTask).toHaveBeenCalledTimes(2);
-});
-
-it('keeps the panel open, and its controls still, through the rest of the double-click that opened it', async () => {
-  const actions = createPrototype();
-  const write = vi.spyOn(actions, 'updateTask');
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
-  fireEvent.click(await screen.findByRole('tab', { name: /^Week$/u }));
-  const title = within(
-    screen.getByRole('region', {
-      name: 'Next steps: Ship the small website refresh',
-    }),
-  ).getByRole('button', { name: /^Write the introduction/u });
-  // The first click opens the panel, which the second press and click then land on.
-  fireEvent.click(title, { detail: 1 });
-  const dialog = screen.getByRole('dialog', {
-    name: 'Write the introduction',
-  });
-  const planning = within(dialog).getByRole('button', { name: /^Planning/u });
-  expect(fireEvent.mouseDown(planning, { detail: 2 })).toBe(false);
-  expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
-  fireEvent.click(dialog, { detail: 2 });
-  const routine = within(dialog).getByRole('switch', {
-    name: 'Routine',
-  });
-  fireEvent.click(routine, { detail: 2 });
-  expect(dialog.hasAttribute('open')).toBe(true);
-  expect(routine.getAttribute('aria-checked')).toBe('false');
-  expect(write).not.toHaveBeenCalled();
-  // A single press is left alone, and a click on the backdrop still closes it.
-  expect(fireEvent.mouseDown(planning, { detail: 1 })).toBe(true);
-  fireEvent.click(dialog, { detail: 1 });
-  expect(dialog.hasAttribute('open')).toBe(false);
 });

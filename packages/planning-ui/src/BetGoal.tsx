@@ -30,6 +30,7 @@ export function BetGoal({
           value: bet.keyResultId ?? '',
           title: bet.keyResultTitle,
           label,
+          placeholder: zh ? '关联目标' : 'Link a goal',
           disabled,
           onChange: (keyResultId, keyResultTitle) => {
             setNotice('');

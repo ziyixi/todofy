@@ -140,7 +140,7 @@ test('one Week commitment selects on a click, opens on a double-click and moves 
   await audit.click();
   await expect(audit).toHaveClass(/is-selected/u);
   await audit.dblclick();
-  const panel = page.getByRole('dialog', { name: 'Synthetic audit' });
+  const panel = page.getByRole('dialog', { name: 'Task details' });
   await expect(panel).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
@@ -166,9 +166,9 @@ test('one Week commitment selects on a click, opens on a double-click and moves 
   expect(state.tasksRequests.slice(before).map((request) => `${request.method} ${request.path}`)).toEqual([
     'POST /api/tasks/v1/tasks:reorder',
   ]);
-  // The drop was no click: the selection and the dialog are as they were.
+  // The drop was no click: the selection is as it was and no task details opened.
   await expect(audit).toHaveClass(/is-selected/u);
-  await expect(page.locator('dialog.plus-dialog[open]')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('the keyboard moves a Week commitment from its grip, and focus stays on that grip', async ({ page }) => {
@@ -181,7 +181,8 @@ test('the keyboard moves a Week commitment from its grip, and focus stays on tha
   await grip.focus();
   await page.keyboard.press('Space');
   await expect(grid.locator('.is-dragging')).toHaveCount(1);
-  await page.keyboard.press('ArrowRight');
+  // Committed is one column, as on the Mac: the next commitment is below.
+  await page.keyboard.press('ArrowDown');
   await expect(grid.locator('.is-insert-after [data-outcome-id]')).toHaveAttribute('data-outcome-id', 'audit');
   await page.keyboard.press('Space');
   await expect
@@ -202,25 +203,27 @@ test('the keyboard moves a Week commitment from its grip, and focus stays on tha
   await expect(grid.locator('.planning-outcome-card').first()).toHaveAttribute('data-outcome-id', 'audit');
 });
 
-test("a click still opens a card's panel and a double-click too, with no drag", async ({ page }) => {
+test("a click opens a card's task details and a double-click too, with no drag", async ({ page }) => {
   const state = await openPlan(page);
-  const open = page.locator('dialog.plus-dialog[open]');
+  const open = page.getByRole('dialog');
   await page
     .getByRole('region', { name: 'Committed', exact: true })
     .getByRole('button', { name: /^Synthetic desk,/u })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Synthetic desk' })).toBeVisible();
+  // Tasks' own details, as on the Mac: Plan has no editor of its own.
+  await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(open).toHaveCount(0);
   await week(page);
   const calendarTitle = page
     .locator('.planning-calendar-step[data-task-id="layout"]')
     .getByRole('button', { name: 'Synthetic layout', exact: true });
-  for (const open of [() => calendarTitle.click(), () => calendarTitle.dblclick()]) {
-    await open();
-    await expect(page.getByRole('dialog', { name: 'Synthetic layout' })).toBeVisible();
+  // The rest of the double click lands on the open details and neither closes them nor presses anything.
+  for (const click of [() => calendarTitle.click(), () => calendarTitle.dblclick()]) {
+    await click();
+    await expect(page.getByRole('dialog', { name: 'Step details' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('dialog.plus-dialog[open]')).toHaveCount(0);
+    await expect(open).toHaveCount(0);
   }
   await expect(dragging(page)).toHaveCount(0);
   expect(writes(state)).toEqual([]);
@@ -249,14 +252,17 @@ test("small cards' grips show only on hover, and their titles never move", async
     await expect.poll(() => opacity(grip)).toBe('0');
   }
   // Keyboard focus shows a grip too (Tab from the tray's heading button onto the first step's
-  // grip); Review's outcome grips always show.
+  // grip). Outcome grips show the same way, as the Mac card's actions do.
   const grip = cards[0]!.locator('.planning-drag-handle');
   await page.getByRole('button', { name: 'Steps & timing: Synthetic launch' }).focus();
   await page.keyboard.press('Tab');
   await expect(grip).toBeFocused();
   expect(await grip.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
   await expect.poll(() => opacity(grip)).toBe('1');
-  expect(await opacity(page.locator('.planning-commitment .review-drag-handle').first())).toBe('1');
+  const commitment = page.locator('.planning-commitment').first();
+  expect(await opacity(commitment.locator('.review-drag-handle'))).toBe('0');
+  await commitment.hover();
+  await expect.poll(() => opacity(commitment.locator('.review-drag-handle'))).toBe('1');
 });
 
 test('on touch a card drags after a 250ms hold, and a quick swipe on it scrolls instead', async ({ page }) => {

@@ -1,8 +1,7 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { dragPlanHandle as drag } from './drag';
 import {
   addDays,
-  addRecord,
   otherDays,
   readFocus,
   readPlan,
@@ -13,8 +12,7 @@ import {
   type PlanningState,
   type SeedTask,
 } from './planning-stub';
-import { choose, pickDay } from './kit';
-import { readTask } from './seed';
+import { choose } from './kit';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
@@ -47,15 +45,6 @@ async function openPlan(page: Page, state: PlanningState, path = '/#/plan') {
   await page.goto(path);
   await expect(page.getByRole('region', { name: 'Weekly goals' })).toBeVisible();
 }
-/** Opens Plan's details for a Review card. */
-async function details(page: Page, title: string) {
-  await page
-    .getByRole('button', { name: new RegExp(`^${title},`, 'u') })
-    .first()
-    .click();
-  return page.locator('dialog.plus-dialog[open]');
-}
-
 /** The task writes the host sends to the dev server's own Tasks API (estimates). */
 function taskWrites(page: Page) {
   const writes: { path: string; mask: string | null; body: unknown }[] = [];
@@ -70,23 +59,6 @@ function taskWrites(page: Page) {
   });
   return writes;
 }
-/** Where the panel and each of its parts are, and how far it is scrolled. */
-function geometry(dialog: Locator) {
-  return dialog.evaluate((node) => {
-    const box = (element: Element) => {
-      const rect = element.getBoundingClientRect();
-      return [rect.x, rect.y, rect.width, rect.height].map(Math.round);
-    };
-    return {
-      dialog: box(node),
-      scroll: node.scrollTop,
-      parts: [
-        ...node.querySelectorAll('.plus-native-note button, .plus-task-breadcrumb, .plus-estimate-presets > *'),
-      ].map(box),
-    };
-  });
-}
-
 test('a weekly Bet is edited in place and saved once over its etag', async ({ page }) => {
   const week = (await readPlan()).week_start as string;
   const state = await stubPlanning(page, {
@@ -113,33 +85,20 @@ test('a weekly Bet is edited in place and saved once over its etag', async ({ pa
   ]);
 });
 
-test('a dependency is added in the details, and completing its prerequisite in Focus settles it', async ({ page }) => {
+test('a waiting task stays out of Plan, and completing its prerequisite in Focus settles it', async ({ page }) => {
   // Focus completes the step in Tasks' own D1, on Tasks' today.
   const venue = crypto.randomUUID();
   const call = crypto.randomUUID();
   const state = await stubPlanning(page, {
     tasks: [
-      outcome('launch', 'Synthetic launch'),
+      outcome('launch', 'Synthetic launch', { dependencies: [call] }),
       outcome(venue, 'Synthetic venue booking'),
       step(call, 'Synthetic venue call', venue),
     ],
     queues: { [await tasksToday()]: [call] },
   });
   await openPlan(page, state);
-  const dialog = await details(page, 'Synthetic launch');
-  const section = dialog.locator('.plus-dependencies');
-  await section.getByRole('button', { name: 'Add a dependency' }).click();
-  const search = section.getByRole('combobox', {
-    name: 'Search tasks or parents',
-  });
-  await expect(search).toBeFocused();
-  await search.fill('venue call');
-  await search.press('Enter');
-  // One UpdateTask of the waiting task's dependencies, the whole set.
-  await expect
-    .poll(() => sent(state, '/api/tasks/v1/tasks/launch').map((write) => [query(write, 'update_mask'), write.body]))
-    .toEqual([['dependencies', { dependencies: [{ prerequisite_id: call }] }]]);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  // The dependency was picked in Tasks' task details, which Plan opens (task-details specs cover the picker).
   // Waiting work stays in Tasks, but is absent from Plan even when committed.
   const waiting = page.getByRole('button', {
     name: /^Synthetic launch,.*Waiting for “Synthetic venue call”/u,
@@ -160,65 +119,6 @@ test('a dependency is added in the details, and completing its prerequisite in F
     }),
   ).toBeVisible();
   expect(state.requests).toEqual([]);
-});
-
-test("Plan's task writes read nothing first: a planning save and a dependency use successive etags", async ({
-  page,
-}) => {
-  const state = await stubPlanning(page, {
-    tasks: [outcome('estimated', 'Synthetic estimated action'), outcome('awaited', 'Synthetic awaited outcome')],
-  });
-  const answers: number[] = [];
-  page.on('response', (response) => {
-    const url = new URL(response.url());
-    if (url.pathname === '/api/tasks/v1/tasks/estimated') answers.push(response.status());
-  });
-  await openPlan(page, state);
-  const dialog = await details(page, 'Synthetic estimated action');
-  const before = state.tasksRequests.length;
-  const area = dialog.getByLabel('Work / Personal');
-  await expect(area).toBeEnabled();
-  await choose(page, area, 'Personal');
-  await dialog.locator('.plus-editor-planning').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(() => answers).toEqual([200]);
-  const section = dialog.locator('.plus-dependencies');
-  await section.getByRole('button', { name: 'Add a dependency' }).click();
-  await section.getByRole('combobox', { name: 'Search tasks or parents' }).fill('awaited');
-  await section.getByRole('combobox', { name: 'Search tasks or parents' }).press('Enter');
-  await expect.poll(() => answers).toEqual([200, 200]);
-  // One UpdateTask each, and no read of the task: every answer carries the etag the next one needs.
-  expect(
-    state.tasksRequests
-      .slice(before)
-      .map((request) => [request.method, request.path.split('?')[0], query(request, 'update_mask')]),
-  ).toEqual([
-    ['PATCH', '/api/tasks/v1/tasks/estimated', 'area'],
-    ['PATCH', '/api/tasks/v1/tasks/estimated', 'dependencies'],
-  ]);
-  await expect(dialog.getByRole('alert')).toHaveCount(0);
-});
-
-test('a deadline and its start-ahead days are saved in one UpdateTask', async ({ page, request }) => {
-  const state = await stubPlanning(page, {
-    tasks: [outcome('report', 'Synthetic report')],
-  });
-  const { etag } = await readTask(request, 'report');
-  const deadline = addDays(state.today, 10);
-  await openPlan(page, state);
-  const dialog = await details(page, 'Synthetic report');
-  await pickDay(page, dialog.getByRole('button', { name: /^Deadline/u }), deadline);
-  await dialog.getByRole('spinbutton', { name: /^Start ahead/u }).fill('3');
-  await dialog.locator('.plus-deadline-fields').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect
-    .poll(() =>
-      sent(state, '/api/tasks/v1/tasks/report').map((write) => [
-        query(write, 'update_mask'),
-        query(write, 'etag'),
-        write.body,
-      ]),
-    )
-    .toEqual([['deadline,lead_days', etag, { deadline, lead_days: 3 }]]);
-  await expect(dialog.getByRole('spinbutton', { name: /^Start ahead/u })).toHaveValue('3');
 });
 
 test('Week schedules a step into a day and moves it to another, one Tasks MoveFocusStep each', async ({ page }) => {
@@ -357,71 +257,6 @@ test('the weekly review link opens the checklist once and clears its parameter',
   await expect(review).toHaveCount(0);
 });
 
-test("a Step's panel sets only its time in Tasks, and shows it again when reopened", async ({ page, request }) => {
-  const parent = crypto.randomUUID();
-  const draft = crypto.randomUUID();
-  const state = await stubPlanning(page, {
-    tasks: [outcome(parent, 'Synthetic outcome'), step(draft, 'Synthetic draft', parent, { duration_minutes: 30 })],
-  });
-  const writes = taskWrites(page);
-  await openPlan(page, state);
-  await page.getByRole('tab', { name: 'Week', exact: true }).click();
-  const title = page
-    .getByRole('region', { name: 'Next steps: Synthetic outcome' })
-    .getByRole('button', { name: /^Synthetic draft/u });
-  await title.click();
-  const dialog = page.getByRole('dialog', { name: 'Synthetic draft' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('group', { name: /^Estimate: /u })).toHaveCount(1);
-  await expect(dialog.getByRole('group', { name: 'Estimate: Synthetic draft' })).toBeVisible();
-  await expect(dialog.getByRole('combobox')).toHaveCount(0);
-  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog.locator('.plus-task-breadcrumb')).toHaveText('Synthetic outcome');
-  await expect(dialog.getByRole('button', { name: '30 min' })).toHaveAttribute('aria-pressed', 'true');
-  const firstOpen = await geometry(dialog);
-  // Plan's reads: GetPlan and its list of open tasks.
-  const reads = () =>
-    state.tasksRequests.filter(
-      (item) =>
-        item.method === 'GET' &&
-        (item.path === '/api/tasks/v1/plan' || item.path.startsWith('/api/tasks/v1/tasks?view=all&page_size')),
-    ).length;
-  const readsBefore = reads();
-
-  const sixty = dialog.getByRole('button', { name: '60 min' });
-  await sixty.click();
-  await expect(dialog.getByRole('status')).toHaveText('Estimate saved: 60 min');
-  expect(writes).toEqual([
-    {
-      path: `/api/tasks/v1/tasks/${draft}`,
-      mask: 'duration_minutes',
-      body: expect.objectContaining({ duration_minutes: 60 }),
-    },
-  ]);
-  const saved = await readTask(request, draft);
-  expect(saved.duration_minutes).toBe(60);
-  // The saved estimate stays pressed and focused, moves nothing, and costs no planning read.
-  await expect(sixty).toHaveAttribute('aria-pressed', 'true');
-  await expect(sixty).toBeFocused();
-  expect(await geometry(dialog)).toEqual(firstOpen);
-  expect(reads()).toBe(readsBefore);
-
-  // The first Escape gives a typed value back, the next closes; focus returns to the title.
-  const field = dialog.getByRole('spinbutton', { name: 'Estimate' });
-  await field.fill('45');
-  await field.press('Escape');
-  await expect(field).toHaveValue('');
-  await expect(dialog).toBeVisible();
-  await field.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(title).toBeFocused();
-  // Reopened from the confirmed data: 60 min, with every part where it was.
-  await title.click();
-  await expect(sixty).toHaveAttribute('aria-pressed', 'true');
-  expect(await geometry(dialog)).toEqual(firstOpen);
-  expect(writes).toHaveLength(1);
-});
-
 test('Add steps sends each new step with the time chosen beside it', async ({ page }) => {
   const website = crypto.randomUUID();
   const state = await stubPlanning(page, {
@@ -473,69 +308,6 @@ test('Add steps sends each new step with the time chosen beside it', async ({ pa
   await expect(time).toHaveAccessibleName('Estimate: 30 min');
 });
 
-test('Plan deletes a Step inline, removes its queue row and preserves its recorded time', async ({
-  page,
-  request,
-}, testInfo) => {
-  const parent = crypto.randomUUID();
-  const draft = crypto.randomUUID();
-  const title = 'Synthetic step to delete';
-  const today = await tasksToday();
-  const state = await stubPlanning(page, {
-    tasks: [outcome(parent, 'Synthetic deletion outcome'), step(draft, title, parent, { duration_minutes: 30 })],
-    queues: { [today]: [draft] },
-  });
-  await addRecord(draft, today, 15, 'work');
-  const before = await readFocus(today, today);
-  expect(before.entries).toHaveLength(1);
-  const original = await readTask(request, draft);
-  await page.setViewportSize({ width: 1800, height: 1000 });
-  await openPlan(page, state);
-  await page.getByRole('tab', { name: 'Week', exact: true }).click();
-  const day = page.locator(`.planning-calendar-day[data-date="${today}"]`);
-  const card = day.locator(`[data-task-id="${draft}"]`);
-  const plannedStep = page.locator(`.planning-week [data-task-id="${draft}"]`);
-  await expect(card).toHaveCount(1);
-  await card.getByRole('button', { name: title, exact: true }).click();
-  const panel = page.getByRole('dialog', { name: title, exact: true });
-  await expect(panel.locator('.plus-step-editor')).toBeVisible();
-  await panel.getByRole('button', { name: 'Delete step', exact: true }).click();
-  const confirmation = panel.getByRole('group', { name: 'Delete step' });
-  await expect(confirmation).toContainText(`Delete “${title}”?`);
-  await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(page.locator('.task-dialog')).toHaveCount(0);
-  await page.screenshot({
-    path: testInfo.outputPath('plan-step-delete-confirmation.png'),
-  });
-  const deleted = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'DELETE' && new URL(response.url()).pathname === `/api/tasks/v1/tasks/${draft}`,
-  );
-  await confirmation.getByRole('button', { name: 'Delete', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  expect((await deleted).status()).toBe(200);
-  await expect(panel).toBeHidden();
-  await expect(card).toHaveCount(0);
-  await expect(plannedStep).toHaveCount(0);
-  expect((await request.get(`/api/tasks/v1/tasks/${draft}`)).status()).toBe(404);
-  const after = await readFocus(today, today);
-  expect((after.days as Json[])[0]?.task_ids ?? []).not.toContain(draft);
-  expect((after.days as Json[])[0]?.done_task_ids ?? []).not.toContain(draft);
-  expect(after.entries).toEqual(before.entries);
-  const changes = writes(state);
-  expect(changes).toHaveLength(1);
-  expect(changes[0]).toMatchObject({
-    method: 'DELETE',
-    path: expect.stringContaining(`/api/tasks/v1/tasks/${draft}?`),
-  });
-  expect(query(changes[0]!, 'etag')).toBe(original.etag);
-  expect(query(changes[0]!, 'request_id')).toMatch(/^[0-9a-f-]{36}$/u);
-  await expect(page.locator('.task-dialog')).toHaveCount(0);
-  await page.screenshot({
-    path: testInfo.outputPath('plan-step-deleted-time-preserved.png'),
-  });
-});
-
 test('Week hides Quick tasks before their Deadline start window and keeps ready or undated tasks', async ({
   page,
 }, testInfo) => {
@@ -572,7 +344,7 @@ test('Week hides Quick tasks before their Deadline start window and keeps ready 
   });
 });
 
-test('a double-click opens the panel: a Committed card stays selected, and the rest of a double-click never closes or writes', async ({
+test('a double-click opens the task details: a Committed card stays selected, and the rest of a double-click never closes or writes', async ({
   page,
 }) => {
   const state = await stubPlanning(page, {
@@ -593,7 +365,7 @@ test('a double-click opens the panel: a Committed card stays selected, and the r
   await openPlan(page, state);
   await page.getByRole('tab', { name: 'Week', exact: true }).click();
   const grid = page.locator('.planning-commitment-grid');
-  const open = page.locator('dialog.plus-dialog[open]');
+  const open = page.getByRole('dialog');
   const audit = grid.getByRole('button', { name: /^Synthetic audit,/u });
   // A click selects, and a second keeps it selected.
   await audit.click();
@@ -601,7 +373,8 @@ test('a double-click opens the panel: a Committed card stays selected, and the r
   await expect(audit).toHaveClass(/is-selected/u);
   await expect(open).toHaveCount(0);
   await audit.dblclick();
-  const panel = page.getByRole('dialog', { name: 'Synthetic audit' });
+  // Tasks' own details, as on the Mac.
+  const panel = page.getByRole('dialog', { name: 'Task details' });
   await expect(panel).toBeVisible();
   await page.waitForTimeout(300);
   await expect(panel).toBeVisible();
@@ -621,13 +394,13 @@ test('a double-click opens the panel: a Committed card stays selected, and the r
       page
         .getByRole('region', { name: 'Next steps: Synthetic launch' })
         .getByRole('button', { name: /^Synthetic introduction/u }),
-      'Synthetic introduction',
+      'Step details',
     ],
-    [page.locator('.planning-quick').getByRole('button', { name: /^Synthetic printer ink/u }), 'Synthetic printer ink'],
+    [page.locator('.planning-quick').getByRole('button', { name: /^Synthetic printer ink/u }), 'Task details'],
   ] as const;
   for (const [opener, name] of openers) {
     await opener.dblclick();
-    const opened = page.getByRole('dialog', { name });
+    const opened = page.getByRole('dialog', { name, exact: true });
     await expect(opened).toBeVisible();
     await page.waitForTimeout(300);
     await expect(opened).toBeVisible();

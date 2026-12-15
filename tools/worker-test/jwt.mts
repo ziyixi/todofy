@@ -1,6 +1,8 @@
 /**
- * A synthetic Cloudflare Access issuer for tests: an RS256 key pair made with Web Crypto, its JWKS
- * (what `<issuer>/cdn-cgi/access/certs` serves) and signed tokens. Used by the workerd suite.
+ * A synthetic Cloudflare Access issuer for tests: an RS256 key pair made with Web Crypto, its JWKS (what
+ * `<issuer>/cdn-cgi/access/certs` serves) and signed tokens. The Workers' unit and workerd suites import it
+ * (`<app>/worker/test/**`, todofy/gateway/test/runtime); the CPU tests verify Access with it as in production.
+ * Test tooling only, Web Crypto and nothing else.
  */
 
 /** The JWK members Access publishes (and edge-auth reads). */

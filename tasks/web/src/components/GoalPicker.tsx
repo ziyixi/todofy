@@ -12,6 +12,8 @@ export interface GoalPickerProps {
   onOpenGoal?: () => void;
   disabled?: boolean;
   label?: string;
+  /** What the trigger says with no goal linked (the label, unless a row already names it: None). */
+  placeholder?: string;
 }
 
 /** No goal, then the open key results whose title or objective matches the search, or why there are none. */
@@ -80,6 +82,7 @@ export function GoalPicker({
   onOpenGoal,
   disabled,
   label = 'Associated goal',
+  placeholder = label,
 }: GoalPickerProps) {
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<GoalCatalog>();
@@ -129,7 +132,7 @@ export function GoalPicker({
           }}
         >
           <Target size={14} />
-          <span>{value ? title || 'Linked goal' : label}</span>
+          <span>{value ? title || 'Linked goal' : placeholder}</span>
           <ChevronDown size={12} />
         </Popover.Trigger>
         <Popover.Portal container={portal}>

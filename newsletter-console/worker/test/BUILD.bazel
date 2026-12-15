@@ -22,7 +22,6 @@ copied_source_files(
     name = "types_srcs",
     srcs = [
         "http.test.ts",
-        "jwt.ts",
         "ops-status.test.ts",
         "upstream.test.ts",
         "wire-conformance.test.ts",
@@ -77,9 +76,9 @@ proto_vitest_test(
     data = [
         ":http_test_edge_auth_link",
         ":ui_shell_link",
-        ":jwt.ts",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
@@ -148,7 +147,6 @@ proto_vitest_test(
     name = "wire-conformance_test",
     config = "//newsletter-console/worker:test_config",
     data = [
-        ":jwt.ts",
         ":wire-conformance_test_edge_auth_link",
         ":ui_shell_link",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
@@ -164,6 +162,7 @@ proto_vitest_test(
         "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
@@ -199,8 +198,6 @@ js_library(
 workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
-        ":jwt.ts",
-        ":test_support",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -212,6 +209,7 @@ workerd_vitest_test(
         "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
         "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
         "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
+        "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
     ],
     project = "newsletter-console/worker",
@@ -232,8 +230,6 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_http_test",
     data = [
-        ":jwt.ts",
-        ":test_support",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -245,6 +241,7 @@ workerd_vitest_test(
         "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
         "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
         "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
+        "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
@@ -254,34 +251,11 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_ops_test",
     data = [
-        ":jwt.ts",
-        ":test_support",
+        "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/ops.test.ts"],
-)
-
-js_library(
-    name = "test_support",
-    srcs = glob(
-        ["**"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
-    types = glob(
-        ["**/*.ts"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
 )
 
 js_library(
@@ -292,6 +266,32 @@ js_library(
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,
     patterns = ["**"],
+)
+
+# Support files the worker_package macro (tools/bazel/worker.bzl) reads for every Worker; empty here since the
+# synthetic Access issuer moved to //tools/worker-test.
+js_library(
+    name = "test_support",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "runtime/**",
+            "smoke/**",
+            "**/*.test.ts",
+            "BUILD.bazel",
+        ],
+    ),
+    types = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = [
+            "runtime/**",
+            "smoke/**",
+            "**/*.test.ts",
+            "BUILD.bazel",
+        ],
+    ),
 )
 
 test_suite(name = "check")

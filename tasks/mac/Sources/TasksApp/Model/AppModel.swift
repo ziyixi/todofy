@@ -99,8 +99,8 @@ final class AppModel {
     private var undoOffer: (notice: String, run: () async throws -> Void)?
     @ObservationIgnored private var noticeHeld = false
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
-    static let noticeSeconds = 6.0
-    static let undoSeconds = 10.0
+    static let noticeSeconds = UiSpec.noticeSeconds
+    static let undoSeconds = UiSpec.undoSeconds
     var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
     // Revisions other pages watch to read again
     var mutationRevision = 0
@@ -909,6 +909,13 @@ final class AppModel {
         var defaults = TaskItem()
         defaults.dueDate = date
         editor = EditorRequest(defaults: defaults)
+    }
+
+    /// A new task for a key result (Goals' Add task for this goal), its Goal already chosen.
+    func addTask(keyResult id: String, title: String) {
+        var defaults = TaskItem()
+        defaults.keyResultId = id
+        editor = EditorRequest(defaults: defaults, goalTitle: title)
     }
 
     /// The details of a task: GetTask answers the whole task, planning facts included.

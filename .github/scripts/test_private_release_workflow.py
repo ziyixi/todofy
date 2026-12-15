@@ -27,6 +27,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def setUp(self):
         self.jobs = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
+        self.deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
         self.context = {
             "github.repository": "ziyixi/todofy",
             "github.ref": "refs/heads/main",
@@ -55,6 +56,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             return job_condition(definition, context, cancelled=cancelled)
         return evaluate(expression, context, needs=needs, cancelled=cancelled)
 
+    def home(self, outputs: dict[str, str], expression=None, **context):
+        """Deploy's Home release (`dashboard-deploy` in deploy.yml) on main after a record job that wrote `outputs`;
+        every controlled unit before it is selected by none. Other context entries override."""
+        definition = self.deploy["dashboard-deploy"]
+        values = {f"needs.{name}.result": "skipped" for name in definition["needs"]}
+        values |= {"github.ref": "refs/heads/main", "needs.record.result": "success"}
+        values |= {f"needs.record.outputs.{key}": value for key, value in outputs.items()} | context
+        if expression is None:
+            return job_condition(definition, values)
+        return evaluate(expression, values, needs=definition["needs"])
+
     def test_ci_releases_nothing_private_but_observer_access_and_home_needs_no_private_release(self):
         """The Private lane, after this run succeeds, is the only path that releases the private application: CI's
         private-release.yml callers are the cluster-only Observer workload access and Data-plane tunnel secret sync,
@@ -64,21 +76,20 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
             ["observer-access", "services-tunnel-secret"],
         )
-        self.assertEqual(
-            [
-                name
-                for name, job in self.jobs.items()
-                if job.get("uses") == "./.github/workflows/worker-release.yml" and job["with"]["app"] == "dashboard"
-            ],
-            ["dashboard-deploy"],
-        )
-        home = self.jobs["dashboard-deploy"]
+        # Deploy releases Home (deploy.yml), never CI, and its release reads no private job.
+        for jobs, expected in ((self.jobs, []), (self.deploy, ["dashboard-deploy"])):
+            self.assertEqual(
+                [
+                    name
+                    for name, job in jobs.items()
+                    if job.get("uses") == "./.github/workflows/worker-release.yml" and job["with"]["app"] == "dashboard"
+                ],
+                expected,
+            )
+        home = self.deploy["dashboard-deploy"]
         self.assertFalse({"private", "private-deploy", "recall-extension-release"} & set(home["needs"]))
         self.assertNotIn("needs.private.", home["if"])
-        self.context["needs.changes.outputs.dashboard_deploy"] = "true"
-        self.context["needs.recall-extension-release.result"] = "failure"
-        self.context["needs.changes.outputs.recall_extension_publish"] = "true"
-        self.assertTrue(self.condition("dashboard-deploy"))
+        self.assertTrue(self.home({"dashboard_deploy": "true", "dashboard_private_pending": "false"}))
 
     def worker_deploys(self):
         return {
@@ -98,7 +109,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         import catalog
         import ci_jobs
 
-        self.assertEqual(len(deploys), len(ci_jobs.released_units(catalog.load_catalog(ROOT))))
+        # Only the units CI still releases itself; every other Worker is Deploy's, which follows green runs only.
+        released = set(ci_jobs.released_units(catalog.load_catalog(ROOT)))
+        self.assertEqual(set(deploys.values()), released & set(ci_jobs.CI_RELEASED))
         for job in {need for name in deploys for need in self.jobs[name]["needs"]}:
             self.context[f"needs.{job}.result"] = "success"
         for app in deploys.values():
@@ -117,19 +130,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertEqual({name for name in deploys if self.condition(name)}, released)
 
     def test_a_failed_recipe_check_holds_home(self):
-        """A recipe-only change releases only the canary, so after a failed check Home stays held. The check's
-        failure fails the CI run, and the Private lane follows only a successful CI push run."""
-        deploys = self.worker_deploys()
-        for name in deploys:
-            self.context[f"needs.{name}.result"] = "skipped"
-        self.context["needs.changes.outputs.dashboard_deploy"] = "true"
-        self.context["needs.changes.outputs.recipe_check"] = "true"
-        self.context["needs.worker-recipe-check.result"] = "failure"
-        self.context["needs.changes.outputs.newsletter_console_deploy"] = "true"
-        self.context["needs.newsletter-console-deploy.result"] = "success"
-        self.assertFalse(self.condition("dashboard-deploy"))
-        self.context["needs.worker-recipe-check.result"] = "success"
-        self.assertTrue(self.condition("dashboard-deploy"))
+        """A recipe-only change releases only the canary in CI. After a failed check the CI run fails, and Deploy
+        (desired.py) folds only successful runs, so Home and every other controlled Worker stay where they are; no
+        Deploy job reads the check itself, and Home needs no CI job."""
+        for name, job in self.deploy.items():
+            with self.subTest(job=name):
+                self.assertNotIn("worker-recipe-check", str(job.get("needs", [])) + job.get("if", ""))
+        self.assertTrue(set(self.deploy["dashboard-deploy"]["needs"]) <= set(self.deploy))
 
     def test_only_a_job_that_waits_for_the_recipe_check_reads_a_held_deploy_as_skipped(self):
         """A failed recipe check skips a selected Worker deploy, and through it every job that needs that deploy's
@@ -190,15 +197,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertTrue(self.condition("codex-gateway-deploy"))
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
-        """A private release input without a Home change deploys no Home here and builds no private Home archive:
-        the Private lane builds Home's archive itself and compares Home's private inputs after its release."""
+        """A private release input without a Home change deploys no Home in CI and builds no private Home archive:
+        the Private lane builds Home's archive itself and compares Home's private inputs after its release. Deploy's
+        Home release reads no private plan."""
         self.assertNotIn("private-home-artifact", self.jobs)
-        for release in ("true", "false"):
-            for pending in ("true", "false"):
-                self.context["needs.private.outputs.release_required"] = release
-                self.context["needs.changes.outputs.private_pending"] = pending
-                with self.subTest(release_required=release, private_pending=pending):
-                    self.assertFalse(self.condition("dashboard-deploy"))
+        self.assertNotIn("dashboard-deploy", self.jobs)
+        self.assertNotIn("release_required", self.deploy["dashboard-deploy"]["if"])
 
     def test_the_lane_waits_for_every_ci_job_that_takes_the_private_release_lock(self):
         """The lane's admit defers a release while a CI run on main has reached a job that holds or waits for the
@@ -279,22 +283,18 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             self.context[field] = original
 
     def test_existing_home_selection_keeps_its_checked_artifact(self):
-        self.context["needs.changes.outputs.dashboard_deploy"] = "true"
-        artifact = self.jobs["dashboard-deploy"]["with"]["artifact_run_id"]
-        # The private plan no longer decides Home's deploy here.
-        for release in ("false", "true"):
-            self.context["needs.private.outputs.release_required"] = release
-            with self.subTest(release_required=release):
-                self.assertTrue(self.condition("dashboard-deploy"))
-                self.assertEqual(self.condition("dashboard-deploy", artifact), "checked-branch-run")
-        # A pinned private source not released yet defers Home to the lane.
-        self.context["needs.changes.outputs.private_pending"] = "true"
-        self.assertFalse(self.condition("dashboard-deploy"))
-        self.context["needs.changes.outputs.private_pending"] = "false"
-        self.assertTrue(self.condition("dashboard-deploy"))
-        # Without a reused run, the checked archive is this run's own.
-        del self.context["needs.changes.outputs.artifact_run_id"]
-        self.assertEqual(self.condition("dashboard-deploy", artifact), "current-run")
+        """Deploy releases Home from the commit and the run holding its archive that its record named, and only once
+        Home's pinned private source is released (the lane does that first); an unknown answer holds it."""
+        outputs = {"dashboard_deploy": "true", "dashboard_run": "checked-run", "dashboard_source": "c" * 40}
+        artifact = self.deploy["dashboard-deploy"]["with"]["artifact_run_id"]
+        source = self.deploy["dashboard-deploy"]["with"]["source_sha"]
+        self.assertEqual(self.home(outputs | {"dashboard_private_pending": "false"}, artifact), "checked-run")
+        self.assertEqual(self.home(outputs | {"dashboard_private_pending": "false"}, source), "c" * 40)
+        self.assertTrue(self.home(outputs | {"dashboard_private_pending": "false"}))
+        for pending in ("true", ""):
+            with self.subTest(pending=pending):
+                self.assertFalse(self.home(outputs | {"dashboard_private_pending": pending}))
+        self.assertFalse(self.home(outputs))
 
     def test_native_cluster_operations_skip_unrelated_tool_setup(self):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
@@ -396,34 +396,22 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual(self.condition("observer-access", upload["if"], cancelled=cancelled), expected)
 
     def test_branch_and_document_only_changes_do_not_publish(self):
-        self.context["needs.changes.outputs.dashboard_deploy"] = "true"
-        self.context["github.ref"] = "refs/heads/codex/synthetic-review"
-        self.assertFalse(self.condition("dashboard-deploy"))
-        self.context["github.ref"] = "refs/heads/main"
-        self.assertTrue(self.condition("dashboard-deploy"))
-        # A document-only change selects nothing, and a private plan alone deploys no Home here.
-        self.context["needs.changes.outputs.dashboard_deploy"] = "false"
-        for release in ("true", "false"):
-            self.context["needs.private.outputs.release_required"] = release
-            self.assertFalse(self.condition("dashboard-deploy"), release)
+        outputs = {"dashboard_deploy": "true", "dashboard_private_pending": "false"}
+        self.assertFalse(self.home(outputs, **{"github.ref": "refs/heads/codex/synthetic-review"}))
+        self.assertTrue(self.home(outputs))
+        # A unit that runs what it should (a document-only change moves none) is not released.
+        self.assertFalse(self.home(outputs | {"dashboard_deploy": "false"}))
+        self.assertFalse(self.home(outputs, **{"needs.record.result": "failure"}))
 
-    def test_dispatch_deploys_only_the_home_changes_selects_and_defers_nothing(self):
-        """A dispatch deploys Home exactly when Changes selects it (a dispatch of `all` releases nothing private),
-        and defers nothing to the lane, which follows CI push runs only; a resume selects no Home."""
-        self.context["github.event_name"] = "workflow_dispatch"
-        for app in ("both", "tasks", "dashboard", "all"):
-            self.context["inputs.app"] = app
-            with self.subTest(app=app):
-                self.context["needs.changes.outputs.dashboard_deploy"] = "false"
-                self.assertFalse(self.condition("dashboard-deploy"))
-                self.context["needs.changes.outputs.dashboard_deploy"] = "true"
-                self.assertTrue(self.condition("dashboard-deploy"))
-                self.context["needs.changes.outputs.private_pending"] = "true"
-                self.assertTrue(self.condition("dashboard-deploy"))
-                del self.context["needs.changes.outputs.private_pending"]
-        self.context["inputs.resume_vps_release"] = True
-        self.context["needs.changes.outputs.dashboard_deploy"] = "false"
-        self.assertFalse(self.condition("dashboard-deploy"))
+    def test_a_controlled_unit_selected_before_home_holds_it_until_it_succeeds(self):
+        """Home binds the controlled Workers' Ops: each one Deploy releases in the same run goes first, and a failed
+        one holds Home; one it does not release does not."""
+        outputs = {"dashboard_deploy": "true", "dashboard_private_pending": "false", "tasks_deploy": "true"}
+        for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
+            with self.subTest(result=result):
+                self.assertEqual(self.home(outputs, **{"needs.tasks-deploy.result": result}), expected)
+        outputs["tasks_deploy"] = "false"
+        self.assertTrue(self.home(outputs, **{"needs.tasks-deploy.result": "skipped"}))
 
     def operate(
         self,

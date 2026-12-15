@@ -213,9 +213,9 @@ function once<Desc extends DescMessage>(
     if (requestId !== '') {
       const logged = ctx.store.request(requestId, ctx.now);
       if (logged !== undefined) {
-        if (logged.method !== method || logged.resource !== resource)
+        if (logged.rpc !== method || logged.resource !== resource)
           bad('the request_id was used for another request (another method or resource)');
-        return fromWire(schema, JSON.parse(logged.answer) as unknown).message;
+        return fromWire(schema, JSON.parse(logged.response) as unknown).message;
       }
     }
     const answer = run();

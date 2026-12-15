@@ -6,6 +6,7 @@ import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
 import { pick, selectNamed, settle, shown } from '../../test/react';
+import { DETAILS_PROPERTIES, PLANNING_ROWS } from '../ui-spec';
 
 // jsdom has no native showModal; browser regressions exercise the real Dialog.
 vi.mock('./Dialog', () => ({
@@ -607,4 +608,28 @@ it("shows a Step's inherited goal without offering a direct assignment", async (
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[0]).not.toHaveProperty('keyResultId');
   expect(read).not.toHaveBeenCalled();
+});
+
+it('lays out the properties and the planning rows in the order both clients share (fixtures/ui.json details)', () => {
+  editor(
+    () => Promise.resolve(original),
+    create(TaskSchema, {
+      ...original,
+      deadline: '2026-12-31',
+      planningFlags: ['task'],
+    }),
+  );
+  const names = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((node) => node.textContent.trim().toLowerCase().replace(' ', '-'));
+  expect(names('.task-properties .property-heading')).toEqual(DETAILS_PROPERTIES);
+  expect(names('.task-planning-row .task-planning-row-label')).toEqual(PLANNING_ROWS);
+});
+
+it('shows Start ahead only once the task has a deadline, and Priority as P1 to P4', () => {
+  editor(() => Promise.resolve(original));
+  expect(screen.queryByRole('spinbutton', { name: 'Start ahead amount' })).toBeNull();
+  const priority = screen.getByRole('group', { name: 'Priority' });
+  expect(within(priority).getByRole('button', { name: 'Priority 4' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(priority).getByRole('button', { name: 'Priority 1' }));
+  expect(within(priority).getByRole('button', { name: 'Priority 1' }).getAttribute('aria-pressed')).toBe('true');
 });

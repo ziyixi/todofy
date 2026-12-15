@@ -41,7 +41,11 @@ workspace_link(
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
-    tests = [":front-door_test"],
+    tests = [
+        ":front-door_test",
+        ":status_test",
+        ":store_test",
+    ],
 )
 
 test_suite(

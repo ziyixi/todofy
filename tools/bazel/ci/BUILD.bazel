@@ -11,6 +11,8 @@ py_library(
     ],
     data = ["test_durations.json"],
     imports = ["."],
+    # The Deploy workflow replays CI's release selection from the plans green runs uploaded.
+    visibility = ["//tools/deploy-state:__subpackages__"],
 )
 
 py_test(
@@ -70,6 +72,7 @@ py_test(
     data = [
         "metrics_fixture.json",
         "//.github/workflows:ci.yml",
+        "//.github/workflows:deploy.yml",
         "//.github/workflows:private-check.yml",
         "//.github/workflows:private-deploy.yml",
         "//.github/workflows:private-release.yml",

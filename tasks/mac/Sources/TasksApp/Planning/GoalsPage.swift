@@ -17,7 +17,6 @@ struct GoalsPage: View {
     @State private var resultId = ""
     @State private var result: TasksApi.KeyResult?
     @State private var progress: [TasksApi.GoalProgress] = []
-    @State private var related: [TaskItem] = []
     @State private var error = ""
     @State private var showArchived = false
     @State private var composing = false
@@ -71,6 +70,7 @@ struct GoalsPage: View {
 
     // MARK: Header
 
+    // ui: goals/year
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             Text("Goals").font(Theme.titleFont).tracking(-0.65).foregroundStyle(Palette.fg).lineLimit(1)
@@ -304,6 +304,7 @@ struct GoalsPage: View {
     }
 
     // feature: goals.milestones
+    // ui: goals/milestones
     private func milestones(_ result: TasksApi.KeyResult) -> some View {
         let confirmed = result.milestones.filter(\.completed).count
         return VStack(alignment: .leading, spacing: 0) {
@@ -349,6 +350,7 @@ struct GoalsPage: View {
     }
 
     // feature: goals.progress
+    // ui: goals/notes
     private func progressNotes(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -416,7 +418,7 @@ struct GoalsPage: View {
         .kitCard()
     }
 
-    // feature: goals.related-tasks
+    /// This week's bet for the result, then the tasks supporting it (GoalSupport).
     private func support(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             if let bet = planning.plan.weeklyBets.first(where: { $0.keyResultId == result.id && $0.weekStart == planning.plan.weekStart }),
@@ -434,51 +436,7 @@ struct GoalsPage: View {
                 .padding(.vertical, 12)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
             }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text("Tasks supporting this goal").font(Theme.sectionFont).foregroundStyle(Palette.fg)
-                    if !related.isEmpty { Text("\(related.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle) }
-                }
-                .padding(.bottom, 6)
-                if related.isEmpty {
-                    Text("No tasks linked to this result. Link one from a task's Planning section.")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 6)
-                }
-                ForEach(related, id: \.id) { task in
-                    Button {
-                        Task { await app.openTask(task.id) }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Circle()
-                                .strokeBorder(Theme.priority(task.priority), lineWidth: 1.5)
-                                .background(Circle().fill(task.completed ? Theme.priority(task.priority) : Color.clear))
-                                .overlay {
-                                    if task.completed {
-                                        Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.onAccent)
-                                    }
-                                }
-                                .frame(width: 17, height: 17)
-                            Text(task.title)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(task.completed ? Palette.muted : Palette.fg)
-                                .strikethrough(task.completed, color: Palette.subtle)
-                                .lineLimit(1)
-                            Spacer(minLength: 6)
-                            switch task.boardStage {
-                            case "committed": KitChip(title: "Committed", tone: .accent).fixedSize()
-                            case "weekly": KitChip(title: "This week", tone: .outline).fixedSize()
-                            default: EmptyView()
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.kitPlain)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-                }
-            }
+            GoalSupport(result: result)
         }
     }
 
@@ -503,7 +461,6 @@ struct GoalsPage: View {
         do {
             result = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
             progress = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
-            related = try await app.api.listTasks(.with { $0.view = "all"; $0.keyResultId = id; $0.pageSize = 30; $0.includeCompleted = true }).tasks
             if Self.snapshotEdit, let result {
                 try? await Task.sleep(for: .seconds(0.5))
                 edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result), anchor: editAnchor)
@@ -632,6 +589,7 @@ private struct ProgressEntryRow: View {
     }
 }
 
+// ui: goals/results
 /// A key result's small ring: the share of confirmed milestones for an outcome, or its kind's symbol.
 private struct GoalRing: View {
     let summary: TasksApi.KeyResultSummary

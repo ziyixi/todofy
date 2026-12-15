@@ -1,12 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PlanView } from '../src/PlanView';
-import { TaskEditor } from '../src/TaskEditor';
 import { FocusView } from '../src/FocusView';
 import { addDays } from '../src/domain';
 import { quickTasks, quickTray } from '../src/weekly-review';
 import { createPrototype } from './fixture';
-import { shown } from './setup';
 import type { PlanningTask } from '../src/model';
 
 afterEach(cleanup);
@@ -171,20 +169,18 @@ it("shows Week's quick tasks as a quiet line of equal one-line cards under Next 
   );
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   const line = screen.getByRole('region', { name: 'Quick tasks' });
-  // After the steps tray and before the calendar.
+  // After Committed and the steps tray, and before the calendar.
   const week = document.querySelector('.planning-week')!;
   expect(
     [...week.children]
       // The drag instructions, which only the handles' description reads.
       .filter((child) => !(child as HTMLElement).hidden)
       .map((child) => child.className.split(' ')[0]),
-  ).toEqual([
-    'planning-commitment-heading',
-    'planning-commitment-grid',
-    'planning-step-tray',
-    'planning-quick',
-    'planning-calendar',
-  ]);
+  ).toEqual(['planning-week-top', 'planning-quick', 'planning-calendar']);
+  // Committed and the steps tray share the top row, as on the Mac.
+  expect([...week.querySelector('.planning-week-top')!.children].map((child) => child.className.split(' ')[0])).toEqual(
+    ['planning-committed', 'planning-step-tray'],
+  );
   // Today's queued receipt is in the calendar, not here.
   expect(within(line).getByRole('heading').textContent).toBe('Quick tasks8');
   const cards = line.querySelectorAll('.planning-quick-card');
@@ -293,34 +289,6 @@ it("shows a scheduled Quick's configured clock in its task zone, else its estima
   expect(meta('unknown')).toBe('?');
   expect(day.querySelector('.planning-day-heading small')!.textContent).toBe('1h 5m + 1 ?');
   expect(data).toEqual(before);
-});
-
-it("keeps Quick's Estimate editor and its stored estimate when changing back to Standalone", () => {
-  const actions = createPrototype();
-  const quick = task('quick', {
-    kind: 'task',
-    planningFlags: ['quick', 'task'],
-    estimatedMinutes: 25,
-  });
-  const props = {
-    task: quick,
-    tasks: [quick],
-    dependencies: [],
-    language: 'en' as const,
-    busy: false,
-    actions,
-    run: vi.fn(),
-    todayTaskIds: [],
-    today: TODAY,
-    addFocus: vi.fn(),
-    onOpenTask: vi.fn(),
-  };
-  const { rerender } = render(<TaskEditor {...props} />);
-  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
-  const standalone = { ...quick, planningFlags: ['task'] };
-  rerender(<TaskEditor {...props} task={standalone} tasks={[standalone]} />);
-  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
-  expect(quick.estimatedMinutes).toBe(25);
 });
 
 it('does not count an active Quick without an estimate as unknown in Focus', async () => {

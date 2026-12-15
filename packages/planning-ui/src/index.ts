@@ -1,6 +1,5 @@
 export { App as PlanningApp, type PlanningAppProps } from './App';
-export { TaskEditor, LeadSelect, type TaskEditorProps } from './TaskEditor';
-export { ExecutionFields, type ExecutionFieldsProps, type ExecutionMode } from './ExecutionFields';
+export { LeadSelect } from './LeadSelect';
 export { createPlanningActions } from './api';
 export * from './model';
 export {
@@ -10,5 +9,3 @@ export {
   type PlanViewState,
   type PlanViewPatch,
 } from './plan-view-state';
-
-export { TaskDependencies } from './TaskDependencies';

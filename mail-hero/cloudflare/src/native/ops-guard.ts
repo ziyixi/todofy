@@ -13,6 +13,7 @@ import {
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { opsError } from '@ziyixi/ops-kit';
 import { OPS_LIMITS } from '../../../../contracts/ops-v1/ops-v1.ts';
 
 /** Background jobs that a shed guard defers (contracts/ops-v1/IMPLEMENTATION.md 2.5). Everything else
@@ -31,11 +32,6 @@ export interface OpsDeferral {
 /** Whether `value` is an ops-v1 `Code` (the contract's format): a name this app writes without having chosen it. */
 export function isCode(value: unknown): value is string {
   return typeof value === 'string' && formatMatches(file_ops_v1_ops, 'Code', value);
-}
-
-/** The only errors a method rejects with; the message crosses RPC intact. */
-export function opsError(code: wire.ErrorCode): never {
-  throw new Error(code);
 }
 
 /** A well-formed RFC 3339 UTC instant (the contract's `Timestamp`) that names a real calendar time, as epoch ms;

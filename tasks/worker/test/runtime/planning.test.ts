@@ -128,6 +128,36 @@ test('0006 keeps every existing task, revision and receipt, and gives them no pl
   ]);
 });
 
+test('0012 clears the stage of every Quick task and leaves the others, with a new revision', () => {
+  const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/');
+  const files = readdirSync(directory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+  const db = new DatabaseSync(':memory:');
+  for (const file of files.filter((name) => name < '0012')) db.exec(readFileSync(`${directory}${file}`, 'utf8'));
+  const insert = db.prepare(
+    'INSERT INTO tasks(id,title,stage,committed_week,planning_flags,revision,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,3,1,2,?)',
+  );
+  insert.run('quick-committed', 'Synthetic quick', 'committed', '2030-04-15', '["quick","task"]', null);
+  insert.run('quick-quarter', 'Synthetic quick quarter', 'quarterly', '', '["quick","task"]', null);
+  insert.run('quick-none', 'Synthetic quick, no stage', 'none', '', '["quick","task"]', null);
+  insert.run('standalone', 'Synthetic standalone', 'committed', '2030-04-15', '["task"]', null);
+  insert.run('deleted-quick', 'Synthetic deleted quick', 'weekly', '', '["quick","task"]', 5);
+  db.exec(readFileSync(`${directory}0012_quick_no_stage.sql`, 'utf8'));
+  const rows = db.prepare('SELECT id,stage,committed_week,revision FROM tasks ORDER BY id').all();
+  expect(rows).toEqual([
+    { id: 'deleted-quick', stage: 'weekly', committed_week: '', revision: 3 },
+    { id: 'quick-committed', stage: 'none', committed_week: '', revision: 4 },
+    { id: 'quick-none', stage: 'none', committed_week: '', revision: 3 },
+    { id: 'quick-quarter', stage: 'none', committed_week: '', revision: 4 },
+    { id: 'standalone', stage: 'committed', committed_week: '2030-04-15', revision: 3 },
+  ]);
+  // Each cleared task is a change both clients read again.
+  expect(db.prepare("SELECT resource_id FROM changes WHERE resource='tasks' ORDER BY resource_id").all()).toEqual(
+    expect.arrayContaining([{ resource_id: 'quick-committed' }, { resource_id: 'quick-quarter' }]),
+  );
+});
+
 test('planning fields are written by mask under the etag, replay exactly and refuse a stale etag', async () => {
   const task = await make({ title: 'Synthetic planned outcome', deadline: '2099-01-10' });
   expect(task).toMatchObject({ stage: 'none', area: 'unassigned', board_stage: 'none', missing_lead: true });
@@ -138,7 +168,7 @@ test('planning fields are written by mask under the etag, replay exactly and ref
   const written = await first.json<Task>();
   expect(written).toMatchObject({
     etag: '2',
-    // A Quick task's month reads as no stage; quick is a standalone action.
+    // A Quick task's month is stored and read as no stage; quick is a standalone action.
     stage: 'none',
     area: 'work',
     lead_days: 7,
@@ -155,6 +185,18 @@ test('planning fields are written by mask under the etag, replay exactly and ref
   expect(cleared).toMatchObject({ stage: 'none', planning_flags: ['parked'] });
   expect(cleared.lead_days ?? 0).toBe(0);
   expect(await read(cleared)).toEqual(cleared);
+  // A Quick task stores no stage at all: a commitment or a quarter written with it is none.
+  const quick = await saved(cleared, { planning_flags: ['quick'] });
+  for (const stage of ['committed', 'quarterly'])
+    expect(await saved(await read(quick), { stage })).toMatchObject({
+      stage: 'none',
+      planning_flags: ['quick', 'task'],
+    });
+  const stored = await harness.db
+    .prepare('SELECT stage,committed_week FROM tasks WHERE id=?')
+    .bind(quick.id)
+    .first<{ stage: string; committed_week: string }>();
+  expect(stored).toEqual({ stage: 'none', committed_week: '' });
 });
 
 test('a commitment reads as weekly the Sunday after its week, and a Saturday choice is for the next week', async () => {

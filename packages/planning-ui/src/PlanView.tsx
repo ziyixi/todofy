@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ListChecks } from 'lucide-react';
+import { Button } from '@ziyixi/ui-kit';
 import { effectiveArea } from './domain';
-import { committedOutcomes } from './planning-outcomes';
 import { boardLanes } from './review-lanes';
 import { planVisibility } from './plan-visibility';
 import type { CompletePlanningTask } from './CompleteTaskButton';
@@ -93,14 +94,15 @@ export function PlanView(props: PlanViewProps) {
   return (
     <section className="planning-view" ref={section}>
       <PlanToolbar
-        plan={plan}
         language={language}
         mode={mode}
         onMode={state.showMode}
         reviewing={reviewing}
         reviewButton={reviewButton}
         onReviewing={setReviewing}
-      />
+      >
+        {mode === 'review' && <AreaFilter language={language} areas={areas} shown={shownArea} onArea={setArea} />}
+      </PlanToolbar>
       {reviewing && (
         <WeeklyReview
           // Ticks belong to one week; a Sunday rollover starts the next week's list.
@@ -128,10 +130,7 @@ export function PlanView(props: PlanViewProps) {
         />
       )}
       {mode === 'review' ? (
-        <>
-          <AreaFilter language={language} areas={areas} shown={shownArea} onArea={setArea} />
-          <ReviewBoard {...displayed} lanes={lanes} area={shownArea} />
-        </>
+        <ReviewBoard {...displayed} lanes={lanes} area={shownArea} />
       ) : (
         <PlanningWeek
           {...displayed}
@@ -303,47 +302,55 @@ function useViewSync(
   useEffect(() => send(), [viewKey]);
 }
 
-/** Review and Week, the commitment counts, and the Weekly review button. */
+// ui: plan/toolbar
+/**
+ * One row, as on the Mac: Review or Week, the Review board's area filter, a hint on dragging and the Weekly review
+ * button. The commitment counts are the bets' meters above.
+ */
 function PlanToolbar({
-  plan,
   language,
   mode,
   onMode,
   reviewing,
   reviewButton,
   onReviewing,
+  children,
 }: {
-  plan: PlanState;
   language: Language;
   mode: 'review' | 'week';
   onMode: (mode: 'review' | 'week') => void;
   reviewing: boolean;
   reviewButton: RefObject<HTMLButtonElement | null>;
   onReviewing: (reviewing: boolean) => void;
+  children?: ReactNode;
 }) {
   const text = words(language);
-  const commitments = committedOutcomes(plan);
-  const count = (area: Area) => commitments.filter((task) => effectiveArea(task, plan.tasks) === area).length;
+  const zh = language === 'zh';
+  let hint = zh ? '把步骤拖到某一天' : 'Drag a step onto a day';
+  if (mode === 'review')
+    hint = zh ? '把卡片拖到别的栏，或拖进 Committed' : 'Drag a card to another lane, or onto Committed';
   return (
     <div className="planning-toolbar">
-      <div className="planning-view-tabs" role="tablist" aria-label={language === 'zh' ? '计划视图' : 'Planning view'}>
+      <div className="planning-view-tabs" role="tablist" aria-label={zh ? '计划视图' : 'Planning view'}>
         {(['review', 'week'] as const).map((value) => (
           <button key={value} role="tab" aria-selected={mode === value} onClick={() => onMode(value)}>
-            {language === 'zh' ? (value === 'review' ? '回顾' : '一周安排') : value === 'review' ? 'Review' : 'Week'}
+            {zh ? (value === 'review' ? '回顾' : '一周安排') : value === 'review' ? 'Review' : 'Week'}
           </button>
         ))}
       </div>
-      <span>
-        {count('work')}/5 {text.work.toLowerCase()} · {count('personal')}/3 {text.personal.toLowerCase()}
-      </span>
-      <button
+      {children}
+      <span className="planning-toolbar-hint">{hint}</span>
+      {/* ui: plan/review-button */}
+      <Button
         ref={reviewButton}
-        className="planning-label-button"
+        size="s"
+        kind={reviewing ? 'tint' : 'secondary'}
+        icon={<ListChecks size={14} />}
         aria-pressed={reviewing}
         onClick={() => onReviewing(!reviewing)}
       >
         {text.weeklyReview}
-      </button>
+      </Button>
     </div>
   );
 }

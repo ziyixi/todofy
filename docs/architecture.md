@@ -47,7 +47,7 @@ Cross-app traffic uses declared proto APIs/events/service bindings. Only these d
 | --- | --- |
 | `proto/` | IDL, generated types, wire codecs, HTTP transcoder/client |
 | `contracts/` | Consumer semantics, generated schemas, dependency-free rules and frozen compatibility fixtures |
-| `packages/` | Shared auth, the owner-app front door, planning UI, dates, model clients, backup copies and the ops run ledger, compiled into actual users |
+| `packages/` | Shared auth, the owner-app front door with its Status responses and metered Durable Object store, planning UI, dates, model clients, backup copies and the ops run ledger, compiled into actual users |
 | `tools/` | Build, test, configuration and operator tooling; never imported by shipped app source |
 
 When a second app needs the same code, it moves into `packages/` (runtime) or `tools/` (tests, build, deploy) instead
@@ -170,4 +170,5 @@ state remains unknown. Runtime allowlists and physical provenance remain separat
 Actions holds no SSH key or Kubernetes admin credential. It invokes the bounded daemon API, waits for ready and fresh
 physical evidence, and records actual success. Repair uses the accepted release, etag/plan fingerprint and a separate
 drain transaction; a clean check does not restart Pods. Secrets, PVCs, ledgers, pauses and existing resource identities
-are preserved. Host-entry recovery uses the reviewed bootstrap flow, not a general remote command API.
+are preserved. Host-entry recovery and the host converge (connector layout, pinned K3s and connector) use the reviewed
+bootstrap flow in an owner session, not a general remote command API.

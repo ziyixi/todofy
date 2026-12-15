@@ -12,7 +12,7 @@ import { NewsletterUiService } from '@ziyixi/proto/newsletter/ui/v1/newsletter_u
 import { toWire } from '@ziyixi/proto/wire-json';
 import type { Env } from '../src/env.ts';
 import { handleRequest } from '../src/http.ts';
-import { accessClaims, testIssuer, type TestIssuer } from './jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../tools/worker-test/jwt.mts';
 
 const ISSUER = 'https://synthetic.cloudflareaccess.com';
 const AUDIENCE = 'a'.repeat(64);

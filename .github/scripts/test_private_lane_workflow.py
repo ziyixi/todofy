@@ -104,6 +104,8 @@ class Workflow(unittest.TestCase):
         self.workflow = workflow_data(WORKFLOW)
         self.jobs = self.workflow["jobs"]
         self.ci = workflow_data(ROOT / ".github/workflows/ci.yml")
+        # The Deploy workflow releases Home from desired.json; the lane's redeploy uses the same recipe call.
+        self.deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")
 
     def runs(self, job, context, **options):
         """Whether Actions runs `job`, its status functions reading every job in its needs chain as GitHub does."""
@@ -178,7 +180,7 @@ class Workflow(unittest.TestCase):
                 "home": {"contents": "read"},
                 "home-artifact": {"contents": "read"},
                 # Exactly the permissions of ci.yml's Home deploy.
-                "home-deploy": self.ci["jobs"]["dashboard-deploy"]["permissions"],
+                "home-deploy": self.deploy["jobs"]["dashboard-deploy"]["permissions"],
                 "deferred": {},
                 "settle": {"contents": "read"},
             },
@@ -389,8 +391,9 @@ class Workflow(unittest.TestCase):
                     step["with"],
                     {
                         "source-root": f".lane/{side}",
-                        # One generator, this run's, for both sides: the digests differ only by the private commits.
-                        "generator-root": ".",
+                        # One generator, the run's source's, for both sides: the digests differ only by the private
+                        # commits.
+                        "generator-root": ".lane/source",
                         "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                         "output-file": "${{ runner.temp }}/" + catalogue,
                         "ops-policy-file": "${{ runner.temp }}/" + policy,
@@ -426,6 +429,35 @@ class Workflow(unittest.TestCase):
         self.assertIn("rm -rf .lane\n", cleanup["run"])
         for name in (*private_lane.HOME_FILES["r"], *private_lane.HOME_FILES["h"]):
             self.assertIn(f'"$RUNNER_TEMP/{name}"', cleanup["run"])
+
+    def test_home_compares_with_the_generator_of_the_source_home_is_deployed_from(self):
+        """Home's deploy writes its catalogue with the generator of the source it releases (worker-release.yml's
+        .release-source), so the comparison runs that source's generator, never the run's own newer one: a newer
+        generator's extra fields would make the digests differ where Home's deploy changes nothing, or hide a change."""
+        steps = self.steps("home")
+        checkout = next(step for step in steps if step.get("with", {}).get("path") == ".lane/source")
+        catalogues = [step for step in steps if step.get("uses") == "./.github/actions/private-catalog"]
+        self.assertEqual(checkout["uses"], CHECKOUT)
+        self.assertEqual(checkout["if"], "steps.plan.outputs.compare == 'true'")
+        self.assertEqual(
+            checkout["with"],
+            {"ref": "${{ needs.select.outputs.source }}", "path": ".lane/source", "persist-credentials": "false"},
+        )
+        # The same commit the lane builds Home's archive from and deploys Home with.
+        source = next(step for step in self.steps("home-artifact") if step.get("uses") == CHECKOUT)
+        self.assertEqual(source["with"]["ref"], checkout["with"]["ref"])
+        self.assertEqual(self.jobs["home-deploy"]["with"]["source_sha"], checkout["with"]["ref"])
+        release = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"]["release"]["steps"]
+        deployed = next(step for step in release if step.get("uses") == "./.github/actions/private-catalog")
+        self.assertEqual(deployed["with"]["generator-root"], deployed["with"]["source-root"])
+        # Both sides run it, after it is checked out, and the cleanup removes it with the private checkouts.
+        self.assertEqual(len(catalogues), 2)
+        for step in catalogues:
+            with self.subTest(source_root=step["with"]["source-root"]):
+                self.assertEqual(step["with"]["generator-root"], checkout["with"]["path"])
+                self.assertLess(steps.index(checkout), steps.index(step))
+        self.assertTrue(checkout["with"]["path"].startswith(".lane/"))
+        self.assertIn("rm -rf .lane\n", steps[-1]["run"])
 
     def test_the_cleanup_removes_the_checkouts_and_generated_files(self):
         cleanup = self.steps("home")[-1]["run"]
@@ -716,8 +748,8 @@ class Workflow(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("home-deploy", lane_context(**changes)))
         self.assertFalse(self.runs("home-deploy", lane_context(), cancelled=True))
-        # ci.yml's Home deploy recipe, from this run's archive, with main still here and CI green here required.
-        caller = self.ci["jobs"]["dashboard-deploy"]
+        # Deploy's Home deploy recipe, from this run's archive, with main still here and CI green here required.
+        caller = self.deploy["jobs"]["dashboard-deploy"]
         self.assertEqual(deploy["uses"], caller["uses"])
         self.assertEqual(deploy["secrets"], caller["secrets"])
         self.assertEqual(deploy["permissions"], caller["permissions"])
@@ -1041,25 +1073,38 @@ class Workflow(unittest.TestCase):
                         self.assertNotRegex(step["run"], r"inputs\.|github\.event")
 
     def test_every_checkout_is_the_runs_commit_or_its_source_without_credentials(self):
-        checkouts = 0
+        checkouts = []
         for name, job in self.jobs.items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("actions/checkout@"):
-                    checkouts += 1
-                    with self.subTest(job=name):
+                    path = step["with"].get("path", ".")
+                    checkouts.append((name, path))
+                    with self.subTest(job=name, path=path):
                         self.assertEqual(step["uses"], CHECKOUT)
-                        # The lane's own scripts come from the run's commit; Home's archive is built from the source.
-                        expected = (
-                            "${{ needs.select.outputs.source }}" if name == "home-artifact" else "${{ github.sha }}"
-                        )
+                        # The lane's own scripts come from the run's commit; Home's archive is built from the source,
+                        # and so is the generator the Home comparison runs.
+                        from_source = name == "home-artifact" or path == ".lane/source"
+                        expected = "${{ needs.select.outputs.source }}" if from_source else "${{ github.sha }}"
                         self.assertEqual(step["with"]["ref"], expected)
                         self.assertEqual(step["with"]["persist-credentials"], "false")
                         self.assertEqual(step["with"].get("submodules", "false"), "false")
-                        self.assertEqual(set(step["with"]) - {"ref", "persist-credentials", "fetch-depth"}, set())
+                        self.assertEqual(
+                            set(step["with"]) - {"ref", "persist-credentials", "fetch-depth", "path"}, set()
+                        )
                 elif "uses" in step and not step["uses"].startswith("./"):
                     self.assertRegex(step["uses"], r"^[\w./-]+@[0-9a-f]{40}$")
-        # select, admit, home, home-artifact and settle.
-        self.assertEqual(checkouts, 5)
+        # select, admit, home (the run's commit, then the source for its generator), home-artifact and settle.
+        self.assertEqual(
+            checkouts,
+            [
+                ("select", "."),
+                ("admit", "."),
+                ("home", "."),
+                ("home", ".lane/source"),
+                ("home-artifact", "."),
+                ("settle", "."),
+            ],
+        )
         self.assertNotIn("head_sha }}", WORKFLOW.read_text())
 
     def run_step(self, job, step_id, environment, *, real=False):

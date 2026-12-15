@@ -10,8 +10,6 @@ import {
   CanaryDelivery_State,
   CanaryDeliverySchema,
   CanaryProducerService,
-  ErrorCode,
-  ErrorCodeSchema,
   file_ops_v1_ops,
   GuardLevel,
   GuardStateSchema,
@@ -42,18 +40,18 @@ import { backupStatus, withBackupWrite } from './backup.ts';
 import { coordinatorRequest } from './capacity.ts';
 import { canaryActionID, requestDelivery } from './pipeline.ts';
 import { HttpError } from './security.ts';
-import { isCode, opsError, parseGuardInput, timestamp } from './ops-guard.ts';
+import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
-import { withSecretFingerprints } from '@ziyixi/ops-kit';
+import { OP_CATALOG_ERROR_CODES, opsCall, opsError, withSecretFingerprints } from '@ziyixi/ops-kit';
 
 type SeverityName = wire.Signal['severity'];
 export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
-const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
-/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
-export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
+/** Every Ops method rejects only with an ops-v1 code (getOpRun also with `not_found`); a bug or provider error, which
+ * may carry SQL or URLs, is `unavailable` (packages/ops-kit). */
+export { OP_CATALOG_ERROR_CODES, opsCall };
 const SEVERITY = wireEnum(SeveritySchema, Severity);
 const RANK: Record<SeverityName, number> = { critical: 0, warning: 1, info: 2 };
 /** The contract's bounds (proto/ops/v1/ops.proto), read where they are stated. */
@@ -89,17 +87,6 @@ function numbers(value: Record<string, unknown>, max: number): Record<string, nu
     if (isCode(key) && typeof item === 'number' && Number.isFinite(item)) out[key] = item;
   }
   return out;
-}
-/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or provider error (which may carry SQL
- * or URLs) is `unavailable`. */
-export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
-    // eslint-disable-next-line preserve-caught-error -- only the code crosses the binding; the cause may hold SQL or URLs
-    throw new Error(code);
-  }
 }
 /** The request of a binding method, read strictly with the contract's rules; anything else is invalid_input. */
 function request<T>(read: () => T): T {

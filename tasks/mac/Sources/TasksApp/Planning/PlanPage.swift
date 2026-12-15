@@ -22,13 +22,13 @@ struct PlanPage: View {
                 if !model.error.isEmpty { Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Plan…") }
                 WeeklyBets(counts: counts)
+                toolbar
                 if reviewing {
                     WeeklyReviewPanel(onPlanSteps: { id in
                         tab = "week"
                         selected = id
                     }, onClose: { reviewing = false })
                 }
-                toolbar
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
             }
             .pageColumn(Theme.boardWidth)
@@ -47,34 +47,24 @@ struct PlanPage: View {
             PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
                 : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
             Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                Button {
-                    reviewing.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checklist").font(.system(size: 11.5))
-                        Text("Weekly review")
-                    }
-                }
-                .buttonStyle(.kit(reviewing ? .tint : .secondary, small: true))
-                Button {
-                    Task { await model.load(week: model.week) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.kitIcon(size: 30))
-                .help("Refresh")
-                .accessibilityLabel("Refresh")
-                .disabled(model.loading)
+            Button {
+                Task { await model.load(week: model.week) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
             }
-            .fixedSize()
+            .buttonStyle(.kitIcon(size: 30))
+            .help("Refresh")
+            .accessibilityLabel("Refresh")
+            .disabled(model.loading)
             .padding(.top, 4)
         }
     }
 
-    /// Review or Week, the area filter (Review only) and a hint on dragging.
+    /// Review or Week, the area filter (Review only), a hint on dragging and Weekly review, whose checklist opens
+    /// under the row (the web's PlanToolbar).
     private var toolbar: some View {
         HStack(spacing: 12) {
+            // ui: plan/toolbar
             KitSegmented(selection: $tab, options: [("review", "Review"), ("week", "Week")], small: true)
                 .fixedSize()
             if tab == "review" {
@@ -93,6 +83,17 @@ struct PlanPage: View {
                 Text(tab == "review" ? "Drag a card to another lane, or onto Committed" : "Drag a step onto a day")
                     .font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
             }
+            // ui: plan/review-button
+            Button {
+                reviewing.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "checklist").font(.system(size: 11.5))
+                    Text("Weekly review")
+                }
+            }
+            .buttonStyle(.kit(reviewing ? .tint : .secondary, small: true))
+            .fixedSize()
         }
     }
 
@@ -117,6 +118,7 @@ struct PlanPage: View {
     }
 }
 
+// ui: plan/lanes
 /// One Review lane: a tinted column of cards, and a drop that moves a card here (a stage, or Parked).
 struct ReviewLane: View {
     @Environment(\.compactPage) private var compact
@@ -186,6 +188,7 @@ enum OutcomeMoves {
     }
 }
 
+// ui: plan/cards
 /// A Review card: title, area edge, steps, deadline and readiness; it drags, and its menu moves it between lanes.
 struct OutcomeCard: View {
     @Environment(AppModel.self) private var app
@@ -261,26 +264,21 @@ struct OutcomeCard: View {
     }
 
     private var meta: some View {
-        let steps = PlanLogic.steps(of: task, in: model.tasks)
+        let steps = PlanLogic.steps(of: task, in: model.tasks).filter { !$0.completed }
+        let planned = model.plannedThisWeek
         var parts: [Text] = []
         if lane == "parked", PlanLogic.ready(task, today: model.today) {
             parts.append(Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundColor(Palette.warn))
         }
-        if !steps.isEmpty {
-            parts.append(Text("\(steps.filter(\.completed).count) of \(steps.count) steps"))
-        }
+        // The steps line both clients write (UiSpec.planCardSteps, fixtures/ui.json planCard), then the deadline.
+        parts.append(Text(UiSpec.planCardSteps(steps.count, planned: steps.filter { planned.contains($0.id) }.count,
+                                               noArea: PlanLogic.effectiveArea(task, model.byId).isEmpty)))
         if !task.deadline.isEmpty {
             parts.append(Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
                 .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted))
         }
         if !task.keyResultTitle.isEmpty { parts.append(Text(Image(systemName: "target")) + Text(" \(task.keyResultTitle)")) }
-        return Group {
-            if parts.isEmpty {
-                Text(PlanLogic.effectiveArea(task, model.byId).isEmpty ? "Area not set" : "No steps yet")
-            } else {
-                parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
-            }
-        }
+        return parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
         .font(.system(size: 12))
         .foregroundStyle(Palette.muted)
         .lineLimit(2)
@@ -321,7 +319,7 @@ private struct OutcomeMenu: View {
             KitMenuRow(title: "Mark waiting", icon: "hourglass") { run { await model.updatePlanning(task, flags: ["waiting": true]) } }
             // feature: plan.dependencies
             // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
-            // loaded task (one picker on the Mac; the web has a second copy in Plan's own editor).
+            // loaded task, as on the web.
             KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") { run { await app.openTask(task.id) } }
             KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") { run { await app.openTask(task.id) } }
         }
@@ -334,6 +332,7 @@ private struct OutcomeMenu: View {
 }
 
 // feature: plan.weekly-bets
+// ui: plan/bets
 /// This week's bets (WeeklyGoals): Work and Personal side by side in one card, each a line of text with an optional
 /// key result and, on Plan, how many of the area's commitment slots the week uses.
 struct WeeklyBets: View {
@@ -471,6 +470,7 @@ struct PlanWeek: View {
         }
     }
 
+    // ui: plan/week.committed
     private func commitments(_ outcome: TaskItem?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Committed").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
@@ -520,7 +520,7 @@ struct PlanWeek: View {
             if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
             // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep). A Standalone or
             // Quick commitment is one action of its own, so it takes no new steps.
-            if !PlanLogic.has(outcome, "task") { AddStepRow(outcome: outcome).id(outcome.id) }
+            if PlanLogic.takesSteps(outcome) { AddStepRow(outcome: outcome).id(outcome.id) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -546,6 +546,7 @@ struct PlanWeek: View {
     }
 }
 
+// ui: plan/steps.order
 /// One open step under Next steps, a whole-width card: its grip, title, day and estimate, Complete, and Delete on
 /// hover. It drags as a lifted copy of the whole card onto a day, or onto a sibling step to take that place (a line
 /// shows where); the card left behind is a dashed origin. Once planned this week it shows the day and stays put.
@@ -613,6 +614,7 @@ private struct StepCard: View {
 }
 
 // feature: plan.add-steps
+// ui: plan/steps.add
 /// Next steps' last row (AddStep): Todoist's own "Add step" row, which opens a one-line input in its place with the
 /// new step's time beside it (30 min unless another is chosen). Return adds the typed lines as steps of the
 /// commitment, clears the input and keeps it open for the next; Return with nothing typed, Escape or Cancel closes
@@ -696,6 +698,7 @@ enum StepMenu {
 }
 
 // feature: plan.quick-tray
+// ui: plan/quick
 /// The week's Quick tasks (QuickTasks), a quiet line under Next steps: one-line cards that drag onto a day as a step
 /// does; "N more" shows the rest. Nothing shows without one.
 struct QuickTray: View {
@@ -776,6 +779,7 @@ struct QuickTray: View {
 }
 
 // feature: plan.day-queue
+// ui: plan/week.days
 /// One day of the planning week: a tinted column with its queue and estimates; drop a step here; remove one.
 struct PlanDay: View {
     @Environment(AppModel.self) private var app
@@ -841,6 +845,7 @@ struct PlanDay: View {
     }
 }
 
+// ui: plan/week.step-outcome
 /// A step planned on a day: a small white card that drags to another day or to another place in its day; × takes
 /// it off.
 private struct DayItem: View {

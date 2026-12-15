@@ -1,0 +1,552 @@
+# The screens both Tasks clients draw, and the files that draw each one: the web app (tasks/web with
+# packages/planning-ui) and the Mac app (tasks/mac). features.toml says WHAT each client can do; this file keeps HOW it
+# looks and behaves in step (tasks/AGENTS.md, rule TASKS-UI-PARITY).
+#
+# - [[screen]]: id, title, and each client's files (globs allowed). ui_lock.json holds a fingerprint of each side.
+#   check_ui.py (//tasks/parity:check) fails when one side of a screen changed and the other did not: change the other
+#   client in the same PR, or record why the change belongs to one client
+#   (`python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'`). When both changed, record it with
+#   `--write-lock`.
+# - [[screen.element]]: id and title of a part of the screen (a field, a line, a button). Both clients mark the code
+#   that draws it with a comment `ui: <screen>/<element>`. `only = "web" | "mac"` with why: one client by nature.
+#   `todo = "web" | "mac"` with why: a client that does not draw it yet; ui_todo_baseline.json lists today's todos and
+#   only shrinks (`--write-baseline` after closing one).
+# - [only]: files of one client that draw nothing the other has (the phone layout, the menu bar, Shortcuts).
+# - [shared]: each client's data, state and helpers, which draw nothing. What every screen shares and does draw is a
+#   screen of its own: `shell` (window, sidebar frame, dialog frame, notices) and `kit` (the controls: the component
+#   library packages/ui-kit on the web, Views/Kit on the Mac, paired component by component in
+#   packages/ui-kit/components.toml), so a change to only them is checked like any screen.
+# Every source file of both clients is in one of these, so a new screen cannot slip past.
+# Facts both clients must use (dialog sizes, notice times, menu order, date labels) are in fixtures/ui.json, which both
+# test suites read, like the behaviour fixtures.
+
+[[screen]]
+id = "lists"
+title = "List pages: header, groups, rows, quick edit, selection, drag, Upcoming board, completed history, sidebar"
+web = [
+  "tasks/web/src/components/TaskWorkspace.tsx",
+  "tasks/web/src/components/TaskList.tsx",
+  "tasks/web/src/components/TaskRow.tsx",
+  "tasks/web/src/components/TaskTreeRow.tsx",
+  "tasks/web/src/components/TaskTreeParts.tsx",
+  "tasks/web/src/components/TaskMetadata.tsx",
+  "tasks/web/src/components/TaskQuickEdit.tsx",
+  "tasks/web/src/components/TaskSelectionBar.tsx",
+  "tasks/web/src/components/TaskDrag.tsx",
+  "tasks/web/src/components/UpcomingBoard.tsx",
+  "tasks/web/src/components/CompletedHistory.tsx",
+  "tasks/web/src/components/Sidebar.tsx",
+  "tasks/web/src/components/SidebarResize.tsx",
+  "tasks/web/src/components/task-metadata.css",
+  "tasks/web/src/components/task-tree.css",
+  "tasks/web/src/components/task-quick-edit.css",
+  "tasks/web/src/components/task-selection.css",
+  "tasks/web/src/components/task-drag.css",
+  "tasks/web/src/components/upcoming-board.css",
+  "tasks/web/src/components/sidebar.css",
+  "tasks/web/src/components/sidebar-resize.css",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Views/TaskListPage.swift",
+  "tasks/mac/Sources/TasksApp/Views/TaskRows.swift",
+  "tasks/mac/Sources/TasksApp/Views/QuickEdit.swift",
+  "tasks/mac/Sources/TasksApp/Views/Sidebar.swift",
+]
+
+[[screen.element]]
+id = "header.subtitle"
+title = "Under the page title: the weekday and date, and how many open tasks the list holds"
+
+[[screen.element]]
+id = "header.display"
+title = "Display: one button opening a panel with Show completed tasks and Sort by"
+
+[[screen.element]]
+id = "header.refresh"
+title = "Select and Refresh as icon buttons at the end of the title row"
+
+[[screen.element]]
+id = "group.heading"
+title = "Group headings with their count; Overdue and past days in the overdue red"
+
+[[screen.element]]
+id = "row.date"
+title = "A row's date in its tone (overdue, today, tomorrow; quiet after) and a timed task's time on 24 hours"
+
+[[screen.element]]
+id = "row.meta"
+title = "One metadata line: date, repeat, children done, estimate, planning tags, then the labels in their colours"
+
+[[screen.element]]
+id = "row.quick-edit"
+title = "Quick edit opens in place of the row"
+
+[[screen.element]]
+id = "selection.bar"
+title = "The selection bar: count, date, priority, move, complete and delete for the selected tasks"
+
+[[screen.element]]
+id = "upcoming.board"
+title = "Upcoming as a board of day columns, a week at a time"
+
+[[screen.element]]
+id = "completed.history"
+title = "Completed history under the list"
+
+[[screen.element]]
+id = "sidebar.projects"
+title = "Projects in the sidebar as coloured dots, children indented"
+
+[[screen]]
+id = "task.details"
+title = "Task details, a new task and a step's details: the centred dialog and its fields and pickers"
+web = [
+  "tasks/web/src/components/TaskDialog.tsx",
+  "tasks/web/src/components/TaskDialogHeader.tsx",
+  "tasks/web/src/components/TaskFields.tsx",
+  "tasks/web/src/components/TaskPlanningFields.tsx",
+  "tasks/web/src/components/TaskChildren.tsx",
+  "tasks/web/src/components/TaskChildRow.tsx",
+  "tasks/web/src/components/TaskDependencyFields.tsx",
+  "tasks/web/src/components/TaskDescription.tsx",
+  "tasks/web/src/components/DescriptionMarkdown.tsx",
+  "tasks/web/src/components/ProjectPicker.tsx",
+  "tasks/web/src/components/PriorityPicker.tsx",
+  "tasks/web/src/components/LabelPicker.tsx",
+  "tasks/web/src/components/GoalPicker.tsx",
+  "tasks/web/src/components/StartAheadPicker.tsx",
+  "tasks/web/src/components/task-dialog.css",
+  "tasks/web/src/components/task-dialog-header.css",
+  "tasks/web/src/components/task-children.css",
+  "tasks/web/src/components/task-planning.css",
+  "tasks/web/src/components/property-pickers.css",
+  "tasks/web/src/components/label-picker.css",
+  "tasks/web/src/components/goal-picker.css",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Views/TaskEditor.swift",
+  "tasks/mac/Sources/TasksApp/Views/Pickers.swift",
+  "tasks/mac/Sources/TasksApp/Views/StartAheadField.swift",
+]
+
+[[screen.element]]
+id = "header"
+title = "The dialog's header: the project and section as a breadcrumb (· New task for a new one), the … menu and Close"
+
+[[screen.element]]
+id = "properties"
+title = "The side column's rows in the shared order (fixtures/ui.json details.properties)"
+
+[[screen.element]]
+id = "start-ahead"
+title = "Start ahead shows only once the task has a deadline"
+
+[[screen.element]]
+id = "priority"
+title = "Priority as a row of P1 to P4 flags in their colours"
+
+[[screen.element]]
+id = "planning"
+title = "Planning: one folding group of rows (fixtures/ui.json details.planning) under a summary line"
+
+[[screen.element]]
+id = "description"
+title = "The description rendered as markdown; a double-click edits it, links still open"
+
+[[screen.element]]
+id = "children"
+title = "Steps and Subtasks with an n of m count and a progress bar"
+
+[[screen.element]]
+id = "children.add"
+title = "Add step and Add subtask on their headings; a Standalone or Quick task offers no Add step (fixture execution takesSteps)"
+
+[[screen.element]]
+id = "dependencies"
+title = "Depends on: one line per task, and Add"
+
+[[screen.element]]
+id = "new-task"
+title = "A new task opens in the same two-column dialog as an existing one"
+
+[[screen.element]]
+id = "step"
+title = "A step's details: the narrow dialog with only Date and Estimate rows"
+
+[[screen.element]]
+id = "step.parent"
+title = "A step's header links back to its task (↑ and the task's title)"
+
+[[screen]]
+id = "date.panel"
+title = "The date panel: typed date, shortcuts, month, time and repeat"
+web = [
+  "tasks/web/src/components/SchedulePicker.tsx",
+  "tasks/web/src/components/DateCalendar.tsx",
+  "tasks/web/src/components/RecurrencePicker.tsx",
+  "tasks/web/src/components/recurrence-picker.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/Views/DatePanel.swift"]
+
+[[screen.element]]
+id = "input"
+title = "A typed date at the top of the panel"
+
+[[screen.element]]
+id = "shortcuts"
+title = "Shortcuts with their weekday (fixtures/ui.json datePanel.shortcuts)"
+
+[[screen.element]]
+id = "tones"
+title = "Dates in their tone: overdue red, today green, tomorrow violet, later purple"
+
+[[screen.element]]
+id = "month"
+title = "The month grid with its month switcher"
+
+[[screen.element]]
+id = "time"
+title = "Time under the month: the shared times (fixtures/ui.json datePanel.times) and Other"
+
+[[screen.element]]
+id = "repeat"
+title = "Repeat open under the time: every N days, weeks, months or years, the weekdays, from completion"
+
+[[screen.element]]
+id = "field"
+title = "The date field: the date (and time) in its tone, its repeat rule after it, Add date or Add deadline when empty"
+
+[[screen]]
+id = "task.menu"
+title = "A task's menu (right-click and the row's More button) and its delete confirmation"
+web = [
+  "tasks/web/src/components/TaskMenu.tsx",
+  "tasks/web/src/components/DeleteChoice.tsx",
+  "tasks/web/src/components/task-menus.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/Views/TaskMenu.swift"]
+
+[[screen.element]]
+id = "captions"
+title = "Date and Priority captions over the two icon strips"
+
+[[screen.element]]
+id = "dates"
+title = "The date strip in the shared order (fixtures/ui.json taskMenu.dates), with No date"
+
+[[screen.element]]
+id = "priority"
+title = "The priority flags strip"
+
+[[screen.element]]
+id = "items"
+title = "The items in the shared order (fixtures/ui.json taskMenu.items), with Open details"
+
+[[screen.element]]
+id = "deadline"
+title = "Deadline shows the task's deadline, or Add deadline… without one"
+
+[[screen.element]]
+id = "delete"
+title = "Delete asks Delete task? and quotes the task's title"
+
+[[screen.element]]
+id = "confirm"
+title = "A confirmation is a small glass card: the bold question and the message in its body, then Cancel and the action"
+
+[[screen]]
+id = "catalog"
+title = "Labels & filters, archived projects, and the project, section, label and filter editors"
+web = [
+  "tasks/web/src/components/CatalogView.tsx",
+  "tasks/web/src/components/CatalogEditor.tsx",
+  "tasks/web/src/components/CatalogMenu.tsx",
+  "tasks/web/src/components/ColorPicker.tsx",
+  "tasks/web/src/components/color-detail.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/Views/CatalogViews.swift"]
+
+[[screen.element]]
+id = "groups"
+title = "Filters first, then Labels, each heading with its count"
+
+[[screen.element]]
+id = "editor"
+title = "The project, section, label and filter editor"
+
+[[screen]]
+id = "plan"
+title = "Plan: weekly bets, the review board, the week, next steps, Quick tasks, the weekly review and Plan's editors"
+web = [
+  "tasks/web/src/PlanningPage.tsx",
+  "packages/planning-ui/src/PlanView.tsx",
+  "packages/planning-ui/src/ReviewBoard.tsx",
+  "packages/planning-ui/src/PlanningWeek.tsx",
+  "packages/planning-ui/src/PlanningCalendar.tsx",
+  "packages/planning-ui/src/WeeklyGoals.tsx",
+  "packages/planning-ui/src/BetGoal.tsx",
+  "packages/planning-ui/src/BetText.tsx",
+  "packages/planning-ui/src/QuickTasks.tsx",
+  "packages/planning-ui/src/AddStep.tsx",
+  "packages/planning-ui/src/WeeklyReview.tsx",
+  "packages/planning-ui/src/LeadSelect.tsx",
+  "packages/planning-ui/src/CompleteTaskButton.tsx",
+  "packages/planning-ui/src/FullTitle.tsx",
+  "packages/planning-ui/src/StatusMarks.tsx",
+  "packages/planning-ui/src/planner.css",
+  "packages/planning-ui/src/planning-board.css",
+  "packages/planning-ui/src/planning-week.css",
+  "packages/planning-ui/src/review-board.css",
+  "packages/planning-ui/src/weekly-goals.css",
+  "packages/planning-ui/src/weekly-review.css",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Planning/PlanPage.swift",
+  "tasks/mac/Sources/TasksApp/Planning/WeeklyReview.swift",
+]
+
+[[screen.element]]
+id = "bets"
+title = "This week's bets as cards, each with its n of m progress and Link a goal"
+
+[[screen.element]]
+id = "toolbar"
+title = "One row: Review or Week, and the area filters"
+
+[[screen.element]]
+id = "review-button"
+title = "Weekly review at the end of the toolbar row (Refresh alone beside the title); its checklist opens under the row"
+
+[[screen.element]]
+id = "cards"
+title = "An outcome card: an area bar, the title, then its steps line (fixtures/ui.json planCard: No steps yet, N steps · M planned) and deadline"
+
+[[screen.element]]
+id = "lanes"
+title = "Review lanes that take a dragged outcome"
+
+[[screen.element]]
+id = "week.committed"
+title = "Week: the Committed list on the left, the chosen outcome's Next steps on the right"
+
+[[screen.element]]
+id = "week.days"
+title = "Seven day columns of planned steps"
+
+[[screen.element]]
+id = "week.step-outcome"
+title = "A day's step names the outcome it serves, with its time or estimate"
+
+[[screen.element]]
+id = "steps.add"
+title = "Add steps: a row that opens a field (Esc, Cancel or an empty Return closes it)"
+
+[[screen.element]]
+id = "steps.order"
+title = "Next steps drag into order with an insert line, and a step can be deleted"
+
+[[screen.element]]
+id = "quick"
+title = "The Quick tasks tray"
+
+[[screen.element]]
+id = "review"
+title = "The weekly review"
+
+[[screen]]
+id = "focus"
+title = "Focus: the timer, the day's queue, time records, and the small timer shown on every page"
+web = [
+  "packages/planning-ui/src/FocusView.tsx",
+  "packages/planning-ui/src/FocusHero.tsx",
+  "packages/planning-ui/src/FocusBlock.tsx",
+  "packages/planning-ui/src/FocusEntries.tsx",
+  "packages/planning-ui/src/MiniTimer.tsx",
+  "packages/planning-ui/src/focus.css",
+  "packages/planning-ui/src/mini-timer.css",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Planning/FocusPage.swift",
+  "tasks/mac/Sources/TasksApp/Planning/FocusBar.swift",
+]
+
+[[screen.element]]
+id = "hero"
+title = "The running step in a large card above the day: timer ring and clock, In focus or Paused, the step's task, Pause, Done and Stop; before a session, the day's first step with Start"
+
+[[screen.element]]
+id = "settings"
+title = "Timer length and Pause when away"
+
+[[screen.element]]
+id = "queue"
+title = "Up next: the day's queue, each with Start"
+
+[[screen.element]]
+id = "records"
+title = "Time records, and Add record"
+
+[[screen.element]]
+id = "mini-timer"
+title = "The small timer on other pages: a glass bar at the bottom centre with ring, title, time, Pause, Stop and Open Focus (the web keeps it on Focus too, for its mini timer window toggle)"
+
+[[screen]]
+id = "mail"
+title = "Mail: summaries, the opened mail, Create task, Delete, and the mail categories"
+web = [
+  "tasks/web/src/MailPage.tsx",
+  "tasks/web/src/components/MailRow.tsx",
+  "tasks/web/src/mail.css",
+  "packages/planning-ui/src/MailCategories.tsx",
+  "packages/planning-ui/src/mail-categories.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/Planning/MailPage.swift"]
+
+[[screen.element]]
+id = "row"
+title = "A summary row: envelope or check tile, title, brief, received time (fixture mailReceived); quick Create task and Delete take the time's place on hover"
+
+[[screen.element]]
+id = "open"
+title = "An opened mail as a card: summary, Make it a task with one button per category, Delete"
+
+[[screen.element]]
+id = "categories"
+title = "The mail categories editor"
+
+[[screen]]
+id = "goals"
+title = "Goals: objectives, key results, progress, milestones, related tasks and the key result editor"
+web = [
+  "tasks/web/src/GoalsPage.tsx",
+  "tasks/web/src/components/GoalDefinition.tsx",
+  "tasks/web/src/components/GoalEditor.tsx",
+  "tasks/web/src/components/GoalProgress.tsx",
+  "tasks/web/src/components/GoalRelatedTasks.tsx",
+  "tasks/web/src/goals.css",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Planning/GoalsPage.swift",
+  "tasks/mac/Sources/TasksApp/Planning/GoalSupport.swift",
+  "tasks/mac/Sources/TasksApp/Planning/GoalEditor.swift",
+]
+
+[[screen.element]]
+id = "year"
+title = "The year switch beside the page title; Manage goals (with Edit key result) then Refresh on the right"
+
+[[screen.element]]
+id = "results"
+title = "Key results as a row of cards with progress rings (an outcome's milestones, else its kind's icon)"
+
+[[screen.element]]
+id = "support"
+title = "Tasks supporting this goal with their count, each with its completion, Review lane stage (Committed, This week) and Open; Steps opens a task's steps with their estimates; More tasks, Arrange in Plan"
+
+[[screen.element]]
+id = "support.add"
+title = "Add task for this goal: a new task in the details dialog with the key result chosen"
+
+[[screen.element]]
+id = "support.add-step"
+title = "Add step on a supporting task's row (on hover; not for a Standalone or Quick task): opens its steps with a field, Return adds one of 30 minutes, Escape or Cancel closes"
+
+[[screen.element]]
+id = "notes"
+title = "Progress notes, written in markdown"
+
+[[screen.element]]
+id = "milestones"
+title = "Milestones of a key result"
+
+[[screen.element]]
+id = "editor"
+title = "The objective and key result editor"
+
+[[screen]]
+id = "gtd"
+title = "GTD: overview, completion and time"
+web = ["tasks/web/src/GtdPage.tsx", "tasks/web/src/gtd/*.tsx", "tasks/web/src/gtd.css", "tasks/web/src/gtd/gtd-time.css"]
+mac = ["tasks/mac/Sources/TasksApp/Planning/GtdPage.swift"]
+
+[[screen.element]]
+id = "metrics"
+title = "The metric strip in a card, per view (fixture gtdMetrics); planned counts n of m with a bar when any, a dash with no plan history"
+
+[[screen.element]]
+id = "progress"
+title = "Task progress, each task with its steps done"
+
+[[screen.element]]
+id = "completion"
+title = "Completion: completed per day and the completed list"
+
+[[screen.element]]
+id = "time"
+title = "Time: recorded, routines, work, personal, minutes per day"
+
+[[screen]]
+id = "settings"
+title = "Reminder settings (the web's Notifications dialog, the Mac's Settings window)"
+web = ["tasks/web/src/components/NotificationsDialog.tsx", "tasks/web/src/components/notifications.css"]
+mac = ["tasks/mac/Sources/TasksApp/App/SettingsView.swift"]
+
+[[screen]]
+id = "shell"
+title = "The app shell: the window and its sidebar frame, page columns, the dialogs' frame and the notices, and Plan and Focus' page frame"
+web = [
+  "tasks/web/src/App.tsx",
+  "tasks/web/src/styles.css",
+  "tasks/web/src/components/Dialog.tsx",
+  "packages/planning-ui/src/App.tsx",
+  "packages/planning-ui/src/styles.css",
+]
+mac = ["tasks/mac/Sources/TasksApp/App/RootView.swift", "tasks/mac/Sources/TasksApp/Views/Theme.swift"]
+
+[[screen]]
+id = "kit"
+title = "The controls every screen is drawn with: buttons, fields, choices, menus, popovers, dialogs, notices (packages/ui-kit/components.toml pairs each with its Mac type)"
+web = ["packages/ui-kit/src/*.tsx", "packages/ui-kit/src/kit.css", "packages/ui-kit/src/words.ts"]
+mac = ["tasks/mac/Sources/TasksApp/Views/Kit/*.swift"]
+
+[only]
+# The phone layout, Web Push, the browser tab and the error page; the menu bar, Shortcuts, the widget data and
+# self-update.
+web = [
+  "tasks/web/src/components/ErrorBoundary.tsx",
+  "tasks/web/src/components/PhoneTabBar.tsx",
+  "tasks/web/src/components/QuickAddSheet.tsx",
+  "tasks/web/src/components/quick-add-sheet.css",
+  "tasks/web/src/phone.css",
+  "tasks/web/src/phone.ts",
+  "tasks/web/src/push.ts",
+  "tasks/web/src/outdated.ts",
+  "tasks/web/src/launch.ts",
+  "tasks/web/src/titlebar.tsx",
+  "tasks/web/src/usePullToRefresh.ts",
+  "tasks/web/src/useRowSwipe.ts",
+  "packages/planning-ui/src/picture-in-picture.ts",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/App/MenuBarView.swift",
+  "tasks/mac/Sources/TasksApp/App/NativeSurfaces.swift",
+  "tasks/mac/Sources/TasksApp/App/TasksApp.swift",
+  "tasks/mac/Sources/TasksApp/App/PreviewSnapshots.swift",
+  "tasks/mac/Sources/TasksApp/Intents/TasksIntents.swift",
+]
+
+[shared]
+# Data, state and helpers, which draw nothing (check_ui.py refuses a view, markup or a stylesheet here): their behaviour
+# is pinned by fixtures/ (both test suites).
+web = [
+  "tasks/web/src/main.tsx",
+  "tasks/web/src/*.ts",
+  "tasks/web/src/gtd/model.ts",
+  "packages/planning-ui/src/*.ts",
+  "packages/ui-kit/src/*.ts",
+]
+mac = [
+  "tasks/mac/Sources/TasksApp/Model/*.swift",
+  "tasks/mac/Sources/TasksApp/Planning/PlanningModel.swift",
+  "tasks/mac/Sources/TasksApp/Planning/IdleWatcher.swift",
+]

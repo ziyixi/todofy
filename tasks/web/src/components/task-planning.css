@@ -1,57 +1,81 @@
 .task-planning-fields {
-  margin: 20px 0 0;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--line);
+  margin: 18px 0 0;
 }
-.task-planning-selects {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  margin-bottom: 14px;
-}
-.task-planning-select {
-  min-width: 0;
-  display: grid;
-  gap: 5px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.task-planning-select[data-off] .task-planning-label {
-  opacity: 0.5;
-}
-.task-planning-label {
+/* The fold line and each row (the Mac app's PropertyRow): a 112 px name column, then the control, whose own
+   padding hangs into the name's margin. */
+.task-planning-fold,
+.task-planning-row {
   display: flex;
   align-items: center;
+  min-height: 34px;
+  font-size: 13px;
+  color: var(--subtle);
+}
+.task-planning-fold {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.task-planning-fold > svg {
+  flex: none;
+  color: var(--pc-tick);
+}
+.task-planning-row-label {
+  display: inline-flex;
+  flex: 0 0 112px;
+  align-items: center;
   gap: 9px;
-}
-.task-planning-label > svg {
-  color: var(--muted);
-  stroke-width: 1.6;
-}
-.task-planning-select-control {
-  display: flex;
-  margin-left: 25px;
-}
-.task-planning-select-control .pc-select {
-  flex: 1;
   min-width: 0;
 }
+.task-planning-row-label > svg {
+  flex: none;
+  width: 15px;
+  stroke-width: 1.6;
+}
+.task-planning-row[data-off] .task-planning-row-label {
+  opacity: 0.5;
+}
+.task-planning-summary {
+  min-width: 0;
+  padding-right: 6px;
+  overflow: hidden;
+  color: var(--pc-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-planning-rows {
+  margin-left: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+.task-planning-row-value {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin-left: -8px;
+  color: var(--pc-fg);
+}
+.task-planning-row-value > .pc-seg,
+.task-planning-row-value > .pc-toggle {
+  margin-left: 8px;
+}
+.task-planning-row-value > .pc-select {
+  font-size: 13px;
+}
+.task-planning-row .pc-toggle {
+  gap: 0;
+}
 .task-planning-flags {
-  margin: -6px 0 14px 25px;
+  margin: 0 0 0 8px;
 }
 .task-planning-flags button {
   display: inline-flex;
   padding: 0;
   color: var(--muted);
-}
-.task-planning-fields .task-execution {
-  --plus-accent: var(--accent);
-  --plus-line: var(--line);
-  padding-bottom: 16px;
-}
-.task-planning-fields .task-execution-title,
-.task-planning-fields .task-execution-routine {
-  font-size: 14px;
 }
 .start-ahead-field {
   display: grid;
@@ -88,6 +112,19 @@
   margin: 0 0 9px;
   font-size: 13px;
   font-weight: 600;
+}
+.task-dependencies-none {
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.task-dependency-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
 }
 .task-dependency-row {
   display: flex;

@@ -227,6 +227,7 @@ function CatalogDeleteConfirm({
 
 // feature: catalog.edit
 // feature: catalog.delete
+// ui: catalog/editor
 export function CatalogEditor({
   kind,
   item,

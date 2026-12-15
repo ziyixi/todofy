@@ -167,7 +167,11 @@ that still loads `source_audit_files` from `sources.bzl` (one added on an older 
 such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
 `//.github/scripts:audit_test` runs as four shards on the runner's cores (`shard_count` in its BUILD): `bazel_test.py`
 deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
-itself. One serial run took about 190 s and finished last in most branch runs; the shards take about 55 s.
+itself. One serial run took about 190 s and finished last in most branch runs; the shards take about 55 s. A
+`unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard with no case
+fails), as `//packages/research-datasets/tests:test_events` is over two shards, and `//proto/scripts:rules_selftest`
+runs every fourth case of `rules-selftest.sh` in each of its four shards. A test that runs too close to its timeout or
+holds up the branch runs is split this way, never given a longer timeout.
 
 ## Setup and dependencies
 
@@ -247,8 +251,9 @@ the default unconfigured input deliberately fails when someone tries to build a 
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,
 fixtures, config and tools; whole-Worker runtime tests depend on the whole Worker they execute, and their harnesses
-share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it). Tests keep their
-original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
+share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it), whose
+synthetic Access issuer the unit suites list as data too; the apps' deploy wrapper and committed-config tests share the
+cases of `//tools/cloud-config/tests:app_cases` the same way. Tests keep their original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
 raw developer materialization and Python wheels consume those providers rather than running another generator.
 
 ## CI and caches
