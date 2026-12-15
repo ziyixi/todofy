@@ -262,7 +262,7 @@ def doc_region(catalog: Catalog) -> str:
             "见 [发布配方](../tools/cloud-release/README.md)），"
         ),
         (
-            "所以新账户上 CI 的发布顺序不受服务绑定限制。"
+            "所以新账户上 Deploy 的发布顺序不受服务绑定限制。"
             "按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前："
         ),
         "",
