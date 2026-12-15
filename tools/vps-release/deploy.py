@@ -170,6 +170,7 @@ class Deployment:
         # The checks above leave `digests` None exactly when resuming.
         if digests is None:
             release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
+            rolled_back(release)
             targets = self.frozen_targets(release, sha, name)
             if release.phase in {"held", "failed"}:
                 release = self.call_as(
@@ -198,6 +199,7 @@ class Deployment:
         # stopped with is the failure only if it is still stopped when the budget ends.
         stopped = None
         while True:
+            rolled_back(release)
             self.validate(release, name, targets)
             stopped = (release.error_code or "RELEASE_HELD") if release.phase in {"held", "failed"} else None
             if release.phase == "ready":
@@ -322,6 +324,13 @@ class Deployment:
             target = expected.get(actual.workload_key)
             if target is None or actual != target:
                 raise ReleaseFailure("RELEASE_ACKNOWLEDGEMENT_INVALID")
+
+
+def rolled_back(release: pb.Release) -> None:
+    """A release the daemon sent back to the previous ready images (platform/intent.toml `rollback_after`) runs those
+    images under this commit's identity: this commit is not released again, and a create of it answers with that."""
+    if release.error_code == "RELEASE_ROLLED_BACK":
+        raise ReleaseFailure("RELEASE_ROLLED_BACK")
 
 
 def main() -> int:

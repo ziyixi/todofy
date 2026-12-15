@@ -1,14 +1,18 @@
 # The VPS runtime's declared desired state. The release daemon (platform-runtime) converges toward it on every tick: it
 # compares what it observes with this file and takes the next step itself. A blocked release continues by itself after
-# `retry_seconds`, and the remedies below run without a person; nothing waits for a manual resume. Deploy names the
-# revision to converge to on the deploy-state ledger (rollout.json), which the daemon also pulls. The image bakes this
-# file beside the package (personal_cloud/intent.toml); src/personal_cloud/deployment/intent.py reads it, README
-# "Convergence" explains it.
+# `retry_seconds` (or goes back to the previous ready images after `rollback_after` continuations), and the remedies
+# below run without a person; nothing waits for a manual resume. Deploy names the revision to converge to on the
+# deploy-state ledger (rollout.json), which the daemon also pulls. The image bakes this file beside the package
+# (personal_cloud/intent.toml); src/personal_cloud/deployment/intent.py reads it, README "Convergence" explains it.
 version = 1
 
 [release]
 # A held or failed release continues by itself this long after it stopped, at the checkpoint it reached.
 retry_seconds = 300
+# A release that stopped again while installing, applying or verifying its images after this many continuations goes
+# back instead: it runs the workloads' previous ready images through the same steps and ends ready on them, marked
+# RELEASE_ROLLED_BACK, so its commit is not released again (README "Convergence").
+rollback_after = 1
 
 [drain]
 # How long a release waits for Newsletter's tracked work to finish before it stops (and, after retry_seconds,

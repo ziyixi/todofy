@@ -866,6 +866,14 @@ run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=…
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
 
+A VPS release verifies on the VPS itself: the daemon marks it ready only once the running digests, build and health
+match. When its images do not come up (it stopped again while installing, applying or verifying them after
+`rollback_after` continuations in `platform/intent.toml`), the daemon sends it back to the workloads' previous ready
+images, runs them through the same steps and ends ready on them
+([Convergence](../platform/src/personal_cloud/deployment/README.md#convergence)). The release then answers
+`RELEASE_ROLLED_BACK`, so Deploy's job fails with that code, the unit waits as above and that commit is never released
+again; the next commit that changes the unit is.
+
 ### A newer main under the lock
 
 A comparison job (infrastructure, the VPS, each Worker) that reaches its production lock, which it may wait for behind
