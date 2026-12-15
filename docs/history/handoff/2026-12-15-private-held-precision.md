@@ -1,8 +1,9 @@
 # Pin a private application's stricter link check, a queued-pin note and Fleet's failure reasons
 
 Branch: claude/project-thread-p9u0ay
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -18,13 +19,14 @@ Updated: 2026-12-15
 
 ## Remaining
 
-- None here once merged. The checks after the private release are in the private repository's follow-up file.
+- None here. The checks after the private release are in the private repository's follow-up file.
 
 ## Merge order
 
-The private PR merges first; then this branch's gitlink moves to its squash commit and this file is archived.
+After the private PR, which merged first; the gitlink points at its squash commit on the private main.
 
 ## Evidence
 
-- Local: `test_private_lane` (65 tests), ruff and mypy on `private_lane.py`, Prettier on the Fleet files. Fleet's
-  vitest, tsc and ESLint run in CI.
+- Local: `test_private_lane` (65 tests), ruff and mypy on `private_lane.py`, Prettier on the Fleet files.
+- CI on the first pin: the public checks (Fleet's included), the private plan and all three private test shards
+  passed; only the pinned-commit-on-private-main requirement and its aggregator failed, as before the private merge.
