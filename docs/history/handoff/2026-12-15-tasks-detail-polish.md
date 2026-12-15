@@ -1,8 +1,9 @@
 # Tasks details polish (Mac and web)
 
 Branch: claude/project-thread-3wo1jd
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
@@ -38,8 +39,8 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
 - A Standalone or Quick commitment has no Add steps row in Next steps (both clients) and is not offered as a parent
   in the Mac menu bar's Add step. Quick cards show their own clock time or estimate in small type (both clients).
 
-## Remaining
+## After merge
 
-- CI green on the branch, merge, web release through CI.
-- Mac release `tasks-mac-v…` from main; the installed app updates itself through Sparkle. Check the installed version
-  with PlistBuddy afterwards.
+- The web app releases through main's CI; the Mac app through the `tasks-mac-v…` release from main, which the installed
+  app takes by itself through Sparkle (check the installed version with PlistBuddy). Drags were compiled and
+  snapshotted, not tried by hand.
