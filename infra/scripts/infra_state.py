@@ -38,7 +38,9 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
 Values come from --var-file (a tfvars file written by local_tfvars.py, or JSON) or from the INFRA_TFVARS
 environment variable (the GitHub secret, JSON). `values-json --var-file F | python3 tools/github-secrets/put.py set
 INFRA_TFVARS` turns a local values file into that secret's 1Password item, which the Secrets sync copies to GitHub,
-without showing it (it refuses to write to a terminal). Errors are fixed
+without showing it (it refuses to write to a terminal). On the owner's machine the inputs come from 1Password, not
+files: `python3 tools/github-secrets/put.py run INFRA_STATE_PASSPHRASE INFRA_TFVARS CF_API_TOKEN=CLOUDFLARE_API_TOKEN
+-- python3 infra/scripts/infra_state.py plan --environment production`. Errors are fixed
 messages; an apply failure adds only its gated/redacted managed addresses, HTTP status and bounded API numeric codes
 from the private JSON UI log. Other failed tofu steps retain sanitised "Error:" headlines (no quoted strings, ids or
 long tokens).
