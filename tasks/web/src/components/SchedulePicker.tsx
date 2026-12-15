@@ -48,7 +48,7 @@ function dateChoices(today: string) {
       label: 'Tomorrow',
       date: shiftDate(today, 1),
       Icon: Sunrise,
-      color: 'var(--tasks-amber)',
+      color: 'var(--tasks-violet)',
     },
     {
       label: 'This weekend',
@@ -60,16 +60,19 @@ function dateChoices(today: string) {
       label: 'Next week',
       date: shiftDate(today, (7 - weekday) % 7 || 7),
       Icon: CalendarArrowUp,
-      color: 'var(--tasks-violet)',
+      color: 'var(--tasks-purple)',
     },
   ];
 }
 
-/** Overdue in red, today in green, tomorrow in amber, later in purple. */
+/**
+ * Overdue in red, today in green, tomorrow in violet, later in purple: days ahead take cool colours, so none of them
+ * looks like an overdue one (the Mac app's DateField does the same).
+ */
 function dateColor(value: string, today: string) {
   if (value < today) return 'var(--tasks-red)';
   if (value === today) return 'var(--tasks-green)';
-  return value === shiftDate(today, 1) ? 'var(--tasks-amber)' : 'var(--tasks-purple)';
+  return value === shiftDate(today, 1) ? 'var(--tasks-violet)' : 'var(--tasks-purple)';
 }
 
 /** The property button: the date (and time) in its colour, or Set deadline or No date. */

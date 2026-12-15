@@ -61,12 +61,13 @@ struct DateField: View {
         return text
     }
 
+    /// The web's dateColor, for a date and a deadline alike: overdue red, today green, tomorrow violet, later purple.
+    /// Days ahead take cool colours, so none of them looks like an overdue one.
     private var color: Color {
-        if deadline { return date < model.today ? Palette.tasksOverdue : Palette.tasksDeadline }
         if date < model.today { return Palette.tasksOverdue }
         if date == model.today { return Palette.tasksGreen }
-        if date == TaskDates.shift(model.today, days: 1) { return Palette.tasksAmber }
-        return Palette.fg
+        if date == TaskDates.shift(model.today, days: 1) { return Palette.tasksViolet }
+        return Palette.tasksPurple
     }
 
     private func open() {
@@ -186,9 +187,9 @@ struct DatePanel: View {
         let weekday = TaskDates.weekday(today)
         return [
             Quick(title: "Today", date: today, icon: "sun.max", color: Palette.tasksGreen),
-            Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksAmber),
+            Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksViolet),
             Quick(title: "This weekend", date: TaskDates.shift(today, days: (6 - weekday + 7) % 7), icon: "sofa", color: Palette.tasksBlue),
-            Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksViolet),
+            Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksPurple),
         ]
     }
 

@@ -3,6 +3,7 @@
 tools/rules/rules.toml lists every repository rule a machine checks (rule RULES): its id, the files that define it, the
 checks that enforce it, the ledgers that freeze old findings and the fix. This test holds it to the repository:
 
+- the file holds at most `max_rules` entries (only the owner raises the cap), and nothing else at its top level;
 - each entry has the fields, a unique upper-case id and repository paths that exist;
 - at least one of a rule's checks names it as `rule <ID>` (in its failure message, or its docstring for a unittest
   module, whose name the failure prints), so a failure leads back to the entry;
@@ -29,6 +30,7 @@ REPO = Path(__file__).absolute().parents[2]
 REGISTRY = "tools/rules/rules.toml"
 AGENTS = "AGENTS.md"
 FIELDS = {"id", "rule", "config", "check", "ledger", "fix"}
+TOP_LEVEL = {"max_rules", "rule"}
 REQUIRED = {"id", "rule", "check", "fix"}
 ID = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*")
 CITATION = re.compile(r"\[规则 ([^\]]*)\]")
@@ -45,6 +47,20 @@ def tracked(root: Path = REPO) -> list[str]:
 
 def load(text: str) -> list[dict]:
     return tomllib.loads(text).get("rule", [])
+
+
+def cap_problems(data: dict) -> list[str]:
+    """A missing or broken `max_rules`, more entries than it allows, and unknown top-level keys."""
+    problems = [f"unknown top-level key {key!r}" for key in sorted(set(data) - TOP_LEVEL)]
+    cap = data.get("max_rules")
+    if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
+        return [*problems, "max_rules is a positive whole number at the top of the file"]
+    if (count := len(data.get("rule", []))) > cap:
+        problems.append(
+            f"{count} rules registered, over max_rules = {cap}: remove a stale rule or merge two in the same change "
+            "(only the owner raises the cap)"
+        )
+    return problems
 
 
 def spells(text: str, rule_id: str) -> bool:
@@ -135,13 +151,19 @@ def citation_problems(rules: list[dict], agents: str) -> list[str]:
 class RulesRegistryTest(unittest.TestCase):
     """Failures here are rule RULES: fix the entry, the check or the citation they name."""
 
+    data: ClassVar[dict]
     rules: ClassVar[list[dict]]
     files: ClassVar[list[str]]
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.rules = load((REPO / REGISTRY).read_text(encoding="utf-8"))
+        cls.data = tomllib.loads((REPO / REGISTRY).read_text(encoding="utf-8"))
+        cls.rules = cls.data.get("rule", [])
         cls.files = tracked()
+
+    def test_the_registry_stays_under_its_cap(self) -> None:
+        problems = cap_problems(self.data)
+        self.assertFalse(problems, "\n".join(problems))
 
     def test_each_entry_is_complete_and_names_paths_that_exist(self) -> None:
         self.assertTrue(self.rules, f"{REGISTRY} registers no rule")
@@ -164,6 +186,22 @@ SAMPLE = [
 
 
 class RegistryLogicTest(unittest.TestCase):
+    def test_the_cap_holds_and_nothing_else_sits_at_the_top(self) -> None:
+        two = [{"id": "A"}, {"id": "B"}]
+        self.assertEqual(cap_problems({"max_rules": 2, "rule": two}), [])
+        self.assertEqual(
+            cap_problems({"max_rules": 1, "rule": two, "owner": "me"}),
+            [
+                "unknown top-level key 'owner'",
+                (
+                    "2 rules registered, over max_rules = 1: remove a stale rule or merge two in the same change "
+                    "(only the owner raises the cap)"
+                ),
+            ],
+        )
+        for bad in ({"rule": two}, {"max_rules": "30"}, {"max_rules": 0}, {"max_rules": True}):
+            self.assertEqual(cap_problems(bad), ["max_rules is a positive whole number at the top of the file"])
+
     def test_entries_need_their_fields_a_good_id_and_real_paths(self) -> None:
         rules: list[dict] = [
             {"id": "SIZE", "rule": "small", "check": ["a.py"], "fix": "split", "owner": "me"},

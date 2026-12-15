@@ -40,7 +40,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Go modules (minor and patch) | Root `go.mod` | Renovate |
 | GitHub Actions | Digest-pinned actions outside the Worker release recipe | Renovate |
 | Formatters and linters | Prettier, ESLint and plugins, Stylelint, Ruff, mypy, zizmor | Renovate, after the weekly run reformats |
-| TypeScript | The catalog and `typescript.deps` in `MODULE.bazel` together | Renovate |
+| TypeScript | TypeScript 7 (catalog `@typescript/native`, `typescript.deps` in `MODULE.bazel`) and the 6.0 API alias (`typescript`) together | Renovate |
 | Lock file maintenance | `pnpm-lock.yaml` and `uv.lock` transitive versions, Mondays | Renovate |
 | Majors; minors of 0.x packages | One dashboard entry per package or monorepo | Weekly run |
 | Cloudflare toolchain | wrangler, workerd, Miniflare, Workers types, esbuild | Weekly run |
@@ -126,9 +126,13 @@ push to it.
      moves every `requires-python`: treat it as a major.
    - **Bazel and rules:** `.bazelversion` or `bazel_dep`, then the module lock (a Bazel bump also re-resolves
      protobuf's Rust crates).
+   - **TypeScript:** `@typescript/native` in the catalog and `typescript.deps` in `MODULE.bazel` move together;
+     `typescript` stays the 6.0 API alias until typescript-eslint reads TypeScript 7's API
+     ([Workspace dependencies](dependencies.md)).
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
-   - **googleapis:** Go's genproto with `proto/buf.lock` (`//proto:api_lint_test`).
+   - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
+     (`//proto:api_lint_test`).
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
    - **Release recipe actions:** add `Release-All: true` to the squash message when the change alters what other
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).
@@ -158,7 +162,9 @@ push to it.
    fix, a Renovate rule or grouping that keeps causing work, a flaky check, a gap in this runbook. When there is at
    least one and this session can message the Claude project's coordinator (`message_coordinator`), send it the list
    (each: the suggestion, the evidence, why this run did not do it); without that tool, post it as the run thread's
-   one message. This is not asking the owner, and it widens nothing the run may change.
+   one message. This is not asking the owner, and it widens nothing the run may change. After the suggestions comes
+   the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
+   is not 「无」 also in the message to the coordinator, sent even with no suggestions.
 
 ### Never
 

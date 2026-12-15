@@ -61,7 +61,7 @@
     },
     {
       "customType": "regex",
-      "description": "Bazel's TypeScript, kept equal to the pnpm catalog's (tools/bazel/test/toolchain-versions.mjs).",
+      "description": "Bazel's TypeScript, kept equal to the pnpm catalog's @typescript/native (tools/bazel/test/toolchain-versions.mjs).",
       "managerFilePatterns": ["/^MODULE\\.bazel$/"],
       "matchStrings": ["typescript\\.deps\\(version = \"(?<currentValue>[^\"]+)\"\\)"],
       "depNameTemplate": "typescript",
@@ -174,8 +174,8 @@
       "groupSlug": "lint-minor-patch"
     },
     {
-      "description": "TypeScript in the pnpm catalog and in MODULE.bazel together.",
-      "matchPackageNames": ["typescript"],
+      "description": "TypeScript together: TypeScript 7 in the pnpm catalog (@typescript/native) and in MODULE.bazel, and the TypeScript 6.0 API that the catalog's typescript alias gives typescript-eslint and Next.js.",
+      "matchPackageNames": ["typescript", "@typescript/typescript6"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "TypeScript",
       "groupSlug": "typescript"
@@ -224,9 +224,14 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test).",
+      "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test). api-linter belongs here too: it compiles its own copy of googleapis, so a new api-linter can move genproto, and go.mod's comment says to bump them together.",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["google.golang.org/genproto", "google.golang.org/genproto/**", "cloud.google.com/go/**"],
+      "matchPackageNames": [
+        "google.golang.org/genproto",
+        "google.golang.org/genproto/**",
+        "cloud.google.com/go/**",
+        "github.com/googleapis/api-linter/**"
+      ],
       "groupName": "googleapis",
       "groupSlug": "googleapis",
       "automerge": false,

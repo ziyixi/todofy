@@ -87,9 +87,20 @@ final class AppModel {
     var selectMode = false
     var anchor = ""
     var busyIds: Set<String> = []
-    var notice = "" { didSet { if let offer = undoOffer, offer.notice != notice { undoOffer = nil } } }
+    /// The notice at the foot of the window. It goes by itself (useNotice): after `noticeSeconds`, or `undoSeconds`
+    /// with Undo (the Undo with it), unless the pointer is on it.
+    var notice = "" {
+        didSet {
+            if let offer = undoOffer, offer.notice != notice { undoOffer = nil }
+            noticeHeld = false
+            scheduleNoticeEnd()
+        }
+    }
     private var undoOffer: (notice: String, run: () async throws -> Void)?
-    private var undoTimer: Task<Void, Never>?
+    @ObservationIgnored private var noticeHeld = false
+    @ObservationIgnored private var noticeTimer: Task<Void, Never>?
+    static let noticeSeconds = 6.0
+    static let undoSeconds = 10.0
     var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
     // Revisions other pages watch to read again
     var mutationRevision = 0
@@ -239,30 +250,46 @@ final class AppModel {
     func remove(_ id: String) { tasks.removeAll { $0.id == id } }
 
     /// Everything a return to the app reads again (useReturnRefresh).
+    /// Coming back to the app (at most once a minute): the catalog, the list, the rows' children, and Plan and Focus
+    /// (now if shown, else when next opened), for writes made elsewhere (the web, Duet).
     func refreshAll() async {
         await loadCatalog()
         if route.page.isList { await refresh() }
         mutationRevision += 1
+        planRevision += 1
         await NativeSurfaces.shared.refreshToday()
     }
 
     // MARK: Notices and Undo
 
+    /// Shows `message` with Undo; the Undo goes with the notice (by itself, or with the next notice or Dismiss).
     func offerUndo(_ message: String, _ run: @escaping () async throws -> Void) {
-        undoTimer?.cancel()
-        notice = message
+        // The offer first, so the notice's timer counts Undo's longer time.
         undoOffer = (message, run)
-        undoTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled else { return }
-            self?.undoOffer = nil
+        notice = message
+    }
+
+    /// The pointer is on the notice (true), which keeps it, or has left it (false), which starts its time again.
+    func holdNotice(_ on: Bool) {
+        noticeHeld = on
+        scheduleNoticeEnd()
+    }
+
+    private func scheduleNoticeEnd() {
+        noticeTimer?.cancel()
+        guard !notice.isEmpty, !noticeHeld else { return }
+        let shown = notice
+        let seconds = canUndo ? Self.undoSeconds : Self.noticeSeconds
+        noticeTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, self.notice == shown else { return }
+            self.notice = ""
         }
     }
 
     // feature: task.undo
     func undo() async {
         guard let offer = undoOffer else { return }
-        undoTimer?.cancel()
         undoOffer = nil
         notice = ""
         var message = "Undone"

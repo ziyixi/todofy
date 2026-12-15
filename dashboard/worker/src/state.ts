@@ -36,6 +36,9 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { runVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy } from './second-copy.ts';
 import { backupOverview } from './backup-overview.ts';
+import { actionsConfig } from './github-actions.ts';
+import { storedLedger } from './release-ledger.ts';
+import { releasesView } from './releases-view.ts';
 import {
   backupStatusView,
   DRILL_OBJECT,
@@ -51,6 +54,7 @@ import {
 } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
 import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
 import { withBreakdownResources } from './discovery.ts';
@@ -73,13 +77,21 @@ import { pruneGuardrails } from './guardrails/conditions.ts';
 import { OpsCalls, type OpsMethod, type OpsRole } from './ops-calls.ts';
 import type { HomeAnswer, HomeDecision } from './ops-home.ts';
 import { POLICY_MISSING } from './ops-policy.ts';
-import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import type {
+  ReadAppStatusResponse,
+  ReadHomeResponse,
+  ReadUsageResponse,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import {
   AddUsageWindowResponseSchema,
   EndUsageWindowResponseSchema,
   UsageHistorySchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
+import {
+  ReadAppStatusResponseSchema,
+  ReadHomeResponseSchema,
+  ReadUsageResponseSchema,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { AttentionItem } from './api-types.ts';
@@ -88,7 +100,7 @@ import { viewBodyBudget } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull, utcDay } from './time.ts';
 import { forecastsView, windowValid, windowView, type QuotaLine, type WindowAsk } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
-import { serializeView } from './views.ts';
+import { appDetails, serializeView } from './views.ts';
 
 export {
   GUARD_APPS,
@@ -188,6 +200,21 @@ export class HomeState extends HomeTick {
     });
   }
 
+  /** Private MCP read: one entry's last stored status, as the ops view shows it (no app call); app null if none. */
+  readAppStatus(entry: string, at: number | null = null): Promise<ReadAppStatusResponse> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      const apps = appDetails(this.statusDocs(), this.registry);
+      const response: ReadAppStatusResponse = {
+        generated_at: iso(at ?? Date.now()),
+        build: buildSha(this.env),
+        app: apps.find((app) => app.entry === entry) ?? null,
+        entries: apps.map((app) => app.entry),
+      };
+      return toWire(ReadAppStatusResponseSchema, fromWire(ReadAppStatusResponseSchema, response).message);
+    });
+  }
+
   /**
    * OpsAgentApi's call (ops-agent.ts): `method` of dashboard.ops.v1 for the connection its binding's props name, the
    * input checked there; refused while a restore is unfinished (ops-calls.ts). The answer is its wire JSON's text.
@@ -275,6 +302,7 @@ export class HomeState extends HomeTick {
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
       const layout = await this.readLayout(now);
+      const ledger = await this.readLedger(now);
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
@@ -296,6 +324,7 @@ export class HomeState extends HomeTick {
           actions,
           infra_changes: infraChanges,
           repo_layout: layout,
+          release_ledger: ledger,
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,
@@ -763,6 +792,19 @@ export class HomeState extends HomeTick {
       this.registry,
       this.statusDocs(),
       backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }),
+    );
+  }
+
+  /**
+   * GetReleasesView (releases-view.ts): the production ledger as the tick last read it; reads one document and calls
+   * nothing.
+   */
+  releasesView(at: number | null = null): ReleasesView {
+    const config = actionsConfig(this.env);
+    return releasesView(
+      storedLedger(this.doc<unknown>('release_ledger')),
+      config?.repository ?? null,
+      at ?? Date.now(),
     );
   }
 

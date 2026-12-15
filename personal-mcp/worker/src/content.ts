@@ -4,8 +4,17 @@
  * converts it and keeps its category shortcuts.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
-import { ReadHomeRequestSchema, ReadHomeResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
-import type { HomeService, ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import {
+  ReadAppStatusRequestSchema,
+  ReadAppStatusResponseSchema,
+  ReadHomeRequestSchema,
+  ReadHomeResponseSchema,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
+import type {
+  HomeService,
+  ReadAppStatusResponse,
+  ReadHomeResponse,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailCategoriesSchema } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
@@ -63,6 +72,16 @@ export async function readHomeSnapshot(
   );
   const response = await env.HOME.readHome(request);
   return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
+}
+
+/** One entry's last ops-v1 status as Home cached it (HomeService.ReadAppStatus); `app` null when Home reads none. */
+export async function readAppStatus(env: Pick<ContentToolEnv, 'HOME'>, entry: string): Promise<ReadAppStatusResponse> {
+  const request = toWire(
+    ReadAppStatusRequestSchema,
+    fromWire(ReadAppStatusRequestSchema, { entry }, { strict: true }).message,
+  );
+  const response = await env.HOME.readAppStatus(request);
+  return toWire(ReadAppStatusResponseSchema, fromWire(ReadAppStatusResponseSchema, response).message);
 }
 
 /** What the mail tools share: the environment and the Mail and Tasks clients. */
@@ -169,8 +188,8 @@ function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): vo
   );
 }
 
-/** Mail dismissal and the cloud status. */
-function registerMailDismiss(server: McpServer, { env, mail }: ContentTools): void {
+/** Mail dismissal. */
+function registerMailDismiss(server: McpServer, { mail }: ContentTools): void {
   server.registerTool(
     'mail_dismiss',
     {
@@ -191,7 +210,10 @@ function registerMailDismiss(server: McpServer, { env, mail }: ContentTools): vo
         toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
       ),
   );
+}
 
+/** Home's cached reads: every entry's state, and one app's whole status. */
+function registerCloudReads(server: McpServer, env: ContentToolEnv): void {
   server.registerTool(
     'cloud_status',
     {
@@ -203,6 +225,18 @@ function registerMailDismiss(server: McpServer, { env, mail }: ContentTools): vo
     },
     () => answer('HOME', async () => ({ ...(await readHomeSnapshot(env)) })),
   );
+
+  server.registerTool(
+    'cloud_app_status',
+    {
+      title: 'Read one app’s cached status',
+      description:
+        'Read one app’s last ops-v1 status as Home cached it: its counters, modes, active signals, guard and last backup, the numbers behind the level and one metric cloud_status shows. `app` is an entry id from cloud_status. `app` comes back null when Home reads no status for that id; `entries` lists the ids it does. This calls no app and refreshes nothing: check checked_at and status_at before treating the numbers as current.',
+      inputSchema: z.strictObject({ app: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/) }),
+      annotations: readOnly,
+    },
+    (input) => answer('HOME', async () => ({ ...(await readAppStatus(env, input.app)) })),
+  );
 }
 
 export function registerContentTools(server: McpServer, env: ContentToolEnv): void {
@@ -212,4 +246,5 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
   const tools: ContentTools = { env, mail, tasks };
   registerMailReads(server, tools);
   registerMailDismiss(server, tools);
+  registerCloudReads(server, env);
 }

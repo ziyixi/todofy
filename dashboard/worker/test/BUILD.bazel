@@ -52,11 +52,11 @@ COMMON_TEST_DATA_3 = [
     ":fixtures/personal-mcp-ok.json",
     ":fixtures/storage-ok.json",
     ":graphql-fixture.ts",
-    ":jwt.ts",
     ":wire-conformance.ts",
     ":runtime_fixture_data",
     ":test_support",
     "//contracts:ops-v1/fixtures",
+    "//tools/worker-test:lib",
 ]
 
 COMMON_TEST_DATA_4 = [
@@ -177,7 +177,6 @@ copied_source_files(
         "items-fixture.ts",
         "items-machine.test.ts",
         "items-store.test.ts",
-        "jwt.ts",
         "limits.test.ts",
         "mcp.test.ts",
         "op-catalog-client.test.ts",
@@ -202,6 +201,7 @@ copied_source_files(
         "fixtures/private-catalog.json",
         "raw.d.ts",
         "registry.test.ts",
+        "release-ledger.test.ts",
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
@@ -677,10 +677,10 @@ proto_vitest_test(
     ":ui_shell_link",
         ":cloudflare-workers.ts",
         ":http_test_edge_auth_link",
-        ":jwt.ts",
         ":wire-conformance.ts",
         "//dashboard/worker:node_modules/vitest",
         "//dashboard/worker:package_json",
+        "//tools/worker-test:lib",
     ],
     project = "dashboard/worker",
     runner = vitest.vitest_test,
@@ -727,6 +727,21 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:github-actions",
         "//dashboard/worker/src:infra-changes",
+    ],
+)
+
+proto_vitest_test(
+    name = "release-ledger_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":release-ledger.test.ts"],
+    deps = [
+        "//dashboard/worker/src:github-actions",
+        "//dashboard/worker/src:release-ledger",
+        "//dashboard/worker/src:releases-view",
     ],
 )
 

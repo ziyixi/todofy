@@ -22,6 +22,8 @@ final class PlanningModel {
     var error = ""
     var busy: Set<String> = []
     private var requests: [String: String] = [:]
+    /// The app's planRevision this model last read for (follow).
+    @ObservationIgnored private var readRevision = 0
     /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
     var timerTarget: Int = UserDefaults.standard.object(forKey: "focus.timer-target") as? Int ?? 25 * 60 {
         didSet { UserDefaults.standard.set(timerTarget, forKey: "focus.timer-target") }
@@ -30,6 +32,16 @@ final class PlanningModel {
     var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 
     // MARK: Reads
+
+    /// Reads again when a task was written outside Plan and Focus since the last read (the app's planRevision): Plan
+    /// and Focus call it as they appear and when the revision moves while they show, so a task made Committed, Week,
+    /// Waiting and so on from its details or a list shows in Plan without a manual refresh. Nothing written means no
+    /// read: there is no polling.
+    func follow(_ revision: Int) async {
+        guard revision != readRevision || tasks.isEmpty || today.isEmpty else { return }
+        readRevision = revision
+        await load(week: tasks.isEmpty ? "" : week)
+    }
 
     /// GetPlan, every open task (at most 20 pages of 100), the timer and the week's days, together.
     func load(week requested: String = "") async {
@@ -109,6 +121,23 @@ final class PlanningModel {
     }
 
     func minutes(_ id: String) -> Int { byId[id]?.durationMinutes ?? focusTasks[id]?.durationMinutes ?? 0 }
+
+    /// What a day card says under its title (the web's stepMeta): the outcome it serves (its area when it is its own
+    /// outcome; for a task Plan does not list, the parent the Focus read names), then its time, estimate or Quick.
+    func dayMeta(_ id: String, timeZone: String) -> (parent: String, amount: String) {
+        let index = byId
+        guard let task = index[id] else {
+            let minutes = focusTasks[id]?.durationMinutes ?? 0
+            return (PlanLogic.displayedTitle(focusTasks[id]?.parentTitle ?? ""), minutes > 0 ? TaskDates.minutes(minutes) : "?")
+        }
+        let outcome = PlanLogic.outcome(of: task, index)
+        let parent = outcome.id == id
+            ? AreaChip.title(PlanLogic.effectiveArea(task, index)) : PlanLogic.displayedTitle(outcome.title)
+        let time = TaskDates.clock(task.dueDatetime, task.dueTimezone.isEmpty ? timeZone : task.dueTimezone)
+        if !time.isEmpty { return (parent, time) }
+        if task.durationMinutes > 0 { return (parent, TaskDates.minutes(task.durationMinutes)) }
+        return (parent, PlanLogic.has(task, "quick") ? "Quick" : "?")
+    }
 
     /// Steps and standalone actions that can go on a day (isSchedulable).
     func schedulable(_ task: TaskItem) -> Bool {
@@ -452,6 +481,43 @@ final class PlanningModel {
                 if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
             }
         } catch {
+            self.error = describeError(error)
+            await load(week: week)
+        }
+    }
+
+    // feature: plan.steps.reorder
+    /// Puts a next step before or after a sibling (the web's useStepReorder): one ReorderTasks with the siblings' own
+    /// positions in the new order and no lane, shown at once and replaced by what Tasks confirms. Nothing is written
+    /// while a sibling's position is missing or repeated, or with more siblings than one request takes.
+    func reorderStep(_ id: String, onto targetId: String, after: Bool) async {
+        guard id != targetId, let step = byId[id], let target = byId[targetId], !step.parentId.isEmpty,
+              step.parentId == target.parentId, step.projectId == target.projectId else { return }
+        let siblings = tasks.filter { $0.parentId == step.parentId && $0.projectId == step.projectId }
+            .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+        let orders = siblings.compactMap(\.sortOrder)
+        guard orders.count == siblings.count, Set(orders).count == orders.count, siblings.count <= 100 else { return }
+        var ordered = siblings.filter { $0.id != id }
+        guard let index = ordered.firstIndex(where: { $0.id == targetId }) else { return }
+        ordered.insert(step, at: after ? index + 1 : index)
+        guard ordered.map(\.id) != siblings.map(\.id) else { return }
+        let positions = Self.siblingPositions(ordered, movedId: id)
+        let before = tasks
+        for position in positions {
+            if let index = tasks.firstIndex(where: { "tasks/\($0.id)" == position.name }) { tasks[index].sortOrder = position.sortOrder }
+        }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        do {
+            let result = try await api.reorderTasks(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.positions = positions
+            })
+            for saved in result.tasks {
+                if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
+            }
+        } catch {
+            tasks = before
             self.error = describeError(error)
             await load(week: week)
         }

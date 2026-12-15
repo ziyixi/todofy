@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env.ts';
 import { handleRequest } from '../src/http.ts';
-import { accessClaims, testIssuer, type TestIssuer } from './jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../tools/worker-test/jwt.mts';
 
 const ISSUER = 'https://synthetic.cloudflareaccess.com';
 const AUDIENCE = 'a'.repeat(64);

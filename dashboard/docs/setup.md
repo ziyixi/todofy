@@ -33,10 +33,11 @@ The optional `GITHUB_ACTIONS_TOKEN` lets Home read GitHub Actions on `main`, the
 infrastructure ([design §4.1](design.md#41-github-actions-on-main), [§4.2](design.md#42-ci-and-infrastructure-merges)),
 and post-merge fix commit diffs. It is a fine-grained token whose only repository is this one and whose permissions are
 Actions read and public Contents read (metadata read comes with them); it is sent only with those GETs to
-`api.github.com`. Put it in the GitHub environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, on its own like the analytics
-token, so nobody rebuilds the `DASHBOARD_WORKER_SECRETS` map for it (the deploy still takes a value from the map, but
+`api.github.com`. Put it in the environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN` through its 1Password item
+(`python3 tools/github-secrets/put.py set DASHBOARD_GITHUB_ACTIONS_TOKEN`; the Secrets sync copies it to GitHub,
+[CI/CD](../../docs/ci-cd.md#secrets-from-1password)), on its own like the analytics token, so nobody rebuilds the `DASHBOARD_WORKER_SECRETS` map for it (the deploy still takes a value from the map, but
 the scalar secret wins); the next Home release uploads it. Unset or empty, the deploy sends nothing and the Worker keeps
-what it had, so deleting the GitHub secret does not remove the Worker's: revoke the token on GitHub instead. Without it
+what it had, so retiring the secret does not remove the Worker's: revoke the token on GitHub instead. Without it
 Home reads nothing, reports nothing and the brief's `infra_changes` is `not_configured`. Its expiry is the owner's: once
 it expires the reads fail with 401 and `actions_unavailable` says so.
 
@@ -85,7 +86,8 @@ Private services register in Home through the optional Worker secrets `PRIVATE_C
 registration in parts of at most 4 KiB (Cloudflare caps each variable at 5 KB; the unused parts are a single space; at
 most 32 KiB in all), and Home joins them in order. The Home release and the production reconciliation job each generate it on
 the runner from the newest released private source on the selected source's history (a repair from the private commit
-its receipt recorded; [CI/CD](../../docs/ci-cd.md)) and delete the file afterwards; no workflow reads a
+its receipt recorded; [CI/CD](../../docs/ci-cd.md)), with the generator of the parent source Home is built from, and
+delete the file afterwards; no workflow reads a
 GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. Its
 shape is `{registry: {entries, workers, resources}, desired: {version, zones, workers}}`, using the existing registry
 and drift-desired fields. A Worker without it keeps the public catalog. Generation failures fail with

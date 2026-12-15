@@ -178,6 +178,7 @@ function setup(
     HOME: {
       readHome: () => (sources.homeDown ? Promise.reject(new Error('Synthetic outage')) : Promise.resolve(home())),
       readUsage: () => Promise.reject(new Error('unused')),
+      readAppStatus: () => Promise.reject(new Error('unused')),
     },
   };
   const notices = {

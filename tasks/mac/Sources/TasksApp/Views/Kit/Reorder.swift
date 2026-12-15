@@ -1,0 +1,153 @@
+import AppKit
+import SwiftUI
+import TasksKit
+import UniformTypeIdentifiers
+
+/// The row the pointer is dragging, as the web's dnd-kit knows its drag source: the dragged row stays in place as a
+/// dashed, faded origin while a lifted copy of the whole row follows the pointer, and the rows it may land between
+/// draw a line where it will go. The ID is set when the drag begins (the payload is read then) and cleared by the
+/// drop or by the first mouse or key event after it (a drag holds the button down, so none comes during one).
+@MainActor @Observable
+final class KitDrag {
+    static let shared = KitDrag()
+
+    private(set) var id: String?
+    @ObservationIgnored private var monitor: Any?
+
+    /// The payload of a drag from one of the app's rows: records `id` as dragged and returns it.
+    func begin(_ id: String) -> String {
+        self.id = id
+        if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .mouseMoved, .keyDown, .scrollWheel]) { event in
+                MainActor.assumeIsolated { KitDrag.shared.end() }
+                return event
+            }
+        }
+        return id
+    }
+
+    func end() {
+        id = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
+enum KitDropSide { case above, below }
+
+extension View {
+    /// Drags this row as a lifted copy of `face` drawn at the row's own size, so the point the pointer took stays under
+    /// it (SwiftUI centres a preview where the row's centre was: a smaller one would sit off to the side), and leaves
+    /// a dashed origin behind (KitDrag).
+    func kitDraggableRow<Face: View>(_ id: String, radius: CGFloat = 8, enabled: Bool = true,
+                                     @ViewBuilder face: () -> Face) -> some View
+    {
+        modifier(KitDraggableRow(id: id, radius: radius, enabled: enabled, face: face()))
+    }
+
+    /// Takes a dragged sibling before or after this row: while the pointer is over the row's upper or lower half a line
+    /// shows where it lands, and the drop hands its ID and side to `perform`. `accepts` says which dragged IDs may
+    /// land here (the row itself never does).
+    func kitReorderDrop(_ id: String, accepts: @escaping (String) -> Bool,
+                        perform: @escaping (_ dragged: String, _ after: Bool) -> Void) -> some View
+    {
+        modifier(KitReorderDrop(id: id, accepts: accepts, perform: perform))
+    }
+}
+
+private struct KitDraggableRow<Face: View>: ViewModifier {
+    let id: String
+    let radius: CGFloat
+    let enabled: Bool
+    let face: Face
+    @State private var size = CGSize(width: 160, height: 32)
+
+    func body(content: Content) -> some View {
+        let origin = KitDrag.shared.id == id
+        if enabled {
+            content
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .opacity(origin ? 0.35 : 1)
+                .overlay {
+                    if origin {
+                        RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    }
+                }
+                .draggable(KitDrag.shared.begin(id)) {
+                    face
+                        .frame(width: size.width, height: size.height, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: radius).fill(Palette.surface))
+                        .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.border))
+                        .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private struct KitReorderDrop: ViewModifier {
+    let id: String
+    let accepts: (String) -> Bool
+    let perform: (String, Bool) -> Void
+    @State private var side: KitDropSide?
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .overlay(alignment: side == .below ? .bottom : .top) {
+                if side != nil {
+                    Capsule().fill(Palette.accent).frame(height: 3).offset(y: side == .below ? 3 : -3).allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [.plainText], delegate: Delegate(id: id, height: height, accepts: accepts, perform: perform, side: $side))
+    }
+
+    private struct Delegate: DropDelegate {
+        let id: String
+        let height: CGFloat
+        let accepts: (String) -> Bool
+        let perform: (String, Bool) -> Void
+        @Binding var side: KitDropSide?
+
+        /// The dragged row, when it is one of the app's own (else the drop reads it from the item).
+        private var dragged: String? { KitDrag.shared.id }
+
+        func validateDrop(info: DropInfo) -> Bool {
+            guard let dragged else { return info.hasItemsConforming(to: [.plainText]) }
+            return dragged != id && accepts(dragged)
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            side = info.location.y < height / 2 ? .above : .below
+            return DropProposal(operation: .move)
+        }
+
+        func dropExited(info: DropInfo) { side = nil }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let after = info.location.y >= height / 2
+            side = nil
+            if let dragged {
+                KitDrag.shared.end()
+                guard dragged != id, accepts(dragged) else { return false }
+                perform(dragged, after)
+                return true
+            }
+            guard let provider = info.itemProviders(for: [.plainText]).first else { return false }
+            let target = id
+            let accepts = accepts
+            let perform = perform
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let value = object as? NSString else { return }
+                let dragged = value as String
+                DispatchQueue.main.async {
+                    guard dragged != target, accepts(dragged) else { return }
+                    perform(dragged, after)
+                }
+            }
+            return true
+        }
+    }
+}

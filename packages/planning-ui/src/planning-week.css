@@ -181,6 +181,35 @@
   font-weight: 400;
   color: var(--plus-muted);
 }
+/* Delete shows on the card's hover or focus, by opacity alone, so no text moves; its question covers the card. */
+.plus-root .planning-tray-step .planning-step-delete {
+  flex: none;
+  color: var(--plus-muted);
+  opacity: 0;
+}
+.plus-root .planning-tray-step:is(:hover, :focus-within) .planning-step-delete {
+  opacity: 1;
+}
+.planning-step-delete-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  background: var(--plus-surface);
+  border-radius: inherit;
+  cursor: default;
+}
+.planning-step-delete-confirm > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
 /* Two hours or more: the estimate in the warning colour is the whole cue. */
 .planning-step-long {
   color: var(--plus-warning);
@@ -357,6 +386,14 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--plus-text);
+}
+/* Its own time or estimate; the day columns show only totals. */
+.planning-week .planning-quick-amount {
+  flex: none;
+  margin: 0 4px;
+  font-size: 11px;
+  color: var(--plus-muted);
+  font-variant-numeric: tabular-nums;
 }
 .planning-week .planning-quick-more {
   padding: 0;

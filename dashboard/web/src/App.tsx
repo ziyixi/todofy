@@ -14,6 +14,7 @@ import type { Reg } from './lib/registry';
 import { TAB_VIEW, useRoute, type Route, type TabId } from './router';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
+import { ReleasesView } from './views/ReleasesView';
 import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
 import { HomeView } from './views/HomeView';
@@ -46,6 +47,7 @@ function tabBadges(shell: ShellFields | undefined, waiting: number): Record<TabI
     apps: shell?.badges.ops ?? 0,
     usage: shell?.badges.cloudflare ?? 0,
     backups: 0,
+    releases: 0,
     flows: shell?.badges.flows ?? 0,
   };
 }
@@ -207,6 +209,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
         <CloudflareView registry={registry} cloudflare={cloudflare.data} focus={route.script} now={now} />
       ) : null}
       {tab === 'backups' && ops.data ? <BackupsView registry={registry} ops={ops.data} now={now} /> : null}
+      {tab === 'releases' && home.data ? <ReleasesView registry={registry} now={now} /> : null}
     </>
   );
 }

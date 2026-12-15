@@ -348,11 +348,12 @@ struct TaskMetadataView: View {
         }
     }
 
+    /// Overdue red and today green; tomorrow violet, a cool colour that never reads as overdue; later days muted.
     private func dueColor(_ due: String) -> Color {
         if task.completed { return Palette.muted }
         if due < today { return Palette.tasksOverdue }
         if due == today { return Palette.tasksGreen }
-        if due == TaskDates.shift(today, days: 1) { return Palette.tasksAmber }
+        if due == TaskDates.shift(today, days: 1) { return Palette.tasksViolet }
         return Palette.muted
     }
 }

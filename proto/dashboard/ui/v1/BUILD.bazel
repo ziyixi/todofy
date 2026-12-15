@@ -16,6 +16,7 @@ proto_library(
         "home_view.proto",
         "ops_view.proto",
         "registry.proto",
+        "releases_view.proto",
         "usage.proto",
     ],
     strip_import_prefix = "/proto",
@@ -48,6 +49,7 @@ exports_files([
     "home_view.proto",
     "ops_view.proto",
     "registry.proto",
+    "releases_view.proto",
     "usage.proto",
 ])
 

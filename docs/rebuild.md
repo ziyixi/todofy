@@ -77,7 +77,7 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
   --private-file "$cloud_private" --output "$HOME/.config/todofy-cloud/vps.json"
 ```
 
-成功结果：`cloud_in_sync`、`production_secrets_set`。D1、R2、Access、专用 Tunnel、DNS 和 ID/AUD 已登记，GitHub 凭据与 VPS 私有文件已生成。
+成功结果：`cloud_in_sync`、`production_secrets_stored`。D1、R2、Access、专用 Tunnel、DNS 和 ID/AUD 已登记，GitHub 凭据已写进 1Password 并由 Secrets sync 复制到 GitHub，VPS 私有文件已生成。`secrets` 需要本机 `op` 已登录、同步用的 GitHub token 条目已存在（`python3 tools/github-secrets/put.py token`），否则以 `GITHUB_SECRET_STORE_FAILED_SECRETS_SYNC_TOKEN_ITEM_MISSING` 停下，存好后重跑（[tools/github-secrets](../tools/github-secrets/README.md#a-fresh-account)）。
 `cloud` 写入 `config/resources.toml` 后已运行这三个生成器（配置、目录与 Home 的账户清单），上面再运行一次只为确认无差异。
 Durable Object namespace 在首次发布前没有 ID：第 6 步 `finalize` 之前，绑定它的 Worker 在账户清单里都算待首次发布。
 state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信规则留到第 6 步。
@@ -198,7 +198,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | --- | --- |
 | clean | 无需操作 |
 | repairable | 运行 repair，等待实际状态再次核验 |
-| Access/密钥/字段归属变化 | 核对地址表差异；按对账 Infrastructure 摘要中的 expect 在 main 上运行 Infra apply |
+| Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
 | 普通发布 held/failed | 处理错误后运行下方 CI resume，填写原发布的完整 SHA |

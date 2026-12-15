@@ -32,7 +32,7 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 名称依据 [Cloudflare 权限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
 
 `secrets` 把这个 token 同时写入 `CF_API_TOKEN` 和 `CF_DEPLOY_TOKEN`。环境建好后，把
-`CF_DEPLOY_TOKEN` 换成只够发布的 account-owned token：Worker 与网站发布、它们的检查和修复、账户资源清单只读它，
+`CF_DEPLOY_TOKEN` 换成只够发布的 account-owned token（`python3 tools/github-secrets/put.py set CF_DEPLOY_TOKEN`）：Worker 与网站发布、它们的检查和修复、账户资源清单只读它，
 不再持有上表的 Access、Tunnel、DNS 写和邮件路由权限。
 
 | 范围 | 权限 | 用途 |
@@ -91,7 +91,7 @@ python3 tools/cloud-bootstrap/bootstrap.py secrets --mode fresh \
 `cloud` 先验证 token 所属账户、zone 和 workers.dev 子域，再创建私有 state 桶并运行同一 HCL。已有对象的任何 update/delete 都会拒绝。成功后导出公开 AUD/D1/owned ID 并正常生成配置；部署 token、connector token 和其他机器身份的服务令牌只写回私有文件，
 其中 Home 的平台运维令牌和 Personal MCP 接受的运维令牌 ID 由 `secrets` 写进各自的 Worker secrets（新账户用新值，沿用环境保留已配置的值）。失败可以从同一 prepared 文件继续，不创建另一套资源。
 
-`secrets` 通过 `gh` 的 stdin 写 GitHub `production` secrets，输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables：Mail Hero 投递暂停、Todofy 处理暂停、Model Router 不维护；VPS 自动发布、自动修复、网站定时更新初始关闭。已有暂停/维护值不覆盖。缺失的 `production` 限定 main；已有环境保护不修改。
+`secrets` 把 GitHub secrets 经 `op` 的 stdin 写进各自的 1Password 条目（`config/github-secrets.toml` 未列的名字只留在私有文件），GitHub 还没有同步用的服务账号令牌时新建一个，再启动 Secrets sync 复制到 GitHub（[tools/github-secrets](../github-secrets/README.md)）；它输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables：Mail Hero 投递暂停、Todofy 处理暂停、Model Router 不维护；VPS 自动发布、自动修复、网站定时更新初始关闭。已有暂停/维护值不覆盖。缺失的 `production` 限定 main；已有环境保护不修改。
 
 随后按主手册提交公开配置，分支通过 `CI gate` 后合入 main（main 代码树与之相同），Actions 构建镜像和固定 bundle。
 将新镜像设为公开，再下载该 bundle 执行一次 VPS bootstrap，最后启动首次 VPS 发布。
@@ -141,7 +141,7 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 `Personal cloud reconcile` 自动修复仅限专用 runtime CNAME 指回同一个 Tunnel、已认证 loopback ingress。认证策略、IdP、邮件 rule、资源 ID、create/delete 和未知 provider shape 都进入人工审核。
 
-检查输出 `state`，并在 Infrastructure 摘要中给出 Infra apply 可直接使用的 `expect`（动作计数和计划指纹）。其他变更审阅地址表后在 main 上运行 Infra apply；它重新计划，动作和指纹完全一致才应用。正常邮件写入造成的无变更 D1 大小差异不影响指纹。根域邮件 DNS、其他 tunnel、其他账号资源不进入修复范围。
+检查输出 `state`，并在 Infrastructure 摘要中给出 Infra apply 可直接使用的 `expect`（动作计数和计划指纹）。其他变更由 Infra auto apply 在对账之后自动应用（删除、替换、移除或重建已消失的对象除外）；停下的计划审阅地址表后在 main 上运行 Infra apply，它重新计划，动作和指纹完全一致才应用。正常邮件写入造成的无变更 D1 大小差异不影响指纹。根域邮件 DNS、其他 tunnel、其他账号资源不进入修复范围。
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 

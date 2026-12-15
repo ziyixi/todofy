@@ -7,6 +7,7 @@
     {"name": "apps", "path": "/#/apps"},
     {"name": "app", "path": "/#/apps/mail-hero"},
     {"name": "usage", "path": "/#/usage"},
+    {"name": "releases", "path": "/#/releases"},
     {"name": "backups", "path": "/#/backups"},
     {"name": "flows", "path": "/#/flows"},
     {"name": "flow", "path": "/#/flows/mail-to-task"}
@@ -2838,6 +2839,126 @@
               "last_backup": "backups/2026-09-29T155800Z/",
               "second_copy": {"state": "succeeded", "copy_time": "2026-09-29T16:00:20Z", "backup_time": "2026-09-29T16:00:00Z"}
             }
+          }
+        ]
+      }
+    },
+    "GET /api/v1/releasesView": {
+      "status": 200,
+      "body": {
+        "name": "releasesView",
+        "ledger": {
+          "status": "ok",
+          "checked_at": "2026-09-29T16:46:00Z",
+          "repository_url": "https://github.com/example-owner/example-repo"
+        },
+        "ci": {
+          "source": "8e438df000000000000000000000000000000000",
+          "conclusion": "success",
+          "finished_at": "2026-09-29T15:31:00Z",
+          "run_id": "4100",
+          "selected": 3,
+          "released": 2
+        },
+        "ci_pending": null,
+        "units": [
+          {
+            "unit": "watch",
+            "kind": "worker",
+            "state": "stuck",
+            "since": "2026-09-29T15:31:00Z",
+            "source": "2c71a09000000000000000000000000000000000",
+            "verified_at": "2026-09-28T21:02:00Z",
+            "run_id": "3900",
+            "deploy_job": "failure",
+            "unverified": null
+          },
+          {
+            "unit": "platform",
+            "kind": "vps",
+            "state": "converging",
+            "since": "2026-09-29T15:20:00Z",
+            "source": "2c71a09000000000000000000000000000000000",
+            "verified_at": "2026-09-28T20:00:00Z",
+            "run_id": "3800",
+            "deploy_job": null,
+            "unverified": {
+              "source": "8e438df000000000000000000000000000000000",
+              "state": "in_progress",
+              "created_at": "2026-09-29T15:20:00Z"
+            }
+          },
+          {
+            "unit": "mail-hero",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": "success",
+            "unverified": null
+          },
+          {
+            "unit": "private",
+            "kind": "private",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:07:00Z",
+            "run_id": null,
+            "deploy_job": null,
+            "unverified": null
+          },
+          {
+            "unit": "tasks",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "2c71a09000000000000000000000000000000000",
+            "verified_at": "2026-09-28T09:00:00Z",
+            "run_id": "3700",
+            "deploy_job": "skipped",
+            "unverified": null
+          }
+        ],
+        "infra": {
+          "state": "drift",
+          "reconcile": {
+            "source": "8e438df000000000000000000000000000000000",
+            "conclusion": "failure",
+            "finished_at": "2026-09-29T16:04:00Z",
+            "run_id": "4300"
+          },
+          "infra_apply": {
+            "source": "2c71a09000000000000000000000000000000000",
+            "conclusion": "success",
+            "finished_at": "2026-09-28T04:56:00Z",
+            "run_id": "3600"
+          },
+          "infra_auto_apply": null
+        },
+        "switches": [
+          {
+            "name": "TODOFY_PROCESSING_PAUSED",
+            "drift": true,
+            "value": "true",
+            "expected": "false",
+            "digest_only": false
+          },
+          {
+            "name": "PLATFORM_OPS_PUBLIC_KEYS",
+            "drift": false,
+            "value": null,
+            "expected": null,
+            "digest_only": true
+          },
+          {
+            "name": "VPS_DEPLOY_ENABLED",
+            "drift": false,
+            "value": "true",
+            "expected": null,
+            "digest_only": false
           }
         ]
       }

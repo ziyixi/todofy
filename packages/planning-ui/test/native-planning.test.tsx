@@ -285,6 +285,36 @@ it('follows saved execution and Routine, honors busy and leaves Step controls un
   expect(screen.queryByRole('switch')).toBeNull();
 });
 
+it('clears and greys out the stage of a task made Quick', () => {
+  const updateTask = vi.fn(() => Promise.resolve(task));
+  const run: RunOperation = async (operation) => {
+    await operation();
+    return true;
+  };
+  const weekly = { ...task, kind: 'task' as const, explicitStage: 'weekly' as const, stage: 'weekly' as const };
+  const props = {
+    task: weekly,
+    tasks: [weekly],
+    dependencies: [],
+    language: 'en' as const,
+    busy: false,
+    actions: { updateTask } as unknown as PlusActions,
+    run,
+    today: '2026-10-17',
+    todayTaskIds: [],
+    addFocus: vi.fn(),
+    onOpenTask: vi.fn(),
+  };
+  const { rerender } = render(<TaskEditor {...props} />);
+  const stage = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Planning/ });
+  expect(stage().disabled).toBe(false);
+  fireEvent.click(mode('Quick'));
+  expect(updateTask).toHaveBeenLastCalledWith(weekly, { singleAction: true, quick: true, stage: 'none' });
+  const quick = { ...weekly, planningFlags: ['quick'], explicitStage: 'none' as const, stage: 'none' as const };
+  rerender(<TaskEditor {...props} task={quick} tasks={[quick]} />);
+  expect(stage().disabled).toBe(true);
+});
+
 it('switches Quick to Standalone or Steps atomically while Routine changes independently', () => {
   const updateTask = vi.fn().mockResolvedValue(task);
   const run: RunOperation = async (operation) => {

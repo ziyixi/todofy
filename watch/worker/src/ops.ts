@@ -72,6 +72,7 @@ function strict(parse: () => unknown): void {
   try {
     parse();
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- only the code crosses the binding; the cause may hold SQL or URLs
     throw new Error(error instanceof InvalidInput ? 'invalid_input' : 'unavailable');
   }
 }
