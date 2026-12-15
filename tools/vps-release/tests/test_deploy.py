@@ -691,6 +691,95 @@ class ActionDeployment(unittest.TestCase):
             self.client(lambda _: httpx.Response(200, json=to_wire(changed))).execute(SHA, DIGESTS)
 
 
+def refused(reason, status=400, code=9):
+    return httpx.Response(
+        status,
+        json={
+            "error": {
+                "code": code,
+                "message": "synthetic",
+                "status": "FAILED_PRECONDITION",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": reason,
+                        "domain": "platform.ziyixi.science",
+                    }
+                ],
+            }
+        },
+    )
+
+
+class HostConvergeHold(unittest.TestCase):
+    """While a host converge attempt holds releases the daemon refuses new creates and resumes with
+    HOST_CONVERGE_IN_PROGRESS: the client waits and asks again within its budget, as for RELEASE_HELD."""
+
+    def client(self, handler, clock):
+        return ActionDeployment.client(self, handler, clock=clock)
+
+    def test_a_create_waits_for_the_hold_and_sends_the_same_body(self):
+        clock, requests = Clock(), []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(node()))
+            if request.method == "POST" and len([x for x in requests if x.method == "POST"]) <= 3:
+                return refused("HOST_CONVERGE_IN_PROGRESS")
+            return httpx.Response(200, json=to_wire(release()))
+
+        self.assertEqual(self.client(handler, clock).execute(SHA, DIGESTS), release())
+        creates = [request for request in requests if request.method == "POST"]
+        self.assertEqual(len(creates), 4)
+        self.assertEqual({request.content for request in creates}, {creates[0].content})
+        self.assertGreaterEqual(clock.time, 3 * 30)
+
+    def test_a_hold_that_outlasts_the_budget_fails_with_its_code(self):
+        def handler(request):
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(node()))
+            return refused("HOST_CONVERGE_IN_PROGRESS")
+
+        clock = Clock()
+        with self.assertRaisesRegex(ReleaseFailure, "^HOST_CONVERGE_IN_PROGRESS$"):
+            self.client(handler, clock).execute(SHA, DIGESTS, timeout=300)
+        self.assertLessEqual(clock.time, 300)
+
+    def test_an_explicit_resume_waits_for_the_hold_reads_the_release_again_and_resumes(self):
+        clock, requests, state = Clock(), [], {"refusals": 2, "resumed": False}
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(node()))
+            if request.method == "POST":
+                if state["refusals"]:
+                    state["refusals"] -= 1
+                    return refused("HOST_CONVERGE_IN_PROGRESS")
+                state["resumed"] = True
+                return httpx.Response(200, json=to_wire(release()))
+            return httpx.Response(200, json=to_wire(release() if state["resumed"] else release("held")))
+
+        self.assertEqual(self.client(handler, clock).execute(SHA, resume=True).phase, "ready")
+        methods = [x.method for x in requests if not x.url.path.endswith("nodeStatus")]
+        # Read, refused, read again after the pause, refused, read, resumed.
+        self.assertEqual(methods, ["GET", "POST", "GET", "POST", "GET", "POST"])
+        resumes = [json.loads(x.content) for x in requests if x.method == "POST"]
+        self.assertEqual(resumes, [{"request_id": resume_id(NAME, "revision-3"), "etag": "revision-3"}] * 3)
+        self.assertEqual(clock.time, 2 * 30)
+
+    def test_an_unimplemented_method_is_an_answer_not_a_dependency_to_wait_for(self):
+        transport = Transport(
+            "platform-runtime.example.test",
+            CREDENTIALS,
+            transport=httpx.MockTransport(lambda _: refused("METHOD_NOT_ALLOWED", 501, 12)),
+        )
+        with self.assertRaisesRegex(ReleaseFailure, "^METHOD_NOT_ALLOWED$") as caught:
+            transport.call(BINDINGS["GetRelease"], service.GetReleaseRequest(name=NAME))
+        self.assertNotIsInstance(caught.exception, TransientFailure)
+
+
 class TransportPolicy(unittest.TestCase):
     def call(self, response):
         transport = Transport(

@@ -40,6 +40,20 @@ py_library(
     deps = [":transport"],
 )
 
+# Deploy's host converge job and the converge-only dispatch (contracts/host-converge-v1): store the signed intent,
+# start an attempt and follow it; the reconcile reads its host report and hold from here too.
+py_library(
+    name = "host_converge",
+    srcs = ["host_converge.py"],
+    imports = ["."],
+    deps = [
+        ":deploy",
+        ":release_identity",
+        ":transport",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
 py_library(
     name = "reconcile",
     srcs = ["reconcile.py"],
@@ -47,6 +61,7 @@ py_library(
     deps = [
         ":deploy",
         ":evidence",
+        ":host_converge",
         ":release_identity",
         ":transport",
         "//proto/platform/runtime/v1:python",
@@ -111,6 +126,14 @@ py_binary(
     legacy_create_init = False,
     main = "deploy.py",
     deps = [":deploy"],
+)
+
+py_binary(
+    name = "host_converge_cli",
+    srcs = ["host_converge.py"],
+    legacy_create_init = False,
+    main = "host_converge.py",
+    deps = [":host_converge"],
 )
 
 py_binary(

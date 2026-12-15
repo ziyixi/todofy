@@ -92,7 +92,11 @@ class ActionRepair(unittest.TestCase):
                 result = execute(self.client(handler), operation, REPAIR, evidence_file=path)
                 self.assertFalse(path.exists())
             self.assertEqual(result["state"], "clean")
-            self.assertEqual([x.method for x in requests], ["GET"])
+            # A comparison also reads the host view for its report (here an answer it cannot read); a clean repair
+            # needs no hold check.
+            self.assertEqual([x.method for x in requests], ["GET"] * (2 if operation == "plan" else 1))
+            if operation == "plan":
+                self.assertEqual(result["host"], {"read": "DEPLOYMENT_RESPONSE_INVALID"})
 
     def test_repair_freezes_source_and_writes_only_verified_public_evidence(self):
         requests = []
@@ -242,3 +246,148 @@ class ActionRepair(unittest.TestCase):
         result = self.client(handler).execute(TARGETS[0].source_sha, {x.workload_key: x.image_digest for x in TARGETS})
         self.assertEqual(result.name, REPAIR_NAME)
         self.assertEqual(len(requests), 3)
+
+
+def held_node(holding=True):
+    """The host view while a host converge attempt holds releases (or after it ended)."""
+    converge = pb.HostConverge(
+        name="hostConverge",
+        request_id="7d3c1a52-5b8e-4d0e-9a51-6f0f3e2b9c11",
+        phase="running" if holding else "finished",
+        code=None if holding else "CONVERGED",
+        audience_sha256="a" * 64,
+        create_time=TIME,
+        update_time=TIME,
+        hold_expire_time="2026-10-03T01:00:00Z" if holding else None,
+        agent_request_id="0b6d0a3e-7c8f-4f7e-8a2b-3c4d5e6f7a8b",
+    )
+    return replace(node(), host=pb.HostStatus(armed=True, converge=converge))
+
+
+def refused_held():
+    return httpx.Response(
+        400,
+        json={
+            "error": {
+                "code": 9,
+                "message": "synthetic",
+                "status": "FAILED_PRECONDITION",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": "HOST_CONVERGE_IN_PROGRESS",
+                        "domain": "platform.ziyixi.science",
+                    }
+                ],
+            }
+        },
+    )
+
+
+class HostHold(unittest.TestCase):
+    """A host converge holds releases: a repair waits for it or answers not_compared, a resume waits or fails, and the
+    reconcile never starts or stores a host converge."""
+
+    def client(self, handler, clock=None):
+        return support.ActionDeployment.client(self, handler, clock=clock)
+
+    def daemon(self, *, held_views, refusals=0):
+        """A repairable plan; the host view holds for `held_views` reads; the reconcile is refused `refusals` times."""
+        state = {"views": 0, "refusals": refusals, "plans": 0}
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            path = request.url.path
+            self.assertNotIn("host", path.lower().replace("nodestatus", ""))
+            if path.endswith("nodeStatus") and request.url.params.get("view") == "host":
+                state["views"] += 1
+                return httpx.Response(200, json=to_wire(held_node(state["views"] <= held_views)))
+            if path.endswith("reconcilePlan"):
+                state["plans"] += 1
+                return httpx.Response(200, json=to_wire(plan()))
+            if path == "/api/v1/" + NAME:
+                return httpx.Response(200, json=to_wire(release()))
+            if request.method == "POST":
+                if state["refusals"]:
+                    state["refusals"] -= 1
+                    return refused_held()
+                return httpx.Response(200, json=to_wire(repaired("accepted")))
+            if path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(repaired_node()))
+            return httpx.Response(200, json=to_wire(repaired()))
+
+        return handler, requests, state
+
+    def test_a_repair_waits_for_the_hold_then_reads_the_plan_again(self):
+        clock = Clock()
+        handler, requests, state = self.daemon(held_views=3)
+        result = execute(self.client(handler, clock), "repair", REPAIR)
+        self.assertEqual(result["result"], "repaired")
+        self.assertEqual(state["plans"], 2)
+        self.assertEqual(len([x for x in requests if x.method == "POST"]), 1)
+
+    def test_a_hold_past_the_repair_s_own_budget_is_not_compared_and_not_red(self):
+        clock = Clock()
+        handler, requests, _ = self.daemon(held_views=10_000)
+        result = execute(self.client(handler, clock), "repair", REPAIR)
+        self.assertEqual((result["result"], result["reason_code"]), ("not_compared", "HOST_CONVERGE_IN_PROGRESS"))
+        self.assertFalse([x for x in requests if x.method == "POST"])
+        # It waited no longer than its budget less the repair's reserve.
+        self.assertLessEqual(clock.time, 1800 - 900)
+
+    def test_a_repair_refused_for_a_hold_waits_and_retries_the_same_request(self):
+        clock = Clock()
+        handler, requests, state = self.daemon(held_views=0, refusals=2)
+        result = execute(self.client(handler, clock), "repair", REPAIR)
+        self.assertEqual(result["result"], "repaired")
+        posts = [x for x in requests if x.method == "POST"]
+        self.assertEqual(len(posts), 3)
+        self.assertEqual({json.loads(x.content)["request_id"] for x in posts}, {REPAIR})
+        self.assertEqual(state["plans"], 3)
+
+    def test_an_explicit_resume_waits_for_the_hold_and_fails_when_its_budget_ends(self):
+        # The hold ends after three host views; with a short budget it outlasts the resume.
+        for budget, held_views in ((1800, 3), (120, 10_000)):
+            clock = Clock()
+            state = {"views": 0}
+            requests = []
+
+            def handler(request, state=state, requests=requests, held_views=held_views):
+                requests.append(request)
+                held = state["views"] < held_views
+                if request.url.params.get("view") == "host":
+                    state["views"] += 1
+                    return httpx.Response(200, json=to_wire(held_node(held)))
+                if request.method == "POST":
+                    return refused_held() if held else httpx.Response(200, json=to_wire(repaired("accepted")))
+                if request.url.path.endswith("nodeStatus"):
+                    return httpx.Response(200, json=to_wire(repaired_node()))
+                return httpx.Response(200, json=to_wire(repaired("held") if held else repaired()))
+
+            with self.subTest(budget=budget):
+                client = self.client(handler, clock)
+                if budget < 1800:
+                    with self.assertRaisesRegex(ReleaseFailure, "^HOST_CONVERGE_IN_PROGRESS$"):
+                        execute(client, "resume", RESUME, timeout=budget, release_name=REPAIR_NAME)
+                else:
+                    result = execute(client, "resume", RESUME, timeout=budget, release_name=REPAIR_NAME)
+                    self.assertEqual(result["release"], REPAIR_NAME)
+                    posts = [x for x in requests if x.method == "POST"]
+                    self.assertEqual({json.loads(x.content)["request_id"] for x in posts}, {RESUME})
+                self.assertFalse(any(x.url.path.endswith(":reconcile") for x in requests))
+
+    def test_a_comparison_reports_the_host_and_never_starts_a_converge(self):
+        def handler(request):
+            if request.url.params.get("view") == "host":
+                return httpx.Response(200, json=to_wire(held_node(False)))
+            return httpx.Response(200, json=to_wire(plan("clean")))
+
+        result = execute(self.client(handler), "plan", REPAIR)
+        self.assertEqual(
+            result["host"],
+            {"armed": True, "intent": False, "converge": "finished", "code": "CONVERGED", "holding": False},
+        )
+        source = (Path(__file__).absolute().parents[1] / "reconcile.py").read_text()
+        for method in ("SetHostIntent", "StartHostConverge", "hostConverge:start", "hostIntent:set"):
+            self.assertNotIn(method, source)

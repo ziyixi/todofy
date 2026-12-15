@@ -1,4 +1,10 @@
-"""Actions actively compares, repairs or explicitly resumes the accepted immutable runtime."""
+"""Actions actively compares, repairs or explicitly resumes the accepted immutable runtime.
+
+It also reports the host converge (contracts/host-converge-v1) from the daemon's authenticated host view, as one
+notice; the host's state never fails it, and it never starts a host converge. While a host converge attempt holds
+releases (HOST_CONVERGE_IN_PROGRESS), a repair waits for the hold to end while REPAIR_RESERVE_SECONDS of its budget
+remain, then answers `not_compared`; an explicit resume waits like Deploy's release client and fails when its budget
+ends."""
 
 import argparse
 import json
@@ -8,8 +14,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
-from deploy import Deployment, verified_snapshot
+from deploy import HOST_HELD, Deployment, verified_snapshot
 from evidence import write_evidence
+from host_converge import HOLD_POLL_SECONDS, holding, host_report, report_line, wait_unheld
 from release_identity import load_profile
 from transport import ReleaseFailure, Transport
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
@@ -17,6 +24,8 @@ from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+# The part of a repair's budget kept for the repair itself: a host converge hold is waited out only before then.
+REPAIR_RESERVE_SECONDS = 900
 
 
 def frozen(client: Deployment, release: pb.Release, name: str) -> tuple[pb.ReleaseTarget, ...]:
@@ -92,36 +101,32 @@ def execute(
 ) -> Mapping[str, object]:
     deadline = client.monotonic() + timeout
     if operation == "resume":
-        if (
-            not isinstance(release_name, str)
-            or not release_name.startswith("releases/")
-            or not UUID.fullmatch(release_name[9:])
-        ):
-            raise ReleaseFailure("INVALID_RECONCILIATION_RELEASE")
-        release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=release_name), deadline)
-        targets = frozen(client, release, release_name)
-        if not release.source_release:
-            raise ReleaseFailure("RECONCILIATION_RELEASE_REQUIRED")
-        source_name = release.source_release
-        if release.phase in {"held", "failed"}:
-            release = client.call_as(
-                pb.Release,
-                "ResumeRelease",
-                api.ResumeReleaseRequest(name=release_name, etag=release.etag, request_id=request_id),
-                deadline,
-            )
-        return observe(
-            client,
-            release,
-            release_name,
-            targets,
-            source_name=source_name,
-            deadline=deadline,
-            evidence_file=evidence_file,
+        return resume(client, request_id, release_name, deadline, evidence_file)
+    while True:
+        plan = client.call_as(
+            pb.ReconcilePlan, "GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline
         )
-    plan = client.call_as(
-        pb.ReconcilePlan, "GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline
-    )
+        summary = plan_summary(plan)
+        if operation == "plan":
+            return {**summary, "host": host_report(client, deadline)}
+        if plan.state not in {"clean", "repairable"}:
+            raise ReleaseFailure(plan.reason_code or "RECONCILE_MANUAL_REQUIRED")
+        if plan.state == "clean":
+            return {**summary, "result": "no_change"}
+        if not holding(client, deadline):
+            try:
+                return repair(client, plan, summary, request_id, deadline, evidence_file=evidence_file)
+            except ReleaseFailure as failure:
+                if str(failure) != HOST_HELD:
+                    raise
+                client.wait(deadline, HOLD_POLL_SECONDS)
+        # A converge's hold ends when root answers it or by the daemon's deadline; the plan is read again after it.
+        until = deadline - REPAIR_RESERVE_SECONDS
+        if client.monotonic() >= until or not wait_unheld(client, until, deadline):
+            return {**summary, "result": "not_compared", "reason_code": HOST_HELD}
+
+
+def plan_summary(plan: pb.ReconcilePlan) -> dict[str, object]:
     summary: dict[str, object] = {
         "state": plan.state,
         "changes": [
@@ -137,12 +142,52 @@ def execute(
         summary["base_release"] = plan.base_release
     if plan.reason_code:
         summary["reason_code"] = plan.reason_code
-    if operation == "plan":
-        return summary
-    if plan.state not in {"clean", "repairable"}:
-        raise ReleaseFailure(plan.reason_code or "RECONCILE_MANUAL_REQUIRED")
-    if plan.state == "clean":
-        return {**summary, "result": "no_change"}
+    return summary
+
+
+def resume(
+    client: Deployment, request_id: str, release_name: str | None, deadline: float, evidence_file: Path | None
+) -> Mapping[str, object]:
+    if (
+        not isinstance(release_name, str)
+        or not release_name.startswith("releases/")
+        or not UUID.fullmatch(release_name[9:])
+    ):
+        raise ReleaseFailure("INVALID_RECONCILIATION_RELEASE")
+    release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=release_name), deadline)
+    targets = frozen(client, release, release_name)
+    if not release.source_release:
+        raise ReleaseFailure("RECONCILIATION_RELEASE_REQUIRED")
+    source_name = release.source_release
+    while release.phase in {"held", "failed"}:
+        request = api.ResumeReleaseRequest(name=release_name, etag=release.etag, request_id=request_id)
+        try:
+            release = client.call_as(pb.Release, "ResumeRelease", request, deadline)
+        except ReleaseFailure as failure:
+            # A host converge holds releases: wait like the release client, and fail with the code when the budget ends.
+            if str(failure) != HOST_HELD or not wait_unheld(client, deadline, deadline):
+                raise
+            release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=release_name), deadline)
+    return observe(
+        client,
+        release,
+        release_name,
+        targets,
+        source_name=source_name,
+        deadline=deadline,
+        evidence_file=evidence_file,
+    )
+
+
+def repair(
+    client: Deployment,
+    plan: pb.ReconcilePlan,
+    summary: dict[str, object],
+    request_id: str,
+    deadline: float,
+    *,
+    evidence_file: Path | None,
+) -> Mapping[str, object]:
     source = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=plan.base_release), deadline)
     originals = frozen(client, source, plan.base_release)
     if source.phase != "ready" or source.etag != plan.base_etag:
@@ -209,6 +254,10 @@ def main() -> int:
             release_name=args.release_name,
         )
         print(json.dumps({"event": "vps_reconcile", **result}, separators=(",", ":")))
+        if isinstance(result.get("host"), dict):
+            print(report_line(result["host"]))
+        if result.get("result") == "not_compared":
+            print(f"::notice title=VPS reconcile::not compared: {HOST_HELD}")
         return 0
     except (ReleaseFailure, ValueError, OSError) as error:
         code = str(error) if isinstance(error, ReleaseFailure) else "INVALID_RECONCILIATION_INPUT"

@@ -107,7 +107,8 @@ class Transport:
 
     @staticmethod
     def _response(binding: HttpBinding, status: int, raw: bytes) -> object:
-        if status == 429 or status >= 500:
+        # 501 is the daemon's UNIMPLEMENTED (a method it does not serve): an answer, not a dependency to wait for.
+        if status == 429 or (status >= 500 and status != 501):
             raise TransientFailure("DEPLOYMENT_DEPENDENCY_UNAVAILABLE")
         if 300 <= status < 400:
             raise ReleaseFailure("UPSTREAM_REDIRECT_REFUSED")
