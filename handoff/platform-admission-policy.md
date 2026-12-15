@@ -37,10 +37,10 @@ GitHub 操作 VPS：本文件没有一步要谁在 VPS 上运行什么或在 VPS
 
 - 分支 CI：`test_admission`、ruff、类型检查与 Changes 作业的历史检查。
 - 分支上的 Clean VPS drill 全绿，admission 阶段一行（`cases_refused`、`delivery` 等）在 90 分钟内。
-- Fleet 的 VPS 行宿主组件（`host_components`）不是 `outdated` 或 `unknown`：节点 k3s 不低于 `platform/versions.json`，
-  即演练（`ADMISSION_NODE_WITHOUT_STRICT_GROUPS`）证明支持 Strict 的版本。平台的 Deployment 都是 Recreate，节点不支持
-  Strict 时合并后的第一次发布会停下 Newsletter 与发布 daemon，所以合并前读这一条；不满足就等宿主组件收敛
-  （`handoff/vps-host-ab-converge.md`）。
+- 节点支持 Strict：生产节点的 K3s 是 `platform/versions.json` 的 pin（v1.37.1+k3s1，自 2026-10 未变；收敛之前 Renovate 的
+  K3s 条目暂停，见 `handoff/vps-host-ab-converge.md`），即演练（`ADMISSION_NODE_WITHOUT_STRICT_GROUPS`）证明支持 Strict
+  的版本。平台的 Deployment 都是 Recreate，节点不支持时合并后的第一次发布会停下 Newsletter 与发布 daemon，所以合并前
+  核对 pin 仍是这一版；变了就先等宿主组件收敛。
 
 ## 后续 PR 要知道的
 
