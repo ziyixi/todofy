@@ -82,6 +82,44 @@ def get(url: str, method: str = "GET") -> tuple[int, dict, bytes]:
             return error.code, dict(error.headers), error.read()
 
 
+class BridgeSystemd:
+    """systemd as the bridge case meets it, with the helper unit's start limit: a trigger while the watch runs starts
+    the helper, which answers at once from the request file; a start past `burst` since the last reset-failed is
+    refused (start-limit-hit) and fails the watch, and only reset-failed and a start bring it back."""
+
+    def __init__(self, request: Path, status: Path) -> None:
+        self.request, self.status = request, status
+        self.starts = self.refused = 0
+        self.watch, self.result = "active", "success"
+        self.calls: list[str] = []
+
+    def run(self, argv: list[str], **_options: object) -> subprocess.CompletedProcess:
+        verb, unit = argv[1], argv[-1]
+        self.calls.append(verb)
+        output = ""
+        if verb == "reset-failed":
+            self.starts, self.result = 0, "success"
+            self.watch = "inactive" if self.watch == "failed" else self.watch
+        elif verb == "start":
+            self.watch = "active"
+        elif verb == "is-active":
+            output = self.watch if unit == connector_bridge.WATCH else "inactive"
+        elif verb == "show":
+            output = self.result
+        return subprocess.CompletedProcess(argv, 0, output + "\n", "")
+
+    def trigger(self) -> None:
+        self.calls.append("trigger")
+        if self.watch != "active":
+            return
+        self.starts += 1
+        if self.starts > connector_bridge.start_limit_burst():
+            self.watch, self.result, self.refused = "failed", "start-limit-hit", self.refused + 1
+            return
+        code = "REQUEST_INVALID" if self.request.read_bytes() == connector_bridge.INVALID else "REQUEST_OTHER"
+        self.status.write_text(json.dumps({"code": code, "state": "refused"}))
+
+
 class DrillTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -528,6 +566,62 @@ class DrillTests(unittest.TestCase):
         self.assertEqual((details.st_mode & 0o777, details.st_nlink), (0o600, 1))
         self.assertEqual(chown.call_args.args[1:], (cluster.DAEMON_UID, cluster.DAEMON_UID))
         self.assertEqual(sorted(path.name for path in self.base.iterdir()), ["request.json"])
+
+    def bridge_systemd(self) -> "BridgeSystemd":
+        """The bundle's helper unit and its start limit, with request and status files here."""
+        bundle = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, bundle)
+        units = self.base / "systemd"
+        units.mkdir()
+        unit = (bundle / "units" / connector_bridge.HELPER_UNIT).read_bytes()
+        (units / connector_bridge.HELPER_UNIT).write_bytes(unit)
+        fake = BridgeSystemd(self.base / "request.json", self.base / "status.json")
+        for name, value in (("SYSTEMD", units), ("REQUEST", fake.request), ("STATUS", fake.status)):
+            self.enterContext(patch.object(connector_bridge, name, value))
+        self.enterContext(patch.object(connector_bridge.subprocess, "run", fake.run))
+        self.enterContext(patch.object(connector_bridge.os, "chown"))
+        self.enterContext(patch.object(connector_bridge.time, "sleep"))
+        write = connector_bridge.write
+
+        def written(value: dict | bytes, *, owner: int = connector_bridge.DAEMON_UID) -> None:
+            write(value, owner=owner)
+            fake.trigger()
+
+        self.enterContext(patch.object(connector_bridge, "write", written))
+        return fake
+
+    def test_the_bridge_case_runs_into_the_helper_s_start_limit_only_on_purpose(self):
+        fake = self.bridge_systemd()
+        burst = connector_bridge.start_limit_burst()
+        # The unit's limit leaves room for two releases in a row, each written at most 1 + MAX_NUDGES times.
+        self.assertEqual(burst, 6)
+        self.assertLessEqual(2 * (1 + daemon_bridge.MAX_NUDGES), burst)
+        # Every case starts the helper from a fresh count: reset-failed before its trigger.
+        found = connector_bridge.answer(lambda: connector_bridge.write(connector_bridge.INVALID), lambda _: True, "X")
+        self.assertEqual(found, {"code": "REQUEST_INVALID", "state": "refused"})
+        self.assertEqual(fake.calls[:2], ["reset-failed", "is-active"])
+        self.assertLess(fake.calls.index("reset-failed"), fake.calls.index("trigger"))
+        # Case 7: `burst` starts answer, the next fails the watch, and the owner's recovery brings it back.
+        fake.calls.clear()
+        result = connector_bridge.start_limit()
+        self.assertEqual(result, {"burst": burst, "next": "start-limit-hit", "recovered": "reset-failed"})
+        self.assertEqual(fake.refused, 1)
+        self.assertEqual(fake.calls.count("trigger"), burst + 2)
+        self.assertEqual((fake.watch, fake.starts), ("active", 1))
+
+    def test_the_confirmed_case_starts_from_a_fresh_count_too(self):
+        events: list[str] = []
+        pending = {"request_id": "r", "state": "pending", "phase": "confirming", "nonce": "n", "root_nonce": "f" * 32}
+        statuses = iter([pending, {**pending, "state": "committed", "phase": "", "root_nonce": ""}])
+        with (
+            patch.object(connector_bridge, "fresh", lambda: events.append("fresh")),
+            patch.object(connector_bridge, "write", lambda value: events.append("write")),
+            patch.object(connector_bridge, "STATUS", self.base / "status.json"),
+            patch.object(connector_bridge, "status", lambda: next(statuses)),
+            patch.object(connector_bridge, "is_active", lambda unit: "inactive"),
+        ):
+            found = connector_bridge.run({"request_id": "r", "nonce": "n", "confirm": ""}, confirm=True)
+        self.assertEqual((found["state"], events), ("committed", ["fresh", "write", "write"]))
 
     def test_the_bridge_case_s_builds_rise_above_the_pin_and_answer_the_gate_as_chosen(self):
         pinned = json.loads((ROOT / "platform/versions.json").read_text())["cloudflared"]["version"]

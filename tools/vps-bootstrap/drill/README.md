@@ -45,6 +45,9 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    run) and a request for the running build change nothing, and a request file root owns, a symlink, a FIFO, a hard
    link and an oversized file are refused unread. Every version is above the bundle's pin, from a local origin
    (the helper's drill-only `CONNECTOR_UPGRADE_SOURCE_ORIGIN`, loopback only), with short waits in a drill drop-in.
+   The unit keeps its real start limit: each case starts from a fresh count (`systemctl reset-failed`), and the last
+   one runs into it on purpose: the limit's starts answer, the next is refused (`start-limit-hit`) and fails the
+   `.path` watch, and `reset-failed` with a start of the watch brings the helper back.
 
 ## Stand-ins
 

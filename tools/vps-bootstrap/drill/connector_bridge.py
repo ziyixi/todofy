@@ -14,12 +14,20 @@ connector builds from a local origin (the helper's drill-only CONNECTOR_UPGRADE_
 5. a request below the last committed version (DOWNGRADE), one naming that version with another SHA-256
    (SHA_CONFLICT), a repeated request (the same status again, nothing run) and one for the running build
    (ALREADY_ACTIVE) change nothing;
-6. a request file root owns, a symlink, a FIFO, a hard link and an oversized file are refused unread.
+6. a request file root owns, a symlink, a FIFO, a hard link and an oversized file are refused unread;
+7. the helper's start limit: the unit's StartLimitBurst starts in its window answer, the next one is refused
+   (start-limit-hit) and stops the watch (`failed`), and the owner's recovery (reset-failed, then the watch started)
+   brings it back.
+
+The drill starts the helper far more often than releases would (each release asks once, and the daemon writes a request
+again at most twice), so every case begins from a fresh start count (`fresh`: reset-failed also resets the limit); only
+case 7 runs into the limit.
 """
 
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -38,6 +46,9 @@ PROTOCOL = "connector-upgrade-v1"
 # The release daemon's user (platform/k3s/newsletter/platform-runtime.yaml).
 DAEMON_UID = 10001
 HELPER_UNIT = "cloudflared-platform-upgrade.service"
+WATCH = "cloudflared-platform-upgrade.path"
+# A request file the helper reads and refuses (REQUEST_INVALID) without touching anything.
+INVALID = b"{}\n"
 DROP_IN = SYSTEMD / (HELPER_UNIT + ".d") / "clean-host-drill.conf"
 TIMEOUT = 120.0
 TERMINAL = frozenset({"committed", "rolled_back", "refused", "failed"})
@@ -96,6 +107,17 @@ def file_sha256(path: Path) -> str | None:
 def is_active(unit: str) -> str:
     result = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=15, check=False)
     return result.stdout.strip()
+
+
+def unit_result(unit: str) -> str:
+    argv = ["systemctl", "show", "--property=Result", "--value", unit]
+    return subprocess.run(argv, capture_output=True, text=True, timeout=15, check=False).stdout.strip()
+
+
+def fresh() -> None:
+    """The helper's start count from zero (reset-failed resets the start limit too), with its watch running."""
+    subprocess.run(["systemctl", "reset-failed", HELPER_UNIT, WATCH], check=True, timeout=30)
+    require(is_active(WATCH) == "active", "BRIDGE_DRILL_WATCH_STOPPED")
 
 
 @contextmanager
@@ -157,10 +179,14 @@ def status() -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-def answer(trigger: Callable[[], None], done: Callable[[dict], bool], code: str, *, clear: bool = True) -> dict:
+def answer(
+    trigger: Callable[[], None], done: Callable[[dict], bool], code: str, *, clear: bool = True, reset: bool = True
+) -> dict:
     """The helper's status once it settled on `done`, after `trigger` started it through the watch (the status file
-    removed first unless the helper already runs)."""
+    removed first unless the helper already runs, and its start count fresh unless `reset` is off)."""
     if clear:
+        if reset:
+            fresh()
         STATUS.unlink(missing_ok=True)
     trigger()
     deadline = time.monotonic() + TIMEOUT
@@ -180,6 +206,7 @@ def run(value: dict, *, confirm: bool) -> dict:
     """A request through the watch; with `confirm`, the drill echoes root's nonce once the helper waits for it."""
     if not confirm:
         return answer(lambda: write(value), finished(value), "BRIDGE_DRILL_NO_ANSWER")
+    fresh()
     STATUS.unlink(missing_ok=True)
     write(value)
     deadline = time.monotonic() + TIMEOUT
@@ -244,15 +271,45 @@ def unsafe_requests(valid: dict) -> list[str]:
     ]
     refused = []
     for name, create, code in cases:
-        answer(REQUEST.unlink, lambda found: found.get("code") == "REQUEST_MISSING", "BRIDGE_DRILL_NO_MISSING_ANSWER")
+        answer(REQUEST.unlink, refused_with("REQUEST_MISSING"), "BRIDGE_DRILL_NO_MISSING_ANSWER")
         before = file_sha256(BASE / "active-slot")
         found = answer(create, refused_with(code), "BRIDGE_DRILL_UNSAFE_" + name.upper())
         require(found.get("state") == "refused", "BRIDGE_DRILL_UNSAFE_NOT_REFUSED_" + name.upper())
         require(file_sha256(BASE / "active-slot") == before, "BRIDGE_DRILL_UNSAFE_CHANGED_" + name.upper())
         refused.append(name)
-    REQUEST.unlink(missing_ok=True)
+    # Answered too: the helper is idle before the next case.
+    answer(REQUEST.unlink, refused_with("REQUEST_MISSING"), "BRIDGE_DRILL_NO_MISSING_ANSWER")
     (CONTROL / "request/.hard-link").unlink(missing_ok=True)
     return refused
+
+
+def start_limit_burst() -> int:
+    match = re.search(r"^StartLimitBurst=(\d+)$", (SYSTEMD / HELPER_UNIT).read_text(), re.MULTILINE)
+    if match is None:
+        raise BridgeDrillError("BRIDGE_DRILL_NO_START_LIMIT")
+    return int(match.group(1))
+
+
+def start_limit() -> dict:
+    """7. StartLimitBurst starts answer; the next is refused, its result start-limit-hit, the watch `failed` and no
+    answer written. reset-failed and a start of the watch bring the helper back."""
+    burst = start_limit_burst()
+    invalid = refused_with("REQUEST_INVALID")
+    fresh()
+    for _ in range(burst):
+        answer(lambda: write(INVALID), invalid, "BRIDGE_DRILL_START_LIMIT_EARLY", reset=False)
+    STATUS.unlink(missing_ok=True)
+    write(INVALID)
+    deadline = time.monotonic() + TIMEOUT
+    while is_active(WATCH) != "failed":
+        require(time.monotonic() < deadline, "BRIDGE_DRILL_START_LIMIT_NOT_HIT")
+        time.sleep(0.25)
+    require(unit_result(HELPER_UNIT) == "start-limit-hit", "BRIDGE_DRILL_START_LIMIT_OTHER_RESULT")
+    require(status() is None, "BRIDGE_DRILL_START_LIMIT_ANSWERED")
+    subprocess.run(["systemctl", "reset-failed", HELPER_UNIT, WATCH], check=True, timeout=30)
+    subprocess.run(["systemctl", "start", WATCH], check=True, timeout=30)
+    answer(lambda: write(INVALID), invalid, "BRIDGE_DRILL_START_LIMIT_NOT_RECOVERED")
+    return {"burst": burst, "next": "start-limit-hit", "recovered": "reset-failed"}
 
 
 def refused_with(code: str) -> Callable[[dict], bool]:
@@ -289,7 +346,7 @@ def drill(bundle: Path, slot_a_drop_in: Path) -> dict:
             "Environment=CONNECTOR_UPGRADE_CONFIRM_TIMEOUT=5\n"
         )
         subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
-        require(is_active("cloudflared-platform-upgrade.path") == "active", "BRIDGE_DRILL_WATCH_NOT_RUNNING")
+        require(is_active(WATCH) == "active", "BRIDGE_DRILL_WATCH_NOT_RUNNING")
         return cases(builds, first, slot_a_drop_in)
 
 
@@ -339,4 +396,6 @@ def cases(builds: dict[str, bytes], first: dict, slot_a_drop_in: Path) -> dict:
         "newer": "a",
         "refused": ["DOWNGRADE", "SHA_CONFLICT", *refused],
         "history": len(history()),
+        # 7. The start limit, last: the cases above each began from a fresh count.
+        "start_limit": start_limit(),
     }
