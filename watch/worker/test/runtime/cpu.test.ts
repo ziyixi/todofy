@@ -26,6 +26,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -415,28 +416,30 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
         `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(2)} (its very first request: the median of ${String(COLD_ISOLATES)} isolates), ` +
           `median < ${WORKER_BOUND_MS.toFixed(2)}; WatchState API < ${OBJECT_API_BOUND_MS.toFixed(0)}, alarm pass and the largest preview < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
       );
-      expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
+      assertBelow(COLD_LABEL, get(COLD_LABEL).first, WORKER_COLD_BOUND_MS);
       for (const { label, first, median } of reference.values()) {
         if (label.endsWith(`: ${HANDLER}`)) {
-          expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
-          expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
+          assertBelow(`${label}, first run`, first, WORKER_COLD_BOUND_MS);
+          assertBelow(`${label}, warm median`, median, WORKER_BOUND_MS);
         } else if (
           label.endsWith(`: ${OBJECT}`) &&
           !label.startsWith(HUGE_PREVIEW) &&
           !label.startsWith(HOSTILE_PREVIEW)
         ) {
-          expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+          assertBelow(label, first, OBJECT_API_BOUND_MS);
         }
       }
       const hugeObject = get(`${HUGE_PREVIEW}: ${OBJECT}`).first;
-      expect(hugeObject, 'the largest preview: WatchState').toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      assertBelow('the largest preview: WatchState', hugeObject, OBJECT_ALARM_BOUND_MS);
       // Hostile text costs about what plain text of the same size does (measured: about the largest page's), so an alarm's
       // 24 MiB of bodies stays seconds: never more than twice the plain page, and far below the alarm bound.
-      expect(get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first, 'the hostile preview: WatchState').toBeLessThan(
+      assertBelow(
+        'the hostile preview: WatchState',
+        get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first,
         Math.max(2 * hugeObject, 0.05 * FREE_OBJECT_CPU_MS),
       );
       for (const label of [ALARM_FIRST, ALARM_CHANGED, ALARM_WORST])
-        expect(get(label).first, label).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+        assertBelow(label, get(label).first, OBJECT_ALARM_BOUND_MS);
       // The cold request, 6 API calls, 2 previews and 2 Ops calls in both isolates, 3 alarm passes.
       expect(reference.size).toBe(1 + 2 * 10 + 3);
     },

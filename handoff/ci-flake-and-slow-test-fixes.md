@@ -21,6 +21,12 @@ Updated: 2026-12-15
 - Private check: a test step that passes keeps the failed attempts' logs of a test that passed only on a retry, and
   the job seals and uploads them like a failure's (`::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), so a private
   flake's first failure can be read.
+- Bounds near their limit: the shared CPU meter's `assertBelow(name, value, bound)` records each measured number and
+  its bound in the test's undeclared outputs before asserting; every app CPU test (Recall, Watch, Mailsort, Tasks,
+  Storage, Links, Todofy gateway, Home x3, Newsletter console, Mail Hero x4) uses it. `run.py` reads the group's build
+  events and prints `TEST_BOUND` / `TEST_BOUND_NEAR` (from 90%) for executed tests and `TEST_NEAR_TIMEOUT` for an
+  attempt at 90% of its Bazel timeout; the weekly CI health runbook reads those lines. No bound changed.
+- Private flakes: fixed in the private repository's own pull request (generic title); this branch pins nothing.
 
 ## Remaining
 
@@ -30,7 +36,9 @@ Updated: 2026-12-15
 
 - Local: the wrapper ran through `bazel run` in dry-run mode and, with `RUNNER_ENVIRONMENT=github-hosted`, removed a
   synthetic `microsoft-prod.list`; its unit test, the cloud-release tests, the release probe tests and the Bazel CI
-  tests pass; the three Mail Hero targets and its lint pass.
+  tests pass; the three Mail Hero targets and its lint pass. Bazel 9.3.3's build events list undeclared outputs one
+  file at a time (`test.outputs/bounds.jsonl`) and mark a cached result `cachedLocally`; a throwaway workspace
+  showed both, and `run.py` reads them (the zipped form too).
 
 ## After release
 

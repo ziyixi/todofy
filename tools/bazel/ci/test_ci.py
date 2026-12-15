@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
@@ -219,6 +220,94 @@ class GroupsTest(unittest.TestCase):
             parallel = group in ("node", "python", "check")
             self.assertIn("--local_test_jobs=" + ("4" if parallel else "1"), command)
             self.assertIn("--target_pattern_file=/tmp/targets.txt", command)
+
+
+class BoundReportTest(unittest.TestCase):
+    """run.py prints what executed bounded tests measured, so the weekly CI health run sees a test near its bound."""
+
+    @staticmethod
+    def outputs(directory, name, lines, zipped=False):
+        text = "".join(json.dumps(line) + "\n" for line in lines) + "not json\n"
+        if not zipped:
+            path = Path(directory) / name / "bounds.jsonl"
+            path.parent.mkdir()
+            path.write_text(text)
+            return [("test.outputs/bounds.jsonl", path.as_uri()), ("test.outputs/other.txt", path.as_uri())]
+        path = Path(directory) / f"{name}.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("bounds.jsonl", text)
+            archive.writestr("other.txt", "x")
+        return [("test.outputs__outputs.zip", path.as_uri())]
+
+    @staticmethod
+    def result(label, outputs=(), duration="1.5s", **cached):
+        actions = [{"name": "test.log", "uri": "file:///nowhere/test.log"}]
+        actions += [{"name": name, "uri": uri} for name, uri in outputs]
+        return {
+            "id": {"testResult": {"label": label, "run": 1, "shard": 1, "attempt": 1}},
+            "testResult": {
+                "status": "PASSED",
+                "testAttemptDuration": duration,
+                "testActionOutput": actions,
+                "executionInfo": {"cachedRemotely": cached.pop("remote", False)},
+                "cachedLocally": cached.pop("local", False),
+            },
+        }
+
+    @staticmethod
+    def completed(label, timeout):
+        return {"id": {"targetCompleted": {"label": label}}, "completed": {"success": True, "testTimeout": timeout}}
+
+    def test_executed_bounds_are_printed_and_near_ones_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            measured = [
+                {"name": "first request", "value": 9.5, "bound": 10, "unit": "reference ms"},
+                {"name": "warm median", "value": 1.25, "bound": 5, "unit": "reference ms"},
+                {"name": "over", "value": 12, "bound": 10},
+                {"name": "no bound", "value": 1, "bound": 0},
+                {"value": 1, "bound": 2},
+            ]
+            events = [
+                self.result("//a:cpu_test", self.outputs(directory, "a", measured)),
+                self.result("//z:zipped_test", self.outputs(directory, "z", measured[:1], zipped=True)),
+                self.result("//b:cached_test", self.outputs(directory, "b", measured), local=True),
+                self.result("//c:remote_test", self.outputs(directory, "c", measured), remote=True),
+                self.result("//d:missing_test", [("test.outputs/bounds.jsonl", Path(directory, "gone").as_uri())]),
+                self.result("//e:plain_test"),
+            ]
+            self.assertEqual(
+                runner.bound_report(events),
+                [
+                    "TEST_BOUND_NEAR //a:cpu_test 95% 9.50/10.00 reference ms: first request",
+                    "TEST_BOUND //a:cpu_test 25% 1.25/5.00 reference ms: warm median",
+                    "TEST_BOUND_NEAR //a:cpu_test 120% 12.00/10.00: over",
+                    "TEST_BOUND_NEAR //z:zipped_test 95% 9.50/10.00 reference ms: first request",
+                ],
+            )
+
+    def test_an_attempt_near_its_bazel_timeout_is_printed(self):
+        events = [
+            self.completed("//a:slow_test", "300s"),
+            self.completed("//a:quick_test", "300s"),
+            self.completed("//a:cached_test", "60s"),
+            self.result("//a:slow_test", duration="285.2s"),
+            self.result("//a:quick_test", duration="12s"),
+            self.result("//a:cached_test", duration="59s", local=True),
+            self.result("//a:unknown_test", duration="900s"),
+        ]
+        self.assertEqual(runner.bound_report(events), ["TEST_NEAR_TIMEOUT //a:slow_test 95% 285/300 s"])
+
+    def test_events_file_lines_that_are_not_events_are_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.json"
+            self.assertEqual(runner.read_events(path), [])
+            path.write_text('{"id": {}}\n[1]\nnot json\n{"id": {"x": 1}}\n')
+            self.assertEqual(runner.read_events(path), [{"id": {}}, {"id": {"x": 1}}])
+
+    def test_the_command_writes_build_events_only_when_asked(self):
+        self.assertFalse(any("build_event" in arg for arg in runner.command("bazel", "cpu", "t", Path("/c"))))
+        command = runner.command("bazel", "cpu", "t", Path("/c"), events="/tmp/events.json")
+        self.assertIn("--build_event_json_file=/tmp/events.json", command)
 
 
 class MainAlwaysTest(unittest.TestCase):

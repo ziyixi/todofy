@@ -26,6 +26,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -148,13 +149,13 @@ describe('CPU (Workers Free: 10 ms per request)', () => {
       console.log(
         `cpu bounds (reference ms): first request < ${COLD_BOUND_MS.toFixed(1)}, reads < ${READ_BOUND_MS.toFixed(1)}, at the cap < ${WORST_BOUND_MS.toFixed(1)}`,
       );
-      expect(get(COLD).first, COLD).toBeLessThan(COLD_BOUND_MS);
+      assertBelow(COLD, get(COLD).first, COLD_BOUND_MS);
       for (const label of READS) {
-        expect(get(label).first, `${label}, first run`).toBeLessThan(READ_BOUND_MS);
-        expect(get(label).median, `${label}, warm median`).toBeLessThan(READ_BOUND_MS);
+        assertBelow(`${label}, first run`, get(label).first, READ_BOUND_MS);
+        assertBelow(`${label}, warm median`, get(label).median, READ_BOUND_MS);
       }
-      expect(get(WORST_LABEL).first, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
-      expect(get(WORST_LABEL).median, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
+      assertBelow(`${WORST_LABEL}, first run`, get(WORST_LABEL).first, WORST_BOUND_MS);
+      assertBelow(`${WORST_LABEL}, warm median`, get(WORST_LABEL).median, WORST_BOUND_MS);
       expect(reference.size).toBe(4);
     },
   );

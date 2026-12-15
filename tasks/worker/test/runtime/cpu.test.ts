@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { test, expect } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -35,10 +36,10 @@ const WARM_BOUND_MS = 8;
 function expectRequestBounds(measurements: Iterable<Measurement>, firstRequest: string): void {
   for (const measurement of measurements) {
     if (measurement.label === firstRequest) {
-      expect(measurement.first, measurement.label).toBeLessThan(FIRST_REQUEST_BOUND_MS);
+      assertBelow(measurement.label, measurement.first, FIRST_REQUEST_BOUND_MS);
     } else {
-      expect(measurement.first, measurement.label).toBeLessThan(COLD_BOUND_MS);
-      expect(measurement.median, measurement.label).toBeLessThan(WARM_BOUND_MS);
+      assertBelow(`${measurement.label}: first run`, measurement.first, COLD_BOUND_MS);
+      assertBelow(`${measurement.label}: warm median`, measurement.median, WARM_BOUND_MS);
     }
   }
 }
