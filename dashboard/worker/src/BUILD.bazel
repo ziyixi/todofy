@@ -16,6 +16,7 @@ copied_source_files(
     name = "types_srcs",
     srcs = [
         "account-inventory.json",
+        "actions-workflows.json",
         "api.ts",
         "api-types.ts",
         "capability-report.ts",
@@ -202,10 +203,19 @@ ts_source_library(
     srcs = [":time.ts"],
 )
 
+# The workflows Home reads, generated from config/github-workflows.toml by .github/scripts/github_workflows.py.
+ts_source_library(
+    name = "actions-workflows_json",
+    srcs = [":actions-workflows.json"],
+)
+
 ts_source_library(
     name = "github-actions",
     srcs = [":github-actions.ts"],
-    deps = [":time"],
+    deps = [
+        ":actions-workflows_json",
+        ":time",
+    ],
 )
 
 ts_source_library(

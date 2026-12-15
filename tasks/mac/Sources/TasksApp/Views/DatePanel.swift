@@ -20,6 +20,7 @@ struct DateField: View {
     var deadline = false
     var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
     @Environment(\.overlayLevel) private var level
+    @Environment(\.propertyColumn) private var column
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
 
@@ -28,32 +29,51 @@ struct DateField: View {
             open()
         } label: {
             // ui: date.panel/field
-            HStack(spacing: 6) {
+            // As the web's ScheduleTrigger: Add date or Add deadline in the text colour and a chevron after the value;
+            // in the details' right column its icon always and the chevron at the far end.
+            HStack(spacing: column ? 8 : 6) {
+                if column || !date.isEmpty {
+                    Image(systemName: icon).font(.system(size: column ? 14 : 12))
+                }
                 if date.isEmpty {
-                    Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.tick)
+                    Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.fg2)
                 } else {
-                    Image(systemName: deadline ? "flag" : "calendar").font(.system(size: 12))
                     Text(summary).lineLimit(1)
                     if let rule = recurrence?.wrappedValue, !rule.isEmpty {
                         HStack(spacing: 3) {
                             Image(systemName: "repeat").font(.system(size: 10.5))
                             Text(Recurrence.label(rule)).lineLimit(1)
                         }
+                        .font(.system(size: column ? 12 : 13))
                         .foregroundStyle(Palette.subtle)
-                        .padding(.leading, 2)
+                        .padding(.leading, column ? 0 : 2)
+                        .layoutPriority(1)
                     }
                 }
+                if column {
+                    Spacer(minLength: 0)
+                    PropertyChevron()
+                } else {
+                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
+                }
             }
-            .font(.system(size: 13))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 28)
+            .font(.system(size: column ? 15 : 13))
+            .foregroundStyle(date.isEmpty ? Palette.fg2 : color)
+            .padding(.horizontal, column ? 7 : 8)
+            .frame(minHeight: column ? 34 : 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(KitHoverFill())
         .kitAnchor(anchor)
+        .auditControl("picker", label: deadline ? "Deadline" : "Date")
         .accessibilityLabel(deadline ? "Deadline" : "Date")
         .accessibilityValue(date.isEmpty ? "None" : summary)
+    }
+
+    /// The web's CalendarDays for a date and CalendarRange for a deadline.
+    private var icon: String {
+        if deadline { return column ? "calendar.badge.exclamationmark" : "flag" }
+        return "calendar"
     }
 
     private var summary: String {
@@ -76,6 +96,7 @@ struct DateField: View {
         let recurrence = recurrence
         let level = level
         let value = DateChoice(date: date.wrappedValue, time: time?.wrappedValue ?? "", rule: recurrence?.wrappedValue ?? "")
+        // surface: date.panel
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil, onParsed: onParsed) { choice, done in
                 date.wrappedValue = choice.date
@@ -121,6 +142,8 @@ struct DatePanel: View {
     }
 
     static let presets = UiSpec.datePanelTimes
+    /// What the typed date accepts, under the field as on the web.
+    static let help = "YYYY-MM-DD, e.g. 2030-04-15, or tomorrow."
 
     var body: some View {
         // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
@@ -128,6 +151,7 @@ struct DatePanel: View {
             panel.glass()
             ScrollView(.vertical, showsIndicators: false) { panel }.frame(width: 296).glass()
         }
+        .auditSurface("date.panel")
     }
 
     private var panel: some View {
@@ -135,27 +159,28 @@ struct DatePanel: View {
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
             // ui: date.panel/input
-            KitTextField(prompt: deadline ? "Type a deadline, like Dec 18" : "Type a date, like next fri", text: $text,
-                         icon: "calendar", height: 32, autofocus: false) { parse() }
+            KitTextField(prompt: "YYYY-MM-DD or tomorrow", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
-                .padding(.bottom, 4)
+                .accessibilityHint(Self.help)
+            Text(Self.help).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 11).padding(.top, 3).padding(.bottom, 5)
             if !error.isEmpty {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // ui: date.panel/shortcuts
+            // As the web's date panel: the shortcuts carry no check; the field and the calendar show the chosen day.
             ForEach(quickDates(today), id: \.title) { choice in
-                KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date),
-                           checked: value.date == choice.date) {
+                KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date)) {
                     pick(choice.date)
                 }
             }
-            KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "nosign", iconColor: Palette.subtle, checked: value.date.isEmpty) {
+            KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "xmark", iconColor: Palette.muted) {
                 value = DateChoice()
                 onChange(value, true)
             }
             KitMenuDivider()
-            monthHeader(shown, today: today)
+            monthHeader(shown)
             MonthGrid(month: shown, today: today, selected: value.date) { pick($0) }
                 .padding(.horizontal, 4)
             if showsTime {
@@ -194,7 +219,7 @@ struct DatePanel: View {
         ]
     }
 
-    private func monthHeader(_ shown: String, today: String) -> some View {
+    private func monthHeader(_ shown: String) -> some View {
         HStack(spacing: 2) {
             Text(TaskDates.monthYear(shown)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
             Spacer()
@@ -205,8 +230,6 @@ struct DatePanel: View {
             }
             .buttonStyle(.kitIcon(size: 26))
             .accessibilityLabel("Previous month")
-            Button("Today") { month = String(today.prefix(7)) + "-01" }
-                .buttonStyle(.kit(.quiet, small: true))
             Button {
                 month = MonthGrid.add(shown, months: 1)
             } label: {
@@ -362,14 +385,11 @@ struct MonthGrid: View {
         }
     }
 
-    /// Whole weeks covering the month.
+    /// Six whole weeks from the week of the month's first day, as the web's calendar, so the panel keeps its height.
     static func days(_ month: String) -> [String] {
         let first = String(month.prefix(7)) + "-01"
         let start = TaskDates.shift(first, days: -TaskDates.weekday(first))
-        let next = add(first, months: 1)
-        let count = TaskDates.weekday(first) + (Int(TaskDates.dayNumber(TaskDates.shift(next, days: -1))) ?? 30)
-        let weeks = (count + 6) / 7
-        return (0..<(weeks * 7)).map { TaskDates.shift(start, days: $0) }
+        return (0..<42).map { TaskDates.shift(start, days: $0) }
     }
 
     /// The first day of the month `months` away.
@@ -439,6 +459,7 @@ struct RepeatEditor: View {
                         rule = Recurrence.write(next)
                     }
                 ), options: frequencies(custom: custom), plain: true, width: 220, valueColor: Palette.accentFg)
+                .auditLabel("Repeat")
             }
             if custom {
                 Text("Your existing schedule is unchanged. Choose a frequency to replace it.")
@@ -474,6 +495,7 @@ struct RepeatEditor: View {
                     rule = Recurrence.write(next)
                 }), width: 44, range: 1...365,
                 suffix: ["daily": "days", "weekly": "weeks", "monthly": "months", "yearly": "years"][options.frequency.rawValue] ?? "")
+                .auditLabel("Repeat interval")
             }
             if !options.afterCompletion, options.frequency == .weekly {
                 HStack(spacing: 4) {
@@ -505,6 +527,7 @@ struct RepeatEditor: View {
                     rule = Recurrence.write(next)
                 }), options: (1...12).map { KitOption(value: $0, title: Calendar.current.monthSymbols[$0 - 1]) }, width: 180)
                     .frame(width: 160)
+                    .auditLabel("Month")
             }
             if !options.afterCompletion, options.frequency == .monthly || options.frequency == .yearly {
                 KitSelect(selection: Binding(get: { options.monthDay }, set: { value in
@@ -514,6 +537,7 @@ struct RepeatEditor: View {
                 }), options: (1...31).map { KitOption(value: $0, title: "Day \($0)") }
                     + (options.frequency == .monthly ? [KitOption(value: -1, title: "Last day")] : []), width: 180)
                     .frame(width: 160)
+                    .auditLabel("Day of month")
             }
             KitSwitch(isOn: Binding(get: { options.afterCompletion }, set: { value in
                 var next = options

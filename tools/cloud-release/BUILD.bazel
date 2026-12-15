@@ -14,6 +14,7 @@ filegroup(
     srcs = [
         "assets-session-retry.sh",
         ":artifact",
+        ":worker_rollback",
         "//.github/actions:setup-bazel/action.yml",
         "//.github/actions:setup-workspace/action.yml",
         "//.github/actions:worker-deploy/action.yml",
@@ -73,6 +74,13 @@ py_library(
     srcs = ["worker_release.py"],
     imports = ["."],
     deps = ["//tools/cloud-release:api"],
+)
+
+# Notes each Worker a release deploys and puts them back when a check after the deploy fails (docs/ci-cd.md).
+py_library(
+    name = "worker_rollback",
+    srcs = ["worker_rollback.py"],
+    imports = ["."],
 )
 
 py_library(

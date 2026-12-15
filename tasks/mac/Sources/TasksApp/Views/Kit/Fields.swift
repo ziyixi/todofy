@@ -63,6 +63,7 @@ struct KitTextField: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
+        .auditControl("text", label: prompt)
         .animation(.easeOut(duration: 0.12), value: focused)
         .onAppear {
             if autofocus { DispatchQueue.main.async { focused = true } }
@@ -107,6 +108,7 @@ struct KitNumberField: View {
                 .onChange(of: focused) { _, now in if !now { commit() } }
             if !suffix.isEmpty { Text(suffix).font(.system(size: 13)).foregroundStyle(Palette.muted) }
         }
+        .auditControl("number")
         .onChange(of: value) { _, now in if !focused { text = Self.shown(now) } }
         .onChange(of: text) { _, now in
             let digits = now.filter(\.isNumber)
@@ -143,6 +145,8 @@ struct KitSelect<Value: Hashable>: View {
     var placeholder = "Choose"
     var width: CGFloat = 248
     var valueColor: Color?
+    /// A trigger of the details' right column: full width, 15 pt, its chevron at the far end.
+    var column = false
     @Environment(\.overlayLevel) private var level
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
@@ -152,17 +156,21 @@ struct KitSelect<Value: Hashable>: View {
         Button {
             open()
         } label: {
-            HStack(spacing: 7) {
-                if let current { KitOptionMark(option: current) }
+            HStack(spacing: column ? 9 : 7) {
+                if let current { KitOptionMark(option: current, size: column ? 15 : 12) }
                 Text(current?.title ?? placeholder)
-                    .foregroundStyle(current == nil ? Palette.tick : (valueColor ?? Palette.fg))
+                    .foregroundStyle(current == nil ? Palette.tick : (valueColor ?? (column ? Palette.fg2 : Palette.fg)))
                     .lineLimit(1)
-                if !plain { Spacer(minLength: 4) }
-                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
+                if !plain || column { Spacer(minLength: 4) }
+                if column {
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted)
+                } else {
+                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
+                }
             }
-            .font(.system(size: 13))
-            .padding(.horizontal, plain ? 8 : 10)
-            .frame(minHeight: plain ? 28 : 30)
+            .font(.system(size: column ? 15 : 13))
+            .padding(.horizontal, column ? 7 : (plain ? 8 : 10))
+            .frame(minHeight: column ? 34 : (plain ? 28 : 30))
             .background {
                 if !plain {
                     RoundedRectangle(cornerRadius: 8).fill(Palette.surface)
@@ -173,6 +181,7 @@ struct KitSelect<Value: Hashable>: View {
         }
         .buttonStyle(KitHoverFill(radius: plain ? 7 : 8, active: plain))
         .kitAnchor(anchor)
+        .auditControl("select")
     }
 
     private func open() {
@@ -221,12 +230,14 @@ private struct KitHoverFillBody: View {
 /// An option's leading mark: an SF Symbol in its colour, or a colour dot.
 struct KitOptionMark<Value: Hashable>: View {
     let option: KitOption<Value>
+    var size: CGFloat = 12
 
     var body: some View {
         if !option.swatch.isEmpty {
-            Circle().fill(KitSwatch.color(option.swatch)).frame(width: 8, height: 8).frame(width: 14)
+            Circle().fill(KitSwatch.color(option.swatch)).frame(width: 8, height: 8).frame(width: size + 2)
         } else if !option.icon.isEmpty {
-            Image(systemName: option.icon).font(.system(size: 12)).foregroundStyle(option.iconColor ?? Palette.muted).frame(width: 14)
+            Image(systemName: option.icon).font(.system(size: size)).foregroundStyle(option.iconColor ?? Palette.muted)
+                .frame(width: size + 2)
         }
     }
 }

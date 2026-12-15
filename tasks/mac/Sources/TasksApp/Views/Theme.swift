@@ -48,18 +48,25 @@ struct CompleteButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle()
-                    .strokeBorder(Theme.priority(task.priority), lineWidth: 1.5)
-                    .background(Circle().fill(task.priority > 0 && task.priority < 4
-                        ? Theme.priority(task.priority).opacity(0.1) : Color.clear))
-                if task.completed || hover {
+                // A done task shows only its check, muted, as the web's `.is-completed .complete-button`.
+                if task.completed {
                     Image(systemName: "checkmark")
-                        .font(.system(size: size * 0.5, weight: .bold))
-                        .foregroundStyle(task.completed ? Palette.onAccent : Theme.priority(task.priority))
+                        .font(.system(size: size * 0.62, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                } else {
+                    Circle()
+                        .strokeBorder(Theme.priority(task.priority), lineWidth: 1.5)
+                        .background(Circle().fill(task.priority > 0 && task.priority < 4
+                            ? Theme.priority(task.priority).opacity(0.1) : Color.clear))
+                    if hover {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: size * 0.5, weight: .bold))
+                            .foregroundStyle(Theme.priority(task.priority))
+                    }
                 }
             }
             .frame(width: size, height: size)
-            .background(task.completed ? Circle().fill(Theme.priority(task.priority)) : nil)
+            .background(task.completed && hover ? Circle().fill(Palette.hover).padding(-3) : nil)
             .opacity(busy ? 0.4 : 1)
         }
         .buttonStyle(.kitBare)
@@ -67,6 +74,7 @@ struct CompleteButton: View {
         .disabled(busy)
         .help(task.completed ? "Reopen task" : "Complete task")
         .accessibilityLabel(task.completed ? "Reopen \(task.title)" : "Complete \(task.title)")
+        .auditControl("button.icon")
     }
 }
 

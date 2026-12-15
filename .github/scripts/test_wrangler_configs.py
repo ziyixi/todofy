@@ -1518,8 +1518,10 @@ class Workflow(unittest.TestCase):
         # The former private lane switch is no Worker var, and no job or step reads it.
         self.assertNotIn(LANE_VARIABLE, TOGGLES)
         self.assertNotRegex(effective_ci(), r"(?i)\bvars\." + LANE_VARIABLE + r"\b")
-        # A repository gate cannot inject private runtime values into a Worker.
-        self.assertIn("&& vars.VPS_DEPLOY_ENABLED == 'true'", effective_ci())
+        # A repository gate cannot inject private runtime values into a Worker: the Deploy record reads the VPS
+        # switches by name (desired.py VPS_SWITCHES) and releases no VPS unit while one is not `true`.
+        self.assertIn("VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}", effective_ci())
+        self.assertIn("KV_STORE_DEPLOY_ENABLED: ${{ vars.KV_STORE_DEPLOY_ENABLED }}", effective_ci())
 
     def test_every_workflow_reads_only_reviewed_public_variables(self):
         # Actions prints a step's env, with and run text in the public log with variables substituted and masks only
@@ -1623,9 +1625,12 @@ class Workflow(unittest.TestCase):
                 "Check that the Worker answers short links without Access",
                 "Remove the secrets file",
                 "Verify provider identities and record successful deployment",
+                "Roll the deployed Workers back after a failed check",
             ],
         )
-        for step in links[deploy + 1 :]:
+        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
+        # its condition is held by test_worker_release_workflow).
+        for step in links[deploy + 1 : -1]:
             with self.subTest(step=step["name"]):
                 self.assertFalse(
                     {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
@@ -1682,9 +1687,12 @@ class Workflow(unittest.TestCase):
                 "Check that Access answers unauthenticated requests",
                 "Remove the secrets file",
                 "Verify provider identities and record successful deployment",
+                "Roll the deployed Workers back after a failed check",
             ],
         )
-        for step in watch[deploy + 1 :]:
+        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
+        # its condition is held by test_worker_release_workflow).
+        for step in watch[deploy + 1 : -1]:
             with self.subTest(step=step["name"]):
                 self.assertFalse(
                     {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
@@ -1729,24 +1737,24 @@ class Workflow(unittest.TestCase):
         for name in ("fleet-deploy",):
             [dry] = [step for step in steps(self.jobs[name]) if "--dry-run" in step["run"]]
             self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/fleet-bundle"', dry["run"])
-        # CI releases Fleet before its run turns green; Deploy releases Home from green commits only.
-        self.assertIn("fleet-deploy", source_jobs(WORKFLOW.read_text()))
+        # Deploy releases Fleet and Home from green commits only; CI releases nothing.
+        self.assertIn("fleet-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
         self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
+        self.assertNotIn("fleet-deploy", source_jobs(WORKFLOW.read_text()))
 
     def test_every_worker_deploy_other_than_ui_waits_for_the_ui_canary(self):
         """ui-deploy acts as the vanguard canary for every other Worker release (generated and HAND_KEPT alike):
         when ui-deploy runs in a release, every other Worker deploy waits for it to succeed first."""
-        source = source_jobs(WORKFLOW.read_text())
+        source = source_jobs(DEPLOY_WORKFLOW.read_text())
         self.assertNotIn("ui-deploy", needs(source["ui-deploy"]))
         for job_name in (*DEPLOY_JOBS, "website-deploy"):
-            # A Deploy job releases a commit whose CI run, ui's release included, went green first.
-            if job_name == "ui-deploy" or job_name not in source:
+            if job_name == "ui-deploy":
                 continue
             block = source[job_name]
             with self.subTest(job=job_name):
                 self.assertIn("ui-deploy", needs(block))
                 self.assertIn(
-                    "(needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')",
+                    "(needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')",
                     block,
                 )
 
@@ -1790,65 +1798,6 @@ class Workflow(unittest.TestCase):
                 self.assertIn(job, needs(home))
                 self.assertIn(f"needs.{job}.result == 'success'", home)
 
-    def test_homes_github_actions_allowlist_names_workflows_that_run_on_main_by_themselves(self):
-        """dashboard/worker/src/github-actions.ts reads the latest completed runs on main of ACTIONS_WORKFLOWS, one a
-        tick: each must be a workflow of this repository that starts on main without a person (a push, a schedule or
-        another workflow's run on main). A missing file would answer 404 every tick, and a dispatched-only one has no
-        runs to read unless someone starts it."""
-        source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        entries = re.findall(r"\{ file: '([a-z0-9-]+\.yml)', code: '(actions_[a-z0-9_]+_failed)' \}", table)
-        self.assertEqual(len(entries), table.count("file:"))
-        self.assertEqual(
-            {file for file, _ in entries},
-            {
-                "ci.yml",
-                "personal-cloud-reconcile.yml",
-                "content-config.yml",
-                "vps-drill.yml",
-                "account-drill.yml",
-                "code-backup.yml",
-                "infra-auto-apply.yml",
-                "deploy-state.yml",
-                "secrets-sync.yml",
-            },
-        )
-        self.assertEqual(len({code for _, code in entries}), len(entries))
-        for file, _ in entries:
-            with self.subTest(file=file):
-                on = workflow_data(REPO / ".github" / "workflows" / file)["on"]
-                push = on.get("push")
-                pushed = isinstance(push, dict) and bool({"main", "**"} & set(push.get("branches", ["**"])))
-                after = isinstance(on.get("workflow_run"), dict) and "main" in on["workflow_run"].get("branches", [])
-                self.assertTrue(pushed or "schedule" in on or after, on)
-
-    def test_homes_enabled_workflows_list_names_workflows_of_this_repository(self):
-        """github-actions.ts reports a workflow of ACTIONS_ENABLED_WORKFLOWS that the states listing finds not active or
-        does not list: each must be a workflow file here, or Home would report it every listing."""
-        source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_ENABLED_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        files = re.findall(r"'([a-z0-9-]+\.yml)'", table)
-        self.assertEqual(len(files), table.count("'") // 2)
-        self.assertEqual(
-            set(files),
-            {
-                "ci.yml",
-                "personal-cloud-reconcile.yml",
-                "private-deploy.yml",
-                "private-ops.yml",
-                "vps-drill.yml",
-                "account-drill.yml",
-                "content-config.yml",
-                "code-backup.yml",
-                "infra-auto-apply.yml",
-                "deploy-state.yml",
-                "secrets-sync.yml",
-            },
-        )
-        for file in files:
-            with self.subTest(file=file):
-                self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
-
     def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
         """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the
         wrapper filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version,
@@ -1878,9 +1827,9 @@ class Workflow(unittest.TestCase):
         self.assertIn('PUBLIC_HOST="$NEWSLETTER_HOST" bash', runs)
         self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
         self.assertNotIn("--remote", runs)
-        self.assertIn("vps-deploy", needs(job))
-        # CI releases the console before its run turns green; Deploy releases Home from green commits only.
-        self.assertIn("newsletter-console-deploy", source_jobs(WORKFLOW.read_text()))
+        # The console reads its engine: it waits for the VPS release (deploy.yml `platform-deploy`).
+        self.assertIn("platform-deploy", needs(job))
+        self.assertIn("newsletter-console-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
         self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
 
     def test_deploy_jobs_pass_values_through_env_only(self):

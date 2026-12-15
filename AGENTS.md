@@ -141,7 +141,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
-  新工作流的权限逐项写注释说明用途（这条由评审把关）。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。两个仓库的每个工作流都登记在 `config/github-workflows.toml`
+  （定时、用途、谁盯着）：新增、删除或改定时的同一改动里改它并运行 `python3 .github/scripts/github_workflows.py`，
+  Home 按它读运行，失败、超时没跑和被停用都进运维事项。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
   所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
@@ -205,8 +207,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
   `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
   `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
-  CI 只发布 VPS 链路和它等待的 Worker（ui、Fleet、Model Router、Newsletter console）；其余 Worker 与 Home 由 Deploy 按
-  `deploy-state` 上的 `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成）发布，落后就重试到收敛。
+  CI 只检查、构建并发布镜像，不发布任何东西；全部 Worker、Home、网站与 VPS 服务由 Deploy 按 `deploy-state` 上的
+  `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成，VPS 镜像按 digest 记录并核对来源）发布，落后就重试到收敛；
+  VPS 的发布另由 Deploy 用部署凭据签名写进 `deploy-state` 的 `rollout.json`，VPS daemon 自己读取、只认签名对的版本。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。

@@ -28,10 +28,26 @@ unittest_test(
     deps = ["//tools/deploy-state:desired"],
 )
 
+# test_state.py's fake API; the profile and its image repositories are the repository's own config/cloud.toml.
+unittest_test(
+    name = "test_rollout",
+    srcs = [
+        "test_rollout.py",
+        "test_state.py",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_rollout"],
+    deps = ["//tools/deploy-state:rollout"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_desired",
+        ":test_rollout",
         ":test_state",
     ],
 )

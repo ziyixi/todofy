@@ -221,6 +221,7 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
     });
   }
   return (
+    // surface: notifications
     <Dialog title="Notifications" onClose={onClose} className="notifications-dialog">
       <div className="notifications-body">
         {message && (

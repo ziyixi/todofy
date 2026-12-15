@@ -1,11 +1,14 @@
 """desired.py folds main's green CI plans into the commit each release unit should run, and judges production."""
 
 import base64
+import email.message
 import io
 import json
+import tempfile
 import unittest
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest import mock
 
 import desired
@@ -80,7 +83,6 @@ class Config(unittest.TestCase):
             'controller = "shadow"\nother = 1\n': "DEPLOY_CONFIG_INVALID",
             "controller = \n": "DEPLOY_CONFIG_INVALID",
             text.replace("tasks", "nope"): "DEPLOY_HOLD_UNIT_UNKNOWN",
-            text.replace("tasks", "ui"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
             text.replace("tasks", "dashboard"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
             text.replace("shadow", "on") + f'source = "{S1}"\n': "DEPLOY_HOLD_ROLLBACK_UNSUPPORTED",
             text.replace("2026-12-20T00:00:00Z", "tomorrow"): "DEPLOY_HOLD_UNTIL_INVALID",
@@ -262,6 +264,12 @@ class Dispatch(unittest.TestCase):
         )
         found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "todofy", "website-relay"})
         self.assertEqual(found, ["tasks", "website-relay"])
+        # A VPS image the dispatch built names its receipt unit (platform's covers the Newsletter image too).
+        found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "platform"})
+        self.assertEqual(found, ["platform", "tasks"])
+        runs = [run(21, S2, T2) | {"created": "2026-12-15T10:00:00Z"}]
+        followed, _ = desired.follow_dispatches(self.DESIRED | {"units": {}}, runs, lambda _: ["platform"], chain({}))
+        self.assertEqual(followed["units"]["platform"]["kind"], "vps")
 
 
 class FakeApi:
@@ -363,7 +371,7 @@ class Record(unittest.TestCase):
         self.assertEqual(events, [f"DEPLOY_DESIRED_DUE todofy desired={S2[:12]} observed={S0[:12]}"])
         self.assertEqual(
             desired.summary(found, folded),
-            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0",
+            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0 failed=0",
         )
 
     def test_dispatches_before_the_first_followed_one_are_history_and_later_ones_are_followed(self):
@@ -414,6 +422,104 @@ class Record(unittest.TestCase):
             desired.read_previous(broken, REPO)
 
 
+class Quarantine(unittest.TestCase):
+    """A release whose check failed (and whose Workers went back) is not tried again from the same commit until its
+    backoff ends; a newer desired commit, or a successful release, ends it."""
+
+    STARTED = "2026-12-15T10:17:00Z"
+
+    def previous(self, failures: dict | None = None) -> dict:
+        return {
+            "run": 500,
+            "convergence": {
+                "tasks": {"state": "due", "desired": S2, "observed": S1},
+                "todofy": {"state": "due", "desired": S1, "observed": S0},
+            },
+            **({"failures": failures} if failures is not None else {}),
+        }
+
+    def jobs_api(self, jobs: list[tuple[str, str]], status: str = "completed") -> FakeApi:
+        return FakeApi(
+            {
+                f"{BASE}/actions/runs/500": {"id": 500, "status": status, "run_started_at": self.STARTED},
+                f"{BASE}/actions/runs/500/jobs?per_page=100": {
+                    "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs]
+                },
+            }
+        )
+
+    def test_the_previous_records_run_tells_each_units_release_job(self):
+        api = self.jobs_api([("tasks deploy", "success"), ("tasks deploy / tasks production release", "failure")])
+        found = desired.last_attempts(api, REPO, self.previous(), {"tasks", "todofy"})
+        self.assertEqual(found, (500, self.STARTED, {"tasks": "failure"}))
+        self.assertEqual(desired.last_attempts(api, REPO, {}, {"tasks"}), (None, None, {}))
+        running = self.jobs_api([], status="in_progress")
+        self.assertEqual(desired.last_attempts(running, REPO, self.previous(), {"tasks"}), (None, None, {}))
+
+    def test_failures_count_per_commit_once_per_run_and_end_with_a_success(self):
+        first = desired.failures(self.previous(), 500, self.STARTED, {"tasks": "failure", "todofy": "skipped"})
+        self.assertEqual(first, {"tasks": {"source": S2, "count": 1, "at": self.STARTED, "run": 500}})
+        again = desired.failures(self.previous(first), 500, self.STARTED, {"tasks": "failure"})
+        self.assertEqual(again["tasks"]["count"], 1)
+        second = desired.failures(self.previous(first), 501, "2026-12-15T11:17:00Z", {"tasks": "timed_out"})
+        self.assertEqual(second["tasks"] | {}, {"source": S2, "count": 2, "at": "2026-12-15T11:17:00Z", "run": 501})
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "skipped"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "cancelled"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "success"}), {})
+        broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.STARTED, "run": 1}}
+        self.assertEqual(desired.failures(self.previous(broken), None, None, {}), {})
+
+    def test_a_failed_unit_waits_one_then_two_hours_and_never_more_than_a_day(self):
+        verdicts = {"tasks": {"state": "due", "desired": S2, "observed": S1}}
+        entry = {"source": S2, "count": 1, "at": "2026-12-15T10:17:00Z", "run": 500}
+        found, kept, events = desired.quarantine(
+            dict(verdicts), {"tasks": entry}, datetime(2026, 12, 15, 10, 40, tzinfo=UTC)
+        )
+        self.assertEqual(
+            found["tasks"],
+            {
+                "state": "failed",
+                "desired": S2,
+                "observed": S1,
+                "failures": 1,
+                "failed_at": "2026-12-15T10:17:00Z",
+                "retry_at": "2026-12-15T11:07:00Z",
+            },
+        )
+        self.assertEqual(kept, {"tasks": entry})
+        self.assertEqual(
+            events,
+            [f"DEPLOY_RELEASE_FAILED tasks source={S2[:12]} failures=1 retry_at=2026-12-15T11:07:00Z run=500"],
+        )
+        # The next hourly run (11:17) retries; a second failure waits two hours, the tenth a day.
+        found, _, events = desired.quarantine(
+            dict(verdicts), {"tasks": entry}, datetime(2026, 12, 15, 11, 17, tzinfo=UTC)
+        )
+        self.assertEqual(
+            (found["tasks"]["state"], events), ("due", [f"DEPLOY_RELEASE_RETRY tasks source={S2[:12]} failures=1"])
+        )
+        self.assertEqual(desired.retry_at(entry | {"count": 2}), datetime(2026, 12, 15, 12, 7, tzinfo=UTC))
+        self.assertEqual(desired.retry_at(entry | {"count": 10}), datetime(2026, 12, 16, 10, 7, tzinfo=UTC))
+
+    def test_a_newer_desired_commit_or_a_converged_unit_drops_the_failure(self):
+        entry = {"source": S2, "count": 3, "at": "2026-12-15T10:17:00Z", "run": 500}
+        for verdict in (
+            {"state": "due", "desired": S3, "observed": S1},
+            {"state": "converged", "desired": S2, "observed": S2},
+            {"state": "held", "desired": S1, "observed": S1},
+        ):
+            with self.subTest(verdict=verdict):
+                found, kept, events = desired.quarantine({"tasks": dict(verdict)}, {"tasks": entry}, NOW)
+                self.assertEqual((found["tasks"], kept, events), (verdict, {}, []))
+
+    def test_a_failed_unit_is_not_released_and_the_record_names_it(self):
+        failed = {"tasks": {"state": "failed", "desired": S2, "observed": S1, "failures": 1}}
+        record = {"controller": "on", "units": {"tasks": {"source": S2}}, "convergence": failed}
+        outputs, events = desired.release_plan(FakeApi({}), REPO, record, {"tasks"})
+        self.assertEqual((outputs["tasks_deploy"], events), ("false", []))
+        self.assertIn("failed=1", desired.summary(record | {"green": {"source": S2}}, 0))
+
+
 class ReleasePlan(unittest.TestCase):
     UNITS = {"tasks", "todofy", "dashboard"}  # noqa: RUF012
 
@@ -449,7 +555,7 @@ class ReleasePlan(unittest.TestCase):
         api = FakeApi(self.answers([{"workflow_run": {"id": 51, "head_branch": "topic"}}]))
         outputs, events = desired.release_plan(api, REPO, self.desired("on"), self.UNITS)
         self.assertEqual(
-            outputs,
+            {key: value for key, value in outputs.items() if not key.endswith("_image")},
             {
                 "tasks_deploy": "true",
                 "tasks_source": S2,
@@ -461,8 +567,10 @@ class ReleasePlan(unittest.TestCase):
                 "dashboard_source": S2,
                 "dashboard_run": "51",
                 "dashboard_gitlink": S3,
+                "platform_gitlink": "",
             },
         )
+        self.assertEqual({outputs[key] for key in outputs if key.endswith("_image")}, {""})
         self.assertEqual(
             events,
             [f"DEPLOY_RELEASE dashboard source={S2[:12]} run=51", f"DEPLOY_RELEASE tasks source={S2[:12]} run=40"],
@@ -481,23 +589,168 @@ class ReleasePlan(unittest.TestCase):
         )
         self.assertEqual(events, [])
 
-    def test_ci_still_releases_the_vps_chain_and_the_website(self):
+    def test_a_vps_unit_releases_its_pinned_images_while_its_deploy_variables_allow_it(self):
+        images = {
+            "newsletter": f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}",
+            "platform": f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}",
+        }
+        found = {
+            "controller": "on",
+            "units": {
+                "platform": {"kind": "vps", "source": S2, "images": images},
+                "kv-store": {"kind": "vps", "source": S2},
+                "website": {"kind": "website", "source": S2},
+            },
+            "convergence": {
+                unit: {"state": "due", "desired": S2, "observed": S1} for unit in ("platform", "kv-store", "website")
+            },
+        }
+        api = FakeApi(self.answers([]))
+        units = {"platform", "kv-store", "website"}
+        switches = {"VPS_DEPLOY_ENABLED": "true", "KV_STORE_DEPLOY_ENABLED": "true"}
+        outputs, events = desired.release_plan(api, REPO, found, units, switches)
         self.assertEqual(
-            desired.controlled(set(state.units()) | {"website"}),
+            {key: value for key, value in outputs.items() if value},
             {
-                "dashboard",
-                "links",
-                "mail-hero",
-                "mailsort",
-                "personal-mcp",
-                "recall",
-                "storage",
-                "tasks",
-                "todofy",
-                "watch",
-                "website-relay",
+                "platform_deploy": "true",
+                "platform_source": S2,
+                "newsletter_image": images["newsletter"],
+                "platform_image": images["platform"],
+                "platform_gitlink": S3,
+                "kv_store_deploy": "false",
+                "website_deploy": "true",
+                "website_source": S2,
             },
         )
+        self.assertEqual(
+            events,
+            [
+                f"DEPLOY_IMAGE_UNPINNED kv-store source={S2[:12]}",
+                f"DEPLOY_RELEASE platform source={S2[:12]}",
+                f"DEPLOY_RELEASE website source={S2[:12]}",
+            ],
+        )
+        outputs, events = desired.release_plan(api, REPO, found, {"platform"}, {"VPS_DEPLOY_ENABLED": "false"})
+        self.assertEqual((outputs["platform_deploy"], outputs["platform_image"]), ("false", ""))
+        self.assertEqual(events, ["DEPLOY_VPS_DISABLED platform"])
+
+    def test_every_unit_but_the_browser_extension_is_released_from_here(self):
+        self.assertEqual(
+            {desired.kind_of(unit) for unit in set(state.units()) | {"website"}}, {"worker", "vps", "website"}
+        )
+        self.assertEqual(desired.kind_of("kv-store"), "vps")
+
+
+class Images(unittest.TestCase):
+    NEWSLETTER = f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}"
+    PLATFORM = f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}"
+
+    def test_each_vps_unit_gets_the_images_of_its_commit_once(self):
+        asked: list[tuple[str, str]] = []
+
+        def find(service: str, source: str) -> str:
+            asked.append((service, source))
+            if service == "kv-store":
+                raise desired.DesiredError("DEPLOY_IMAGE_MISSING")
+            return {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}[service]
+
+        found = {
+            "units": {
+                "platform": {"kind": "vps", "source": S2},
+                "kv-store": {
+                    "kind": "vps",
+                    "source": S1,
+                    "images": {"kv-store": "ghcr.io/x/y-other@sha256:" + "3" * 64},
+                },
+                "tasks": {"kind": "worker", "source": S2},
+            }
+        }
+        events = desired.attach_images(found, find)
+        self.assertEqual(
+            found["units"]["platform"]["images"], {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}
+        )
+        self.assertNotIn("images", found["units"]["kv-store"])
+        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING kv-store service=kv-store source={S1[:12]}"])
+        self.assertEqual(asked, [("newsletter", S2), ("platform", S2), ("kv-store", S1)])
+        # Pinned images stay; nothing is looked up again.
+        asked.clear()
+        self.assertEqual(desired.attach_images(found, find)[1:], [])
+        self.assertEqual(asked, [("kv-store", S1)])
+
+    def test_an_image_is_its_tag_pinned_by_digest_once_its_provenance_checks_out(self):
+        digest = "sha256:" + "4" * 64
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_digest", return_value=digest) as lookup:
+            find = desired.registry_images("Owner/Cloud", lambda *args: checked.append(args) or True)
+            self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
+            lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
+            self.assertEqual(checked, [("Owner/Cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+            refused = desired.registry_images("owner/cloud", lambda *_: False)
+            with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
+                refused("platform", S2)
+
+    def test_the_registry_answers_a_digest_or_a_fixed_code(self):
+        digest = "sha256:" + "5" * 64
+
+        class Answer(io.BytesIO):
+            def __init__(self, body: bytes = b"", headers: dict | None = None) -> None:
+                super().__init__(body)
+                self.headers = headers or {}
+
+        def opener(answers: list[Answer | Exception]):
+            def open_(request: object, timeout: int) -> Answer:
+                answer = answers.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            return open_
+
+        token = Answer(json.dumps({"token": "t"}).encode())
+        found = desired.registry_digest(
+            "o/c-platform", "service-x", opener([token, Answer(headers={"Docker-Content-Digest": digest})])
+        )
+        self.assertEqual(found, digest)
+        missing = desired.urllib.error.HTTPError("u", 404, "missing", email.message.Message(), None)
+        cases: dict[str, list[Answer | Exception]] = {
+            "DEPLOY_IMAGE_MISSING": [Answer(json.dumps({"token": "t"}).encode()), missing],
+            "DEPLOY_IMAGE_UNREADABLE": [Answer(b"not json")],
+        }
+        for code, answers in cases.items():
+            with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
+                desired.registry_digest("o/c-platform", "service-x", opener(answers))
+        bad: list[Answer | Exception] = [
+            Answer(json.dumps({"token": "t"}).encode()),
+            Answer(headers={"Docker-Content-Digest": "md5:1"}),
+        ]
+        with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"):
+            desired.registry_digest("o/c-platform", "service-x", opener(bad))
+
+    def test_provenance_is_main_ci_s_build_of_the_commit(self):
+        with mock.patch.object(desired.subprocess, "run") as run_:
+            run_.return_value.returncode = 0
+            self.assertTrue(desired.attested("o/c", "ghcr.io/o/c-platform@sha256:" + "6" * 64, S2))
+            command = run_.call_args.args[0]
+            self.assertEqual(
+                command[:4], ["gh", "attestation", "verify", "oci://ghcr.io/o/c-platform@sha256:" + "6" * 64]
+            )
+            self.assertEqual(
+                command[4:],
+                [
+                    "--repo",
+                    "o/c",
+                    "--signer-workflow",
+                    "o/c/.github/workflows/ci.yml",
+                    "--source-ref",
+                    "refs/heads/main",
+                    "--source-digest",
+                    S2,
+                ],
+            )
+            run_.return_value.returncode = 1
+            self.assertFalse(desired.attested("o/c", "image", S2))
+            run_.side_effect = OSError
+            self.assertFalse(desired.attested("o/c", "image", S2))
 
 
 class Main(unittest.TestCase):
@@ -508,12 +761,21 @@ class Main(unittest.TestCase):
             mock.patch.object(desired, "Api", return_value=api),
             mock.patch.object(state, "releases", return_value=Record.OBSERVED),
         ):
-            code = desired.main(
-                ["--publish"], {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_SHA": S0}, lambda _: b""
-            )
+            output = Path(tempfile.mkdtemp()) / "output"
+            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_SHA": S0, "GITHUB_RUN_ID": "777"}
+            code = desired.main(["--publish", "--github-output", str(output)], environ, lambda _: b"")
         self.assertEqual(code, 0)
         [tree, _, _] = api.writes
         self.assertEqual([entry["path"] for entry in tree[2]["tree"]], ["desired.json", "releases.json"])
+        record = json.loads(tree[2]["tree"][0]["content"])
+        self.assertEqual(("run" in record, record["failures"]), (False, {}))
+        self.assertIn("failed=\n", output.read_text())
+
+    def test_a_run_names_itself_only_when_it_releases(self):
+        self.assertEqual(desired.releasing_run({"tasks_deploy": "true", "todofy_deploy": "false"}, "777"), 777)
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "false", "tasks_source": "true"}, "777"))
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "true"}, ""))
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "true"}, "07"))
 
 
 if __name__ == "__main__":

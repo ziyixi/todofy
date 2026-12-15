@@ -29,7 +29,10 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstr
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/src"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobkit/src"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/checks"))
 
+import admission
+import admission_drill
 import binaries
 import clean_host
 import cluster
@@ -38,6 +41,7 @@ import connector_health
 import converge
 import fake_router
 import fake_storage
+import jobkit
 import model_router_client as models
 import node_address
 import pre_ab_host
@@ -291,11 +295,12 @@ class DrillTests(unittest.TestCase):
             urllib.request.urlopen(origin + fake_router.PATH, context=ssl.create_default_context(), timeout=10)
         self.assertEqual((paths["key"].stat().st_mode & 0o777), 0o600)
 
-    def test_the_drill_bundle_still_loads_and_only_its_cronjobs_and_newsletters_trust_change(self):
+    def test_the_drill_bundle_still_loads_and_only_its_cronjobs_trust_and_storage_origin_change(self):
         source = self.base / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, source)
         target = self.base / "drill-bundle"
-        manifest = clean_host.patch_bundle(source, target, 8790)
+        origin = "https://" + node_address.ADDRESS
+        manifest = clean_host.patch_bundle(source, target, origin, "synthetic CA\n")
         self.assertEqual(config.load_bundle(target), manifest)
         original = config.read_json(source / "runtime.json")
         runtime = config.read_json(target / "runtime.json")
@@ -311,19 +316,33 @@ class DrillTests(unittest.TestCase):
             ]
 
         self.assertEqual(unchanged(patched), unchanged(original["items"]))
-        before, after = clean_host.newsletter_pod(original), clean_host.newsletter_pod(runtime)
-        (container,) = after["containers"]
-        self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
-        self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
-        self.assertIn(
-            {"name": clean_host.CA_VOLUME, "mountPath": clean_host.CA_MOUNT, "readOnly": True},
-            container["volumeMounts"],
+        mount = {"name": clean_host.CA_VOLUME, "mountPath": clean_host.CA_MOUNT, "readOnly": True}
+        volume = {"name": clean_host.CA_VOLUME, "configMap": {"name": clean_host.CA_CONFIG_MAP}}
+        backup = [
+            item for item in patched if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
+        ]
+        backup_before = [
+            item
+            for item in original["items"]
+            if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
+        ]
+        pairs = (
+            (clean_host.newsletter_pod(original), clean_host.newsletter_pod(runtime)),
+            (
+                backup_before[0]["spec"]["jobTemplate"]["spec"]["template"]["spec"],
+                backup[0]["spec"]["jobTemplate"]["spec"]["template"]["spec"],
+            ),
         )
-        self.assertIn(
-            {"name": clean_host.CA_VOLUME, "hostPath": {"path": str(clean_host.CA_DIRECTORY), "type": "Directory"}},
-            after["volumes"],
-        )
-        self.assertEqual(len(after["volumes"]), len(before["volumes"]) + 1)
+        for before, after in pairs:
+            (container,) = after["containers"]
+            self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
+            self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
+            self.assertIn(mount, container["volumeMounts"])
+            self.assertIn(volume, after["volumes"])
+            self.assertEqual(len(after["volumes"]), len(before.get("volumes", [])) + 1)
+            # Nothing the admission policy judges changes: the pod keeps the host's namespaces closed.
+            self.assertEqual(after["securityContext"], before["securityContext"])
+            self.assertNotIn("hostNetwork", after)
         models_wanted = clean_host.router_models(runtime)
         self.assertEqual(len(models_wanted), 2)
         self.assertTrue(all(model for model in models_wanted))
@@ -339,14 +358,234 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(tunnels[0]["spec"]["replicas"], 0)
         job = cluster.restore_job({"items": patched}, "personal-cloud")
         pod = job["spec"]["template"]["spec"]
-        self.assertTrue(pod["hostNetwork"])
+        self.assertNotIn("hostNetwork", pod)
         environment = {item["name"]: item.get("value") for item in pod["containers"][0]["env"]}
-        self.assertEqual(environment["STORAGE_ORIGIN"], "http://127.0.0.1:8790")
+        self.assertEqual(environment["STORAGE_ORIGIN"], origin)
+        self.assertEqual(environment["SSL_CERT_FILE"], clean_host.CA_MOUNT + "/ca.pem")
         self.assertEqual(environment["RESTORE_DATABASES"], "newsletter")
+        self.assertRegex(origin, jobkit.ORIGIN)
+        # The foundation adds the CA's ConfigMap in the namespace, last; nothing else changes.
+        foundation = config.read_json(target / "foundation.json")["items"]
+        self.assertEqual(foundation[:-1], config.read_json(source / "foundation.json")["items"])
+        self.assertEqual(
+            foundation[-1],
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": clean_host.CA_CONFIG_MAP, "namespace": manifest["profile"]["namespace"]},
+                "data": {"ca.pem": "synthetic CA\n"},
+            },
+        )
+        self.assertEqual(
+            {
+                name
+                for name in manifest["files"]
+                if manifest["files"][name] != config.load_bundle(source)["files"][name]
+            },
+            {"runtime.json", "foundation.json"},
+        )
         self.assertEqual(
             json.loads(clean_host.mirrors(list(IMAGES.values()), 5055)),
             {"mirrors": {"ghcr.io": {"endpoint": ["http://127.0.0.1:5055"]}}},
         )
+
+    def test_the_drill_bundle_s_workloads_and_install_jobs_are_admitted(self):
+        """Every pod the drill runs keeps to the platform namespace's admission policy, which the install applies."""
+        source = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, source)
+        target = self.base / "drill-bundle"
+        manifest = clean_host.patch_bundle(source, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        policy = admission.load()
+        runtime = config.read_json(target / "runtime.json")["items"]
+        foundation = config.read_json(target / "foundation.json")["items"]
+        kinds = [item["kind"] for item in foundation]
+        self.assertLess(kinds.index("ValidatingAdmissionPolicyBinding"), kinds.index("ConfigMap"))
+        self.assertEqual(policy.namespace, manifest["profile"]["namespace"])
+        self.assertEqual(admission.refused(policy, runtime), [])
+        restore = cluster.restore_job({"items": runtime}, policy.namespace)
+        self.assertEqual(admission.denials(policy, restore), [])
+        pods = admission_drill.template_pods(runtime, policy.namespace)
+        self.assertEqual(len(pods), len([item for item in runtime if item["kind"] in {"Deployment", "CronJob"}]))
+        for pod in pods:
+            self.assertEqual(admission.denials(policy, pod), [], pod["metadata"]["name"])
+            self.assertLessEqual(len(pod["metadata"]["name"]), 63)
+
+    def test_no_drill_pod_reports_to_the_profiles_fleet_host(self):
+        """The admission phase starts an observer Job: its report goes to a reserved name, never to Fleet."""
+        source = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, source)
+        target = self.base / "drill-bundle"
+        manifest = clean_host.patch_bundle(source, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        fleet_host = manifest["profile"]["fleet_host"]
+        self.assertTrue(fleet_host)
+        runtime = config.read_json(target / "runtime.json")["items"]
+        containers = [
+            container
+            for pod in admission_drill.template_pods(runtime, manifest["profile"]["namespace"])
+            for container in (*pod["spec"]["containers"], *pod["spec"].get("initContainers", []))
+        ]
+        variables = [item for container in containers for item in container.get("env", [])]
+        self.assertFalse([item["name"] for item in variables if fleet_host in item.get("value", "")])
+        # Nothing reads the URL the install writes into the Fleet settings Secret.
+        keys = [item.get("valueFrom", {}).get("secretKeyRef", {}).get("key") for item in variables]
+        self.assertNotIn("FLEET_REPORT_URL", keys)
+        sources = [
+            item.get("secretRef", {}).get("name") for container in containers for item in container.get("envFrom", [])
+        ]
+        self.assertNotIn("fleet-observer-settings", sources)
+        urls = [item["value"] for item in variables if item["name"] == "FLEET_REPORT_URL"]
+        self.assertEqual(urls, [clean_host.FLEET_REPORT_URL])
+        self.assertRegex(urls[0], r"^https://[a-z]+\.invalid/api/internal/fleet/v1/receipt$")
+        # Only the observer's own environment changes.
+        original = config.read_json(source / "runtime.json")["items"]
+
+        def observer(items):
+            return [
+                item for item in items if (item["kind"], item["metadata"]["name"]) == ("CronJob", "platform-observer")
+            ]
+
+        before, after = observer(original), observer(runtime)
+        self.assertEqual(len(after), 1)
+        for item in (*before, *after):
+            for container in item["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]:
+                container["env"] = [entry for entry in container["env"] if entry["name"] != "FLEET_REPORT_URL"]
+            item["spec"].pop("suspend")
+        self.assertEqual(after, before)
+
+    def test_the_fake_storage_answers_over_https_with_the_runs_certificate(self):
+        paths = fake_router.certificates(self.base / "router", "127.0.0.1")
+        key = storage_key("d" * 64)
+        storage_root = self.base / "storage"
+        storage_root.mkdir()
+        storage = fake_storage.Storage(storage_root, key)
+        server = fake_storage.serve(storage, 0, (paths["certificate"], paths["key"]))
+        self.addCleanup(server.shutdown)
+        self.assertEqual(server.server_address[0], "0.0.0.0")
+        url = "https://127.0.0.1:" + str(server.server_address[1]) + "/api/storage/v1/list"
+        body = json.dumps({"prefix": "backups/", "cursor": "", "page_size": 10}).encode()
+        request = urllib.request.Request(url, data=body, method="POST", headers={"authorization": "Bearer " + key})
+        # The backup pod's client: the default context, from SSL_CERT_FILE alone.
+        with patch.dict(os.environ, {"SSL_CERT_FILE": str(paths["ca"])}):
+            context = ssl.create_default_context()
+        with urllib.request.urlopen(request, context=context, timeout=10) as response:
+            self.assertEqual((response.status, json.loads(response.read())["objects"]), (200, []))
+        with self.assertRaises(urllib.error.URLError):
+            urllib.request.urlopen(request, context=ssl.create_default_context(), timeout=10)
+        self.assertEqual(storage.counts["lists"], 1)
+
+    def test_the_admission_phase_reads_kubectl_answers_and_fails_closed(self):
+        def completed(code=0, stdout=b"", stderr=b""):
+            return subprocess.CompletedProcess([], code, stdout, stderr)
+
+        denied = b"... denied request: ADMISSION_RUN_AS_NON_ROOT: every container runs with runAsNonRoot true\n"
+        self.assertEqual(admission_drill.answer(completed()), "")
+        self.assertEqual(admission_drill.answer(completed(1, stderr=denied)), "ADMISSION_RUN_AS_NON_ROOT")
+        with self.assertRaisesRegex(admission_drill.AdmissionDrillError, "ADMISSION_DRILL_UNEXPECTED_ERROR"):
+            admission_drill.answer(completed(1, stderr=b'serviceaccount "x" not found'))
+        stream = (
+            json.dumps({"kind": "Deployment", "metadata": {"name": "a"}})
+            + "\n"
+            + json.dumps({"kind": "List", "items": [{"kind": "CronJob", "metadata": {"name": "b"}}]})
+        )
+        self.assertEqual([item["kind"] for item in admission_drill.documents(stream)], ["Deployment", "CronJob"])
+        self.assertFalse(admission_drill.started({"status": {"containerStatuses": [{"state": {"waiting": {}}}]}}))
+        self.assertTrue(admission_drill.started({"status": {"containerStatuses": [{"state": {"running": {}}}]}}))
+        self.assertTrue(admission_drill.started({"status": {"initContainerStatuses": [{"state": {"running": {}}}]}}))
+        self.assertFalse(admission_drill.started({"status": {"phase": "Pending"}}))
+        self.assertTrue(
+            admission_drill.started(
+                {"status": {"containerStatuses": [{"state": {"terminated": {"startedAt": "2026-12-15T00:00:00Z"}}}]}}
+            )
+        )
+        calls = []
+
+        def kubectl(*args, stdin=None):
+            calls.append(args)
+            if args[-3:] == ("get", "cronjobs", "-o") or args[-4:-1] == ("get", "cronjobs", "-o"):
+                names = ("platform-backup", "platform-observer", "newsletter-daily")
+                return completed(
+                    stdout=json.dumps({"items": [{"metadata": {"name": name}} for name in names]}).encode()
+                )
+            if "pods" in args:
+                pod = {"status": {"containerStatuses": [{"state": {"running": {}}}]}}
+                return completed(stdout=json.dumps({"items": [pod]}).encode())
+            return completed()
+
+        self.assertEqual(
+            admission_drill.cronjob_pods(kubectl, "personal-cloud"), ["newsletter-daily", "platform-observer"]
+        )
+        created = [call for call in calls if "create" in call]
+        self.assertEqual(
+            created,
+            [
+                (
+                    "-n",
+                    "personal-cloud",
+                    "create",
+                    "job",
+                    "newsletter-daily-admission",
+                    "--from=cronjob/newsletter-daily",
+                ),
+                (
+                    "-n",
+                    "personal-cloud",
+                    "create",
+                    "job",
+                    "platform-observer-admission",
+                    "--from=cronjob/platform-observer",
+                ),
+            ],
+        )
+        self.assertEqual(len([call for call in calls if "delete" in call]), 2)
+
+        def never(*args, stdin=None):
+            if "cronjobs" in args:
+                return completed(
+                    stdout=json.dumps(
+                        {"items": [{"metadata": {"name": "platform-backup"}}, {"metadata": {"name": "x"}}]}
+                    ).encode()
+                )
+            if "pods" in args:
+                return completed(stdout=b'{"items": []}')
+            return completed()
+
+        clock = iter(range(0, 10_000, 100))
+        with self.assertRaisesRegex(admission_drill.AdmissionDrillError, "ADMISSION_CRONJOB_POD_NOT_STARTED"):
+            admission_drill.cronjob_pods(never, "personal-cloud", clock=lambda: next(clock), sleep=lambda _: None)
+
+    def test_the_admission_phase_reads_every_kind_the_policy_judges_and_applies_a_later_policy_as_released(self):
+        self.assertEqual(set(admission_drill.KINDS), set(admission.RESOURCES) - {"Pod"})
+        self.assertEqual(admission_drill.DELIVERY_MANAGER, cluster.DELIVERY_MANAGER)
+        written = admission.documents(admission.DIRECTORY)["ValidatingAdmissionPolicy"]
+        calls = []
+
+        def kubectl(*args, stdin=None, code=0):
+            calls.append((args, stdin))
+            if args[:2] == ("create", "--dry-run=client"):
+                return subprocess.CompletedProcess(args, 0, json.dumps(written).encode(), b"")
+            return subprocess.CompletedProcess(args, code, b"", b"conflict" if code else b"")
+
+        admission_drill.delivery(kubectl)
+        (read, _), (apply, body) = calls
+        self.assertTrue(read[-1].endswith("/platform/k3s/admission/policy.yaml"), read)
+        self.assertEqual(
+            apply,
+            ("apply", "--server-side", "--field-manager=personal-cloud-actions", "--dry-run=server", "-f", "-"),
+        )
+        # Only the host port allowlist differs from the policy as written.
+        changed = {**written, "spec": {**written["spec"]}}
+        changed["spec"]["variables"] = [
+            {**item, "expression": "[]"} if item["name"] == "hostPorts" else item
+            for item in written["spec"]["variables"]
+        ]
+        self.assertNotEqual(changed, written)
+        self.assertEqual(json.loads(body), changed)
+
+        def conflicted(*args, stdin=None):
+            return kubectl(*args, stdin=stdin, code=0 if args[0] == "create" else 1)
+
+        with self.assertRaisesRegex(admission_drill.AdmissionDrillError, "ADMISSION_DELIVERY_CONFLICT"):
+            admission_drill.delivery(conflicted)
 
     def test_the_converge_case_watches_every_path_converge_may_change(self):
         bundle = self.base / "bundle"

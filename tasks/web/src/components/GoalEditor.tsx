@@ -292,6 +292,7 @@ export function GoalEditor(props: EditorProps) {
     }
   }
   return (
+    // surface: goal.editor
     <Dialog
       title={`${item ? 'Edit' : 'Add'} ${kind === 'objective' ? 'objective' : 'key result'}`}
       className="goal-editor"
@@ -406,6 +407,7 @@ export function GoalFocusEditor({
     }
   }
   return (
+    // surface: goal.focus
     <Dialog title="Adjust current focus" className="goal-editor" onClose={onClose}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <div className="goal-form-pair">

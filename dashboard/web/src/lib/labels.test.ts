@@ -27,6 +27,7 @@ import recallDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/reca
 import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.json';
 import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
 import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
+import actionsWorkflows from '../../../worker/src/actions-workflows.json';
 import { REGISTRY } from '../../../worker/src/registry.ts';
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
@@ -98,6 +99,7 @@ describe('labels', () => {
       'actions_infra_auto_apply_failed',
       'actions_deploy_state_failed',
       'actions_secrets_sync_failed',
+      'actions_schedule_missed',
       'code_backup_stale',
       'code_drill_stale',
       'actions_workflow_disabled',
@@ -122,9 +124,18 @@ describe('labels', () => {
       'http_status',
       'rate_limited',
       'workflows_disabled',
+      'workflows_overdue',
     ]) {
       expect(isKnownCounter(name), name).toBe(true);
     }
+    // Every workflow Home reads (config/github-workflows.toml): its failure has a name and guidance, and a scheduled
+    // one's hours metric a name.
+    for (const { code, name, overdue_hours: hours } of actionsWorkflows.workflows) {
+      expect(signalLabel(code), code).not.toBe(code);
+      expect(alertGuidance(code, 'dashboard'), code).toBeDefined();
+      expect(isKnownCounter(`${name}_hours`), name).toBe(hours > 0);
+    }
+    expect(alertGuidance('actions_schedule_missed', 'dashboard')?.explanation).toContain('手动运行不算');
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' });
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入');
   });

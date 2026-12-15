@@ -367,11 +367,11 @@ export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
 /**
  * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick: the read in turn (one
- * workflow's runs or the workflows' states) and the runs of every other watched workflow whose kept run failed, so one
- * more than the nine watched workflows (tested against ACTIONS_WORKFLOWS). Counted in outboundPerTick() within
+ * workflow's runs or the workflows' states) and the runs of at most ACTIONS_REREADS_MAX other watched workflows whose
+ * kept run failed (tested against it), however many workflows the list names. Counted in outboundPerTick() within
  * MAX_OUTBOUND_PER_TICK.
  */
-export const ACTIONS_CALLS_PER_TICK = 10;
+export const ACTIONS_CALLS_PER_TICK = 6;
 /**
  * CI and infrastructure merges on main (infra-changes.ts): at most this many REST requests per tick, one watched path's
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
@@ -388,6 +388,12 @@ export const LAYOUT_CALLS_PER_TICK = 1;
  * outboundPerTick().
  */
 export const RELEASES_CALLS_PER_TICK = 1;
+/**
+ * The same read when the owner opens 发布 and the tree was last read over LEDGER_VIEW_FRESH_MS ago: at most this many
+ * requests, the tree and then each of the four ledger files whose blob changed (LEDGER_FILES; a test holds the two
+ * together). One request a tick alone kept the page up to two hours behind a branch that changes every few minutes.
+ */
+export const RELEASES_CALLS_PER_VIEW = 5;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

@@ -95,7 +95,10 @@ export function Dialog({
       ref={ref}
       className={`dialog ${className}`}
       aria-label={title}
-      onCancel={onClose}
+      onCancel={(event) => {
+        // React passes a nested dialog's cancel (a confirm card's Escape) up the tree: only this dialog's own closes it.
+        if (event.target === event.currentTarget) onClose();
+      }}
       onClickCapture={swallowSecondClick}
       onMouseDownCapture={swallowSecondClick}
       onKeyDownCapture={(event) => {

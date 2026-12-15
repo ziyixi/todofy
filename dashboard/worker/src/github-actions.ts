@@ -1,26 +1,34 @@
 /**
  * GitHub Actions on `main` (docs/design.md §4.1): for each workflow of ACTIONS_WORKFLOWS, the workflows of this repository
- * that run on `main` without a person starting them, Home keeps the conclusion of the latest completed run there, read
- * through GitHub's REST API with the optional read-only GITHUB_ACTIONS_TOKEN (Actions read on this repository only).
+ * that run on `main` without a person starting them (config/github-workflows.toml, `watch = "home"`, bundled as
+ * actions-workflows.json), Home keeps the conclusion of the latest completed run there and when GitHub last started
+ * one, read through GitHub's REST API with the optional read-only GITHUB_ACTIONS_TOKEN (Actions read on this repository
+ * only).
  *
  * - Cost: one request per tick in turn, for the workflow read least recently (or the states listing), so each is read
- *   every few ticks, plus one for each other workflow whose kept run failed, so that its recovery shows on the next tick
- *   instead of a whole turn later: at most ACTIONS_CALLS_PER_TICK; GitHub's limit for a token is far above it. A failed
- *   read ends the tick's reads and waits longer before the next one (doubling from one tick to ACTIONS_BACKOFF_MAX_MS),
- *   and a rate limit at least as long as GitHub asks.
+ *   every few ticks, plus one for each of at most ACTIONS_REREADS_MAX other workflows whose kept run failed (those read
+ *   least recently), so that a recovery shows within a tick or two instead of a whole turn later: at most
+ *   ACTIONS_CALLS_PER_TICK; GitHub's limit for a token is far above it. A failed read ends the tick's reads and waits
+ *   longer before the next one (doubling from one tick to ACTIONS_BACKOFF_MAX_MS), and a rate limit at least as long as
+ *   GitHub asks.
  * - What is kept: per workflow its id, the run id, the conclusion code and the run's time, never a title, a log, a URL or
  *   any other text of the answer, and no URL from it is ever followed (redirects are not followed either). An answer is
  *   read up to ACTIONS_MAX_RESPONSE_BYTES; a larger one is a failed read.
  * - What it reports (source `dashboard`): each workflow's own code (ACTIONS_WORKFLOWS) while its latest decisive run
  *   (success, or a failure, a timeout or a startup failure) failed, until a later one succeeds; one
- *   ACTIONS_DISABLED_CODE warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled (the tick's one read
- *   lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were read); and one
- *   ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or reported.
+ *   ACTIONS_OVERDUE_CODE warning while a scheduled workflow's last run that GitHub started by itself is older than its
+ *   `overdue_hours` (GitHub starts scheduled runs late and drops some; a workflow never seen to run counts from when
+ *   Home first read it); one ACTIONS_DISABLED_CODE warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled
+ *   (the tick's one read lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were
+ *   read); and one ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or
+ *   reported.
  * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and the reconcile check that Infra auto apply
- *   dispatches with its job token (selfStarted); a run someone dispatches is neither a failure nor a recovery.
+ *   dispatches with its job token (selfStarted); a run someone dispatches is neither a failure nor a recovery. A workflow
+ *   whose list entry names one `event` is read for that event's runs only.
  *
  * Pure functions and one fetch: HomeState's tick runs pollActions (state.ts) and the digest reads actionsConditions.
  */
+import workflowsJson from './actions-workflows.json';
 import { HOUR_MS, MINUTE_MS, iso, parseTimestamp } from './time.ts';
 
 /** A fetch with the parts this module uses (globalThis.fetch in production, a fake in tests). */
@@ -32,55 +40,42 @@ export interface ActionsEnv {
   readonly GITHUB_ACTIONS_TOKEN?: string;
 }
 
-/**
- * The workflows read, by file under .github/workflows/, each with the code of its item. Only workflows that run on `main`
- * by themselves (a push, a schedule, another workflow's run): one a person dispatches is watched by that person, and the
- * website's release is the relay's own evidence (website_sync_*). The private release runs in the Private lane after CI,
- * and Personal cloud reconcile reports its failures (actions_reconcile_failed).
- */
-export const ACTIONS_WORKFLOWS = [
-  { file: 'ci.yml', code: 'actions_ci_failed' },
-  { file: 'personal-cloud-reconcile.yml', code: 'actions_reconcile_failed' },
-  { file: 'content-config.yml', code: 'actions_content_config_failed' },
-  // The clean-host drill (tools/vps-bootstrap/drill): weekly and on pushes to main that change the install path.
-  { file: 'vps-drill.yml', code: 'actions_vps_drill_failed' },
-  // The new-account drill (tools/cloud-bootstrap/account_drill.py): weekly and on pushes to main that change the
-  // rebuild path.
-  { file: 'account-drill.yml', code: 'actions_account_drill_failed' },
-  // The code repositories' daily backup into Dropbox and its restore drill (tools/code-backup); Storage also reports a
-  // missing one (code_backup_stale), which needs nothing from GitHub.
-  { file: 'code-backup.yml', code: 'actions_code_backup_failed' },
-  // The automatic apply of infrastructure drift that removes nothing, after a reconcile run on main that found it
-  // (infra/README.md "Apply"). A plan it holds is no failure: the reconcile keeps failing for it.
-  { file: 'infra-auto-apply.yml', code: 'actions_infra_auto_apply_failed' },
-  // The record of what production runs (tools/deploy-state), every six hours and after CI, the private lane, the
-  // reconcile and both Infra apply workflows; it also fails on an Actions variable that differs from
-  // config/github-variables.toml.
-  { file: 'deploy-state.yml', code: 'actions_deploy_state_failed' },
-  // The copy of the Actions secrets from 1Password (tools/github-secrets), hourly and on pushes to main that change
-  // config/github-secrets.toml; it also fails on a secret changed, deleted or added by hand on GitHub.
-  { file: 'secrets-sync.yml', code: 'actions_secrets_sync_failed' },
-] as const;
-export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
+/** A workflow's file under .github/workflows/. */
+export type ActionsWorkflowFile = `${string}.yml`;
+
+/** A workflow Home reads (config/github-workflows.toml, generated by .github/scripts/github_workflows.py). */
+export interface ActionsWorkflow {
+  /** Its file under .github/workflows/. */
+  readonly file: ActionsWorkflowFile;
+  /** Its item's code while its latest decisive run failed: actions_<name>_failed. */
+  readonly code: string;
+  /** Its name in the list: ACTIONS_OVERDUE_CODE's metric for it is <name>_hours. */
+  readonly name: string;
+  /** Hours without a run GitHub started by itself before it is overdue; 0: never (it has no schedule). */
+  readonly overdue_hours: number;
+  /** The one event whose runs count ('' for every self-started run). */
+  readonly event: string;
+}
+
+interface WorkflowsCopy {
+  readonly version: 1;
+  readonly workflows: readonly ActionsWorkflow[];
+  readonly enabled: readonly string[];
+}
+
+const WORKFLOWS_COPY = workflowsJson as WorkflowsCopy;
 
 /**
- * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the two drills,
- * the content release, the code backup, the automatic infrastructure apply, the record of what production runs and the
- * secrets sync. One that is disabled (by hand or for inactivity), or missing from the listing, is reported.
+ * The workflows read, in the list's order: the workflows of this repository that run on `main` without a person (a
+ * push, a schedule, another workflow's run) and that no workflow read here watches already (the private lane fails
+ * the reconcile). One a person or an agent dispatches is watched by whoever started it, and the website's release is
+ * the relay's own evidence (website_sync_*).
  */
-export const ACTIONS_ENABLED_WORKFLOWS = [
-  'ci.yml',
-  'personal-cloud-reconcile.yml',
-  'private-deploy.yml',
-  'private-ops.yml',
-  'vps-drill.yml',
-  'account-drill.yml',
-  'content-config.yml',
-  'code-backup.yml',
-  'infra-auto-apply.yml',
-  'deploy-state.yml',
-  'secrets-sync.yml',
-] as const;
+export const ACTIONS_WORKFLOWS: readonly ActionsWorkflow[] = WORKFLOWS_COPY.workflows;
+
+/** The workflows that must stay enabled, by file: every one that runs on `main` by itself. One that is disabled (by
+ * hand or for inactivity), or missing from the listing, is reported. */
+export const ACTIONS_ENABLED_WORKFLOWS: readonly string[] = WORKFLOWS_COPY.enabled;
 /** The warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled. */
 export const ACTIONS_DISABLED_CODE = 'actions_workflow_disabled';
 /** The workflows' states are listed again once their last read is this old (it takes that tick's one read). */
@@ -92,12 +87,17 @@ export const STATES_READ = 'states';
 
 /** The warning while reads keep failing (HTTP errors, rate limits, timeouts, oversized or malformed answers). */
 export const ACTIONS_UNAVAILABLE_CODE = 'actions_unavailable';
-/** Every code this module reports: a workflow's failure codes and the warning. */
+/** The warning while a scheduled workflow has not run by itself for longer than its `overdue_hours`. */
+export const ACTIONS_OVERDUE_CODE = 'actions_schedule_missed';
+/** Every code this module reports: a workflow's failure codes and the warnings. */
 export const ACTIONS_CODES: readonly string[] = [
   ...ACTIONS_WORKFLOWS.map((workflow) => workflow.code),
+  ACTIONS_OVERDUE_CODE,
   ACTIONS_DISABLED_CODE,
   ACTIONS_UNAVAILABLE_CODE,
 ];
+/** Workflows whose kept run failed that a tick reads again besides the read in turn (those read least recently). */
+export const ACTIONS_REREADS_MAX = 5;
 /** Reads failed this many times in a row before the warning. */
 export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
@@ -164,6 +164,10 @@ export interface ActionsWorkflowDoc {
   readonly run: ActionsRun | null;
   /** While `run` failed: the time of the first failed run since the last success (the item's `since`). */
   readonly failing_since: number | null;
+  /** The newest run GitHub started by itself that a read found (any conclusion), by its start, epoch ms. */
+  readonly started_at?: number | null;
+  /** The first successful read: a workflow never seen to run is overdue from here. */
+  readonly watched_since?: number | null;
 }
 
 /** The last listing of the workflows' states. */
@@ -206,7 +210,14 @@ export const NO_ACTIONS: ActionsDoc = {
   last_http_status: 0,
   rate_limited: false,
 };
-const NO_WORKFLOW: ActionsWorkflowDoc = { workflow_id: null, checked_at: null, run: null, failing_since: null };
+const NO_WORKFLOW: ActionsWorkflowDoc = {
+  workflow_id: null,
+  checked_at: null,
+  run: null,
+  failing_since: null,
+  started_at: null,
+  watched_since: null,
+};
 
 /** `owner/name`; the name never starts with a dot, so the path cannot leave the repository. */
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
@@ -228,7 +239,7 @@ export function storedActions(doc: unknown): ActionsDoc {
 
 /** The workflow the next read is for: the one read least recently (never read first), in ACTIONS_WORKFLOWS order. */
 export function nextWorkflow(doc: ActionsDoc): ActionsWorkflowFile {
-  let next: ActionsWorkflowFile = ACTIONS_WORKFLOWS[0].file;
+  let next: ActionsWorkflowFile = ACTIONS_WORKFLOWS[0]?.file ?? 'ci.yml';
   let oldest = Infinity;
   for (const { file } of ACTIONS_WORKFLOWS) {
     const checked = doc.workflows[file]?.checked_at ?? -Infinity;
@@ -274,9 +285,14 @@ export function disabledWorkflows(answer: unknown): string[] | null {
   return ACTIONS_ENABLED_WORKFLOWS.filter((file) => !active.has(`.github/workflows/${file}`));
 }
 
-/** The read's URL: the workflow's completed runs on `main`, newest first, without pull requests. */
+/**
+ * The read's URL: the workflow's completed runs on `main`, newest first, without pull requests; only its list entry's
+ * one event's when it names one.
+ */
 export function runsUrl(repository: string, file: ActionsWorkflowFile): string {
-  return `https://api.github.com/repos/${repository}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=${String(ACTIONS_RUNS_PER_PAGE)}`;
+  const event = ACTIONS_WORKFLOWS.find((workflow) => workflow.file === file)?.event ?? '';
+  const only = event === '' ? '' : `&event=${encodeURIComponent(event)}`;
+  return `https://api.github.com/repos/${repository}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true${only}&per_page=${String(ACTIONS_RUNS_PER_PAGE)}`;
 }
 
 interface ListedRun {
@@ -284,13 +300,15 @@ interface ListedRun {
   readonly workflow_id: number;
   readonly conclusion: string;
   readonly completed_at: number;
+  /** When GitHub created the run (its start), or its completion when the answer has no creation time. */
+  readonly started_at: number;
 }
 
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 /**
  * The runs of an answer that no person started (selfStarted) and that are completed runs on `main` with a known
- * conclusion, newest first (by id), keeping only their ids, conclusion and time (the event and the actor are read,
+ * conclusion, newest first (by id), keeping only their ids, conclusion and times (the event and the actor are read,
  * never kept); null when the answer is not a listing of at most ACTIONS_RUNS_PER_PAGE runs.
  */
 export function listedRuns(answer: unknown): ListedRun[] | null {
@@ -313,7 +331,14 @@ export function listedRuns(answer: unknown): ListedRun[] | null {
       !selfStarted(run)
     )
       continue;
-    runs.push({ id: run.id, workflow_id: run.workflow_id, conclusion: run.conclusion, completed_at: completed });
+    const started = parseTimestamp(run.created_at) ?? completed;
+    runs.push({
+      id: run.id,
+      workflow_id: run.workflow_id,
+      conclusion: run.conclusion,
+      completed_at: completed,
+      started_at: started,
+    });
   }
   return runs.sort((a, b) => b.id - a.id);
 }
@@ -322,23 +347,33 @@ const failed = (conclusion: string): conclusion is FailedConclusion =>
   (ACTIONS_FAILED_CONCLUSIONS as readonly string[]).includes(conclusion);
 const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || failed(run.conclusion);
 
-/** The workflows whose kept run failed, in ACTIONS_WORKFLOWS order: each is read on every tick until it recovers. */
+/**
+ * The workflows whose kept run failed, those read least recently first (ACTIONS_WORKFLOWS order between equals): the
+ * ticks read them again in turn until they recover.
+ */
 export function failingWorkflows(doc: ActionsDoc): ActionsWorkflowFile[] {
-  return ACTIONS_WORKFLOWS.filter(({ file }) => {
+  const failing = ACTIONS_WORKFLOWS.filter(({ file }) => {
     const run = doc.workflows[file]?.run ?? null;
     return run !== null && failed(run.conclusion);
   }).map(({ file }) => file);
+  const checked = (file: string): number => doc.workflows[file]?.checked_at ?? -Infinity;
+  return failing.sort((a, b) => checked(a) - checked(b));
 }
 
 /**
- * Every read of a tick, in order: the one in turn (nextRead), then each other workflow whose kept run failed, so that a
- * workflow fixed by a later run is seen recovered on the next tick and not only once its turn comes round again (a
- * turn is ACTIONS_WORKFLOWS.length ticks and a states listing: hours, during which a recovered failure was still
- * reported). At most ACTIONS_CALLS_PER_TICK reads.
+ * Every read of a tick, in order: the one in turn (nextRead), then up to ACTIONS_REREADS_MAX other workflows whose kept
+ * run failed, those read least recently first, so that a workflow fixed by a later run is seen recovered within a tick
+ * or two and not only once its turn comes round again (a turn is ACTIONS_WORKFLOWS.length ticks and a states listing:
+ * hours, during which a recovered failure was still reported). At most ACTIONS_CALLS_PER_TICK reads.
  */
 export function tickReads(doc: ActionsDoc, now: number): (ActionsWorkflowFile | typeof STATES_READ)[] {
   const next = nextRead(doc, now);
-  return [next, ...failingWorkflows(doc).filter((file) => file !== next)];
+  return [
+    next,
+    ...failingWorkflows(doc)
+      .filter((file) => file !== next)
+      .slice(0, ACTIONS_REREADS_MAX),
+  ];
 }
 
 /**
@@ -346,13 +381,22 @@ export function tickReads(doc: ActionsDoc, now: number): (ActionsWorkflowFile | 
  * oldest failed run of the answer after its newest success, or the earlier start kept while the answer has no success
  * after the failed run kept). Without a decisive run, or when the newest is older than the run kept, the workflow keeps
  * what it had, read at `now`: a re-run keeps its run's id but leaves the completed runs until it ends, so an older
- * newest run is no news, and a re-run that fails again keeps the occurrence although its time moves.
+ * newest run is no news, and a re-run that fails again keeps the occurrence although its time moves. Either way it keeps
+ * the latest start of a run of the answer (any conclusion: a cancelled or skipped run also shows that GitHub starts it)
+ * and the time of its first read.
  */
 export function readWorkflow(
   previous: ActionsWorkflowDoc,
   runs: readonly ListedRun[],
   now: number,
 ): ActionsWorkflowDoc {
+  const latest = Math.max(previous.started_at ?? -Infinity, ...runs.map((listed) => listed.started_at));
+  const seen = { started_at: Number.isFinite(latest) ? latest : null, watched_since: previous.watched_since ?? now };
+  return { ...decided(previous, runs, now), ...seen };
+}
+
+/** readWorkflow's newest decisive run and failure streak. */
+function decided(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], now: number): ActionsWorkflowDoc {
   const settled = runs.filter(decisive);
   const newest = settled[0];
   if (newest === undefined || (previous.run !== null && newest.id < previous.run.run_id))
@@ -372,6 +416,31 @@ export function readWorkflow(
   const goesOn = start !== null && failedRun !== undefined && (success === undefined || success.id < failedRun);
   const since = goesOn ? Math.min(start, oldest) : oldest;
   return { workflow_id: newest.workflow_id, checked_at: now, run, failing_since: since };
+}
+
+/** A scheduled workflow that went too long without a run GitHub started by itself. */
+export interface OverdueWorkflow {
+  readonly name: string;
+  /** Whole hours since its last start (or its first read, never seen to run). */
+  readonly hours: number;
+  /** When it became overdue, epoch ms. */
+  readonly since: number;
+}
+
+/**
+ * The workflows of ACTIONS_WORKFLOWS with an `overdue_hours` whose last start a read found (or, with none, the first
+ * read) is older than that at `now`; a workflow not read yet is not judged.
+ */
+export function overdueWorkflows(doc: ActionsDoc, now: number): OverdueWorkflow[] {
+  const out: OverdueWorkflow[] = [];
+  for (const { file, name, overdue_hours: bound } of ACTIONS_WORKFLOWS) {
+    const workflow = doc.workflows[file];
+    const from = workflow?.started_at ?? workflow?.watched_since ?? null;
+    if (bound <= 0 || workflow?.checked_at == null || from === null) continue;
+    const due = from + bound * HOUR_MS;
+    if (now > due) out.push({ name, hours: Math.floor((now - from) / HOUR_MS), since: due });
+  }
+  return out;
 }
 
 /** How long to wait after the `failures`-th failed read in a row, at least what GitHub asked for (`asked`, ms). */
@@ -583,11 +652,16 @@ export interface ActionsCondition {
   readonly since: string;
 }
 
+/** Workflows named in the overdue warning's metrics, besides their count (an item holds at most 12 metrics). */
+export const ACTIONS_OVERDUE_NAMED_MAX = 11;
+
 /**
  * The digest's conditions: a workflow whose latest decisive run failed (metrics: the conclusion as 1, the run and the
- * workflow ids), and the warning while reads keep failing (metrics: how many, the last HTTP status, whether rate limited).
+ * workflow ids), the warning while scheduled workflows are overdue (metrics: how many, and each one's hours since its
+ * last start as <name>_hours), and the warning while reads keep failing (metrics: how many, the last HTTP status,
+ * whether rate limited).
  */
-export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
+export function actionsConditions(doc: ActionsDoc, now: number): ActionsCondition[] {
   if (!doc.configured) return [];
   const out: ActionsCondition[] = [];
   for (const { file, code } of ACTIONS_WORKFLOWS) {
@@ -604,6 +678,19 @@ export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
         ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
       },
       since: iso(workflow.failing_since ?? run.completed_at),
+    });
+  }
+  const overdue = overdueWorkflows(doc, now);
+  if (overdue.length > 0) {
+    const named = overdue
+      .slice(0, ACTIONS_OVERDUE_NAMED_MAX)
+      .map(({ name, hours }): [string, number] => [`${name}_hours`, hours]);
+    out.push({
+      source: 'dashboard',
+      code: ACTIONS_OVERDUE_CODE,
+      severity: 'warning',
+      metrics: { workflows_overdue: overdue.length, ...Object.fromEntries(named) },
+      since: iso(Math.min(...overdue.map((workflow) => workflow.since))),
     });
   }
   const { disabled, disabled_since: disabledSince } = doc.states;
@@ -634,11 +721,13 @@ export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
 
 /**
  * Whether a condition of ours that is no longer reported recovered: a workflow's, when a read found a later successful
- * run (without the token there is no such evidence); the disabled warning, when a later listing found every watched
- * workflow enabled; the unavailable warning, when reads no longer fail (or are no longer made).
+ * run (without the token there is no such evidence); the overdue warning, when reads found every scheduled workflow
+ * started recently enough; the disabled warning, when a later listing found every watched workflow enabled; the
+ * unavailable warning, when reads no longer fail (or are no longer made).
  */
-export function actionsResolved(doc: ActionsDoc, code: string): boolean {
+export function actionsResolved(doc: ActionsDoc, code: string, now: number): boolean {
   if (code === ACTIONS_UNAVAILABLE_CODE) return doc.consecutive_failures === 0;
+  if (code === ACTIONS_OVERDUE_CODE) return doc.configured && overdueWorkflows(doc, now).length === 0;
   if (code === ACTIONS_DISABLED_CODE)
     return doc.configured && doc.states.checked_at !== null && doc.states.disabled.length === 0;
   const workflow = ACTIONS_WORKFLOWS.find((entry) => entry.code === code);

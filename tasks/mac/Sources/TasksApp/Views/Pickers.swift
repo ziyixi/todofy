@@ -22,6 +22,7 @@ struct PropertyRow<Value: View>: View {
             value()
                 .padding(.leading, -8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .auditLabel(label)
         }
         .frame(minHeight: 34)
     }
@@ -41,18 +42,39 @@ struct EstimateField: View {
 }
 
 /// A property in the details dialog's right column (the web's .task-properties): a small heading over its value,
-/// the value's own padding hanging into the column's margin as in a PropertyRow.
+/// the value a full-width trigger whose box lines up with the heading, as the web's `.task-property`.
 struct SideProperty<Value: View>: View {
     let label: String
     @ViewBuilder var value: () -> Value
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.system(size: 13)).foregroundStyle(Palette.muted)
             value()
-                .padding(.leading, -8)
-                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .auditLabel(label)
+                .environment(\.propertyColumn, true)
         }
+    }
+}
+
+private struct PropertyColumnKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// A value in the details' right column (SideProperty): a full-width trigger with its icon, the value in 15 pt and
+    /// a chevron at the far end, as the web's `.task-detail-dialog .property-trigger`.
+    var propertyColumn: Bool {
+        get { self[PropertyColumnKey.self] }
+        set { self[PropertyColumnKey.self] = newValue }
+    }
+}
+
+/// The chevron at the far end of a right-column trigger (the web's `.property-chevron`).
+struct PropertyChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted)
     }
 }
 
@@ -66,6 +88,7 @@ struct SideDivider: View {
 /// Project and section (ProjectPicker): Inbox first, then open projects with their sections, as a kit select.
 struct ProjectSectionPicker: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.propertyColumn) private var column
     @Binding var projectId: String
     @Binding var sectionId: String
     /// The borderless value of a property row; otherwise a field.
@@ -84,9 +107,10 @@ struct ProjectSectionPicker: View {
                 sectionId = parts.count > 1 ? parts[1] : ""
             }
         ), options: choices.map { choice in
-            KitOption(value: choice.id, title: choice.indent > 0 ? choice.title : choice.title, icon: choice.icon, swatch: choice.swatch,
+            KitOption(value: choice.id, title: choice.title, icon: choice.icon,
+                      iconColor: choice.iconColor, swatch: choice.swatch,
                       indent: choice.indent, detail: "")
-        }, plain: plain, width: 260)
+        }, plain: plain, width: 260, column: column)
     }
 }
 
@@ -119,20 +143,70 @@ struct PriorityChips: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .auditControl("segmented", label: "Priority")
     }
 }
 
-/// Labels (LabelPicker): the chosen labels as chips with ✕, and Add opening a searchable checklist.
+/// Labels (LabelPicker): the chosen labels as chips with ✕, and Add opening a searchable checklist. In the details'
+/// right column it is the web's LabelPicker: the chosen labels as quiet chips, then an Edit labels trigger.
 struct LabelsField: View {
     @Environment(AppModel.self) private var model
     @Environment(\.overlayLevel) private var level
+    @Environment(\.propertyColumn) private var column
     @Binding var labelIds: [String]
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
 
     var body: some View {
-        let chosen = labelIds.compactMap { id in model.catalog.labels.first { $0.id == id } }
-        FlowLayout(spacing: 5, lineSpacing: 5) {
+        if column { columnBody } else { rowBody }
+    }
+
+    private var chosen: [TaskLabel] {
+        labelIds.compactMap { id in model.catalog.labels.first { $0.id == id } }
+    }
+
+    private var columnBody: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if !chosen.isEmpty {
+                FlowLayout(spacing: 5, lineSpacing: 5) {
+                    ForEach(chosen, id: \.id) { label in
+                        let color = label.color.isEmpty ? nil : Theme.color(hex: label.color)
+                        HStack(spacing: 5) {
+                            Image(systemName: "tag").font(.system(size: 11)).foregroundStyle(color ?? Palette.fg2)
+                            Text(label.title).lineLimit(1)
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.fg2)
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(color.map { $0.opacity(0.08) } ?? Palette.line))
+                    }
+                }
+            }
+            Button {
+                open()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "tag").font(.system(size: 14))
+                    Text(chosen.isEmpty ? "Add labels" : "Edit labels").lineLimit(1)
+                    Spacer(minLength: 4)
+                    PropertyChevron()
+                }
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.fg2)
+                .padding(.horizontal, 7)
+                .frame(minHeight: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(KitHoverFill())
+            .kitAnchor(anchor)
+            .auditControl("picker", label: chosen.isEmpty ? "Add labels" : "Edit labels")
+        }
+    }
+
+    private var rowBody: some View {
+        let chosen = chosen
+        return FlowLayout(spacing: 5, lineSpacing: 5) {
             ForEach(chosen, id: \.id) { label in
                 KitChip(title: label.title, icon: "tag", color: label.color.isEmpty ? nil : Theme.color(hex: label.color)) {
                     labelIds.removeAll { $0 == label.id }
@@ -154,6 +228,7 @@ struct LabelsField: View {
             }
             .buttonStyle(.kitBare)
             .kitAnchor(anchor)
+            .auditControl("picker", label: chosen.isEmpty ? "Add labels" : "Add")
         }
         .padding(.leading, 8)
         .padding(.vertical, 4)
@@ -162,6 +237,7 @@ struct LabelsField: View {
     private func open() {
         let overlays = Overlays.shared
         let binding = $labelIds
+        // surface: label.picker
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             LabelChecklist(labelIds: binding.wrappedValue) { binding.wrappedValue = $0 }
         }
@@ -255,8 +331,10 @@ struct GoalField: View {
         } label: {
             HStack(spacing: 6) {
                 if !label.isEmpty { Text(label).foregroundStyle(Palette.subtle) }
-                Image(systemName: "target").font(.system(size: 11.5)).foregroundStyle(keyResultId.isEmpty ? Palette.tick : Palette.accent)
-                Text(name).foregroundStyle(keyResultId.isEmpty ? Palette.tick : Palette.fg).lineLimit(1)
+                Image(systemName: "target").font(.system(size: 11.5)).foregroundStyle(keyResultId.isEmpty ? Palette.muted : Palette.accent)
+                Text(name).foregroundStyle(Palette.fg).lineLimit(1)
+                // As the web's GoalPicker trigger: a chevron after the value, like every select.
+                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
             }
             .font(.system(size: 13))
             .padding(.horizontal, 8)
@@ -266,6 +344,7 @@ struct GoalField: View {
         .buttonStyle(KitHoverFill())
         .disabled(disabled)
         .kitAnchor(anchor)
+        .auditControl("picker", label: label)
         .task { await store.load() }
     }
 
@@ -273,6 +352,7 @@ struct GoalField: View {
         let overlays = Overlays.shared
         let binding = $keyResultId
         let level = level
+        // surface: goal.picker
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             GoalList(selected: binding.wrappedValue) { value in
                 binding.wrappedValue = value

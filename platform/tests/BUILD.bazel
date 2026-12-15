@@ -5,6 +5,7 @@ package(default_visibility = ["//platform:__subpackages__"])
 test_suite(
     name = "tests",
     tests = [
+        "//platform/tests/admission_policy:tests",
         "//platform/tests/backup:tests",
         "//platform/tests/bootstrap:tests",
         "//platform/tests/deployment:tests",
@@ -19,6 +20,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ) + [
+        "//platform/tests/admission_policy:python_sources",
         "//platform/tests/backup:python_sources",
         "//platform/tests/bootstrap:python_sources",
         "//platform/tests/deployment:python_sources",
@@ -31,6 +33,7 @@ filegroup(
 source_audit_files(
     patterns = ["**"],
     deps = [
+        "//platform/tests/admission_policy:source_audit_files",
         "//platform/tests/backup:source_audit_files",
         "//platform/tests/bootstrap:source_audit_files",
         "//platform/tests/deployment:source_audit_files",

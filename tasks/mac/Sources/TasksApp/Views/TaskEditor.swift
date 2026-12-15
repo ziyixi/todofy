@@ -108,8 +108,8 @@ struct TaskEditorSheet: View {
                         related
                     }
                     .padding(.horizontal, form.isStep ? 26 : 20)
-                    .padding(.top, form.isStep ? 22 : 16)
-                    .padding(.bottom, 22)
+                    .padding(.top, form.isStep ? 25 : 16)
+                    .padding(.bottom, form.isStep ? 33 : 22)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .frame(maxHeight: form.isStep && contentHeight > 0 ? contentHeight : .infinity)
@@ -149,7 +149,7 @@ struct TaskEditorSheet: View {
     @ViewBuilder
     private var related: some View {
         if let current {
-            Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8).padding(.bottom, 14)
+            // No rule above them: the web's details run planning (or a step's rows) straight into Steps.
             VStack(alignment: .leading, spacing: 16) {
                 if !form.isStep {
                     // feature: task.children
@@ -161,6 +161,7 @@ struct TaskEditorSheet: View {
                     form.draft.etag = updated.etag
                 }
             }
+            .padding(.top, 16)
         }
     }
 
@@ -248,6 +249,7 @@ struct TaskEditorSheet: View {
                 }
                 .buttonStyle(.kitIcon(size: 30))
                 .kitAnchor(moreAnchor)
+                .auditControl("menu", label: "More actions")
                 .accessibilityLabel("More actions")
             }
             Button {
@@ -269,6 +271,7 @@ struct TaskEditorSheet: View {
     private func openMore(_ task: TaskItem) {
         let overlays = Overlays.shared
         let model = model
+        // surface: details.more
         overlays.show("details-more", at: overlays.rect(of: moreAnchor.view)) {
             KitMenuPanel(width: 220) {
                 KitMenuRow(title: "Duplicate", icon: "plus.square.on.square") {
@@ -303,7 +306,7 @@ struct TaskEditorSheet: View {
                 }
                 .padding(.top, 3)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: form.isStep ? 10 : 8) {
                 PasteAwareTitleField(text: $form.draft.title, enabled: current == nil,
                                      font: .system(size: twoColumns ? 24 : 20, weight: .bold)) { lines in
                     if lines.count > PastedTasks.max {
@@ -527,6 +530,7 @@ struct TaskEditorSheet: View {
     private func confirmDelete() {
         guard let current else { return }
         let step = form.isStep
+        // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
                                 message: step ? "“\(current.title)” will be deleted." : "“\(current.title)” and its subtasks will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
@@ -647,6 +651,8 @@ struct TaskChildrenSection: View {
     @State private var requestId = TasksConnection.requestId()
     @State private var error = ""
     @State private var busy = false
+    /// The step or subtask whose Delete asks to confirm under its row (the web's child-delete-confirm).
+    @State private var deleting = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -656,7 +662,7 @@ struct TaskChildrenSection: View {
                 let done = items.filter(\.completed).count
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 10) {
-                        Text(kind == "step" ? "Steps" : "Subtasks").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                        Text(kind == "step" ? "Steps" : "Subtasks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
                         if items.isEmpty {
                             Text("None").font(.system(size: 12)).foregroundStyle(Palette.subtle)
                         } else {
@@ -672,22 +678,26 @@ struct TaskChildrenSection: View {
                                 adding = kind
                                 title = ""
                             } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                                HStack(spacing: 5) {
+                                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
                                     Text(kind == "step" ? "Add step" : "Add subtask")
                                 }
+                                .font(.system(size: 14))
                             }
                             .buttonStyle(.kitLink)
                         }
                     }
-                    .frame(height: 28)
+                    .frame(height: 30)
                     ForEach(items, id: \.id) { child in
-                        ChildRow(child: child, kind: kind, busy: busy) {
-                            Task { await finish(child) }
-                        } open: {
-                            Task { await model.openTask(child.id, previous: [task.id]) }
-                        } remove: {
-                            Task { await remove(child) }
+                        VStack(alignment: .leading, spacing: 0) {
+                            ChildRow(child: child, kind: kind, busy: busy) {
+                                Task { await finish(child) }
+                            } open: {
+                                Task { await model.openTask(child.id, previous: [task.id]) }
+                            } remove: {
+                                deleting = child.id
+                            }
+                            if deleting == child.id { deleteConfirm(child, kind: kind) }
                         }
                         // feature: task.children.reorder
                         // A step goes among the steps and a subtask among the subtasks; a line shows where it lands.
@@ -719,6 +729,26 @@ struct TaskChildrenSection: View {
             if !nextPage.isEmpty { Button("Load more") { Task { await load(page: nextPage) } }.buttonStyle(.kitLink) }
         }
         .task(id: task.id) { await load(page: "") }
+    }
+
+    /// Delete this step? under the row, with Keep and Delete step (the web's child-delete-confirm).
+    private func deleteConfirm(_ child: TaskItem, kind: String) -> some View {
+        let noun = kind == "step" ? "step" : "subtask"
+        return HStack(spacing: 8) {
+            Text("Delete this \(noun)\(child.childCount > 0 ? " and its children" : "")?")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Keep") { deleting = "" }.buttonStyle(.kit(.quiet, small: true))
+            Button("Delete \(noun)") {
+                deleting = ""
+                Task { await remove(child) }
+            }
+            .buttonStyle(.kit(.dangerQuiet, small: true))
+            .disabled(busy)
+        }
+        .font(.system(size: 11.5))
+        .foregroundStyle(Palette.fg2)
+        .padding(7)
+        .background(Palette.dangerBg)
     }
 
     private func load(page: String) async {
@@ -812,7 +842,8 @@ struct TaskChildrenSection: View {
     }
 }
 
-/// One step or subtask in the details: its grip, a round check, the title (opens it), its estimate, Delete on hover.
+/// One step or subtask in the details (the web's TaskChildRow): its grip on hover, a round check, the title in 15 pt
+/// (opens it), its estimate and Delete, which asks under the row.
 /// It drags as a lifted copy of the whole row onto another of its kind to take that place (TaskChildRow).
 private struct ChildRow: View {
     let child: TaskItem
@@ -824,14 +855,16 @@ private struct ChildRow: View {
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            // As the web's child-drag: the grip shows on hover only.
             Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
-                .opacity(hover ? 1 : 0.35)
+                .frame(width: 16)
+                .opacity(hover ? 1 : 0)
                 .help("Drag to reorder")
-            CompleteButton(task: child, busy: busy, size: 16, action: complete)
+            CompleteButton(task: child, busy: busy, size: 18, action: complete)
             Button(action: open) {
                 Text(child.title)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 15))
                     .lineLimit(2)
                     .strikethrough(child.completed, color: Palette.tick)
                     .foregroundStyle(child.completed ? Palette.tick : Palette.fg)
@@ -840,16 +873,17 @@ private struct ChildRow: View {
             }
             .buttonStyle(.kitBare)
             if child.durationMinutes > 0 {
-                Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
             }
+            // As the web's child-delete: always there, quieter until the row is hovered.
             Button(action: remove) {
                 Image(systemName: "trash")
             }
             .buttonStyle(.kitIcon(size: 24))
-            .opacity(hover ? 1 : 0)
+            .opacity(hover ? 1 : 0.6)
             .accessibilityLabel("Delete \(kind == "step" ? "step" : "subtask") \(child.title)")
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: 42)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
@@ -857,14 +891,14 @@ private struct ChildRow: View {
         .kitDraggableRow(child.id, radius: 6, enabled: !busy) {
             HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
-                Text(child.title).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
+                Text(child.title).font(.system(size: 15)).foregroundStyle(Palette.fg).lineLimit(1)
                 Spacer(minLength: 6)
                 if child.durationMinutes > 0 {
-                    Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                    Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
                 }
             }
             .padding(.horizontal, 10)
-            .frame(minHeight: 34)
+            .frame(minHeight: 42)
         }
     }
 }
@@ -914,7 +948,7 @@ struct TaskDependenciesSection: View {
                         }
                     }
                 }
-                .buttonStyle(.kitLink)
+                .buttonStyle(.kit(.quiet, small: true))
             }
             .frame(height: 28)
             if !error.isEmpty {

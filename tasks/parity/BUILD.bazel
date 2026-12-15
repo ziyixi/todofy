@@ -42,6 +42,34 @@ py_test(
     main = "check_ui.py",
 )
 
+# Every dialog, popup and menu either client opens is listed in fixtures/surfaces.json and marked `surface: <id>` where
+# it opens (rule TASKS-UI-PARITY): an unmarked opening, an unlisted id or a surface one client never opens fails, and
+# surfaces_todo_baseline.json only shrinks. The measured scenes are compared by the web's browser test
+# (//tasks/web/test:browser_surfaces_test) and, for the Mac, by --reports in the Tasks Mac app workflow.
+py_test(
+    name = "check_surfaces_test",
+    srcs = ["check_surfaces.py"],
+    data = [
+        "fixtures/surfaces.json",
+        "surfaces_todo_baseline.json",
+        "//packages/planning-ui/src:source_audit_files",
+        "//tasks/mac:sources",
+        "//tasks/web/src:application_sources_srcs",
+    ],
+    legacy_create_init = False,
+    main = "check_surfaces.py",
+)
+
+py_test(
+    name = "check_surfaces_self_test",
+    srcs = [
+        "check_surfaces.py",
+        "check_surfaces_test.py",
+    ],
+    legacy_create_init = False,
+    main = "check_surfaces_test.py",
+)
+
 py_test(
     name = "check_ui_self_test",
     srcs = [
@@ -90,6 +118,8 @@ test_suite(
     tests = [
         ":check_features_test",
         ":check_features_unit_test",
+        ":check_surfaces_self_test",
+        ":check_surfaces_test",
         ":check_ui_self_test",
         ":check_ui_test",
         ":undo_plan_sync_test",

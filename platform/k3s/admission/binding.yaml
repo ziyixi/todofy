@@ -1,0 +1,14 @@
+# Enforces policy.yaml in the platform namespace only, chosen by the label Kubernetes sets on every namespace from its
+# name and that no one can change. The installer renders the configured namespace into the selector
+# (tools/vps-bootstrap/prepare.py `foundation`).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-workload-security
+spec:
+  policyName: platform-workload-security
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: personal-cloud

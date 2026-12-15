@@ -1,7 +1,7 @@
 # Tasks parity: the web and the Mac app stay in step
 
 Tasks has two clients, the web app (`tasks/web` with `packages/planning-ui`) and the Mac app (`tasks/mac`). They do
-the same things and look and behave the same way. Three machine checks keep them there; all run in
+the same things and look and behave the same way. Four machine checks keep them there; all run in
 `//tasks/parity:check` (rules TASKS-PARITY and TASKS-UI-PARITY in [tools/rules/rules.toml](../../tools/rules/rules.toml)).
 
 | What | Where | Fails when |
@@ -10,6 +10,7 @@ the same things and look and behave the same way. Three machine checks keep them
 | Screens: which files draw each screen in each client, and their fingerprints | `ui.toml`, `ui_lock.json`, `check_ui.py` | one client's side of a screen changed and the other's did not |
 | Elements: the parts of each screen (a field, a line of text, a button) | `[[screen.element]]` in `ui.toml`, `ui: <screen>/<element>` comments | a client is missing an element, or marks one ui.toml does not list |
 | Shared facts: sizes, times, orders, date colours, behaviour cases | `fixtures/*.json`, read by the web's tests and the Mac's `ParityFixtureTests` / `UiSpecTests` | a client's value or rule differs from the fixture |
+| Surfaces: every dialog, popup and menu, and what the main ones draw | `fixtures/surfaces.json`, `surface: <id>` comments, `check_surfaces.py`, the web's `test/browser/surfaces.spec.ts`, the Tasks Mac app workflow | an opening has no marker, a surface is open in one client only, or a pictured one differs in size, title, fields or buttons |
 
 ## Working on a screen
 
@@ -41,6 +42,34 @@ the same things and look and behave the same way. Three machine checks keep them
 The fingerprint ignores whitespace. The lock has a blank line between screens, so two branches that change different
 screens merge without a conflict; two that change the same screen conflict on its line, and the second one records
 the lock again after merging.
+
+## Surfaces
+
+A surface is a dialog, a popup or a menu. `fixtures/surfaces.json` lists every one both clients open, and the place
+in each client's source that opens it carries `surface: <id>` (TSX: `// surface: …` before the element, or
+`{/* surface: … */}` in markup; Swift: `// surface: …` before the call), on its line or up to eight lines above.
+`check_surfaces.py` finds the openings (the web's `Dialog`, `KitDialog`, `MenuButton`, `dialog`, Base UI `Menu`,
+`ContextMenu` and `Popover` roots and `role="dialog"`/`"menu"`; the Mac's `Overlays` `show`, `push`, `open`, `replace`
+and `confirm`, `KitModal` and the details sheet) and fails on one without a marker, an id the list lacks, and a
+surface one client never opens. A select is a control of the surface it sits on, not a surface of its own.
+
+- **A new dialog, popup or menu**: add `{"id", "title"}` to the list and the marker in both clients. If one client
+  only can have it, `only` and `why`; if the other client does not open it yet, `todo` (that client) and `why`.
+- **Its scene**: a surface with `scene` is opened in both clients over the same synthetic task and measured: its
+  width and height (within `tolerance`), its `title` where given, every control that is not a button as
+  `[kind, label]` (`fields`, in any order), and its buttons counted by kind (`buttons`; a Mac button style cannot read
+  its own title, so buttons are not named). The kinds are listed at the top of the file. The web's
+  `test/browser/surfaces.spec.ts` seeds the task, opens each scene and compares (`surfaces.ts` reads the page);
+  the Mac's `PreviewSnapshots` opens the same scenes against the stand-in, `Views/Kit/SurfaceAudit.swift` has the kit
+  controls and surface roots report themselves, and the Tasks Mac app workflow runs
+  `python3 tasks/parity/check_surfaces.py --reports <dir>` on what it wrote (its pictures are the workflow's
+  `tasks-mac-surfaces-*` artifact; the runner's screen is shorter than 900 pt, so the snapshot run keeps the window
+  at the size it asks for). A new scene is added to both and to the spec in the same PR.
+- **The todo list**: a surface without a scene (`<id>:scene`) and one a client does not open yet (`<id>:web`,
+  `<id>:mac`) are in `surfaces_todo_baseline.json`. A new one fails; when one is done,
+  `python3 tasks/parity/check_surfaces.py --write-baseline` lowers the list.
+- **A measured difference** is fixed in the client that drifted, never by widening the spec; change the spec only
+  when both clients change on purpose.
 
 ## Seeing both clients side by side
 

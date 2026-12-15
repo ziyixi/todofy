@@ -18,6 +18,7 @@ function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: 
     dialog.current?.showModal();
   }, []);
   return (
+    // surface: mail.categories
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- A click on the backdrop closes the modal dialog; Escape closes it through the native cancel event.
     <dialog
       ref={dialog}
@@ -267,6 +268,7 @@ function DeleteMailDialog({
   onDelete: () => void;
 }) {
   return (
+    // surface: confirm.delete-mail
     <Dialog
       title={`Delete ${count === 1 ? 'email' : `${count} emails`}?`}
       onClose={onCancel}
@@ -318,6 +320,7 @@ function LinkedSummary({
   onClose: () => void;
 }) {
   return (
+    // surface: mail.summary
     <Dialog title="Mail summary" onClose={onClose}>
       <div className="task-edit-main">
         <SummaryBody summary={summary} onRetry={onRetry} />

@@ -1,0 +1,184 @@
+{
+  "about": "Every dialog, popup and menu the Tasks clients open, and what each draws (rule TASKS-UI-PARITY, tasks/parity/README.md#surfaces). Each place that opens one carries a `surface: <id>` comment naming it; tasks/parity/check_surfaces.py fails on an opening without one, an id this list lacks, or an id one client never opens (unless `only` says why). A surface with a `scene` is pictured in both clients against the same synthetic data (the stand-in tasks/mac/scripts/preview.py; the web's test/browser/surfaces.spec.ts seeds the same) and measured: its size within `tolerance` points, its `title` where given, every control that is not a button by kind and label (`fields`), and its buttons by kind (`buttons`; a Mac button style cannot read its own title). The Mac's reports come from Sources/TasksApp/Views/Kit/SurfaceAudit.swift and are compared in the Tasks Mac app workflow; the web's in its browser test. A surface still without a scene has `todo` and is listed in surfaces_todo_baseline.json, which only shrinks.",
+  "tolerance": 12,
+  "kinds": {
+    "text": "a text field or editor",
+    "number": "a typed whole number",
+    "select": "a value that opens a list to pick one from",
+    "picker": "a value that opens its own panel (a date, labels, a goal)",
+    "segmented": "a few options side by side, one chosen",
+    "switch": "an on/off switch",
+    "checkbox": "a check box",
+    "menu": "a button that opens a menu",
+    "item": "a row of a menu or list of choices",
+    "tab": "a tab",
+    "button.primary": "the filled accent button",
+    "button.secondary": "the bordered button",
+    "button.danger": "the filled red button",
+    "button.danger-quiet": "red text without a fill",
+    "button.link": "accent text without a fill",
+    "button.quiet": "muted text without a fill",
+    "button.icon": "an icon alone"
+  },
+  "surfaces": [
+    {
+      "id": "task.details",
+      "title": "A task's details",
+      "scene": {
+        "about": "The stand-in's \"Draft the quarterly review\" (Work, P2, today, every 3 months, 1h 30m, deep work, three steps of which the first is done) at 1440 × 900.",
+        "width": 920,
+        "height": 840,
+        "fields": [
+          ["menu", "More actions"],
+          ["text", "Task name"],
+          ["select", "Stage"],
+          ["select", "Context"],
+          ["picker", "Goal"],
+          ["select", "Effort"],
+          ["segmented", "Execution"],
+          ["switch", "Routine"],
+          ["select", "Project"],
+          ["picker", "Date"],
+          ["picker", "Deadline"],
+          ["segmented", "Priority"],
+          ["picker", "Labels"]
+        ],
+        "buttons": {"icon": 8, "link": 3, "quiet": 1, "danger-quiet": 1, "secondary": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "step.details",
+      "title": "A step's details",
+      "scene": {
+        "about": "The step \"Write the outline\" of that task: no description, date or estimate.",
+        "width": 640,
+        "height": 345,
+        "fields": [
+          ["menu", "More actions"],
+          ["text", "Task name"],
+          ["picker", "Date"],
+          ["select", "Estimate"]
+        ],
+        "buttons": {"icon": 2, "link": 1, "quiet": 1, "danger-quiet": 1, "secondary": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "new.task",
+      "title": "A new task",
+      "scene": {
+        "about": "Add task from Today.",
+        "width": 920,
+        "height": 840,
+        "fields": [
+          ["text", "Task name"],
+          ["text", "Description (Markdown)"],
+          ["select", "Stage"],
+          ["select", "Context"],
+          ["picker", "Goal"],
+          ["select", "Effort"],
+          ["segmented", "Execution"],
+          ["switch", "Routine"],
+          ["select", "Project"],
+          ["picker", "Date"],
+          ["picker", "Deadline"],
+          ["segmented", "Priority"],
+          ["picker", "Labels"]
+        ],
+        "buttons": {"icon": 1, "secondary": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "date.panel",
+      "title": "The date panel",
+      "scene": {
+        "about": "The task's Date: today, every 3 months, no time (a task done in steps has none).",
+        "width": 296,
+        "height": 637,
+        "fields": [
+          ["text", "YYYY-MM-DD or tomorrow"],
+          ["item", "Today"],
+          ["item", "Tomorrow"],
+          ["item", "This weekend"],
+          ["item", "Next week"],
+          ["item", "No date"],
+          ["select", "Repeat"],
+          ["number", "Repeat interval"],
+          ["select", "Day of month"],
+          ["switch", "Count from completion"]
+        ],
+        "buttons": {"icon": 2}
+      }
+    },
+    {
+      "id": "task.menu",
+      "title": "A task's menu (right-click or its More button)",
+      "scene": {
+        "about": "The menu of that task.",
+        "width": 256,
+        "height": 474,
+        "fields": [
+          ["item", "Today"],
+          ["item", "Tomorrow"],
+          ["item", "Next weekend"],
+          ["item", "Next week"],
+          ["item", "No date"],
+          ["item", "More dates…"],
+          ["item", "Priority 1"],
+          ["item", "Priority 2"],
+          ["item", "Priority 3"],
+          ["item", "Priority 4"],
+          ["item", "Edit"],
+          ["item", "Open details"],
+          ["item", "Add deadline…"],
+          ["item", "Complete"],
+          ["item", "Move to"],
+          ["item", "Duplicate"],
+          ["item", "Copy link to task"],
+          ["item", "Go to project"],
+          ["item", "Select task"],
+          ["item", "Delete"]
+        ],
+        "buttons": {}
+      }
+    },
+    {
+      "id": "confirm.delete-task",
+      "title": "Delete a task? (its menu, its details)",
+      "scene": {
+        "about": "Delete from that task's menu.",
+        "title": "Delete task?",
+        "width": 340,
+        "height": 150,
+        "fields": [],
+        "buttons": {"secondary": 1, "danger": 1}
+      }
+    },
+    {"id": "details.more", "title": "The details' More menu"},
+    {"id": "task.move", "title": "Move to: a task's projects and sections", "todo": "web", "why": "the web's Move to opens the row's quick editor at its project list instead of a submenu"},
+    {"id": "label.picker", "title": "The Labels checklist"},
+    {"id": "goal.picker", "title": "The Goal list"},
+    {"id": "confirm.delete-tasks", "title": "Delete the selected tasks?"},
+    {"id": "selection.menu", "title": "The selection bar's Date, Deadline, Priority, Label and Move lists", "todo": "web", "why": "the web's bar uses selects and its own date buttons for these"},
+    {"id": "view.display", "title": "A list's Display options"},
+    {"id": "catalog.editor", "title": "Add or edit a project, label or filter"},
+    {"id": "confirm.delete-catalog", "title": "Delete a project, label or filter?", "todo": "web", "why": "the web asks inside the editor instead of in a dialog"},
+    {"id": "catalog.menu", "title": "A project's, label's or filter's menu"},
+    {"id": "goals.menu", "title": "Goals' More menu"},
+    {"id": "goal.editor", "title": "Add or edit an objective or key result"},
+    {"id": "goal.focus", "title": "A key result's current focus months"},
+    {"id": "progress.editor", "title": "Record or edit a key result's progress", "todo": "mac", "why": "the Mac records progress in place on the Goals page"},
+    {"id": "confirm.delete-progress", "title": "Delete a progress note?"},
+    {"id": "plan.outcome.menu", "title": "A Plan card's menu", "todo": "web", "why": "the web's Plan cards have no menu yet"},
+    {"id": "plan.step.menu", "title": "A step's menu on Plan's week", "todo": "web", "why": "the web's Plan week has no step menu yet"},
+    {"id": "focus.entries", "title": "A Focus row's time records", "todo": "mac", "why": "the Mac lists the day's records on the Focus page itself"},
+    {"id": "mail.categories", "title": "Mail categories"},
+    {"id": "confirm.delete-mail", "title": "Delete emails?"},
+    {"id": "mail.summary", "title": "A mail's summary", "todo": "mac", "why": "the Mac opens the summary in place in the mail's row"},
+    {"id": "notifications", "title": "Notifications", "only": "web", "why": "the Mac sets these in its Settings window"},
+    {"id": "quick.add", "title": "The phone's Add task sheet", "only": "web", "why": "the phone layout of the web app only"},
+    {"id": "sign-in", "title": "Sign in", "only": "mac", "why": "the web signs in through Cloudflare Access before the page loads"},
+    {"id": "menubar.settings", "title": "The menu bar panel's settings menu", "only": "mac", "why": "the menu bar panel is the Mac's own"},
+    {"id": "menubar.step-parent", "title": "The menu bar panel's task list for a new step", "only": "mac", "why": "the menu bar panel is the Mac's own"},
+    {"id": "menubar.step-minutes", "title": "The menu bar panel's estimate list for a new step", "only": "mac", "why": "the menu bar panel is the Mac's own"}
+  ]
+}

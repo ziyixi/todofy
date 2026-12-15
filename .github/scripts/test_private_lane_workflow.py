@@ -175,18 +175,18 @@ class Workflow(unittest.TestCase):
                 "source": {},
                 "plan": self.ci["jobs"]["private"]["permissions"],
                 "admit": {"contents": "read", "actions": "read"},
-                # Exactly Private release's permissions, which CI's Observer workload access declares too.
+                # Exactly Private release's permissions, which Deploy's Observer workload access declares too.
                 "release": publisher["permissions"],
                 "home": {"contents": "read"},
                 "home-artifact": {"contents": "read"},
-                # Exactly the permissions of ci.yml's Home deploy.
+                # Exactly the permissions of deploy.yml's Home deploy.
                 "home-deploy": self.deploy["jobs"]["dashboard-deploy"]["permissions"],
                 "deferred": {},
                 "settle": {"contents": "read"},
             },
         )
         self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read", "packages": "read"})
-        self.assertEqual(self.jobs["release"]["permissions"], self.ci["jobs"]["observer-access"]["permissions"])
+        self.assertEqual(self.jobs["release"]["permissions"], self.deploy["jobs"]["observer-access"]["permissions"])
         self.assertEqual(
             self.jobs["release"]["permissions"],
             {"contents": "read", "checks": "read", "packages": "write", "deployments": "write", "id-token": "write"},
@@ -659,7 +659,7 @@ class Workflow(unittest.TestCase):
             release["secrets"]["FLEET_REPORT_HMAC_KEY"],
             "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
         )
-        observer = self.ci["jobs"]["observer-access"]["secrets"]
+        observer = self.deploy["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
         self.assertEqual({name: release["secrets"][name] for name in observer}, observer)
         self.assertEqual(len(release["secrets"]), 11)
@@ -1198,9 +1198,10 @@ class Workflow(unittest.TestCase):
     def test_home_does_not_watch_the_lane(self):
         # Home reads the newest completed runs of its watched workflows. A failed lane run reaches it through Personal
         # cloud reconcile, which follows the lane (test_reconcile_workflow), so the lane is not one of them.
-        source = (ROOT / "dashboard/worker/src/github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        self.assertNotIn(WORKFLOW.name, table)
+        copy = json.loads((ROOT / "dashboard/worker/src/actions-workflows.json").read_text())
+        self.assertNotIn(WORKFLOW.name, [entry["file"] for entry in copy["workflows"]])
+        # It must stay enabled all the same.
+        self.assertIn(WORKFLOW.name, copy["enabled"])
 
     def test_the_new_files_use_no_private_application_name(self):
         forbidden, repository = "quan" + "t", "todofy" + "-private"

@@ -61,6 +61,7 @@ struct KitMenuRow: View {
             hover = inside
             onHover(inside)
         }
+        .auditControl("item", label: title)
     }
 
     private var lit: Bool { hover || active }
@@ -110,5 +111,6 @@ struct KitStripButton: View {
         .help(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .auditControl("item", label: help.components(separatedBy: " · ").first ?? help)
     }
 }

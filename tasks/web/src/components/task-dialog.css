@@ -73,7 +73,7 @@
 }
 .task-detail-dialog .task-description-detail {
   width: calc(100% - 38px);
-  margin-top: 12px;
+  margin-top: 2px;
   margin-left: 38px;
 }
 .task-detail-dialog .task-planning-fields,
@@ -93,7 +93,7 @@
   font-weight: 600;
 }
 .task-detail-dialog .description-edit {
-  margin-top: 10px;
+  margin-top: 2px;
   color: var(--accent);
   font-size: 14px;
 }
@@ -274,7 +274,7 @@
 }
 .step-detail-dialog .task-description-detail {
   width: calc(100% - 32px);
-  margin-top: 6px;
+  margin-top: 0;
   margin-left: 32px;
 }
 .step-detail-dialog .description-edit {
@@ -283,7 +283,7 @@
 .task-step-properties {
   display: flex;
   flex-direction: column;
-  margin-top: 16px;
+  margin-top: 9px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }

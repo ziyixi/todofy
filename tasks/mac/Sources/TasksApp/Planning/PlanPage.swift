@@ -287,6 +287,7 @@ struct OutcomeCard: View {
     private func open(at rect: CGRect) {
         let task = task
         let app = app
+        // surface: plan.outcome.menu
         Overlays.shared.show("outcome-\(task.id)", at: rect) {
             OutcomeMenu(task: task, lane: lane, app: app)
         }
@@ -682,6 +683,7 @@ private struct AddStepRow: View {
 @MainActor
 enum StepMenu {
     static func open(_ id: String, app: AppModel) {
+        // surface: plan.step.menu
         Overlays.shared.show("step-\(id)", at: Overlays.shared.mouse()) {
             KitMenuPanel(width: 200) {
                 KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") {

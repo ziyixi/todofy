@@ -78,6 +78,7 @@ export function TaskDialogMore({
   onDelete: () => void;
 }) {
   return (
+    // surface: details.more
     <MenuButton
       label="More actions"
       icon={<Ellipsis size={16} />}

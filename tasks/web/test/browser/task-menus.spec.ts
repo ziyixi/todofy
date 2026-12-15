@@ -37,7 +37,7 @@ test('right click and More share actions and contextual dates stay at the clicke
     'Next weekend',
     'Next week',
     'No date',
-    'More dates',
+    'More dates…',
     'Priority 1',
     'Priority 2',
     'Priority 3',
@@ -59,7 +59,7 @@ test('right click and More share actions and contextual dates stay at the clicke
     await expect(page.getByRole('tooltip')).toHaveText(label);
     expect(await menu.boundingBox()).toEqual(menuBounds);
   }
-  await menu.getByRole('menuitem', { name: 'More dates', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'More dates…', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Date picker', exact: true });
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('textbox', { name: 'Schedule', exact: true })).toBeFocused();

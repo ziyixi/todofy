@@ -69,6 +69,7 @@ struct CatalogEditorPanel: View {
             HStack(spacing: 6) {
                 if editing, !(request.project?.inbox ?? false) {
                     Button {
+                        // surface: confirm.delete-catalog
                         Overlays.shared.confirm("Delete this \(noun)?", message: CatalogDraft.deleteConsequences[request.kind] ?? "",
                                                 action: "Delete \(noun)") {
                             run { try await model.deleteCatalog(request) }

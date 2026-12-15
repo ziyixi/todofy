@@ -2,7 +2,7 @@
 
 The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
 
-- **Deployed by CI only.** `Links deploy` (`.github/workflows/ci.yml`) is the only way to production: never a
+- **Deployed by Deploy only.** `links deploy` (`.github/workflows/deploy.yml`) is the only way to production: never a
   plain `wrangler deploy` (it deletes `BUILD_SHA`) and never a D1 command with `--remote` by hand. The one hostname is
   the Custom Domain `s.ziyixi.science`; only `/_` and `/_/*` are behind the path-scoped Access application `links`.
   Never add a hostname that this Access application does not cover in the same way, and never widen the application

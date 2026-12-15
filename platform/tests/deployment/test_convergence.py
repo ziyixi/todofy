@@ -13,7 +13,11 @@ from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 from .fixtures import IDENTITY, Fixture
 
 INTENT = Intent(
-    retry_seconds=300, drain_wait_seconds=600, drain_stale_seconds=300, drain_restart=("codex-gateway", "newsletter")
+    retry_seconds=300,
+    drain_wait_seconds=600,
+    drain_stale_seconds=300,
+    drain_restart=("codex-gateway", "newsletter"),
+    rollout_poll_seconds=120,
 )
 DECLARED = Path(__file__).resolve().parents[2] / "intent.toml"
 
@@ -37,6 +41,10 @@ class DeclaredIntent(unittest.TestCase):
             ('restart = ["codex-gateway", "newsletter"]', 'restart = ["platform-runtime"]'),
             ("[drain]", "[drain]\nforce = true"),
             ("[release]", "[unknown]\n[release]"),
+            ("poll_seconds = 120", "poll_seconds = 10"),
+            ("poll_seconds = 120", 'poll_seconds = "120"'),
+            ("[rollout]", "[pull]"),
+            ("[rollout]", "[rollout]\nurl = 'https://example.invalid'"),
             ("version = 1", "version = "),
         ):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "^invalid_intent$"):

@@ -1429,11 +1429,12 @@ class CiJobsTests(unittest.TestCase):
                 self.assertIn("ui", deps, unit)
 
     def test_every_unit_has_a_job_and_the_hand_kept_ones_are_written_outside_the_region(self):
-        """CI's own units (CI_RELEASED) have a job in ci.yml, generated in its region or hand-kept outside it; every
-        other unit is controlled and has its generated job in deploy.yml (Home in its own region), none in ci.yml."""
+        """Deploy releases every unit: each has its generated job in deploy.yml (Home in its own region) or, hand-kept,
+        a job outside the regions; CI (ci.yml) has a release job for none."""
         loaded = catalog.load_catalog()
         units = ci_jobs.units(loaded)
         self.assertLessEqual(set(ci_jobs.HAND_KEPT), set(units))
+        self.assertEqual(ci_jobs.controlled_units(loaded), units)
 
         def split(path: str, name: str) -> tuple[str, str]:
             text = (catalog.REPO / path).read_text()
@@ -1443,19 +1444,16 @@ class CiJobsTests(unittest.TestCase):
             )
             return region, text.replace(region[1:], "")
 
-        ci_region, ci_outside = split(".github/workflows/ci.yml", "worker-deploys")
-        deploy_region, _ = split(".github/workflows/deploy.yml", "controlled-deploys")
+        ci = (catalog.REPO / ".github/workflows/ci.yml").read_text()
+        deploy_region, deploy_outside = split(".github/workflows/deploy.yml", "controlled-deploys")
         home_region, _ = split(".github/workflows/deploy.yml", "home-deploy")
-        controlled = set(ci_jobs.controlled_units(loaded))
-        self.assertEqual(controlled, set(units) - set(ci_jobs.CI_RELEASED))
         for unit in units:
             with self.subTest(unit=unit):
                 header = f"\n  {unit}-deploy:\n"
-                hand_kept_in_ci = unit in ci_jobs.HAND_KEPT and unit not in controlled
-                self.assertEqual(header in ci_region, unit in ci_jobs.CI_RELEASED and not hand_kept_in_ci)
-                self.assertEqual(header in ci_outside, hand_kept_in_ci)
-                self.assertEqual(header in deploy_region, unit in controlled and unit != "dashboard")
+                self.assertNotIn(header, ci)
+                self.assertEqual(header in deploy_region, unit not in ci_jobs.HAND_KEPT)
                 self.assertEqual(header in home_region, unit == "dashboard")
+                self.assertEqual(header in deploy_outside, unit in ci_jobs.HAND_KEPT)
 
     def test_the_reconcile_compares_every_unit_the_release_recipe_publishes(self):
         loaded = catalog.load_catalog()
@@ -1464,18 +1462,19 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(ci_jobs.reconcile_region(loaded), "          [" + ", ".join(released) + "]")
 
     def test_a_generated_job_holds_for_a_failed_predecessor_only_when_that_one_releases(self):
-        job = ci_jobs.job(catalog.load_catalog(), "tasks", ["storage"])
-        self.assertIn("needs: [changes, gate, worker-recipe-check, storage-deploy]", job)
+        job = ci_jobs.deploy_job(catalog.load_catalog(), "tasks", ["storage"], name="tasks deploy")
+        self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
-            "(needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')", job
+            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')", job
         )
-        self.assertIn("needs.changes.outputs.tasks_deploy == 'true' }}", job)
+        self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
+        self.assertNotIn("worker-recipe-check", job)
 
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the
         recipe's own, its action's inputs) and says what each permission is for."""
         loaded = catalog.load_catalog()
-        tasks = ci_jobs.job(loaded, "tasks", ["storage"])
+        tasks = ci_jobs.deploy_job(loaded, "tasks", ["storage"], name="tasks deploy")
         self.assertNotIn("inherit", tasks)
         self.assertIn(
             "    secrets:\n      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}\n"
@@ -1489,7 +1488,7 @@ class CiJobsTests(unittest.TestCase):
         home = ci_jobs.home_region(loaded)
         self.assertNotIn("inherit", home)
         self.assertTrue(home.endswith("\n      TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"))
-        self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", ci_jobs.job(loaded, "watch", []))
+        self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", ci_jobs.deploy_job(loaded, "watch", [], name="watch deploy"))
 
     def test_the_release_recipe_declares_each_secret_it_reads_and_the_jobs_pass_them(self):
         """Every secret worker-release.yml reads is declared, and one read outside the units' own steps is one

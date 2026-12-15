@@ -7,16 +7,20 @@
  * and the ledger's own failures are actions_deploy_state_failed.
  *
  * - Cost: at most RELEASES_CALLS_PER_TICK (one) request per tick: a ledger file the branch's tree lists under a blob
- *   not read yet (checks.json first), else the branch's tree once its last read is LEDGER_READ_INTERVAL_MS old. A
- *   failed read waits as github-actions.ts's do (backoffMs). An answer is read up to LEDGER_MAX_RESPONSE_BYTES; a
+ *   not read yet (checks.json first), else the branch's tree once its last read is LEDGER_READ_INTERVAL_MS old. Opening
+ *   发布 reads the tree once its last read is LEDGER_VIEW_FRESH_MS old and then every changed file, at most
+ *   RELEASES_CALLS_PER_VIEW requests. A failed read waits as github-actions.ts's do (backoffMs). An answer is read up to LEDGER_MAX_RESPONSE_BYTES; a
  *   larger one is a failed read.
  * - What is kept: per file its blob SHA, and of its content only commit SHAs, run ids (from the run links, which are
- *   never followed), times, conclusion and state codes, unit and variable names and the variables' declared values
- *   (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
+ *   never followed), times, conclusion, state and verdict codes, unit and variable names and the variables' declared
+ *   values (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
+ * - desired.json is what Deploy releases toward (tools/deploy-state/desired.py): per unit the commit it asks for and
+ *   the verdict Deploy's last record gave (`convergence`), whether the controller is on, and the green run it folded.
  *
- * Pure functions and one fetch: HomeState's tick runs pollLedger (state-tick.ts) and GetReleasesView reads the document.
+ * Pure functions and one fetch: HomeState's tick runs pollLedger (state-tick.ts), and GetReleasesView runs it with
+ * VIEW_BUDGET before it reads the document (state.ts).
  */
-import { RELEASES_CALLS_PER_TICK } from './api-types.ts';
+import { RELEASES_CALLS_PER_TICK, RELEASES_CALLS_PER_VIEW } from './api-types.ts';
 import {
   ACTIONS_TIMEOUT_MS,
   actionsConfig,
@@ -28,14 +32,16 @@ import {
 } from './github-actions.ts';
 import { HOUR_MS, MINUTE_MS, parseTimestamp } from './time.ts';
 
-export { RELEASES_CALLS_PER_TICK };
+export { RELEASES_CALLS_PER_TICK, RELEASES_CALLS_PER_VIEW };
 /** The branch the Deploy state workflow writes (tools/deploy-state/state.py BRANCH). */
 export const LEDGER_BRANCH = 'deploy-state';
 /** The files read, in the order a change is read: what CI and the reconcile say first, the variables last. */
-export const LEDGER_FILES = ['checks.json', 'releases.json', 'variables.json'] as const;
+export const LEDGER_FILES = ['checks.json', 'desired.json', 'releases.json', 'variables.json'] as const;
 export type LedgerFile = (typeof LEDGER_FILES)[number];
 /** The tree is read again once its last read is this old (a tick is 30 minutes). */
 export const LEDGER_READ_INTERVAL_MS = 20 * MINUTE_MS;
+/** Opening 发布 reads the tree again once its last read is this old. */
+export const LEDGER_VIEW_FRESH_MS = 2 * MINUTE_MS;
 /** A larger answer is a failed read; releases.json, the largest file, measured about 12 KiB. */
 export const LEDGER_MAX_RESPONSE_BYTES = 256 * 1024;
 /** A read this old, or reads failing this many times in a row, make the ledger `unavailable`. */
@@ -101,6 +107,28 @@ export interface LedgerVariable {
   readonly digest_only: boolean;
 }
 
+/** desired.py's verdict on a unit; any other is `other`. `failed`: its release of `source` failed (its Workers went
+ * back) and Deploy waits before trying that commit again. */
+export type Verdict = 'converged' | 'due' | 'held' | 'unknown' | 'untracked' | 'failed' | 'other';
+const VERDICTS: readonly Verdict[] = ['converged', 'due', 'held', 'unknown', 'untracked', 'failed'];
+
+export interface LedgerDesiredUnit {
+  /** The commit Deploy releases it toward (an owner's hold's, if one is active); null when the record names none. */
+  readonly source: string | null;
+  readonly verdict: Verdict;
+  /** When the failed release's Deploy run started (a `failed` verdict); absent otherwise and in older records. */
+  readonly failed_at?: number;
+}
+
+export interface LedgerDesired {
+  /** `controller = "on"`: Deploy releases what is due. */
+  readonly controller: boolean;
+  /** The newest green CI run on main the state folds in. */
+  readonly source: string | null;
+  readonly run_id: string | null;
+  readonly units: Readonly<Record<string, LedgerDesiredUnit>>;
+}
+
 export interface LedgerFileDoc {
   /** The blob the branch's last tree read lists for it; null when it lists none. */
   readonly listed: string | null;
@@ -120,6 +148,8 @@ export interface LedgerDoc {
   readonly tree_at: number | null;
   readonly files: Readonly<Record<LedgerFile, LedgerFileDoc>>;
   readonly checks: LedgerChecks | null;
+  /** desired.json as kept; null before it was read (or when the branch has none). */
+  readonly desired: LedgerDesired | null;
   readonly units: Readonly<Record<string, LedgerUnit>> | null;
   readonly variables: Readonly<Record<string, LedgerVariable>> | null;
   /** No read before this (the backoff), epoch ms; 0: the next due tick reads. */
@@ -135,8 +165,9 @@ export const NO_LEDGER: LedgerDoc = {
   branch: null,
   checked_at: null,
   tree_at: null,
-  files: { 'checks.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
+  files: { 'checks.json': NO_FILE, 'desired.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
   checks: null,
+  desired: null,
   units: null,
   variables: null,
   next_read_at: 0,
@@ -208,6 +239,27 @@ export function parseChecks(value: unknown): LedgerChecks | null {
   };
 }
 
+/** desired.json as kept (tools/deploy-state/desired.py `record`); null when it is not one. */
+export function parseDesired(value: unknown): LedgerDesired | null {
+  const doc = record(value);
+  const convergence = record(doc?.convergence);
+  if (doc?.format !== 'deploy-desired-v1' || convergence === null) return null;
+  const green = record(doc.green);
+  const units: Record<string, LedgerDesiredUnit> = {};
+  for (const name of Object.keys(convergence).sort()) {
+    const row = record(convergence[name]);
+    if (row === null || !UNIT.test(name) || Object.keys(units).length >= LEDGER_UNITS_MAX) continue;
+    const verdict = typeof row.state === 'string' ? row.state : '';
+    const failedAt = verdict === 'failed' ? parseTimestamp(row.failed_at) : null;
+    units[name] = {
+      source: sha(row.desired),
+      verdict: (VERDICTS as readonly string[]).includes(verdict) ? (verdict as Verdict) : 'other',
+      ...(failedAt === null ? {} : { failed_at: failedAt }),
+    };
+  }
+  return { controller: doc.controller === 'on', source: sha(green?.source), run_id: runIdOf(green?.run), units };
+}
+
 const KINDS = new Set(['worker', 'vps', 'website', 'private']);
 const IN_PROGRESS = new Set(['pending', 'queued', 'in_progress']);
 const FAILED = new Set(['failure', 'error']);
@@ -275,11 +327,7 @@ export function parseVariables(raw: unknown): Record<string, LedgerVariable> | n
 export function listedBlobs(answer: unknown): Record<LedgerFile, string | null> | null {
   const tree = record(answer)?.tree;
   if (!Array.isArray(tree)) return null;
-  const listed: Record<LedgerFile, string | null> = {
-    'checks.json': null,
-    'releases.json': null,
-    'variables.json': null,
-  };
+  const listed = Object.fromEntries(LEDGER_FILES.map((file) => [file, null])) as Record<LedgerFile, string | null>;
   for (const entry of tree as unknown[]) {
     const row = record(entry);
     const path = row?.path;
@@ -358,6 +406,10 @@ function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | 
     const checks = parseChecks(body);
     return checks === null ? null : { ...doc, checks };
   }
+  if (file === 'desired.json') {
+    const desired = parseDesired(body);
+    return desired === null ? null : { ...doc, desired };
+  }
   if (file === 'releases.json') {
     const units = parseReleases(body);
     return units === null ? null : { ...doc, units };
@@ -368,7 +420,7 @@ function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | 
 
 export interface LedgerPoll {
   readonly doc: LedgerDoc;
-  /** Outbound requests made: 0 or 1. */
+  /** Outbound requests made: at most the budget's. */
   readonly calls: number;
   /** For the tick's log: not_configured, backoff, fresh, tree, a file's name, missing, or the failure's code. */
   readonly outcome: string;
@@ -439,23 +491,62 @@ async function readTree(
   };
 }
 
+/** How much one read may do: requests, how old the tree's last read must be to read it again, and whether the tree
+ * comes before the files listed by its last read. */
+export interface LedgerBudget {
+  readonly calls: number;
+  readonly tree_every_ms: number;
+  readonly tree_first: boolean;
+}
+/** The tick's: one request, a file listed but not read first, else the tree once LEDGER_READ_INTERVAL_MS passed. */
+export const TICK_BUDGET: LedgerBudget = {
+  calls: RELEASES_CALLS_PER_TICK,
+  tree_every_ms: LEDGER_READ_INTERVAL_MS,
+  tree_first: false,
+};
+/** Opening 发布: the tree once LEDGER_VIEW_FRESH_MS passed, then every file whose blob changed, in one go. */
+export const VIEW_BUDGET: LedgerBudget = {
+  calls: RELEASES_CALLS_PER_VIEW,
+  tree_every_ms: LEDGER_VIEW_FRESH_MS,
+  tree_first: true,
+};
+
 /**
- * The tick's read (at most one request): nothing without the token (the document is reset), nothing before
- * `next_read_at`; else the first file whose listed blob was not read, else the tree once LEDGER_READ_INTERVAL_MS
- * passed since its last read. Never throws.
+ * One read of the ledger within `budget` (the tick's by default): nothing without the token (the document is reset),
+ * nothing before `next_read_at`; else, request by request, the first file whose listed blob was not read or the tree
+ * once its last read is `tree_every_ms` old (the tree first when `tree_first`), the tree at most once. The first failed
+ * request ends the read. Never throws.
  */
 export async function pollLedger(
   env: ActionsEnv,
   previous: LedgerDoc,
   now: number,
   fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init),
+  budget: LedgerBudget = TICK_BUDGET,
 ): Promise<LedgerPoll> {
   const config = actionsConfig(env);
   if (config === null) return { doc: NO_LEDGER, calls: 0, outcome: 'not_configured' };
-  const doc: LedgerDoc = previous.configured ? previous : { ...NO_LEDGER, configured: true };
+  let doc: LedgerDoc = previous.configured ? previous : { ...NO_LEDGER, configured: true };
   if (now < doc.next_read_at) return { doc, calls: 0, outcome: 'backoff' };
-  const file = nextFile(doc);
-  if (file !== null) return readFile(config, doc, file, now, fetcher);
-  if (doc.tree_at !== null && now - doc.tree_at < LEDGER_READ_INTERVAL_MS) return { doc, calls: 0, outcome: 'fresh' };
-  return readTree(config, doc, now, fetcher);
+  let calls = 0;
+  let treeRead = false;
+  const outcomes: string[] = [];
+  while (calls < budget.calls) {
+    const file = nextFile(doc);
+    const treeDue = !treeRead && (doc.tree_at === null || now - doc.tree_at >= budget.tree_every_ms);
+    let poll: LedgerPoll;
+    if (treeDue && (budget.tree_first || file === null)) {
+      treeRead = true;
+      poll = await readTree(config, doc, now, fetcher);
+    } else if (file !== null) {
+      poll = await readFile(config, doc, file, now, fetcher);
+    } else {
+      break;
+    }
+    doc = poll.doc;
+    calls += poll.calls;
+    outcomes.push(poll.outcome);
+    if (poll.doc.consecutive_failures > 0) break;
+  }
+  return { doc, calls, outcome: outcomes.length === 0 ? 'fresh' : outcomes.join('+') };
 }

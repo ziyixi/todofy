@@ -315,6 +315,7 @@ filegroup(
     srcs = [
         "apparmor/compile_test.py",
         "pyproject.toml",
+        "//platform/checks:python_sources",
         "//platform/src/personal_cloud:python_sources",
         "//platform/tests:python_sources",
     ],

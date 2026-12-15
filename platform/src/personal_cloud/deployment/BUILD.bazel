@@ -39,6 +39,7 @@ py_library(
         ":kubernetes",
         ":package",
         ":reconcile",
+        ":rollout",
         ":store",
         "//platform/src/personal_cloud/status_daemon:adapters",
         "//proto:python_runtime",
@@ -122,10 +123,21 @@ py_library(
         ":kubernetes",
         ":package",
         ":resources",
+        ":rollout",
         ":store",
         "//proto:python_runtime",
         "//proto/common/errors/v1:python",
         "//proto/platform/runtime/v1:python",
+    ],
+)
+
+py_library(
+    name = "rollout",
+    srcs = ["rollout.py"],
+    imports = ["../.."],
+    deps = [
+        ":package",
+        "@python_deps//httpx",
     ],
 )
 

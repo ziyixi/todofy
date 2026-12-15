@@ -76,15 +76,18 @@ struct RootView: View {
                     details(request, twoColumns: DetailsDialog.twoColumns(size))
                         // A step's details are only as tall as what they show, up to their size.
                         .frame(width: size.width, height: step ? nil : size.height)
+                        .auditSurface(request.task == nil ? "new.task" : (step ? "step.details" : "task.details"))
                         .frame(maxHeight: size.height)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.scale(scale: 0.97).combined(with: .opacity))
                 }
                 if let request = model.catalogEditor {
+                    // surface: catalog.editor
                     KitModal(close: { model.catalogEditor = nil }) {
-                        CatalogEditorPanel(request: request).id(request.id)
+                        CatalogEditorPanel(request: request).id(request.id).auditSurface("catalog.editor")
                     }
                 } else if model.needsSignIn {
+                    // surface: sign-in
                     KitModal(close: { model.needsSignIn = false }) {
                         AccountSetup(compact: true).frame(width: 480)
                     }
@@ -182,6 +185,7 @@ struct RootView: View {
 
     // feature: task.details
     private func details(_ request: EditorRequest, twoColumns: Bool) -> some View {
+        // surface: task.details, step.details, new.task
         TaskEditorSheet(request: request, timeZone: model.timeZone, twoColumns: twoColumns)
             .id(request.id)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

@@ -6,12 +6,17 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  LEDGER_FILES,
   LEDGER_MAX_RESPONSE_BYTES,
   LEDGER_READ_INTERVAL_MS,
+  LEDGER_VIEW_FRESH_MS,
   LEDGER_STALE_MS,
   NO_LEDGER,
   RELEASES_CALLS_PER_TICK,
+  RELEASES_CALLS_PER_VIEW,
+  VIEW_BUDGET,
   parseChecks,
+  parseDesired,
   parseReleases,
   parseVariables,
   pollLedger,
@@ -20,7 +25,7 @@ import {
   type LedgerDoc,
   type LedgerUnit,
 } from '../src/release-ledger.ts';
-import { infraState, ledgerStatus, releasesView, unitState } from '../src/releases-view.ts';
+import { desiredState, infraState, ledgerStatus, releasesView, unitState } from '../src/releases-view.ts';
 import type { ActionsFetch } from '../src/github-actions.ts';
 
 const NOW = Date.parse('2026-12-15T12:00:00Z');
@@ -117,6 +122,35 @@ const RELEASES = {
   },
 };
 
+/** desired.json as Deploy's record writes it (tools/deploy-state/desired.py), with fields Home must never keep. */
+const DESIRED = {
+  format: 'deploy-desired-v1',
+  controller: 'on',
+  green: { id: 4100, run: `${RUN}/4100`, source: sha(1), tree: sha(950) },
+  dispatch: 4000,
+  units: { links: { kind: 'worker', source: sha(1), run: `${RUN}/4100` } },
+  holds: [],
+  convergence: {
+    links: { state: 'converged', desired: sha(1), observed: sha(1) },
+    tasks: { state: 'converged', desired: sha(3), observed: sha(3) },
+    watch: { state: 'due', desired: sha(1), observed: sha(3) },
+    mailsort: {
+      state: 'failed',
+      desired: sha(1),
+      observed: sha(3),
+      failures: 2,
+      failed_at: '2026-12-15T10:17:00Z',
+      retry_at: '2026-12-15T12:07:00Z',
+    },
+    platform: { state: 'due', desired: sha(1), observed: sha(3) },
+    'kv-store': { state: 'unknown', desired: sha(1), observed: null },
+    website: { state: 'held', desired: sha(3), observed: sha(3) },
+    extension: { state: 'untracked', desired: sha(1), observed: null },
+    ui: { state: 'something new', desired: 'not a sha', observed: sha(3) },
+    'Not A Unit': { state: 'due', desired: sha(1) },
+  },
+};
+
 const VARIABLES = {
   format: 'deploy-state-v1',
   variables: {
@@ -136,10 +170,12 @@ const ledger = (overrides: Partial<LedgerDoc> = {}): LedgerDoc => ({
   tree_at: NOW - MIN,
   files: {
     'checks.json': { listed: sha(11), read: sha(11) },
+    'desired.json': { listed: sha(14), read: sha(14) },
     'releases.json': { listed: sha(12), read: sha(12) },
     'variables.json': { listed: sha(13), read: sha(13) },
   },
   checks: parseChecks(CHECKS),
+  desired: parseDesired(DESIRED),
   units: parseReleases(RELEASES),
   variables: parseVariables(VARIABLES),
   ...overrides,
@@ -156,11 +192,20 @@ describe('reading the ledger', () => {
   it("reads the branch's tree, then each changed file's blob, checks first, one request per tick", async () => {
     expect(RELEASES_CALLS_PER_TICK).toBe(1);
     const { fetch, calls } = fake(
-      () => json(tree({ 'checks.json': sha(21), 'releases.json': sha(22), 'variables.json': sha(13) })),
+      () =>
+        json(
+          tree({
+            'checks.json': sha(21),
+            'desired.json': sha(24),
+            'releases.json': sha(22),
+            'variables.json': sha(13),
+          }),
+        ),
       () => json(CHECKS),
+      () => json(DESIRED),
       () => json(RELEASES),
     );
-    const start = ledger({ tree_at: NOW - LEDGER_READ_INTERVAL_MS, checks: null, units: null });
+    const start = ledger({ tree_at: NOW - LEDGER_READ_INTERVAL_MS, checks: null, desired: null, units: null });
     const first = await pollLedger(ENV, start, NOW, fetch);
     expect(first).toMatchObject({ calls: 1, outcome: 'tree' });
     expect(calls[0]?.url).toBe('https://api.github.com/repos/example-owner/example-repo/git/trees/deploy-state');
@@ -174,15 +219,62 @@ describe('reading the ledger', () => {
     expect(new Headers(calls[1]?.init.headers).get('accept')).toBe('application/vnd.github.raw+json');
     expect(second.doc.checks?.ci?.run_id).toBe('4100');
 
-    const third = await pollLedger(ENV, second.doc, NOW + 60 * MIN, fetch);
+    const desired = await pollLedger(ENV, second.doc, NOW + 45 * MIN, fetch);
+    expect(desired).toMatchObject({ calls: 1, outcome: 'desired.json' });
+    expect(desired.doc.desired?.units.watch).toEqual({ source: sha(1), verdict: 'due' });
+
+    const third = await pollLedger(ENV, desired.doc, NOW + 60 * MIN, fetch);
     expect(third).toMatchObject({ calls: 1, outcome: 'releases.json' });
     expect(ledgerStatus(third.doc, NOW + 60 * MIN)).toBe('ok');
     // Every listed file read: the tree is next, once its last read is twenty minutes old.
     const fresh = { ...third.doc, tree_at: NOW + 60 * MIN };
     expect(await pollLedger(ENV, fresh, NOW + 70 * MIN, fetch)).toMatchObject({ calls: 0, outcome: 'fresh' });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     // The answers' links and other text are never kept.
-    expect(JSON.stringify(third.doc)).not.toMatch(/https?:|example-owner|neutral|r-1|versions/);
+    expect(JSON.stringify(third.doc)).not.toMatch(/https?:|example-owner|neutral|r-1|versions|observed|holds/);
+  });
+
+  it('reads the tree and every changed file at once when 发布 opens, and stops at the first failure', async () => {
+    expect(RELEASES_CALLS_PER_VIEW).toBe(LEDGER_FILES.length + 1);
+    const { fetch, calls } = fake(
+      () =>
+        json(
+          tree({
+            'checks.json': sha(21),
+            'desired.json': sha(24),
+            'releases.json': sha(22),
+            'variables.json': sha(13),
+          }),
+        ),
+      () => json(CHECKS),
+      () => json(DESIRED),
+      () => json(RELEASES),
+    );
+    // The tick read the tree five minutes ago and left files unread: opening the page reads the tree again first.
+    const behind = ledger({
+      tree_at: NOW - 5 * MIN,
+      files: { ...ledger().files, 'checks.json': { listed: sha(31), read: sha(11) } },
+    });
+    const poll = await pollLedger(ENV, behind, NOW, fetch, VIEW_BUDGET);
+    // variables.json kept its blob, so it is not read again.
+    expect(poll).toMatchObject({ calls: 4, outcome: 'tree+checks.json+desired.json+releases.json' });
+    expect(calls.map((call) => call.url.split('/git/')[1])).toEqual([
+      'trees/deploy-state',
+      `blobs/${sha(21)}`,
+      `blobs/${sha(24)}`,
+      `blobs/${sha(22)}`,
+    ]);
+    expect(ledgerStatus(poll.doc, NOW)).toBe('ok');
+    // Within LEDGER_VIEW_FRESH_MS of that read, opening it again reads nothing.
+    const again = await pollLedger(ENV, poll.doc, NOW + LEDGER_VIEW_FRESH_MS - 1, fetch, VIEW_BUDGET);
+    expect(again).toMatchObject({ calls: 0, outcome: 'fresh' });
+    const broken = fake(
+      () => json(tree({ 'checks.json': sha(41), 'releases.json': sha(42) })),
+      () => new Response('{"message":"x"}', { status: 502 }),
+    );
+    const failed = await pollLedger(ENV, ledger({ tree_at: null }), NOW, broken.fetch, VIEW_BUDGET);
+    expect(failed).toMatchObject({ calls: 2, outcome: 'tree+http_502' });
+    expect(broken.calls).toHaveLength(2);
   });
 
   it('says the branch is missing on a 404, and reads it again later', async () => {
@@ -222,6 +314,15 @@ describe('reading the ledger', () => {
     expect(storedLedger({ version: 2 })).toEqual(NO_LEDGER);
     expect(storedLedger(null)).toEqual(NO_LEDGER);
     expect(storedLedger(ledger())).toEqual(ledger());
+  });
+
+  it('reads a document stored before desired.json was read as one that has yet to read it', () => {
+    const { desired: _desired, ...older } = ledger();
+    const { 'desired.json': _file, ...files } = older.files;
+    const stored = storedLedger({ ...older, files });
+    expect(stored.desired).toBeNull();
+    expect(stored.files['desired.json']).toEqual({ listed: null, read: null });
+    expect(ledgerStatus(stored, NOW)).toBe('ok');
   });
 });
 
@@ -269,6 +370,29 @@ describe('what is kept of the files', () => {
       digest_only: false,
     });
     expect(parseChecks(CHECKS)?.ci?.deploy_jobs).toEqual({ links: 'success', tasks: 'failure', watch: 'skipped' });
+    const desired = parseDesired(DESIRED);
+    expect(desired).toMatchObject({ controller: true, source: sha(1), run_id: '4100' });
+    expect(Object.keys(desired?.units ?? {})).toEqual([
+      'extension',
+      'kv-store',
+      'links',
+      'mailsort',
+      'platform',
+      'tasks',
+      'ui',
+      'watch',
+      'website',
+    ]);
+    expect(desired?.units.ui).toEqual({ source: null, verdict: 'other' });
+    // Only the verdict and when the failed release started: the counts and retry time stay on the branch.
+    expect(desired?.units.mailsort).toEqual({
+      source: sha(1),
+      verdict: 'failed',
+      failed_at: Date.parse('2026-12-15T10:17:00Z'),
+    });
+    expect(parseDesired({ ...DESIRED, controller: 'off' })?.controller).toBe(false);
+    expect(parseDesired({ ...DESIRED, format: 'deploy-state-v1' })).toBeNull();
+    expect(parseDesired({ ...DESIRED, convergence: [] })).toBeNull();
     expect(parseChecks(CHECKS)?.infra_auto_apply).toEqual({
       source: sha(1),
       conclusion: 'other',
@@ -315,6 +439,27 @@ describe('the view', () => {
     expect(unitState('tasks', unit({}), null)).toEqual({ state: 'in_sync', since: null });
   });
 
+  it('judges each unit against the desired state Deploy releases toward', () => {
+    const desired = parseDesired(DESIRED);
+    // Due: Deploy releases it until it runs what main asks.
+    expect(unitState('watch', unit({}), null, desired)).toEqual({ state: 'converging', since: null });
+    expect(unitState('tasks', unit({}), null, desired)).toEqual({ state: 'in_sync', since: null });
+    expect(unitState('website', unit({}), null, desired)).toEqual({ state: 'in_sync', since: null });
+    // A failed receipt is stuck whatever the desired state says.
+    const failed = { source: sha(1), state: 'failed' as const, at: NOW - MIN };
+    expect(unitState('watch', unit({ unverified: failed }), null, desired)).toEqual({
+      state: 'stuck',
+      since: NOW - MIN,
+    });
+    // Its release of the desired commit failed and its Workers went back: stuck since that run, receipt or not.
+    expect(unitState('mailsort', unit({}), null, desired)).toEqual({
+      state: 'stuck',
+      since: Date.parse('2026-12-15T10:17:00Z'),
+    });
+    expect(desiredState(desired)).toEqual({ controller: true, source: sha(1), run_id: '4100', converged: 3, units: 8 });
+    expect(desiredState(null)).toBeNull();
+  });
+
   it('tells drift from a reconcile that reached no verdict', () => {
     const doc = ledger();
     expect(infraState(doc).state).toBe('no_verdict');
@@ -337,11 +482,15 @@ describe('the view', () => {
     expect(view.units.map((row) => `${row.unit}:${row.state}`)).toEqual([
       'tasks:stuck',
       'platform:converging',
+      'watch:converging',
       'kv-store:unknown',
       'links:in_sync',
       'private:in_sync',
-      'watch:in_sync',
     ]);
+    expect(view.units.map((row) => row.desired ?? null)).toEqual([sha(3), sha(1), sha(1), sha(1), sha(1), null]);
+    expect('desired' in (view.units.find((row) => row.unit === 'private') ?? {})).toBe(false);
+    expect('desired' in releasesView({ ...ledger(), desired: null }, null, NOW)).toBe(false);
+    expect(view.desired).toMatchObject({ controller: true, converged: 3, units: 8 });
     expect(view.ci).toMatchObject({ run_id: '4100', selected: 2, released: 1 });
     expect(view.ci_pending).toEqual({ source: sha(2), started_at: '2026-12-15T11:00:00.000Z', run_id: '4200' });
     expect(view.switches[0]).toMatchObject({ name: 'TODOFY_PROCESSING_PAUSED', drift: true });

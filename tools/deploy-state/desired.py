@@ -7,13 +7,19 @@ whose base is the previous green run's commit, so the plans chain without gaps. 
 each of them should now run that run's commit. Folding every green run in order gives, per unit, the newest commit
 that changed it. A green dispatch run on main (`gh workflow run ci.yml -f app=…`, after a deploy variable changed or
 for a rebuild) names the Workers it built archives for: each should be released again, from a release verified after
-the dispatch started. A unit runs what it should when its receipt's commit (state.py) is that commit or a newer one.
+the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
+(state.py) is that commit or a newer one. Each VPS unit also records the images it should run: the ones CI published
+for that commit (`ghcr.io/<repository>-<service>:service-<commit>`), pinned by digest and kept only when their build
+provenance says main's CI built them from that commit, so a release (signed onto rollout.json for the VPS, which pulls
+it there; rollout.py) never runs an image another run pushed under that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
-`DEPLOY_DESIRED controller=… green=… folded=… due=… held=… unknown=…`, one `DEPLOY_DESIRED_DUE <unit> desired=…
-observed=…` per unit that does not run what it should, `DEPLOY_DESIRED_PUBLISHED <commit>` or `DEPLOY_DESIRED_UNCHANGED`
-with `--publish`, or `DEPLOY_DESIRED_ERROR <code>` (exit 2, nothing published).
+`DEPLOY_DESIRED controller=… green=… folded=… due=… held=… unknown=… failed=…`, one `DEPLOY_DESIRED_DUE <unit>
+desired=… observed=…` per unit that does not run what it should, `DEPLOY_RELEASE_FAILED`/`_RETRY` per release that
+failed (it waits out a backoff before the same commit is released again; quarantine), `DEPLOY_DESIRED_PUBLISHED
+<commit>` or `DEPLOY_DESIRED_UNCHANGED` with `--publish`, or `DEPLOY_DESIRED_ERROR <code>` (exit 2, nothing
+published).
 """
 
 from __future__ import annotations
@@ -24,8 +30,11 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
+import urllib.error
+import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -56,23 +65,46 @@ IMAGE_UNITS = {
     "kv-store": "kv-store",
 }
 EXTENSION_SUFFIX = "-extension"
-# The units CI still releases itself: the canary `ui`, which every Worker waits for; Fleet and Model Router, which the
-# VPS release waits for; Newsletter console, which waits for it; the static website; and the VPS workloads. The VPS step
-# moves them here together (handoff/deploy-controller.md). Every other unit is controlled: this workflow releases it.
-RELEASED_BY_CI = frozenset(
-    {"ui", "fleet", "model-router", "newsletter-console", "website", "platform", "codex-gateway", "kv-store"}
+# Each VPS unit's images by package (ghcr.io/<repository>-<service>): platform's release pairs the Newsletter engine
+# with the Platform runtime. CI publishes each tested image as `service-<commit>` (tools/container-release/image.py).
+UNIT_IMAGES = {"platform": ("newsletter", "platform"), "codex-gateway": ("codex-gateway",), "kv-store": ("kv-store",)}
+# The deploy variables that let a VPS unit release (config/github-variables.toml); the workflow passes them by name.
+VPS_SWITCHES = {
+    "platform": ("VPS_DEPLOY_ENABLED",),
+    "codex-gateway": ("VPS_DEPLOY_ENABLED",),
+    "kv-store": ("VPS_DEPLOY_ENABLED", "KV_STORE_DEPLOY_ENABLED"),
+}
+REGISTRY = "ghcr.io"
+# The manifest kinds a digest lookup accepts (an index or a single image, OCI or Docker).
+MANIFESTS = (
+    "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+    "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
 )
-# Home: controlled, but the private lane also releases it (forward only), so a hold could not keep it in place.
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+IMAGE = re.compile(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}")
+REGISTRY_SECONDS = 20
+ATTESTATION_SECONDS = 120
+# Home: the private lane also releases it (forward only), so a hold could not keep it in place.
 HOME = "dashboard"
 ARTIFACT_PAGE = 30  # a Worker archive's same-named artifacts read, newest first
 DISPATCH_ARTIFACTS = 100  # one dispatch run's artifacts read (its archives, images, plan and logs)
 SHA = re.compile(r"[0-9a-f]{40}")
 UNIT = re.compile(r"[a-z][a-z0-9-]{0,40}")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+# A unit whose release of its desired commit failed (a check after the deploy failed and the Workers went back,
+# tools/cloud-release/worker_rollback.py) is not released from that commit again until 1, 2, 4, … hours, at most a day,
+# after the failed run started; the hourly run a few minutes short of that already retries. A newer desired commit
+# releases at once.
+BACKOFF_FIRST = timedelta(hours=1)
+BACKOFF_MAX = timedelta(hours=24)
+BACKOFF_SLACK = timedelta(minutes=10)
+FAILED_JOBS = frozenset({"failure", "timed_out"})  # a cancelled run is not the release's failure
 # The deploy-state files the Deploy state workflow writes; a record of desired.json carries them over unchanged.
 OBSERVED_FILES = frozenset({"README.md", "releases.json", "checks.json", "variables.json"})
 Download = Callable[[str], bytes]
 Ancestry = Callable[[str, str], bool]
+# A published image of one service for one commit, pinned by digest and provenance-checked (registry_images).
+Images = Callable[[str, str], str]
 
 
 class DesiredError(ValueError):
@@ -97,9 +129,9 @@ class Config:
     holds: tuple[Hold, ...]
 
 
-def controlled(known: set[str]) -> set[str]:
-    """The units this workflow releases: every known unit CI does not release itself."""
-    return known - RELEASED_BY_CI
+def kind_of(unit: str) -> str:
+    """A release unit's kind: a VPS workload, the static website or a Worker."""
+    return "vps" if unit in UNIT_IMAGES else "website" if unit == state.WEBSITE else "worker"
 
 
 def _hold(entry: object, known: set[str]) -> Hold:
@@ -108,7 +140,7 @@ def _hold(entry: object, known: set[str]) -> Hold:
     unit, until, why, source = (entry.get(key) for key in ("unit", "until", "why", "source"))
     if not isinstance(unit, str) or unit not in known:
         raise DesiredError("DEPLOY_HOLD_UNIT_UNKNOWN")
-    if unit not in controlled(known) or unit == HOME:
+    if unit == HOME:
         raise DesiredError("DEPLOY_HOLD_UNIT_UNCONTROLLED")
     if not isinstance(until, str) or not INSTANT.fullmatch(until):
         raise DesiredError("DEPLOY_HOLD_UNTIL_INVALID")
@@ -120,8 +152,8 @@ def _hold(entry: object, known: set[str]) -> Hold:
 
 
 def load_config(text: str, known: set[str], now: datetime) -> Config:
-    """config/deploy.toml, strictly: a hold of an unknown unit or one this workflow does not release (CI's, Home), more
-    than HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error."""
+    """config/deploy.toml, strictly: a hold of an unknown unit or of Home (the private lane releases it too), more than
+    HOLD_HORIZON ahead, or with a `source` while the controller is on, is an error."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -212,17 +244,14 @@ def green_runs(api: Reader, repository: str, event: str = "push") -> list[dict]:
 
 
 def dispatched(api: Reader, repository: str, run: Mapping[str, object], known: set[str]) -> list[str]:
-    """The known units whose Worker archive (`worker-<unit>-<tree>`) a green dispatch run built: the ones it names."""
+    """The known units a green dispatch run built for: a Worker archive (`worker-<unit>-<tree>`) or a VPS image
+    (`<service>-image-<commit>`, its receipt unit). These are the ones it names."""
     path = f"/repos/{repository}/actions/runs/{run['id']}/artifacts?per_page={DISPATCH_ARTIFACTS}"
     prefix, suffix = "worker-", f"-{run['tree']}"
+    images = {f"{service}-image-{run['source']}": unit for service, unit in IMAGE_UNITS.items()}
     names = [str(item.get("name", "")) for item in state.read_list(api, path, "artifacts")]
-    return sorted(
-        {
-            name[len(prefix) : -len(suffix)]
-            for name in names
-            if name.startswith(prefix) and name.endswith(suffix) and name[len(prefix) : -len(suffix)] in known
-        }
-    )
+    workers = {name[len(prefix) : -len(suffix)] for name in names if name.startswith(prefix) and name.endswith(suffix)}
+    return sorted((workers | {images[name] for name in names if name in images}) & known)
 
 
 def follow_dispatches(
@@ -238,7 +267,7 @@ def follow_dispatches(
         named = units_of(run)
         for unit in named:
             current = desired["units"].get(unit, {})
-            entry = {"kind": "worker", "source": run["source"], "run": run["run"]}
+            entry = {"kind": kind_of(unit), "source": run["source"], "run": run["run"]}
             if isinstance(current.get("source"), str) and not ancestor(current["source"], run["source"]):
                 entry = {key: current.get(key) for key in ("kind", "source", "run")}
             desired["units"][unit] = entry | ({"after": run["created"]} if run["created"] else {})
@@ -373,8 +402,207 @@ def read_previous(api: Reader, repository: str) -> dict | None:
     return found
 
 
+def registry_digest(name: str, tag: str, opener: Callable[..., object] = urllib.request.urlopen) -> str:
+    """The manifest digest the registry serves for `<name>:<tag>`, read with an anonymous pull token (the packages are
+    public). DEPLOY_IMAGE_MISSING when the tag does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
+    try:
+        token_url = f"https://{REGISTRY}/token?service={REGISTRY}&scope=repository:{name}:pull"
+        with opener(token_url, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
+            token = json.load(answer)["token"]
+        request = urllib.request.Request(
+            f"https://{REGISTRY}/v2/{name}/manifests/{tag}",
+            method="HEAD",
+            headers={"Authorization": f"Bearer {token}", "Accept": MANIFESTS},
+        )
+        with opener(request, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
+            digest = answer.headers.get("Docker-Content-Digest")
+    except urllib.error.HTTPError as error:
+        raise DesiredError("DEPLOY_IMAGE_MISSING" if error.code == 404 else "DEPLOY_IMAGE_UNREADABLE") from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise DesiredError("DEPLOY_IMAGE_UNREADABLE") from None
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise DesiredError("DEPLOY_IMAGE_UNREADABLE")
+    return digest
+
+
+def attested(repository: str, image: str, source: str) -> bool:
+    """Whether the image's build provenance says main's CI built it from `source` (gh attestation verify)."""
+    command = [
+        "gh",
+        "attestation",
+        "verify",
+        "oci://" + image,
+        "--repo",
+        repository,
+        "--signer-workflow",
+        f"{repository}/.github/workflows/{CI_WORKFLOW}",
+        "--source-ref",
+        "refs/heads/main",
+        "--source-digest",
+        source,
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=ATTESTATION_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def registry_images(repository: str, verify: Callable[[str, str, str], bool] = attested) -> Images:
+    """The pinned image CI published for one service and commit: `ghcr.io/<repository>-<service>@<digest>` of the tag
+    `service-<commit>`, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
+
+    def find(service: str, source: str) -> str:
+        name = f"{repository.lower()}-{service}"
+        image = f"{REGISTRY}/{name}@{registry_digest(name, 'service-' + source)}"
+        if not verify(repository, image, source):
+            raise DesiredError("DEPLOY_IMAGE_UNVERIFIED")
+        return image
+
+    return find
+
+
+def pinned(value: object, services: tuple[str, ...]) -> bool:
+    """Whether `value` names one pinned image for each of `services` (a VPS unit's `images`)."""
+    return (
+        isinstance(value, dict)
+        and set(value) == set(services)
+        and all(
+            isinstance(image, str)
+            and IMAGE.fullmatch(image) is not None
+            and image.split("@", 1)[0].endswith("-" + service)
+            for service, image in value.items()
+        )
+    )
+
+
+def attach_images(desired: dict, find: Images) -> list[str]:
+    """Give each VPS unit the images its commit should run. An entry keeps the images it has (the fold and a dispatch
+    replace the entry, and its images with it, whenever its commit or `after` changes); otherwise each is looked up. A
+    unit whose image is missing or does not check out gets none, says why, and is looked up again by the next record."""
+    events: list[str] = []
+    for unit, services in UNIT_IMAGES.items():
+        entry = desired["units"].get(unit)
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("source"), str)
+            or pinned(entry.get("images"), services)
+        ):
+            continue
+        entry.pop("images", None)
+        found: dict[str, str] = {}
+        for service in services:
+            try:
+                found[service] = find(service, entry["source"])
+            except DesiredError as error:
+                events.append(f"{error} {unit} service={service} source={entry['source'][:12]}")
+                break
+        else:
+            entry["images"] = found
+    return events
+
+
+def _failure(entry: object) -> bool:
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("source"), str)
+        and SHA.fullmatch(entry["source"]) is not None
+        and type(entry.get("count")) is int
+        and entry["count"] >= 1
+        and isinstance(entry.get("at"), str)
+        and INSTANT.fullmatch(entry["at"]) is not None
+        and type(entry.get("run")) is int
+    )
+
+
+def last_attempts(
+    api: Reader, repository: str, previous: Mapping[str, object] | None, known: set[str]
+) -> tuple[int | None, str | None, dict[str, str]]:
+    """The Deploy run that wrote the previous record and released from it (`run`; runs on main take turns, so it has
+    finished): its id, when it started and each unit's release job conclusion in it; nothing without one."""
+    identifier = (previous or {}).get("run")
+    if type(identifier) is not int:
+        return None, None, {}
+    found = api.call(f"/repos/{repository}/actions/runs/{identifier}")
+    started = found.get("run_started_at") or found.get("created_at") if isinstance(found, dict) else None
+    if not isinstance(found, dict) or found.get("status") != "completed" or not isinstance(started, str):
+        return None, None, {}
+    if not INSTANT.fullmatch(started):
+        return None, None, {}
+    return identifier, started, state.deploy_jobs(api, repository, found, known)
+
+
+def failures(
+    previous: Mapping[str, object] | None, identifier: int | None, started: str | None, jobs: Mapping[str, str]
+) -> dict[str, dict]:
+    """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
+    for each failed job (a run read twice counts once), dropped after a successful one."""
+    previous = previous or {}
+    carried = previous.get("failures")
+    found = {
+        unit: dict(entry)
+        for unit, entry in (carried.items() if isinstance(carried, dict) else ())
+        if isinstance(unit, str) and _failure(entry)
+    }
+    convergence = previous.get("convergence")
+    attempted = convergence if isinstance(convergence, dict) else {}
+    for unit, conclusion in sorted(jobs.items()):
+        before = found.get(unit)
+        if conclusion == "success":
+            found.pop(unit, None)
+            continue
+        source = (attempted.get(unit) or {}).get("desired") if isinstance(attempted.get(unit), dict) else None
+        if conclusion not in FAILED_JOBS or not isinstance(source, str) or not SHA.fullmatch(source):
+            continue
+        if before is not None and before["run"] == identifier:
+            continue
+        count = before["count"] + 1 if before is not None and before["source"] == source else 1
+        found[unit] = {"source": source, "count": count, "at": started, "run": identifier}
+    return found
+
+
+def retry_at(entry: Mapping[str, object]) -> datetime:
+    count = int(str(entry["count"]))
+    wait = min(BACKOFF_FIRST * 2 ** min(count - 1, 8), BACKOFF_MAX)
+    return datetime.strptime(str(entry["at"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) + wait - BACKOFF_SLACK
+
+
+def quarantine(verdicts: dict, found: Mapping[str, dict], now: datetime) -> tuple[dict, dict, list[str]]:
+    """`failed`: a unit whose release of the commit it is due to run failed, until its backoff ends. The failures
+    kept are those of units still due to run that commit; the log lines say which wait and which retry."""
+    kept: dict[str, dict] = {}
+    events: list[str] = []
+    for unit, entry in sorted(found.items()):
+        verdict = verdicts.get(unit)
+        if verdict is None or verdict["state"] not in {"due", "unknown"} or verdict["desired"] != entry["source"]:
+            continue
+        kept[unit] = entry
+        retry = retry_at(entry)
+        if now < retry:
+            at = retry.strftime("%Y-%m-%dT%H:%M:%SZ")
+            verdicts[unit] = verdict | {
+                "state": "failed",
+                "failures": entry["count"],
+                "failed_at": entry["at"],
+                "retry_at": at,
+            }
+            events.append(
+                f"DEPLOY_RELEASE_FAILED {unit} source={entry['source'][:12]} failures={entry['count']} "
+                f"retry_at={at} run={entry['run']}"
+            )
+        else:
+            events.append(f"DEPLOY_RELEASE_RETRY {unit} source={entry['source'][:12]} failures={entry['count']}")
+    return verdicts, kept, events
+
+
 def record(
-    api: Reader, repository: str, config: Config, download: Download, now: datetime
+    api: Reader,
+    repository: str,
+    config: Config,
+    download: Download,
+    now: datetime,
+    *,
+    images: Images | None = None,
 ) -> tuple[dict, list[str], int]:
     """The new desired.json, its log lines and how many green runs it folded."""
     observed = state.releases(api, repository)["units"]
@@ -401,7 +629,10 @@ def record(
             desired, dispatches, lambda run: dispatched(api, repository, run, known), ancestor
         )
         events.extend(followed)
+    events.extend(attach_images(desired, images or registry_images(repository)))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
+    identifier, started, jobs = last_attempts(api, repository, previous, set(verdicts))
+    verdicts, failed, waits = quarantine(verdicts, failures(previous, identifier, started, jobs), now)
     desired = {
         "format": FORMAT,
         "controller": config.controller,
@@ -409,8 +640,10 @@ def record(
         "dispatch": desired["dispatch"],
         "units": dict(sorted(desired["units"].items())),
         "holds": [hold.record() for hold in config.holds],
+        "failures": failed,
         "convergence": verdicts,
     }
+    events.extend(waits)
     for unit, verdict in verdicts.items():
         if verdict["state"] == "due":
             events.append(
@@ -465,15 +698,24 @@ def private_gitlink(api: Reader, repository: str, tree: str) -> str:
     return pins[0]
 
 
-def release_plan(api: Reader, repository: str, desired: dict, units: set[str]) -> tuple[dict[str, str], list[str]]:
-    """The Deploy jobs' inputs, per controlled unit: `<unit>_deploy` (true when the controller is on, the unit is due
-    or has no verified release yet, and its archive is still kept), `<unit>_source` and `<unit>_run` (the run holding
-    its archive), plus `dashboard_gitlink`, the private commit Home's source pins (the workflow leaves Home to the
-    private lane while that commit is not released). A unit whose archive expired stays due and is reported."""
-    outputs: dict[str, str] = {}
+def release_plan(
+    api: Reader, repository: str, desired: dict, units: set[str], switches: Mapping[str, str] | None = None
+) -> tuple[dict[str, str], list[str]]:
+    """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
+    verified release yet, and what it releases is still there), `<unit>_source` and `<unit>_run`.
+
+    A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
+    also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
+    while that commit is not released). A VPS unit releases its recorded images (`<service>_image`, attach_images) only
+    while every deploy variable of VPS_SWITCHES is `true` in `switches`, and the platform unit also gets
+    `platform_gitlink` (the private commit its cluster operations run from). The website has nothing to download."""
+    switches = switches or {}
+    outputs: dict[str, str] = {
+        f"{output_key(service)}_image": "" for services in UNIT_IMAGES.values() for service in services
+    }
     events: list[str] = []
     for unit in sorted(units):
-        key = output_key(unit)
+        key, kind = output_key(unit), kind_of(unit)
         verdict = desired["convergence"].get(unit, {})
         source = verdict.get("desired")
         wanted = (
@@ -482,27 +724,50 @@ def release_plan(api: Reader, repository: str, desired: dict, units: set[str]) -
             and isinstance(source, str)
             and SHA.fullmatch(source) is not None
         )
-        run = None
-        if wanted:
+        run, go = None, False
+        if wanted and kind == "vps":
+            images = desired["units"].get(unit, {}).get("images")
+            if desired["units"].get(unit, {}).get("source") != source or not pinned(images, UNIT_IMAGES[unit]):
+                events.append(f"DEPLOY_IMAGE_UNPINNED {unit} source={source[:12]}")
+            elif any(switches.get(name) != "true" for name in VPS_SWITCHES[unit]):
+                events.append(f"DEPLOY_VPS_DISABLED {unit}")
+            else:
+                go = True
+                outputs.update({f"{output_key(service)}_image": image for service, image in images.items()})
+                if unit == "platform":
+                    outputs["platform_gitlink"] = private_gitlink(api, repository, commit_tree(api, repository, source))
+        elif wanted and kind == "website":
+            go = True
+        elif wanted:
             tree = commit_tree(api, repository, source)
             run = artifact_run(api, repository, unit, tree)
             if run is None:
                 events.append(f"DEPLOY_ARTIFACT_MISSING {unit} source={source[:12]}")
-            elif unit == HOME:
-                outputs[key + "_gitlink"] = private_gitlink(api, repository, tree)
-        go = wanted and run is not None
+            else:
+                go = True
+                if unit == HOME:
+                    outputs[key + "_gitlink"] = private_gitlink(api, repository, tree)
         outputs[key + "_deploy"] = "true" if go else "false"
         outputs[key + "_source"] = source if go else ""
-        outputs[key + "_run"] = str(run) if go else ""
+        outputs[key + "_run"] = str(run) if go and run is not None else ""
         if go:
-            events.append(f"DEPLOY_RELEASE {unit} source={source[:12]} run={run}")
+            events.append(f"DEPLOY_RELEASE {unit} source={source[:12]}" + (f" run={run}" if run is not None else ""))
     outputs.setdefault(output_key(HOME) + "_gitlink", "")
+    outputs.setdefault("platform_gitlink", "")
     return outputs, events
+
+
+def releasing_run(outputs: Mapping[str, str], run: str) -> int | None:
+    """This run's id when it releases a unit: the record names it, so the next record reads how its releases went
+    (last_attempts). A run that releases nothing leaves it out and so commits nothing new."""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run):
+        return None
+    return int(run) if any(key.endswith("_deploy") and value == "true" for key, value in outputs.items()) else None
 
 
 def summary(desired: dict, folded: int) -> str:
     states = [verdict["state"] for verdict in desired["convergence"].values()]
-    counts = " ".join(f"{name}={states.count(name)}" for name in ("due", "held", "unknown"))
+    counts = " ".join(f"{name}={states.count(name)}" for name in ("due", "held", "unknown", "failed"))
     return (
         f"DEPLOY_DESIRED controller={desired['controller']} green={desired['green']['source'][:12]} "
         f"folded={folded} units={len(desired['units'])} {counts}"
@@ -525,14 +790,23 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         api = Api("github", environ.get("GITHUB_TOKEN", ""))
         download = download or releases.bounded_reads(120)[1]
         desired, events, folded = record(api, repository, config, download, now)
-        outputs, planned = release_plan(api, repository, desired, controlled(known))
+        switches = {name: environ.get(name, "") for names in VPS_SWITCHES.values() for name in names}
+        outputs, planned = release_plan(api, repository, desired, known, switches)
+        releasing = releasing_run(outputs, environ.get("GITHUB_RUN_ID", ""))
+        if releasing is not None:
+            desired["run"] = releasing
+        # The units whose last release failed and wait for their backoff: the run fails on them (deploy.yml).
+        outputs["failed"] = " ".join(
+            unit for unit, verdict in desired["convergence"].items() if verdict["state"] == "failed"
+        )
         print(summary(desired, folded), flush=True)
         for line in [*events, *planned]:
             print(line, flush=True)
         if arguments.publish:
             source = environ.get("GITHUB_SHA", "")
             message = f"Record what production should run (main {source[:12]})\n\nDeploy-State-Source: {source}\n"
-            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=OBSERVED_FILES)
+            keep = OBSERVED_FILES | {state.ROLLOUT_FILE}
+            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=keep)
             print("DEPLOY_DESIRED_PUBLISHED " + commit if commit else "DEPLOY_DESIRED_UNCHANGED", flush=True)
         if arguments.github_output:
             with arguments.github_output.open("a", encoding="utf-8") as handle:

@@ -53,6 +53,19 @@ py_library(
     imports = ["."],
 )
 
+# Rule WORKFLOW's list of every workflow (entries, problems) with the list itself, which the private checkout's test
+# applies to its own workflow files.
+py_library(
+    name = "github_workflows_lib",
+    srcs = [
+        "github_workflows.py",
+        "workflow_sources.py",
+    ],
+    data = ["//config:github-workflows.toml"],
+    imports = ["."],
+    deps = ["@python_deps//pyyaml"],
+)
+
 # Shared GO-STYLE / LINT-COVERAGE helper (uncovered_go_files), reusable by the private checkout's Go checks.
 py_library(
     name = "go_lint_lib",

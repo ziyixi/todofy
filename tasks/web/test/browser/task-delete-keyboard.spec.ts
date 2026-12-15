@@ -33,9 +33,15 @@ test('editor deletion uses native Enter once and Escape keeps the unsaved task o
   });
   await trigger.click();
   await expect(confirm).toBeFocused();
-  await title.press('Enter');
+  // The question is its own modal card over the details: Escape there closes only the card, wherever focus is in it.
+  const card = page.getByRole('dialog', { name: 'Delete task?', exact: true });
+  await card.getByText(/will be deleted/u).click();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(title).toHaveValue('Synthetic unsaved title');
   expect(writes).toEqual([]);
-  await title.fill('Synthetic unsaved title');
+  await trigger.click();
   await confirm.focus();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);

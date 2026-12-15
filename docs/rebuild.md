@@ -1,6 +1,7 @@
 # 重建个人云
 
-日常更新：提交代码，等待 main 的 **CI and deploy**。它发布受影响的 Workers 和独立镜像，再通过 daemon 更新对应 VPS 服务。
+日常更新：提交代码，等待 main 的 **CI and deploy** 通过（它只检查、构建并发布镜像）；之后 **Deploy** 发布受影响的 Workers 与网站，
+并把 CI 发布的镜像按 digest 交给 daemon 更新对应 VPS 服务。
 检查或修复运行偏差：在 Actions 打开 **Personal cloud reconcile**，选择 `check` 或 `repair`。
 
 首次部署需要修改 [cloud.toml](../config/cloud.toml)，填写仓库外的一个私有 JSON，运行 bootstrap，再做一次 VPS 主机初始化。
@@ -109,11 +110,11 @@ gh run list --workflow ci.yml -R "$cloud_repo"
 gh run watch <本次 run ID> --exit-status -R "$cloud_repo"
 ```
 
-成功结果：CI 自己发布的 Worker（ui、Fleet、Model Router、Newsletter console）已发布，Newsletter、Platform、Codex gateway 和 KV store 四个镜像已按 digest 发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
-其余 Worker 由这次 CI 成功后的 **Deploy** 运行发布（`gh run list --workflow deploy.yml -R "$cloud_repo"`，日志每个发布一行 `DEPLOY_RELEASE`）；
+成功结果：Newsletter、Platform、Codex gateway 和 KV store 四个镜像已发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
+全部 Worker、网站与 VPS 服务由这次 CI 成功后的 **Deploy** 运行发布（`gh run list --workflow deploy.yml -R "$cloud_repo"`，日志每个发布一行 `DEPLOY_RELEASE`）；
 Home 要等私有应用的固定版本发布后才发布，由 Private lane 或之后的 Deploy 运行完成。
 `VPS_DEPLOY_ENABLED=false` 时服务器部署等待一次性安装。
-静态网站是异步发布，另确认 **Website release** 成功；CI 的 dispatch 成功只代表已启动它。
+静态网站是异步发布，另确认 **Website release** 成功；Deploy 的派发成功只代表已启动它。
 
 网站或外部凭据错误在对应 job 处理，无需重建数据库。
 
@@ -155,9 +156,15 @@ gh variable set VPS_DEPLOY_ENABLED --body true -R "$cloud_repo"
 gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
-首次 main SHA 必须与安装包一致。成功结果：Actions 显示 ready，daemon 核对两个实际 digest，Fleet 收到新鲜观测，Home 显示相同状态。
+首次 main SHA 必须与安装包一致。成功结果：这次 CI 成功后的 Deploy 运行里 **VPS deploy** 显示 ready，daemon 核对两个实际 digest，Fleet 收到新鲜观测，Home 显示相同状态。
 KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：要启用时设为 true，再运行
 `-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
+
+安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
+带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 CI 的 Observer workload access job 在它选中的
+每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有
+任何步骤。
+
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
 ## 6. 登记首次 DO 身份并启用业务
@@ -203,7 +210,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
-| 普通发布 held/failed | 处理错误后运行下方 CI resume，填写原发布的完整 SHA |
+| 普通发布 held/failed | 处理错误；daemon 在重试时间后自己继续它（见下方） |
 | daemon、K3s 或 Tunnel 不可达 | 恢复宿主入口 |
 
 Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较属性值和 SHA：重新计划后地址或动作不同会拒绝，只有值变化不会。
@@ -216,10 +223,9 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
 # Personal cloud reconcile 创建的修复事务
 gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" \
   -f operation=resume -f 'resume_release=releases/<原修复UUID>'
-# CI and deploy 创建的普通发布，包括首次激活
-gh workflow run ci.yml --ref main -R "$cloud_repo" \
-  -f app=platform -f resume_vps_release=true -f 'resume_source_sha=<原发布完整SHA>'
 ```
+
+Deploy 创建的普通发布（包括首次激活）不用派发：daemon 在 `platform/intent.toml` 的重试时间后自己继续它。
 
 ## Host recovery
 
@@ -281,7 +287,7 @@ gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_di
   --user "$(gh api user -q .login)" -L 3 --json databaseId,headSha,createdAt,status
 ```
 
-等这次运行的 **VPS deploy** 显示 ready、`VPS bootstrap bundle` job 成功、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的
+等这次运行的 `VPS bootstrap bundle` job 成功、它之后的 Deploy 运行里 **VPS deploy** 显示 ready、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的
 bundle（Actions artifact 保留 30 天）：
 
 ```sh

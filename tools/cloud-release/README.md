@@ -9,7 +9,7 @@ The static website keeps its own content registry and release workflow.
 
 `//tools/cloud-release:worker_recipe` (tag `recipe:worker`) holds the recipe every Worker release runs: the workflow,
 the setup-bazel, setup-workspace, worker-prepare and worker-deploy actions, `assets-session-retry.sh`, this package's
-release code, the release probes, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets` helpers. No Worker
+release code and rollback (`worker_rollback.py`), the release probes, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets` helpers. No Worker
 release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
 `recipe-canary:worker`. An app's own `release-<app>` action, deploy wrapper and probes stay in its own facade, and a
 test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
@@ -88,6 +88,12 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    (`cloudflare.READBACK_WAITS`; on 12-11 two releases read the old and the new version in turn for more than 30 s) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
    its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
    completing a saved receipt copies the value it recorded.
+7. When a step after a deploy fails (a probe, `record`, a later Worker's deploy), the last step runs
+   [`worker_rollback.py`](worker_rollback.py) `rollback`: each Worker the release noted just before its deploy
+   (`worker_rollback.py note`: the version it served at 100% and whether a D1 migration was just applied) goes back to
+   that version, the last deployed first, and is read until the version serves. A migrated database, no single previous
+   version or a refused rollback keeps that Worker and those deployed before it on the new version
+   ([CI/CD](../../docs/ci-cd.md#rollback)). The job stays failed and records nothing.
 
 `prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`. For Home it also appends
 `private_sha`: the private commit a repaired or completed receipt recorded, empty for a normal release (which reads

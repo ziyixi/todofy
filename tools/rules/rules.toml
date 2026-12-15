@@ -126,11 +126,11 @@ fix = "Split the function or file; never silence the rule with a disable comment
 
 [[rule]]
 id = "WORKFLOW"
-rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。"
-config = [".github/actionlint.yaml", ".github/zizmor.yml"]
-check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_bazel_ci.py"]
+rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。"
+config = [".github/actionlint.yaml", ".github/zizmor.yml", "config/github-workflows.toml"]
+check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_bazel_ci.py", ".github/scripts/test_github_workflows.py"]
 ledger = [".github/scripts/workflow_lint_baseline.json"]
-fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum."
+fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. A new, removed or rescheduled workflow: edit its entry in config/github-workflows.toml, then python3 .github/scripts/github_workflows.py. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum."
 
 [[rule]]
 id = "DEPENDENCIES"
@@ -180,11 +180,11 @@ fix = "Add the feature to the missing client (with its `feature: <id>` comment) 
 
 [[rule]]
 id = "TASKS-UI-PARITY"
-rule = "Tasks 两端的同一界面一起改：tasks/parity/ui.toml 列出每个界面在网页端和 Mac 端各由哪些文件画、各有哪些元素，ui_lock.json 记两端的指纹；只改了一端就失败，直到另一端跟上，或在锁里写明为什么只属于一端。每个元素两端代码都带 `ui: <界面>/<元素>` 注释，一端还没画的登记成待办（ui_todo_baseline.json，只减不增）。两端都要用的尺寸、时长、菜单顺序和日期颜色写在 fixtures/ui.json，两边测试都读。"
-config = ["tasks/parity/ui.toml", "tasks/parity/ui_lock.json", "tasks/parity/fixtures/ui.json"]
-check = ["tasks/parity/check_ui.py"]
-ledger = ["tasks/parity/ui_todo_baseline.json"]
-fix = "Make the same change in the other client and record both with python3 tasks/parity/check_ui.py --write-lock; if the change belongs to one client only: python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'. A new source file goes into a screen, [only] or [shared] of ui.toml; a new element gets a [[screen.element]] entry and a `ui: <screen>/<element>` comment in both clients. After a client catches up with a todo: drop its todo line and python3 tasks/parity/check_ui.py --write-baseline."
+rule = "Tasks 两端的同一界面一起改：tasks/parity/ui.toml 列出每个界面在网页端和 Mac 端各由哪些文件画、各有哪些元素，ui_lock.json 记两端的指纹；只改了一端就失败，直到另一端跟上，或在锁里写明为什么只属于一端。每个元素两端代码都带 `ui: <界面>/<元素>` 注释，一端还没画的登记成待办（ui_todo_baseline.json，只减不增）。两端都要用的尺寸、时长、菜单顺序和日期颜色写在 fixtures/ui.json，两边测试都读。每个弹窗、菜单和对话框登记在 fixtures/surfaces.json，打开处带 `surface: <id>` 注释；带 scene 的在两端用同一份假数据实测尺寸与控件并比对（网页浏览器测试、Mac 工作流），没有 scene 或一端没开的登记成待办（surfaces_todo_baseline.json，只减不增）。"
+config = ["tasks/parity/ui.toml", "tasks/parity/ui_lock.json", "tasks/parity/fixtures/ui.json", "tasks/parity/fixtures/surfaces.json"]
+check = ["tasks/parity/check_ui.py", "tasks/parity/check_surfaces.py"]
+ledger = ["tasks/parity/ui_todo_baseline.json", "tasks/parity/surfaces_todo_baseline.json"]
+fix = "A dialog, popup or menu: list it in tasks/parity/fixtures/surfaces.json and mark where each client opens it with `surface: <id>`; a measured difference is fixed in the client that drifted (tasks/parity/README.md#surfaces). Make the same change in the other client and record both with python3 tasks/parity/check_ui.py --write-lock; if the change belongs to one client only: python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'. A new source file goes into a screen, [only] or [shared] of ui.toml; a new element gets a [[screen.element]] entry and a `ui: <screen>/<element>` comment in both clients. After a client catches up with a todo: drop its todo line and python3 tasks/parity/check_ui.py --write-baseline."
 
 [[rule]]
 id = "MAC-CONTROLS"

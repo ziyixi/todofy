@@ -1,0 +1,135 @@
+"""rule WORKFLOW: config/github-workflows.toml lists every workflow, and each that runs on main by itself is watched.
+
+github_workflows.problems() holds the list to the files of .github/workflows (and to the private checkout's when it is
+mounted at private/; the private repository's own test checks it there too), and Home's bundled copy
+(dashboard/worker/src/actions-workflows.json) must equal a fresh generation. The synthetic cases below keep each
+refusal working. Standard library and the locked PyYAML only.
+"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import github_workflows as gw
+
+REPO = Path(__file__).absolute().parents[2]
+PRIVATE = REPO / "private"
+
+SCHEDULED = """name: Nightly
+on:
+  schedule:
+    - cron: '5 4 * * *'
+  workflow_dispatch:
+jobs: {}
+"""
+DISPATCHED = """name: By hand
+on:
+  workflow_dispatch:
+jobs: {}
+"""
+WATCHER = """name: Watcher
+on:
+  workflow_run:
+    workflows: [Nightly]
+    branches: [main]
+jobs: {}
+"""
+
+
+def entry(file: str, name: str, **fields: object) -> dict:
+    return {"file": file, "repository": "public", "name": name, "purpose": "x", "schedule": [], **fields}
+
+
+class ListTest(unittest.TestCase):
+    def test_the_list_matches_this_repositorys_workflows(self):
+        self.assertEqual(gw.problems(gw.entries(), REPO, "public"), [])
+
+    def test_the_list_matches_the_private_workflows_when_mounted(self):
+        if not (PRIVATE / ".github" / "workflows").is_dir():
+            self.skipTest("the private checkout is not mounted at private/")
+        self.assertEqual(gw.problems(gw.entries(), PRIVATE, "private"), [])
+
+    def test_homes_copy_is_current(self):
+        self.assertEqual(
+            gw.HOME_COPY.read_text(),
+            gw.rendered(gw.entries()),
+            "dashboard/worker/src/actions-workflows.json is stale: python3 .github/scripts/github_workflows.py",
+        )
+
+    def test_home_reads_every_workflow_that_runs_by_itself_or_its_watcher(self):
+        copy = json.loads(gw.HOME_COPY.read_text())
+        read = {workflow["file"] for workflow in copy["workflows"]}
+        for listed in gw.entries():
+            if listed["repository"] != "public" or listed["watch"] in ("dispatch", "call"):
+                continue
+            with self.subTest(file=listed["file"]):
+                self.assertIn(listed["file"], copy["enabled"])
+                self.assertIn(listed["watch"] if listed["watch"] != "home" else listed["file"], read)
+
+
+class RefusalTest(unittest.TestCase):
+    def check(self, files: dict[str, str], listed: list[dict]) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            for name, text in files.items():
+                (root / ".github" / "workflows" / name).write_text(text)
+            return gw.problems(listed, root, "public")
+
+    def test_a_complete_list_passes(self):
+        listed = [
+            entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="home", overdue_hours=48),
+            entry("by-hand.yml", "by_hand", watch="dispatch"),
+        ]
+        self.assertEqual(self.check({"nightly.yml": SCHEDULED, "by-hand.yml": DISPATCHED}, listed), [])
+
+    def test_a_file_without_an_entry_and_an_entry_without_a_file(self):
+        listed = [entry("gone.yml", "gone", watch="dispatch")]
+        found = self.check({"by-hand.yml": DISPATCHED}, listed)
+        self.assertIn("public:by-hand.yml: workflow file without an entry", found)
+        self.assertIn("public:gone.yml: entry without a workflow file", found)
+
+    def test_a_schedule_that_differs_from_the_file(self):
+        listed = [entry("nightly.yml", "nightly", schedule=["5 5 * * *"], watch="home", overdue_hours=48)]
+        self.assertIn("differs from the file's", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+
+    def test_a_workflow_that_runs_by_itself_needs_a_watcher(self):
+        listed = [entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="dispatch")]
+        self.assertIn("runs on main by itself", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+
+    def test_a_scheduled_workflow_home_reads_needs_an_overdue_bound(self):
+        listed = [entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="home")]
+        self.assertIn("needs overdue_hours", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+        listed[0]["overdue_hours"] = 6
+        self.assertIn("needs overdue_hours", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+
+    def test_only_a_private_workflow_may_go_unread(self):
+        listed = [entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="none", why="nobody")]
+        self.assertIn("only a private workflow", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+
+    def test_a_watcher_must_be_read_by_home_and_run_after_the_workflow(self):
+        files = {"nightly.yml": SCHEDULED, "watcher.yml": WATCHER}
+        listed = [
+            entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="watcher.yml"),
+            entry("watcher.yml", "watcher", watch="home"),
+        ]
+        self.assertEqual(self.check(files, listed), [])
+        files["watcher.yml"] = WATCHER.replace("[Nightly]", "[Other]")
+        self.assertIn("does not run after it", " ".join(self.check(files, listed)))
+        files["watcher.yml"] = WATCHER
+        listed[1]["watch"] = "dispatch"
+        self.assertIn("must be a workflow of this repository that Home reads", " ".join(self.check(files, listed)))
+
+    def test_names_are_unique_and_fields_known(self):
+        listed = [
+            entry("nightly.yml", "same", schedule=["5 4 * * *"], watch="home", overdue_hours=48, owner="me"),
+            entry("by-hand.yml", "same", watch="dispatch"),
+        ]
+        found = self.check({"nightly.yml": SCHEDULED, "by-hand.yml": DISPATCHED}, listed)
+        self.assertIn("name same is used twice", found)
+        self.assertIn("public:nightly.yml: unknown field owner", found)
+
+
+if __name__ == "__main__":
+    unittest.main()
