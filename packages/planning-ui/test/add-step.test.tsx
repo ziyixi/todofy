@@ -340,3 +340,21 @@ it('keeps Add steps under the hint when every child of a commitment has a stage 
     }).textContent,
   ).toBe('添加步骤');
 });
+
+it('deletes a next step after asking once more over its card; Escape keeps it', async () => {
+  const actions = createPrototype();
+  const remove = vi.spyOn(actions, 'deleteTask');
+  await week(actions);
+  const bin = () => tray().getByRole('button', { name: 'Delete step: Write the introduction' });
+  fireEvent.click(bin());
+  const question = tray().getByRole('group', { name: 'Delete step' });
+  expect(question.textContent).toContain('Delete “Write the introduction”?');
+  const cancel = within(question).getByRole('button', { name: 'Cancel' });
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.keyDown(cancel, { key: 'Escape' });
+  expect(tray().queryByRole('group', { name: 'Delete step' })).toBeNull();
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(bin());
+  fireEvent.click(within(tray().getByRole('group', { name: 'Delete step' })).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'copy' }), expect.any(String)));
+});

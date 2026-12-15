@@ -415,8 +415,6 @@ struct PlanWeek: View {
     @State private var model = PlanningModel.shared
     @Binding var selected: String
     let committed: [TaskItem]
-    @State private var newSteps = ""
-    @State private var minutes = 30
 
     var body: some View {
         let week = model.week.isEmpty ? model.plan.weekStart : model.week
@@ -517,22 +515,8 @@ struct PlanWeek: View {
                 StepCard(step: step, plannedDay: planned[step.id])
             }
             if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-            // feature: plan.add-steps
-            HStack(alignment: .top, spacing: 8) {
-                KitTextField(prompt: "Add steps (one per line)", text: $newSteps, axis: .vertical, lines: 1...5)
-                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
-                          width: 120)
-                    .fixedSize()
-                Button("Add") {
-                    let titles = PastedTasks.titles(newSteps).map { ($0, minutes) }
-                    newSteps = ""
-                    Task { await model.addSteps(to: outcome, titles: titles) }
-                }
-                .buttonStyle(.kit(.primary, small: true))
-                .padding(.top, 3)
-                .disabled(newSteps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.top, 4)
+            // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep).
+            AddStepRow(outcome: outcome).id(outcome.id)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -558,16 +542,61 @@ struct PlanWeek: View {
     }
 }
 
-/// One open step under Next steps: drag it onto a day; once planned it shows the day and stays put.
+/// One open step under Next steps, a whole-width card: its grip, title, day and estimate, Complete, and Delete on
+/// hover. It drags as a lifted copy of the whole card onto a day, or onto a sibling step to take that place (a line
+/// shows where); the card left behind is a dashed origin. Once planned this week it shows the day and stays put.
 private struct StepCard: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     let step: TaskItem
     let plannedDay: String?
     @State private var hover = false
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let planned = plannedDay != nil
+        let busy = model.busy.contains(step.id) || app.busyIds.contains(step.id)
+        HStack(spacing: 8) {
+            face(planned: planned)
+            if hover {
+                // feature: plan.steps.delete
+                Button {
+                    Task { try? await app.deleteTask(step) }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.kitIcon(size: 22))
+                .disabled(busy)
+                .help("Delete step")
+                .accessibilityLabel("Delete step \(step.title)")
+            }
+            CompleteButton(task: step, busy: busy, size: 16) {
+                Task { await app.complete(step) }
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onHover { hover = $0 }
+        .onTapGesture { Task { await app.openTask(step.id) } }
+        .onRightClick { StepMenu.open(step.id, app: app) }
+        .help(planned ? "Already planned this week" : "Drag onto a day, or onto another step to move it there")
+        // Steps already arranged this week are greyed and stay put.
+        .kitDraggableRow(step.id, width: width, enabled: !planned && !busy) {
+            face(planned: false).padding(.horizontal, 9).padding(.vertical, 7)
+        }
+        // feature: plan.steps.reorder
+        .kitReorderDrop(step.id) { dragged in
+            guard let other = model.byId[dragged] else { return false }
+            return other.parentId == step.parentId && other.projectId == step.projectId
+        } perform: { dragged, after in
+            Task { await model.reorderStep(dragged, onto: step.id, after: after) }
+        }
+    }
+
+    private func face(planned: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
                 .opacity(planned ? 0.3 : 1)
@@ -578,16 +607,70 @@ private struct StepCard: View {
                 Text(TaskDates.minutes(step.durationMinutes)).font(.system(size: 12)).foregroundStyle(Palette.muted)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture { Task { await app.openTask(step.id) } }
-        .onRightClick { StepMenu.open(step.id, app: app) }
-        .help(planned ? "Already planned this week" : "Drag onto a day")
-        // Steps already arranged this week are greyed and stay put.
-        .modifier(DraggableUnlessPlanned(id: step.id, title: step.title, planned: planned))
+    }
+}
+
+// feature: plan.add-steps
+/// Next steps' last row (AddStep): Todoist's own "Add step" row, which opens a one-line input in its place with the
+/// new step's time beside it (30 min unless another is chosen). Return adds the typed lines as steps of the
+/// commitment, clears the input and keeps it open for the next; Return with nothing typed, Escape or Cancel closes
+/// it. PlanPage keys it by the commitment, so a draft never moves to another one.
+private struct AddStepRow: View {
+    @State private var model = PlanningModel.shared
+    let outcome: TaskItem
+    @State private var open = false
+    @State private var text = ""
+    @State private var minutes = 30
+    @State private var hover = false
+
+    var body: some View {
+        if open {
+            HStack(alignment: .top, spacing: 8) {
+                KitTextField(prompt: "Step name (paste several lines for several steps)", text: $text, axis: .vertical,
+                             lines: 1...5, autofocus: true, onSubmit: add)
+                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
+                          width: 120)
+                    .fixedSize()
+                    .accessibilityLabel("Step estimate")
+                Button("Add", action: add)
+                    .buttonStyle(.kit(.primary, small: true))
+                    .padding(.top, 3)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", action: close)
+                    .buttonStyle(.kit(.quiet, small: true))
+                    .padding(.top, 3)
+            }
+            .padding(.top, 4)
+            .onExitCommand(perform: close)
+        } else {
+            Button {
+                open = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.accent)
+                    Text("Add steps").font(.system(size: 13)).foregroundStyle(hover ? Palette.accent : Palette.muted)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.kitBare)
+            .onHover { hover = $0 }
+        }
+    }
+
+    private func add() {
+        let titles = PastedTasks.titles(text).map { ($0, minutes) }
+        guard !titles.isEmpty else { return close() }
+        text = ""
+        Task { await model.addSteps(to: outcome, titles: titles) }
+    }
+
+    private func close() {
+        text = ""
+        minutes = 30
+        open = false
     }
 }
 
@@ -739,6 +822,7 @@ struct PlanDay: View {
             .strokeBorder(targeted ? Palette.accent : Color.clear, lineWidth: 1.5))
         .animation(.easeOut(duration: 0.12), value: targeted)
         .dropDestination(for: String.self) { ids, _ in
+            KitDrag.shared.end()
             guard let id = ids.first, day >= model.today else { return false }
             let source = model.days.first { $0.taskIds.contains(id) }?.day ?? ""
             Task { await model.move(id, from: source, to: day) }

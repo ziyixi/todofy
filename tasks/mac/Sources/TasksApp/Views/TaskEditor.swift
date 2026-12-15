@@ -672,6 +672,13 @@ struct TaskChildrenSection: View {
                         } remove: {
                             Task { await remove(child) }
                         }
+                        // feature: task.children.reorder
+                        // A step goes among the steps and a subtask among the subtasks; a line shows where it lands.
+                        .kitReorderDrop(child.id) { dragged in
+                            items.contains { $0.id == dragged }
+                        } perform: { dragged, after in
+                            Task { await reorder(dragged, onto: child, after: after) }
+                        }
                     }
                     if adding == kind {
                         HStack(spacing: 6) {
@@ -761,9 +768,35 @@ struct TaskChildrenSection: View {
             self.error = describeError(error)
         }
     }
+
+    /// Puts a dragged step or subtask before or after a sibling of its own kind (TaskChildren's reorder): one
+    /// UpdateTask of its sort order, between its new neighbours (TaskOrder.dropOrder).
+    private func reorder(_ id: String, onto target: TaskItem, after: Bool) async {
+        guard !busy, let moving = children.first(where: { $0.id == id }), (moving.kind == "step") == (target.kind == "step")
+        else { return }
+        let siblings = children.filter { ($0.kind == "step") == (moving.kind == "step") }
+            .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+        guard let sortOrder = TaskOrder.dropOrder(siblings, moving: id, target: target.id, after: after),
+              sortOrder != moving.sortOrder else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let saved = try await model.api.updateTask(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.etag = moving.etag
+                $0.task = .with { $0.name = moving.name; $0.etag = moving.etag; $0.sortOrder = sortOrder }
+                $0.updateMask = ["sort_order"]
+            })
+            children = children.map { $0.id == saved.id ? saved : $0 }.sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+            model.taskChanged()
+        } catch {
+            self.error = describeError(error)
+        }
+    }
 }
 
-/// One step or subtask in the details: a round check, the title (opens it), its estimate, Delete on hover.
+/// One step or subtask in the details: its grip, a round check, the title (opens it), its estimate, Delete on hover.
+/// It drags as a lifted copy of the whole row onto another of its kind to take that place (TaskChildRow).
 private struct ChildRow: View {
     let child: TaskItem
     let kind: String
@@ -772,9 +805,13 @@ private struct ChildRow: View {
     let open: () -> Void
     let remove: () -> Void
     @State private var hover = false
+    @State private var width: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
+                .opacity(hover ? 1 : 0.35)
+                .help("Drag to reorder")
             CompleteButton(task: child, busy: busy, size: 16, action: complete)
             Button(action: open) {
                 Text(child.title)
@@ -801,6 +838,19 @@ private struct ChildRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .onHover { hover = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .kitDraggableRow(child.id, width: width, radius: 6, enabled: !busy) {
+            HStack(spacing: 10) {
+                Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
+                Text(child.title).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
+                Spacer(minLength: 6)
+                if child.durationMinutes > 0 {
+                    Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
+        }
     }
 }
 

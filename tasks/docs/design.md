@@ -212,7 +212,12 @@ reads its own writes back itself, so completing a card costs one read, and switc
 reads nothing (`request-counts.spec.ts`).
 Plan keeps the candidate columns vertically stacked within their existing desktop row. Committed alone
 spans the row below, with horizontal cards aligned to those columns; narrow layouts keep the existing
-paired/single-column behavior. Review cards, the commitment overview, next Steps, Quick and scheduled
+paired/single-column behavior. A next Step drags as a lifted copy of its whole card, onto a day or onto a sibling
+Step to take its place (a line shows where; the card left behind is a dashed origin), and its bin deletes it (the
+web asks once more over the card; the Mac deletes at once with Undo). Next steps ends in Todoist's Add steps row,
+which opens an input that Escape, Cancel or an empty Return closes. In task details, Steps and Subtasks drag into
+another order the same way, each among its own kind (one UpdateTask of `sort_order`). Review cards, the commitment
+overview, next Steps, Quick and scheduled
 Steps reuse the existing completion operation. A calendar completion supplies its own day as `focus_day`;
 the others supply Focus's day. The Tasks host reuses the generic list completion path: original etag and
 request proof, and count/cache invalidation. Repeated queued commands retain their first task revision and

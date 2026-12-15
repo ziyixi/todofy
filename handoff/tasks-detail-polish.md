@@ -20,6 +20,13 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
 - Notices dismiss themselves: 10 s with Undo, 6 s without, held while the pointer or focus is on them.
 - Mac Plan and Focus re-read after a write made elsewhere in the app (`PlanningModel.follow(planRevision)`), and
   `refreshAll` (app reactivation, at most once a minute) bumps the revision. No polling added.
+- Plan's Next steps: the always-open add field is now Todoist's Add steps row (Escape, Cancel or an empty Return
+  closes it). A step drags as a lifted copy of its whole card with a dashed origin, onto a day or onto a sibling to
+  take its place (line shows where; Mac `KitDrag` + `kitDraggableRow` / `kitReorderDrop` in `Views/Kit/Reorder.swift`,
+  `PlanningModel.reorderStep` = ReorderTasks positions). Each step has Complete and a bin (Mac deletes with Undo,
+  web asks once more over the card). Features `plan.steps.reorder`, `plan.steps.delete`.
+- Mac task details: Steps and Subtasks drag into another order among their own kind (UpdateTask `sort_order`,
+  `TaskOrder.dropOrder`), as the web already did. Feature `task.children.reorder`.
 
 ## Remaining
 

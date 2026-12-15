@@ -469,6 +469,43 @@ final class PlanningModel {
         }
     }
 
+    // feature: plan.steps.reorder
+    /// Puts a next step before or after a sibling (the web's useStepReorder): one ReorderTasks with the siblings' own
+    /// positions in the new order and no lane, shown at once and replaced by what Tasks confirms. Nothing is written
+    /// while a sibling's position is missing or repeated, or with more siblings than one request takes.
+    func reorderStep(_ id: String, onto targetId: String, after: Bool) async {
+        guard id != targetId, let step = byId[id], let target = byId[targetId], !step.parentId.isEmpty,
+              step.parentId == target.parentId, step.projectId == target.projectId else { return }
+        let siblings = tasks.filter { $0.parentId == step.parentId && $0.projectId == step.projectId }
+            .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+        let orders = siblings.compactMap(\.sortOrder)
+        guard orders.count == siblings.count, Set(orders).count == orders.count, siblings.count <= 100 else { return }
+        var ordered = siblings.filter { $0.id != id }
+        guard let index = ordered.firstIndex(where: { $0.id == targetId }) else { return }
+        ordered.insert(step, at: after ? index + 1 : index)
+        guard ordered.map(\.id) != siblings.map(\.id) else { return }
+        let positions = Self.siblingPositions(ordered, movedId: id)
+        let before = tasks
+        for position in positions {
+            if let index = tasks.firstIndex(where: { "tasks/\($0.id)" == position.name }) { tasks[index].sortOrder = position.sortOrder }
+        }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        do {
+            let result = try await api.reorderTasks(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.positions = positions
+            })
+            for saved in result.tasks {
+                if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
+            }
+        } catch {
+            tasks = before
+            self.error = describeError(error)
+            await load(week: week)
+        }
+    }
+
     /// The moved task's siblings (same project, section and parent) take their own positions in the new order
     /// (siblingPositions): only those whose position changes are written.
     static func siblingPositions(_ ordered: [TaskItem], movedId: String) -> [TasksApi.TaskPosition] {
