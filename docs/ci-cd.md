@@ -21,6 +21,7 @@ locks, deployment ordering and live verification.
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller, in shadow: folds `main`'s green CI plans and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts and records both on `deploy-state` as `desired.json`; CI's own deploy jobs still release ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -30,6 +31,8 @@ locks, deployment ordering and live verification.
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
+| See what production should run, and what lags | `desired.json` on `deploy-state`: each release unit's desired commit and `converged`, `due`, `held`, `unknown` or `untracked` |
+| Keep a release unit where it runs, or roll it back | A `[[hold]]` in `config/deploy.toml` (unit, `until` at most 30 days ahead, `why`, optional `source`); remove it once it expires. Recorded now; the controller acts on it once it releases |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
@@ -316,7 +319,8 @@ The catalogue's parent-side generator (`.github/scripts/private_catalog.py` and 
 is the one the `private-catalog` action's `generator-root` names: Home's release runs the selected source's
 (`.release-source`, from which Home's archive and its catalogue parser were built), never the triggering commit's,
 whose newer fields an older Home would refuse with `PRIVATE_CATALOG_INVALID`; reconciliation's checkout is its source,
-and the private lane's comparison runs its own generator for both private commits.
+and the private lane's Home comparison runs its source's generator, the one its `Dashboard deploy` runs, for both
+private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
@@ -400,7 +404,8 @@ release is from a newer commit (CI's own `Dashboard deploy` of a later push), th
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the source (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
   reach the commit of Home's receipt, or that commit is not on the run's history;
-- `digest`: R's catalogue or compiled policy differs from those of Home's current private commit;
+- `digest`: R's catalogue or compiled policy differs from those of Home's current private commit (the source's
+  generator writes both catalogues);
 - `force_home`: the dispatch asked for it.
 
 `home` prints `PRIVATE_LANE_HOME redeploy=<b> reason=<owed|digest|force_home|current>`. `Private lane settled` checks
@@ -627,6 +632,16 @@ reconcile, Infra apply and Infra auto apply results, and each variable's live va
 tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
 ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
 written by a bot, since its protection needs a green `CI gate` for every commit.
+
+Desired state per release unit is a fold, recorded on the same branch as `desired.json` by
+[Deploy](../.github/workflows/deploy.yml) ([desired state](../tools/deploy-state/README.md#desired-state)). Every green
+CI push run on `main` uploads its plan (`bazel-plan-<tree>`), whose base is the previous green run's commit; replaying
+the plan's release selection names the units it changed, and each of them should then run that run's commit. Folding
+the green runs in order gives the newest commit that changed each unit, and a unit is `converged` when its receipt's
+commit is that one or newer. `config/deploy.toml` on `main` is the hand-written half: `controller` (now `shadow`: CI's
+deploy jobs release and Deploy only records `DEPLOY_DESIRED_DUE <unit>` for a unit that lags) and the holds, each of
+which keeps one unit where it runs, or rolls it to a named green commit, until a time at most 30 days ahead. The two
+writers own separate files and carry the other's over, so neither erases the other.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
