@@ -12,9 +12,10 @@ import {
   type Phase,
 } from '@ziyixi/planning-ui/idle-pause';
 import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
+import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
-import { chooseExecution, planningDraft, type ExecutionMode, type PlanningDraft } from './task-planning';
+import { chooseExecution, planningDraft, takesSteps, type ExecutionMode, type PlanningDraft } from './task-planning';
 import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
 import {
   START_AHEAD_MAX_DAYS,
@@ -242,6 +243,21 @@ interface ExecutionCase {
   mode: ExecutionMode;
   expect: Pick<PlanningDraft, 'stage' | 'singleAction' | 'quick'>;
 }
+
+it("writes an outcome card's steps line as the fixtures say", () => {
+  const { cases } = fixture<{
+    planCard: { cases: { steps: number; planned: number; noArea: boolean; expect: string }[] };
+  }>('ui').planCard;
+  for (const { steps, planned, noArea, expect: want } of cases)
+    expect(outcomeStepsLine(steps, planned, noArea, 'en'), want).toBe(want);
+});
+
+it('offers Add step only to a task done in steps, as the fixtures say', () => {
+  const { cases } = fixture<{ takesSteps: { cases: { name: string; flags: string[]; takes: boolean }[] } }>(
+    'execution',
+  ).takesSteps;
+  for (const { name, flags, takes } of cases) expect(takesSteps(flags), name).toBe(takes);
+});
 
 it("chooses a task's execution mode as the fixtures say", () => {
   for (const { name, draft, base, mode, expect: want } of fixture<{ cases: ExecutionCase[] }>('execution').cases) {

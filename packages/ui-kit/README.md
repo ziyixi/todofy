@@ -44,6 +44,9 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   `--pc-shadow-pop`. Cards are paper with a hairline and never nest.
 - Controls are 30 px high (26 small) and fields 32 px with a pointer; on a touch screen the tokens make them 40 px.
 - Status is said in words; colour only reinforces it.
+- Tasks draws its pages with these controls and the Mac app with `Views/Kit`; rule TASKS-UI-PARITY keeps the two
+  as one screen (`kit` in `tasks/parity/ui.toml`). A change here fails that check until the Mac follows, or until
+  `python3 tasks/parity/check_ui.py --write-lock --screen kit --why '…'` records why it is web-only.
 - Rule UI-KIT (`tools/web-controls`) counts the browser's own select boxes, date and time inputs, check boxes, radio
   buttons and `window.confirm`/`alert`/`prompt` in every app's interface: a count only falls (its ledger froze the
   uses from before the rule), and every Mac name in `components.toml` must be declared in a Swift source.

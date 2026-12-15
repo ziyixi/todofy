@@ -50,6 +50,15 @@ public enum UiSpec {
         "work": "Work", "personal": "Personal",
     ]
 
+    // ui: plan/cards
+    /// An outcome card's steps line (the web's outcomeStepsLine): No steps yet (Area not set while it has no area)
+    /// without open steps, else how many, and how many of them are planned on a day of this week once any are.
+    public static func planCardSteps(_ steps: Int, planned: Int, noArea: Bool) -> String {
+        if steps == 0 { return noArea ? "Area not set" : "No steps yet" }
+        let count = "\(steps) \(steps == 1 ? "step" : "steps")"
+        return planned == 0 ? count : "\(count) · \(planned) planned"
+    }
+
     public enum Place: Sendable { case row, field }
 
     public enum DateTone: String, Sendable { case overdue, today, tomorrow, later, quiet }

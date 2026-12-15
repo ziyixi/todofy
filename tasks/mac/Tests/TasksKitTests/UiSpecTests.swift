@@ -40,6 +40,15 @@ final class UiSpecTests: XCTestCase {
         XCTAssertEqual(UiSpec.datePanelTimes, panel["times"] as? [String])
     }
 
+    func testPlanCardSteps() throws {
+        let card = try XCTUnwrap(try fixture()["planCard"] as? [String: Any])
+        for item in try XCTUnwrap(card["cases"] as? [[String: Any]]) {
+            let line = UiSpec.planCardSteps(try XCTUnwrap(item["steps"] as? Int), planned: try XCTUnwrap(item["planned"] as? Int),
+                                            noArea: try XCTUnwrap(item["noArea"] as? Bool))
+            XCTAssertEqual(line, item["expect"] as? String)
+        }
+    }
+
     func testDateTonesAndClock() throws {
         let ui = try fixture()
         let tones = try XCTUnwrap(ui["dateTones"] as? [String: Any])
