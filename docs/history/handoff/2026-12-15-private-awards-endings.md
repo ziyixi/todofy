@@ -21,9 +21,11 @@ Archived: 2026-12-15
 
 ## Merge order
 
-After the private PR, which merges first; the gitlink then points at its squash commit (or the private main head that
-contains it).
+After the private PR, which merged first. Another branch's pin reached main meanwhile, so the gitlink points at the
+private main's head, which contains both.
 
 ## Evidence
 
 - Local: Prettier on the Personal MCP files, the handoff checker.
+- CI on the first pin: the private plan and all three private test shards passed, and every public check that ran;
+  only the pinned-commit-on-private-main requirement and its aggregator failed, as before the private merge.
