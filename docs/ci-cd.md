@@ -391,7 +391,8 @@ skipped, `Private order` included, apart from the pin job and the two jobs that 
 job and `CI gate`). Merge only on `PRIVATE_MERGE_READY`; `PRIVATE_MERGE_WAIT` (no run yet, or still running) and
 `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs, listed one per line;
 `reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. The private repository has no checks of its
-own to block the merge, so this step is what holds the order.
+own to block the merge, so this step is what holds the order; the weekly [CI health](ci-health.md) run checks the
+week's private merges against it after the fact (`tools/bazel/ci/private_merge_audit.py`).
 
 A red `Private order` means the private change needs the public half: do not merge the private PR. Move the public
 files it needs into their own parent PR without the gitlink, merge that, then merge `main` into the pin's branch and

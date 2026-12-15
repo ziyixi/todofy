@@ -34,10 +34,10 @@ RUN = "4242"
 ORDER = ["a" * 40, "b" * 40, "c" * 40, "d" * 40]
 OLD, REVIEWED, GREEN, HEAD = ORDER
 GREEN_PATH = f"/repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&per_page={private_lane.GREEN_RUNS}"
-APPLY_PATH = (
-    f"/repos/{REPOSITORY}/actions/workflows/infra-apply.yml/runs?branch=main&status=success"
-    f"&per_page={infra_auto.APPLY_RUNS}"
-)
+APPLY_BASE = f"/repos/{REPOSITORY}/actions/workflows/infra-apply.yml/runs?branch=main"
+# The plain listing (fresh) and the one filtered by status (lagging, reaches further back).
+APPLY_PATH = f"{APPLY_BASE}&per_page={infra_auto.APPLY_RUNS}"
+APPLY_GREEN_PATH = f"{APPLY_BASE}&status=success&per_page={infra_auto.APPLY_RUNS}"
 
 
 def code(text: str) -> str:
@@ -59,6 +59,12 @@ def ci_run(identifier: int, head: str, conclusion: str = "success", event: str =
         "status": "completed",
         "conclusion": conclusion,
     }
+
+
+def apply_run(
+    identifier: int, head: str, event: str = "workflow_dispatch", status: str = "completed", conclusion: str = "success"
+) -> dict:
+    return {"id": identifier, "head_sha": head, "event": event, "status": status, "conclusion": conclusion}
 
 
 class FakeApi:
@@ -88,9 +94,8 @@ class FakeApi:
                 ]
             },
             GREEN_PATH: {"workflow_runs": [ci_run(9, HEAD, "failure"), ci_run(8, GREEN)] if ci is None else ci},
-            APPLY_PATH: {
-                "workflow_runs": [{"event": "workflow_dispatch", "head_sha": REVIEWED}] if applies is None else applies
-            },
+            APPLY_PATH: {"workflow_runs": [apply_run(7, REVIEWED)] if applies is None else applies},
+            APPLY_GREEN_PATH: {"workflow_runs": []},
         }
         self.requests: list[str] = []
 
@@ -154,12 +159,29 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.select(api), {"proceed": "false", "reason": infra_auto.NOT_GREEN})
 
     def test_never_behind_the_newest_reviewed_apply(self):
-        api = FakeApi(applies=[{"event": "workflow_dispatch", "head_sha": HEAD}])
+        api = FakeApi(applies=[apply_run(9, HEAD)])
         self.assertEqual(self.select(api), {"proceed": "false", "reason": infra_auto.BEHIND})
-        # Only a dispatched run is a reviewed apply; with none, any green commit may apply.
-        api = FakeApi(applies=[{"event": "workflow_run", "head_sha": HEAD}])
-        self.assertEqual(self.select(api)["source"], GREEN)
+        # Only a successful dispatched run is a reviewed apply; with none, any green commit may apply.
+        for other in (
+            apply_run(9, HEAD, event="workflow_run"),
+            apply_run(9, HEAD, conclusion="failure"),
+            apply_run(9, HEAD, status="in_progress", conclusion=""),
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(self.select(FakeApi(applies=[other]))["source"], GREEN)
         self.assertEqual(self.select(FakeApi(applies=[]))["source"], GREEN)
+
+    def test_the_reviewed_apply_is_read_past_the_lagging_status_filter(self):
+        # A dispatch that just succeeded is only in the plain listing; an older one only in the filtered listing. The
+        # newer by run id counts, from either.
+        api = FakeApi(applies=[apply_run(9, HEAD), apply_run(8, OLD, conclusion="failure")])
+        api.answers[APPLY_GREEN_PATH] = {"workflow_runs": [apply_run(3, OLD)]}
+        self.assertEqual(self.select(api), {"proceed": "false", "reason": infra_auto.BEHIND})
+        api = FakeApi(applies=[apply_run(8, OLD, conclusion="failure")] * 3)
+        api.answers[APPLY_GREEN_PATH] = {"workflow_runs": [apply_run(3, REVIEWED)]}
+        self.assertEqual(self.select(api)["source"], GREEN)
+        self.assertIn(APPLY_PATH, api.requests)
+        self.assertIn(APPLY_GREEN_PATH, api.requests)
 
     def test_a_commit_without_this_workflow_is_too_old_to_apply_automatically(self):
         git = FakeGit(without=frozenset({GREEN}))

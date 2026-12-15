@@ -31,6 +31,18 @@
   --type-details-text: 15px;
   --type-details-label: 13px;
   --type-goal-title: 22px;
+  /* The GTD and Goals pages' text: section titles, the Goals focus line, the pages' tabs, body text, labels, notes,
+     captions, chart labels, metric figures and the goal ring's percentage. */
+  --type-section-title: 20px;
+  --type-page-emphasis: 18px;
+  --type-page-tab: 16px;
+  --type-page-text: 15px;
+  --type-page-label: 14px;
+  --type-page-note: 13px;
+  --type-page-caption: 12px;
+  --type-chart-label: 11px;
+  --type-metric-value: 24px;
+  --type-ring-value: 9.5px;
   --accent: var(--pc-accent);
   --accent-fill: var(--pc-accent);
   --selected: var(--pc-accent-bg);

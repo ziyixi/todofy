@@ -270,6 +270,7 @@ function ViewHeader({
   );
 }
 
+// ui: lists/upcoming.switcher
 /** Upcoming's month, its list or board layout, and the previous, current and next week. */
 function WeekSwitcher({
   date,

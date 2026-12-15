@@ -38,7 +38,8 @@ enum PreviewSnapshots {
             ("project", Route(page: .project, id: model.catalog.projects.first { !$0.inbox }?.id ?? "")),
             ("completed", Route(page: .completed)), ("catalog", Route(page: .catalog)), ("plan", Route(page: .plan)),
             ("focus", Route(page: .focus)), ("mail", Route(page: .mail)), ("goals", Route(page: .goals)),
-            ("gtd", Route(page: .gtd)),
+            ("gtd", Route(page: .gtd)), ("gtd-completion", Route(page: .gtd, id: "completion")),
+            ("gtd-time", Route(page: .gtd, id: "time")),
         ]
         // Each scene's dialog or popup is also written as its surface report (Views/Kit/SurfaceAudit.swift).
         let audit = SurfaceAudit.shared

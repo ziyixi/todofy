@@ -201,6 +201,51 @@ public enum PlanLogic {
         tasks.filter(\.missingLead).sorted { $0.deadline < $1.deadline }
     }
 
+    /// Why a task Plan shows should start now (planning-ui planningReadiness): past its deadline, in its start
+    /// window, or with every prerequisite completed; nil while it waits, runs, is parked or has nothing that says so.
+    public static func readiness(_ task: TaskItem, today: String) -> String? {
+        if ["waiting", "blocked", "active", "parked"].contains(where: { has(task, $0) }) { return nil }
+        if task.dependencies.contains(where: { !$0.done }) { return nil }
+        if !task.deadline.isEmpty, task.mustStart { return task.deadline < today ? "past" : "window" }
+        return task.dependencies.isEmpty ? nil : "dependencies"
+    }
+
+    /// Ready tasks Plan shows that are not committed and have nothing open in these queues, neither the task nor
+    /// any of its steps (planning-ui unplannedDue): Focus' quiet line that opens Plan's Parked lane.
+    public static func unplannedDue(_ tasks: [TaskItem], queued: Set<String>, today: String)
+        -> (past: Int, window: Int, dependencies: Int) {
+        let byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var planned = Set<String>()
+        for id in queued {
+            var seen = Set<String>()
+            var current = byId[id]
+            while let task = current, !seen.contains(task.id) {
+                seen.insert(task.id)
+                planned.insert(task.id)
+                current = byId[task.parentId]
+            }
+        }
+        var counts = (past: 0, window: 0, dependencies: 0)
+        for task in visible(tasks) where task.stage != "committed" && !planned.contains(task.id) {
+            switch readiness(task, today: today) {
+            case "past": counts.past += 1
+            case "window": counts.window += 1
+            case "dependencies": counts.dependencies += 1
+            default: break
+            }
+        }
+        return counts
+    }
+
+    /// "1 past deadline and 2 in their start window, not planned this week" (planning-ui unplannedText).
+    public static func unplannedText(_ counts: (past: Int, window: Int, dependencies: Int)) -> String {
+        var parts: [String] = []
+        if counts.past > 0 { parts.append("\(counts.past) past deadline") }
+        if counts.window > 0 { parts.append("\(counts.window) in \(counts.window == 1 ? "its" : "their") start window") }
+        if counts.dependencies > 0 { parts.append("\(counts.dependencies) with prerequisites completed") }
+        return parts.joined(separator: " and ") + ", not planned this week"
+    }
+
     /// Commitments with nothing open queued in these days: neither the outcome nor any of its steps.
     public static func unscheduledCommitments(_ committed: [TaskItem], tasks: [TaskItem], queued: Set<String>) -> [TaskItem] {
         committed.filter { task in

@@ -283,6 +283,13 @@ run of the pin's head is green apart from the pin job and the two jobs that gath
 prints `PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason;
 `:private_merge_test` feeds it synthetic GitHub answers and reads the workflows' job names.
 
+`private_merge_audit.py` asks the same question after the fact for the weekly
+[CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
+a branch push run created before the merge that pinned the merged head and was green apart from the pin job, judged
+by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
+`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
+GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
+
 ## Metrics
 
 `metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched

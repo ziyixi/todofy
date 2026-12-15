@@ -3,7 +3,7 @@
 .goals-page {
   width: min(100%, 1160px);
   margin: 0 auto;
-  font-size: 16px;
+  font-size: var(--type-page-text);
 }
 .goals-page h1 {
   font-size: var(--type-page-title);
@@ -36,7 +36,7 @@
 }
 .goal-year > span {
   padding: 0 6px;
-  font-size: 14px;
+  font-size: var(--type-page-label);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -87,7 +87,7 @@
   border-radius: 11px;
   background: var(--pc-surface);
   color: var(--pc-fg);
-  font-size: 13.5px;
+  font-size: var(--type-page-label);
   text-align: left;
 }
 .goal-result-card:hover {
@@ -135,7 +135,7 @@
 }
 .goal-ring > b {
   color: var(--pc-fg);
-  font-size: 9.5px;
+  font-size: var(--type-ring-value);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -147,7 +147,7 @@
 .goal-task-count {
   margin-left: 3px;
   color: var(--pc-subtle);
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -165,13 +165,13 @@
 .goal-focus-period {
   padding-right: 20px;
   border-right: 1px solid var(--pc-border);
-  font-size: 14px;
+  font-size: var(--type-page-label);
   flex-shrink: 0;
 }
 .goal-current-focus > strong {
   flex: 1;
   min-width: 0;
-  font-size: 18px;
+  font-size: var(--type-page-emphasis);
   overflow-wrap: anywhere;
 }
 .goal-current-focus > .secondary-button {
@@ -180,7 +180,7 @@
   gap: 7px;
   background: var(--pc-surface);
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goal-columns {
   display: grid;
@@ -202,7 +202,7 @@
 .goal-milestones time,
 .goal-step-estimate {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goal-objective-caption {
   display: flex;
@@ -210,7 +210,7 @@
   align-items: center;
   gap: 8px;
   margin: 3px 0 9px;
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .goal-title-row > h2 {
   flex: 1;
@@ -241,7 +241,7 @@
 }
 .goal-bounds dt {
   margin-bottom: 7px;
-  font-size: 15px;
+  font-size: var(--type-page-text);
   font-weight: 600;
 }
 .goal-bounds dd {
@@ -257,7 +257,7 @@
 .goal-notes.description-preview {
   margin-bottom: 20px;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--type-page-text);
 }
 .goal-outcomes,
 .goal-progress {
@@ -272,11 +272,11 @@
 }
 .goal-section-heading > span {
   text-align: right;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goals-page h3,
 .goal-week > h2 {
-  font-size: 20px;
+  font-size: var(--type-section-title);
   font-weight: 650;
   line-height: 1.4;
 }
@@ -298,7 +298,7 @@
 }
 .goal-milestones time {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goal-milestones .is-completed,
 .goal-step.is-completed > .complete-button,
@@ -324,12 +324,12 @@
 }
 /* A form's checkbox reads at the form's size, as the catalog editor's (and the Mac's) do. */
 .goal-form .goal-checkbox .pc-check {
-  font-size: 12px;
+  font-size: var(--type-page-caption);
 }
 .goal-result-completion {
   margin-top: 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-page-caption);
 }
 .goal-no-milestones {
   margin-top: 14px;
@@ -349,7 +349,7 @@
   align-items: center;
   justify-content: space-between;
   margin-bottom: 4px;
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .goal-progress-actions {
   display: flex;
@@ -360,7 +360,7 @@
 }
 .goal-progress-list .goal-progress-note {
   color: var(--muted);
-  font-size: 16px;
+  font-size: var(--type-page-text);
 }
 .goal-progress > .goal-muted {
   margin-top: 12px;
@@ -369,7 +369,7 @@
   gap: 5px;
   color: var(--accent);
   margin-top: 7px;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 /* Beside the objective's caption the evidence link runs in the line. */
 .goal-objective-caption .goal-evidence {
@@ -379,11 +379,11 @@
 .goal-record-progress {
   margin: 18px 0 0;
   padding: 9px 18px;
-  font-size: 15px;
+  font-size: var(--type-page-text);
 }
 .goal-footnote {
   margin-top: 17px;
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   line-height: 1.6;
 }
 .goal-week > .goal-muted {
@@ -393,11 +393,11 @@
   margin: 18px 0 22px;
 }
 .goal-bet-label {
-  font-size: 14px;
+  font-size: var(--type-page-label);
   margin-bottom: 6px;
 }
 .goal-bet > h3 {
-  font-size: 21px;
+  font-size: var(--type-section-title);
   overflow-wrap: anywhere;
 }
 .goal-link-badge {
@@ -408,7 +408,7 @@
   background: var(--selected);
   color: var(--pc-accent);
   max-width: 100%;
-  font-size: 13px;
+  font-size: var(--type-page-note);
   overflow-wrap: anywhere;
 }
 .goal-related-list {
@@ -443,7 +443,7 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--pc-surface-2);
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   font-weight: 400;
   color: var(--muted);
   padding: 2px 5px;
@@ -452,7 +452,7 @@
   padding-left: 0;
   margin: 9px 0 0 30px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goal-steps-toggle > svg {
   transform: rotate(-90deg);
@@ -472,13 +472,13 @@
   min-height: 42px;
   padding: 9px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 15px;
+  font-size: var(--type-page-text);
 }
 .goal-step:last-child {
   border-bottom: 0;
 }
 .goal-step-estimate {
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   flex-shrink: 0;
 }
 /* ui: goals/support.add-step — shown on the row's hover or focus, as on the Mac, and always where nothing hovers. */
@@ -512,7 +512,7 @@
   background: var(--pc-surface);
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .goal-step-composer > .error-message {
   flex-basis: 100%;
@@ -529,7 +529,7 @@
   margin-top: 19px;
   padding-bottom: 20px;
   border-bottom: 1px solid var(--line);
-  font-size: 15px;
+  font-size: var(--type-page-text);
 }
 .goal-editor {
   width: min(540px, calc(100vw - 30px));
@@ -542,14 +542,14 @@
 .goal-form label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   color: var(--muted);
   min-width: 0;
 }
 .goal-form input,
 .goal-form textarea {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .goal-form .pc-check > input {
   width: 17px;
@@ -561,7 +561,7 @@
 }
 .goal-form .pc-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   font-weight: 400;
 }
 .goal-form .pc-select {
@@ -583,7 +583,7 @@
   padding: 10px;
 }
 .goal-milestone-fields legend {
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   color: var(--muted);
 }
 .goal-milestone-fields > div {
@@ -625,7 +625,7 @@
   }
   .goal-current-focus > .secondary-button {
     padding: 5px 8px;
-    font-size: 12px;
+    font-size: var(--type-page-caption);
   }
 }
 @media (max-width: 500px) {
@@ -633,10 +633,10 @@
     gap: 6px 20px;
   }
   .goal-objective-tabs > button {
-    font-size: 14px;
+    font-size: var(--type-page-label);
   }
   .goal-current-focus > strong {
-    font-size: 16px;
+    font-size: var(--type-page-text);
   }
   .goal-bounds > :where(div) + div {
     padding-left: 15px;
