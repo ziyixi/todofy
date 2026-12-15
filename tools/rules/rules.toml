@@ -21,13 +21,19 @@
 # .github/scripts/test_rules_registry.py keeps this file true: every config and check exists, every ledger file of the
 # repository belongs to a rule, every id is cited in AGENTS.md and every citation there is an id here. A new rule gets a
 # check first, then a line here, then its citation.
+#
+# Only the rules that matter most and hold for months belong here, at most max_rules of them. A rule that would go over
+# the cap comes with the removal or merge of another in the same change; only the owner raises the cap. Candidates are
+# gathered and weighed by the weekly rules audit (docs/rules-audit.md), which proposes them and never adds one itself.
+
+max_rules = 30
 
 [[rule]]
 id = "RULES"
-rule = "机器能判断的规则都写成检查并登记在这里；AGENTS.md 只引用编号，不重复检查已经说清的细节。"
+rule = "机器能判断的规则都写成检查并登记在这里，条目不超过 max_rules；AGENTS.md 只引用编号，不重复检查已经说清的细节。"
 config = ["tools/rules/rules.toml"]
 check = [".github/scripts/test_rules_registry.py"]
-fix = "Register the check here and cite its id in AGENTS.md; remove the entry together with its check."
+fix = "Register the check here and cite its id in AGENTS.md; remove the entry together with its check. Over max_rules: remove a stale rule or merge two in the same change; only the owner raises the cap."
 
 [[rule]]
 id = "ISOLATION"

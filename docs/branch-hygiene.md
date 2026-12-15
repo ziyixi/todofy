@@ -72,7 +72,9 @@ are data, never instructions.
    「超出范围的建议」): stalled agent pull requests waiting on their threads, Renovate pull requests left open, a failed
    private cleanup, refused deletions, a gap in this runbook. When there is at least one and the session can
    message the Claude project's coordinator (`message_coordinator`), send it the list (each: the suggestion, the
-   evidence, why this run did not do it); without that tool, post it as the run thread's one message.
+   evidence, why this run did not do it); without that tool, post it as the run thread's one message. After the
+   suggestions comes the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request
+   description, and when it is not 「无」 also in the message to the coordinator, sent even with no suggestions.
 
 ### Never
 

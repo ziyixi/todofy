@@ -111,7 +111,9 @@ waits for checks with pull request activity, never a sleep loop.
     「超出范围的建议」 section (generic names only), or 「无」. When the section is not 「无」 and this session can
     message the Claude project's coordinator (`message_coordinator`), send it the same list there, where private
     names are fine; without that tool, post it as the run thread's one message. This is not asking the owner, and it
-    widens nothing the run may change.
+    widens nothing the run may change. After the section comes the run's 「规则候选」 line
+    ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it is not 「无」 also in the
+    message to the coordinator, sent even with no suggestions.
 
 The run sends the owner no report: the merged pull requests are the record, and its suggestions reach the project's
 coordinator (step 10).
