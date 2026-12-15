@@ -88,7 +88,7 @@
     },
     "website": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "observed": "f1891184ea988664147a41986de6f697d63c45e6",
       "state": "converged"
     },
     "website-relay": {
