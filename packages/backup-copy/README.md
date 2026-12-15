@@ -44,7 +44,11 @@ which the app keeps out of its own backups.
   after a failure keeps a listing it finished and lists an unfinished one again from the first page.
 
 `manifestJson` and `familyParts` read an app's manifest for its `CopySource.objects`: JSON of the app's format, and
-the parts its families (tables, the KV keys) name in order, each under the backup's prefix.
+the parts its families (tables, the KV keys) name in order, each under the backup's prefix. An app whose backup-kit
+verification reads its manifest (Tasks, Personal MCP, Home: `manifestParts`) passes those parts to `partObjects`,
+which keeps each part's key and size and answers its `too_many_parts` as `too_many_objects`. `isRecord` and `isCount`
+are the guards these use, for an app's own sections (Watch's evidence, Mail Hero's files). `newestOf` gives
+`CopyDeps.newest` from an app's backup state: its `last_key` and `last_backup_at`, null before the first backup.
 
 ## Pull-back
 
@@ -75,7 +79,11 @@ copy's time and its backup's, and the failed job's code (`COPY_FAILURES`). `copy
 `second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code counted),
 `second_copy_missing` (`copy_missing`: the files the last check of a complete copy found gone or changed) and
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
-binding came). Without the binding it reports nothing.
+binding came). Without the binding it reports nothing, nor without facts (null or undefined: the app read none).
+`copySignals` gives the same counters and each warning as an ops-v1 signal with the severity the app passes (its
+proto's `WARNING`, so the package needs no proto), as Tasks, Personal MCP, the links app, Mailsort and Watch report
+them; Mail Hero, Home and Todofy map `copyOps` to their own signals. `copyStale` says whether `copyOps` warns
+`second_copy_stale`, what an app's backup status shows of its copy.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a
 Worker module with the entrypoint `BackupObjects` for Miniflare; both create, stat, list and get.

@@ -23,6 +23,7 @@ import pandas as pd
 
 from . import clocks as _clocks
 from . import labels as _labels
+from .cells import object_cells
 from .clocks import GRACE_NS, NAT, NEVER, NEW_YORK
 from .concepts import STALE_AFTER_DAYS
 from .constants import DEFAULT_HORIZONS, EARNINGS_FEATURES, KEYS, SEC_SOURCES
@@ -326,10 +327,10 @@ def _clock_lookup(
     )
     if clock_col is None:
         return by_pair, by_uid
-    ns_arr = _clocks.instants(clocks_frame[clock_col].to_numpy(dtype=object))
-    uids = clocks_frame["event_uid"].astype(str).to_numpy(dtype=object)
+    ns_arr = _clocks.instants(object_cells(clocks_frame[clock_col]))
+    uids = object_cells(clocks_frame["event_uid"].astype(str))
     if "asset_id" in clocks_frame.columns:
-        assets = clocks_frame["asset_id"].astype(str).to_numpy(dtype=object)
+        assets = object_cells(clocks_frame["asset_id"].astype(str))
         for a, u, ns in zip(assets, uids, ns_arr.tolist(), strict=True):
             if ns != NAT:
                 prev = by_pair.get((a, u))
@@ -348,11 +349,9 @@ def _extract_row_kinds(
 ) -> list[tuple[str, ...]]:
     has_ek = "event_kinds" in frame.columns
     has_form = "form" in frame.columns
-    ek_cells = frame["event_kinds"].to_numpy(dtype=object) if has_ek else np.full(len(frame), None, dtype=object)
-    form_cells = frame["form"].to_numpy(dtype=object) if has_form else np.full(len(frame), None, dtype=object)
-    item_cells = (
-        frame["items"].to_numpy(dtype=object) if "items" in frame.columns else np.full(len(frame), "", dtype=object)
-    )
+    ek_cells = object_cells(frame["event_kinds"]) if has_ek else np.full(len(frame), None, dtype=object)
+    form_cells = object_cells(frame["form"]) if has_form else np.full(len(frame), None, dtype=object)
+    item_cells = object_cells(frame["items"]) if "items" in frame.columns else np.full(len(frame), "", dtype=object)
     out: list[tuple[str, ...]] = []
     last_chain = -1
     cur_form: Any = None
@@ -418,7 +417,7 @@ def _sec_event_intervals(
         if "observation_sequence" in frame.columns
         else np.ones(len(frame), dtype=np.int64)
     )
-    uid_arr = frame["event_uid"].astype(str).to_numpy(dtype=object)
+    uid_arr = object_cells(frame["event_uid"].astype(str))
     uid_code, _ = pd.factorize(pd.Series(uid_arr, dtype=object), sort=True)
     order = np.lexsort((seq, uid_code))
     frame = frame.iloc[order].reset_index(drop=True)
@@ -434,9 +433,7 @@ def _sec_event_intervals(
     by_pair_clock, by_uid_clock = _clock_lookup(clocks_frame)
 
     links_col = (
-        frame["asset_ids"].to_numpy(dtype=object)
-        if "asset_ids" in frame.columns
-        else np.full(len(frame), None, dtype=object)
+        object_cells(frame["asset_ids"]) if "asset_ids" in frame.columns else np.full(len(frame), None, dtype=object)
     )
 
     perm_lists: dict[tuple[str, str], list[int]] = {}
@@ -465,12 +462,12 @@ def _sec_event_intervals(
         captures: list[np.ndarray] = []
         for cap_name in ("content_first_seen_at", "observation_recorded_at"):
             if cap_name in frame.columns:
-                captures.append(_clocks.instants(frame[cap_name].to_numpy(dtype=object)))
+                captures.append(_clocks.instants(object_cells(frame[cap_name])))
         avail_ns = (
             _clocks.available_at(public_ns, invalid, "observed_content", captures) if captures else public_ns.copy()
         )
         first_seen_col = (
-            frame["asset_first_seen_at"].to_numpy(dtype=object)
+            object_cells(frame["asset_first_seen_at"])
             if "asset_first_seen_at" in frame.columns
             else np.full(len(frame), None, dtype=object)
         )
@@ -589,7 +586,7 @@ def typed_event_features(
     sig_pos, dec_ns, _ = _sample_decisions_and_positions(samples, cal)
     cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
     n = len(samples)
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+    assets_col = object_cells(samples["asset_id"].astype(str))
     selected_assets = set(assets_col.tolist())
 
     intervals = _sec_event_intervals(
@@ -734,10 +731,10 @@ def _return_levels_matrix(
             sub = sub[sub["row_kind"].astype(str) != "terminal"]
         if sub.empty:
             return filled
-        a_col = sub["asset_id"].astype(str).to_numpy(dtype=object)
+        a_col = object_cells(sub["asset_id"].astype(str))
         d_raw = sub["date"]
         d_keys = (
-            d_raw.dt.strftime("%Y-%m-%d").to_numpy(dtype=object)
+            object_cells(d_raw.dt.strftime("%Y-%m-%d"))
             if pd.api.types.is_datetime64_any_dtype(d_raw.dtype)
             else np.array([_clocks.day(x).isoformat() for x in d_raw], dtype=object)
         )
@@ -921,7 +918,7 @@ def _earnings_links(event_observations: pd.DataFrame, asof_ns: int) -> tuple[dic
             else ("observed_at" if "observed_at" in ev.columns else "content_first_seen_at")
         )
         rec_ns = (
-            _clocks.instants(ev[rec_col].to_numpy(dtype=object))
+            _clocks.instants(object_cells(ev[rec_col]))
             if rec_col in ev.columns
             else np.full(len(ev), NAT, dtype=np.int64)
         )
@@ -938,7 +935,7 @@ def _earnings_links(event_observations: pd.DataFrame, asof_ns: int) -> tuple[dic
                 "event_uid", keep="last"
             )
             assets_cells = (
-                ev_sub["asset_ids"].to_numpy(dtype=object)
+                object_cells(ev_sub["asset_ids"])
                 if "asset_ids" in ev_sub.columns
                 else np.full(len(ev_sub), None, dtype=object)
             )
@@ -986,7 +983,7 @@ def earnings_calendar_asof(
         return pd.DataFrame(columns=base_cols)
 
     earn = earnings_observations.copy()
-    obs_ns = _clocks.instants(earn["observed_at"].to_numpy(dtype=object))
+    obs_ns = _clocks.instants(object_cells(earn["observed_at"]))
     keep_earn = (obs_ns != NAT) & (obs_ns <= asof_ns)
     if not keep_earn.any():
         return pd.DataFrame(columns=base_cols)
@@ -1150,7 +1147,7 @@ def _calendar_next_ordinals_per_sample(
     ):
         return out
 
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+    assets_col = object_cells(samples["asset_id"].astype(str))
     valid_samples = np.flatnonzero(dec_ns != NAT)
     if not valid_samples.size:
         return out
@@ -1179,12 +1176,12 @@ def _calendar_next_ordinals_per_sample(
     if date_col is None:
         return out
     obs_ns = (
-        _clocks.instants(df["observed_at"].to_numpy(dtype=object))
+        _clocks.instants(object_cells(df["observed_at"]))
         if "observed_at" in df.columns
         else np.full(len(df), NAT + 1, dtype=np.int64)
     )
     rec_ns = (
-        _clocks.instants(df["observation_recorded_at"].to_numpy(dtype=object))
+        _clocks.instants(object_cells(df["observation_recorded_at"]))
         if "observation_recorded_at" in df.columns
         else np.full(len(df), NAT + 1, dtype=np.int64)
     )
@@ -1237,7 +1234,7 @@ def earnings_features(
     sig_pos, dec_ns, ref_ord = _sample_decisions_and_positions(samples, cal)
     cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
     n = len(samples)
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+    assets_col = object_cells(samples["asset_id"].astype(str))
     selected_assets = list(dict.fromkeys(assets_col.tolist()))
 
     # Price matrix for EAR
@@ -1262,9 +1259,9 @@ def earnings_features(
             ann = ann[ann["role"].astype(str) == "results_candidate"]
         if not ann.empty:
             ann = ann.reset_index(drop=True)
-            pub_raw = ann["public_at"].to_numpy(dtype=object)
+            pub_raw = object_cells(ann["public_at"])
             fdate_raw = (
-                ann["filing_date"].to_numpy(dtype=object)
+                object_cells(ann["filing_date"])
                 if "filing_date" in ann.columns
                 else np.full(len(ann), None, dtype=object)
             )
@@ -1277,13 +1274,13 @@ def earnings_features(
                 count=len(ann),
             )
             if time_policy == "observed_content" and "observed_available_at" in ann.columns:
-                obs_ns = _clocks.instants(ann["observed_available_at"].to_numpy(dtype=object))
+                obs_ns = _clocks.instants(object_cells(ann["observed_available_at"]))
                 avail_ns = _clocks.available_at(pub_ns, pub_ns == NAT, "observed_content", (obs_ns,))
             else:
                 avail_ns = pub_ns.copy()
 
             rk_raw = (
-                _clocks.instants(ann["reaction_known_at"].to_numpy(dtype=object))
+                _clocks.instants(object_cells(ann["reaction_known_at"]))
                 if "reaction_known_at" in ann.columns
                 else np.full(len(ann), NAT, dtype=np.int64)
             )
@@ -1294,31 +1291,31 @@ def earnings_features(
                 else np.full(len(ann), np.nan, dtype=np.float64)
             )
             ann_ids = (
-                ann["announcement_id"].astype(str).to_numpy(dtype=object)
+                object_cells(ann["announcement_id"].astype(str))
                 if "announcement_id" in ann.columns
                 else (
-                    ann["announcement_uid"].astype(str).to_numpy(dtype=object)
+                    object_cells(ann["announcement_uid"].astype(str))
                     if "announcement_uid" in ann.columns
                     else np.array([f"ann-{i}" for i in range(len(ann))], dtype=object)
                 )
             )
             kinds_col = (
-                ann["kind"].fillna("8k_item_2_02").astype(str).to_numpy(dtype=object)
+                object_cells(ann["kind"].fillna("8k_item_2_02").astype(str))
                 if "kind" in ann.columns
                 else np.full(len(ann), "8k_item_2_02", dtype=object)
             )
             p_est_col = (
-                ann["period_end_estimated"].fillna("").astype(str).to_numpy(dtype=object)
+                object_cells(ann["period_end_estimated"].fillna("").astype(str))
                 if "period_end_estimated" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
             r_sess_col = (
-                ann["reaction_session"].fillna("").astype(str).to_numpy(dtype=object)
+                object_cells(ann["reaction_session"].fillna("").astype(str))
                 if "reaction_session" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
             r0_sess_col = (
-                ann["reaction_session_initial"].fillna("").astype(str).to_numpy(dtype=object)
+                object_cells(ann["reaction_session_initial"].fillna("").astype(str))
                 if "reaction_session_initial" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
@@ -1327,7 +1324,7 @@ def earnings_features(
             if valid_pub.any():
                 pub_ords[valid_pub] = _clocks.local_ordinals(pub_ns[valid_pub], NEW_YORK)
 
-            a_ids = ann["asset_id"].astype(str).to_numpy(dtype=object)
+            a_ids = object_cells(ann["asset_id"].astype(str))
             for i in range(len(ann)):
                 if avail_ns[i] == NAT or pub_ns[i] == NAT:
                     continue
@@ -1742,7 +1739,7 @@ def _sue_quarter_points(
             q_df = q_df[q_df["status_first"].astype(str).isin({"ok", "approximate"})]
         if not q_df.empty:
             q_df = q_df.reset_index(drop=True)
-            avail_arr = _clocks.instants(q_df["available_at_first"].to_numpy(dtype=object))
+            avail_arr = _clocks.instants(object_cells(q_df["available_at_first"]))
             valid_av = avail_arr != NAT
             avail_ny = np.zeros(len(q_df), dtype=np.int64)
             if valid_av.any():
@@ -1750,12 +1747,12 @@ def _sue_quarter_points(
             v_first = pd.to_numeric(q_df["value_first"], errors="coerce").to_numpy(dtype=np.float64)
             v_prior = pd.to_numeric(q_df["prior_year_value_first"], errors="coerce").to_numpy(dtype=np.float64)
             basis_col = (
-                q_df["basis_first"].fillna("reported").astype(str).to_numpy(dtype=object)
+                object_cells(q_df["basis_first"].fillna("reported").astype(str))
                 if "basis_first" in q_df.columns
                 else np.full(len(q_df), "reported", dtype=object)
             )
             status_col = (
-                q_df["status_first"].fillna("ok").astype(str).to_numpy(dtype=object)
+                object_cells(q_df["status_first"].fillna("ok").astype(str))
                 if "status_first" in q_df.columns
                 else np.full(len(q_df), "ok", dtype=object)
             )
@@ -1810,7 +1807,7 @@ def sue_features(
         count=n,
     )
     sample_ciks = _resolve_sample_ciks(samples, asset_ciks)
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+    assets_col = object_cells(samples["asset_id"].astype(str))
 
     # Parse quarterly ledger points by (cik, concept) using ONLY *_first columns
     needed_ciks = {c for c in sample_ciks if c}
@@ -1928,7 +1925,7 @@ def label_announcement_flags(
     horizon_list, _ = _labels.horizons(horizons)
     sig_pos = cal.positions(samples["signal_session"])
     n = len(samples)
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+    assets_col = object_cells(samples["asset_id"].astype(str))
     day_map = {d.isoformat(): idx for idx, d in enumerate(cal.days)}
 
     cand_pos_by_asset: dict[str, np.ndarray] = {}
@@ -1939,12 +1936,12 @@ def label_announcement_flags(
             ann = ann[ann["role"].astype(str) == "results_candidate"]
         if not ann.empty:
             r_col = (
-                ann["reaction_session"].fillna("").astype(str).to_numpy(dtype=object)
+                object_cells(ann["reaction_session"].fillna("").astype(str))
                 if "reaction_session" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
             r0_col = (
-                ann["reaction_session_initial"].fillna("").astype(str).to_numpy(dtype=object)
+                object_cells(ann["reaction_session_initial"].fillna("").astype(str))
                 if "reaction_session_initial" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )

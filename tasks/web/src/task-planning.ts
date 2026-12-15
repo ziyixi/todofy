@@ -56,7 +56,7 @@ export function planningChanges(
   };
 }
 
-/** Steps, Standalone or Quick (planning-ui's ExecutionMode). */
+/** Steps, Standalone or Quick. */
 export type ExecutionMode = 'steps' | 'standalone' | 'quick';
 /**
  * The draft after details choose an execution mode: Quick clears the stage, since a Quick action goes straight to a day

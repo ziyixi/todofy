@@ -19,7 +19,10 @@ import {
   copyDue,
   copyFacts,
   copyOps,
+  copyStale,
+  newestOf,
   OBJECTS_PER_STEP,
+  partObjects,
   runCopy,
   type BackupObjects,
   type CopyDeps,
@@ -40,22 +43,15 @@ export const COPY_CALLS_PER_STEP = 2 + 4 * OBJECTS_PER_STEP;
 
 /** A complete backup's objects before its manifest, from the manifest's text, or what is wrong with it. */
 export function copyObjects(manifest: string, prefix: string): SourceObject[] | string {
-  const parts = manifestParts(manifest, prefix);
-  if (typeof parts === 'string') return parts === 'too_many_parts' ? 'too_many_objects' : parts;
-  return parts.map((part) => ({ key: part.key, bytes: part.bytes }));
+  return partObjects(manifestParts(manifest, prefix));
 }
 
 function deps(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyDeps {
-  const backup = storage.kv.get<BackupState>(BACKUP_KEY);
-  const newest =
-    backup?.last_key && backup.last_backup_at !== null
-      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
-      : null;
   return {
     kv: storage.kv,
     copies,
     source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
-    newest,
+    newest: newestOf(storage.kv.get<BackupState>(BACKUP_KEY)),
   };
 }
 
@@ -116,5 +112,5 @@ export function secondCopyConditions(facts: CopyFacts | null, now: number): Seco
 
 /** `second_copy_stale` at `now`: what GetBackupStatus and the backup overview say of Home's own copy. */
 export function secondCopyStale(facts: CopyFacts, now: number): boolean {
-  return secondCopyConditions(facts, now).some((condition) => condition.code === 'second_copy_stale');
+  return copyStale(facts, now, BACKUP_STALE_MS);
 }
