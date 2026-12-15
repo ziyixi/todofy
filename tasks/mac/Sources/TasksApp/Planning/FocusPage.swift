@@ -2,13 +2,12 @@ import SwiftUI
 import TasksKit
 
 /// Focus (planning-ui FocusView): one day's steps with their estimates and logged time. Today they run: Start (count
-/// up, 25 or 50 minutes), Pause, Resume, Stop, Complete, reorder by drag, remove from the day. Other days are read-
-/// only; records of today and past days can be added, changed and deleted.
+/// up, 25 or 50 minutes), Pause, Resume, Stop, Complete and reorder by drag. Other days are read-only; records of
+/// today and past days can be added, changed and deleted. Laid out as the web's: the header with Completed, the day's
+/// navigation, the session card, the day's totals with the timer's settings, then a card for every step.
 struct FocusPage: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.compactPage) private var compact
     @State private var model = PlanningModel.shared
-    @State private var idle = IdleWatcher.shared
     @State private var date = ""
     @State private var showCompleted = false
 
@@ -16,46 +15,71 @@ struct FocusPage: View {
         let shown = date.isEmpty ? model.today : date
         let isToday = shown == model.today
         let day = model.day(shown)
-        let queue = day?.taskIds ?? []
         let done = day?.doneTaskIds ?? []
+        let queue = (day?.taskIds ?? []).filter { !done.contains($0) }
         let dayEntries = model.entries.filter { $0.day == shown }
-        let active = isToday && model.timer.day == shown && !model.timer.taskId.isEmpty
-            && (model.timer.state == .running || model.timer.state == .paused)
-        let upNext = queue.filter { !(active && $0 == model.timer.taskId) }
+        // Steps with records here that left the day's queue: their time still counts and stays editable.
+        let future = !model.today.isEmpty && shown > model.today
+        let others = future ? [] : Self.others(dayEntries, queue: queue, done: done)
+        let hero = heroStep(isToday: isToday, shown: shown, queue: queue)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header(shown: shown, isToday: isToday, queue: queue, entries: dayEntries)
+            VStack(alignment: .leading, spacing: 0) {
+                PlanningHeader(title: "Focus", subtitle: shown.isEmpty ? "" : TaskDates.shortDate(shown, today: model.today),
+                               timeZone: model.plan.timeZone.isEmpty ? app.timeZone : model.plan.timeZone) {
+                    QuietToggle(isOn: $showCompleted, label: "Completed")
+                }
+                toolbar(shown: shown, isToday: isToday)
                 if !model.error.isEmpty {
-                    Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger)
+                    Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger).padding(.bottom, 12)
                 }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Focus…") }
-                if active {
-                    FocusHero(taskId: model.timer.taskId, day: shown, target: model.timerTarget)
-                } else if isToday, let first = queue.first {
-                    FocusHero(taskId: first, day: shown, target: model.timerTarget, idleStart: true)
+                if let hero {
+                    FocusHero(taskId: hero.taskId, day: shown, target: model.timerTarget, idleStart: hero.idle)
+                        .padding(.bottom, 18)
                 }
-                if isToday, !queue.isEmpty || active || !done.isEmpty {
-                    settings(active: active, done: done.count)
-                } else if !done.isEmpty {
-                    HStack {
-                        Spacer()
-                        KitCheckbox(isOn: $showCompleted, label: "Show completed (\(done.count))")
+                FocusSummary(queue: queue, entries: dayEntries, day: shown, isToday: isToday)
+                    .padding(.bottom, 18)
+                notes(isToday: isToday)
+                if queue.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(isToday ? "No steps planned for today." : "No steps planned for this day.")
+                            .font(.system(size: 14)).foregroundStyle(Palette.fg)
+                        FocusAdjustPlan()
+                    }
+                    .padding(.vertical, 24)
+                } else {
+                    VStack(spacing: 8) {
+                        // The snapshot's records panel opens on the first step without a session (SurfaceRequest).
+                        let records = queue.first { hero?.idle != false || $0 != hero?.taskId }
+                        ForEach(Array(queue.enumerated()), id: \.element) { index, id in
+                            FocusCard(id: id, day: shown, mode: isToday ? .today : .readonly, index: index,
+                                      heroed: isToday && id == hero?.taskId, opensRecords: isToday && id == records)
+                                .dropDestination(for: String.self) { dropped, _ in
+                                    guard isToday, let moving = dropped.first, moving != id else { return false }
+                                    Task { await model.move(moving, from: shown, to: shown, before: id) }
+                                    return true
+                                }
+                        }
                     }
                 }
-                if isToday, !model.timer.finishedTaskId.isEmpty, model.timer.finishedSeconds > 0 {
-                    KitChip(title: "\(TaskDates.minutes(model.timer.finishedSeconds / 60)) focus completed", icon: "checkmark",
-                            tone: .ok)
-                }
-                upNextSection(upNext, shown: shown, isToday: isToday, emptyDay: queue.isEmpty)
                 if showCompleted, !done.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(done, id: \.self) { id in
-                            FocusRow(id: id, day: shown, isToday: isToday, target: model.timerTarget, done: true, first: false, timerBusy: active)
+                    // Never inside the queue: completed steps are not reordered or started.
+                    FocusSection(title: "Completed") {
+                        ForEach(Array(done.enumerated()), id: \.element) { index, id in
+                            FocusCard(id: id, day: shown, mode: .done, index: index)
+                        }
+                    }
+                }
+                if !others.isEmpty {
+                    // Read-only: only their records change here.
+                    FocusSection(title: "Other time") {
+                        ForEach(Array(others.enumerated()), id: \.element) { index, id in
+                            FocusCard(id: id, day: shown, mode: .other, index: index)
                         }
                     }
                 }
             }
-            .pageColumn(820)
+            .pageColumn(800)
         }
         .background(Palette.surface)
         .task {
@@ -65,139 +89,250 @@ struct FocusPage: View {
         .onChange(of: app.planRevision) { _, revision in Task { await model.follow(revision) } }
     }
 
-    private func header(shown: String, isToday: Bool, queue: [String], entries: [TasksApi.FocusEntry]) -> some View {
-        let planned = queue.reduce(0) { $0 + model.minutes($1) }
-        let logged = entries.reduce(0) { $0 + $1.seconds }
-        var parts = shown.isEmpty ? [] : [TaskDates.longDate(shown)]
-        if planned > 0 { parts.append("\(TaskDates.minutes(planned)) planned") }
-        if logged > 0 { parts.append("\(TaskDates.minutes(max(1, logged / 60))) logged") }
-        return HStack(alignment: .top, spacing: 12) {
-            PageTitle(title: "Focus", subtitle: parts.joined(separator: " · "))
-            Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                HStack(spacing: 0) {
-                    Button {
-                        navigate(TaskDates.shift(shown, days: -1))
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .buttonStyle(.kitIcon(size: 28))
-                    .help("Previous day")
-                    .accessibilityLabel("Previous day")
-                    Button(isToday ? "Today" : TaskDates.label(shown, today: model.today)) { navigate(model.today) }
-                        .buttonStyle(.kit(.quiet, small: true))
-                        .help(isToday ? "" : "Back to today")
-                    Button {
-                        navigate(TaskDates.shift(shown, days: 1))
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .buttonStyle(.kitIcon(size: 28))
-                    .help("Next day")
-                    .accessibilityLabel("Next day")
-                }
-                .padding(2)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface2))
-                Button {
-                    app.route = Route(page: .gtd, id: "time")
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chart.xyaxis.line").font(.system(size: 11.5))
-                        if !compact { Text("Statistics") }
-                    }
-                }
-                .buttonStyle(.kit(.quiet, small: true))
-                .help("View statistics")
-                Button {
-                    app.route = Route(page: .plan)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "square.grid.3x2").font(.system(size: 11.5))
-                        Text("Open Plan")
-                    }
-                }
+    /// The steps with records on the day that left its queue, each once, in the records' order.
+    static func others(_ entries: [TasksApi.FocusEntry], queue: [String], done: [String]) -> [String] {
+        var result: [String] = []
+        for entry in entries where !queue.contains(entry.taskId) && !done.contains(entry.taskId) && !result.contains(entry.taskId) {
+            result.append(entry.taskId)
+        }
+        return result
+    }
+
+    /// The step the session card shows today: the session's, running or paused, else the day's first open step,
+    /// offered with Start. None on another day.
+    private func heroStep(isToday: Bool, shown: String, queue: [String]) -> (taskId: String, idle: Bool)? {
+        guard isToday else { return nil }
+        let timer = model.timer
+        if timer.day == shown, !timer.taskId.isEmpty, timer.state == .running || timer.state == .paused {
+            return (timer.taskId, false)
+        }
+        return queue.first.map { ($0, true) }
+    }
+
+    /// Previous and next day and Today on the left, View statistics on the right (planning-ui FocusToolbar).
+    private func toolbar(shown: String, isToday: Bool) -> some View {
+        HStack(spacing: 5) {
+            Button {
+                navigate(TaskDates.shift(shown, days: -1))
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.kitIcon(size: 28))
+            .help("Previous day")
+            .accessibilityLabel("Previous day")
+            Button {
+                navigate(TaskDates.shift(shown, days: 1))
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.kitIcon(size: 28))
+            .help("Next day")
+            .accessibilityLabel("Next day")
+            Button("Today") { navigate(model.today) }
                 .buttonStyle(.kit(.secondary, small: true))
+                .disabled(isToday)
+            Spacer(minLength: 12)
+            Button {
+                app.route = Route(page: .gtd, id: "time")
+            } label: {
+                Text("View statistics").font(.system(size: 12)).underline().foregroundStyle(Palette.muted)
+            }
+            .buttonStyle(.kitBare)
+        }
+        .padding(.bottom, 18)
+    }
+
+    /// A finished pomodoro, then the quiet line that opens Plan's Parked lane when something ready is not planned.
+    @ViewBuilder
+    private func notes(isToday: Bool) -> some View {
+        if isToday, !model.timer.finishedTaskId.isEmpty, model.timer.finishedSeconds > 0 {
+            Text("\(TaskDates.minutes(model.timer.finishedSeconds / 60)) focus completed")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .padding(.bottom, 14)
+        }
+        if isToday {
+            let queued = Set(model.days.flatMap { day in day.taskIds.filter { !day.doneTaskIds.contains($0) } })
+            let due = PlanLogic.unplannedDue(model.tasks, queued: queued, today: model.today)
+            if due.past + due.window + due.dependencies > 0 {
                 Button {
-                    Task { await model.load(week: model.week) }
+                    app.route = Route(page: .plan, id: "parked")
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    Text(PlanLogic.unplannedText(due)).font(.system(size: 12)).foregroundStyle(Palette.warn)
+                        .multilineTextAlignment(.leading)
                 }
-                .buttonStyle(.kitIcon(size: 30))
-                .help("Refresh")
-                .accessibilityLabel("Refresh")
-                .disabled(model.loading)
-            }
-            .fixedSize()
-            .padding(.top, 4)
-        }
-    }
-
-    // ui: focus/settings
-    /// Timer kind, Pause when away and Show completed, in one quiet line under the session.
-    private func settings(active: Bool, done: Int) -> some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Text("Timer").font(.system(size: 13)).foregroundStyle(Palette.muted)
-                KitSelect(selection: Binding(get: { model.timerTarget }, set: { model.timerTarget = $0 }), options: [
-                    KitOption(value: 0, title: "Count up"),
-                    KitOption(value: 25 * 60, title: "25 min"),
-                    KitOption(value: 50 * 60, title: "50 min"),
-                ], width: 160)
-                .disabled(active)
-            }
-            .fixedSize()
-            KitSwitch(isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }), label: "Pause when I am away")
-                .fixedSize()
-                .help("A count-up pauses when the screen locks, the Mac sleeps or after 10 minutes without input; when you are back it asks whether to count that time.")
-            Spacer(minLength: 0)
-            if done > 0 {
-                KitCheckbox(isOn: $showCompleted, label: "Show completed (\(done))").fixedSize()
-            }
-        }
-    }
-
-    // ui: focus/queue
-    private func upNextSection(_ ids: [String], shown: String, isToday: Bool, emptyDay: Bool) -> some View {
-        let minutes = ids.reduce(0) { $0 + model.minutes($1) }
-        let unknown = ids.filter { model.minutes($0) == 0 }.count
-        var summary = "\(ids.count) \(ids.count == 1 ? "step" : "steps")"
-        if minutes > 0 { summary += " · \(TaskDates.minutes(minutes))" }
-        if unknown > 0, minutes > 0 { summary += " · \(unknown) without estimate" }
-        let timerBusy = model.timer.state == .running || model.timer.state == .paused
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(isToday ? "Up next" : "Planned").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.fg)
-                if !ids.isEmpty { Text(summary).font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            Rectangle().fill(Palette.line).frame(height: 1)
-            if ids.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(emptyDay ? (isToday ? "No steps planned for today." : "No steps planned for this day.")
-                        : "Nothing else planned today.")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                    if emptyDay {
-                        Button("Plan this week") { app.route = Route(page: .plan) }.buttonStyle(.kitLink)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 16)
-            }
-            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                FocusRow(id: id, day: shown, isToday: isToday, target: model.timerTarget, done: false, first: index == 0, timerBusy: timerBusy)
-                    .dropDestination(for: String.self) { dropped, _ in
-                        guard isToday, let moving = dropped.first, moving != id else { return false }
-                        Task { await model.move(moving, from: shown, to: shown, before: id) }
-                        return true
-                    }
+                .buttonStyle(.kitBare)
+                .help("Show in Plan")
+                .padding(.bottom, 14)
             }
         }
     }
 
     private func navigate(_ day: String) {
-        date = day
+        date = day == model.today ? "" : day
         if model.day(day) == nil { Task { await model.loadDay(day) } }
+    }
+}
+
+/// The page header Plan and Focus share (planning-ui PageHeader): the title over a calendar mark, the week or day and
+/// the account's time zone; on the right the page's own control, then Refresh.
+struct PlanningHeader<Trailing: View>: View {
+    @State private var model = PlanningModel.shared
+    let title: String
+    let subtitle: String
+    let timeZone: String
+    /// The space under it: Focus' 27, Plan's board brings its own.
+    var bottom: CGFloat = 27
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(Theme.titleFont).tracking(-0.65).foregroundStyle(Palette.fg).lineLimit(1)
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar").font(.system(size: 11))
+                    Text(timeZone.isEmpty ? subtitle : "\(subtitle) · \(timeZone)")
+                }
+                .font(.type(.pageSubtitle)).foregroundStyle(Palette.muted).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 7) {
+                trailing()
+                Button {
+                    Task { await model.load(week: model.week) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.kitIcon(size: 28))
+                .help("Refresh")
+                .accessibilityLabel("Refresh")
+                .disabled(model.loading)
+            }
+            .fixedSize()
+        }
+        .padding(.bottom, bottom)
+    }
+}
+
+extension PlanningHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String, timeZone: String, bottom: CGFloat = 27) {
+        self.init(title: title, subtitle: subtitle, timeZone: timeZone, bottom: bottom) { EmptyView() }
+    }
+}
+
+/// A small muted check box and its label (planning-ui plus-completed-toggle): Focus' Completed and Pause when away.
+struct QuietToggle: View {
+    @Binding var isOn: Bool
+    let label: String
+    var help = ""
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                KitCheckMark(on: isOn)
+                Text(label).font(.system(size: 11)).foregroundStyle(Palette.muted)
+            }
+            .frame(minHeight: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.kitBare)
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .fixedSize()
+    }
+}
+
+/// Plan's button under Focus' totals and in an empty day (planning-ui openPlan): back to Plan to change the day.
+struct FocusAdjustPlan: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button {
+            app.route = Route(page: .plan)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.left").font(.system(size: 11.5))
+                Text("Adjust plan")
+            }
+        }
+        .buttonStyle(.kit(.secondary, small: true))
+        .fixedSize()
+    }
+}
+
+// ui: focus/settings
+/// The day's totals, and today's timer length and Pause when away (planning-ui FocusSummary): "45m  3 steps  2 not
+/// estimated · 46m logged" on the left, the controls and Adjust plan on the right.
+struct FocusSummary: View {
+    @State private var model = PlanningModel.shared
+    @State private var idle = IdleWatcher.shared
+    let queue: [String]
+    let entries: [TasksApi.FocusEntry]
+    let day: String
+    let isToday: Bool
+
+    var body: some View {
+        let total = queue.reduce(0) { $0 + model.minutes($1) }
+        let unknown = queue.filter { model.minutes($0) == 0 && !(model.byId[$0].map { PlanLogic.has($0, "quick") } ?? false) }.count
+        let logged = entries.reduce(0) { $0 + $1.seconds }
+        let session = model.timer.day == day && !model.timer.taskId.isEmpty
+            && (model.timer.state == .running || model.timer.state == .paused)
+        HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(TaskDates.minutes(total)).font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text("\(queue.count) \(queue.count == 1 ? "step" : "steps")")
+                if unknown > 0 { Text("\(unknown) not estimated") }
+                if logged > 0 || session {
+                    TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
+                        let seconds = logged + (session ? model.elapsed(now: context.date) : 0)
+                        Text("· \(TaskDates.minutes(seconds / 60)) logged")
+                    }
+                }
+            }
+            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+            .fixedSize()
+            Spacer(minLength: 8)
+            if !queue.isEmpty {
+                HStack(spacing: 12) {
+                    if isToday {
+                        HStack(spacing: 8) {
+                            Text("Timer").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                            KitSelect(selection: Binding(get: { model.timerTarget }, set: { model.timerTarget = $0 }), options: [
+                                KitOption(value: 0, title: "Count up"),
+                                KitOption(value: 25 * 60, title: "25 min"),
+                                KitOption(value: 50 * 60, title: "50 min"),
+                            ], width: 92, small: true)
+                            .disabled(session)
+                            .auditLabel("Timer duration")
+                        }
+                        .fixedSize()
+                        QuietToggle(isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }), label: "Pause when away",
+                                    help: "A count-up pauses when the screen locks, the Mac sleeps or after 10 minutes without input; when you are back it asks whether to count that time.")
+                    }
+                    FocusAdjustPlan()
+                }
+            }
+        }
+    }
+}
+
+/// A titled list of read-only cards below the day's queue (planning-ui FocusSection): a muted name and a rule.
+struct FocusSection<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Text(title).font(.system(size: 12)).foregroundStyle(Palette.muted)
+                Rectangle().fill(Palette.line).frame(height: 1)
+            }
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+            VStack(spacing: 8) { content() }
+        }
     }
 }
 
@@ -346,96 +481,174 @@ struct FocusHero: View {
     }
 }
 
-/// One step of a day (FocusBlock): drag handle, completion, title with its task, estimate, Start, remove.
-struct FocusRow: View {
+// feature: focus.timer
+// ui: focus/queue
+/// One step of a day as a card (planning-ui FocusBlock): the area's edge, the completion ring, the title with its
+/// status (Up next, Now, Paused), the outcome it serves, the estimate and logged time, and Start. Today's open steps
+/// run and reorder by drag; the session's card is tinted and leaves its controls to the session card above. A
+/// completed one is checked and struck through; one on another day, or in Other time, has no controls.
+struct FocusCard: View {
+    enum Mode { case today, readonly, done, other }
+
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     let id: String
     let day: String
-    let isToday: Bool
-    let target: Int
-    let done: Bool
-    let first: Bool
-    let timerBusy: Bool
+    let mode: Mode
+    let index: Int
+    /// The session card above shows this step: its timer controls are there, not here.
+    var heroed = false
+    /// This card's records open for a snapshot scene.
+    var opensRecords = false
     @State private var hover = false
 
     var body: some View {
         let task = model.byId[id]
-        HStack(alignment: .center, spacing: 10) {
-            if isToday, !done {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 11)).foregroundStyle(Palette.tick)
-                    .opacity(hover ? 1 : 0.5)
-                    .frame(width: 12)
-                    .help("Drag to reorder")
-            }
-            if isToday, let task {
-                CompleteButton(task: task, busy: model.busy.contains(id)) {
-                    Task {
-                        // Completing settles Focus' queue in the same write (focus_day).
-                        _ = await app.finishTask(task, requestId: TasksConnection.requestId(), focusDay: day)
-                        await model.load(week: model.week)
+        let timer = model.timer
+        let session = mode == .today && timer.taskId == id && timer.day == day && (timer.state == .running || timer.state == .paused)
+        // On the session's tint the quiet words take the selected text colour, as the web's.
+        let muted = session ? Palette.accentFg : Palette.muted
+        HStack(alignment: .center, spacing: 12) {
+            check(task)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(PlanLogic.displayedTitle(model.title(id)))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(mode == .done ? Palette.muted : Palette.fg)
+                        .strikethrough(mode == .done)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let status = status(session: session) {
+                        Text(status)
+                            .font(.system(size: 12, weight: session ? .semibold : .regular))
+                            .foregroundStyle(session ? Palette.accentFg : Palette.muted)
                     }
                 }
-            } else {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16)).foregroundStyle(done ? Palette.ok : Palette.tick)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.title(id))
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(done ? Palette.muted : Palette.fg)
-                    .strikethrough(done)
-                    .lineLimit(1)
-                let parent = model.parentTitle(id)
-                if !parent.isEmpty { Text(parent).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1) }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { Task { await app.openTask(id) } }
-            Spacer(minLength: 8)
-            // The card's estimate, then its logged time, which opens the day's records (planning-ui CardFooter).
-            HStack(spacing: 5) {
-                Text(model.minutes(id) > 0 ? "Est. \(TaskDates.minutes(model.minutes(id)))" : "Not estimated")
-                    .foregroundStyle(Palette.muted)
-                if day <= model.today {
-                    Text("·").foregroundStyle(Palette.muted)
-                    FocusLogged(taskId: id, day: day, first: first)
+                .padding(.top, 2)
+                .padding(.bottom, 5)
+                .opacity(quiet ? 0.72 : 1)
+                if !parent.isEmpty {
+                    Text(parent).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
+                        .padding(.bottom, 5)
+                        .opacity(quiet ? 0.72 : 1)
                 }
+                HStack(spacing: 6) {
+                    Text(estimate(task)).foregroundStyle(Palette.fg).opacity(quiet ? 0.72 : 1)
+                    if day <= model.today {
+                        Text("·").foregroundStyle(muted).opacity(quiet ? 0.72 : 1)
+                        FocusLogged(taskId: id, day: day, first: opensRecords, session: session)
+                    }
+                }
+                .font(.system(size: 12))
+                .monospacedDigit()
             }
-            .font(.system(size: 12.5))
-            .monospacedDigit()
-            .fixedSize()
-            if isToday, !done {
-                Button {
-                    Task { await model.timerCommand(.start, taskId: id, target: target) }
-                } label: {
-                    Label("Start", systemImage: "play.fill")
-                }
-                .buttonStyle(.kit(first ? .tint : .quiet, small: true))
-                .disabled(model.busy.contains("timer") || timerBusy)
-                .help(timerBusy ? "Stop the current session first" : "Start a session")
-                Button {
-                    Task { await model.move(id, from: day, to: "") }
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.kitIcon(size: 26))
-                .help("Remove from this day")
-                .accessibilityLabel("Remove from this day")
+            if task != nil, mode == .today, !heroed { start }
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 82)
+        .background(session ? Palette.accentBg : Palette.surface)
+        .overlay(alignment: .leading) { Rectangle().fill(areaColor).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line))
+        // The grip shows in the card's left padding on hover, as the web's; the whole card drags.
+        .overlay(alignment: .leading) {
+            if mode == .today {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 9)).foregroundStyle(Palette.muted)
+                    .frame(width: 12)
+                    .opacity(hover ? 1 : 0)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 9).fill(hover ? Palette.hover : Color.clear))
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 4) }
         .contentShape(Rectangle())
         .onTapGesture { Task { await app.openTask(id) } }
         .onHover { hover = $0 }
-        .kitDraggableRow(id, radius: 9) {
+        .kitDraggableRow(id, radius: 7, enabled: mode == .today && !session) {
             Text(model.title(id)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.fg).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
         }
+    }
+
+    /// Completed and Other time read quieter, part by part (the web's 0.72), so an open records panel stays opaque.
+    private var quiet: Bool { mode == .done || mode == .other }
+
+    /// The outcome the step serves, its whole path in the help (CardParent); else the parent Tasks' Focus read names.
+    private var parent: String {
+        let index = model.byId
+        guard let task = index[id] else { return PlanLogic.displayedTitle(model.focusTasks[id]?.parentTitle ?? "") }
+        let outcome = PlanLogic.outcome(of: task, index)
+        return outcome.id == id ? "" : PlanLogic.displayedTitle(outcome.title)
+    }
+
+    /// The card's edge: the step's area, else its parent's when Plan lists the parent, else the line colour.
+    private var areaColor: Color {
+        var area = model.effectiveArea(id)
+        if area.isEmpty, model.byId[id] == nil, let parentId = model.focusTasks[id]?.parentId { area = model.effectiveArea(parentId) }
+        return AreaChip.color(area)
+    }
+
+    private func status(session: Bool) -> String? {
+        if session { return model.timer.state == .running ? "Now" : "Paused" }
+        return mode == .today && index == 0 ? "Up next" : nil
+    }
+
+    private func estimate(_ task: TaskItem?) -> String {
+        let minutes = model.minutes(id)
+        if minutes > 0 { return "Est. \(TaskDates.minutes(minutes))" }
+        if let task, PlanLogic.has(task, "quick") { return "Quick" }
+        return "Not estimated"
+    }
+
+    /// Completed, the completion ring of today's open step, or an empty slot that keeps the title in line.
+    @ViewBuilder
+    private func check(_ task: TaskItem?) -> some View {
+        if mode == .done {
+            ZStack {
+                Circle().fill(Palette.accent)
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.onAccent)
+            }
+            .frame(width: 18, height: 18)
+            .opacity(0.72)
+            .accessibilityLabel("Completed")
+        } else if let task, mode == .today {
+            CompleteButton(task: task, busy: model.busy.contains(id)) {
+                Task {
+                    // Completing settles Focus' queue in the same write (focus_day).
+                    _ = await app.finishTask(task, requestId: TasksConnection.requestId(), focusDay: day)
+                    await model.load(week: model.week)
+                }
+            }
+        } else {
+            Color.clear.frame(width: 18, height: 18)
+        }
+    }
+
+    /// Start, bordered and quiet with the accent word (the web's plus-focus-timer-action); off while a session runs.
+    private var start: some View {
+        let timer = model.timer
+        let busy = timer.state == .running || timer.state == .paused
+        return Button {
+            Task { await model.timerCommand(.start, taskId: id, target: model.timerTarget) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "play").font(.system(size: 12))
+                Text("Start")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.accentFg)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 32)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.kitBare)
+        .disabled(model.busy.contains("timer") || busy)
+        .opacity(model.busy.contains("timer") || busy ? 0.5 : 1)
+        .help(busy ? "Stop the current session first" : "Start a session")
+        .accessibilityLabel("Start: \(model.title(id))")
     }
 }
 
@@ -449,16 +662,26 @@ struct FocusLogged: View {
     let day: String
     /// The first row of the day opens its records for a snapshot scene (SurfaceRequest).
     var first = false
+    /// The card's session runs or is paused: the time ticks as a clock, the saved time plus the session's.
+    var session = false
     @State private var anchor = KitAnchorBox()
 
     var body: some View {
         let saved = model.entries.filter { $0.day == day && $0.taskId == taskId }.reduce(0) { $0 + $1.seconds }
-        Button(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time") { open() }
-            .buttonStyle(.kitBare)
-            .foregroundStyle(Palette.fg)
-            .kitAnchor(anchor)
-            .opensSurface(first ? "focus.entries" : "", open)
-            .accessibilityLabel("\(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time") (\(model.title(taskId)))")
+        Button { open() } label: {
+            if session {
+                TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
+                    Text("\(Clock.duration(saved + model.elapsed(now: context.date))) logged")
+                }
+            } else {
+                Text(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time")
+            }
+        }
+        .buttonStyle(.kitBare)
+        .foregroundStyle(Palette.fg)
+        .kitAnchor(anchor)
+        .opensSurface(first ? "focus.entries" : "", open)
+        .accessibilityLabel("\(saved > 0 || session ? "Logged time" : "Log time") (\(model.title(taskId)))")
     }
 
     private func open() {

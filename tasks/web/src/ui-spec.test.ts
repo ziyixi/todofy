@@ -94,6 +94,12 @@ it('draws each shared text role at its size, and the kit at its own', () => {
   sheets.push(readFileSync(require.resolve('@ziyixi/planning-ui/styles.css'), 'utf8'));
   const used = sheets.join('\n');
   for (const role of Object.keys(declared)) expect(used, role).toContain(`var(--type-${role})`);
+  // The GTD and Goals pages draw every text in a role, so the Mac pages can match them size for size.
+  for (const file of ['gtd.css', 'gtd/gtd-time.css', 'goals.css']) {
+    const css = readFileSync(join(import.meta.dirname, file), 'utf8');
+    for (const [, size = ''] of css.matchAll(/font-size: ([^;]+);/gu))
+      expect(size, file).toMatch(/^(var\(--type-[\w-]+\)|inherit)$/u);
+  }
 });
 
 it('colours dates and writes times as the fixture says', () => {

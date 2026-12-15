@@ -13,7 +13,7 @@
     "twoColumnsFrom": 700
   },
   "type": {
-    "about": "Text sizes, the web's px and the Mac's pt (the same length on screen). The web keeps the page's root at the browser's 16 px (rootPx), so the component kit's rem sizes come out as its tokens say (kit-*), the sizes the Mac kit draws; its own text starts at body. Each role is that text in both clients: web styles.css declares --type-<role> and its CSS uses it, the Mac draws it as Font.type(.<role>) (TasksKit TypeRole).",
+    "about": "Text sizes, the web's px and the Mac's pt (the same length on screen). The web keeps the page's root at the browser's 16 px (rootPx), so the component kit's rem sizes come out as its tokens say (kit-*), the sizes the Mac kit draws; its own text starts at body. Each role is that text in both clients: web styles.css declares --type-<role> and its CSS uses it, the Mac draws it as Font.type(.<role>) (TasksKit TypeRole). The GTD and Goals pages draw all their text in roles: their web stylesheets name no other size, and their Mac files size text only with .type (an icon may take a point size).",
     "rootPx": 16,
     "body": 14,
     "roles": {
@@ -33,6 +33,16 @@
       "details-text": 15,
       "details-label": 13,
       "goal-title": 22,
+      "section-title": 20,
+      "page-emphasis": 18,
+      "page-tab": 16,
+      "page-text": 15,
+      "page-label": 14,
+      "page-note": 13,
+      "page-caption": 12,
+      "chart-label": 11,
+      "metric-value": 24,
+      "ring-value": 9.5,
       "kit-2xs": 11.5,
       "kit-xs": 12,
       "kit-s": 13,

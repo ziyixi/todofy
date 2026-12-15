@@ -471,7 +471,7 @@ title = "The objective and key result editor"
 id = "gtd"
 title = "GTD: overview, completion and time"
 web = ["tasks/web/src/GtdPage.tsx", "tasks/web/src/gtd/*.tsx", "tasks/web/src/gtd.css", "tasks/web/src/gtd/gtd-time.css"]
-mac = ["tasks/mac/Sources/TasksApp/Planning/GtdPage.swift"]
+mac = ["tasks/mac/Sources/TasksApp/Planning/GtdPage.swift", "tasks/mac/Sources/TasksApp/Planning/GtdTime.swift"]
 
 [[screen.element]]
 id = "metrics"
@@ -479,15 +479,15 @@ title = "The metric strip in a card, per view (fixture gtdMetrics); planned coun
 
 [[screen.element]]
 id = "progress"
-title = "Task progress, each task with its steps done"
+title = "Task progress: each task's state, title, area line and last completed day; in Completion its steps done, opening to its steps"
 
 [[screen.element]]
 id = "completion"
-title = "Completion: completed per day and the completed list"
+title = "Completion: task progress by kind (Tasks & Steps, Tasks, Steps), completed by day or week, the completion history link; Overview shows four tasks, the chart and time allocation"
 
 [[screen.element]]
 id = "time"
-title = "Time: recorded, routines, work, personal, minutes per day"
+title = "Time: daily recorded time (a week's bars by area, a month's shaded calendar), time by task with its current estimate, routine time, the day's records"
 
 [[screen]]
 id = "settings"

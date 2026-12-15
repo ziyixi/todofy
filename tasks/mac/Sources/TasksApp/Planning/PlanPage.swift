@@ -30,6 +30,10 @@ struct PlanPage: View {
                     }, onClose: { reviewing = false })
                 }
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
+                // Under Review and Week alike, as the web's planning-reset-note.
+                Text("Unfinished commitments return to candidates on Sunday; those chosen in Plan on Saturday stay for next week.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .padding(.top, 2)
             }
             .pageColumn(Theme.boardWidth)
         }
@@ -42,22 +46,11 @@ struct PlanPage: View {
         Dictionary(model.plan.laneOrders.map { ($0.lane, $0.taskIds) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The header Focus shares: Plan, the planning week as "Week 50 · from Dec 6" and the time zone, and Refresh.
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
-                : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
-            Spacer(minLength: 8)
-            Button {
-                Task { await model.load(week: model.week) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(.kitIcon(size: 30))
-            .help("Refresh")
-            .accessibilityLabel("Refresh")
-            .disabled(model.loading)
-            .padding(.top, 4)
-        }
+        let week = model.week.isEmpty ? model.plan.weekStart : model.week
+        return PlanningHeader(title: "Plan", subtitle: week.isEmpty ? "" : TaskDates.planWeekLabel(week, today: model.today),
+                              timeZone: model.plan.timeZone.isEmpty ? app.timeZone : model.plan.timeZone, bottom: 0)
     }
 
     /// Review or Week, the area filter (Review only), a hint on dragging and Weekly review, whose checklist opens
@@ -69,7 +62,7 @@ struct PlanPage: View {
                 .fixedSize()
             if tab == "review" {
                 HStack(spacing: 4) {
-                    ForEach([("all", "All"), ("work", "Work"), ("personal", "Personal"), ("unassigned", "Not set")], id: \.0) { value, title in
+                    ForEach([("all", "All"), ("work", "Work"), ("personal", "Personal"), ("unassigned", "Unassigned")], id: \.0) { value, title in
                         FilterPill(title: title, selected: area == value, dot: value == "all" || value == "unassigned"
                             ? nil : AreaChip.color(value)) { area = value }
                     }
@@ -112,7 +105,7 @@ struct PlanPage: View {
                     ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
                 }
             }
-            ReviewLane(lane: "committed", title: "Committed this week", tasks: shown(lanes["committed"] ?? []),
+            ReviewLane(lane: "committed", title: "Committed", tasks: shown(lanes["committed"] ?? []),
                        laneTasks: lanes["committed"] ?? [], wide: true)
         }
     }
@@ -138,10 +131,6 @@ struct ReviewLane: View {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted).monospacedDigit()
                 Spacer(minLength: 0)
-                if wide, !compact {
-                    Text("Unfinished commitments return to candidates on Sunday")
-                        .font(.system(size: 11.5)).foregroundStyle(Palette.subtle).lineLimit(1)
-                }
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 10)
@@ -213,16 +202,27 @@ struct OutcomeCard: View {
                 meta
             }
             let busy = model.busy.contains(task.id) || app.busyIds.contains(task.id)
+            // As the web's card: Complete shows on hover (it stays in place, so nothing moves).
             CompleteButton(task: task, busy: busy, size: 16) {
                 Task { await app.complete(task) }
             }
-            // Start marks the task in progress, as the web's card does when it is ready.
-            if PlanLogic.ready(task, today: model.today) {
-                Button("Start") { Task { await model.updatePlanning(task, flags: ["active": true]) } }
-                    .buttonStyle(.kit(.secondary, small: true))
-                    .disabled(busy)
-                    .fixedSize()
-                    .accessibilityLabel("Start: \(task.title)")
+            .opacity(hover ? 1 : 0)
+        }
+        // Start marks a ready task in progress. As the web's card it shows on hover only, an accent word over the end
+        // of the title's first line, left of Complete, so at rest the title keeps the card's width.
+        .overlay(alignment: .topTrailing) {
+            if hover, PlanLogic.ready(task, today: model.today) {
+                let busy = model.busy.contains(task.id) || app.busyIds.contains(task.id)
+                Button { Task { await model.updatePlanning(task, flags: ["active": true]) } } label: {
+                    Text("Start").font(.system(size: 12)).foregroundStyle(Palette.accent)
+                        .padding(.leading, 14)
+                        .background(LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface],
+                                                   startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+                }
+                .buttonStyle(.kitBare)
+                .disabled(busy)
+                .accessibilityLabel("Start: \(task.title)")
+                .padding(.trailing, 29)
             }
         }
         .padding(.leading, 9)
@@ -276,7 +276,7 @@ struct OutcomeCard: View {
         }
         // The steps line both clients write (UiSpec.planCardSteps, fixtures/ui.json planCard), then the deadline.
         parts.append(Text(UiSpec.planCardSteps(steps.count, planned: steps.filter { planned.contains($0.id) }.count,
-                                               noArea: PlanLogic.effectiveArea(task, model.byId).isEmpty)))
+                                               noArea: PlanLogic.effectiveArea(task, model.byId) == "unassigned")))
         if !task.deadline.isEmpty {
             parts.append(Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
                 .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted))
@@ -857,12 +857,13 @@ private struct DayItem: View {
 struct AreaChip: View {
     let area: String
 
-    /// The area's edge colour on an outcome card (the web's --area-color).
+    /// The area's edge colour on an outcome card (the web's --area-color: --pc-area-work, --pc-area-personal, and the
+    /// line colour for none).
     static func color(_ area: String) -> Color {
         switch area {
-        case "work": Palette.hueBlueFg
-        case "personal": Palette.hueGreenFg
-        default: Palette.subtle
+        case "work": Palette.areaWork
+        case "personal": Palette.areaPersonal
+        default: Palette.line
         }
     }
 
