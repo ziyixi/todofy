@@ -17,6 +17,7 @@
  * Nothing here logs. Rows hold the owner's personal data (subjects, senders, domains); they leave the object only
  * through the owner API behind Access, and the masked text only to the selected model through Model Router.
  */
+import { MeteredStore } from '@ziyixi/worker-kit/store';
 import { effectiveLedgerRow } from './label-identity.ts';
 import { newEtag } from './ids.ts';
 import {
@@ -554,12 +555,7 @@ export const SCHEMA_V8: readonly string[] = [
   )`,
 ];
 
-export type Value = string | number | null | ArrayBuffer;
-
-export interface RowMeter {
-  read: number;
-  written: number;
-}
+export type { RowMeter, SqlValue as Value } from '@ziyixi/worker-kit/store';
 
 export interface LabelRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -719,12 +715,13 @@ const MIGRATIONS: readonly (readonly string[])[] = [
   SCHEMA_V13,
 ];
 
-export class Store {
-  private meter: RowMeter = { read: 0, written: 0 };
-  private readonly sql: SqlStorage;
-
+/**
+ * MailsortState's store on worker-kit's MeteredStore (the row meter, meta, the recent errors and the request log under
+ * its `rpc`, `response` and `at` columns).
+ */
+export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
-    this.sql = sql;
+    super(sql, { requestTtlMs: REQUEST_ID_TTL_MS, errorsKept: ERRORS_KEPT });
   }
 
   /**
@@ -828,79 +825,6 @@ export class Store {
   /** The stored schema version (0 for a new database whose meta table was just created). */
   schemaVersion(): number {
     return Number(this.getMeta('schema_version') ?? 0);
-  }
-
-  takeMeter(): RowMeter {
-    const taken = this.meter;
-    this.meter = { read: 0, written: 0 };
-    return taken;
-  }
-
-  addMeter(meter: RowMeter): void {
-    this.meter.read += meter.read;
-    this.meter.written += meter.written;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(
-    query: string,
-    params: readonly Value[],
-  ): { rows: T[]; written: number } {
-    const cursor = this.sql.exec<T>(query, ...params);
-    const rows = cursor.toArray();
-    this.meter.read += cursor.rowsRead;
-    this.meter.written += cursor.rowsWritten;
-    return { rows, written: cursor.rowsWritten };
-  }
-
-  all<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T[] {
-    return this.exec<T>(query, params).rows;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  one<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T | undefined {
-    return this.all<T>(query, ...params)[0];
-  }
-
-  run(query: string, ...params: Value[]): number {
-    return this.exec(query, params).written;
-  }
-
-  count(query: string, ...params: Value[]): number {
-    return this.one<{ n: number }>(query, ...params)?.n ?? 0;
-  }
-
-  // ---- meta ----------------------------------------------------------------------------------------------------------
-
-  getMeta(key: string): string | null {
-    return this.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key)?.value ?? null;
-  }
-
-  setMeta(key: string, value: string): void {
-    this.run(
-      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      key,
-      value,
-    );
-  }
-
-  deleteMeta(...keys: string[]): void {
-    for (const key of keys) this.run(`DELETE FROM meta WHERE key = ?`, key);
-  }
-
-  /** The newest few error codes (newest first). */
-  errors(): string[] {
-    try {
-      const value: unknown = JSON.parse(this.getMeta('recent_errors') ?? '[]');
-      return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-    } catch {
-      return [];
-    }
-  }
-
-  pushError(code: string): void {
-    const codes = [code, ...this.errors().filter((item) => item !== code)].slice(0, ERRORS_KEPT);
-    this.setMeta('recent_errors', JSON.stringify(codes));
   }
 
   // ---- usage -----------------------------------------------------------------------------------------------------------
@@ -1118,27 +1042,6 @@ export class Store {
       AND label_id NOT IN (SELECT source_id FROM label_aliases) ORDER BY create_time DESC, id DESC LIMIT 1`,
       messageId,
       gmailLabelId,
-    );
-  }
-
-  // ---- the request log (AIP-155) -------------------------------------------------------------------------------------------
-
-  request(requestId: string, now: number): { rpc: string; resource: string; response: string } | undefined {
-    return this.one<{ rpc: string; resource: string; response: string }>(
-      `SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`,
-      requestId,
-      now - REQUEST_ID_TTL_MS,
-    );
-  }
-
-  putRequest(requestId: string, rpc: string, resource: string, response: string, now: number): void {
-    this.run(
-      `INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`,
-      requestId,
-      rpc,
-      resource,
-      response,
-      now,
     );
   }
 
