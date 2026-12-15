@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -120,7 +121,7 @@ def bundle_of(intent: Intent) -> tuple[str, int]:
     return value["bundle_sha256"], value["bundle_bytes"]
 
 
-def encode(value: dict[str, str]) -> bytes:
+def encode(value: Mapping[str, object]) -> bytes:
     """Canonical bytes, as root writes its own files: sorted keys, no spaces, one newline."""
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
 

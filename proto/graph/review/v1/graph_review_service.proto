@@ -468,7 +468,7 @@ message ReviewItem {
   string document_title = 6 [(google.api.field_behavior) = REQUIRED];
   // The company whose filing it is; empty for any other document.
   string filer_name = 7 [(google.api.field_behavior) = REQUIRED];
-  // Up to 300 characters before the quote.
+  // Up to 1,200 characters before the quote.
   string untrusted_before = 8 [(google.api.field_behavior) = REQUIRED];
   // The quote, verbatim.
   string untrusted_verbatim_quote = 9 [(google.api.field_behavior) = REQUIRED];

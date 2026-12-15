@@ -212,6 +212,8 @@ enum Predicate {
   PREDICATE_SUPPORTS = 36;
   // The subject criticizes, overturns or opposes the object.
   PREDICATE_OPPOSES = 37;
+  // The subject won or was given the object award, prize, medal or honour.
+  PREDICATE_RECEIVES_AWARD = 38;
 }
 
 // Whether the evidence says the relation holds.
