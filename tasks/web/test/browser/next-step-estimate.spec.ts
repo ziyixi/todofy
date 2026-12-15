@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { choose, kitSelect, selectValue } from './kit';
 import { readFocus, stubPlanning, tasksToday } from './planning-stub';
 import { readTask } from './seed';
 
@@ -52,22 +53,20 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
       name: execution === 'step' ? 'Step details' : 'Task details',
       exact: true,
     });
-    const duration = details.getByRole('spinbutton', {
-      name: 'Duration (minutes)',
-      exact: true,
-    });
-    /** Writes an estimate in the open details and waits for them to close. */
-    const save = async (minutes: string) => {
-      await duration.fill(minutes);
+    // The estimate is picked from a list (fixtures/ui.json estimate), never typed.
+    const duration = kitSelect(details, 'Estimate');
+    /** Picks an estimate in the open details, saves and waits for them to close. */
+    const save = async (option: string) => {
+      await choose(page, duration, option);
       await details.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(details).toHaveCount(0);
     };
     await card.getByRole('button', { name: title, exact: true }).click();
     await expect(page.locator('dialog.plus-dialog')).toHaveCount(0);
-    await save('60');
+    await save('1h');
     expect(writes.map((write) => write.body)).toContainEqual(expect.objectContaining({ duration_minutes: 60 }));
     await card.getByRole('button', { name: title, exact: true }).click();
-    await expect(duration).toHaveValue('60');
+    await expect(selectValue(details, 'Estimate')).toHaveText('1h');
     await details.getByRole('button', { name: 'Close dialog', exact: true }).click();
 
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
@@ -77,12 +76,11 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
     );
     await expect(scheduled.locator('.planning-calendar-step-meta strong')).toHaveText('13:25');
     await scheduled.getByRole('button', { name: title, exact: true }).click();
-    await expect(duration).toHaveValue('60');
-    expect(await duration.evaluate((field: HTMLInputElement) => field.checkValidity())).toBe(true);
-    await save('47');
+    await expect(selectValue(details, 'Estimate')).toHaveText('1h');
+    await save('1h 30m');
     await expect(scheduled.locator('.planning-calendar-step-meta strong')).toHaveText('13:25');
     const after = await readTask(request, id);
-    expect(after.duration_minutes).toBe(47);
+    expect(after.duration_minutes).toBe(90);
     for (const field of ['kind', 'parent_id', 'planning_flags', 'due_date', 'due_datetime', 'due_timezone'] as const)
       expect(after[field]).toEqual(before[field]);
     const days = (await readFocus(today, today)).days as {

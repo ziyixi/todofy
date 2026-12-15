@@ -8,23 +8,45 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
 
   /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
 
+The whole run, and `--rollback`, holds the shared host lock (host.HOST_LOCK, created if missing), which the upgrade
+helper, the install and recovery hold for theirs: held elsewhere, the run is refused before any change
+(CONVERGE_HOST_BUSY), and a helper started meanwhile answers HOST_BUSY without touching anything. The run sets PATH to
+FIXED_PATH first, every program it runs gets that PATH alone (runner.command's fixed environment), and systemctl runs
+by its absolute path, its own calls and the observer profile's checks (observer_policy.py) alike.
+
 1. Checks that change nothing: root, the install's completion marker, the same profile, this bundle's own script, the
    accepted release's bundle (before any release, the install's own), and that each binary and unit file it would
    replace is the install's, the last converge's (recover.CONVERGE_MARKER) or this bundle's; anything else stops for
    review, and so do a K3s pin older than the running kubelet or more than one minor ahead of it, and K3s's unit or
-   configuration file when it is not the bundle's (the new K3s restarts on them). A host already on the bundle's
-   layout and pins, its Node's kubelet on the K3s pin, answers `already_converged` and changes nothing; a pinned K3s
-   binary whose Node the API cannot name stops (CONVERGE_CLUSTER_UNAVAILABLE) rather than being restarted again.
-2. Downloads the pinned builds the host lacks into a root-only directory, checking each SHA-256, and keeps there a copy
-   of every file it may change and the connector units' states: the host's original state, kept to the end.
-3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), lays down the slot layout and
-   units as a fresh install does (cluster.py) and moves the connector, new connection first: the target slot starts
-   with the pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot
-   marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the same way.
-4. Checks the connector is converged (the active slot and the upgrade watch `active`; a slot restarting once gets the
-   health check's time to come back), then replaces K3s last, on its one node: restart, then the API and the Node Ready
-   on the pinned kubelet version. A systemd that cannot say how K3s runs stops the run before K3s changes
-   (CONVERGE_K3S_INVOCATION_UNKNOWN).
+   configuration file when it is not the bundle's (the new K3s restarts on them). A connector pin below the newest
+   build root's committed history names, or at that version with another digest, stops for review the way the
+   upgrade helper refuses such a request (CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED,
+   CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED), and a history that is not root's 0600 file in the contract's form
+   stops too (CONVERGE_CONNECTOR_HISTORY_INVALID). A host already on the bundle's layout and pins, its Node's kubelet
+   on the K3s pin, answers `already_converged` and changes nothing; a pinned K3s binary whose Node the API cannot name
+   stops (CONVERGE_CLUSTER_UNAVAILABLE) rather than being restarted again. An upgrade helper still running after
+   HELPER_IDLE_SECONDS stops the run too (CONVERGE_UPGRADE_HELPER_RUNNING): run it again once the helper's run ended.
+2. Stops the upgrade watch (and lifts a start limit that stopped it or its helper), so no helper run changes the
+   connector from here until the run starts the watch again; a helper the watch started since the check answers
+   HOST_BUSY and exits, and one still running HELPER_IDLE_SECONDS later stops the run with the watch put back and
+   nothing else touched (CONVERGE_UPGRADE_HELPER_RUNNING). Only then it surveys the host
+   again for what it changes, downloads the pinned builds the host lacks into a root-only directory, checking each
+   SHA-256, and keeps there a copy of every file it may change and the connector units' states (the watch's as it was
+   before it stopped): the host's original state, kept to the end. A refusal or a failure before the copies are kept
+   only starts the watch again if it ran.
+3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), drops a run the helper left
+   pending with the binaries it kept in a slot (its next run would otherwise put back the slot that run started from),
+   lays down the slot layout and units as a fresh install does (cluster.py) and moves the connector, new connection
+   first: the target slot starts with the pinned build and passes the slot health check (connector_health.py, the
+   upgrade helper's gate) before the active-slot marker names it and the old unit stops. A changed slot unit moves the
+   connector to the other slot the same way; a kept slot runs alone (a candidate left running in the other slot
+   stops). The upgrade helper (a static binary) replaces an earlier Python one, its directories get their owners, and
+   once the watch runs again root's committed history names the pinned build and the protocol marker tells the release
+   daemon the host runs the upgrade bridge (contracts/connector-upgrade-v1).
+4. Checks the connector is converged (the active slot and the upgrade watch `active`, the other slot neither; a slot
+   restarting once gets the health check's time to come back), then replaces K3s last, on its one node: restart, then
+   the API and the Node Ready on the pinned kubelet version. A systemd that cannot say how K3s runs stops the run
+   before K3s changes (CONVERGE_K3S_INVOCATION_UNKNOWN).
 5. Checks the host is converged, records the pins and slot units it now runs (the converge marker), then drops the
    kept copies.
 
@@ -51,7 +73,7 @@ import signal
 import sqlite3
 import stat
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -59,16 +81,18 @@ from types import FrameType
 
 import binaries
 import cluster
-import connector_upgrade
+import connector_health
 import host
 import node_address
 import observer_policy
 import recover
-from runner import command
+from runner import FIXED_PATH, SYSTEMCTL, command
 
 from config import BootstrapError, checksum, load_bundle, read_json, require
 
 EVENT = "vps_host_converge"
+# The run's PATH (main sets it first; runner.command gives every child that PATH alone) and systemctl by its absolute
+# path (runner.FIXED_PATH, runner.SYSTEMCTL): nothing the session's own environment holds chooses a program it runs.
 # Root-only: the downloads, and the host's original files and unit states until the run ends.
 STATE = Path("/var/lib/personal-cloud/converge")
 CONNECTOR_UNITS = (
@@ -79,6 +103,14 @@ CONNECTOR_UNITS = (
 )
 RUNNING = frozenset({"active", "activating", "reloading"})
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+# How long an upgrade helper the watch started while this run holds the host lock gets to answer HOST_BUSY and exit.
+HELPER_IDLE_SECONDS = 15.0
+# The upgrade bridge's committed history against the bundle's connector pin (cluster.committed_order).
+HISTORY_CODES = {
+    "DOWNGRADE": "CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED",
+    "SHA_CONFLICT": "CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED",
+    "HISTORY_INVALID": "CONVERGE_CONNECTOR_HISTORY_INVALID",
+}
 PINNED = recover.PINNED
 # What the converge marker (recover.CONVERGE_MARKER) records, by name as SHA-256: the pinned builds and the slot units'
 # renderings, beside the bundle's.
@@ -119,7 +151,7 @@ class Host:
     k3s: bool  # K3s is the pinned build
     connector: bool  # the connector that runs (the single unit's, or the active slot's) is the pinned build
     compat: bool  # the compatibility copy beside the slots is the pinned build
-    layout: bool  # the slots' env files and the upgrade helper are the bundle's
+    layout: bool  # the slots' env files, the upgrade helper and the bridge's marker and history are the bundle's
     outdated_units: frozenset[str]  # the slot units whose file is absent or an earlier rendering than the bundle's
     units: bool  # the active slot and the upgrade watch are enabled and running, and no single unit file is left
     policy: bool  # the observer AppArmor profile is this release's
@@ -151,6 +183,10 @@ def slot_unit(slot: str) -> str:
     return "cloudflared-platform@" + slot + ".service"
 
 
+def other_slot(slot: str) -> str:
+    return "b" if slot == "a" else "a"
+
+
 def pin(versions: dict, name: str) -> str:
     return versions[name]["linux_amd64_sha256"]
 
@@ -165,7 +201,7 @@ def slot_unit_text(bundle: Path, name: str) -> bytes:
 
 
 def answer(verb: str, unit: str) -> str:
-    return command(["systemctl", verb, unit], timeout=30, check=False).stdout.decode(errors="replace").strip()
+    return command([SYSTEMCTL, verb, unit], timeout=30, check=False).stdout.decode(errors="replace").strip()
 
 
 def running(unit: str) -> bool:
@@ -187,11 +223,17 @@ def settled(unit: str, wait: float) -> str:
     return found
 
 
+def helper_idle() -> bool:
+    """No upgrade helper runs. One still starting (`activating`: a oneshot's run) gets HELPER_IDLE_SECONDS: while this
+    run holds the host lock, a helper its watch starts answers HOST_BUSY and exits at once."""
+    return settled(cluster.HELPER_SERVICE, HELPER_IDLE_SECONDS) not in RUNNING
+
+
 def k3s_run() -> tuple[str, str]:
     """K3s's current run as systemd names it: its InvocationID, new at each start ("" before the first), and its
     ActiveState. A systemd that does not answer stops the caller (CONVERGE_K3S_INVOCATION_UNKNOWN): no step guesses
     whether K3s started."""
-    argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+    argv = [SYSTEMCTL, "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
     try:
         output = command(argv, timeout=30).stdout.decode(errors="replace")
     except BootstrapError:
@@ -260,6 +302,14 @@ def prepared(installed: Path, bundle: Path, timeout: float) -> Run:
     require(Path(__file__).resolve() == (bundle / "installer/converge.py").resolve(), "CONVERGE_SCRIPT_NOT_IN_BUNDLE")
     current_release(installed, bundle, public)
     require(not host.real_path(STATE).exists(), "CONVERGE_PREVIOUS_RUN_INCOMPLETE")
+    # The upgrade helper moves the connector too and holds the host lock for its whole run, so a run of its own finds
+    # the lock taken (CONVERGE_HOST_BUSY); one running now holds no lock (an earlier helper's run). The watch stops
+    # before the run surveys what it changes (quiet_helper).
+    require(helper_idle(), "CONVERGE_UPGRADE_HELPER_RUNNING")
+    # A connector the upgrade bridge committed above the pin stays: putting the pin in place would go back, which the
+    # helper refuses too (the same check, on contracts/connector-upgrade-v1's history cases).
+    order = cluster.committed_order(cluster.pinned_build(bundle))
+    require(not order, HISTORY_CODES.get(order, "CONVERGE_CONNECTOR_HISTORY_INVALID"))
     recover.transport_credential()
     return Run(
         installed=installed,
@@ -318,6 +368,16 @@ def k3s_configuration(bundle: Path) -> None:
             )
 
 
+def reviewed(run: Run, found: Host) -> None:
+    """The refusals that read only what changes: K3s's step and its unit and configuration when K3s changes, the
+    observer profile when it changes."""
+    if not found.k3s:
+        supported_k3s_step(run)
+        k3s_configuration(run.bundle)
+    if not found.policy:
+        observer_policy.preflight(run.bundle)
+
+
 def supported_k3s_step(run: Run) -> None:
     """Before any change, read only: the pin is the running kubelet's minor or the next one, never older. Kubernetes
     supports neither a skipped minor nor a downgrade, and a run never takes K3s back once its new build started."""
@@ -363,8 +423,12 @@ def single_unit(run: Run) -> bool:
 
 
 def layout_current(bundle: Path) -> bool:
-    """Whether the slots' env files and the upgrade helper are the bundle's."""
-    return all(same(path, content) for path, content in cluster.slot_files(bundle, base()).items())
+    """Whether the slots' env files and the upgrade helper are the bundle's, no earlier helper is left, the helper left
+    no run pending and nothing in a slot (cluster.helper_settled), and the bridge's marker and committed history are
+    the bundle's (cluster.bridge_current)."""
+    files = all(same(path, content) for path, content in cluster.slot_files(bundle, base()).items())
+    retired = any(host.real_path(base() / name).exists() for name in cluster.RETIRED_HELPERS)
+    return files and not retired and cluster.helper_settled(base()) and cluster.bridge_current(bundle)
 
 
 def outdated_units(run: Run) -> frozenset[str]:
@@ -384,16 +448,22 @@ def outdated_units(run: Run) -> frozenset[str]:
 
 
 def units_current(slot: str | None, single: bool, wait: float) -> bool:
-    """The active slot and the upgrade watch enabled and `active`: a slot still starting, or restarting after it
-    exited (`activating`, which the health check's wait counts as running), has not converged. Such a unit is asked
-    again for up to `wait` seconds: after a change, the slot health check's time, so one restart of a healthy slot
-    never rolls the run back; before any change none, as a converged host taken for an unconverged one only has the
-    run's steps leave it as it is."""
+    """The active slot and the upgrade watch enabled and `active`, and the other slot neither (a candidate an upgrade
+    helper's run left running when it was cut off): a slot still starting, or restarting after it exited
+    (`activating`, which the health check's wait counts as running), has not converged. Such a unit is asked again for
+    up to `wait` seconds: after a change, the slot health check's time, so one restart of a healthy slot never rolls
+    the run back; before any change none, as a converged host taken for an unconverged one only has the run's steps
+    leave it as it is."""
     if slot is None or single:
         return False
-    return all(
-        answer("is-enabled", unit) == "enabled" and settled(unit, wait) == "active"
-        for unit in (slot_unit(slot), recover.UPGRADE_WATCH)
+    other = slot_unit(other_slot(slot))
+    return (
+        answer("is-enabled", other) != "enabled"
+        and not running(other)
+        and all(
+            answer("is-enabled", unit) == "enabled" and settled(unit, wait) == "active"
+            for unit in (slot_unit(slot), recover.UPGRADE_WATCH)
+        )
     )
 
 
@@ -432,7 +502,12 @@ def changed_files(bundle: Path, before: Host) -> list[Path]:
         root / "active-slot",
         *(root / "slots" / slot / "cloudflared" for slot, _ in cluster.SLOT_PORTS),
         *cluster.slot_files(bundle, root),
+        *(root / name for name in cluster.RETIRED_HELPERS),
         *(cluster.SYSTEMD / name for name in cluster.SLOT_UNITS),
+        cluster.committed_history(),
+        cluster.protocol_marker(),
+        cluster.run_state(),
+        *cluster.helper_leftovers(root),
         recover.CONVERGE_MARKER,
     ]
     if not before.k3s:
@@ -445,7 +520,8 @@ def changed_files(bundle: Path, before: Host) -> list[Path]:
 def directories() -> list[Path]:
     """The directories the run may create, parents first."""
     root = base()
-    return [STATE.parent, cluster.UPGRADE_CONTROL, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
+    control = [cluster.UPGRADE_CONTROL, *(cluster.UPGRADE_CONTROL / name for name, *_ in cluster.UPGRADE_DIRECTORIES)]
+    return [STATE.parent, *control, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
 
 
 def record(snapshot: dict) -> None:
@@ -453,7 +529,8 @@ def record(snapshot: dict) -> None:
 
 
 def keep(paths: list[Path], snapshot: dict) -> dict:
-    """A root-only copy of each file the run may change (or a note that it was absent) and the units' states."""
+    """A root-only copy of each file the run may change (or a note that it was absent) and the units' states; a state
+    the snapshot already holds (the upgrade watch's before quiet_helper stopped it) stays."""
     kept = STATE / "original"
     kept.mkdir(mode=0o700)
     files: list[dict] = []
@@ -467,7 +544,8 @@ def keep(paths: list[Path], snapshot: dict) -> dict:
         shutil.copyfile(found, kept / str(number))
         mode, uid, gid = stat.S_IMODE(attributes.st_mode), attributes.st_uid, attributes.st_gid
         files.append({"path": str(path), "copy": str(number), "mode": mode, "uid": uid, "gid": gid})
-    snapshot = {**snapshot, "files": files, "units": {unit: unit_state(unit) for unit in CONNECTOR_UNITS}}
+    units = {unit: unit_state(unit) for unit in CONNECTOR_UNITS} | snapshot["units"]
+    snapshot = {**snapshot, "files": files, "units": units}
     record(snapshot)
     return snapshot
 
@@ -510,7 +588,7 @@ def discard(created: list[str], *, completed: bool = False) -> None:
 
 
 def healthy(slot: str, timeout: float) -> None:
-    ok, reason = connector_upgrade.wait_slot_healthy(slot, timeout=timeout, is_active_fn=running)
+    ok, reason = connector_health.wait_slot_healthy(slot, timeout=timeout, is_active_fn=running)
     require(ok, "CONVERGE_SLOT_" + reason)
 
 
@@ -520,14 +598,14 @@ def switch(old: str, slot: str, content: bytes, timeout: float) -> None:
     (an earlier build) never answers the health check for the new one."""
     root = base()
     cluster.slot_binary(root, slot, content)
-    command(["systemctl", "restart", slot_unit(slot)], timeout=45, check=False)
+    command([SYSTEMCTL, "restart", slot_unit(slot)], timeout=45, check=False)
     healthy(slot, timeout)
     event("connector", "slot_" + slot + "_healthy")
     cluster.activate_slot(root, slot)
     # The compatibility copy follows the active slot, as the upgrade helper keeps it.
     host.write_file(binaries.CONNECTOR, content, mode=0o755, replace=True)
-    command(["systemctl", "enable", slot_unit(slot)], timeout=30)
-    command(["systemctl", "disable", "--now", old], timeout=45)
+    command([SYSTEMCTL, "enable", slot_unit(slot)], timeout=30)
+    command([SYSTEMCTL, "disable", "--now", old], timeout=45)
     healthy(slot, timeout)
     event("connector", "slot_" + slot + "_alone")
 
@@ -536,37 +614,65 @@ def retire_single_unit() -> None:
     """A single unit's file goes once a slot runs alone; a fresh install never writes one."""
     path = host.real_path(single_unit_path())
     if path.exists():
-        command(["systemctl", "disable", "--now", recover.LEGACY_CONNECTOR], timeout=45)
+        command([SYSTEMCTL, "disable", "--now", recover.LEGACY_CONNECTOR], timeout=45)
         path.unlink()
-        command(["systemctl", "daemon-reload"])
+        command([SYSTEMCTL, "daemon-reload"])
+
+
+def quiet_helper() -> None:
+    """No upgrade helper run from here until the connector step starts the watch again (or a refusal or rollback puts
+    its state back): the watch stops, a watch or helper its start limit stopped may start again, and a helper that
+    runs now (one the watch started since the run's check) stops the run before it surveys or keeps anything, so no
+    rollback ever puts files back under a helper that runs."""
+    command([SYSTEMCTL, "stop", recover.UPGRADE_WATCH], timeout=30, check=False)
+    command([SYSTEMCTL, "reset-failed", cluster.HELPER_SERVICE, recover.UPGRADE_WATCH], timeout=30, check=False)
+    require(helper_idle(), "CONVERGE_UPGRADE_HELPER_RUNNING")
+
+
+def watch_back(watch: dict[str, bool]) -> list[str]:
+    """The upgrade watch as it was before quiet_helper stopped it, after a refusal or failure before the run kept its
+    copies: started again when it ran (its enablement never changed). Answers what did not come back."""
+    remaining: list[str] = []
+    if watch["active"]:
+        start = partial(command, [SYSTEMCTL, "start", recover.UPGRADE_WATCH], timeout=30)
+        attempt(start, recover.UPGRADE_WATCH, remaining)
+    return remaining
 
 
 def connector(run: Run, before: Host, source: Path) -> str:
     """The slot layout and units as a fresh install lays them, then the pinned build running alone in the active slot,
-    which it answers."""
+    which it answers. The upgrade watch has not run since quiet_helper, so no helper run changes the host under it."""
     cluster.slot_layout(run.bundle, base())
+    # A run the helper left pending would put back the slot it started from on its next run.
+    cluster.settle_helper(base())
     # Each slot unit file there was reviewed (outdated_units): the install's, the last converge's or the bundle's.
     cluster.slot_units(run.bundle, str(binaries.CONNECTOR), replace=True)
-    command(["systemctl", "daemon-reload"])
+    command([SYSTEMCTL, "daemon-reload"])
     content = pinned(source, pin(run.versions, "cloudflared"))
     if before.slot is None:
         slot = "a"
         switch(recover.LEGACY_CONNECTOR, slot, content, run.timeout)
     elif not before.connector or TEMPLATE in before.outdated_units:
         # A new build or a changed slot unit starts in the other slot; the active one keeps running until then.
-        slot = "b" if before.slot == "a" else "a"
+        slot = other_slot(before.slot)
         switch(slot_unit(before.slot), slot, content, run.timeout)
     else:
         slot = before.slot
-        command(["systemctl", "enable", "--now", slot_unit(slot)], timeout=45)
+        command([SYSTEMCTL, "enable", "--now", slot_unit(slot)], timeout=45)
         healthy(slot, run.timeout)
+        # The active slot runs alone: a candidate a cut-off helper run left in the other one stops.
+        other = slot_unit(other_slot(slot))
+        if answer("is-enabled", other) == "enabled" or running(other):
+            command([SYSTEMCTL, "disable", "--now", other], timeout=45)
         if not before.compat:
             host.write_file(binaries.CONNECTOR, content, mode=0o755, replace=True)
-    command(["systemctl", "enable", recover.UPGRADE_WATCH], timeout=30)
+    command([SYSTEMCTL, "enable", recover.UPGRADE_WATCH], timeout=30)
     # A changed watch restarts on its new file; an unchanged one only starts if it was not running.
     verb = "restart" if recover.UPGRADE_WATCH in before.outdated_units else "start"
-    command(["systemctl", verb, recover.UPGRADE_WATCH], timeout=30)
+    command([SYSTEMCTL, verb, recover.UPGRADE_WATCH], timeout=30)
     retire_single_unit()
+    # The pinned build runs alone and the watch runs: the bridge may take requests from here.
+    cluster.bridge(run.bundle)
     return slot
 
 
@@ -604,7 +710,7 @@ def replace_k3s(run: Run, staged: Path, snapshot: dict) -> None:
     host.write_file(cluster.BINARY, content, mode=0o755, replace=True)
     snapshot["k3s_invocation"] = k3s_run()[0]
     record(snapshot)
-    command(["systemctl", "restart", "k3s.service"], timeout=120)
+    command([SYSTEMCTL, "restart", "k3s.service"], timeout=120)
     k3s_ready(run.node, run.versions["k3s"]["version"])
 
 
@@ -680,13 +786,13 @@ def units_back(states: dict[str, dict[str, bool]], remaining: list[str]) -> None
     """Units that ran start first, then the ones the run started stop, then each unit's enablement as it was."""
     for unit, state in states.items():
         if state["active"]:
-            attempt(partial(command, ["systemctl", "start", unit], timeout=45), unit, remaining)
+            attempt(partial(command, [SYSTEMCTL, "start", unit], timeout=45), unit, remaining)
     for unit, state in states.items():
         if not state["active"]:
-            attempt(partial(command, ["systemctl", "stop", unit], timeout=45, check=False), unit, remaining)
+            attempt(partial(command, [SYSTEMCTL, "stop", unit], timeout=45, check=False), unit, remaining)
     for unit, state in states.items():
         verb = "enable" if state["enabled"] else "disable"
-        attempt(partial(command, ["systemctl", verb, unit], timeout=30, check=False), unit, remaining)
+        attempt(partial(command, [SYSTEMCTL, verb, unit], timeout=30, check=False), unit, remaining)
 
 
 def k3s_kept(snapshot: dict) -> bool:
@@ -723,7 +829,7 @@ def pinned_k3s(snapshot: dict) -> None:
     for review as it is."""
     node, version = snapshot["node"], snapshot["k3s_version"]
     if not started_since(snapshot.get("k3s_invocation")):
-        command(["systemctl", "restart", "k3s.service"], timeout=120, check=False)
+        command([SYSTEMCTL, "restart", "k3s.service"], timeout=120, check=False)
     k3s_ready(node, version)
 
 
@@ -756,7 +862,7 @@ def restore(snapshot: dict) -> tuple[list[str], bool]:
     kept = [item for item in files if item["copy"] is not None]
     for item in kept:
         attempt(partial(put_back, item), item["path"], remaining)
-    attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
+    attempt(partial(command, [SYSTEMCTL, "daemon-reload"]), "daemon-reload", remaining)
     units_back(snapshot["units"], remaining)
     for item in files:
         if item["copy"] is None:
@@ -764,7 +870,7 @@ def restore(snapshot: dict) -> tuple[list[str], bool]:
     for directory in reversed(snapshot["directories"]):
         if Path(directory) != STATE.parent:
             shutil.rmtree(directory, ignore_errors=True)
-    attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
+    attempt(partial(command, [SYSTEMCTL, "daemon-reload"]), "daemon-reload", remaining)
     k3s = attempt(partial(k3s_kept, snapshot), str(cluster.BINARY), remaining) is True
     if k3s:
         attempt(partial(record_kept_k3s, snapshot), str(recover.CONVERGE_MARKER), remaining)
@@ -786,31 +892,46 @@ def failure(error: BaseException) -> str:
 
 
 def converge(
-    installed: str | Path, bundle: str | Path, *, timeout: float = connector_upgrade.DEFAULT_READY_TIMEOUT
+    installed: str | Path, bundle: str | Path, *, timeout: float = connector_health.DEFAULT_READY_TIMEOUT
 ) -> dict[str, object]:
     run = prepared(Path(installed), Path(bundle), timeout)
-    before = survey(run, first=True)
-    if before.converged():
-        return {"event": EVENT, "status": "already_converged", "slot": before.slot}
-    if not before.k3s:
-        supported_k3s_step(run)
-        k3s_configuration(run.bundle)
-    if not before.policy:
-        observer_policy.preflight(run.bundle)
+    # Read only: a converged host answers with nothing changed, its upgrade watch included.
+    first = survey(run, first=True)
+    if first.converged():
+        return {"event": EVENT, "status": "already_converged", "slot": first.slot}
+    reviewed(run, first)
     created = [str(path) for path in directories() if not host.real_path(path).exists()]
-    snapshot = {"schema_version": 1, "node": run.node, "directories": created, "files": [], "units": {}}
+    # The watch's state before quiet_helper stops it, in the snapshot from the first: any rollback starts it again.
+    watch = unit_state(recover.UPGRADE_WATCH)
+    snapshot = {
+        "schema_version": 1,
+        "node": run.node,
+        "directories": created,
+        "files": [],
+        "units": {recover.UPGRADE_WATCH: watch},
+    }
     try:
         if str(STATE.parent) in created:
             host.directory(STATE.parent, mode=0o755)
         host.directory(STATE, mode=0o700)
         record(snapshot)
+        quiet_helper()
+        # What the run changes, surveyed with no helper run: none starts until the connector step starts the watch.
+        before = survey(run, first=True)
+        if (before.k3s, before.policy) != (first.k3s, first.policy):
+            # The helper changes neither; were either changed since, it is reviewed again.
+            reviewed(run, before)
         staged = stage(run.versions, before)
         snapshot = keep(changed_files(run.bundle, before), snapshot)
-    except BaseException:
+    except BaseException as error:
         quiet()
-        # Nothing changed but the working directory; one that cannot go only stops the next run until --rollback.
+        # Nothing changed but the stopped watch and the working directory; a directory that cannot go only stops the
+        # next run until --rollback.
         with contextlib.suppress(OSError):
             discard(created)
+        remaining = watch_back(watch)
+        if remaining:
+            raise Undone(failure(error), remaining) from error
         raise
     try:
         event("originals", "kept")
@@ -871,9 +992,23 @@ def interrupted(signum: int, frame: FrameType | None) -> None:
     raise BootstrapError("CONVERGE_INTERRUPTED")
 
 
+@contextlib.contextmanager
+def held() -> Iterator[None]:
+    """The shared host lock (host.HOST_LOCK) for the whole run, a rollback's too, created first if the host has none.
+    The upgrade helper, the install and recovery hold it for theirs, so none of them changes the connector or K3s while
+    this run does; held elsewhere, the run is refused before any change (CONVERGE_HOST_BUSY). The helper never waits
+    for the lock (it answers HOST_BUSY at once) and the run waits at most HELPER_IDLE_SECONDS for a helper to exit, so
+    neither can wait on the other for good."""
+    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    host.ensure_host_lock()
+    with host.host_lock("CONVERGE_HOST_BUSY"):
+        yield
+
+
 def outcome(args: argparse.Namespace) -> dict[str, object]:
     try:
-        return rollback() if args.rollback else converge(args.installed_bundle, args.bundle)
+        with held():
+            return rollback() if args.rollback else converge(args.installed_bundle, args.bundle)
     except Undone as error:
         k3s = K3S_KEPT if error.k3s_kept else {}
         if not error.remaining:
@@ -887,6 +1022,7 @@ def outcome(args: argparse.Namespace) -> dict[str, object]:
 
 
 def main() -> int:
+    os.environ["PATH"] = FIXED_PATH
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--installed-bundle", type=Path)
     parser.add_argument("--bundle", type=Path)

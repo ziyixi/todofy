@@ -151,8 +151,9 @@ class ObserverPolicyTests(unittest.TestCase):
         self.assertEqual(
             commands.call_args_list,
             [
-                call(["systemctl", "is-active", "--quiet", "apparmor.service"]),
-                call(["systemctl", "is-enabled", "--quiet", "apparmor.service"]),
+                # By its absolute path: a converge reaches these checks too (contracts/connector-upgrade-v1 rule 9).
+                call(["/usr/bin/systemctl", "is-active", "--quiet", "apparmor.service"]),
+                call(["/usr/bin/systemctl", "is-enabled", "--quiet", "apparmor.service"]),
                 call(
                     [
                         str(policy.PARSER),

@@ -12,7 +12,12 @@ tunnel). Then:
 5. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
    then change nothing (pre_ab_host.py);
-6. the connector's A/B upgrade must switch slots on a good build and roll back a failing one.
+6. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
+   standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
+   gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
+   conflicting builds and unsafe request files, answer HOST_BUSY (changing nothing) while the shared host lock is held
+   or a converge is in progress, and the bundle's converge must be refused while the drill holds that lock and refuse
+   its own connector pin once the helper committed later builds.
 
 Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
 that one route (fake_router.py) over HTTPS on the node address the synthetic settings name.
@@ -41,13 +46,13 @@ import sys
 import tempfile
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import connector_bridge
 import fake_router
 import fake_storage
 import pre_ab_host
@@ -67,7 +72,6 @@ CONNECTOR_UNIT = "cloudflared-platform@a.service"
 LEGACY_CONNECTOR = Path("/etc/systemd/system/cloudflared-platform.service")
 DROP_IN = Path("/etc/systemd/system") / (CONNECTOR_UNIT + ".d") / "clean-host-drill.conf"
 TEMPLATE_DROP_IN = Path("/etc/systemd/system/cloudflared-platform@.service.d/clean-host-drill.conf")
-UPGRADE_DROP_IN = Path("/etc/systemd/system/cloudflared-platform-upgrade.service.d/clean-host-drill.conf")
 DROP_IN_TEXT = """# Clean-host drill only: a synthetic connector token opens no tunnel, so the unit runs a placeholder.
 [Service]
 Type=simple
@@ -314,167 +318,20 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
     return {"tables": len(tables), "objects": outcome.get("objects")}
 
 
-def _mock_connector_script(*, ready_status: int, ha_connections: int) -> bytes:
-    return (
-        "#!/usr/bin/python3\n"
-        "import os\n"
-        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
-        'host, port = os.environ["METRICS_ADDR"].rsplit(":", 1)\n'
-        "class H(BaseHTTPRequestHandler):\n"
-        "    def do_GET(self):\n"
-        '        if self.path == "/ready":\n'
-        f"            self.send_response({ready_status})\n"
-        "            self.end_headers()\n"
-        '            self.wfile.write(b"ok" if ' + str(ready_status) + ' == 200 else b"not ready")\n'
-        '        elif self.path == "/metrics":\n'
-        "            self.send_response(200)\n"
-        "            self.end_headers()\n"
-        f'            self.wfile.write(b"cloudflared_tunnel_ha_connections {ha_connections}\\n")\n'
-        "        else:\n"
-        "            self.send_response(404)\n"
-        "            self.end_headers()\n"
-        "    def log_message(self, *args):\n"
-        "        pass\n"
-        "HTTPServer((host, int(port)), H).serve_forever()\n"
-    ).encode("utf-8")
-
-
-def _wait_upgrade_status(status_file: Path, expected_sha: str, *, timeout: float = 30.0) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if status_file.is_file():
-            try:
-                doc = json.loads(status_file.read_text(encoding="utf-8"))
-            except ValueError:
-                doc = {}
-            if isinstance(doc, dict) and doc.get("sha256") == expected_sha:
-                return doc
-        time.sleep(0.5)
-    fail("CONNECTOR_UPGRADE_STATUS_TIMEOUT")
-
-
 def _unit_active(unit: str) -> bool:
     result = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=15, check=False)
     return result.returncode == 0 and result.stdout.strip() == "active"
 
 
-def _wait_upgrade_idle(*, timeout: float = 15.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        result = subprocess.run(
-            ["systemctl", "is-active", "cloudflared-platform-upgrade.service"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        if result.stdout.strip() not in {"active", "activating", "deactivating"}:
-            return
-        time.sleep(0.2)
-    fail("CONNECTOR_UPGRADE_SERVICE_STUCK")
-
-
 def converge_drill(bundle: Path) -> dict:
     """The owner converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
-    placeholder again, as the A/B upgrade drill expects."""
+    placeholder again, as the upgrade bridge's drill expects."""
     result = pre_ab_host.converge_drill(bundle, DROP_IN)
     DROP_IN.write_text(DROP_IN_TEXT)
     subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
     subprocess.run(["systemctl", "restart", CONNECTOR_UNIT], check=True, timeout=60)
     require(_unit_active(CONNECTOR_UNIT), "CONNECTOR_SLOT_A_NOT_ACTIVE")
     return result
-
-
-def connector_ab_upgrade_drill() -> dict:
-    """Exercise host connector A/B upgrade via systemd .path: good rollout (a->b) and bad-binary rollback (b->a)."""
-    good_bin = _mock_connector_script(ready_status=200, ha_connections=4)
-    bad_bin = _mock_connector_script(ready_status=503, ha_connections=0)
-    good_sha = hashlib.sha256(good_bin).hexdigest()
-    bad_sha = hashlib.sha256(bad_bin).hexdigest()
-    payloads = {
-        "/cloudflared/2026.9.1/cloudflared-linux-amd64": good_bin,
-        "/cloudflared/2026.9.2/cloudflared-linux-amd64": bad_bin,
-    }
-
-    class ReleaseHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            body = payloads.get(self.path)
-            if body is None:
-                self.send_response(404)
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_args: object) -> None:
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), ReleaseHandler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    port = server.server_address[1]
-    base_dir = Path("/usr/local/libexec/personal-cloud")
-    control_dir = Path("/var/lib/personal-cloud/connector-upgrade")
-    request_file = control_dir / "request.json"
-    status_file = control_dir / "status.json"
-    try:
-        UPGRADE_DROP_IN.parent.mkdir(parents=True, exist_ok=True)
-        UPGRADE_DROP_IN.write_text(
-            "[Service]\n"
-            + f"Environment=CONNECTOR_UPGRADE_SOURCE_ORIGIN=http://127.0.0.1:{port}\n"
-            + "Environment=CONNECTOR_UPGRADE_READY_TIMEOUT=8\n"
-            + "Environment=CONNECTOR_UPGRADE_POLL_INTERVAL=0.5\n"
-        )
-        subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
-        require(_unit_active("cloudflared-platform@a.service"), "CONNECTOR_SLOT_A_NOT_ACTIVE")
-        require(_unit_active("cloudflared-platform-upgrade.path"), "CONNECTOR_UPGRADE_PATH_NOT_ACTIVE")
-        require(
-            not LEGACY_CONNECTOR.exists() and not _unit_active(LEGACY_CONNECTOR.name), "CONNECTOR_LEGACY_UNIT_PRESENT"
-        )
-
-        # 1. Good upgrade: a -> b via .path trigger.
-        request_file.write_text(json.dumps({"version": "2026.9.1", "sha256": good_sha}) + "\n", encoding="utf-8")
-        good_status = _wait_upgrade_status(status_file, good_sha)
-        require(
-            good_status.get("outcome") == "switched" and good_status.get("active_slot") == "b",
-            "CONNECTOR_GOOD_UPGRADE_FAILED",
-        )
-        require(_unit_active("cloudflared-platform@b.service"), "CONNECTOR_SLOT_B_NOT_ACTIVE")
-        require(not _unit_active("cloudflared-platform@a.service"), "CONNECTOR_SLOT_A_STILL_ACTIVE")
-        require((base_dir / "active-slot").read_text(encoding="utf-8").strip() == "b", "CONNECTOR_ACTIVE_SLOT_MISMATCH")
-        require(
-            hashlib.sha256((base_dir / "cloudflared").read_bytes()).hexdigest() == good_sha, "CONNECTOR_COMPAT_STALE"
-        )
-
-        # 2. Bad binary rollback: wait for upgrade unit to settle, remove slot a placeholder, then trigger bad rollout.
-        _wait_upgrade_idle()
-        DROP_IN.unlink(missing_ok=True)
-        subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
-        request_file.write_text(json.dumps({"version": "2026.9.2", "sha256": bad_sha}) + "\n", encoding="utf-8")
-        bad_status = _wait_upgrade_status(status_file, bad_sha)
-        require(
-            bad_status.get("outcome") == "rolled_back"
-            and bad_status.get("active_slot") == "b"
-            and bad_status.get("failed_slot") == "a",
-            "CONNECTOR_BAD_UPGRADE_NOT_ROLLED_BACK",
-        )
-        require(_unit_active("cloudflared-platform@b.service"), "CONNECTOR_SLOT_B_LOST_ON_ROLLBACK")
-        require(not _unit_active("cloudflared-platform@a.service"), "CONNECTOR_FAILED_SLOT_A_STILL_ACTIVE")
-        require(
-            (base_dir / "active-slot").read_text(encoding="utf-8").strip() == "b", "CONNECTOR_ROLLBACK_SLOT_MISMATCH"
-        )
-        require(not (base_dir / "slots/a/cloudflared").exists(), "CONNECTOR_BAD_BINARY_NOT_REMOVED")
-        require(
-            hashlib.sha256((base_dir / "cloudflared").read_bytes()).hexdigest() == good_sha,
-            "CONNECTOR_COMPAT_CORRUPTED",
-        )
-        return {"switched_to": "b", "rolled_back_from": "a"}
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-        server.server_close()
 
 
 def diagnostics(namespace: str) -> None:
@@ -560,8 +417,7 @@ def drill(work: Path, source_bundle: Path) -> dict:
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
         log({"phase": "pre_ab_converge", **converge_drill(bundle)})
-        connector_drill = connector_ab_upgrade_drill()
-        log({"phase": "connector_ab_upgrade", **connector_drill})
+        log({"phase": "connector_upgrade_bridge", **connector_bridge.drill(bundle, DROP_IN)})
     except BaseException:
         diagnostics(namespace)
         raise
@@ -586,7 +442,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         log(drill(args.work, args.bundle))
-    except (DrillError, pre_ab_host.ConvergeDrillError) as error:
+    except (DrillError, pre_ab_host.ConvergeDrillError, connector_bridge.BridgeDrillError) as error:
         log({"status": "failed", "code": str(error)})
         return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
