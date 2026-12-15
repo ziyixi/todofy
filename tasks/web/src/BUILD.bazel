@@ -1065,6 +1065,7 @@ js_library(
         ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],

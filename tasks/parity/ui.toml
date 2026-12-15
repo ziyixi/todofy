@@ -438,21 +438,15 @@ mac = [
 
 [[screen.element]]
 id = "year"
-title = "The year switch beside the page title"
-todo = "web"
-why = "the web puts the year in its own toolbar"
+title = "The year switch beside the page title; Manage goals (with Edit key result) then Refresh on the right"
 
 [[screen.element]]
 id = "results"
-title = "Key results as a row of cards with progress rings"
-todo = "web"
-why = "the web chooses a key result from a select"
+title = "Key results as a row of cards with progress rings (an outcome's milestones, else its kind's icon)"
 
 [[screen.element]]
 id = "support"
-title = "Tasks supporting this goal, each with its stage"
-todo = "web"
-why = "web related tasks carry no stage"
+title = "Tasks supporting this goal with their count, each with its Review lane stage (Committed, This week)"
 
 [[screen.element]]
 id = "notes"

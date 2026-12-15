@@ -1,31 +1,23 @@
 import type { ReactNode } from 'react';
-import { Check, Circle, ExternalLink } from 'lucide-react';
+import { Check, Circle, ExternalLink, SquarePen } from 'lucide-react';
 import { Checkbox } from '@ziyixi/ui-kit';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema, type KeyResult } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import DescriptionMarkdown from './DescriptionMarkdown';
 import { goalDate } from './GoalProgress';
 
-// feature: goals.milestones
-// ui: goals/milestones
-export function GoalDefinition({
+/** The objective above the result's title, its Source link, and Edit key result beside the title. */
+function GoalHeading({
   goal,
   objectiveTitle,
-  timeZone,
-  saving,
-  onUpdate,
-  children,
+  onEdit,
 }: {
   goal: KeyResult;
   objectiveTitle?: string;
-  timeZone: string;
-  saving: boolean;
-  onUpdate: (values: MessageInitShape<typeof KeyResultSchema>, paths: string[]) => Promise<void>;
-  children: ReactNode;
+  onEdit: () => void;
 }) {
-  const confirmed = goal.milestones.filter((item) => item.completed).length;
   return (
-    <article className="goal-definition">
+    <>
       <p className="goal-objective-caption">
         {objectiveTitle}
         {(goal.archived || goal.objectiveArchived) && <span className="goal-archived">Archived</span>}
@@ -36,7 +28,39 @@ export function GoalDefinition({
           </a>
         )}
       </p>
-      <h2>{goal.title}</h2>
+      <div className="goal-title-row">
+        <h2>{goal.title}</h2>
+        <button className="icon-button" aria-label="Edit key result" onClick={onEdit}>
+          <SquarePen size={16} />
+        </button>
+      </div>
+    </>
+  );
+}
+
+// feature: goals.milestones
+// ui: goals/milestones
+export function GoalDefinition({
+  goal,
+  objectiveTitle,
+  timeZone,
+  saving,
+  onUpdate,
+  onEdit,
+  children,
+}: {
+  goal: KeyResult;
+  objectiveTitle?: string;
+  timeZone: string;
+  saving: boolean;
+  onUpdate: (values: MessageInitShape<typeof KeyResultSchema>, paths: string[]) => Promise<void>;
+  onEdit: () => void;
+  children: ReactNode;
+}) {
+  const confirmed = goal.milestones.filter((item) => item.completed).length;
+  return (
+    <article className="goal-definition">
+      <GoalHeading goal={goal} objectiveTitle={objectiveTitle} onEdit={onEdit} />
       {goal.kind !== 'exploration' && (goal.floorText || goal.targetText) && (
         <dl className={`goal-bounds ${!goal.floorText || !goal.targetText ? 'goal-single-bound' : ''}`}>
           {goal.floorText && (
