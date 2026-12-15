@@ -108,8 +108,9 @@
     },
     "private": {
       "kind": "private",
-      "source": "182869c92880dfe3305482a7ac979363c99fd28c",
-      "verified_at": "2026-12-15T09:46:58Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49516484184",
+      "source": "9ad0c68b77aa80074268ed19aa3c5c730b310ae2",
+      "verified_at": "2026-12-15T10:19:19Z"
     },
     "recall": {
       "kind": "worker",

@@ -9,7 +9,8 @@ change of either side; nothing else writes here and nothing is built from here.
   and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
 - `rollout.json` (Deploy): the newest VPS release of each VPS unit that Deploy authorized, signed with the deploy
   credential; the VPS release daemon reads it and releases what it has not released yet.
-- `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
+- `releases.json`: each release unit's running source commit and when it was verified, from the release receipts;
+  for `private`, the parent commit the private lane last settled.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
   and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
