@@ -44,6 +44,20 @@ sys.exit({{"verified": 0, "retry": 3}}.get(mode, 1))
 """
 
 
+class Clock:
+    """A fake monotonic clock that only `sleep` (and the test) moves."""
+
+    def __init__(self) -> None:
+        self.now, self.slept = 1000.0, 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.slept += seconds
+
+
 class VerifyTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -76,9 +90,9 @@ class VerifyTests(unittest.TestCase):
             "RUNNER_TEMP": str(self.base),
         }
 
-    def run_main(self, **environment: str) -> tuple[int, str]:
+    def run_main(self, registry: bundle_image.Registry | None = None, **environment: str) -> tuple[int, str]:
         printed = io.StringIO()
-        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
+        registry = registry or bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
         with (
             patch.dict(os.environ, {**self.environment, **environment}),
             patch.object(bundle_image, "Registry", return_value=registry),
@@ -111,6 +125,41 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_AGENT_SILENT"}\n'))
         with patch.object(host_verify, "AGENT_SECONDS", 0.5):
             code, printed = self.run_main(FAKE_AGENT_MODE="slow")
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_AGENT_TIMEOUT"}\n'))
+
+    def test_the_pull_and_the_agent_end_by_the_deadline_with_a_code(self):
+        clock = Clock()
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=clock.sleep, clock=clock)
+        # A registry that keeps failing: the pause that would end past the deadline is not taken.
+        self.fake.fail("GET", f"/v2/{NAME}/manifests/", bundle_image.ATTEMPTS)
+        with patch.object(bundle_image, "BACKOFF_SECONDS", 200.0):
+            code, printed = self.run_main(registry)
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "BUNDLE_IMAGE_DEADLINE"}\n'))
+        self.assertLess(clock.slept, host_verify.VERIFY_DEADLINE_SECONDS)
+        self.assertFalse(self.record.exists())
+        self.fake.failures.clear()
+        real_pull = bundle_image.pull
+
+        def slow_pull(seconds: float) -> object:
+            def pull(*args: object) -> str:
+                digest = real_pull(*args)
+                clock.now += seconds
+                return digest
+
+            return pull
+
+        # A pull that used the whole budget: the agent does not start.
+        clock = Clock()
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=clock.sleep, clock=clock)
+        with patch.object(bundle_image, "pull", slow_pull(host_verify.VERIFY_DEADLINE_SECONDS)):
+            code, printed = self.run_main(registry)
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_DEADLINE"}\n'))
+        self.assertFalse(self.record.exists())
+        # Half a second left: the agent gets only that, not AGENT_SECONDS.
+        clock = Clock()
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=clock.sleep, clock=clock)
+        with patch.object(bundle_image, "pull", slow_pull(host_verify.VERIFY_DEADLINE_SECONDS - 0.5)):
+            code, printed = self.run_main(registry, FAKE_AGENT_MODE="slow")
         self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_AGENT_TIMEOUT"}\n'))
 
     def test_an_answer_stays_one_annotation(self):

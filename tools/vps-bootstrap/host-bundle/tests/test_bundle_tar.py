@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -93,7 +94,19 @@ class BundleTarTests(unittest.TestCase):
             self.assertFalse((case / "bundle.tar").exists())
 
         refused(lambda copy: (copy / "link").symlink_to("runtime.json"), "BUNDLE_TAR_ENTRY_TYPE")
-        refused(lambda copy: (copy / "runtime.json").chmod(0o4755), "BUNDLE_TAR_ENTRY_MODE")
+
+        def setuid(copy: Path) -> None:
+            (copy / "runtime.json").chmod(0o4755)
+            # Some sandboxes (macOS's for Bazel tests) drop the bit on chmod: then there is nothing to refuse.
+            if not (copy / "runtime.json").stat().st_mode & stat.S_ISUID:
+                self.skipTest("this file system drops the setuid bit")
+
+        with self.subTest(case="setuid"):
+            refused(setuid, "BUNDLE_TAR_ENTRY_MODE")
+        # Names the agent refuses, refused before anything is written: a backslash and control characters (C0, C1).
+        for name in ("a\\b", "a\x01b", "a\x85b"):
+            with self.subTest(name=name):
+                refused(lambda copy, name=name: (copy / name).write_bytes(b""), "BUNDLE_TAR_ENTRY_PATH")
 
         def crowded(copy: Path) -> None:
             many = copy / "many"
@@ -117,6 +130,19 @@ class BundleTarTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             bundle_tar.write(self.bundle, self.base / "taken.tar")
         self.assertTrue((self.base / "taken.tar").exists())
+
+    def test_a_name_that_is_not_utf_8_is_refused_before_anything_is_written(self):
+        # Most file systems store such a name (os.fsdecode gives it surrogates); a Mac's refuses to create it, so the
+        # tree's listing is replaced instead.
+        listed = [("caf\udce9", self.bundle / "runtime.json")]
+        with (
+            patch.object(bundle_tar, "files", return_value=listed),
+            self.assertRaisesRegex(bundle_tar.BundleTarError, "^BUNDLE_TAR_ENTRY_PATH$"),
+        ):
+            bundle_tar.write(self.bundle, self.base / "bundle.tar")
+        self.assertFalse((self.base / "bundle.tar").exists())
+        self.assertFalse(bundle_tar.safe_name("bundle/caf\udce9"))
+        self.assertTrue(bundle_tar.safe_name("bundle/caf\u00e9"))
 
     def test_a_long_name_ustar_can_split_is_written_and_read_back(self):
         (self.bundle / ("d" * 90)).mkdir()
@@ -168,8 +194,13 @@ def entry(
     return info, body
 
 
-def build(target: Path, entries: list[tuple[tarfile.TarInfo, bytes]], tar_format: int = tarfile.USTAR_FORMAT) -> Path:
-    with tarfile.open(target, mode="w", format=tar_format) as archive:
+def build(
+    target: Path,
+    entries: list[tuple[tarfile.TarInfo, bytes]],
+    tar_format: int = tarfile.USTAR_FORMAT,
+    encoding: str = "utf-8",
+) -> Path:
+    with tarfile.open(target, mode="w", format=tar_format, encoding=encoding) as archive:
         for info, body in entries:
             archive.addfile(info, io.BytesIO(body) if info.type == tarfile.REGTYPE else None)
     return target
@@ -189,8 +220,15 @@ class CheckTests(unittest.TestCase):
             entry("bundle/manifest.json"),
         ]
 
-    def refused(self, name: str, entries: list[tuple[tarfile.TarInfo, bytes]], code: str, **options: int) -> None:
-        tar = build(self.base / (name + ".tar"), entries, **options)
+    def refused(
+        self,
+        name: str,
+        entries: list[tuple[tarfile.TarInfo, bytes]],
+        code: str,
+        tar_format: int = tarfile.USTAR_FORMAT,
+        encoding: str = "utf-8",
+    ) -> None:
+        tar = build(self.base / (name + ".tar"), entries, tar_format, encoding)
         with self.subTest(case=name), self.assertRaisesRegex(bundle_tar.BundleTarError, "^" + code + "$"):
             bundle_tar.check(tar)
 
@@ -213,6 +251,13 @@ class CheckTests(unittest.TestCase):
         self.refused("absolute", [*valid, entry("/bundle/x")], "BUNDLE_TAR_ENTRY_PATH")
         self.refused("outside", [*valid, entry("other")], "BUNDLE_TAR_ENTRY_PATH")
         self.refused("backslash", [*valid, entry("bundle/a\\b")], "BUNDLE_TAR_ENTRY_PATH")
+        # As the agent reads names: a control character (C1 too), a file named like a directory, bytes not UTF-8.
+        self.refused("c0_control", [*valid, entry("bundle/n\x1bm")], "BUNDLE_TAR_ENTRY_PATH")
+        self.refused("c1_control", [*valid, entry("bundle/n\x85m")], "BUNDLE_TAR_ENTRY_PATH")
+        # A regular file where `bundle/installer/` stands: tarfile keeps its slash, so its names look like write's.
+        self.refused("file_slash", [valid[0], entry("bundle/installer/"), *valid[2:]], "BUNDLE_TAR_ENTRY_PATH")
+        latin = [*valid, entry("bundle/n\u00e9")]
+        self.refused("not_utf_8", latin, "BUNDLE_TAR_ENTRY_PATH", encoding="latin-1")
         self.refused("deep", [*valid, entry("bundle/" + "/".join("d" * 16))], "BUNDLE_TAR_ENTRY_PATH")
         self.refused("no_prefix_first", valid[1:], "BUNDLE_TAR_ENTRY_PATH")
         self.refused("missing_parent", [*valid, entry("bundle/units/x")], "BUNDLE_TAR_ENTRY_PATH")

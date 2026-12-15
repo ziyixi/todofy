@@ -8,7 +8,9 @@ name: VPS host
 # stored intent, which needs the daemon RPCs PR 6 and 7 add. When a dispatch is added, the intent job must not run on
 # it (such a token's workflow_ref is this file, which the policy refuses).
 # Until the host converge job consumes the intent (PR 7), neither job fails the run: a failed intent is a warning,
-# and the converge job reports a missing intent or token as one.
+# and the converge job reports a missing intent or token as one. Each job's timeout-minutes is its script's own bound
+# plus room for its checkout, so a slow registry or token service ends as a code, not a cancelled job; CI's run (and so
+# Deploy, which waits for it) is held back at most the two together, 19 minutes (docs/ci-cd.md).
 on:
   workflow_call:
     inputs:
@@ -30,7 +32,8 @@ jobs:
     name: Sign the host converge intent
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # host_intent.py's git, fetch and curl bounds come to at most 500 seconds.
+    timeout-minutes: 12
     continue-on-error: true
     # The token's environment claim; the trust policy requires production.
     environment: production
@@ -69,7 +72,8 @@ jobs:
     # Also after a failed intent job, whose missing intent and token it reports as a warning.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # host_verify.py's pull and agent end within VERIFY_DEADLINE_SECONDS (5 minutes).
+    timeout-minutes: 7
     continue-on-error: true
     # `deployment: false` records no deployment, so the release receipts never see this job.
     environment:

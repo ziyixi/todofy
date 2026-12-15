@@ -20,6 +20,11 @@ intent's layer digest and size, then the layer itself, by that digest. A redirec
 redirect or an upload location must keep the registry's scheme (https: never a downgrade), and the registry token goes
 only to the registry's own scheme and host (blobs are served from GitHub's package CDN).
 
+A push gives up once PUSH_DEADLINE_SECONDS have passed since it started, and a pull once the deadline its caller set
+(host_verify.py's) has passed: the deadline is checked before every request and every pause between attempts, and a
+request waits at most the time left (BUNDLE_IMAGE_DEADLINE). So the publish job ends with its own code inside its
+timeout-minutes instead of being cancelled at it, which is not the handled failure continue-on-error is there for.
+
 Standard library only: CI runs it with the runner's python3. Any failure is one fixed code; `push` also prints it as a
 warning annotation (the publish job continues on error until the host converge job consumes the image, series PR 7).
 """
@@ -63,6 +68,10 @@ MAX_SMALL_BYTES = 65536
 ATTEMPTS = 4
 BACKOFF_SECONDS = 2.0
 TIMEOUT_SECONDS = 120
+# The whole push, within the publish job's timeout-minutes with room for its checkout, download and attestation
+# (.github/scripts/test_vps_host_workflow.py checks the fit).
+PUSH_DEADLINE_SECONDS = 480
+DEADLINE = "BUNDLE_IMAGE_DEADLINE"
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -142,11 +151,28 @@ class Registry:
         base: str = "https://" + REGISTRY,
         service: str = REGISTRY,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name, self.base, self.service, self.sleep = name, base.rstrip("/"), service, sleep
         self.scheme, self.host = urllib.parse.urlsplit(self.base)[:2]
         self.bearer = ""
         self.opener = urllib.request.build_opener(_NoRedirect())
+        self.clock = clock
+        self.deadline: float | None = None
+
+    def limit(self, seconds: float) -> float:
+        """Sets the deadline `seconds` from now for every exchange after this; answers it on the clock's scale."""
+        self.deadline = self.clock() + seconds
+        return self.deadline
+
+    def remaining(self) -> float:
+        """The seconds left before the deadline (TIMEOUT_SECONDS when there is none); BUNDLE_IMAGE_DEADLINE once it
+        passed."""
+        if self.deadline is None:
+            return TIMEOUT_SECONDS
+        left = self.deadline - self.clock()
+        require(left > 0, DEADLINE)
+        return left
 
     def url(self, path: str) -> str:
         return f"{self.base}/v2/{self.name}/{path}"
@@ -193,8 +219,9 @@ class Registry:
                 credential = authorization or ("Bearer " + self.bearer if self.bearer else "")
                 if credential and self.own(url):
                     request.add_header("Authorization", credential)
+                timeout = min(TIMEOUT_SECONDS, self.remaining())
                 try:
-                    response = stack.enter_context(self.opener.open(request, timeout=TIMEOUT_SECONDS))
+                    response = stack.enter_context(self.opener.open(request, timeout=timeout))
                 except urllib.error.HTTPError as error:
                     location = error.headers.get("Location") if error.code in REDIRECTS else None
                     if method != "GET" or not location:
@@ -207,9 +234,12 @@ class Registry:
             raise ImageError("BUNDLE_IMAGE_REDIRECTS")
 
     def retrying[T](self, code: str, action: Callable[[], T]) -> T:
-        """`action`, run again on a transient failure (429, 5xx, a broken connection) up to ATTEMPTS times."""
+        """`action`, run again on a transient failure (429, 5xx, a broken connection) up to ATTEMPTS times, while the
+        deadline allows: it is checked before each attempt and each pause (a pause that would end past it is not
+        taken)."""
         delay = BACKOFF_SECONDS
         for attempt in range(1, ATTEMPTS + 1):
+            self.remaining()
             try:
                 return action()
             except urllib.error.HTTPError as error:
@@ -220,6 +250,7 @@ class Registry:
             except OSError:
                 pass
             if attempt < ATTEMPTS:
+                require(self.remaining() > delay, DEADLINE)
                 self.sleep(delay)
                 delay *= 2
         raise ImageError(code)
@@ -279,8 +310,8 @@ class Registry:
                     expect=(201,),
                 )
                 return
-            except ImageError:
-                if session:
+            except ImageError as error:
+                if session or str(error) == DEADLINE:
                     raise
 
     def tagged(self, reference: str) -> str | None:
@@ -327,6 +358,7 @@ class Registry:
             hashed, count = hashlib.sha256(), 0
             with self.send("GET", self.url("blobs/" + digest), {}, None) as response, target.open("wb") as out:
                 for chunk in iter(lambda: response.read(bundle_tar.CHUNK), b""):
+                    self.remaining()
                     count += len(chunk)
                     require(count <= size, "BUNDLE_IMAGE_LAYER_MISMATCH")
                     hashed.update(chunk)
@@ -346,7 +378,9 @@ def push(
     registry: Registry, tar: Path, sha: str, user: str, password: str, *, expected: tuple[str, int]
 ) -> dict[str, str]:
     """Publishes the checked tar, which must be the `expected` (SHA-256, size) the bundle job packed, as the image of
-    tag `vps-bundle-<sha>`; answers its name, digest and pinned ref. A tag naming another image stays as it is."""
+    tag `vps-bundle-<sha>`, within PUSH_DEADLINE_SECONDS; answers its name, digest and pinned ref. A tag naming another
+    image stays as it is."""
+    registry.limit(PUSH_DEADLINE_SECONDS)
     reference = tag(sha)
     hexdigest, size = bundle_tar.digest(tar)
     require((hexdigest, size) == expected, "BUNDLE_IMAGE_NOT_PACKED")
@@ -368,7 +402,7 @@ def push(
 
 def pull(registry: Registry, sha: str, layer: str, size: int, target: Path) -> str:
     """The tag `vps-bundle-<sha>`, read anonymously, must be exactly the image `push` makes for this layer; its layer is
-    then written to `target`. Answers the manifest's digest."""
+    then written to `target`, before the registry's deadline (its caller's). Answers the manifest's digest."""
     require(DIGEST.fullmatch(layer) and 0 < size <= bundle_tar.MAX_BUNDLE_BYTES, "BUNDLE_IMAGE_LAYER_MISMATCH")
     registry.authorize("pull")
     body = registry.get("manifests/" + tag(sha), "BUNDLE_IMAGE_PULL_FAILED", ACCEPT)

@@ -212,7 +212,7 @@ watch = "call"
 file = "vps-host.yml"
 repository = "public"
 name = "vps_host"
-purpose = "Signs main's host converge intent and reads it back with the published bundle's host agent, called by CI."
+purpose = "Signs main's host intent and reads it back for CI; until series PR 7 a failure only warns, CI stays green."
 schedule = []
 watch = "call"
 

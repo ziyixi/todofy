@@ -807,15 +807,19 @@ jobs:
   # vps-bundle-<sha> in the public platform package (entrypoint: the host agent it carries), with build provenance for
   # its digest. Nothing pulls it yet besides the read-back below (contracts/host-converge-v1 "Bundle"), so until the
   # host converge job consumes it (series PR 7) a failure here is a warning and never holds back the run's releases:
-  # Deploy folds only successful runs. Its `image` output is set only once the provenance is attested.
+  # Deploy folds only successful runs. Its `image` output is set only once the provenance is attested. It runs only
+  # when the bundle job packed a tar (its pack step continues on error too). Ten minutes: the push gives up after its
+  # own eight (bundle_image.py PUSH_DEADLINE_SECONDS), so it ends with a code. The run ends, and Deploy can fold it,
+  # only after this job and VPS host's two (12 and 7 minutes): at most 29 minutes later (docs/ci-cd.md).
   vps-bundle-publish:
     name: VPS bundle publish
     needs: [gate, vps-bootstrap-bundle]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bootstrap-bundle.result == 'success'
+      && needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''
       && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     continue-on-error: true
     permissions:
       contents: read # checks out this commit for the publish script

@@ -749,13 +749,20 @@ Deploy refuses it behind a `service-<sha>` tag by its shape (one uncompressed ta
 [VPS host](../.github/workflows/vps-host.yml) once the image is published and attested: its intent job
 ([host_intent.py](../tools/vps-bootstrap/host-bundle/host_intent.py)) checks the run is on `main`, the commit is on the
 first-parent chain of `main`'s live tip and the tar's manifest, `sequence.json` and trust policy are this commit's, its
-place and the committed policy, then asks for the job's OIDC token with the intent's audience
+place and the committed policy, and the manifest lists exactly the tar's files and digests, every path the host agent's
+target reads among them (as the agent checks a bundle), then asks for the job's OIDC token with the intent's audience
 ([contracts/host-converge-v1](../contracts/host-converge-v1/README.md#intent)); its converge job pulls the tag
 anonymously and runs the bundle's own `host-agent verify` against GitHub's published keys
 ([host_verify.py](../tools/vps-bootstrap/host-bundle/host_verify.py)), printing its answer as a notice or warning.
 Nothing consumes the image or the intent yet, so until the host converge job does (series PR 7) the publish and intent
-jobs continue on error: a failure is a warning annotation with its code and never holds back the run's releases, since
-Deploy folds only successful runs. Recall publishes its
+jobs continue on error, and so do package-vps's pack and tar upload steps (a failed pack sets no digest, and the publish
+job then does not run): a failure is a warning annotation with its code and never holds back the run's releases, since
+Deploy folds only successful runs. They do delay them: the run ends, and Deploy can fold it, only once these jobs end.
+Each job's `timeout-minutes` is its script's own deadline plus room for its checkout, download and attestation, so a
+slow registry or token service ends as a code rather than a cancelled job: publish 10 (the push gives up after 8
+minutes), intent 12 (its git, fetch and curl bounds come to at most 500 seconds), converge 7 (the pull and the agent
+end within 5). After the bundle job, the run's end, and the release of whatever it built, waits at most 29 minutes
+longer than without them. Recall publishes its
 already-built ZIP bytes after checking the Chrome/Orion manifests and source identity, unless only the stamped version
 differs from the latest release.
 

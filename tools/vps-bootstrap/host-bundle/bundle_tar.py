@@ -4,10 +4,11 @@
 regular file below it, sorted by name, each owned by 0:0 with no names and time 0, directories 0755 and files 0755 when
 any execute bit is set and 0644 otherwise. The same tree always gives the same bytes. An empty directory is left out
 (the agent ignores a directory that holds no listed file); a tree with a link, a device or another kind of file, more
-entries than the contract allows, a name USTAR cannot store (a last component over 100 bytes, say) or a set-id or
-sticky bit is refused rather than written, and a refused or failed write leaves no file behind, so the agent never sees
-one from here. `check` reads a tar back and refuses anything `write` would not have made; `intent` is the canonical
-intent the token's audience names (`audience`).
+entries than the contract allows, a name the agent refuses (not UTF-8, a backslash, a control character) or USTAR
+cannot store (a last component over 100 bytes, say) or a set-id or sticky bit is refused rather than written, and a
+refused or failed write leaves no file behind, so the agent never sees one from here. `check` reads a tar back and
+refuses anything `write` would not have made; `digests` hashes its files; `intent` is the canonical intent the token's
+audience names (`audience`).
 
 Two users share it: the clean-host drill's host agent phase (drill/agent_inputs.py, drill/host_agent_drill.py) and
 the bootstrap bundle CI publishes and signs on main (package-vps packs the bundle with the command below,
@@ -28,6 +29,7 @@ import json
 import stat
 import sys
 import tarfile
+import unicodedata
 from pathlib import Path
 
 PROTOCOL = "host-converge-v1"
@@ -75,7 +77,7 @@ def entries(directory: Path) -> list[tuple[str, Path | None]]:
             names[PREFIX + "/".join(parts[:depth]) + "/"] = None
         names[PREFIX + relative] = path
     require(len(names) <= MAX_ENTRIES, "BUNDLE_TAR_ENTRY_COUNT")
-    require(all(len(name.encode()) <= MAX_NAME_BYTES and storable(name) for name in names), "BUNDLE_TAR_ENTRY_PATH")
+    require(all(safe_name(name) and storable(name) for name in names), "BUNDLE_TAR_ENTRY_PATH")
     return sorted(names.items())
 
 
@@ -117,7 +119,7 @@ def write(directory: Path, target: Path) -> tuple[str, int]:
     with target.open("xb") as out:
         # From here the file is this call's own: anything that stops the write removes it, so no partial tar stays.
         try:
-            with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT, encoding="utf-8") as archive:
                 for name, path in listed:
                     info = header(name, path)
                     if path is None:
@@ -134,16 +136,22 @@ def write(directory: Path, target: Path) -> tuple[str, int]:
 
 
 def safe_name(name: str) -> bool:
-    """A name `entries` could have made: `bundle/`, or plain components below it within the contract's limits."""
+    """A name the host agent takes (its checkEntryName): `bundle/`, or plain components below it within the contract's
+    limits, in UTF-8 (a name tarfile read from other bytes holds surrogates, which do not encode), with no backslash and
+    no control character (Unicode's Cc, as Go's unicode.IsControl: C0, DEL and C1)."""
+    try:
+        encoded = name.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        return False
     if name == PREFIX:
         return True
     parts = name.removeprefix(PREFIX).removesuffix("/").split("/")
     return (
         name.startswith(PREFIX)
-        and len(name.encode()) <= MAX_NAME_BYTES
+        and len(encoded) <= MAX_NAME_BYTES
         and len(parts) < MAX_COMPONENTS
         and all(part not in ("", ".", "..") for part in parts)
-        and not any(char == "\\" or ord(char) < 0x20 or ord(char) == 0x7F for char in name)
+        and not any(char == "\\" or unicodedata.category(char) == "Cc" for char in name)
     )
 
 
@@ -158,11 +166,13 @@ def read_entries(tar: Path) -> list[str]:
     the last entry, only the zero blocks `write` ends with (the end marker, padded to whole records)."""
     names: list[str] = []
     try:
-        with tarfile.open(tar, mode="r:") as archive:
+        with tarfile.open(tar, mode="r:", encoding="utf-8", errors="surrogateescape") as archive:
             for info in archive:
                 # write's USTAR headers carry no extended (pax) records, global or per entry.
                 require(not archive.pax_headers and not info.pax_headers, "BUNDLE_TAR_ENTRY_TYPE")
                 require(info.type in (tarfile.REGTYPE, tarfile.DIRTYPE), "BUNDLE_TAR_ENTRY_TYPE")
+                # tarfile strips a directory's trailing `/`; a file's stays, and the agent refuses it (an empty part).
+                require(info.type == tarfile.DIRTYPE or not info.name.endswith("/"), "BUNDLE_TAR_ENTRY_PATH")
                 name = info.name + ("/" if info.type == tarfile.DIRTYPE else "")
                 require(safe_name(name), "BUNDLE_TAR_ENTRY_PATH")
                 require(made_by_header(info), "BUNDLE_TAR_ENTRY_MODE")
@@ -199,9 +209,24 @@ def check(tar: Path) -> list[str]:
     return names
 
 
+def digests(tar: Path) -> dict[str, str]:
+    """Each regular file's SHA-256 (lowercase hex) by its path below `bundle/`, from a tar `check` took (read only)."""
+    found: dict[str, str] = {}
+    with tarfile.open(tar, mode="r:", encoding="utf-8", errors="surrogateescape") as archive:
+        for info in archive:
+            content = archive.extractfile(info) if info.isreg() else None
+            if content is None:
+                continue
+            hashed = hashlib.sha256()
+            while chunk := content.read(CHUNK):
+                hashed.update(chunk)
+            found[info.name.removeprefix(PREFIX)] = hashed.hexdigest()
+    return found
+
+
 def member(tar: Path, name: str) -> bytes:
     """One regular file's bytes from a tar `write` made (read only: nothing is extracted)."""
-    with tarfile.open(tar, mode="r:") as archive:
+    with tarfile.open(tar, mode="r:", encoding="utf-8", errors="surrogateescape") as archive:
         info = archive.getmember(name)
         content = archive.extractfile(info) if info.isreg() else None
         if content is None:

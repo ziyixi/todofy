@@ -3407,10 +3407,12 @@ exec "$SYNTHETIC_GIT" "$@"
         )
         package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
         self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
+        # Only when the bundle job packed a tar: its pack step continues on error until PR 7, and sets no outputs then.
         for clause in (
             "!cancelled()",
             "needs.gate.result == 'success'",
             "needs.vps-bootstrap-bundle.result == 'success'",
+            "needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''",
             "github.ref == 'refs/heads/main'",
         ):
             self.assertIn(clause, job["if"])

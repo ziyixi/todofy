@@ -10,6 +10,10 @@ tar, and runs `host-agent verify` with the committed policy, the intent and the 
 agent checks the token's signature against GitHub's published keys and every claim, then the bundle, as its daemon
 does before it acts; it prints one JSON line and changes nothing.
 
+The pull and the agent together end within VERIFY_DEADLINE_SECONDS: the pull stops before a request or a pause past
+the deadline (BUNDLE_IMAGE_DEADLINE), the agent gets at most the time left (HOST_VERIFY_DEADLINE when none is), so the
+job answers with a code inside its timeout-minutes rather than being cancelled.
+
 It prints that line as a notice when the agent answers VERIFIED and as a warning otherwise (a refusal, a retryable
 answer, a pull that failed, an agent that did not answer, or no intent or token because the intent job failed: then a
 local code), and always exits 0. This job's result blocks nothing: Deploy folds only successful CI runs, and no
@@ -31,6 +35,9 @@ import bundle_image
 import bundle_tar
 
 AGENT_SECONDS = 120
+# The pull and the agent, within the converge job's timeout-minutes with room for its checkout
+# (.github/scripts/test_vps_host_workflow.py checks the fit).
+VERIFY_DEADLINE_SECONDS = 300
 SHA = re.compile(r"[0-9a-f]{40}")
 TITLE = "VPS host"
 MAX_LINE_BYTES = 4096
@@ -62,7 +69,9 @@ def inputs() -> tuple[str, bytes, bytes, str, int]:
 
 
 def run_agent(work: Path, policy: Path, registry: bundle_image.Registry) -> tuple[int, str]:
-    """The agent's exit code and its last output line, from the pulled tar's own agent."""
+    """The agent's exit code and its last output line, from the pulled tar's own agent, all within
+    VERIFY_DEADLINE_SECONDS."""
+    deadline = registry.limit(VERIFY_DEADLINE_SECONDS)
     sha, intent, token, layer, size = inputs()
     tar = work / "bundle.tar"
     bundle_image.pull(registry, sha, layer, size, tar)
@@ -73,9 +82,16 @@ def run_agent(work: Path, policy: Path, registry: bundle_image.Registry) -> tupl
     (work / "token.jwt").write_bytes(token)
     command = [str(agent), "verify", "--policy", str(policy), "--intent", str(work / "intent.json")]
     command += ["--token", str(work / "token.jwt"), "--bundle", str(tar)]
+    left = deadline - registry.clock()
+    require(left > 0, "HOST_VERIFY_DEADLINE")
     try:
         result = subprocess.run(
-            command, capture_output=True, text=True, timeout=AGENT_SECONDS, check=False, stdin=subprocess.DEVNULL
+            command,
+            capture_output=True,
+            text=True,
+            timeout=min(AGENT_SECONDS, left),
+            check=False,
+            stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
         raise VerifyError("HOST_VERIFY_AGENT_TIMEOUT") from None

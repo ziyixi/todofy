@@ -15,6 +15,9 @@ REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github/workflows/vps-host.yml"
 SIGNER = REPO / "tools/vps-bootstrap/host-bundle/host_intent.py"
 VERIFIER = REPO / "tools/vps-bootstrap/host-bundle/host_verify.py"
+PUBLISHER = REPO / "tools/vps-bootstrap/host-bundle/bundle_image.py"
+# Room in each job's timeout for what runs besides its script: checkout, download, login, attestation.
+ROOM_SECONDS = 120
 POLICY = "contracts/host-converge-v1/trust-policy-production.json"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
@@ -105,8 +108,9 @@ class VpsHostWorkflow(unittest.TestCase):
         self.assertEqual(job["environment"], "production")
         # Nothing consumes the intent until PR 7: a failure is a warning, never a failed run (PR 7 turns it back).
         self.assertEqual(job["continue-on-error"], "true")
-        # Room for the signer's bounded git and curl calls (host_intent.py: GIT_SECONDS, FETCH_SECONDS, CURL_SECONDS).
-        self.assertEqual(job["timeout-minutes"], "15")
+        # Room for the signer's bounded git and curl calls (host_intent.py: GIT_SECONDS, FETCH_SECONDS, CURL_SECONDS),
+        # and no more: CI's run, which Deploy waits for, ends only after this job (docs/ci-cd.md).
+        self.assertEqual(job["timeout-minutes"], "12")
         self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
         self.assertEqual(commented_permissions(self.text, "intent"), job["permissions"])
         self.assertEqual(
@@ -140,7 +144,7 @@ class VpsHostWorkflow(unittest.TestCase):
         (pauses,) = re.findall(r"^FETCH_PAUSES = \(([\d, ]+)\)", signer, re.MULTILINE)
         worst = 4 * seconds["GIT_SECONDS"] + 3 * seconds["FETCH_SECONDS"] + seconds["CURL_SECONDS"]
         worst += sum(int(pause) for pause in pauses.split(","))
-        self.assertLess(worst, int(job["timeout-minutes"]) * 60 - 120)
+        self.assertLess(worst, int(job["timeout-minutes"]) * 60 - ROOM_SECONDS)
 
     def test_the_converge_job_reads_only_and_never_fails_the_run(self):
         job = self.jobs["converge"]
@@ -151,6 +155,11 @@ class VpsHostWorkflow(unittest.TestCase):
         self.assertEqual(commented_permissions(self.text, "converge"), job["permissions"])
         self.assertEqual(job["environment"], {"name": "production", "deployment": "false"})
         self.assertEqual(job["continue-on-error"], "true")
+        # The pull and the agent end by the verifier's own deadline, inside the job's timeout.
+        self.assertEqual(job["timeout-minutes"], "7")
+        self.assertLessEqual(
+            self.seconds(VERIFIER, "VERIFY_DEADLINE_SECONDS"), int(job["timeout-minutes"]) * 60 - ROOM_SECONDS
+        )
         steps = job["steps"]
         self.assertEqual(steps[0], {"uses": CHECKOUT, "with": {"persist-credentials": "false"}})
         self.assertEqual(
@@ -163,6 +172,23 @@ class VpsHostWorkflow(unittest.TestCase):
         self.assertNotIn("return 1", verifier)
         for daemon in ("rpc", "socket", "ssh", "kubectl", "/var/lib/personal-cloud"):
             self.assertNotIn(daemon, verifier.lower())
+
+    @staticmethod
+    def seconds(script: Path, name: str) -> int:
+        (value,) = re.findall(rf"^{name} = (\d+)$", script.read_text(), re.MULTILINE)
+        return int(value)
+
+    def test_the_advisory_chain_holds_ci_back_only_as_long_as_its_scripts_own_deadlines(self):
+        # Until PR 7 nothing consumes these jobs, but CI's run ends only after them, and Deploy folds only finished
+        # runs: each timeout is its script's bound plus room, never a cancellation that continue-on-error may not cover.
+        publish = self.ci["jobs"]["vps-bundle-publish"]
+        self.assertEqual(publish["timeout-minutes"], "10")
+        self.assertLessEqual(
+            self.seconds(PUBLISHER, "PUSH_DEADLINE_SECONDS"), int(publish["timeout-minutes"]) * 60 - ROOM_SECONDS
+        )
+        minutes = [int(job["timeout-minutes"]) for job in (publish, self.jobs["intent"], self.jobs["converge"])]
+        self.assertEqual(sum(minutes), 29)
+        self.assertIn("at most 29 minutes", (REPO / "docs/ci-cd.md").read_text())
 
     def test_no_value_reaches_a_shell_and_nothing_is_masked_or_secret(self):
         for name, job in self.jobs.items():

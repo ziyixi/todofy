@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -120,7 +121,15 @@ class SignTests(unittest.TestCase):
         self.addCleanup(os.chdir, here)
         os.chdir(self.checkout)
 
-    def bundle(self, sha: str, place: int, manifest_source: str = "", **bodies: bytes) -> Path:
+    def bundle(
+        self,
+        sha: str,
+        place: int,
+        manifest_source: str = "",
+        change: Callable[[Path], None] | None = None,
+        **bodies: bytes,
+    ) -> Path:
+        """The fixture bundle of `sha` at `place`; `change` edits its tree after the manifest is made."""
         sequence_file = {"epoch": 1, "protocol": "host-converge-v1", "sequence": place, "source_sha": sha}
         files = {
             "sequence.json": json.dumps(sequence_file, sort_keys=True, separators=(",", ":")).encode() + b"\n",
@@ -129,7 +138,10 @@ class SignTests(unittest.TestCase):
         }
         directory = Path(tempfile.mkdtemp(dir=self.base))
         tar = directory / "bundle.tar"
-        bundle_tar.write(fixture_bundle(directory / "tree", manifest_source or sha, files), tar)
+        tree = fixture_bundle(directory / "tree", manifest_source or sha, files)
+        if change:
+            change(tree)
+        bundle_tar.write(tree, tar)
         return tar
 
     def sign(
@@ -226,6 +238,50 @@ class SignTests(unittest.TestCase):
         cut = self.base / "cut.tar"
         cut.write_bytes(self.tar.read_bytes()[:-512])
         self.assert_refused("INTENT_BUNDLE_INVALID", tar=cut)
+
+    def test_a_manifest_the_agent_would_refuse_is_not_signed(self):
+        head = self.history.head
+
+        def manifest(edit: Callable[[dict], None]) -> Callable[[Path], None]:
+            def change(tree: Path) -> None:
+                value = json.loads((tree / "manifest.json").read_text())
+                edit(value)
+                (tree / "manifest.json").write_text(json.dumps(value, sort_keys=True))
+
+            return change
+
+        def drop_versions(tree: Path) -> None:
+            (tree / "versions.json").unlink()
+            manifest(lambda value: value["files"].pop("versions.json"))(tree)
+
+        # Each mirrors one of the agent's bundle checks (tar rule 4 and T): the listing, then the target's components.
+        cases: list[tuple[str, Callable[[Path], None]]] = [
+            ("INTENT_ENTRY_UNLISTED", lambda tree: (tree / "units/extra.conf").write_bytes(b"extra")),
+            ("INTENT_ENTRY_MISSING", manifest(lambda value: value["files"].update({"units/ghost": "0" * 64}))),
+            ("INTENT_ENTRY_DIGEST", manifest(lambda value: value["files"].update({"runtime.json": "0" * 64}))),
+            ("INTENT_TARGET_COMPONENT_MISSING", drop_versions),
+            ("INTENT_MANIFEST_INVALID", manifest(lambda value: value.update({"schema_version": 2}))),
+            ("INTENT_MANIFEST_INVALID", manifest(lambda value: value.update({"schema_version": True}))),
+            ("INTENT_MANIFEST_INVALID", manifest(lambda value: value.update({"files": []}))),
+            ("INTENT_MANIFEST_INVALID", manifest(lambda value: value["files"].update({"runtime.json": "A" * 64}))),
+            ("INTENT_MANIFEST_INVALID", manifest(lambda value: value["files"].update({"manifest.json": "0" * 64}))),
+        ]
+        for code, change in cases:
+            with self.subTest(code=code):
+                self.assert_refused(code, tar=self.bundle(head, 4, change=change))
+
+    def test_the_target_s_components_are_the_contract_s_list_the_agent_checks_its_own_against(self):
+        fixture = json.loads((FIXTURES / "target-cases.json").read_text())["components"]
+        self.assertEqual(host_intent.target_components(), fixture)
+        self.assertIn("installer/host-agent", fixture)
+        for text in ("", "{}", '{"components": []}', '{"components": [1]}'):
+            unreadable = self.base / "components.json"
+            unreadable.write_text(text)
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(host_intent.IntentError, "^INTENT_COMPONENTS_UNREADABLE$"),
+            ):
+                host_intent.target_components(unreadable)
 
     def test_the_committed_policy_must_be_this_repository_s_production_policy(self):
         self.assert_refused("INTENT_POLICY_REPOSITORY_MISMATCH", GITHUB_REPOSITORY_ID="987654321")

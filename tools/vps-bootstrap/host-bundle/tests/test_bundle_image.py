@@ -25,6 +25,33 @@ from bundle_fixture import ROOT, SOURCE, fixture_bundle
 from fake_registry import NAME, PASSWORD, USER, FakeRegistry
 
 
+class Clock:
+    """A fake monotonic clock: `sleep` moves it, and so does each reading by `tick` (an exchange that takes time)."""
+
+    def __init__(self, tick: float = 0.0) -> None:
+        self.now, self.tick, self.slept = 1000.0, tick, 0.0
+
+    def __call__(self) -> float:
+        self.now += self.tick
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.slept += seconds
+
+
+class Timeouts:
+    """Wraps an opener to record the timeout each request was given."""
+
+    def __init__(self, opener: urllib.request.OpenerDirector) -> None:
+        self.opener = opener
+        self.seen: list[float] = []
+
+    def open(self, request: urllib.request.Request, timeout: float) -> object:
+        self.seen.append(timeout)
+        return self.opener.open(request, timeout=timeout)
+
+
 class ImageTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -132,6 +159,39 @@ class ImageTests(unittest.TestCase):
             self.push()
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_AUTH_FAILED$"):
             self.push(password="other-token")
+
+    def test_push_stops_at_its_deadline_rather_than_pausing_past_it(self):
+        # Every manifest put fails; pauses of 200 and then 400 seconds: the second would end past the 480-second
+        # deadline, so the push gives up before it with its own code instead of running into the job's timeout.
+        self.fake.fail("PUT", f"/v2/{NAME}/manifests/", bundle_image.ATTEMPTS)
+        clock = Clock()
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=clock.sleep, clock=clock)
+        with (
+            patch.object(bundle_image, "BACKOFF_SECONDS", 200.0),
+            self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_DEADLINE$"),
+        ):
+            bundle_image.push(registry, self.tar, SOURCE, USER, PASSWORD, expected=bundle_tar.digest(self.tar))
+        self.assertEqual(clock.slept, 200.0)
+        self.assertLess(clock.slept, bundle_image.PUSH_DEADLINE_SECONDS)
+        puts = [request for request in self.fake.registry.requests if "/manifests/" in request["path"]]
+        self.assertEqual(sum(request["method"] == "PUT" for request in puts), 2)
+
+    def test_push_sends_no_request_past_its_deadline_and_each_waits_at_most_the_time_left(self):
+        # Each reading of the fake clock (two per exchange) moves it 70 seconds: the deadline passes partway through
+        # the push, the last request getting only the minute left.
+        clock = Clock(tick=70.0)
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=clock.sleep, clock=clock)
+        recorded = Timeouts(registry.opener)
+        registry.opener = recorded
+        with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_DEADLINE$"):
+            bundle_image.push(registry, self.tar, SOURCE, USER, PASSWORD, expected=bundle_tar.digest(self.tar))
+        self.assertFalse(self.fake.manifests)
+        self.assertTrue(recorded.seen)
+        self.assertTrue(all(0 < timeout <= bundle_image.TIMEOUT_SECONDS for timeout in recorded.seen), recorded.seen)
+        self.assertEqual(recorded.seen[-1], 60.0)
+        self.assertEqual(len(self.fake.registry.requests), len(recorded.seen))
+        # Without a deadline (a pull whose caller set none), a request waits TIMEOUT_SECONDS.
+        self.assertEqual(self.registry().remaining(), bundle_image.TIMEOUT_SECONDS)
 
     def test_push_refuses_a_tar_of_another_commit_or_one_write_did_not_make_before_any_request(self):
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_SOURCE_MISMATCH$"):

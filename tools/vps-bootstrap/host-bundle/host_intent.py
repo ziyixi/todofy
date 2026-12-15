@@ -15,8 +15,10 @@ bundle claims, trusting nothing the build job wrote:
   parent chain of main's live tip (fetched into a ref of its own, as package-vps does, with a pause between attempts);
 - the policy is the production policy of this repository (its name and numeric ID), and the bundle carries exactly the
   committed policy's bytes;
-- the tar is one `bundle_tar.write` made, its manifest names this commit, and its `sequence.json` is exactly the
-  policy's epoch, the protocol, this commit and its place on main's first-parent chain, counted here.
+- the tar is one `bundle_tar.write` made, its manifest names this commit and lists exactly the tar's files with their
+  digests, every path the agent's target T reads among them (the contract's `fixtures/target-cases.json` components,
+  the list the agent's own test checks its TargetComponents against), and its `sequence.json` is exactly the policy's
+  epoch, the protocol, this commit and its place on main's first-parent chain, counted here.
 
 The token's audience is checked against the intent before the job answers; every other claim is the host agent's to
 check (the converge job runs its `verify`). The intent and the token are the job's outputs. The token proves only this
@@ -41,6 +43,9 @@ from pathlib import Path
 
 import bundle_tar
 
+ROOT = Path(__file__).absolute().parents[3]
+# The manifest paths whose digests make the agent's target T (contracts/host-converge-v1 "Bundle").
+COMPONENTS = ROOT / "contracts/host-converge-v1/fixtures/target-cases.json"
 MAIN = "refs/heads/main"
 TIP = "refs/remotes/origin/main-tip"
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -50,9 +55,10 @@ BYTES = re.compile(r"[1-9][0-9]{0,8}")
 JWS = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 MAX_TOKEN_BYTES = 8192
 MAX_MEMBER_BYTES = 1 << 20
-# Bounded to fit the job's 15 minutes: four local git commands, three fetches with their pauses, then curl.
+# Bounded to fit the job's 12 minutes with room for its checkout: four local git commands, three fetches with their
+# pauses, then curl, at most 500 seconds in all (.github/scripts/test_vps_host_workflow.py checks the fit).
 GIT_SECONDS = 60
-FETCH_SECONDS = 90
+FETCH_SECONDS = 60
 FETCH_PAUSES = (5, 15)  # seconds before the second and the third fetch
 CURL_SECONDS = 60
 TITLE = "VPS host"
@@ -157,8 +163,36 @@ def bundle_file(tar: Path, name: str) -> bytes:
     return data
 
 
+def target_components(path: Path = COMPONENTS) -> list[str]:
+    """The paths the agent's target T reads, as the contract's fixture lists them."""
+    try:
+        components = json.loads(path.read_text())["components"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise IntentError("INTENT_COMPONENTS_UNREADABLE") from None
+    valid = isinstance(components, list) and components and all(isinstance(item, str) for item in components)
+    require(valid, "INTENT_COMPONENTS_UNREADABLE")
+    return components
+
+
+def check_listing(tar: Path, manifest: dict) -> None:
+    """The manifest as the agent reads it (contract tar rule 4 and T): schema 1, every file of the tar but the manifest
+    listed with its SHA-256, every listed file present, and every target component listed."""
+    listed = manifest.get("files")
+    version = manifest.get("schema_version")
+    if not (type(version) is int and version == 1 and isinstance(listed, dict)):
+        raise IntentError("INTENT_MANIFEST_INVALID")
+    valid = all(isinstance(digest, str) and HEX_DIGEST.fullmatch(digest) for digest in listed.values())
+    require(valid and "manifest.json" not in listed, "INTENT_MANIFEST_INVALID")
+    held = {name: digest for name, digest in bundle_tar.digests(tar).items() if name != "manifest.json"}
+    require(held.keys() <= listed.keys(), "INTENT_ENTRY_UNLISTED")
+    require(listed.keys() <= held.keys(), "INTENT_ENTRY_MISSING")
+    require(held == listed, "INTENT_ENTRY_DIGEST")
+    require(all(component in listed for component in target_components()), "INTENT_TARGET_COMPONENT_MISSING")
+
+
 def check_bundle(tar: Path, *, sha: str, epoch: int, sequence: int, policy: bytes) -> None:
-    """The tar is one `write` made, of this commit, at this sequence, carrying exactly the committed policy."""
+    """The tar is one `write` made, of this commit, listed as the agent reads it, at this sequence, carrying exactly
+    the committed policy."""
     names = bundle_tar.check(tar)
     for name in ("manifest.json", "sequence.json", "trust-policy.json"):
         require(bundle_tar.PREFIX + name in names, "INTENT_BUNDLE_INVALID")
@@ -168,6 +202,7 @@ def check_bundle(tar: Path, *, sha: str, epoch: int, sequence: int, policy: byte
     except ValueError:
         raise IntentError("INTENT_BUNDLE_INVALID") from None
     require(isinstance(manifest, dict) and manifest.get("source_sha") == sha, "INTENT_MANIFEST_SOURCE_MISMATCH")
+    check_listing(tar, manifest)
     expected = {"epoch": epoch, "protocol": bundle_tar.PROTOCOL, "sequence": sequence, "source_sha": sha}
     require(canonical(found) == canonical(expected), "INTENT_SEQUENCE_MISMATCH")
     require(bundle_file(tar, "trust-policy.json") == policy, "INTENT_POLICY_MISMATCH")
