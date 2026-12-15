@@ -403,12 +403,13 @@ class Controller:
         return True
 
     def step(self) -> bool:
+        entries = None if self.stop.is_set() else self._read_ledger()
         with self.step_lock:
             if self.stop.is_set():
                 return False
             record = self.store.active()
             if record is None:
-                return self._continue_stopped() or self._pull()
+                return self._continue_stopped() or (entries is not None and self._pull(entries))
             try:
                 return self._step(record)
             except AdmissionConflict:
@@ -441,26 +442,34 @@ class Controller:
         self.store.resume(record.identity, record.etag, str(continuation))
         return True
 
-    def _pull(self) -> bool:
-        """Create the oldest release the ledger authorizes that this store has not seen, while no release is unfinished
-        and at most once per `rollout.poll_seconds`. It is the body a CreateRelease call with the entry makes, so an
-        entry Deploy also sent, or one already deployed, changes nothing, and an old entry written back changes nothing
-        either: the store keeps every release it accepted."""
+    def _read_ledger(self) -> tuple[Authorized, ...] | None:
+        """The ledger's signed releases, oldest first, when a read is due: no release is unfinished and the last read is
+        `rollout.poll_seconds` old. It runs outside the step lock, so a slow read never holds up a call; None when no
+        read is due or it failed (`pull_error` says why)."""
         if self.intent is None or self.ledger is None:
-            return False
+            return None
         at = self.clock()
         if self.pulled is not None and (at - self.pulled).total_seconds() < self.intent.rollout_poll_seconds:
-            return False
+            return None
         latest = self.store.latest()
         if latest is not None and latest.phase != "ready":
-            return False
+            return None
         self.pulled = at
         try:
             entries, refused = self.ledger.read()
         except RolloutUnavailable:
             self.pull_error = "ROLLOUT_UNAVAILABLE"
-            return False
+            return None
         self.pull_error = "ROLLOUT_UNSIGNED" if refused else None
+        return entries
+
+    def _pull(self, entries: tuple[Authorized, ...]) -> bool:
+        """Create the oldest of `entries` this store has not seen, while no release is unfinished. It is the body a
+        CreateRelease call with the entry makes, so an entry Deploy also sent, or one already deployed, changes nothing,
+        and an old entry written back changes nothing either: the store keeps every release it accepted."""
+        latest = self.store.latest()
+        if latest is not None and latest.phase != "ready":
+            return False
         for entry in entries:
             try:
                 self.store.get(entry.release_id)

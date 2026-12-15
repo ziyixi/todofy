@@ -3,6 +3,7 @@
 import json
 import unittest
 from datetime import timedelta
+from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -153,9 +154,13 @@ class FakeLedger:
         self.fail = fail
         self.reads = 0
         self.closed = False
+        # The controller's step lock: a read under it would hold up every call for as long as the network takes.
+        self.lock: Any = None
+        self.read_under_lock = False
 
     def read(self) -> tuple[tuple[Authorized, ...], int]:
         self.reads += 1
+        self.read_under_lock |= self.lock is not None and self.lock.locked()
         if self.fail:
             raise RolloutUnavailable
         return rollout.parse(self.text, TOKEN)
@@ -187,7 +192,9 @@ class Pull(Fixture, unittest.TestCase):
     def test_a_signed_entry_becomes_the_release_deploy_would_create_and_it_converges(self):
         ledger = FakeLedger(signed(release_id=PULLED))
         self.pull(ledger)
+        ledger.lock = self.controller.step_lock
         self.assertTrue(self.controller.step())
+        self.assertFalse(ledger.read_under_lock)
         created = self.store.get(PULLED)
         self.assertEqual((created.phase, self.controller.pull_error), ("accepted", None))
         # Deploy's own CreateRelease with the same entry is the same release, not a conflict.
