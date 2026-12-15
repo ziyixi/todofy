@@ -15,9 +15,25 @@ unittest_test(
     deps = ["//tools/deploy-state:state"],
 )
 
+# The same fake API, with zipped plans and a comparison that orders synthetic commits; the deploy config is the
+# repository's file.
+unittest_test(
+    name = "test_desired",
+    srcs = ["test_desired.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_desired"],
+    deps = ["//tools/deploy-state:desired"],
+)
+
 test_suite(
     name = "check",
-    tests = [":test_state"],
+    tests = [
+        ":test_desired",
+        ":test_state",
+    ],
 )
 
 source_audit_files(patterns = ["*"])

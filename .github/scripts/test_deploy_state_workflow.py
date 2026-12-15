@@ -140,5 +140,74 @@ class DeployStateWorkflow(unittest.TestCase):
                 self.assertIn("tools/cloud-release/" + module + ".py", paths)
 
 
+class DeployWorkflow(unittest.TestCase):
+    """.github/workflows/deploy.yml records desired.json (tools/deploy-state/desired.py) from main's green CI plans."""
+
+    path = REPO / ".github" / "workflows" / "deploy.yml"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = cls.path.read_text()
+        cls.data = workflow_data(cls.path)
+        cls.jobs = cls.data["jobs"]
+
+    def step(self, job: str) -> dict:
+        [step] = [step for step in self.jobs[job]["steps"] if "run" in step]
+        return step
+
+    def test_runs_after_main_ci_hourly_and_on_demand_one_at_a_time(self):
+        on = self.data["on"]
+        ci = workflow_data(REPO / ".github/workflows/ci.yml")
+        self.assertEqual(on["workflow_run"], {"workflows": [ci["name"]], "branches": ["main"], "types": ["completed"]})
+        self.assertIn("schedule", on)
+        self.assertIn("workflow_dispatch", on)
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertEqual(self.data["concurrency"]["cancel-in-progress"], "false")
+
+    def test_it_reads_the_plans_ci_uploads_by_the_names_ci_gives_them(self):
+        """desired.py lists ci.yml's runs and reads each one's `bazel-plan-<tree>` artifact (its bazel-plan.json)."""
+        source = (REPO / "tools/deploy-state/desired.py").read_text()
+        self.assertIn('CI_WORKFLOW = "ci.yml"', source)
+        self.assertIn("artifacts?name=bazel-plan-{run['tree']}", source)
+        uploads = [
+            step["with"]
+            for step in workflow_data(REPO / ".github/workflows/ci.yml")["jobs"]["changes"]["steps"]
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        ]
+        self.assertEqual(
+            [(upload["name"], upload["path"]) for upload in uploads],
+            [("bazel-plan-${{ steps.tree.outputs.tree }}", "bazel-plan.json")],
+        )
+
+    def test_only_the_record_job_on_main_writes_with_no_secret_variable_or_environment(self):
+        record, read = self.jobs["record"], self.jobs["read"]
+        self.assertIn("github.ref == 'refs/heads/main'", record["if"])
+        self.assertIn("github.event.workflow_run.conclusion != 'skipped'", record["if"])
+        self.assertEqual(read["if"], "github.ref != 'refs/heads/main'")
+        self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
+        self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
+        self.assertEqual(self.step("record")["run"], "python3 tools/deploy-state/desired.py --publish")
+        self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/desired.py")
+        self.assertNotIn("secrets.", self.text)
+        self.assertNotIn("vars.", self.text)
+        for job in (record, read):
+            self.assertNotIn("environment", job)
+            self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
+
+    def test_the_trigger_paths_cover_what_the_job_runs(self):
+        paths = self.data["on"]["push"]["paths"]
+        for path in (".github/workflows/deploy.yml", "config/deploy.toml", "tools/deploy-state/**"):
+            self.assertIn(path, paths)
+        source = (REPO / "tools/deploy-state/desired.py").read_text() + (
+            REPO / "tools/deploy-state/state.py"
+        ).read_text()
+        modules = set(re.findall(r"^(?:from (\w+) import|import (\w+)$)", source, re.MULTILINE))
+        for module in {name for pair in modules for name in pair if name}:
+            for directory in ("tools/cloud-release", "tools/bazel/ci"):
+                if (REPO / directory / (module + ".py")).exists():
+                    self.assertIn(f"{directory}/{module}.py", paths)
+        self.assertIn("tools/bazel/ci/plan.py", paths)  # releases.py imports it
+
+
 if __name__ == "__main__":
     unittest.main()
