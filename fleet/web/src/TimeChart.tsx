@@ -377,7 +377,7 @@ function ChartTable({ title, unit, grid, range, lines }: Pick<Props, 'title' | '
     lines.some((line) => line.values[i] != null),
   );
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" role="region" aria-label={`${title}的数据表`} tabIndex={0}>
       <table>
         <caption>
           {title}（{showPeak ? '均值，括号内为峰值' : '每 5 分钟样本'}）
