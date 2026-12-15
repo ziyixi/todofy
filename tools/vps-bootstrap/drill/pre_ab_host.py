@@ -13,8 +13,9 @@ connector instead of the pinned build (a drill drop-in), so its health check ans
    single unit was stopped and disabled: the rollback starts and enables it again;
 3. the same run killed (SIGKILL, so no rollback of its own) while that check waits leaves its kept copies, the next run
    refuses, and `--rollback` puts the host back;
-4. one that exits once the single unit's file is gone fails the check that the connector converged: the rollback puts
-   that file back before it starts the unit.
+4. one that crashes (a non-zero exit, so systemd restarts it) once the single unit's file is gone fails the check that
+   the connector converged, since a restarting slot is not `active`: the rollback puts that file back before it starts
+   the unit.
 
 Then, with a healthy mock, converge must move the connector to slot `a`, new connection first, and retire the single
 unit (`converged`), and a second converge must change nothing (`already_converged`).
@@ -25,11 +26,15 @@ K3s and the connector already run the bundle's pins here, so the drill moves the
 
 import hashlib
 import json
+import os
+import queue
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import IO
 
 SYSTEMD = Path("/etc/systemd/system")
 BASE = Path("/usr/local/libexec/personal-cloud")
@@ -48,6 +53,8 @@ UNITS = (
     "cloudflared-platform-upgrade.path",
 )
 CONTROL = Path("/var/lib/personal-cloud/connector-upgrade")
+# The links `systemctl enable` and `disable` write for the connector units.
+WANTS = SYSTEMD / "multi-user.target.wants"
 # Every other host path converge.py may write: K3s, the observer profile, its own marker and kept copies.
 STATE = Path("/var/lib/personal-cloud/converge")
 WATCHED = (
@@ -89,10 +96,15 @@ def legacy_unit(bundle: Path) -> bytes:
 
 
 def slot_drop_in(script: Path) -> str:
-    """Slot `a`'s process: a mock connector serving /ready and /metrics on the slot's METRICS_ADDR."""
+    """Slot `a`'s process: a mock connector serving /ready and /metrics on the slot's METRICS_ADDR. It has the file
+    name of the slot template's drill drop-in (clean_host.TEMPLATE_DROP_IN), which systemd then skips for slot `a`, so
+    it sets `Type=simple` itself: a mock sends no readiness notification. A mock that crashed waits in systemd's
+    auto-restart (`activating`) for longer than converge.py takes to check it."""
     return (
         "# Clean-host drill only: a mock connector answers the slot's health check.\n"
         "[Service]\n"
+        "Type=simple\n"
+        "RestartSec=120\n"
         "ExecStart=\n"
         f"ExecStart=/usr/bin/python3 -E -s {script}\n"
     )
@@ -144,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
 def retired():
     while SINGLE.exists():
         time.sleep(0.02)
-    os._exit(0)
+    os._exit(1)
 
 
 if FAILURE == "retired":
@@ -155,20 +167,27 @@ HTTPServer((host, int(port)), Handler).serve_forever()
 
 
 def watched() -> list[Path]:
-    """Every path converge.py may change, as files or under a directory (test_drill checks it against converge.py)."""
-    return [BASE, CONTROL, SYSTEMD / LEGACY, *(SYSTEMD / name for name in SLOT_UNITS), *WATCHED]
+    """Every path converge.py may change, as files or under a directory (test_drill checks it against converge.py), and
+    the links enabling the connector units."""
+    links = (WANTS / unit for unit in UNITS)
+    return [BASE, CONTROL, SYSTEMD / LEGACY, *(SYSTEMD / name for name in SLOT_UNITS), *WATCHED, *links]
 
 
 def fingerprint(paths: Iterable[Path], state: Callable[[str], str]) -> dict[str, object]:
-    """Each path (and everything under a directory) with its mode and SHA-256, and each connector unit's state."""
+    """Each path (and everything under a directory) with its mode, owner, group and SHA-256 (a link with its target),
+    and each connector unit's state."""
     found: dict[str, object] = {}
     for path in paths:
-        for item in (path, *sorted(path.rglob("*"))) if path.is_dir() else (path,):
-            if item.is_symlink() or not item.exists():
+        for item in (path, *sorted(path.rglob("*"))) if path.is_dir() and not path.is_symlink() else (path,):
+            if item.is_symlink():
+                found[str(item)] = ("link", os.readlink(item))
+                continue
+            if not item.exists():
                 found[str(item)] = None
                 continue
             digest = hashlib.sha256(item.read_bytes()).hexdigest() if item.is_file() else "directory"
-            found[str(item)] = (item.stat().st_mode & 0o7777, digest)
+            attributes = item.stat()
+            found[str(item)] = (attributes.st_mode & 0o7777, attributes.st_uid, attributes.st_gid, digest)
     return {"paths": found, "units": {unit: state(unit) for unit in UNITS}}
 
 
@@ -251,17 +270,31 @@ def converge(bundle: Path, *arguments: str) -> tuple[dict, list[str]]:
     return final(lines), progress(lines)
 
 
+def read_lines(stream: IO[str] | None, lines: queue.Queue[str | None]) -> None:
+    """Each line of a run's output as it comes (converge.py flushes each), then None at its end."""
+    for line in stream or ():
+        lines.put(line)
+    lines.put(None)
+
+
 def cut_off(bundle: Path) -> list[str]:
     """A run with the `alone` mock killed (SIGKILL: no rollback of its own) while slot `a`'s check alone waits, after
-    the single unit was stopped and disabled; answers the connector steps it reported."""
+    the single unit was stopped and disabled; answers the connector steps it reported. A run that ends, or reports
+    nothing, before its first health check passes fails the drill within CONVERGE_TIMEOUT."""
     process = subprocess.Popen(converge_argv(bundle), stdout=subprocess.PIPE, text=True)
-    head = ""
+    lines: queue.Queue[str | None] = queue.Queue()
+    reader = threading.Thread(target=read_lines, args=(process.stdout, lines), daemon=True)
+    reader.start()
+    output: list[str] = []
     try:
-        # Its lines as they come (converge.py flushes each), up to the first health check passing.
-        for line in process.stdout or ():
-            head += line
-            if progress([line]) == ["slot_a_healthy"]:
-                break
+        deadline = time.monotonic() + CONVERGE_TIMEOUT
+        while progress(output[-1:]) != ["slot_a_healthy"]:
+            try:
+                line = lines.get(timeout=max(deadline - time.monotonic(), 0))
+            except queue.Empty:
+                line = None
+            require(line is not None, "CONVERGE_DRILL_NOT_CUT_OFF")
+            output.append(line)
         deadline = time.monotonic() + 60
         while unit_state(LEGACY) != "disabled/inactive":
             require(time.monotonic() < deadline and process.poll() is None, "CONVERGE_DRILL_NOT_CUT_OFF")
@@ -271,10 +304,12 @@ def cut_off(bundle: Path) -> list[str]:
         require(process.poll() is None, "CONVERGE_DRILL_NOT_CUT_OFF")
     finally:
         process.kill()
-        rest, _ = process.communicate(timeout=30)
-    output = head + rest
-    print(output.rstrip(), flush=True)
-    return progress(output.splitlines())
+        process.wait(timeout=30)
+        reader.join(timeout=30)
+        while not lines.empty():
+            output.append(lines.get_nowait() or "")
+    print("".join(output).rstrip(), flush=True)
+    return progress("".join(output).splitlines())
 
 
 def converged_host() -> None:

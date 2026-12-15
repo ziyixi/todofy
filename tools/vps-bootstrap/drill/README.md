@@ -17,13 +17,16 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
 4. A second install changes nothing (`already_initialized`).
 5. The owner [converge](../README.md#converge) from a host installed before the A/B slots
    ([pre_ab_host.py](pre_ab_host.py)): the installed host is reshaped to run the single `cloudflared-platform.service`
-   with no slots, and slot `a` runs a mock connector (a drill drop-in). Three mocks fail the converge at different
-   points: one never reports ready (slot `a`'s first health check, the single unit still running), one stops reporting
-   ready once the `active-slot` marker names `a` (the check of the slot alone, after the single unit was stopped and
-   disabled), and one exits once the single unit's file is gone (the check that the connector converged). Each run
-   answers `rolled_back`, its progress lines show it failed there, and every file and connector unit state it may
-   change is as before. One more run with the second mock is killed (SIGKILL, no rollback of its own) while it waits
-   alone: the next run refuses, and `converge.py --rollback` answers `rolled_back` with the host as before. With a
+   with no slots, and slot `a` runs a mock connector (a drill drop-in with the slot template drop-in's file name, so it
+   sets `Type=simple` itself). Three mocks fail the converge at different points: one never reports ready (slot `a`'s
+   first health check, the single unit still running), one stops reporting ready once the `active-slot` marker names
+   `a` (the check of the slot alone, after the single unit was stopped and disabled), and one crashes once the single
+   unit's file is gone (a non-zero exit: systemd holds the slot `activating` to restart it, which the check that the
+   connector converged refuses). Each run answers `rolled_back`, its progress lines show it failed there, and every
+   file (mode, owner, group and content; links by target, the units' `multi-user.target.wants` links among them) and
+   connector unit state it may change is as before. One more run with the second mock is killed (SIGKILL, no rollback
+   of its own) while it waits alone, and fails the drill if its first health check does not pass in time: the next run
+   refuses, and `converge.py --rollback` answers `rolled_back` with the host as before. With a
    healthy mock it answers `converged` (slot `a` and the upgrade `.path` run, the single unit is gone); a second run
    answers `already_converged` and changes nothing. K3s and the connector already run the bundle's pins here, so the
    drill moves the layout only; the unit tests cover replacing them and K3s's rollback.

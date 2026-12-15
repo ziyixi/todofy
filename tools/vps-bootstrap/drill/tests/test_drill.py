@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
@@ -313,9 +314,14 @@ class DrillTests(unittest.TestCase):
         # The drill's host keeps the parent of converge's directories (the upgrade control directory's).
         created = [path for path in converge.directories() if path != converge.STATE.parent]
         watched = pre_ab_host.watched()
-        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE):
+        links = [pre_ab_host.WANTS / unit for unit in converge.CONNECTOR_UNITS]
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, *links):
             with self.subTest(path=str(path)):
                 self.assertTrue(any(path == item or item in path.parents for item in watched))
+        # The links `systemctl enable` writes for the connector units (every one installs into multi-user.target).
+        self.assertEqual(pre_ab_host.WANTS, cluster.SYSTEMD / "multi-user.target.wants")
+        for name in (pre_ab_host.LEGACY, *pre_ab_host.SLOT_UNITS[:2]):
+            self.assertIn("\nWantedBy=multi-user.target\n", (bundle / "units" / name).read_text())
         self.assertEqual(pre_ab_host.STATE, converge.STATE)
         self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
         # The mocks read the paths converge.py writes: the active-slot marker and the single unit's file.
@@ -343,16 +349,31 @@ class DrillTests(unittest.TestCase):
         original = fingerprint()
         self.assertEqual(fingerprint(), original)
         self.assertIsNone(original["paths"][str(self.base / "absent")])
+        (directory / "link").symlink_to("/etc/systemd/system/cloudflared-platform.service")
+        template = "/etc/systemd/system/cloudflared-platform@.service"
         changes = (
             lambda: (directory / "file").write_bytes(b"changed"),
             lambda: (directory / "file").chmod(0o600),
             lambda: (directory / "slots").mkdir(),
             lambda: (self.base / "absent").write_bytes(b""),
             lambda: states.update({"cloudflared-platform@a.service": "enabled/active"}),
+            # A link changed to another target (`systemctl enable` and `disable` write links).
+            lambda: (directory / "link").unlink() or (directory / "link").symlink_to(template),
         )
         for change in changes:
             before = fingerprint()
             change()
+            self.assertNotEqual(fingerprint(), before)
+        # Owner and group, as the rollback puts them back.
+        stat = Path.stat
+
+        def owned_by_another(path, *, follow_symlinks=True):
+            values = list(stat(path, follow_symlinks=follow_symlinks))
+            values[4] += path == directory / "file"
+            return os.stat_result(values)
+
+        before = fingerprint()
+        with patch.object(Path, "stat", owned_by_another):
             self.assertNotEqual(fingerprint(), before)
 
     def test_the_converge_case_reads_converge_s_result_and_progress(self):
@@ -369,11 +390,15 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(pre_ab_host.final(lines[:3]), {})
         self.assertEqual(pre_ab_host.progress(lines), ["slot_a_healthy"])
         script = Path("/var/lib/clean-host-drill-converge/healthy.py")
-        self.assertTrue(
-            pre_ab_host.slot_drop_in(script).endswith(
-                "ExecStart=\nExecStart=/usr/bin/python3 -E -s " + str(script) + "\n"
-            )
-        )
+        drop_in = pre_ab_host.slot_drop_in(script)
+        self.assertTrue(drop_in.endswith("ExecStart=\nExecStart=/usr/bin/python3 -E -s " + str(script) + "\n"))
+        # Slot a's drop-in has the template drop-in's file name, so systemd reads only it for slot a: it must set
+        # Type=simple itself (the slot unit is Type=notify, and a mock never reports ready to systemd), and keep a
+        # crashed mock in its auto-restart while converge.py checks it.
+        self.assertEqual(clean_host.DROP_IN.name, clean_host.TEMPLATE_DROP_IN.name)
+        self.assertIn("\nType=simple\n", clean_host.TEMPLATE_DROP_IN_TEXT)
+        self.assertIn("\nType=simple\n", drop_in)
+        self.assertIn("\nRestartSec=120\n", drop_in)
         bundle = Path("/srv/bundle")
         self.assertEqual(
             pre_ab_host.converge_argv(bundle),
@@ -405,10 +430,24 @@ class DrillTests(unittest.TestCase):
                 self.assertEqual(health(), (True, "OK") if failure in {None, "retired"} else (False, "READY_NOT_200"))
                 single.unlink()
                 if failure == "retired":
-                    self.assertEqual(process.wait(timeout=10), 0)
+                    # A crash, which the slot's Restart=on-failure restarts: converge.py sees it restarting.
+                    self.assertEqual(process.wait(timeout=10), 1)
                 else:
                     time.sleep(0.2)
                     self.assertIsNone(process.poll())
+
+    def test_the_cut_off_run_fails_the_drill_when_its_first_health_check_never_passes(self):
+        for name, code in (("silent", "import time; time.sleep(60)"), ("ended", "print('{}')")):
+            argv = [sys.executable, "-c", code]
+            with self.subTest(run=name):
+                started = time.monotonic()
+                with (
+                    patch.object(pre_ab_host, "converge_argv", lambda bundle, argv=argv: argv),
+                    patch.object(pre_ab_host, "CONVERGE_TIMEOUT", 1),
+                    self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, "CONVERGE_DRILL_NOT_CUT_OFF"),
+                ):
+                    pre_ab_host.cut_off(Path("/srv/bundle"))
+                self.assertLess(time.monotonic() - started, 30)
 
     def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
         """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""
