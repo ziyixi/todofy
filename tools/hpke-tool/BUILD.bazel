@@ -23,7 +23,10 @@ go_binary(
 
 go_test(
     name = "hpke_tool_test",
-    srcs = ["hpke_test.go"],
+    srcs = [
+        "hpke_test.go",
+        "stdio_test.go",
+    ],
     embed = [":hpke_tool_lib"],
 )
 

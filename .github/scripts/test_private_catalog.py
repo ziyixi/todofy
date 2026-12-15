@@ -136,6 +136,17 @@ class PrivateCatalogue(unittest.TestCase):
                     },
                 ],
             )
+            # Both entries' code lives in the app's directory, as the parent sees it.
+            self.assertEqual(
+                json.loads(output.read_text())["fix_roots"],
+                [
+                    {"entry": "synthetic", "root": "private/synthetic"},
+                    {"entry": "synthetic-ops", "root": "private/synthetic"},
+                ],
+            )
+            # Without the private ops policy no directory is split (tools/service-catalog/fix_splits.py), so Home
+            # approves nothing in one a guarded path touches.
+            self.assertNotIn("fix_splits", json.loads(output.read_text()))
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertEqual(
                 sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"]

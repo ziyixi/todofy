@@ -366,10 +366,11 @@ jobs:
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
           # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test), from
           # every configuration's test logs (a test with a configuration transition logs outside bazel-testlogs), and
-          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/).
+          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/). The pattern is a basic
+          # regular expression, which GNU find and the BSD find a Mac runs these steps' tests with both read.
           attempt_logs() {
             [ -d "$bazel_out" ] || return 0
-            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9]+\.log' -newer "$anchor" \
+            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9][0-9]*\.log' -newer "$anchor" \
               2>/dev/null | sort | while IFS= read -r file; do
                 echo "==> ${file#"$bazel_out"/} <=="
                 tail -n 2000 "$file" || true
@@ -551,10 +552,11 @@ jobs:
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
           # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test), from
           # every configuration's test logs (a test with a configuration transition logs outside bazel-testlogs), and
-          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/).
+          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/). The pattern is a basic
+          # regular expression, which GNU find and the BSD find a Mac runs these steps' tests with both read.
           attempt_logs() {
             [ -d "$bazel_out" ] || return 0
-            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9]+\.log' -newer "$anchor" \
+            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9][0-9]*\.log' -newer "$anchor" \
               2>/dev/null | sort | while IFS= read -r file; do
                 echo "==> ${file#"$bazel_out"/} <=="
                 tail -n 2000 "$file" || true
@@ -571,7 +573,9 @@ jobs:
               echo "::error::PRIVATE_COMMAND_KILLED"
             fi
           }
-          echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(sha256sum < "$RUNNER_TEMP/private-shard-targets.txt" | cut -c1-12)"
+          # Python computes the digest, as the step needs it anyway: a Mac keeps its coreutils-style checksum command
+          # outside the PATH Bazel gives this step's tests.
+          echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])' < "$RUNNER_TEMP/private-shard-targets.txt")"
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$RUNNER_TEMP/private-bazel-actions")
           quiet=(--noshow_progress --show_result=0)
           retry=(--flaky_test_attempts=3 --test_summary=none "--build_event_json_file=$RUNNER_TEMP/private-bep.json")

@@ -1324,6 +1324,46 @@ exec "$SYNTHETIC_GIT" "$@"
             self.assertLess(script.index("bazel_out=$("), script.index(': > "$anchor"'))
             self.assertLess(script.index(': > "$anchor"'), script.index("bazel test "))
 
+    # The private check's steps that may run coreutils' SHA-256 command: the pinned download whose fixed digest it
+    # checks (test_target_determinator_setup.py runs that step with a macOS stand-in), by job and step name.
+    PINNED_CHECKSUM_STEPS = frozenset({("plan", "Install fixed Target Determinator")})
+    PINNED_CHECKSUM = re.compile(r"printf '[0-9a-f]{64}  %s\\n' \"\$partial\" \| sha256sum --check --status")
+
+    def test_private_steps_use_only_shell_tools_a_mac_has_too(self):
+        """rule WORKFLOW: these tests run the private check's steps as real shell. CI runs them on Linux only, but they
+        also run on a Mac, where Bazel's test PATH (/bin:/usr/bin:/usr/local/bin) has no sha256sum and find is BSD
+        find: its -regex reads a basic regular expression, and it has no -regextype, while GNU find has no -E. So a
+        find -regex pattern stays a basic regular expression without + ? | or { (write [0-9][0-9]*, not [0-9]+),
+        and a digest comes from python3's hashlib; only the pinned download's checksum check runs sha256sum."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        patterns = []
+        for job_name, job in workflow["jobs"].items():
+            for step in job.get("steps", []):
+                script, where = step.get("run", ""), f"{job_name} / {step.get('name', '?')}"
+                finds = re.findall(r"\bfind\b([^\n]*?)\s-i?regex '([^']*)'", script)
+                self.assertEqual(
+                    len(finds),
+                    len(re.findall(r"-i?regex\b", script)),
+                    f"rule WORKFLOW: {where} has a find -regex this check cannot read; keep the quoted pattern on "
+                    "the find line",
+                )
+                for options, pattern in finds:
+                    patterns.append(pattern)
+                    for option in ("-E", "-regextype"):
+                        self.assertNotIn(option, options.split(), f"rule WORKFLOW: {where}: find {option}")
+                    self.assertIsNone(
+                        re.search(r"[+?|{]", pattern),
+                        f"rule WORKFLOW: {where}: find -regex '{pattern}' is not a portable basic regular expression",
+                    )
+                checksums = [line.strip() for line in script.splitlines() if re.search(r"\bsha256sum\b", line)]
+                if (job_name, step.get("name")) in self.PINNED_CHECKSUM_STEPS:
+                    for line in checksums:
+                        self.assertIsNotNone(self.PINNED_CHECKSUM.fullmatch(line), f"rule WORKFLOW: {where}: {line}")
+                else:
+                    self.assertEqual(checksums, [], f"rule WORKFLOW: {where} runs sha256sum; use python3's hashlib")
+        # Both private test steps' attempt_logs, which the deadline tests run.
+        self.assertEqual(patterns, [r".*/test_attempts/attempt_[0-9][0-9]*\.log"] * 2)
+
     @staticmethod
     def shell_function(script, name):
         """A shell function's definition in a step script, as stripped lines."""

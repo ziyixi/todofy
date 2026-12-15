@@ -965,6 +965,51 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             install.install(bundle, private_path)
         complete.assert_called_once_with(config.checksum(bundle / "manifest.json"))
 
+    def test_fresh_install_writes_only_the_slot_connector_units(self):
+        bundle = self.bundle()
+        _, private = self.private()
+        connector_directory = self.base / "cloudflared"
+        connector_directory.mkdir()
+
+        def path(value):
+            return connector_directory if value == "/etc/cloudflared" else Path(value)
+
+        with (
+            patch.object(cluster, "Path", side_effect=path),
+            patch.object(cluster, "directory"),
+            patch.object(cluster, "write_file") as write_file,
+            patch.object(cluster, "command") as command,
+        ):
+            cluster.services(bundle, private, "/usr/local/libexec/personal-cloud/cloudflared")
+        units = [
+            Path(entry.args[0]).name
+            for entry in write_file.call_args_list
+            if Path(entry.args[0]).parent == Path("/etc/systemd/system")
+        ]
+        # The bundle keeps the legacy single unit for hosts installed before the slots; a fresh host never gets it.
+        self.assertTrue((bundle / "units/cloudflared-platform.service").is_file())
+        self.assertEqual(
+            units,
+            [
+                "cloudflared-platform@.service",
+                "cloudflared-platform-upgrade.path",
+                "cloudflared-platform-upgrade.service",
+            ],
+        )
+        self.assertEqual(
+            [entry.args[0] for entry in command.call_args_list],
+            [
+                ["systemctl", "daemon-reload"],
+                [
+                    "systemctl",
+                    "enable",
+                    "--now",
+                    "cloudflared-platform@a.service",
+                    "cloudflared-platform-upgrade.path",
+                ],
+            ],
+        )
+
     def test_cluster_start_and_held_runtime_verify_kubeconfig_and_rollouts(self):
         bundle = self.bundle()
         kubeconfig = self.base / "k3s.yaml"

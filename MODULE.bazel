@@ -230,18 +230,18 @@ http_archive(
 
 http_archive(
     name = "playwright_webkit_mac_arm64",
-    add_prefix = "webkit-2359",
-    build_file_content = 'exports_files(["webkit-2359/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2359/**"]),visibility=["//visibility:public"])',
-    sha256 = "f0c43ff8a566ef9cf57b5c0e349d985c60e6ffeb7416e8aac34a5c911bbb8ca7",
-    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2359/webkit-mac-26-arm64.zip"],
+    add_prefix = "webkit-2405",
+    build_file_content = 'exports_files(["webkit-2405/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2405/**"]),visibility=["//visibility:public"])',
+    sha256 = "47c13c36aac8a562a388ae52caadfcfa9974f4e868310c7fd364178caa6145cb",
+    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2405/webkit-mac-26-arm64.zip"],
 )
 
 http_archive(
     name = "playwright_webkit_linux_amd64",
-    add_prefix = "webkit-2359",
-    build_file_content = 'exports_files(["webkit-2359/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2359/**"]),visibility=["//visibility:public"])',
-    sha256 = "8c129d989a1c48d826ca11b45acbba919039de811623dc3819ccbd95b69eeb62",
-    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2359/webkit-ubuntu-24.04.zip"],
+    add_prefix = "webkit-2405",
+    build_file_content = 'exports_files(["webkit-2405/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2405/**"]),visibility=["//visibility:public"])',
+    sha256 = "bd2d7c00456cbf4457fa6c11b32537816cf8f6ce741d66fc22750df6e41cf54c",
+    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2405/webkit-ubuntu-24.04.zip"],
 )
 
 register_toolchains(

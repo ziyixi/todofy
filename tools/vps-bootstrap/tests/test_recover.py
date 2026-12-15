@@ -201,6 +201,68 @@ class CurrentRecovery(unittest.TestCase):
         self.assertEqual(apply.call_count, 4)
         self.assertFalse(any("patch" in argv or "scale" in argv for argv in commands))
 
+    def test_ab_host_is_the_one_with_the_install_s_active_slot_marker(self):
+        # Resolved: host.real_path refuses a temporary directory reached through a symlink.
+        base = self.base.resolve()
+        marker = base / "active-slot"
+        with patch.object(recover.connector_upgrade, "ACTIVE_SLOT_FILE", marker):
+            self.assertIsNone(recover.active_slot())
+            for value in ("a\n", "b\n"):
+                marker.write_text(value)
+                self.assertEqual(recover.active_slot(), value.strip())
+            for value in ("../etc\n", "", "a" * 64):
+                marker.write_text(value)
+                with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_CONNECTOR_SLOT_INVALID"):
+                    recover.active_slot()
+            marker.unlink()
+            marker.mkdir()
+            with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_CONNECTOR_SLOT_INVALID"):
+                recover.active_slot()
+            marker.rmdir()
+            marker.symlink_to(base / "elsewhere")
+            with self.assertRaisesRegex(config.BootstrapError, "HOST_SYMLINK_REFUSED"):
+                recover.active_slot()
+
+    def test_pre_ab_host_restarts_its_one_connector_unit_as_before(self):
+        with (
+            patch.object(recover, "command") as command,
+            patch.object(recover.host, "real_path") as real_path,
+        ):
+            recover.start_connector(None)
+        self.assertEqual(
+            [entry.args[0] for entry in command.call_args_list],
+            [
+                ["systemctl", "enable", "cloudflared-platform.service"],
+                ["systemctl", "restart", "cloudflared-platform.service"],
+            ],
+        )
+        real_path.assert_not_called()
+
+    def test_ab_host_runs_only_the_active_slot_and_retires_a_legacy_unit(self):
+        base = self.base.resolve()
+        legacy = base / "cloudflared-platform.service"
+        for present in (False, True):
+            if present:
+                legacy.write_text("[Unit]\n")
+            with (
+                self.subTest(legacy_unit=present),
+                patch.object(recover, "SYSTEMD", base),
+                patch.object(recover, "command") as command,
+            ):
+                recover.start_connector("b")
+            calls = [entry.args[0] for entry in command.call_args_list]
+            self.assertEqual(
+                calls[:3],
+                [
+                    ["systemctl", "enable", "cloudflared-platform@b.service"],
+                    ["systemctl", "restart", "cloudflared-platform@b.service"],
+                    ["systemctl", "enable", "--now", "cloudflared-platform-upgrade.path"],
+                ],
+            )
+            # Stopped only after the slot runs, and never enabled, restarted or started.
+            self.assertEqual(calls[3:], [["systemctl", "disable", "--now", "cloudflared-platform.service"]] * present)
+            self.assertFalse(any("@a" in " ".join(argv) for argv in calls))
+
     def test_host_version_and_template_changes_require_review(self):
         other = self.base / "other"
         prepare.prepare(ROOT, SHA, IMAGES, other)
