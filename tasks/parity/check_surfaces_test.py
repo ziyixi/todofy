@@ -69,7 +69,7 @@ class CheckSurfacesTest(unittest.TestCase):
 
     def check(self, **options: object) -> list[str]:
         with contextlib.redirect_stdout(io.StringIO()):
-            return check_surfaces.check(self.root, **options)  # type: ignore[arg-type]
+            return check_surfaces.check(self.root, **options)
 
     def test_a_marked_tree_passes_and_frames_need_no_marker(self) -> None:
         self.assertEqual(self.check(), [])

@@ -197,7 +197,7 @@ struct MoveMenu: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { choice in
-                        KitMenuRow(title: choice.title, icon: choice.icon, swatch: choice.swatch,
+                        KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.iconColor, swatch: choice.swatch,
                                    checked: choice.projectId == task.projectId && choice.sectionId == task.sectionId,
                                    indent: choice.indent) {
                             Overlays.shared.close()
@@ -219,6 +219,7 @@ struct ProjectChoice: Identifiable, Hashable {
     var title: String
     var detail = ""
     var icon = ""
+    var iconColor: Color?
     var swatch = ""
     var indent = 0
 
@@ -228,13 +229,14 @@ struct ProjectChoice: Identifiable, Hashable {
 enum ProjectChoices {
     static func list(_ catalog: Catalog, current: String) -> [ProjectChoice] {
         let inbox = catalog.projects.first(where: \.inbox)
-        var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray")]
+        var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray", iconColor: Palette.tasksBlue)]
+        // As the web's ProjectPicker: a project is a # in its colour, a section a list in its project's colour.
         for project in catalog.projects where !project.inbox && (!project.archived || project.id == current) {
-            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title,
-                                        swatch: project.color.isEmpty ? "#a1a697" : project.color))
+            let color = project.color.isEmpty ? Palette.tasksGrey : Theme.color(hex: project.color)
+            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title, icon: "number", iconColor: color))
             for section in catalog.sections where section.projectId == project.id && !section.archived {
                 result.append(ProjectChoice(projectId: project.id, sectionId: section.id, title: section.title, detail: project.title,
-                                            icon: "rectangle.split.3x1", indent: 1))
+                                            icon: "list.bullet", iconColor: color, indent: 1))
             }
         }
         return result

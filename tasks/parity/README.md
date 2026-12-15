@@ -63,7 +63,8 @@ surface one client never opens. A select is a control of the surface it sits on,
   the Mac's `PreviewSnapshots` opens the same scenes against the stand-in, `Views/Kit/SurfaceAudit.swift` has the kit
   controls and surface roots report themselves, and the Tasks Mac app workflow runs
   `python3 tasks/parity/check_surfaces.py --reports <dir>` on what it wrote (its pictures are the workflow's
-  `tasks-mac-surfaces-*` artifact). A new scene is added to both and to the spec in the same PR.
+  `tasks-mac-surfaces-*` artifact; the runner's screen is shorter than 900 pt, so the snapshot run keeps the window
+  at the size it asks for). A new scene is added to both and to the spec in the same PR.
 - **The todo list**: a surface without a scene (`<id>:scene`) and one a client does not open yet (`<id>:web`,
   `<id>:mac`) are in `surfaces_todo_baseline.json`. A new one fails; when one is done,
   `python3 tasks/parity/check_surfaces.py --write-baseline` lowers the list.

@@ -1,8 +1,9 @@
 # Tasks: every dialog, popup and menu is listed, and the main ones are measured in both clients
 
 Branch: claude/project-thread-3wxfzh
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
@@ -23,6 +24,16 @@ Area: tasks
   the web (were 33); "More dates…" on the web; the dependency "+ Add" muted on the Mac (was accent); the date panel's
   typed-date words and help line on the Mac, six calendar weeks always, no Today button; a step's details 345 tall
   on both; the web's bordered button in regular weight and its red button in Tasks' red, as the Mac's kit.
+
+- Then the looks the scenes do not measure, the web as the reference: the Mac details' right column is the web's
+  (full-width 15 pt triggers with their icon and the chevron at the far end, a project as # in its colour, Add date
+  and Add deadline in the text colour, labels as quiet chips over Edit labels); steps and subtasks in the details are
+  42 tall in 15 pt, the grip shows on hover, Delete is always there and asks under the row; a done task's check is a
+  bare muted ✓; the goal field has its chevron; the date shortcuts carry no check; no rule above Steps. The web's
+  details Delete asks with the same confirm card as a row's Delete (Delete step? for a step); the host dialog ignores
+  a nested dialog's cancel, which React passes up the tree.
+- The Tasks Mac app workflow's runner has a screen shorter than 900 pt: the snapshot run overrides the window class's
+  `constrainFrameRect` so the window keeps 1440×900 (the dialogs were 621 tall there).
 
 ## To do
 

@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
@@ -16,6 +16,16 @@ vi.mock('./Dialog', () => ({
     </section>
   ),
 }));
+
+beforeAll(() => {
+  // The delete confirmation is the kit's own modal dialog: in jsdom opening and closing only set the attribute.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
 
 afterEach(() => {
   cleanup();

@@ -44,7 +44,7 @@ enum PreviewSnapshots {
         let audit = SurfaceAudit.shared
         for (label, size) in sizes {
             let prefix = label.isEmpty ? "" : "\(label)-"
-            mainWindow()?.setContentSize(size)
+            resize(to: size)
             defaults.set("list", forKey: "tasks.upcoming-layout")
             defaults.set("review", forKey: "plan.tab")
             for (name, route) in pages {
@@ -289,6 +289,21 @@ enum PreviewSnapshots {
         guard let picture = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
         view.cacheDisplay(in: bounds, to: picture)
         try? picture.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+
+    /// Sizes the main window's content. A screen shorter than the size (a CI runner's) would clip the window to itself
+    /// and shrink the dialogs measured against the surface spec, so in a snapshot run the window's class keeps any
+    /// frame it is given (an override of constrainFrameRect on that class only; this run quits when it is done).
+    private static func resize(to size: NSSize) {
+        guard let window = mainWindow() else { return }
+        window.setContentSize(size)
+        guard let content = window.contentView, content.frame.height + 0.5 < size.height else { return }
+        let selector = #selector(NSWindow.constrainFrameRect(_:to:))
+        if let method = class_getInstanceMethod(NSWindow.self, selector) {
+            let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
+            class_replaceMethod(type(of: window), selector, imp_implementationWithBlock(keep), method_getTypeEncoding(method))
+        }
+        window.setContentSize(size)
     }
 
     private static func mainWindow() -> NSWindow? {

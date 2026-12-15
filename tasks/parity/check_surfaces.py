@@ -123,7 +123,8 @@ def spec_problems(spec: dict[str, object], opened: dict[str, dict[str, list[str]
     """Each surface against both clients' markers; answers the problems and today's todos."""
     problems: list[str] = []
     todos: list[str] = []
-    kinds = set(spec.get("kinds", {})) if isinstance(spec.get("kinds"), dict) else set()
+    raw_kinds = spec.get("kinds")
+    kinds = set(raw_kinds) if isinstance(raw_kinds, dict) else set()
     known: set[str] = set()
     for surface in surfaces_of(spec):
         sid = str(surface.get("id", ""))
@@ -157,8 +158,8 @@ def spec_problems(spec: dict[str, object], opened: dict[str, dict[str, list[str]
                 problems.append(f"{sid}: no opening marked `surface: {sid}` in the {NAMES[client]} client")
             elif has and not wanted:
                 why = "a todo there" if todo == client else "not opened there"
-                where = opened[client][sid][0]
-                problems.append(f"{sid}: the {NAMES[client]} client opens it ({where}), but {SPEC} says it is {why}")
+                place = opened[client][sid][0]
+                problems.append(f"{sid}: the {NAMES[client]} client opens it ({place}), but {SPEC} says it is {why}")
     for client in CLIENTS:
         for sid, where in sorted(opened[client].items()):
             if sid not in known:
@@ -195,6 +196,23 @@ def check(root: Path, write_baseline: bool = False) -> list[str]:
     return problems + found + todo_problems(root, todos, write_baseline)
 
 
+def dicts_of(value: object) -> list[dict[str, object]]:
+    """A JSON list's objects (anything else counts as none)."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def pairs_of(value: object) -> list[tuple[str, str]]:
+    """A JSON list's [kind, label] pairs."""
+    if not isinstance(value, list):
+        return []
+    return [(str(pair[0]), str(pair[1])) for pair in value if isinstance(pair, list) and len(pair) == 2]
+
+
+def counts_of(value: object) -> dict[str, int]:
+    """A JSON object of counts."""
+    return {str(key): int(str(count)) for key, count in value.items()} if isinstance(value, dict) else {}
+
+
 def compare(sid: str, scene: dict[str, object], report: dict[str, object], tolerance: int) -> list[str]:
     """One measured scene against the spec: the same rules as compareSurface in tasks/web/test/browser/surfaces.ts."""
     problems: list[str] = []
@@ -204,13 +222,13 @@ def compare(sid: str, scene: dict[str, object], report: dict[str, object], toler
             problems.append(f"{sid}: {key} {got}, the spec says {want} (± {tolerance})")
     if "title" in scene and report.get("title") != scene["title"]:
         problems.append(f"{sid}: title {report.get('title')!r}, the spec says {scene['title']!r}")
-    controls = [item for item in report.get("controls", []) if isinstance(item, dict)]  # type: ignore[union-attr]
+    controls = dicts_of(report.get("controls"))
     got_fields = Counter(
         (str(item.get("kind")), str(item.get("label", "")))
         for item in controls
         if not str(item.get("kind")).startswith("button")
     )
-    want_fields = Counter((str(kind), str(label)) for kind, label in scene.get("fields", []))  # type: ignore[union-attr,misc]
+    want_fields = Counter(pairs_of(scene.get("fields")))
     for (kind, label), count in sorted((want_fields - got_fields).items()):
         problems.append(f"{sid}: missing {kind} {label!r}" + (f" × {count}" if count > 1 else ""))
     for (kind, label), count in sorted((got_fields - want_fields).items()):
@@ -220,7 +238,7 @@ def compare(sid: str, scene: dict[str, object], report: dict[str, object], toler
         for item in controls
         if str(item.get("kind")).startswith("button.") and item.get("kind") != "button.plain"
     )
-    want_buttons = Counter({str(kind): int(count) for kind, count in scene.get("buttons", {}).items()})  # type: ignore[union-attr]
+    want_buttons = Counter(counts_of(scene.get("buttons")))
     if got_buttons != want_buttons:
         problems.append(
             f"{sid}: buttons {dict(sorted(got_buttons.items()))}, the spec says {dict(sorted(want_buttons.items()))}"

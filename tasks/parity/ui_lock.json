@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "8fc5cffb42a085dd", "mac": "a3802a795be0ba54"},
 
-  "date.panel": {"web": "1d1bb634401c8d95", "mac": "32706ba0cdda7981"},
+  "date.panel": {"web": "1d1bb634401c8d95", "mac": "c70424059f1bfd50", "one_sided": "mac: Mac catches up with the web: the field always has a chevron and dark Add date, the shortcuts carry no check, No date is an x"},
 
   "focus": {"web": "252f8a24aac73888", "mac": "49255c83449f880b", "one_sided": "web: a surface marker only: focus.entries is a Mac todo in fixtures/surfaces.json"},
 
@@ -9,7 +9,7 @@
 
   "gtd": {"web": "0936b27de4940a03", "mac": "a826e6e3dfe58a5a"},
 
-  "kit": {"web": "61ae515b4545acc8", "mac": "bd13a2f5f598659b", "one_sided": "mac: Mac catches up with the web: the confirm dialog is 340 wide; the surface audit hooks draw nothing"},
+  "kit": {"web": "61ae515b4545acc8", "mac": "d12496b061b7af15", "one_sided": "mac: Mac catches up with the web: a select in the details right column is a full-width 15 pt trigger with its chevron at the far end"},
 
   "lists": {"web": "e8a0dbcaf41673ac", "mac": "c07eb7a24aed6e25"},
 
@@ -19,9 +19,9 @@
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
-  "shell": {"web": "d542ca3b86de5127", "mac": "beba77de20a30361"},
+  "shell": {"web": "b97874b4d0a48695", "mac": "4a7bdcec28fe81f0"},
 
-  "task.details": {"web": "1afadaaa6942a22b", "mac": "a5ed9ca4122eb9ae"},
+  "task.details": {"web": "5346db402ec3c110", "mac": "197e27df004376f5"},
 
-  "task.menu": {"web": "40ca2865a0324c8d", "mac": "e4c19191e57c87dc"}
+  "task.menu": {"web": "40ca2865a0324c8d", "mac": "95037cdcaff2673f", "one_sided": "mac: Mac catches up with the web: projects are a # in their colour and sections a list, as in the web ProjectPicker"}
 }

@@ -20,6 +20,7 @@ struct DateField: View {
     var deadline = false
     var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
     @Environment(\.overlayLevel) private var level
+    @Environment(\.propertyColumn) private var column
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
 
@@ -28,26 +29,38 @@ struct DateField: View {
             open()
         } label: {
             // ui: date.panel/field
-            HStack(spacing: 6) {
+            // As the web's ScheduleTrigger: Add date or Add deadline in the text colour and a chevron after the value;
+            // in the details' right column its icon always and the chevron at the far end.
+            HStack(spacing: column ? 8 : 6) {
+                if column || !date.isEmpty {
+                    Image(systemName: icon).font(.system(size: column ? 14 : 12))
+                }
                 if date.isEmpty {
-                    Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.tick)
+                    Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.fg2)
                 } else {
-                    Image(systemName: deadline ? "flag" : "calendar").font(.system(size: 12))
                     Text(summary).lineLimit(1)
                     if let rule = recurrence?.wrappedValue, !rule.isEmpty {
                         HStack(spacing: 3) {
                             Image(systemName: "repeat").font(.system(size: 10.5))
                             Text(Recurrence.label(rule)).lineLimit(1)
                         }
+                        .font(.system(size: column ? 12 : 13))
                         .foregroundStyle(Palette.subtle)
-                        .padding(.leading, 2)
+                        .padding(.leading, column ? 0 : 2)
+                        .layoutPriority(1)
                     }
                 }
+                if column {
+                    Spacer(minLength: 0)
+                    PropertyChevron()
+                } else {
+                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
+                }
             }
-            .font(.system(size: 13))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 28)
+            .font(.system(size: column ? 15 : 13))
+            .foregroundStyle(date.isEmpty ? Palette.fg2 : color)
+            .padding(.horizontal, column ? 7 : 8)
+            .frame(minHeight: column ? 34 : 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(KitHoverFill())
@@ -55,6 +68,12 @@ struct DateField: View {
         .auditControl("picker", label: deadline ? "Deadline" : "Date")
         .accessibilityLabel(deadline ? "Deadline" : "Date")
         .accessibilityValue(date.isEmpty ? "None" : summary)
+    }
+
+    /// The web's CalendarDays for a date and CalendarRange for a deadline.
+    private var icon: String {
+        if deadline { return column ? "calendar.badge.exclamationmark" : "flag" }
+        return "calendar"
     }
 
     private var summary: String {
@@ -150,13 +169,13 @@ struct DatePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             // ui: date.panel/shortcuts
+            // As the web's date panel: the shortcuts carry no check; the field and the calendar show the chosen day.
             ForEach(quickDates(today), id: \.title) { choice in
-                KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date),
-                           checked: value.date == choice.date) {
+                KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date)) {
                     pick(choice.date)
                 }
             }
-            KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "nosign", iconColor: Palette.subtle, checked: value.date.isEmpty) {
+            KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "xmark", iconColor: Palette.muted) {
                 value = DateChoice()
                 onChange(value, true)
             }
