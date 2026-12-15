@@ -83,8 +83,11 @@
     },
     "ui": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
+      "failed_at": "2026-12-15T10:37:46Z",
+      "failures": 1,
       "observed": "9ad0c68b77aa80074268ed19aa3c5c730b310ae2",
-      "state": "due"
+      "retry_at": "2026-12-15T11:27:46Z",
+      "state": "failed"
     },
     "watch": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -103,7 +106,14 @@
     }
   },
   "dispatch": 49093795751,
-  "failures": {},
+  "failures": {
+    "ui": {
+      "at": "2026-12-15T10:37:46Z",
+      "count": 1,
+      "run": 49520555585,
+      "source": "f1891184ea988664147a41986de6f697d63c45e6"
+    }
+  },
   "format": "deploy-desired-v1",
   "green": {
     "id": 49515187349,
@@ -112,7 +122,7 @@
     "tree": "afa8b023bf1bfa7decbf17b782ecdf78dcfb3458"
   },
   "holds": [],
-  "run": 49520555585,
+  "run": 49520803321,
   "units": {
     "codex-gateway": {
       "images": {
