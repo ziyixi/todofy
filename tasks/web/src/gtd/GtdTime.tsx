@@ -17,6 +17,7 @@ function dayName(day: ReportDay): string {
   return `${readableDate(day.day, 'en')}: ${recordedTime(day.recordedSeconds)} recorded${areas.length ? `, ${areas.join(', ')}` : ''}`;
 }
 
+// ui: gtd/time
 /** Recorded time uses its saved area; task metadata supplies only names and current estimates. */
 export function GtdTime({
   report,

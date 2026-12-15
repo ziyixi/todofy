@@ -682,6 +682,7 @@ function TrayStepMeta({ task, language, plannedOn }: { task: PlanningTask; langu
   );
 }
 
+// ui: plan/steps.order
 /**
  * One next step: a drag into a day plans it there, and one onto a sibling (the same parent and
  * project) puts it in that place in Todoist's order. A fixed 60px card: one line of title, whose

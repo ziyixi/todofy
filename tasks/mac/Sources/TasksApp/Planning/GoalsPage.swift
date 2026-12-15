@@ -71,6 +71,7 @@ struct GoalsPage: View {
 
     // MARK: Header
 
+    // ui: goals/year
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             Text("Goals").font(Theme.titleFont).tracking(-0.65).foregroundStyle(Palette.fg).lineLimit(1)
@@ -304,6 +305,7 @@ struct GoalsPage: View {
     }
 
     // feature: goals.milestones
+    // ui: goals/milestones
     private func milestones(_ result: TasksApi.KeyResult) -> some View {
         let confirmed = result.milestones.filter(\.completed).count
         return VStack(alignment: .leading, spacing: 0) {
@@ -349,6 +351,7 @@ struct GoalsPage: View {
     }
 
     // feature: goals.progress
+    // ui: goals/notes
     private func progressNotes(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -417,6 +420,7 @@ struct GoalsPage: View {
     }
 
     // feature: goals.related-tasks
+    // ui: goals/support
     private func support(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             if let bet = planning.plan.weeklyBets.first(where: { $0.keyResultId == result.id && $0.weekStart == planning.plan.weekStart }),
@@ -632,6 +636,7 @@ private struct ProgressEntryRow: View {
     }
 }
 
+// ui: goals/results
 /// A key result's small ring: the share of confirmed milestones for an outcome, or its kind's symbol.
 private struct GoalRing: View {
     let summary: TasksApi.KeyResultSummary

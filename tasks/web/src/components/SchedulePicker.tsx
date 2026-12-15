@@ -65,6 +65,7 @@ function dateChoices(today: string) {
   ];
 }
 
+// ui: date.panel/tones
 /**
  * Overdue in red, today in green, tomorrow in violet, later in purple: days ahead take cool colours, so none of them
  * looks like an overdue one (the Mac app's DateField does the same).
@@ -112,6 +113,7 @@ function ScheduleTrigger({
   );
 }
 
+// ui: date.panel/input
 /** The typed date with Apply (Enter applies too), its help line, the preview and any error. */
 function ScheduleSearch({
   isDeadline,
@@ -175,6 +177,7 @@ function ScheduleSearch({
   );
 }
 
+// ui: date.panel/shortcuts
 /** The quick dates, each with its weekday, and No date (or No deadline). */
 function ScheduleChoices({
   today,
@@ -404,6 +407,7 @@ function useScheduleText({
 }
 
 // feature: task.field.schedule
+// ui: date.panel/month
 export function SchedulePicker({
   label,
   open,

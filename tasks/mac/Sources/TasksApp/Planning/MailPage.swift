@@ -91,6 +91,7 @@ struct MailPage: View {
 
     // MARK: Rows
 
+    // ui: mail/row
     private func row(_ item: MailApi.MailItem) -> some View {
         let open = expanded == item.id
         let hover = hovered == item.id
@@ -191,6 +192,7 @@ struct MailPage: View {
         }
     }
 
+    // ui: mail/open
     private func detail(_ item: MailApi.MailItem) -> some View {
         let choices = categories.categories.compactMap { category -> (TasksApi.MailCategory, TaskLabel)? in
             guard let label = app.catalog.labels.first(where: { $0.id == category.labelId }) else { return nil }
@@ -405,6 +407,7 @@ private struct FlowChoices: View {
 }
 
 // feature: mail.categories
+// ui: mail/categories
 /// Mail categories (MailCategoriesDialog) as a glass panel under the gear: at most four, each one existing label and a
 /// priority.
 struct MailCategoriesPanel: View {

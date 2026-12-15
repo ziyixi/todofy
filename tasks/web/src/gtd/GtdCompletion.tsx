@@ -127,6 +127,7 @@ export function GtdOverview({ report, period, onOpenTask }: ReportProps) {
   );
 }
 
+// ui: gtd/completion
 export function GtdCompletion({ report, period, onOpenTask }: ReportProps) {
   const [kind, setKind] = useState('all');
   const groups = progressGroups(report);

@@ -134,6 +134,13 @@ js_library(
     ],
 )
 
+# The screens' facts both clients share (tasks/parity/fixtures/ui.json, rule TASKS-UI-PARITY).
+js_library(
+    name = "src__ui-spec",
+    srcs = [":ui-spec.ts"],
+    deps = [":src__dates"],
+)
+
 js_library(
     name = "src__task-schedule",
     srcs = [":task-schedule.ts"],
@@ -208,6 +215,7 @@ js_library(
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__ui-spec",
         ":src__undo-plan",
         ":src__useTaskView",
         "//proto/ts:http-client",
@@ -291,6 +299,8 @@ js_library(
         ":src__dates",
         ":src__recurrence-controls",
         ":src__task-planning",
+        ":src__task-schedule",
+        ":src__ui-spec",
         "//tasks/web:node_modules/lucide-react",
     ],
 )
@@ -447,6 +457,7 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__dates",
+        ":src__ui-spec",
         ":src__useTaskActions",
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/lucide-react",
@@ -1930,6 +1941,25 @@ proto_vitest_test(
         ":src__start-ahead",
         ":src__task-planning",
         ":src__undo-plan",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+# tasks/parity/fixtures/ui.json, which the Mac app's UiSpecTests reads too; task-dialog.css for the dialog sizes.
+proto_vitest_test(
+    name = "src__ui-spec_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + [
+        "//tasks/parity:fixtures_js",
+        "//tasks/web:application_sources",
+    ],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ui-spec.test.ts"],
+    deps = [
+        ":src__task-schedule",
+        ":src__ui-spec",
         "//tasks/web:node_modules/vitest",
     ],
 )

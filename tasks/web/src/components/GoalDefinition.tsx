@@ -7,6 +7,7 @@ import DescriptionMarkdown from './DescriptionMarkdown';
 import { goalDate } from './GoalProgress';
 
 // feature: goals.milestones
+// ui: goals/milestones
 export function GoalDefinition({
   goal,
   objectiveTitle,

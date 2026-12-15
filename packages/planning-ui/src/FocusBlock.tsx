@@ -57,6 +57,7 @@ export interface FocusBlockProps {
 }
 
 // feature: focus.timer
+// ui: focus/queue
 export function FocusBlock(props: FocusBlockProps) {
   const { mode = 'today', taskId, task, known, plan, focus, date, language, settling = false } = props;
   const { slotRef, grip, dragging = false, insert } = props;

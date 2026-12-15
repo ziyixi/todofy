@@ -1,0 +1,101 @@
+import { shiftDate } from './dates';
+
+/**
+ * Facts of Tasks' screens that the web and the Mac app share (rule TASKS-UI-PARITY): tasks/parity/fixtures/ui.json
+ * holds them; ui-spec.test.ts here and the Mac app's UiSpecTests read it. Change a value
+ * there, here and in UiSpec.swift together.
+ */
+
+/** How long the notice of a completion, edit or deletion stays, offering Undo. */
+export const UNDO_MS = 10_000;
+/** How long any other notice stays: long enough to read a line. A pointer or focus on it keeps it longer. */
+export const NOTICE_MS = 6_000;
+
+/** The task details dialog at most, a step's narrower one, and the window's margins around them (task-dialog.css). */
+export const DIALOG = {
+  task: { width: 920, height: 840 },
+  step: { width: 640, height: 520 },
+  margin: { x: 36, y: 56 },
+  twoColumnsFrom: 700,
+} as const;
+
+export type TaskMenuDate = 'today' | 'tomorrow' | 'next-weekend' | 'next-week' | 'no-date' | 'more';
+export type TaskMenuItem =
+  | 'edit'
+  | 'open-details'
+  | 'deadline'
+  | 'complete'
+  | 'move'
+  | 'duplicate'
+  | 'copy-link'
+  | 'go-to-project'
+  | 'select'
+  | 'delete'
+  | '-';
+
+/** A task's menu: the date icons, then (after the priority flags) the items, `-` a divider. */
+export const TASK_MENU_DATES: readonly TaskMenuDate[] = [
+  'today',
+  'tomorrow',
+  'next-weekend',
+  'next-week',
+  'no-date',
+  'more',
+];
+export const TASK_MENU_ITEMS: readonly TaskMenuItem[] = [
+  'edit',
+  'open-details',
+  'deadline',
+  'complete',
+  '-',
+  'move',
+  'duplicate',
+  'copy-link',
+  'go-to-project',
+  '-',
+  'select',
+  '-',
+  'delete',
+];
+
+export type DetailsProperty = 'project' | 'date' | 'deadline' | 'start-ahead' | 'priority' | 'labels' | 'estimate';
+export type PlanningRow = 'stage' | 'context' | 'goal' | 'effort' | 'execution' | 'routine';
+/** The details dialog's side column, its Planning group and a step's rows, in order. */
+export const DETAILS_PROPERTIES: readonly DetailsProperty[] = [
+  'project',
+  'date',
+  'deadline',
+  'start-ahead',
+  'priority',
+  'labels',
+  'estimate',
+];
+export const PLANNING_ROWS: readonly PlanningRow[] = ['stage', 'context', 'goal', 'effort', 'execution', 'routine'];
+export const STEP_ROWS: readonly ('date' | 'estimate')[] = ['date', 'estimate'];
+
+/** The date panel's shortcuts and the times it offers under the month. */
+export const DATE_PANEL_SHORTCUTS = ['today', 'tomorrow', 'this-weekend', 'next-week', 'no-date'] as const;
+export const DATE_PANEL_TIMES = ['09:00', '12:00', '14:00', '18:00'] as const;
+
+export type DateTone = 'overdue' | 'today' | 'tomorrow' | 'later' | 'quiet';
+
+/**
+ * A date's colour by its day against today: overdue, today and tomorrow everywhere; a later day is quiet in a row and
+ * purple in a date field or chooser (cool colours ahead, so none looks overdue). A completed task's row date is quiet.
+ */
+export function dateTone(date: string, today: string, place: 'row' | 'field', completed = false): DateTone {
+  if (!date || (completed && place === 'row')) return 'quiet';
+  if (date < today) return 'overdue';
+  if (date === today) return 'today';
+  if (date === shiftDate(today, 1)) return 'tomorrow';
+  return place === 'row' ? 'quiet' : 'later';
+}
+
+/** The design token of a tone. */
+export const TONE_COLOR: Record<DateTone, string> = {
+  overdue: 'var(--tasks-overdue)',
+  today: 'var(--tasks-green)',
+  tomorrow: 'var(--tasks-violet)',
+  later: 'var(--tasks-purple)',
+  quiet: 'var(--muted)',
+};

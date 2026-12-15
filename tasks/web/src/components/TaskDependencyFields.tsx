@@ -94,6 +94,7 @@ function Dependents({ task, onOpen }: { task: Task; onOpen: (id: string) => void
 }
 
 // feature: task.dependencies
+// ui: task.details/dependencies
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
   task,

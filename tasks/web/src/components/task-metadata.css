@@ -1,6 +1,7 @@
+/* ui: lists/row.meta: the planning tags, then the labels on the same line (the Mac row's order). */
 .task-meta > .task-native-properties {
   display: block;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   height: 16px;
   line-height: 16px;
@@ -8,13 +9,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.task-meta > .task-native-properties:empty {
+  display: none;
+}
 .task-meta > .task-real-labels {
-  gap: 7px;
-  max-width: 45%;
+  gap: 10px;
   overflow: hidden;
   white-space: nowrap;
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: 8px;
 }
 .task-real-labels > span {
   display: inline-flex;

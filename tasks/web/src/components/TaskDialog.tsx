@@ -504,6 +504,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
   );
 }
 
+// ui: task.details/step
 /** The task's fields, with its planning, children and dependencies below them. */
 function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialogProps }) {
   const { displayTask, draft, busy, schedule, paste, planning } = dialog;

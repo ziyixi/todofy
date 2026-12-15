@@ -220,9 +220,10 @@ function RowMenu({
 function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType<typeof useTaskDeletion> }) {
   const { deleting, deleteError, confirmButton, onKeyDown, cancel, remove } = deletion;
   return (
-    <Dialog title="Delete task" onClose={cancel} className="catalog-dialog">
+    // ui: task.menu/delete
+    <Dialog title={task.kind === 'step' ? 'Delete step?' : 'Delete task?'} onClose={cancel} className="catalog-dialog">
       <p className="task-delete-copy">
-        Delete <strong>{task.title}</strong> and its subtasks?
+        “{task.title}”{task.kind === 'step' ? ' will be deleted.' : ' and its subtasks will be deleted.'}
       </p>
       {deleteError && (
         <p role="alert" className="error-message">
@@ -233,7 +234,7 @@ function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType
         <span className="spacer" />
         <DeleteChoice
           keep="Cancel"
-          remove="Delete task"
+          remove={task.kind === 'step' ? 'Delete step' : 'Delete task'}
           keepClass="secondary-button"
           removeClass="danger-button"
           disabled={deleting}

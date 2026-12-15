@@ -1,0 +1,23 @@
+{
+  "catalog": {"web": "c5b4418046fa8754", "mac": "cb0544a4b0ecfeec"},
+
+  "date.panel": {"web": "2699203caf126316", "mac": "086e5a8078f95359"},
+
+  "focus": {"web": "8b4bb64f938ae540", "mac": "49255c83449f880b"},
+
+  "goals": {"web": "c7ca15ebf26a61ad", "mac": "0c70e9420f33ed2a"},
+
+  "gtd": {"web": "d9a5093f0709bbd4", "mac": "536ad2a2a1be09b9"},
+
+  "lists": {"web": "89667ca1d7dcf2b3", "mac": "3de151bae52bf2fe"},
+
+  "mail": {"web": "3cdf94fe2dcb4660", "mac": "3699b6cf04684fed"},
+
+  "plan": {"web": "5c38281732697bc0", "mac": "4870e14f5a6f851c"},
+
+  "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
+
+  "task.details": {"web": "ec1d56f8d052347e", "mac": "ba53463d9d361168"},
+
+  "task.menu": {"web": "66ab06bbb17d3e96", "mac": "010389f09ed5ba46"}
+}

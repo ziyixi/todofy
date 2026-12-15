@@ -186,6 +186,7 @@ struct GtdPage: View {
 
     // MARK: Completion
 
+    // ui: gtd/completion
     @ViewBuilder
     private func completion(_ report: TasksApi.GtdReport) -> some View {
         MetricStrip(metrics: [
@@ -213,6 +214,7 @@ struct GtdPage: View {
 
     // MARK: Time
 
+    // ui: gtd/time
     @ViewBuilder
     private func time(_ report: TasksApi.GtdReport) -> some View {
         MetricStrip(metrics: [
@@ -304,6 +306,7 @@ struct GtdPage: View {
         .padding(.bottom, 6)
     }
 
+    // ui: gtd/progress
     private func progressList(_ tasks: [TasksApi.GtdTaskProgress], title: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading(title, count: tasks.isEmpty ? nil : tasks.count)
@@ -345,6 +348,7 @@ struct Metric: Identifiable {
     var id: String { title }
 }
 
+// ui: gtd/metrics
 /// The report's figures in one paper card with hairlines between them; they wrap onto more rows in a narrow page.
 struct MetricStrip: View {
     let metrics: [Metric]

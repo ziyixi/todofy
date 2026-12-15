@@ -75,6 +75,7 @@ struct PlanPage: View {
     /// Review or Week, the area filter (Review only) and a hint on dragging.
     private var toolbar: some View {
         HStack(spacing: 12) {
+            // ui: plan/toolbar
             KitSegmented(selection: $tab, options: [("review", "Review"), ("week", "Week")], small: true)
                 .fixedSize()
             if tab == "review" {
@@ -117,6 +118,7 @@ struct PlanPage: View {
     }
 }
 
+// ui: plan/lanes
 /// One Review lane: a tinted column of cards, and a drop that moves a card here (a stage, or Parked).
 struct ReviewLane: View {
     @Environment(\.compactPage) private var compact
@@ -186,6 +188,7 @@ enum OutcomeMoves {
     }
 }
 
+// ui: plan/cards
 /// A Review card: title, area edge, steps, deadline and readiness; it drags, and its menu moves it between lanes.
 struct OutcomeCard: View {
     @Environment(AppModel.self) private var app
@@ -334,6 +337,7 @@ private struct OutcomeMenu: View {
 }
 
 // feature: plan.weekly-bets
+// ui: plan/bets
 /// This week's bets (WeeklyGoals): Work and Personal side by side in one card, each a line of text with an optional
 /// key result and, on Plan, how many of the area's commitment slots the week uses.
 struct WeeklyBets: View {
@@ -471,6 +475,7 @@ struct PlanWeek: View {
         }
     }
 
+    // ui: plan/week.committed
     private func commitments(_ outcome: TaskItem?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Committed").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
@@ -545,6 +550,7 @@ struct PlanWeek: View {
     }
 }
 
+// ui: plan/steps.order
 /// One open step under Next steps, a whole-width card: its grip, title, day and estimate, Complete, and Delete on
 /// hover. It drags as a lifted copy of the whole card onto a day, or onto a sibling step to take that place (a line
 /// shows where); the card left behind is a dashed origin. Once planned this week it shows the day and stays put.
@@ -612,6 +618,7 @@ private struct StepCard: View {
 }
 
 // feature: plan.add-steps
+// ui: plan/steps.add
 /// Next steps' last row (AddStep): Todoist's own "Add step" row, which opens a one-line input in its place with the
 /// new step's time beside it (30 min unless another is chosen). Return adds the typed lines as steps of the
 /// commitment, clears the input and keeps it open for the next; Return with nothing typed, Escape or Cancel closes
@@ -695,6 +702,7 @@ enum StepMenu {
 }
 
 // feature: plan.quick-tray
+// ui: plan/quick
 /// The week's Quick tasks (QuickTasks), a quiet line under Next steps: one-line cards that drag onto a day as a step
 /// does; "N more" shows the rest. Nothing shows without one.
 struct QuickTray: View {
@@ -759,6 +767,7 @@ struct QuickTray: View {
 }
 
 // feature: plan.day-queue
+// ui: plan/week.days
 /// One day of the planning week: a tinted column with its queue and estimates; drop a step here; remove one.
 struct PlanDay: View {
     @Environment(AppModel.self) private var app
@@ -824,6 +833,7 @@ struct PlanDay: View {
     }
 }
 
+// ui: plan/week.step-outcome
 /// A step planned on a day: a small white card that drags to another day; × takes it off.
 private struct DayItem: View {
     @Environment(AppModel.self) private var app

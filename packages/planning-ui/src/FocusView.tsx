@@ -198,6 +198,7 @@ function useFocusDay(actions: PlusActions, date: string, written: number, skip: 
   };
 }
 
+// ui: focus/settings
 /** Previous/next day, Today, and the statistics page. */
 function FocusToolbar({
   date,

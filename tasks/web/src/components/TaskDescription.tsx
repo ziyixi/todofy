@@ -5,6 +5,7 @@ import DescriptionMarkdown from './DescriptionMarkdown';
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
+// ui: task.details/description
 export function TaskDescription({
   value,
   onChange,
