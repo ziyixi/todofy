@@ -206,10 +206,17 @@ def transport_credential() -> None:
 def converge_record() -> dict[str, str]:
     """The converge marker's entries but its schema, by name ({} on a host never converged). Schema 1 holds its bundle
     and any of the names a converge records, each a SHA-256: a name it lacks (one a later bundle added) has no recorded
-    build, and a name the caller does not know (one a later bundle dropped) is the caller's to ignore."""
-    if not host.real_path(CONVERGE_MARKER).exists():
+    build, and a name the caller does not know (one a later bundle dropped) is the caller's to ignore. Root's and
+    0600, as the completion marker beside it."""
+    marker = host.real_path(CONVERGE_MARKER)
+    if not marker.exists():
         return {}
-    recorded = read_json(CONVERGE_MARKER, private=True)
+    attributes = marker.stat()
+    require(
+        marker.is_file() and attributes.st_uid == 0 and attributes.st_mode & 0o777 == 0o600,
+        "CONVERGE_MARKER_INVALID",
+    )
+    recorded = read_json(marker, private=True)
     entries = {name: value for name, value in recorded.items() if name != "schema_version"}
     require(
         type(recorded.get("schema_version")) is int
@@ -228,26 +235,25 @@ def host_build(path: Path) -> str | None:
 
 def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, frozenset[str]]:
     """Each host binary's builds recovery accepts, by name as SHA-256; recovery never installs one, so each binary on
-    its own may be the bundle's pin, the install's, or the build the last converge (converge.py) put in place or kept:
-    a converge whose rollback kept K3s on its new pin leaves the connector on the earlier one. A bundle whose pins are
-    not the install's (a later release) is taken only when the host's binaries are such builds."""
+    its own may be the bundle's pin or the build the last converge (converge.py) put in place or kept, as its record
+    names it. The install's own build stays accepted for the connector (a converge whose rollback kept K3s on its new
+    pin leaves the connector on it), but for K3s only while no converge recorded a K3s build: Kubernetes supports no
+    downgrade, so once a converge moved K3s past the install's build, recovery never restarts that build. The record
+    is read only when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's:
+    a host at those builds never depends on it. A bundle whose pins are not the install's (a later release) is taken
+    only when the host's binaries are such builds."""
     versions = read_json(Path(bundle) / "versions.json")
     original = read_json(Path(installed) / "versions.json")
-    recorded = converge_record()
-    accepted = {
-        name: frozenset(
-            {
-                versions[name]["linux_amd64_sha256"],
-                original[name]["linux_amd64_sha256"],
-                *([recorded[name]] if name in recorded else []),
-            }
-        )
-        for name in PINNED
-    }
+    accepted = {name: {versions[name]["linux_amd64_sha256"]} for name in PINNED}
+    accepted["cloudflared"].add(original["cloudflared"]["linux_amd64_sha256"])
+    found = {"k3s": host_build(cluster.BINARY), "cloudflared": host_build(binaries.CONNECTOR)}
+    if any(found[name] not in accepted[name] for name in PINNED):
+        recorded = converge_record()
+        accepted["k3s"].add(recorded.get("k3s", original["k3s"]["linux_amd64_sha256"]))
+        accepted["cloudflared"] |= {recorded["cloudflared"]} if "cloudflared" in recorded else set()
     if original != versions:
-        found = {"k3s": host_build(cluster.BINARY), "cloudflared": host_build(binaries.CONNECTOR)}
         require(all(found[name] in accepted[name] for name in PINNED), "RECOVERY_HOST_VERSION_REVIEW_REQUIRED")
-    return accepted
+    return {name: frozenset(builds) for name, builds in accepted.items()}
 
 
 def host_services(installed: str | Path, bundle: str | Path) -> None:

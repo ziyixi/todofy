@@ -90,10 +90,15 @@ class Systemd:
         self.broken: set[tuple[str, str]] = set()
         self.interrupts: set[tuple[str, str]] = set()
         self.stays_inactive: set[str] = set()
+        # Running units that answer `activating` (restarting after they exited).
+        self.activating: set[str] = set()
         # The K3s build that runs, and each build a K3s restart started; units that stop while K3s restarts.
         self.k3s: bytes | None = None
         self.restarted: list[bytes] = []
         self.stopped_by_k3s: set[str] = set()
+        # K3s's starts since boot, its systemd invocation (each start a new one), and whether systemd cannot say.
+        self.k3s_starts = 1
+        self.invocation_unknown = False
 
     def unit_file(self, unit: str) -> Path | None:
         if unit == "k3s.service":
@@ -112,8 +117,11 @@ class Systemd:
         state = self.state(unit)
         if verb == "is-enabled":
             answer = ("enabled" if state["enabled"] else "disabled") if self.known(unit) else ""
+        elif verb == "show":
+            known = unit == "k3s.service" and not self.invocation_unknown
+            answer = format(self.k3s_starts, "032x") if known else ""
         else:
-            answer = "active" if state["active"] else "inactive"
+            answer = ("activating" if unit in self.activating else "active") if state["active"] else "inactive"
         return CompletedProcess([], 0 if answer in {"enabled", "active"} else 3, answer.encode() + b"\n", b"")
 
     def change(self, verb: str, now: bool, unit: str) -> None:
@@ -129,12 +137,13 @@ class Systemd:
         if verb == "restart" and unit == "k3s.service":
             self.k3s = cluster.BINARY.read_bytes()
             self.restarted.append(self.k3s)
+            self.k3s_starts += 1
             for stopped in self.stopped_by_k3s:
                 self.state(stopped)["active"] = False
 
     def __call__(self, argv, *, data=None, timeout=60, check=True):
         verb, *rest = argv[1:]
-        if verb in {"is-active", "is-enabled"}:
+        if verb in {"is-active", "is-enabled", "show"}:
             return self.query(verb, rest[-1])
         unit = rest[-1] if rest else ""
         if (verb, unit) in self.interrupts:
@@ -240,7 +249,7 @@ class Converge(unittest.TestCase):
         return self.systemd({unit: {"enabled": True, "active": True}, WATCH: {"enabled": True, "active": True}})
 
     def systemd(self, units: dict[str, dict[str, bool]]) -> Systemd:
-        self.fake = Systemd(units)
+        self.fake = Systemd({**units, "k3s.service": {"enabled": True, "active": True}})
         self.fake.k3s = cluster.BINARY.read_bytes()
         return self.fake
 
@@ -525,9 +534,9 @@ class Converge(unittest.TestCase):
             # The restart fails before systemd ran it: the earlier build still runs, so the rollback restarts the
             # pinned one (never the original) and waits for its Node.
             "restart_fails": (True, {("restart", "k3s.service")}, set(), "SYSTEM_COMMAND_FAILED", [], [NEW_K3S]),
-            # The Node never gets Ready on the pinned kubelet: the rollback restarts the pinned build once more, and
-            # K3s is left for owner review.
-            "node_not_ready": (False, set(), set(), "CONVERGE_NODE_NOT_READY", ["k3s.service"], [NEW_K3S] * 2),
+            # The Node never gets Ready on the pinned kubelet: K3s started on the pinned build, so the rollback only
+            # waits for it again (never restarts it), and K3s is left for owner review.
+            "node_not_ready": (False, set(), set(), "CONVERGE_NODE_NOT_READY", ["k3s.service"], [NEW_K3S]),
             # K3s is Ready on the pin but the connector fails after it: everything else goes back.
             "connector_fails_after": (True, set(), {SLOT_A}, "CONVERGE_INCOMPLETE", [], [NEW_K3S]),
         }
@@ -585,8 +594,8 @@ class Converge(unittest.TestCase):
             rolled = converge.rollback()
         self.assertEqual(rolled, {"event": "vps_host_converge", "status": "rolled_back", "k3s": "kept_pinned"})
         self.assertFalse(converge.STATE.exists())
-        # The run's own restart and its rollback's; a Node Ready on the pin needs no third.
-        self.assertEqual(self.fake.restarted, [NEW_K3S] * 2)
+        # Only the run's own restart: K3s started on the pin since, so neither rollback restarts it.
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
         self.opened = []
         result = self.run_converge()
         self.assertEqual((result["status"], result["k3s"], result["connector"]), ("converged", "current", "replaced"))
@@ -660,6 +669,178 @@ class Converge(unittest.TestCase):
                 self.assertEqual((self.fake.k3s, self.fake.restarted), (NEW_K3S, [NEW_K3S]))
                 self.assertEqual(self.run_converge()["status"], "already_converged")
 
+    def test_a_k3s_started_on_the_pin_only_gets_time_from_each_rollback(self):
+        """No rollback restarts a K3s that started since its binary was replaced: not on a slow API answer, not while it
+        is still starting; only one that does not run at all."""
+        self.pre_ab_host()
+        # The connector fails after K3s got Ready on the pin, and the rollback's first API answer is a timeout.
+        self.fake.stopped_by_k3s = {SLOT_A}
+        slow = {"now": False}
+        answer, record = self.node_object, converge.record_kept_k3s
+
+        def node_object(node):
+            if slow["now"]:
+                slow["now"] = False
+                raise config.BootstrapError("SYSTEM_COMMAND_UNAVAILABLE")
+            return answer(node)
+
+        def recorded_then_slow(snapshot):
+            record(snapshot)
+            slow["now"] = True
+
+        with (
+            self.environment(),
+            patch.object(node_address, "node_object", node_object),
+            patch.object(converge, "record_kept_k3s", recorded_then_slow),
+            self.assertRaises(converge.Undone) as raised,
+        ):
+            converge.converge(self.installed, self.bundle)
+        # The harness's wait asks once, so the slow answer leaves K3s for review; nothing restarted it.
+        self.assertEqual((raised.exception.remaining, raised.exception.k3s_kept), (["k3s.service"], True))
+        self.fake.stopped_by_k3s = set()
+        with self.environment():
+            self.assertEqual(
+                converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back", **converge.K3S_KEPT}
+            )
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
+
+        # A slow start: the Node is Ready on the pin only from the fourth answer after K3s started. The run fails, its
+        # rollback and the first --rollback wait, the second finishes, and none restarts K3s.
+        self.reset_host()
+        self.pre_ab_host()
+        seen = {"starts": self.fake.k3s_starts, "answers": 0}
+
+        def starting(node):
+            if self.fake.k3s_starts != seen["starts"]:
+                seen.update(starts=self.fake.k3s_starts, answers=0)
+            seen["answers"] += 1
+            found = answer(node)
+            if found and self.fake.k3s == NEW_K3S and seen["answers"] < 4:
+                found["status"]["conditions"][0]["status"] = "False"
+            return found
+
+        with self.environment(), patch.object(node_address, "node_object", starting):
+            with self.assertRaisesRegex(converge.Undone, "CONVERGE_NODE_NOT_READY"):
+                converge.converge(self.installed, self.bundle)
+            with self.assertRaises(converge.Undone) as again:
+                converge.rollback()
+            self.assertEqual(again.exception.remaining, ["k3s.service"])
+            self.assertEqual(converge.rollback()["status"], "rolled_back")
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
+
+        # A K3s that stopped while it waited for review is started again by --rollback.
+        self.reset_host()
+        self.pre_ab_host()
+        self.node_ready = False
+        with self.environment(), self.assertRaises(converge.Undone):
+            converge.converge(self.installed, self.bundle)
+        self.fake.units["k3s.service"]["active"], self.node_ready = False, True
+        with self.environment():
+            self.assertEqual(converge.rollback()["status"], "rolled_back")
+        self.assertEqual(self.fake.restarted, [NEW_K3S] * 2)
+
+    def test_the_rollback_takes_k3s_s_build_from_its_binary(self):
+        # The pinned build's write fails (a full disk): the binary is still the one before, so K3s never changed and
+        # the rollback neither records nor restarts it.
+        self.pre_ab_host()
+        original = self.fingerprint()
+        write = converge.host.write_file
+
+        def write_file(path, content, **options):
+            if Path(path) == cluster.BINARY:
+                raise OSError(28, "No space left on device")
+            return write(path, content, **options)
+
+        with (
+            self.environment(),
+            patch.object(converge.host, "write_file", write_file),
+            self.assertRaises(converge.Undone) as raised,
+        ):
+            converge.converge(self.installed, self.bundle)
+        undone = raised.exception
+        self.assertEqual((str(undone), undone.remaining, undone.k3s_kept), ("CONVERGE_HOST_ERROR", [], False))
+        self.assertEqual(self.fake.restarted, [])
+        self.assertEqual(self.fingerprint(), original)
+        # A build the owner put in place while K3s waited for review is neither the pin nor the one before: --rollback
+        # leaves the binary for review and neither records nor restarts it; with the pin back it finishes.
+        self.reset_host()
+        self.pre_ab_host()
+        self.node_ready = False
+        with self.environment(), self.assertRaises(converge.Undone):
+            converge.converge(self.installed, self.bundle)
+        cluster.BINARY.write_bytes(LATER_K3S)
+        self.node_ready = True
+        with self.environment(), self.assertRaises(converge.Undone) as review:
+            converge.rollback()
+        self.assertEqual(
+            (str(review.exception), review.exception.remaining, review.exception.k3s_kept),
+            ("CONVERGE_ROLLBACK_INCOMPLETE", [str(cluster.BINARY)], False),
+        )
+        self.assertEqual((self.fake.restarted, self.kept_marker()), ([NEW_K3S], {"k3s": sha(NEW_K3S)}))
+        cluster.BINARY.write_bytes(NEW_K3S)
+        with self.environment():
+            self.assertEqual(
+                converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back", **converge.K3S_KEPT}
+            )
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
+
+    def test_a_discard_cut_off_part_way_leaves_rollback_the_right_end(self):
+        tree = shutil.rmtree
+
+        def cut_off(path, *args, **kwargs):
+            if converge.STATE in Path(path).parents:
+                raise OSError("cut off")
+            return tree(path, *args, **kwargs)
+
+        for converged in (False, True):
+            with self.subTest(converged=converged):
+                self.reset_host()
+                self.pre_ab_host()
+                original = self.fingerprint()
+                self.health = {} if converged else {"a": [False]}
+                with self.environment(), patch.object(converge.shutil, "rmtree", cut_off):
+                    if converged:
+                        result = converge.converge(self.installed, self.bundle)
+                        self.assertEqual((result["status"], result["finish"]), ("converged", "incomplete"))
+                    else:
+                        with self.assertRaises(converge.Undone) as raised:
+                            converge.converge(self.installed, self.bundle)
+                        self.assertEqual(raised.exception.remaining, [])
+                # After a rollback the snapshot went first; after a converged run it stays to the last.
+                self.assertTrue((converge.STATE / "original").is_dir())
+                self.assertEqual((converge.STATE / "snapshot.json").exists(), converged)
+                self.fake.calls.clear()
+                with self.environment():
+                    status = converge.rollback()["status"]
+                self.assertEqual(status, "converged" if converged else "rolled_back")
+                self.assertFalse(converge.STATE.exists())
+                self.assertEqual(self.fake.restarted, [NEW_K3S] if converged else [])
+                if not converged:
+                    # Nothing was left to put back; only the run's working directory's parent stays.
+                    self.assertEqual(self.fake.mutations(), [("daemon-reload", "legacy-active")] * 2)
+                    files, units = self.fingerprint()
+                    self.assertEqual((self.without_k3s(files), units), (self.without_k3s(original[0]), original[1]))
+
+    def test_a_converged_host_whose_node_the_api_cannot_name_stops_before_any_change(self):
+        self.pre_ab_host()
+        self.run_converge()
+        self.fake.calls.clear()
+        self.fake.restarted, self.opened = [], []
+        before = self.fingerprint()
+        # No Node answer within the deadline at the first survey, then the API answers again.
+        answers = [None]
+        with (
+            self.environment(),
+            patch.object(
+                node_address, "node_object", lambda node: answers.pop() if answers else self.node_object(node)
+            ),
+            self.assertRaisesRegex(config.BootstrapError, "CONVERGE_CLUSTER_UNAVAILABLE"),
+        ):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual(self.fingerprint(), before)
+        self.assertEqual((self.fake.mutations(), self.opened, self.fake.restarted), ([], [], []))
+        self.assertEqual(self.run_converge()["status"], "already_converged")
+
     def test_a_kept_k3s_build_lets_a_later_pin_converge_and_recovery_take_the_host(self):
         self.pre_ab_host()
         self.fake.stopped_by_k3s = {SLOT_A}
@@ -668,18 +849,14 @@ class Converge(unittest.TestCase):
         self.assertEqual((raised.exception.remaining, raised.exception.k3s_kept), ([], True))
         self.fake.stopped_by_k3s = set()
         # K3s is on the pin, the connector the install's: recovery takes this host with the bundle that kept K3s,
-        # and with a later release's before a rerun converges it.
+        # and with a later release's before a rerun converges it, never the install's K3s build again.
         later = pinned_bundle(self.base / "later", LATER_K3S, LATER_CONNECTOR)
-        for bundle in (self.bundle, later):
-            with self.subTest(bundle=bundle.name):
-                self.assertEqual(
-                    recover.accepted_builds(self.installed, bundle)["k3s"],
-                    {
-                        sha(OLD_K3S),
-                        sha(NEW_K3S),
-                        config.read_json(bundle / "versions.json")["k3s"]["linux_amd64_sha256"],
-                    },
-                )
+        with self.privileged():
+            recover.accepted_builds(self.installed, self.bundle)
+            accepted = recover.accepted_builds(self.installed, later)
+        self.assertEqual(
+            accepted, {"k3s": {sha(LATER_K3S), sha(NEW_K3S)}, "cloudflared": {sha(LATER_CONNECTOR), sha(OLD_CONNECTOR)}}
+        )
         # A later release pins the next K3s minor before a rerun: the converge replaces the kept build.
         self.bundle, self.downloads = later, {"cloudflared": LATER_CONNECTOR, "k3s": LATER_K3S}
         result = self.run_converge()
@@ -719,6 +896,11 @@ class Converge(unittest.TestCase):
                 recover.CONVERGE_MARKER.write_text(json.dumps(invalid))
                 with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_MARKER_INVALID"):
                     converge.converge(self.installed, self.bundle)
+        # Root's and 0600 only, as the completion marker beside it.
+        recover.CONVERGE_MARKER.write_text(json.dumps(marker))
+        recover.CONVERGE_MARKER.chmod(0o640)
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_MARKER_INVALID"):
+            converge.converge(self.installed, self.bundle)
 
     def test_k3s_unit_or_configuration_unlike_the_bundle_s_stops_before_k3s_changes(self):
         def edited(name: str, path: Path, content: bytes) -> bytes:
@@ -779,7 +961,7 @@ class Converge(unittest.TestCase):
                 self.assertEqual(self.opened, [])
 
     def test_observer_profile_and_connector_check_failures_are_rolled_back_before_k3s(self):
-        for name in ("superseded_profile", "no_profile", "connector_check"):
+        for name in ("superseded_profile", "no_profile", "connector_check", "slot_restarting", "k3s_unknown"):
             with self.subTest(step=name):
                 self.reset_host()
                 self.pre_ab_host()
@@ -801,10 +983,19 @@ class Converge(unittest.TestCase):
                     ):
                         self.assert_rolled_back("OBSERVER_POLICY_NOT_ENFORCING", unload=UNLOAD)
                     self.assertFalse(observer_policy.DESTINATION.exists())
-                else:
+                elif name == "connector_check":
                     # The connector is checked before K3s moves, so K3s never restarts.
                     self.fake.stays_inactive = {WATCH}
                     self.assert_rolled_back("CONVERGE_INCOMPLETE")
+                elif name == "slot_restarting":
+                    # Slot a passed its health checks, then exited and restarts (`activating`): not converged.
+                    self.fake.activating = {SLOT_A}
+                    self.assert_rolled_back("CONVERGE_INCOMPLETE")
+                else:
+                    # systemd cannot name K3s's run, so a rollback could not tell whether the pinned build started:
+                    # K3s is never replaced.
+                    self.fake.invocation_unknown = True
+                    self.assert_rolled_back("CONVERGE_K3S_INVOCATION_UNKNOWN")
 
     def assert_rolled_back(self, code: str, *, unload: object = None) -> None:
         original = self.fingerprint()
@@ -1072,11 +1263,8 @@ class RecoveryAfterConverge(unittest.TestCase):
 
     def test_recovery_takes_each_binary_at_a_build_the_host_may_have(self):
         kept = {"schema_version": 1, "bundle_sha256": "d" * 64, "k3s": sha(NEW_K3S)}
-        with (
-            patch.object(cluster, "BINARY", self.k3s),
-            patch.object(binaries, "CONNECTOR", self.connector),
-            patch.object(recover, "CONVERGE_MARKER", self.marker),
-        ):
+        full = {**kept, "cloudflared": sha(NEW_CONNECTOR)}
+        with self.host():
             for bundle, k3s, connector, marker, accepted in (
                 (self.bundle, None, None, None, False),
                 # The install's builds, the bundle's, or one of each (a rollback that kept K3s on the pin).
@@ -1089,13 +1277,13 @@ class RecoveryAfterConverge(unittest.TestCase):
                 (self.later, NEW_K3S, OLD_CONNECTOR, None, False),
                 (self.later, NEW_K3S, OLD_CONNECTOR, kept, True),
                 (self.later, NEW_K3S, NEW_CONNECTOR, kept, False),
+                (self.later, NEW_K3S, NEW_CONNECTOR, full, True),
+                # Once a converge recorded a K3s build, the install's never runs again (no downgrade).
+                (self.later, OLD_K3S, NEW_CONNECTOR, full, False),
+                (self.later, OLD_K3S, OLD_CONNECTOR, kept, False),
             ):
-                for path, content in ((self.k3s, k3s), (self.connector, connector), (self.marker, marker)):
-                    path.unlink(missing_ok=True)
-                    if content is not None:
-                        path.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
-                        path.chmod(0o600)
-                with self.subTest(bundle=bundle.name, k3s=k3s, connector=connector, marker=marker is not None):
+                self.place(k3s, connector, marker)
+                with self.subTest(bundle=bundle.name, k3s=k3s, connector=connector, marker=marker):
                     # The install's own pins never need the host check.
                     recover.accepted_builds(self.installed, self.installed)
                     if accepted:
@@ -1103,6 +1291,44 @@ class RecoveryAfterConverge(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
                             recover.accepted_builds(self.installed, bundle)
+
+    def test_recovery_reads_the_converge_marker_only_when_a_binary_needs_it(self):
+        with self.host():
+            for marker, mode in ((b"{", 0o600), (json.dumps({"schema_version": 1}).encode(), 0o600), (b"{}", 0o644)):
+                with self.subTest(marker=marker, mode=oct(mode)):
+                    # A host at the install's builds (or the bundle's) never depends on a broken record.
+                    self.place(OLD_K3S, OLD_CONNECTOR, marker, mode)
+                    recover.accepted_builds(self.installed, self.installed)
+                    self.place(NEW_K3S, OLD_CONNECTOR, marker, mode)
+                    recover.accepted_builds(self.installed, self.bundle)
+                    # One at another build needs it, and a broken one stops recovery.
+                    with self.assertRaisesRegex(config.BootstrapError, "INPUT_JSON_INVALID|CONVERGE_MARKER_INVALID"):
+                        recover.accepted_builds(self.installed, self.later)
+
+    @contextlib.contextmanager
+    def host(self) -> Iterator[None]:
+        """The binaries and the converge marker here, every file root's."""
+        original = Path.stat
+
+        def stat(path, *, follow_symlinks=True):
+            values = list(original(path, follow_symlinks=follow_symlinks))
+            values[4] = 0
+            return os.stat_result(values)
+
+        with (
+            patch.object(cluster, "BINARY", self.k3s),
+            patch.object(binaries, "CONNECTOR", self.connector),
+            patch.object(recover, "CONVERGE_MARKER", self.marker),
+            patch.object(Path, "stat", stat),
+        ):
+            yield
+
+    def place(self, k3s: bytes | None, connector: bytes | None, marker: object, mode: int = 0o600) -> None:
+        for path, content in ((self.k3s, k3s), (self.connector, connector), (self.marker, marker)):
+            path.unlink(missing_ok=True)
+            if content is not None:
+                path.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
+                path.chmod(mode if path == self.marker else 0o600)
 
 
 if __name__ == "__main__":

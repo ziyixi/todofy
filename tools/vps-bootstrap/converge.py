@@ -13,25 +13,28 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
    replace is the install's, the last converge's (recover.CONVERGE_MARKER) or this bundle's; anything else stops for
    review, and so do a K3s pin older than the running kubelet or more than one minor ahead of it, and K3s's unit or
    configuration file when it is not the bundle's (the new K3s restarts on them). A host already on the bundle's
-   layout and pins, its Node's kubelet on the K3s pin, answers `already_converged` and changes nothing.
+   layout and pins, its Node's kubelet on the K3s pin, answers `already_converged` and changes nothing; a pinned K3s
+   binary whose Node the API cannot name stops (CONVERGE_CLUSTER_UNAVAILABLE) rather than being restarted again.
 2. Downloads the pinned builds the host lacks into a root-only directory, checking each SHA-256, and keeps there a copy
    of every file it may change and the connector units' states: the host's original state, kept to the end.
 3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), lays down the slot layout and
    units as a fresh install does (cluster.py) and moves the connector, new connection first: the target slot starts
    with the pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot
    marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the same way.
-4. Checks the connector is converged, then replaces K3s last, on its one node: restart, then the API and the Node
-   Ready on the pinned kubelet version.
+4. Checks the connector is converged (the active slot and the upgrade watch `active`, not restarting), then replaces
+   K3s last, on its one node: restart, then the API and the Node Ready on the pinned kubelet version.
 5. Checks the host is converged, records the pins and slot units it now runs (the converge marker), then drops the
    kept copies.
 
 A failure or an interrupt puts every kept file and unit state back, connector first (the original unit starts before
 the new slot stops). K3s goes back only while its new build is not yet in place: once that build may have started,
 Kubernetes supports no downgrade, so K3s stays on the pin and the converge marker records it; the rollback restarts
-K3s once when its Node is not Ready on the pin (the earlier build may still run), waits for that Node and says so
-(`"k3s": "kept_pinned"`; a Node that never gets Ready leaves `k3s.service` for owner review, and each `--rollback`
-restarts and waits again). A run cut off before its rollback finished keeps its copies and stops the next run until
-`--rollback` puts them back; one cut off after it converged only has its record finished by `--rollback`.
+K3s only when it has not started since its binary was replaced (the same systemd invocation: the earlier build may
+still run) or does not run, waits for the Node Ready on the pin and says so (`"k3s": "kept_pinned"`; a Node that never
+gets Ready leaves `k3s.service` for owner review, and each `--rollback` waits again). Which build K3s stays on comes
+from its binary: the pin, or the build it was before (the write never happened); any other leaves the binary's path
+for review. A run cut off before its rollback finished keeps its copies and stops the next run until `--rollback` puts
+them back; one cut off after it converged only has its record finished by `--rollback`.
 """
 
 import argparse
@@ -169,6 +172,12 @@ def unit_state(unit: str) -> dict[str, bool]:
     return {"enabled": answer("is-enabled", unit) == "enabled", "active": running(unit)}
 
 
+def invocation(unit: str) -> str:
+    """systemd's ID of the unit's current run, new at each start ("" when it never started or systemd cannot say)."""
+    argv = ["systemctl", "show", "--property=InvocationID", "--value", unit]
+    return command(argv, timeout=30, check=False).stdout.decode(errors="replace").strip()
+
+
 def same(path: Path, content: bytes) -> bool:
     found = host.real_path(path)
     return found.is_file() and found.read_bytes() == content
@@ -246,14 +255,20 @@ def kubelet(node: str) -> object:
     return found.get("status", {}).get("nodeInfo", {}).get("kubeletVersion")
 
 
-def k3s_current(run: Run) -> bool:
+def k3s_current(run: Run, *, first: bool = False) -> bool:
     """K3s is the bundle's pin, as the binary and as the Node's kubelet (True), or an earlier one (False); any other
-    binary stops for review. A pinned binary whose Node reports another kubelet, or none, is not current: it is in
-    place but never restarted (or its API does not answer, which the K3s step then refuses)."""
+    binary stops for review. A pinned binary whose Node reports another kubelet is not current: it is in place but
+    never restarted. One whose Node the API cannot name within the K3s deadline stops the run's `first` survey, before
+    any change (a converged host is never taken for one to restart on a slow answer); a later survey takes it as not
+    current."""
     binary = host.real_path(cluster.BINARY)
     found = checksum(binary) if binary.is_file() else None
     require(found in {*run.earlier["k3s"], pin(run.versions, "k3s")}, "CONVERGE_K3S_BINARY_REVIEW_REQUIRED")
-    return found == pin(run.versions, "k3s") and kubelet(run.node) == run.versions["k3s"]["version"]
+    if found != pin(run.versions, "k3s"):
+        return False
+    running = kubelet(run.node)
+    require(running is not None or not first, "CONVERGE_CLUSTER_UNAVAILABLE")
+    return running == run.versions["k3s"]["version"]
 
 
 def k3s_version(value: object) -> tuple[int, ...]:
@@ -343,10 +358,14 @@ def outdated_units(run: Run) -> frozenset[str]:
 
 
 def units_current(slot: str | None, single: bool) -> bool:
+    """The active slot and the upgrade watch enabled and `active`: a slot still starting, or restarting after it
+    exited (`activating`, which the health check's wait counts as running), has not converged."""
     if slot is None or single:
         return False
-    wanted = {"enabled": True, "active": True}
-    return all(unit_state(unit) == wanted for unit in (slot_unit(slot), recover.UPGRADE_WATCH))
+    return all(
+        answer("is-enabled", unit) == "enabled" and answer("is-active", unit) == "active"
+        for unit in (slot_unit(slot), recover.UPGRADE_WATCH)
+    )
 
 
 def policy_current() -> bool:
@@ -354,15 +373,15 @@ def policy_current() -> bool:
     return path.is_file() and digest(path.read_bytes()) == observer_policy.PROFILE_SHA256
 
 
-def survey(run: Run) -> Host:
-    """The host against the bundle, read only."""
+def survey(run: Run, *, first: bool = False) -> Host:
+    """The host against the bundle, read only; `first`: the survey before any change."""
     slot = recover.active_slot()
     single = single_unit(run)
     require(slot is not None or single, "CONVERGE_CONNECTOR_UNIT_MISSING")
     connector, compat = connector_current(run, slot)
     return Host(
         slot=slot,
-        k3s=k3s_current(run),
+        k3s=k3s_current(run, first=first),
         connector=connector,
         compat=compat,
         layout=layout_current(run.bundle),
@@ -436,12 +455,23 @@ def stage(versions: dict, before: Host) -> dict[str, Path]:
     return staged
 
 
-def discard(created: list[str]) -> None:
+def discard(created: list[str], *, completed: bool = False) -> None:
     """The kept copies go (if the run got as far as making them), and their parent directory when the run created it
-    and nothing else is left in it."""
+    and nothing else is left in it. A discard cut off part-way still leaves --rollback the right end: after a rollback
+    the snapshot goes first (copies left without it are only dropped, never a snapshot whose copies are gone); after a
+    run that converged (`completed`) it goes last, so --rollback still finishes that run's record."""
     state = host.real_path(STATE)
+    snapshot = state / "snapshot.json"
     if state.exists():
-        shutil.rmtree(state)
+        if not completed:
+            snapshot.unlink(missing_ok=True)
+        for item in state.iterdir():
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            elif item != snapshot:
+                item.unlink()
+        snapshot.unlink(missing_ok=True)
+        state.rmdir()
     parent = host.real_path(STATE.parent)
     if str(STATE.parent) in created and parent.is_dir() and not any(parent.iterdir()):
         parent.rmdir()
@@ -528,12 +558,17 @@ def k3s_ready(node: str, version: str) -> None:
 def replace_k3s(run: Run, staged: Path, snapshot: dict) -> None:
     """One node: the pinned K3s restarts (its containers keep running, KillMode=process), and the run goes on only once
     the API answers and the Node is Ready on the pinned kubelet. The snapshot says first that from here the rollback
-    never puts the original K3s back and which build it keeps instead (restore)."""
+    never puts the original K3s back, which build it keeps instead, the build the binary was until now, and K3s's
+    systemd invocation before its binary changes: a K3s started since runs the pinned build (restore)."""
     content = pinned(staged, pin(run.versions, "k3s"))
+    before = invocation("k3s.service")
+    require(before, "CONVERGE_K3S_INVOCATION_UNKNOWN")
     snapshot.update(
         k3s_started=True,
         k3s_version=run.versions["k3s"]["version"],
         k3s_sha256=pin(run.versions, "k3s"),
+        k3s_original=recover.host_build(cluster.BINARY),
+        k3s_invocation=before,
         bundle_sha256=checksum(run.bundle / "manifest.json"),
     )
     record(snapshot)
@@ -624,31 +659,36 @@ def units_back(states: dict[str, dict[str, bool]], remaining: list[str]) -> None
 
 
 def k3s_kept(snapshot: dict) -> bool:
-    """Whether K3s stays on the pinned build: the run had begun putting it in place (replace_k3s) and the binary is no
-    longer an earlier build (or the one the host had was already the pin, but may not have run). Unreadable counts as
-    kept: it is never put back on a guess."""
+    """Whether K3s stays on the pinned build, decided from the binary itself once the run had begun putting that build
+    in place (replace_k3s): the pinned build may have started (or the host had it already), so it stays; the build the
+    binary was before means its write never happened, so K3s never changed. Any other build is not the run's: it stops
+    for owner review, never recorded or restarted."""
     if not snapshot.get("k3s_started"):
         return False
-    copies = {item["path"]: item["copy"] for item in snapshot["files"]}
-    with contextlib.suppress(OSError, KeyError, TypeError):
-        original = (STATE / "original" / copies[str(cluster.BINARY)]).read_bytes()
-        return digest(original) == snapshot["k3s_sha256"] or not same(cluster.BINARY, original)
-    return True
+    found = recover.host_build(cluster.BINARY)
+    if found == snapshot["k3s_sha256"]:
+        return True
+    require(found == snapshot["k3s_original"], "CONVERGE_K3S_BINARY_REVIEW_REQUIRED")
+    return False
 
 
 def pinned_k3s(snapshot: dict) -> None:
-    """K3s running the pinned build: restarted once when its Node is not Ready on it, since the earlier build may still
-    run (a restart that failed before systemd queued it, or a run cut off before it). The pinned build is the only one
-    that may run now, so restarting it is safe. Then the API and the Node Ready on the pin."""
+    """K3s running the pinned build, then the API and the Node Ready on it. Restarted only when it has not started
+    since the run replaced its binary (its systemd invocation is still the one from before: a restart that failed
+    before systemd queued it, or a run cut off before it), since the earlier build may still run, or when it does not
+    run at all; the pinned build is the only one that may run now, so that restart is safe. A K3s started since runs
+    the pinned build, perhaps still starting: it only gets time, so neither a slow API answer nor a slow start
+    restarts it, and each --rollback waits for it again."""
     node, version = snapshot["node"], snapshot["k3s_version"]
-    if not node_address.succeeds(lambda: node_ready(node, version)):
+    if invocation("k3s.service") in {"", snapshot["k3s_invocation"]} or not running("k3s.service"):
         command(["systemctl", "restart", "k3s.service"], timeout=120, check=False)
     k3s_ready(node, version)
 
 
 def record_kept_k3s(snapshot: dict) -> None:
-    """The kept K3s build in the converge marker, beside what the marker it put back recorded, so a later converge
-    replaces that build and recovery accepts it (recover.accepted_builds)."""
+    """The kept K3s build (the binary is that build: k3s_kept) in the converge marker, beside what the marker recorded
+    before the run (restore leaves it as it was), so a later converge replaces that build and recovery accepts it
+    (recover.accepted_builds)."""
     write_marker(
         {
             **recover.converge_record(),
@@ -663,26 +703,27 @@ def restore(snapshot: dict) -> tuple[list[str], bool]:
     """The host's original files and unit states, connector first; answers what did not come back (nothing: all
     did) and whether K3s stays on its new build. Once that build may have started (k3s_started), Kubernetes supports no
     downgrade: the original K3s is never put back, the converge marker records the pinned build instead, and the
-    rollback makes that build run, its Node Ready."""
+    rollback makes that build run, its Node Ready. A K3s binary that is neither build is left for review (its path in
+    what did not come back). From then on the binary and the marker are only K3s's step's: the run itself writes the
+    marker only once converged, so it is still the one before the run, or that and a K3s build an earlier rollback of
+    this run kept, which the record never drops."""
     remaining: list[str] = []
     started = bool(snapshot.get("k3s_started"))
-    kept = [
-        item
-        for item in snapshot["files"]
-        if item["copy"] is not None and not (started and item["path"] == str(cluster.BINARY))
-    ]
+    held = {str(cluster.BINARY), str(recover.CONVERGE_MARKER)} if started else set()
+    files = [item for item in snapshot["files"] if item["path"] not in held]
+    kept = [item for item in files if item["copy"] is not None]
     for item in kept:
         attempt(partial(put_back, item), item["path"], remaining)
     attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
     units_back(snapshot["units"], remaining)
-    for item in snapshot["files"]:
+    for item in files:
         if item["copy"] is None:
             attempt(partial(remove, Path(item["path"])), item["path"], remaining)
     for directory in reversed(snapshot["directories"]):
         if Path(directory) != STATE.parent:
             shutil.rmtree(directory, ignore_errors=True)
     attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
-    k3s = k3s_kept(snapshot)
+    k3s = attempt(partial(k3s_kept, snapshot), str(cluster.BINARY), remaining) is True
     if k3s:
         attempt(partial(record_kept_k3s, snapshot), str(recover.CONVERGE_MARKER), remaining)
         attempt(partial(pinned_k3s, snapshot), "k3s.service", remaining)
@@ -706,7 +747,7 @@ def converge(
     installed: str | Path, bundle: str | Path, *, timeout: float = connector_upgrade.DEFAULT_READY_TIMEOUT
 ) -> dict[str, object]:
     run = prepared(Path(installed), Path(bundle), timeout)
-    before = survey(run)
+    before = survey(run, first=True)
     if before.converged():
         return {"event": EVENT, "status": "already_converged", "slot": before.slot}
     if not before.k3s:
@@ -752,7 +793,7 @@ def finish(snapshot: dict, created: list[str]) -> None:
     """A converged run's end: the converge marker names what it put in place, then its kept copies go. Also
     `--rollback`'s, for a run cut off after it converged."""
     write_marker(snapshot["completed"])
-    discard(created)
+    discard(created, completed=True)
 
 
 def rollback() -> dict[str, object]:
@@ -761,7 +802,8 @@ def rollback() -> dict[str, object]:
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
     require(host.real_path(STATE).is_dir(), "CONVERGE_NOTHING_TO_ROLL_BACK")
     path = STATE / "snapshot.json"
-    # Without a snapshot the run stopped before it changed anything but this directory.
+    # Without a snapshot the run stopped before it changed anything but this directory, or its rollback finished and
+    # the end of its kept copies was cut off (discard drops the snapshot first): nothing is left to put back.
     snapshot = read_json(path, private=True) if path.exists() else {"directories": [], "files": [], "units": {}}
     quiet()
     if snapshot.get("completed"):
