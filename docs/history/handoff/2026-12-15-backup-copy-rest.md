@@ -55,7 +55,8 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
   应用测试直接调用的接口，去掉它们要改测试的调用方式，超出本 PR“测试只改 import”的约束；`deps` 是各应用自己的
   配置（桶、清单读法、根与 latest.json），两边相同是因为用同一个 backup-kit 布局。
 - `.github/scripts` 的 `test_shared_code`（9 项）、`test_app_isolation`、`test_backup_cleanups`、`test_rules_registry`、
-  `test_visibility`、`test_lint_coverage`、`test_tsconfig_strictness` 通过；`doc_links.py --repo .`（0 个问题）、
+  `test_visibility`、`test_lint_coverage`、`test_tsconfig_strictness` 通过，发布探针的 `test_release_probes`（68 项，
+  Watch D1 一项按设计跳过）通过；`doc_links.py --repo .`（0 个问题）、
   `docs_audit.py`（17 项）、`test_doc_references.py` 通过。
 - `packages/backup-copy`：vitest 5 个文件 47 项通过（新增 `copySignals`、`copyStale`、`newestOf`、`partObjects`、
   守卫和 `copyOps` 判空的用例）；`tsc`（`tsconfig.json` 与 `tsconfig.dom.json`）与 ESLint 无问题。
@@ -76,7 +77,7 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
   links +67、Mailsort +152、Watch +19、Home +224、Mail Hero −115、Todofy +38，离 16 MiB 的共同上限很远。
   没跑 `tools/bundle-size` 本身（它读 `wrangler deploy --dry-run` 的产物，要 Bazel）。
 - 没跑的，都不算通过：Bazel（`//packages/backup-copy:check`、各应用 `:check`、`tools/bundle-size` 的
-  `bundle_size_test`、`tools/deploy-probes`、`contracts/backup-retention-v1:check` 的 Lean gate），交给 CI。
+  `bundle_size_test`、`contracts/backup-retention-v1:check` 的 Lean gate），交给 CI。
   `pnpm install --frozen-lockfile --prefer-offline` 的 postinstall 跑了一次已缓存的 `bazel build //proto:materialized`
   生成 proto 模块，此外没有调用 Bazel。
 
