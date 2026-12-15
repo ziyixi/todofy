@@ -22,11 +22,11 @@
     },
     "fleet": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49607568264",
-      "source": "0c49fd084012ac95ce44ed076d5e21a0b7e4df92",
-      "verified_at": "2026-12-15T17:53:54Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49651365054",
+      "source": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "verified_at": "2026-12-15T21:28:37Z",
       "versions": {
-        "fleet": "1d5bcb4c-7fed-4b30-aa83-68d5d378d387"
+        "fleet": "c43ed51b-506f-4e69-9a33-ab1b52f06ff2"
       }
     },
     "kv-store": {
@@ -95,14 +95,14 @@
     },
     "platform": {
       "images": {
-        "newsletter": "sha256:64c27f3c2615d2bdef04e21070df3bcbe8a77637fd3545806b71db453b500210",
-        "platform-runtime": "sha256:83cbacbc8b715b5039b05a13430fa010ed3567ada679e65ea5394440d05bbf89"
+        "newsletter": "sha256:efb32cf804093641e0a706811d227ee265a291d04b320044966d7770ad9ad9b4",
+        "platform-runtime": "sha256:6f687a3cd0cd6ea820e6d2001f0051fda8a3a9feaff2483a28d90ee08c825706"
       },
       "kind": "vps",
-      "release": "releases/1f1b68d7-3857-4678-8fc5-a49e26509de9",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49607568264",
-      "source": "0c49fd084012ac95ce44ed076d5e21a0b7e4df92",
-      "verified_at": "2026-12-15T17:57:44Z"
+      "release": "releases/e60928e5-aa52-49dd-94f8-010a13e3d8c1",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49651365054",
+      "source": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "verified_at": "2026-12-15T21:30:18Z"
     },
     "private": {
       "kind": "private",
@@ -155,11 +155,11 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49641029289",
-      "source": "4149c3866744a0bdad155c337bd405f0b8c515ea",
-      "verified_at": "2026-12-15T20:35:39Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49651365054",
+      "source": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "verified_at": "2026-12-15T21:27:52Z",
       "versions": {
-        "ui": "80a605c9-ec46-44ec-a8b0-e95539a0d15b"
+        "ui": "1f0f664a-a25d-4bfe-9f13-e918eb0a5950"
       }
     },
     "watch": {
