@@ -1,8 +1,9 @@
 # Private merges: refuse until the pin PR is green
 
 Branch: claude/project-thread-kf7cij
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -16,11 +17,14 @@ Updated: 2026-12-15
 
 ## Remaining
 
-- Merge the private PR on `PRIVATE_MERGE_READY`, move the gitlink to its merge commit, archive this file in the same
-  push, squash-merge once branch `CI gate` passes.
+- None on this branch: the private PR merged on `PRIVATE_MERGE_READY` and the gitlink moved to its merge commit;
+  squash-merge once branch `CI gate` passes.
 
 ## Evidence
 
 - Local: `test_private_merge` and `test_merge_ready` pass; ruff and mypy --strict are clean. Against live runs the
   judgement matched: runs whose only failure is the pin job read ready, a merged private PR reads
   `PRIVATE_PR_NOT_OPEN`.
+- On this PR's own first run the command answered `PRIVATE_MERGE_WAIT reason=RUNNING` while jobs ran, then
+  `PRIVATE_MERGE_READY … order=ran` once only the pin job (and the jobs gathering it) had failed and `Private order`
+  was green; the private PR merged on that answer.

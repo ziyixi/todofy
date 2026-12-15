@@ -172,13 +172,82 @@ class Releases(unittest.TestCase):
         failed = FakeApi(deployments("links", [receipt(4, A)]) | statuses(4, ["failure"]))
         self.assertEqual(state.release(failed, REPO, "links")["unverified"]["state"], "failure")
 
-    def test_the_private_release_keeps_only_its_commit(self):
-        record = {"id": 7, "sha": A, "payload": {"closures": {"x": "y"}}}
-        api = FakeApi(deployments("", [record], "private") | statuses(7, ["success"]))
+    @staticmethod
+    def lane(runs: list[tuple[int, str, str, list[tuple[str, str | None]]]]) -> dict[str, object]:
+        """Lane runs on main (id, status, conclusion, jobs), newest last, as GitHub lists them newest first."""
+        path = f"{BASE}/actions/workflows/private-deploy.yml/runs?branch=main&per_page={state.LANE_PAGE}"
+        answers: dict[str, object] = {
+            path: {
+                "workflow_runs": [
+                    {
+                        "id": identifier,
+                        "head_branch": "main",
+                        "status": status,
+                        "conclusion": conclusion or None,
+                        "created_at": f"2026-12-14T1{identifier % 10}:00:00Z",
+                        "updated_at": f"2026-12-14T1{identifier % 10}:30:00Z",
+                        "html_url": f"https://run/{identifier}",
+                    }
+                    for identifier, status, conclusion, _ in reversed(runs)
+                ]
+            }
+        }
+        for identifier, _, _, jobs in runs:
+            answers[f"{BASE}/actions/runs/{identifier}/jobs?filter=latest&per_page=100"] = {
+                "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs]
+            }
+        return answers
+
+    def test_the_private_application_runs_what_the_lane_last_settled(self):
+        settled = [("Private lane source " + B, "success"), ("Admit the private release", "success")]
+        settled.append(("Private lane settled", "success"))
+        runs = [
+            (31, "completed", "success", settled),
+            (32, "completed", "skipped", []),
+            # Stopped by select: no source, nothing decided.
+            (33, "completed", "success", [("Select the private lane run", "success")]),
+        ]
+        api = FakeApi(self.lane(runs))
+        found = state.private_release(api, REPO)
         self.assertEqual(
-            state.private_release(api, REPO),
+            found, {"kind": "private", "source": B, "verified_at": "2026-12-14T11:30:00Z", "run": "https://run/31"}
+        )
+        self.assertNotIn(f"{BASE}/actions/runs/32/jobs?filter=latest&per_page=100", api.reads)
+
+    def test_a_newer_lane_run_in_flight_deferred_or_failed_is_unverified(self):
+        settled = [("Private lane source " + A, "success"), ("Private lane settled", "success")]
+        later = [("Private lane source " + B, "success"), ("Admit the private release", "success")]
+        cases = {
+            "in_progress": [(41, "completed", "failure", later), (42, "in_progress", "", later)],
+            "failure": [(41, "completed", "success", later), (42, "completed", "cancelled", later)],
+            "deferred": [(42, "completed", "success", [*later, ("Private lane deferred", "success")])],
+        }
+        for decision, newer in cases.items():
+            with self.subTest(decision=decision):
+                found = state.private_release(FakeApi(self.lane([(40, "completed", "success", settled), *newer])), REPO)
+                self.assertEqual(found["source"], A)
+                self.assertEqual(
+                    found["unverified"],
+                    {"source": B, "state": decision, "created_at": "2026-12-14T12:00:00Z", "run_id": 42},
+                )
+
+    def test_without_a_settled_lane_run_in_reach_the_newest_release_record_stands_in(self):
+        record = {"id": 7, "sha": A, "payload": {"closures": {"x": "y"}}}
+        failed = [("Private lane source " + B, "success")]
+        runs = [(50 + index, "completed", "failure", failed) for index in range(state.LANE_JOB_READS + 1)]
+        runs[0] = (
+            50,
+            "completed",
+            "success",
+            [("Private lane source " + C, "success"), ("Private lane settled", "success")],
+        )
+        api = FakeApi(self.lane(runs) | deployments("", [record], "private") | statuses(7, ["success"]))
+        found = state.private_release(api, REPO)
+        self.assertEqual(
+            {key: value for key, value in found.items() if key != "unverified"},
             {"kind": "private", "source": A, "verified_at": "2026-12-14T11:00:00Z"},
         )
+        self.assertEqual((found["unverified"]["state"], found["unverified"]["run_id"]), ("failure", 56))
 
     def test_units_are_the_manifests_release_units_and_the_vps_receipts(self):
         with tempfile.TemporaryDirectory() as directory:

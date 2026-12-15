@@ -21,6 +21,7 @@ NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 KNOWN = {"tasks", "todofy", "ui", "platform", "codex-gateway", "website", "newsletter-console", "dashboard"}
 S0, S1, S2, S3 = ("0" * 39 + str(n) for n in range(4))
 T1, T2, T3 = ("e" * 39 + str(n) for n in range(1, 4))
+PIN = "f" * 40  # the private commit each test tree pins
 CATALOG = [
     {"app": "codex-gateway", "kind": "image", "target": "//codex-gateway:codex-gateway"},
     {"app": "newsletter", "kind": "image", "target": "//newsletter:newsletter"},
@@ -200,6 +201,14 @@ class Judge(unittest.TestCase):
             },
         )
 
+    def test_the_private_application_is_judged_once_it_has_a_desired_commit(self):
+        wanted = {"units": self.DESIRED["units"] | {"private": {"kind": "private", "source": S2}}}
+        for running, verdict in ((S1, "due"), (S2, "converged"), (S3, "converged"), (None, "unknown")):
+            with self.subTest(running=running):
+                observed = {"private": {"source": running} if running else {"state": "none"}}
+                found = desired.judge(wanted, observed, (), chain({}), NOW)["private"]
+                self.assertEqual(found, {"state": verdict, "desired": S2, "observed": running})
+
     def test_a_hold_keeps_a_unit_or_rolls_it_back_until_it_expires(self):
         observed = {"tasks": {"source": S1}, "todofy": {"source": S2}}
         freeze = desired.Hold("tasks", datetime(2026, 12, 16, tzinfo=UTC), "w")
@@ -274,7 +283,11 @@ class Dispatch(unittest.TestCase):
 
 class FakeApi:
     def __init__(self, answers: dict[str, object]) -> None:
-        self.answers = answers
+        pins = {
+            f"{BASE}/git/trees/{tree}": {"tree": [{"path": "private", "type": "commit", "sha": PIN}]}
+            for tree in (T1, T2, T3)
+        }
+        self.answers = pins | answers
         self.writes: list[tuple[str, str, object]] = []
 
     def call(self, path: str, *, method: str = "GET", body: object = None) -> object:
@@ -290,7 +303,14 @@ class FakeApi:
         return answer
 
 
-def runs_answer(runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = ()) -> dict:
+def runs_answer(
+    runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = (), recent: tuple[dict, ...] = ()
+) -> dict:
+    """The green runs as the status-filtered list has them, and the newest runs unfiltered (`recent`, apart from a run
+    still in progress)."""
+    unfiltered = f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event={{}}&per_page={desired.RECENT_PAGE}"
+    running = {"id": 98, "head_sha": S3, "head_branch": "main", "event": "push", "status": "in_progress"}
+
     def page(event: str, found: list[dict]) -> tuple[str, dict]:
         path = (
             f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=success"
@@ -313,7 +333,11 @@ def runs_answer(runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = ()
             + [{"id": 99, "head_sha": S3, "head_branch": "main", "event": event, "conclusion": "success"}]
         }
 
-    return dict([page("push", runs), page("workflow_dispatch", list(dispatches))])
+    _, newest = page("push", list(recent))
+    return dict([page("push", runs), page("workflow_dispatch", list(dispatches))]) | {
+        unfiltered.format("push"): {"workflow_runs": [running, *newest["workflow_runs"]]},
+        unfiltered.format("workflow_dispatch"): {"workflow_runs": []},
+    }
 
 
 def zipped(document: dict) -> bytes:
@@ -353,10 +377,13 @@ class Record(unittest.TestCase):
         self.assertEqual(events, ["DEPLOY_DESIRED_INITIALIZED run=11"])
         self.assertEqual((folded, found["dispatch"]), (0, 0))
         self.assertEqual(found["green"], run(11, S1, T1))
-        self.assertEqual(set(found["units"]), {"tasks", "todofy"})
+        self.assertEqual(set(found["units"]), {"tasks", "todofy", "private"})
+        self.assertEqual(
+            found["units"]["private"], {"kind": "private", "source": S1, "gitlink": PIN, "run": "https://run/11"}
+        )
         self.assertEqual(
             {unit: verdict["state"] for unit, verdict in found["convergence"].items()},
-            {"tasks": "converged", "todofy": "converged"},
+            {"private": "converged", "tasks": "converged", "todofy": "converged"},
         )
 
     def test_a_later_record_folds_the_newer_green_plans(self):
@@ -368,11 +395,24 @@ class Record(unittest.TestCase):
         with mock.patch.object(state, "releases", return_value=self.OBSERVED):
             found, events, folded = desired.record(api, REPO, self.CONFIG, archives.__getitem__, NOW)
         self.assertEqual((folded, found["units"]["todofy"]["source"]), (1, S2))
-        self.assertEqual(events, [f"DEPLOY_DESIRED_DUE todofy desired={S2[:12]} observed={S0[:12]}"])
+        # The private application should run the newest green commit; it runs the one the lane last settled (S1).
+        self.assertEqual(
+            events,
+            [
+                f"DEPLOY_DESIRED_DUE private desired={S2[:12]} observed={S1[:12]}",
+                f"DEPLOY_DESIRED_DUE todofy desired={S2[:12]} observed={S0[:12]}",
+            ],
+        )
         self.assertEqual(
             desired.summary(found, folded),
-            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0 failed=0",
+            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=3 due=2 held=0 unknown=0 failed=0",
         )
+
+    def test_a_green_run_the_filtered_list_does_not_show_yet_is_read_from_the_newest_runs(self):
+        found = desired.green_runs(
+            FakeApi(runs_answer([run(10, S1, T1)], recent=(run(11, S2, T2), run(10, S1, T1)))), REPO
+        )
+        self.assertEqual([item["id"] for item in found], [10, 11])
 
     def test_dispatches_before_the_first_followed_one_are_history_and_later_ones_are_followed(self):
         previous = desired.initial(self.OBSERVED["units"], run(10, S1, T1))
@@ -468,6 +508,31 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "success"}), {})
         broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.STARTED, "run": 1}}
         self.assertEqual(desired.failures(self.previous(broken), None, None, {}), {})
+
+    def test_each_failed_private_lane_run_counts_once_per_source(self):
+        def lane(source: str, run_id: int, state_: str = "failure", at: str = "2026-12-15T10:20:00Z") -> dict:
+            return {"source": S1, "unverified": {"source": source, "state": state_, "created_at": at, "run_id": run_id}}
+
+        first = desired.lane_failure({}, lane(S2, 700))
+        self.assertEqual(first, {"private": {"source": S2, "count": 1, "at": "2026-12-15T10:20:00Z", "run": 700}})
+        self.assertEqual(desired.lane_failure(first, lane(S2, 700)), first)
+        self.assertEqual(desired.lane_failure(first, lane(S2, 701))["private"]["count"], 2)
+        self.assertEqual(desired.lane_failure(first, lane(S3, 702))["private"]["count"], 1)
+        for observed in ({"source": S1}, lane(S2, 703, "in_progress"), lane(S2, 704, at="not a time")):
+            with self.subTest(observed=observed):
+                self.assertEqual(desired.lane_failure(first, observed), first)
+        # The lane's failure waits out the same backoff as a release job's, then Deploy starts the lane again.
+        verdicts = {"private": {"state": "due", "desired": S2, "observed": S1}}
+        found, _, _ = desired.quarantine(verdicts, first, datetime(2026, 12, 15, 10, 40, tzinfo=UTC))
+        self.assertEqual((found["private"]["state"], found["private"]["retry_at"]), ("failed", "2026-12-15T11:10:00Z"))
+
+    def test_the_private_entry_is_the_newest_green_commit_and_its_pin(self):
+        green = run(11, S2, T2)
+        asked: list[str] = []
+        found = desired.private_unit({"green": green, "units": {}}, lambda tree: asked.append(tree) or PIN)
+        self.assertEqual(found, {"kind": "private", "source": S2, "gitlink": PIN, "run": green["run"]})
+        self.assertEqual(desired.private_unit({"green": green, "units": {"private": found}}, asked.append), found)
+        self.assertEqual(asked, [T2])
 
     def test_a_failed_unit_waits_one_then_two_hours_and_never_more_than_a_day(self):
         verdicts = {"tasks": {"state": "due", "desired": S2, "observed": S1}}
@@ -634,9 +699,26 @@ class ReleasePlan(unittest.TestCase):
         self.assertEqual((outputs["platform_deploy"], outputs["platform_image"]), ("false", ""))
         self.assertEqual(events, ["DEPLOY_VPS_DISABLED platform"])
 
+    def test_a_private_application_behind_starts_the_private_lane(self):
+        found = {
+            "controller": "on",
+            "units": {"private": {"kind": "private", "source": S2, "gitlink": PIN}},
+            "convergence": {"private": {"state": "due", "desired": S2, "observed": S1}},
+        }
+        outputs, events = desired.release_plan(FakeApi({}), REPO, found, {"private"})
+        self.assertEqual(
+            {key: value for key, value in outputs.items() if key.startswith("private_")},
+            {"private_deploy": "true", "private_source": S2, "private_run": ""},
+        )
+        self.assertEqual(events, [f"DEPLOY_RELEASE private source={S2[:12]}"])
+        found["convergence"]["private"]["state"] = "converged"
+        outputs, _ = desired.release_plan(FakeApi({}), REPO, found, {"private"})
+        self.assertEqual(outputs["private_deploy"], "false")
+
     def test_every_unit_but_the_browser_extension_is_released_from_here(self):
         self.assertEqual(
-            {desired.kind_of(unit) for unit in set(state.units()) | {"website"}}, {"worker", "vps", "website"}
+            {desired.kind_of(unit) for unit in set(state.units()) | {"website", "private"}},
+            {"worker", "vps", "website", "private"},
         )
         self.assertEqual(desired.kind_of("kv-store"), "vps")
 

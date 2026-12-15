@@ -70,8 +70,11 @@ JOB_RULES = [
         (r"^Private order( / .*)?$", "private-check"),
         (r"^Private deploy( / .*)?$", "private-release"),
         # The private lane's echo-only markers: the run left its private release (until the lane became the only
-        # path), or Home's deploy, to the Private lane. They release nothing themselves.
-        (r"^(Private release in the private lane|Defer Home to the private lane)$", "private-lane"),
+        # path), or Home's deploy, to the Private lane, or Deploy started the lane. They release nothing themselves.
+        (
+            r"^(Private release in the private lane|Defer Home to the private lane|Start the private lane)$",
+            "private-lane",
+        ),
         (
             (
                 r"^(Observer workload access( / .*)?|Data-plane tunnel secret sync( / .*)?"

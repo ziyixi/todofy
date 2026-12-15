@@ -139,6 +139,28 @@ const react = [
   },
 ];
 
+/**
+ * TanStack Query's own useMutation applies a render's options in a passive effect, so a mutate() between a commit and
+ * that effect runs the previous render's mutationFn and callbacks. Every UI imports the one from @ziyixi/query-kit,
+ * which always runs the latest committed render (its module is the one exception, by a disable comment).
+ */
+const mutations = {
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        paths: [
+          {
+            name: '@tanstack/react-query',
+            importNames: ['useMutation'],
+            message: "Import useMutation from '@ziyixi/query-kit': TanStack's may run the previous render's options.",
+          },
+        ],
+      },
+    ],
+  },
+};
+
 /** Type-checked rules for a browser UI and its build scripts. */
 export function web(dir, ...extra) {
   return defineConfig(
@@ -150,6 +172,7 @@ export function web(dir, ...extra) {
     ...size,
     noRawHtml,
     ...react,
+    mutations,
     configFiles,
     nodeScripts,
     ...extra,
