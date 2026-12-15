@@ -25,10 +25,12 @@ The documents below have different jobs; keep one authoritative home for each fa
 - **AGENTS:** mandatory collaboration, privacy, contract and release constraints; link implementation detail.
 - **HANDOFF:** a short static root; one `handoff/<slug>.md` per in-progress branch or open follow-up; merged work
   moves to `docs/history/handoff/`; no release ledger, run IDs or Worker versions.
+- **deploy-state branch:** what production runs, written only by the Deploy state workflow; desired state stays on
+  `main` ([CI/CD](ci-cd.md#desired-and-observed-state)).
 - **app.toml + Wrangler:** validated service declarations and committed Cloudflare configuration.
   The catalog references Wrangler hostnames/resources; it does not invent a parallel production configuration.
 - **proto + contracts:** the IDL and wire profile, consumer semantics and frozen compatibility evidence.
-- **App docs:** current operations and implementation. Each app's `docs/verification.md` says what was actually
+- **App docs:** current operations and implementation. Each app's `<app>/docs/verification.md` says what was actually
   tested and when, as behavioural conclusions with at most one evidence link each, rather than in root `docs/`.
 - **History:** superseded choices and migration context, clearly labelled so they cannot be mistaken for current behavior.
 

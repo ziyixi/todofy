@@ -350,7 +350,7 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
     test = data.get("operations_test")
     require((test is not None) == runs, f"{app}.operations_test")
     if test is not None:
-        # A Worker's vitest file, or a pytest module of a Python Worker (Todofy's core).
+        # A Worker's vitest file, or a pytest module of a Python service (Newsletter's).
         name = r"[a-z0-9][a-z0-9/._-]*(?:\.test\.(?:ts|mjs)|/test_[a-z0-9_]+\.py)"
         require(
             isinstance(test, str)
@@ -436,7 +436,8 @@ def capability(raw: object, name: str, app: str) -> dict:
         return {"opt_out": None, "form": form, "name": value, "every_hours": every}
     if name == "second_copy":
         # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the
-        # VPS backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
+        # VPS backup job's backups from the job's namespace (STORAGE_JOB_COPIES: `vps-copies` or `kv-copies`, Dropbox)
+        # into its own R2 bucket (storage/docs/vps-backup.md, storage/worker/src/kv-copy.ts).
         fields(raw, {"namespace", "by"}, set(), field)
         require(("namespace" in raw) != ("by" in raw), f"{field} form")
         if "by" in raw:
@@ -1154,7 +1155,7 @@ def connections_region(catalog: Catalog) -> str:
 # An app's ops.catalog.v1 operations (`run_op`) are also its run ledger's OPERATION_TABLE (packages/ops-kit
 # OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are
 # generated here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not
-# TypeScript (Todofy's core) keeps its own table and the test that compares it.
+# TypeScript or that holds no region (Todofy's core/op-catalog.ts) keeps its own table and the test that compares it.
 OPERATION_TABLE_REGION = "operation-table"
 
 
@@ -1457,13 +1458,31 @@ def switcher_region(catalog: Catalog) -> str:
 
 # The counters that show a declared capability runs, which Home reads from the statuses it keeps
 # (dashboard/worker/src/capability-report.ts `capability_unreported`). An app's own: `last_backup_at` (a binding or a
-# process backup), its second copy's `second_copy_at_ms`, its own drill's `restore_drill_age_hours`. Storage's: the VPS
-# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill
-# it runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
+# process backup), its second copy's `second_copy_at_ms`, its own drill's `restore_drill_age_hours`. Storage's: a VPS
+# backup job's `<name>_backup_age_hours` and its copy's `<name>_copy_age_hours` (STORAGE_JOB_COPIES), and
+# `drill_<caller>_age_hours` of each drill it runs (storage/worker/src/drill.ts drillOps; the job's name for a VPS
+# backup's). An archive reports nothing Home reads.
 CAPABILITY_REPORT_REGION = "capability-reports"
 STORAGE_APP = "storage"
-VPS_DRILL_CALLER = "vps"
 SELF_DRILL_COUNTERS = {STORAGE_APP: "drill_storage_age_hours"}
+# The VPS backup jobs Storage keeps a fixed machine client for, by the job's k3s name: the Dropbox namespace the job
+# writes, and the name Storage reports it under (`<name>_backup_age_hours`, `<name>_copy_age_hours`, the warning
+# `<name>_copy_stale` and the drill's `drill_<name>_age_hours`). storage/worker/src/vps-backup.ts (VPS_APP,
+# VPS_NAMESPACE) and kv-backup.ts (KV_APP, KV_NAMESPACE) hold the same pairs. A `[platform.second_copy] by = "storage"`
+# of any other backup is refused (completeness.py).
+STORAGE_JOB_COPIES = {
+    "kv-store-backup": {"namespace": "kv-copies", "name": "kv"},
+    "platform-backup": {"namespace": "vps-copies", "name": "vps"},
+}
+
+
+def storage_job_copy(block: dict) -> dict | None:
+    """The fixed client Storage keeps for an app's VPS backup job (STORAGE_JOB_COPIES), or None when the app's backup
+    is no such job."""
+    backup = block["capabilities"].get("backup")
+    if backup is None or backup["opt_out"] is not None or backup["form"] != "job":
+        return None
+    return STORAGE_JOB_COPIES.get(backup["name"])
 
 
 def drill_counter(caller: str) -> str:
@@ -1506,20 +1525,25 @@ def app_capability_reports(
 
     capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
     backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
+    job = storage_job_copy(block)
     if backup is not None and not home:
         if backup["form"] == "job":
-            expect("backup", storage, "vps_backup_age_hours")
+            if job is None:
+                fail(f"{app}.backup job copy")
+            expect("backup", storage, f"{job['name']}_backup_age_hours")
         elif backup["form"] in {"binding", "process"}:
             expect("backup", reporter, None)
     if copy is not None and not home:
         if copy["by"] == STORAGE_APP:
-            expect("second_copy", storage, "vps_copy_age_hours")
+            if job is None:
+                fail(f"{app}.second_copy job copy")
+            expect("second_copy", storage, f"{job['name']}_copy_age_hours")
         else:
             expect("second_copy", reporter, "second_copy_at_ms")
     if drill is not None:
         if drill["by"] == STORAGE_APP:
             caller = (
-                VPS_DRILL_CALLER
+                (job or {}).get("name")
                 if copy is not None and copy["by"] == STORAGE_APP
                 else callers.get(copy["namespace"])
                 if copy

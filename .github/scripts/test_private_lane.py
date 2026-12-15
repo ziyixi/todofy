@@ -936,9 +936,10 @@ def admission(**changes):
     return value
 
 
-# The job CI's Observer workload access call lists once its needs finished, and the reusable workflow's job under it.
-OBSERVER = private_lane.OBSERVER_JOB
+# The jobs CI's two private release calls list once their needs finished, and the reusable workflow's job under each.
+OBSERVER, TUNNEL = private_lane.LOCK_JOBS
 OBSERVER_RELEASE = OBSERVER + " / Release pinned private sources"
+TUNNEL_RELEASE = TUNNEL + " / Release pinned private sources"
 
 
 def running(name, status="in_progress"):
@@ -1016,6 +1017,15 @@ class Admit(unittest.TestCase):
                     ci_runs=[listed(RUN_NUMBER - 1, status, event="workflow_dispatch")],
                     jobs={9500: [job(OBSERVER, None), running(OBSERVER_RELEASE, "waiting")]},
                 ),
+                # ...or its Data-plane tunnel secret sync job, which takes the same lock after the observer finished.
+                FakeApi(
+                    ci_runs=[listed(RUN_NUMBER + 1, status)],
+                    jobs={9502: [job(OBSERVER, None), job(OBSERVER_RELEASE, "success"), running(TUNNEL, "queued")]},
+                ),
+                FakeApi(
+                    ci_runs=[listed(RUN_NUMBER + 1, status)],
+                    jobs={9502: [job(TUNNEL, None), running(TUNNEL_RELEASE, "waiting")]},
+                ),
             ):
                 with self.subTest(status=status, ci=api.ci_runs, ops=api.ops_runs):
                     self.assertEqual(self.answer(api=api), ("false", "busy"))
@@ -1033,14 +1043,18 @@ class Admit(unittest.TestCase):
                 [job("Changes"), running("Bazel (cpu)")],
                 [job("CI gate"), job(OBSERVER, "skipped")],
                 [job(OBSERVER, None), job(OBSERVER_RELEASE, "success")],
+                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, "skipped")],
+                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, None), job(TUNNEL_RELEASE, "success")],
                 [running(OBSERVER + " (copy)"), running("Observer workload")],
+                [running(TUNNEL + "s"), running("Data-plane tunnel")],
             ):
                 with self.subTest(status=status, jobs=[item["name"] for item in jobs]):
                     api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, status)], jobs={9502: jobs})
                     self.assertEqual(self.answer(api=api), ("true", "ready"))
-        # The observer job is found on any page.
-        api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: [*filler, running(OBSERVER)]})
-        self.assertEqual(self.answer(api=api), ("false", "busy"))
+        # Either lock job is found on any page.
+        for lock in (OBSERVER, TUNNEL):
+            api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: [*filler, running(lock)]})
+            self.assertEqual(self.answer(api=api), ("false", "busy"), lock)
         # Finished runs and a run the listing has not yet seen finish are not at the lock.
         for api in (
             FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "completed")], jobs={9502: [running(OBSERVER)]}),

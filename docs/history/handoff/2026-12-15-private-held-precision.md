@@ -23,7 +23,8 @@ Archived: 2026-12-15
 
 ## Merge order
 
-After the private PR, which merged first; the gitlink points at its squash commit on the private main.
+After the private PR, which merged first. Another branch's pin reached main first with a private commit that already
+contains it, so this branch kept main's newer gitlink and lands the lane note, Fleet's failure reasons and this record.
 
 ## Evidence
 
