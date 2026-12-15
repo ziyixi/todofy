@@ -210,10 +210,10 @@ JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
 # job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops waiting
-# adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key is the check of the data
-# repository key a new disk must not make again; restore is the release's restore job, run before any snapshot;
-# archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after it;
-# replica is the run that fills a gateway's read-only query copy after a release; weekly is the weekly run a release
+# adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key is the
+# check of the data repository key a new disk must not make again; restore is the release's restore job, run before any
+# snapshot; archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after
+# it; replica is the run that fills a gateway's read-only query copy after a release; weekly is the weekly run a release
 # starts again, and does not wait for, when its last scheduled turn failed; structure is the long run a release starts
 # last and does not wait for.
 STEPS = frozenset(
