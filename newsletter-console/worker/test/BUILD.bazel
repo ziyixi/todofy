@@ -198,7 +198,6 @@ js_library(
 workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
-        ":test_support",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -231,7 +230,6 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_http_test",
     data = [
-        ":test_support",
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -253,34 +251,11 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_ops_test",
     data = [
-        ":test_support",
         "//tools/worker-test:lib",
     ],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/ops.test.ts"],
-)
-
-js_library(
-    name = "test_support",
-    srcs = glob(
-        ["**"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
-    types = glob(
-        ["**/*.ts"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
 )
 
 js_library(
