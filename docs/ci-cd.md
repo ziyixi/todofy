@@ -333,6 +333,14 @@ code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages
 accepted as the kit defines it, and a private job's own code only once it is listed in the script's
 `PRIVATE_JOB_CODES`.
 
+A failed private release operation keeps that runner file for diagnosis the way a failing Private Bazel job keeps its
+output: before the step deletes it, `private_failure_logs.py keep`, in the step that holds the operation's secrets,
+writes its last 4 MiB without them (the values of the runner's mask commands and of every secret variable, whole, by
+line, as JSON string values and as `name = "value"` settings, become `***`; the workflow test checks that each secret
+of the step has a name the tool treats as secret). The job's last steps seal it under the same key and upload only the
+ciphertext as the artifact `private-failure-logs-<operation>-<attempt>`, kept 3 days; the private repository's
+`ci/failure_logs.py` opens it. A run that times out or is cancelled keeps nothing.
+
 Home's release and resource reconciliation generate their private catalogue (Home also its compiled ops policy) from
 the newest released private source on the selected source's history: the private commit of the newest successful
 private deployment record that a workflow wrote for that source or one of its ancestors, whose gitlink pins that
