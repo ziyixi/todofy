@@ -9,7 +9,7 @@ Area: tasks
 
 Owner feedback on the Mac app, applied to the web wherever the same thing exists:
 
-- Step details: a narrow one-column dialog (Mac 640×600, web `step-detail-dialog`) with title, description, Date
+- Step details: a narrow one-column dialog (Mac 640×520, web `step-detail-dialog`) with title, description, Date
   (with time) and Estimate only. No Project, Deadline, Start ahead, Priority, Labels or Effort.
 - The rendered task description opens its editor on double-click (Mac `onDoubleClick` in `Views/Kit/Overlay.swift`,
   web `TaskDescription`); a double-click on a link still follows the link.

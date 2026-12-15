@@ -236,7 +236,7 @@
 @media (min-width: 761px) {
   .step-detail-dialog.task-dialog:not(.quick-add-dialog) {
     width: min(640px, calc(100vw - 36px));
-    height: min(600px, calc(100dvh - 56px));
+    height: min(520px, calc(100dvh - 56px));
   }
 }
 .task-step-properties {
