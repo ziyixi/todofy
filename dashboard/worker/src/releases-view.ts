@@ -5,8 +5,9 @@
  * the stored document and calls nothing.
  *
  * A unit is
- * - stuck: its deploy job in that run failed (or timed out, or was cancelled) and it still runs another commit, or a
- *   newer release receipt failed;
+ * - stuck: its deploy job in that run failed (or timed out, or was cancelled) and it still runs another commit, a
+ *   newer release receipt failed, or Deploy's release of its desired commit failed and waits before trying again
+ *   (`failed`);
  * - converging: a newer release receipt is in progress, the desired state names a commit it does not run yet (`due`:
  *   Deploy releases it until it does), or its deploy job succeeded and the ledger still names an older commit
  *   (written before the receipt was verified);
@@ -48,23 +49,33 @@ export function ledgerStatus(doc: LedgerDoc, now: number): LedgerRead['status'] 
   return nextFile(doc) === null ? 'ok' : 'reading';
 }
 
+type Judged = { readonly state: UnitRelease['state']; readonly since: number | null };
+
+/** What main's newest decided CI run says of a unit, from a ledger written before CI stopped deploying; null: nothing. */
+function ciState(name: string, unit: LedgerUnit, ci: LedgerCi | null): { failed: Judged | null; done: Judged | null } {
+  const job = ci?.deploy_jobs[name] ?? null;
+  if (ci === null || job === null || unit.source === ci.source) return { failed: null, done: null };
+  if (FAILED_JOB.has(job)) return { failed: { state: 'stuck', since: ci.at }, done: null };
+  return { failed: null, done: job === 'success' ? { state: 'converging', since: ci.at } : null };
+}
+
 /** A unit's state and since when, against the desired state and main's newest decided CI run. */
 export function unitState(
   name: string,
   unit: LedgerUnit,
   ci: LedgerCi | null,
   desired: LedgerDesired | null = null,
-): { readonly state: UnitRelease['state']; readonly since: number | null } {
-  const job = ci?.deploy_jobs[name] ?? null;
+): Judged {
   const pending = unit.unverified;
-  if (ci !== null && job !== null && FAILED_JOB.has(job) && unit.source !== ci.source) {
-    return { state: 'stuck', since: ci.at };
-  }
+  const run = ciState(name, unit, ci);
+  if (run.failed !== null) return run.failed;
+  const wanted = desired?.units[name];
+  if (wanted?.verdict === 'failed') return { state: 'stuck', since: wanted.failed_at ?? null };
   if (pending?.state === 'failed') return { state: 'stuck', since: pending.at };
   if (pending?.state === 'in_progress') return { state: 'converging', since: pending.at };
   if (unit.source === null) return { state: 'unknown', since: null };
-  if (ci !== null && job === 'success' && unit.source !== ci.source) return { state: 'converging', since: ci.at };
-  if (desired?.units[name]?.verdict === 'due') return { state: 'converging', since: null };
+  if (run.done !== null) return run.done;
+  if (wanted?.verdict === 'due') return { state: 'converging', since: null };
   return { state: 'in_sync', since: null };
 }
 

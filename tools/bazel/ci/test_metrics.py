@@ -240,9 +240,13 @@ class WorkflowContract(unittest.TestCase):
         return names
 
     def test_every_ci_job_name_has_a_category(self):
-        # The controlled Workers and Home release in Deploy (deploy.yml) under the same job names; its record and read
-        # jobs release nothing. The metrics read CI's runs, so those releases are not counted there yet.
-        controller = {"Record what production should run", "Read what production should run"}
+        # The controlled Workers and Home release in Deploy (deploy.yml) under the same job names; its record, read and
+        # failed-release jobs release nothing. The metrics read CI's runs, so those releases are not counted there yet.
+        controller = {
+            "Record what production should run",
+            "Read what production should run",
+            "Fail while a release waits after its failure",
+        }
         names = self.job_names() | (self.job_names(".github/workflows/deploy.yml") - controller)
         self.assertEqual(sorted(name for name in names if metrics.classify_job(name) == "other"), [])
         for name in names:

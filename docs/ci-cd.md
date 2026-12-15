@@ -713,8 +713,9 @@ release verified after the dispatch. `config/deploy.toml` on `main` is the hand-
 holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The two writers own
 separate files and carry the other's over, so neither erases the other.
 
-With the controller on, Deploy then releases each unit that is `due` or `unknown`; a failed release stays `due` for the
-next run. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
+With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
+until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
+newer desired commit releases at once. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
 failed check (a recipe check included) fails the run, so Deploy folds none of it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
@@ -831,6 +832,29 @@ drift the daily run found instead of clearing that run's failure), or in a manua
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
 nothing and its reconcile still concludes success, as does a comparison that finds a newer `main` once it holds its
 lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
+
+### Rollback
+
+Green CI does not prove a release works in production, so every Worker release checks it after the deploy: the one
+version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
+probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
+release, fails, the recipe's last step puts the Workers back
+([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes
+the version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed
+first, back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A
+Worker stays on its new version, and every Worker deployed before it with it, when the release applied a D1 migration
+to it (the old code may not read the new schema, so it is fixed forward), when it served no single version before (a
+first deploy or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class change). The log
+gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
+`WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
+
+The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
+releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
+released from the same commit again until 1, 2, 4 … hours after the failed run started, at most a day, and every Deploy
+run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=… retry_at=… run=…`), so Home opens
+`actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
+merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
+R2, KV) are never rolled back.
 
 ### A newer main under the lock
 
