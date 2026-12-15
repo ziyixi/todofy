@@ -8,7 +8,8 @@ each of them should now run that run's commit. Folding every green run in order 
 that changed it. A green dispatch run on main (`gh workflow run ci.yml -f app=…`, after a deploy variable changed or
 for a rebuild) names the Workers it built archives for: each should be released again, from a release verified after
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
-(state.py) is that commit or a newer one. Each VPS unit also records the images it should run: the ones CI published
+(state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
+one the private lane last settled. Each VPS unit also records the images it should run: the ones CI published
 for that commit (`ghcr.io/<repository>-<service>:service-<commit>`), pinned by digest and kept only when their build
 provenance says main's CI built them from that commit, so a release (signed onto rollout.json for the VPS, which pulls
 it there; rollout.py) never runs an image another run pushed under that tag.
@@ -86,6 +87,10 @@ REGISTRY_SECONDS = 20
 ATTESTATION_SECONDS = 120
 # Home: the private lane also releases it (forward only), so a hold could not keep it in place.
 HOME = "dashboard"
+# The private application: the private lane (.github/workflows/private-deploy.yml) releases it from the newest green
+# commit on main, so it should run that commit (and the private commit its tree pins, `gitlink`); it runs what the lane
+# last settled (state.py private_release). Deploy starts the lane when it is behind; no hold applies to it.
+PRIVATE = "private"
 ARTIFACT_PAGE = 30  # a Worker archive's same-named artifacts read, newest first
 DISPATCH_ARTIFACTS = 100  # one dispatch run's artifacts read (its archives, images, plan and logs)
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -130,7 +135,9 @@ class Config:
 
 
 def kind_of(unit: str) -> str:
-    """A release unit's kind: a VPS workload, the static website or a Worker."""
+    """A release unit's kind: a VPS workload, the static website, the private application or a Worker."""
+    if unit == PRIVATE:
+        return "private"
     return "vps" if unit in UNIT_IMAGES else "website" if unit == state.WEBSITE else "worker"
 
 
@@ -299,7 +306,7 @@ def initial(observed: Mapping[str, dict], green: Mapping[str, object]) -> dict:
     units = {
         unit: {"kind": found.get("kind", "worker"), "source": found["source"], "run": None}
         for unit, found in observed.items()
-        if isinstance(found.get("source"), str) and unit != "private"
+        if isinstance(found.get("source"), str) and unit != PRIVATE
     }
     return {"format": FORMAT, "green": dict(green), "units": units}
 
@@ -343,7 +350,7 @@ def judge(
     browser extension)."""
     active = {hold.unit: hold for hold in holds if hold.until > now}
     verdicts: dict[str, dict] = {}
-    for unit in sorted(set(desired["units"]) | {name for name in observed if name != "private"}):
+    for unit in sorted(set(desired["units"]) | {name for name in observed if name != PRIVATE}):
         target = desired["units"].get(unit, {}).get("source")
         running = observed.get(unit, {}).get("source")
         hold = active.get(unit)
@@ -502,6 +509,21 @@ def attach_images(desired: dict, find: Images) -> list[str]:
     return events
 
 
+def private_unit(desired: dict, gitlink: Callable[[str], str]) -> dict:
+    """The private application's entry: the newest folded green commit, its run and the private commit its tree pins
+    (`gitlink`, read once per green commit: an entry for the same commit is kept)."""
+    green = desired["green"]
+    entry = desired["units"].get(PRIVATE)
+    if (
+        isinstance(entry, dict)
+        and entry.get("source") == green["source"]
+        and isinstance(entry.get("gitlink"), str)
+        and SHA.fullmatch(entry["gitlink"])
+    ):
+        return entry
+    return {"kind": "private", "source": green["source"], "gitlink": gitlink(green["tree"]), "run": green["run"]}
+
+
 def _failure(entry: object) -> bool:
     return (
         isinstance(entry, dict)
@@ -559,6 +581,29 @@ def failures(
         count = before["count"] + 1 if before is not None and before["source"] == source else 1
         found[unit] = {"source": source, "count": count, "at": started, "run": identifier}
     return found
+
+
+def lane_failure(found: dict[str, dict], observed: Mapping[str, object]) -> dict[str, dict]:
+    """`found` (failures) with the private lane's newest failed run (state.py private_release `unverified`): one more
+    failure for each failed run of the same source (a run read twice counts once), a first one for another source. It
+    stays until the private application runs the commit it should or that commit changes (quarantine)."""
+    pending = observed.get("unverified")
+    if not isinstance(pending, dict) or pending.get("state") != "failure":
+        return found
+    source, at, run = pending.get("source"), pending.get("created_at"), pending.get("run_id")
+    if not (
+        isinstance(source, str)
+        and SHA.fullmatch(source)
+        and isinstance(at, str)
+        and INSTANT.fullmatch(at)
+        and type(run) is int
+    ):
+        return found
+    before = found.get(PRIVATE)
+    if before is not None and before["run"] == run:
+        return found
+    count = before["count"] + 1 if before is not None and before["source"] == source else 1
+    return found | {PRIVATE: {"source": source, "count": count, "at": at, "run": run}}
 
 
 def retry_at(entry: Mapping[str, object]) -> datetime:
@@ -624,15 +669,17 @@ def record(
         # Dispatches from before the first record (or before records followed them) are history, not requests.
         desired["dispatch"] = max((run["id"] for run in dispatches), default=0)
     else:
-        known = set(observed) - {"private"}
+        known = set(observed) - {PRIVATE}
         desired, followed = follow_dispatches(
             desired, dispatches, lambda run: dispatched(api, repository, run, known), ancestor
         )
         events.extend(followed)
     events.extend(attach_images(desired, images or registry_images(repository)))
+    desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
     identifier, started, jobs = last_attempts(api, repository, previous, set(verdicts))
-    verdicts, failed, waits = quarantine(verdicts, failures(previous, identifier, started, jobs), now)
+    found = lane_failure(failures(previous, identifier, started, jobs), observed.get(PRIVATE, {}))
+    verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {
         "format": FORMAT,
         "controller": config.controller,
@@ -708,7 +755,8 @@ def release_plan(
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
     while that commit is not released). A VPS unit releases its recorded images (`<service>_image`, attach_images) only
     while every deploy variable of VPS_SWITCHES is `true` in `switches`, and the platform unit also gets
-    `platform_gitlink` (the private commit its cluster operations run from). The website has nothing to download."""
+    `platform_gitlink` (the private commit its cluster operations run from). The website has nothing to download, and
+    the private application's `_deploy` starts the private lane, which releases from main's newest green commit."""
     switches = switches or {}
     outputs: dict[str, str] = {
         f"{output_key(service)}_image": "" for services in UNIT_IMAGES.values() for service in services
@@ -736,7 +784,7 @@ def release_plan(
                 outputs.update({f"{output_key(service)}_image": image for service, image in images.items()})
                 if unit == "platform":
                     outputs["platform_gitlink"] = private_gitlink(api, repository, commit_tree(api, repository, source))
-        elif wanted and kind == "website":
+        elif wanted and kind in {"website", "private"}:
             go = True
         elif wanted:
             tree = commit_tree(api, repository, source)
@@ -791,7 +839,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         download = download or releases.bounded_reads(120)[1]
         desired, events, folded = record(api, repository, config, download, now)
         switches = {name: environ.get(name, "") for names in VPS_SWITCHES.values() for name in names}
-        outputs, planned = release_plan(api, repository, desired, known, switches)
+        outputs, planned = release_plan(api, repository, desired, known | {PRIVATE}, switches)
         releasing = releasing_run(outputs, environ.get("GITHUB_RUN_ID", ""))
         if releasing is not None:
             desired["run"] = releasing

@@ -2,9 +2,10 @@
 
 Desired state is `main`. Observed state is what GitHub's own records say runs now: each release unit's newest verified
 receipt (task `deploy:<unit>` in the production environment, the receipts tools/cloud-release/deployments.py writes),
-the private application's newest release (environment `private`), main's newest finished CI, reconcile, Infra apply and
-Infra auto apply runs, and the live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and
-this job compares with config/github-variables.toml.
+the private application's newest settled source (the private lane's; a release record of environment `private` when
+none is in reach), main's newest finished CI, reconcile, Infra apply and Infra auto apply runs, and the live Actions
+variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and this job compares with
+config/github-variables.toml.
 
 `--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed,
 and carries over the Deploy workflow's `desired.json` (desired.py) unchanged.
@@ -52,6 +53,16 @@ INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Requi
 # then the result job passes without a verdict.
 INFRA_COMPARE = "Classify drift without silently approving sensitive changes"
 PENDING_PAGE = 5  # main's newest CI runs read for one still running
+# The private lane (.github/workflows/private-deploy.yml, the only path that releases the private application): its
+# newest runs on main, of which the newest LANE_JOB_READS that did not skip have their jobs read for the newest that
+# settled. A run names the parent commit it worked on in a job ("Private lane source <sha>"); one without that job
+# stopped before it decided anything. .github/scripts/private_lane.py holds the same names.
+LANE_WORKFLOW = "private-deploy.yml"
+LANE_PAGE = 20
+LANE_JOB_READS = 6
+LANE_SOURCE = re.compile(r"Private lane source ([0-9a-f]{40})")
+LANE_SETTLED, LANE_DEFERRED, LANE_ADMIT = "Private lane settled", "Private lane deferred", "Admit the private release"
+LANE_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 # A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
 DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
 JOB_UNITS = {"vps": "platform"}  # the job names that are not their unit's own
@@ -75,7 +86,8 @@ change of either side; nothing else writes here and nothing is built from here.
   and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
 - `rollout.json` (Deploy): the newest VPS release of each VPS unit that Deploy authorized, signed with the deploy
   credential; the VPS release daemon reads it and releases what it has not released yet.
-- `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
+- `releases.json`: each release unit's running source commit and when it was verified, from the release receipts;
+  for `private`, the parent commit the private lane last settled.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
   and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
@@ -252,8 +264,29 @@ def release(api: Reader, repository: str, unit: str) -> dict:
     return {"state": "none"} | ({"unverified": pending} if pending else {})
 
 
-def private_release(api: Reader, repository: str) -> dict:
-    """The private application's newest successful release: the source commit only (its payload stays out)."""
+def _lane_run(api: Reader, repository: str, run: dict) -> tuple[str | None, str | None]:
+    """A lane run's source and what it decided: `settled`, `failure` (it failed, or was cancelled after admit
+    answered), `deferred` (behind the private release lock), `in_progress`, or None (it decided nothing: no source job,
+    superseded at admit, or cancelled before admit answered)."""
+    path = f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
+    jobs = {str(job.get("name")): job.get("conclusion") for job in read_list(api, path, "jobs")}
+    source = next((match[1] for name in jobs if (match := LANE_SOURCE.fullmatch(name))), None)
+    if source is None:
+        return None, None
+    conclusion = run.get("conclusion")
+    if run.get("status") != "completed":
+        return source, "in_progress"
+    if conclusion in LANE_FAILED or (conclusion == "cancelled" and jobs.get(LANE_ADMIT) in {"success", "failure"}):
+        return source, "failure"
+    if conclusion == "success" and jobs.get(LANE_SETTLED) == "success":
+        return source, "settled"
+    if conclusion == "success" and jobs.get(LANE_DEFERRED) == "success":
+        return source, "deferred"
+    return source, None
+
+
+def _released(api: Reader, repository: str) -> dict:
+    """The private application's newest successful release record: its parent commit only (its payload stays out)."""
     base = "/repos/" + repository + "/deployments"
     for record in read_list(api, base + "?environment=private&per_page=" + str(STATUS_READS)):
         if type(record.get("id")) is not int or not SHA.fullmatch(str(record.get("sha"))):
@@ -262,6 +295,34 @@ def private_release(api: Reader, repository: str) -> dict:
         if verified is not None:
             return {"kind": "private", "source": record["sha"], "verified_at": verified.get("created_at")}
     return {"kind": "private", "state": "none"}
+
+
+def private_release(api: Reader, repository: str) -> dict:
+    """The private application's running source: the parent commit the newest settled lane run worked on (it released
+    every private change up to that commit, or found none to release), when it settled and its run; `unverified` for a
+    newer lane run still in progress (`in_progress`), deferred behind the private release lock (`deferred`) or failed
+    (`failure`, with `run_id` for desired.py's backoff). Without a settled run among the newest it reads, the newest
+    successful private release record stands in (an older commit, never a newer one)."""
+    path = f"/repos/{repository}/actions/workflows/{LANE_WORKFLOW}/runs?branch=main&per_page={LANE_PAGE}"
+    runs = [
+        run
+        for run in read_list(api, path, "workflow_runs")
+        if type(run.get("id")) is int and run.get("head_branch") == "main" and run.get("conclusion") != "skipped"
+    ]
+    pending: dict | None = None
+    for run in sorted(runs, key=lambda run: run["id"], reverse=True)[:LANE_JOB_READS]:
+        source, decision = _lane_run(api, repository, run)
+        if decision == "settled":
+            found = {
+                "kind": "private",
+                "source": source,
+                "verified_at": run.get("updated_at"),
+                "run": run.get("html_url"),
+            }
+            return found | ({"unverified": pending} if pending else {})
+        if decision is not None and pending is None:
+            pending = {"source": source, "state": decision, "created_at": run.get("created_at"), "run_id": run["id"]}
+    return _released(api, repository) | ({"unverified": pending} if pending else {})
 
 
 def releases(api: Reader, repository: str, root: Path = ROOT) -> dict:

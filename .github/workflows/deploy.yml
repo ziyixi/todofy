@@ -12,7 +12,9 @@ name: Deploy
 # cluster operations, and Newsletter console for the VPS release. A failed release (its Workers went back) waits 1, 2,
 # 4 … hours, at most a day, before the next run (after every CI run on main, and hourly) tries the same commit again,
 # and every run fails while it waits; a newer commit releases at once. Home waits for its private source's
-# release, which the private lane does first. Any other branch only reads and prints.
+# release, which the private lane does first; while the private application runs an older commit than main's newest
+# green one, Deploy starts the private lane (a failed lane run waits out the same backoff). Any other branch only
+# reads and prints.
 on:
   push:
     branches: ['**']
@@ -156,6 +158,11 @@ jobs:
       website_relay_source: ${{ steps.record.outputs.website_relay_source }}
       website_relay_run: ${{ steps.record.outputs.website_relay_run }}
       # END service-catalog controlled-outputs
+      # The private application: whether Deploy starts the private lane, which releases from main's newest green commit
+      # (desired.py PRIVATE; its source is the commit the record wants, its run always empty).
+      private_deploy: ${{ steps.record.outputs.private_deploy }}
+      private_source: ${{ steps.record.outputs.private_source }}
+      private_run: ${{ steps.record.outputs.private_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -998,6 +1005,41 @@ jobs:
       - name: Run dispatch-website steps
         if: steps.flight.outputs.busy == 'false'
         uses: ./.github/actions/dispatch-website
+
+  # The private application runs what the private lane last settled. While that is older than main's newest green
+  # commit, this starts the lane (the only path that releases it) on main, unless a lane run is already queued or
+  # running there; the lane works from the newest green commit itself. It waits for this run's own private release
+  # lock users (the VPS release's cluster operations), so the lane's admit does not defer behind them.
+  private-deploy:
+    name: Start the private lane
+    needs: [record, services-tunnel-secret]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.repository == 'ziyixi/todofy'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.private_deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatches the private lane
+    steps:
+      - name: Start the private lane unless a run is in flight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_SOURCE: ${{ needs.record.outputs.private_source }}
+        run: |
+          busy=0
+          for status in queued in_progress waiting pending requested; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/runs?branch=main&status=$status&per_page=1" \
+              --jq '.total_count')
+            busy=$((busy + count))
+          done
+          echo "PRIVATE_LANE_IN_FLIGHT runs=$busy desired=$PRIVATE_SOURCE"
+          if [ "$busy" -eq 0 ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" -f ref=main
+            echo "PRIVATE_LANE_STARTED desired=$PRIVATE_SOURCE"
+          fi
 
   # A unit whose release failed (a check after the deploy failed and its Workers went back, docs/ci-cd.md#rollback) is
   # not released from the same commit again until its backoff ends. Until then every run on main fails here, so Home

@@ -1,8 +1,9 @@
 name: Private lane
 
 # The private release lane (docs/ci-cd.md, "Private lane"), the only path that releases the private application. It
-# runs after each successful CI push run on main, daily as a backstop and on a dispatch. CI leaves the private release
-# to it, and Home's deploy when the pinned private source is not released yet. A run works on its source, the newest
+# runs after each successful CI push run on main, when Deploy finds the private application behind (a dispatch), daily
+# as a backstop and on a manual dispatch. CI leaves the private release to it, and Home's deploy when the pinned
+# private source is not released yet. A run works on its source, the newest
 # commit on main's history whose own CI succeeded (not main's head, which a busy main rarely has green), as long as it is
 # the released parent or descends from it. The lane plans the release, admits it, releases, redeploys Home when Home
 # needs it, and settles. A dispatch on another ref is a rehearsal that releases and deploys nothing. .github/scripts/private_lane.py makes every decision; dispatch inputs reach it only through the
@@ -392,8 +393,8 @@ jobs:
       TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     # END service-catalog home-deploy-secrets
 
-  # A release admit deferred for a busy private release lock; the next CI run, the daily run or a dispatch picks it
-  # up.
+  # A release admit deferred for a busy private release lock; the next CI run, Deploy, the daily run or a dispatch picks
+  # it up.
   deferred:
     name: Private lane deferred
     needs: [select, admit]

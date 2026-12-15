@@ -229,6 +229,7 @@ class DeployWorkflow(unittest.TestCase):
                 "codex-gateway-deploy",
                 "kv-store-deploy",
                 "website-deploy",
+                "private-deploy",
                 "failed-releases",
             },
         )
@@ -285,7 +286,7 @@ class DeployWorkflow(unittest.TestCase):
         import desired
         import state
 
-        units = set(state.units()) | {state.WEBSITE}
+        units = set(state.units()) | {state.WEBSITE, desired.PRIVATE}
         vps = set(desired.UNIT_IMAGES)
         keys = {f"{unit.replace('-', '_')}_{field}" for unit in units - vps for field in ("deploy", "source", "run")}
         keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source")}
@@ -312,6 +313,18 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", self.jobs["dashboard-deploy"]["if"])
         sparse = self.jobs["record"]["steps"][0]["with"]["sparse-checkout"]
         self.assertIn("/.github/scripts/private_source.py", sparse.splitlines())
+        # The private application: Deploy only starts the private lane on main, after its own lock users, with no
+        # secret, and never while a lane run is queued or running.
+        lane = self.jobs["private-deploy"]
+        self.assertEqual(
+            (lane["needs"], lane["permissions"]), (["record", "services-tunnel-secret"], {"actions": "write"})
+        )
+        self.assertIn("needs.record.outputs.private_deploy == 'true'", lane["if"])
+        self.assertIn("!cancelled()", lane["if"])
+        self.assertNotIn("secrets.", str(lane))
+        [start] = lane["steps"]
+        self.assertIn('actions/workflows/private-deploy.yml/dispatches" -f ref=main', start["run"])
+        self.assertIn('if [ "$busy" -eq 0 ]; then', start["run"])
 
     def test_the_trigger_paths_cover_what_the_job_runs(self):
         paths = self.data["on"]["push"]["paths"]
