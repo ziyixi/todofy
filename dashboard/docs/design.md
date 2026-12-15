@@ -212,7 +212,10 @@ controller is on, the green run it folds), `releases.json` (each unit's verified
 verified) and `variables.json` (each Actions variable against `config/github-variables.toml`). A tick makes at most one more GET with the same token and repository
 (`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
 blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
-once its last read is twenty minutes old. A change therefore shows within one to five ticks. Of an answer, read up to
+once its last read is twenty minutes old. Ticks alone would show a change within one to five ticks (up to two hours
+behind a branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two
+minutes old (`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
+(five) GETs in that request, outside the tick's budget. Of an answer, read up to
 256 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
 from the run links (never the links), times, conclusion, state and verdict codes, unit and variable names and the declared switch
 values (a word, a number or an instant; a key's digest is not kept): never a URL or other text. A missing branch (404) is

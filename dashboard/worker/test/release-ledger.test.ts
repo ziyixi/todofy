@@ -6,11 +6,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  LEDGER_FILES,
   LEDGER_MAX_RESPONSE_BYTES,
   LEDGER_READ_INTERVAL_MS,
+  LEDGER_VIEW_FRESH_MS,
   LEDGER_STALE_MS,
   NO_LEDGER,
   RELEASES_CALLS_PER_TICK,
+  RELEASES_CALLS_PER_VIEW,
+  VIEW_BUDGET,
   parseChecks,
   parseDesired,
   parseReleases,
@@ -220,6 +224,49 @@ describe('reading the ledger', () => {
     expect(calls).toHaveLength(4);
     // The answers' links and other text are never kept.
     expect(JSON.stringify(third.doc)).not.toMatch(/https?:|example-owner|neutral|r-1|versions|observed|holds/);
+  });
+
+  it('reads the tree and every changed file at once when 发布 opens, and stops at the first failure', async () => {
+    expect(RELEASES_CALLS_PER_VIEW).toBe(LEDGER_FILES.length + 1);
+    const { fetch, calls } = fake(
+      () =>
+        json(
+          tree({
+            'checks.json': sha(21),
+            'desired.json': sha(24),
+            'releases.json': sha(22),
+            'variables.json': sha(13),
+          }),
+        ),
+      () => json(CHECKS),
+      () => json(DESIRED),
+      () => json(RELEASES),
+    );
+    // The tick read the tree five minutes ago and left files unread: opening the page reads the tree again first.
+    const behind = ledger({
+      tree_at: NOW - 5 * MIN,
+      files: { ...ledger().files, 'checks.json': { listed: sha(31), read: sha(11) } },
+    });
+    const poll = await pollLedger(ENV, behind, NOW, fetch, VIEW_BUDGET);
+    // variables.json kept its blob, so it is not read again.
+    expect(poll).toMatchObject({ calls: 4, outcome: 'tree+checks.json+desired.json+releases.json' });
+    expect(calls.map((call) => call.url.split('/git/')[1])).toEqual([
+      'trees/deploy-state',
+      `blobs/${sha(21)}`,
+      `blobs/${sha(24)}`,
+      `blobs/${sha(22)}`,
+    ]);
+    expect(ledgerStatus(poll.doc, NOW)).toBe('ok');
+    // Within LEDGER_VIEW_FRESH_MS of that read, opening it again reads nothing.
+    const again = await pollLedger(ENV, poll.doc, NOW + LEDGER_VIEW_FRESH_MS - 1, fetch, VIEW_BUDGET);
+    expect(again).toMatchObject({ calls: 0, outcome: 'fresh' });
+    const broken = fake(
+      () => json(tree({ 'checks.json': sha(41), 'releases.json': sha(42) })),
+      () => new Response('{"message":"x"}', { status: 502 }),
+    );
+    const failed = await pollLedger(ENV, ledger({ tree_at: null }), NOW, broken.fetch, VIEW_BUDGET);
+    expect(failed).toMatchObject({ calls: 2, outcome: 'tree+http_502' });
+    expect(broken.calls).toHaveLength(2);
   });
 
   it('says the branch is missing on a 404, and reads it again later', async () => {

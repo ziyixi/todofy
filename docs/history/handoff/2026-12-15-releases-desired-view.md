@@ -25,6 +25,10 @@ releases it toward.
   controller being off shows as waiting.
 - `ui_check.json`'s answer is the desired-state shape.
 
+- Opening 发布 reads the ledger first when the tree's last read is over two minutes old: the tree, then each changed
+  file, at most `RELEASES_CALLS_PER_VIEW` (5) GETs (`VIEW_BUDGET`). The tick still makes one GET, so the page no longer
+  trails the branch by up to two hours (the owner saw a 22:46 entry as the newest at 00:38 PT).
+
 ## Checks
 
 - Bazel: `//dashboard/worker/test:release-ledger_test`, `//dashboard/web/src:src__views__ReleasesView_test`, worker
