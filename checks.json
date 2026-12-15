@@ -1,26 +1,13 @@
 {
   "ci": {
     "conclusion": "success",
-    "deploy_jobs": {
-      "codex-gateway": "skipped",
-      "fleet": "skipped",
-      "kv-store": "skipped",
-      "model-router": "skipped",
-      "newsletter-console": "success",
-      "platform": "success",
-      "ui": "success",
-      "website": "skipped"
-    },
+    "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-15T08:31:55Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49493438743",
-    "source": "7c16000bc6cdd1c29c777bfdfb900ae678c0d44c"
-  },
-  "ci_pending": {
+    "finished_at": "2026-12-15T08:41:01Z",
     "run": "https://github.com/ziyixi/todofy/actions/runs/49496246960",
-    "source": "9f01b4e3b64c343f79c806310513a5250b969302",
-    "started_at": "2026-12-15T08:19:43Z"
+    "source": "9f01b4e3b64c343f79c806310513a5250b969302"
   },
+  "ci_pending": null,
   "format": "deploy-state-v1",
   "infra_apply": {
     "conclusion": "success",
