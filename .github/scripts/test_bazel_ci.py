@@ -2192,6 +2192,75 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertIn("ops-policy.mjs --check", logged[3])
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 
+    def test_private_check_holds_the_pinned_policy_to_the_merge_base_home(self):
+        """Parser first, then policy: right after the policy gate, on branch pushes only, the pinned revision's own
+        check runs with the run's base and the repository cache and no other input; a revision without it is skipped,
+        and its verdict passes through."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        name = "Check the compiled ops policy with the merge base's Home"
+        self.assertEqual(names.count(name), 1)
+        index = names.index(name)
+        step = steps[index]
+        self.assertEqual(index, names.index("Check the compiled ops policy with Home's parser and registry") + 1)
+        self.assertEqual(
+            step["if"], "${{ !inputs.verified && github.event_name == 'push' && github.ref != 'refs/heads/main' }}"
+        )
+        self.assertEqual(step["env"], {"BASE_SHA": "${{ inputs.base }}"})
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        command = (
+            'python3 private/ops/check_order.py --parent . --base "$BASE_SHA" '
+            '"--bazel-arg=--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"'
+        )
+        self.assertEqual(step["run"].count("python3 "), 1)
+        self.assertIn(command, step["run"])
+        for code in (None, 0, 1, 2):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                work = temporary / "work"
+                work.mkdir()
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                stub = tools / "python3"
+                stub.write_text(
+                    "#!/bin/sh\n"
+                    f'echo "python3 $*" >> "{calls}"\n'
+                    "echo 'synthetic order verdict'\n"
+                    f"exit {code or 0}\n"
+                )
+                stub.chmod(0o755)
+                if code is not None:
+                    (work / "private/ops").mkdir(parents=True)
+                    (work / "private/ops/check_order.py").write_text("")
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=work,
+                    env={
+                        **os.environ,
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "BASE_SHA": "f" * 40,
+                        "HOME": str(temporary),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                logged = calls.read_text().splitlines() if calls.exists() else []
+                if code is None:
+                    expected = (0, "The pinned private revision has no parser-first check.\n", "", [])
+                else:
+                    arguments = f"--parent . --base {'f' * 40} --bazel-arg=--repository_cache={temporary}"
+                    expected = (
+                        code,
+                        "synthetic order verdict\n",
+                        "",
+                        [f"python3 private/ops/check_order.py {arguments}/.cache/personal-cloud-bazel/repository"],
+                    )
+                self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
+
     def test_private_check_holds_the_guarded_public_paths(self):
         """The pinned private revision's guarded-path check runs right after the submodule revision is verified, with a
         pinned GUARD_SINCE and the run's base only: required from GUARD_SINCE on (missing -> a fixed error), skipped

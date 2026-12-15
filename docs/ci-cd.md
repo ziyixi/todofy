@@ -193,6 +193,17 @@ fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`),
 skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
 same pull request; run the script with `--list` against your checkout to see which codes are missing.
 
+Home changes before the private ops policy that needs them. Every branch checks the policy of the private commit it
+pins with its own Home, so a policy that needs a Home change passes on the pull request that carries both; but once
+its private pull request merges, every other branch that pins the private main checks it with main's Home and fails
+`OPS_POLICY_INVALID` until the Home change reaches main. On branch pushes the plan job therefore also checks the pinned
+policy with the Home of the merge base (the private `ops/check_order.py`): it checks out the base's public files in
+place (the private checkout stays), writes the private catalogue and builds Home's parser from them, checks the policy,
+and puts the branch's files back, requiring a clean tree. It skips a pin the base already has and a branch that
+changes no public file. `OPS_POLICY_AHEAD_OF_HOME` means the base's Home refuses the policy (or the base's catalogue
+script the private tree): merge the Home change on its own first, then merge main into the pin's branch; never merge
+the private pull request while it fails. The log shows only fixed codes and Bazel's output.
+
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
