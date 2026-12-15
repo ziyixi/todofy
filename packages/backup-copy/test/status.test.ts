@@ -1,4 +1,7 @@
-/** What an app reports of its second copy (src/status.ts): the closed status, and ops-v1's counters and warnings. */
+/**
+ * What an app reports of its second copy (src/status.ts): the closed status, ops-v1's counters and warnings, the same as
+ * signals of the app's own severity, and whether the copy is stale; and the newest backup an app's state names.
+ */
 import { expect, it } from 'vitest';
 import {
   COPY_FAILURES,
@@ -6,8 +9,12 @@ import {
   COPY_STATUSES,
   copyFacts,
   copyOps,
+  copySignals,
+  copyStale,
+  newestOf,
   runCopy,
   type CopyDeps,
+  type CopyFacts,
   type CopyState,
 } from '../src/index.ts';
 import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
@@ -101,4 +108,57 @@ it('warns second_copy_missing with the files the last check found gone, until a 
   kv.put(COPY_KEY, { ...state, missing: null });
   expect(copyFacts(deps(FIRST))).not.toHaveProperty('missing');
   expect(copyOps(copyFacts(deps(FIRST)), T0 + DAY, STALE).warnings).toEqual([]);
+});
+
+it('reports nothing without facts; signals carry the warnings with the severity the app gives', () => {
+  for (const none of [null, undefined]) {
+    expect(copyOps(none, T0, STALE)).toEqual({ counters: {}, warnings: [] });
+    expect(copySignals(none, T0, STALE, 'WARNING')).toEqual({ counters: {}, signals: [] });
+  }
+  const failed: CopyFacts = {
+    status: 'failed',
+    copied_at: T0 + 1000,
+    backup_at: T0,
+    code: 'copy_conflict',
+    since: T0,
+    missing: 1,
+  };
+  const now = T0 + STALE + 2000;
+  const { counters, warnings } = copyOps(failed, now, STALE);
+  expect(copySignals(failed, now, STALE, 3)).toEqual({
+    counters,
+    signals: warnings.map((warning) => ({ code: warning.code, severity: 3, metrics: warning.metrics })),
+  });
+  expect(copySignals(failed, now, STALE, 3).signals.map((signal) => signal.code)).toEqual([
+    'second_copy_failed',
+    'second_copy_missing',
+    'second_copy_stale',
+  ]);
+  const notConfigured: CopyFacts = { status: 'not_configured', copied_at: null, backup_at: T0, code: null, since: T0 };
+  expect(copySignals(notConfigured, now, STALE, 3)).toEqual({ counters: {}, signals: [] });
+});
+
+it('is stale exactly when copyOps warns second_copy_stale', () => {
+  const ok: CopyFacts = { status: 'ok', copied_at: T0 + 1000, backup_at: T0, code: null, since: T0 };
+  expect(copyStale(ok, T0 + STALE, STALE)).toBe(false);
+  expect(copyStale(ok, T0 + STALE + 1, STALE)).toBe(true);
+  const none: CopyFacts = { status: 'waiting', copied_at: null, backup_at: null, code: null, since: T0 };
+  expect(copyStale(none, T0 + STALE + 1, STALE)).toBe(true);
+  expect(copyStale({ ...none, since: null }, T0 + 100 * DAY, STALE)).toBe(false);
+  const notConfigured: CopyFacts = {
+    status: 'not_configured',
+    copied_at: null,
+    backup_at: null,
+    code: null,
+    since: T0,
+  };
+  expect(copyStale(notConfigured, T0 + 100 * DAY, STALE)).toBe(false);
+});
+
+it("names the newest complete backup an app's state holds, none before the first", () => {
+  expect(newestOf({ last_key: FIRST, last_backup_at: T0 })).toEqual({ prefix: FIRST, backup_at: T0 });
+  expect(newestOf({ last_key: '', last_backup_at: T0 })).toBeNull();
+  expect(newestOf({ last_key: FIRST, last_backup_at: null })).toBeNull();
+  expect(newestOf(null)).toBeNull();
+  expect(newestOf(undefined)).toBeNull();
 });

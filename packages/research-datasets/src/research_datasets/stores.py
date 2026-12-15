@@ -19,6 +19,7 @@ from . import candidates as _candidates
 from . import clocks
 from . import fundamentals_derived as _fund
 from . import sec_events as _sec_events
+from .cells import object_cells
 from .clocks import NAT, NEVER
 from .concepts import required_base_concepts
 from .constants import REFERENCE_ETFS, SOURCE_CONTRACTS
@@ -210,7 +211,7 @@ def compute_anchor_order_sha256(anchors_df: pd.DataFrame) -> str:
     digest = hashlib.sha256()
     aids = anchors_df["asset_id"].astype(str).tolist()
     days = [clocks.day(v).isoformat() for v in anchors_df["signal_session"].tolist()]
-    decs = clocks.instants(anchors_df["decision_at"].to_numpy(dtype=object)).tolist()
+    decs = clocks.instants(object_cells(anchors_df["decision_at"])).tolist()
     for idx, (aid, day_s, dec_ns) in enumerate(zip(aids, days, decs, strict=True)):
         digest.update(f"{idx}:{aid}|{day_s}|{dec_ns}\n".encode())
     return digest.hexdigest()
@@ -258,6 +259,8 @@ class Anchors:
     def load(cls, directory: Path) -> Anchors:
         meta = json.loads((directory / "anchors.meta.json").read_text("utf-8"))
         df = pd.read_parquet(directory / "anchors.parquet")
+        # Objects, as materialization builds them (pandas 3 would read the stored text as ``str``).
+        df["asset_id"] = pd.Series(object_cells(df["asset_id"]), index=df.index, dtype=object)
         df["signal_session"] = pd.Series(
             [clocks.day(v) for v in df["signal_session"]],
             index=df.index,
@@ -268,7 +271,7 @@ class Anchors:
             index=df.index,
             dtype=object,
         )
-        df["decision_at"] = pd.to_datetime(df["decision_at"], utc=True)
+        df["decision_at"] = pd.to_datetime(df["decision_at"], utc=True).dt.as_unit("ns")
         order_sha = compute_anchor_order_sha256(df)
         if order_sha != meta["order_sha256"]:
             raise ValueError("ANCHOR_ORDER_MISMATCH: cached anchors failed SHA-256 verification")
@@ -1524,7 +1527,7 @@ def build_event_store(
             pub_ns, invalid = clocks.public_clocks(obs, zones)
             cap_col = "observation_recorded_at" if "observation_recorded_at" in obs.columns else "content_first_seen_at"
             cap_ns = (
-                clocks.instants(obs[cap_col].to_numpy(dtype=object))
+                clocks.instants(object_cells(obs[cap_col]))
                 if cap_col in obs.columns
                 else np.full(len(obs), NAT, dtype=np.int64)
             )
@@ -1608,11 +1611,9 @@ def build_event_store(
             if not valid.empty and "cik" in valid.columns:
                 cik_intervals = _build_cik_asset_intervals(version, asset_list, asset_pos, families)
                 acc_col = "accepted_at" if "accepted_at" in valid.columns else "recorded_at"
-                pub_arr = clocks.instants(valid[acc_col].to_numpy(dtype=object))
+                pub_arr = clocks.instants(object_cells(valid[acc_col]))
                 rec_arr = (
-                    clocks.instants(valid["recorded_at"].to_numpy(dtype=object))
-                    if "recorded_at" in valid.columns
-                    else pub_arr
+                    clocks.instants(object_cells(valid["recorded_at"])) if "recorded_at" in valid.columns else pub_arr
                 )
                 ciks_col = valid["cik"].astype(str).str.zfill(10).tolist()
                 ft_col = (

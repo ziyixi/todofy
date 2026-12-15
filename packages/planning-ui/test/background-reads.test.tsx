@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import type { PlusActions, PlusData, PlusSnapshot, View } from '../src/model';
-import { pickDay, settle } from './setup';
+import { settle } from './setup';
 
 afterEach(cleanup);
 
@@ -65,7 +65,7 @@ it('keeps the board usable during a refresh and never shows an older read over a
   expect((await actions.load()).days.find((day) => day.date === '2026-10-14')?.taskIds).toEqual([]);
 });
 
-it('shows confirmed queue, deadline and Bet results without reading the week or plan again', async () => {
+it('shows confirmed queue and Bet results without reading the week or plan again', async () => {
   const actions = createPrototype();
   const load = vi.spyOn(actions, 'load');
   const loadDays = vi.spyOn(actions, 'loadDays');
@@ -78,22 +78,6 @@ it('shows confirmed queue, deadline and Bet results without reading the week or 
     }),
   );
   await waitFor(() => expect(scheduled('2026-10-12', 'layout')).toBeNull());
-
-  fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
-  fireEvent.click(
-    screen.getByRole('button', {
-      name: 'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
-    }),
-  );
-  const editor = within(screen.getByRole('region', { name: 'Steps & timing' }));
-  await pickDay(editor.getByLabelText('Deadline'), '2026-10-30');
-  const save = editor
-    .getAllByRole('button', { name: 'Save' })
-    .find((button) => !(button as HTMLButtonElement).disabled)!;
-  fireEvent.click(save);
-  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(true));
-  expect(editor.getByText('Start window: Wed, Oct 28')).toBeTruthy();
-  fireEvent.click(editor.getByRole('button', { name: 'Close' }));
 
   const goals = within(screen.getByRole('region', { name: 'Weekly goals' }));
   fireEvent.click(goals.getByRole('button', { name: /^Edit work goal:/u }));

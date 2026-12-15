@@ -140,7 +140,7 @@ test('one Week commitment selects on a click, opens on a double-click and moves 
   await audit.click();
   await expect(audit).toHaveClass(/is-selected/u);
   await audit.dblclick();
-  const panel = page.getByRole('dialog', { name: 'Synthetic audit' });
+  const panel = page.getByRole('dialog', { name: 'Task details' });
   await expect(panel).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
@@ -166,9 +166,9 @@ test('one Week commitment selects on a click, opens on a double-click and moves 
   expect(state.tasksRequests.slice(before).map((request) => `${request.method} ${request.path}`)).toEqual([
     'POST /api/tasks/v1/tasks:reorder',
   ]);
-  // The drop was no click: the selection and the dialog are as they were.
+  // The drop was no click: the selection is as it was and no task details opened.
   await expect(audit).toHaveClass(/is-selected/u);
-  await expect(page.locator('dialog.plus-dialog[open]')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('the keyboard moves a Week commitment from its grip, and focus stays on that grip', async ({ page }) => {
@@ -203,25 +203,27 @@ test('the keyboard moves a Week commitment from its grip, and focus stays on tha
   await expect(grid.locator('.planning-outcome-card').first()).toHaveAttribute('data-outcome-id', 'audit');
 });
 
-test("a click still opens a card's panel and a double-click too, with no drag", async ({ page }) => {
+test("a click opens a card's task details and a double-click too, with no drag", async ({ page }) => {
   const state = await openPlan(page);
-  const open = page.locator('dialog.plus-dialog[open]');
+  const open = page.getByRole('dialog');
   await page
     .getByRole('region', { name: 'Committed', exact: true })
     .getByRole('button', { name: /^Synthetic desk,/u })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Synthetic desk' })).toBeVisible();
+  // Tasks' own details, as on the Mac: Plan has no editor of its own.
+  await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(open).toHaveCount(0);
   await week(page);
   const calendarTitle = page
     .locator('.planning-calendar-step[data-task-id="layout"]')
     .getByRole('button', { name: 'Synthetic layout', exact: true });
-  for (const open of [() => calendarTitle.click(), () => calendarTitle.dblclick()]) {
-    await open();
-    await expect(page.getByRole('dialog', { name: 'Synthetic layout' })).toBeVisible();
+  // The rest of the double click lands on the open details and neither closes them nor presses anything.
+  for (const click of [() => calendarTitle.click(), () => calendarTitle.dblclick()]) {
+    await click();
+    await expect(page.getByRole('dialog', { name: 'Step details' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('dialog.plus-dialog[open]')).toHaveCount(0);
+    await expect(open).toHaveCount(0);
   }
   await expect(dragging(page)).toHaveCount(0);
   expect(writes(state)).toEqual([]);

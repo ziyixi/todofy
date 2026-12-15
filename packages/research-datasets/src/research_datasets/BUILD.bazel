@@ -9,6 +9,7 @@ py_library(
         "__init__.py",
         "asof.py",
         "candidates.py",
+        "cells.py",
         "client.py",
         "clocks.py",
         "concepts.py",

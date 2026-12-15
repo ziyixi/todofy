@@ -10,7 +10,7 @@
 import {
   copyDue,
   copyFacts,
-  copyOps,
+  copySignals,
   familyParts,
   manifestJson,
   runCopy,
@@ -75,10 +75,5 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv, newest: Newest | null)
  * configured.
  */
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
-  if (facts === null) return { counters: {}, signals: [] };
-  const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return {
-    counters,
-    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
-  };
+  return copySignals(facts, now, BACKUP_STALE_MS, Severity.WARNING);
 }

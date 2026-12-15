@@ -115,6 +115,17 @@ export interface Newest {
   readonly prefix: string;
   readonly backup_at: number;
 }
+/** What an app's backup state says of its last complete backup: its prefix ('' before the first), when it completed. */
+export interface LastBackup {
+  readonly last_key: string;
+  readonly last_backup_at: number | null;
+}
+/** The newest complete backup an app's backup state names (`CopyDeps.newest`), or null before the first. */
+export function newestOf(backup: LastBackup | null | undefined): Newest | null {
+  return backup?.last_key && backup.last_backup_at !== null
+    ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
+    : null;
+}
 /** A job's listing of the source's `listed` prefix: its next page's cursor, and which `shared` objects it found. */
 export interface CopyListing {
   /**

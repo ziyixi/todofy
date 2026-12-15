@@ -15,6 +15,7 @@ import pandas as pd
 
 from . import candidates as _candidates
 from . import clocks
+from .cells import object_cells
 from .concepts import FUNDAMENTAL_STATUSES, STALE_AFTER_DAYS
 from .constants import KEYS
 from .fundamentals_derived import (
@@ -554,7 +555,7 @@ def _load_share_classes(
         )
 
     pub_ns, invalid = clocks.public_clocks(work, zones)
-    obs_ns = clocks.instants(work["observed_at"].to_numpy(dtype=object)) if "observed_at" in work.columns else pub_ns
+    obs_ns = clocks.instants(object_cells(work["observed_at"])) if "observed_at" in work.columns else pub_ns
     avail_ns = clocks.available_at(pub_ns, invalid, time_policy, (obs_ns,))
 
     # Deduplicate observation chains per class_fact_id
@@ -874,7 +875,7 @@ def valuation(
 
     asset_list = samples["asset_id"].astype(str).tolist()
     signal_days = [clocks.day(v) for v in samples["signal_session"].tolist()]
-    decision_ns = clocks.instants(samples["decision_at"].to_numpy(dtype=object))
+    decision_ns = clocks.instants(object_cells(samples["decision_at"]))
     sample_ciks = cik_at(version_or_material, asset_list, signal_days).tolist()
     mapped_ciks = sorted({c for c in sample_ciks if c})
     mapped_cik_set = set(mapped_ciks)
@@ -996,7 +997,7 @@ def valuation(
     first_debt_ns_by_cik: dict[str, int] = {}
     share_states_by_cik: dict[str, list[tuple[int, date, date, float, str]]] = {}
     if not hist_states.empty:
-        av_ns_col = clocks.instants(hist_states["available_at"].to_numpy(dtype=object))
+        av_ns_col = clocks.instants(object_cells(hist_states["available_at"]))
         for idx, rec in enumerate(hist_states.to_dict("records")):
             c = str(rec.get("cik") or "")
             v = str(rec.get("view") or "")
