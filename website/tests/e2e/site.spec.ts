@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const publicationsFile = JSON.parse(
   readFileSync(new URL("../../content/publications.json", import.meta.url), "utf8"),
@@ -10,6 +10,29 @@ const publicationsFile = JSON.parse(
 const profile = JSON.parse(
   readFileSync(new URL("../../content/profile.json", import.meta.url), "utf8"),
 ) as { portrait: { src: string } };
+
+/**
+ * PhotoSwipe drops pointer, zoom and close input until its opening transition has ended. Until then
+ * it also keeps the slide holders beside the current one hidden, and it shows them when the
+ * transition ends, so three shown holders mean the lightbox is open and takes input.
+ */
+async function expectLightboxOpen(lightbox: Locator) {
+  await expect(lightbox.locator(".pswp__item:visible")).toHaveCount(3);
+}
+
+/** Waits until no CSS transition (PhotoSwipe's opening or zoom) still runs inside the lightbox. */
+async function expectLightboxStill(lightbox: Locator) {
+  await expect
+    .poll(() =>
+      lightbox.evaluate(
+        (root) =>
+          root
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation instanceof CSSTransition).length,
+      ),
+    )
+    .toBe(0);
+}
 
 test.describe("public site", () => {
   test("home follows the academic profile hierarchy", async ({ page }) => {
@@ -154,6 +177,7 @@ test.describe("public site", () => {
     }
     const lightbox = page.locator(".pswp[role='dialog']");
     await expect(lightbox).toBeVisible();
+    await expectLightboxOpen(lightbox);
     const expandedImage = lightbox.locator(".pswp__img:visible").first();
     await expect(expandedImage).toBeVisible();
     await expect
@@ -190,14 +214,14 @@ test.describe("public site", () => {
       await inlineImage.click();
     }
     await expect(lightbox).toBeVisible();
-    // PhotoSwipe ignores zoom gestures while its opening animation is still running.
-    await page.waitForTimeout(400);
+    await expectLightboxOpen(lightbox);
     const fittedWidth = (await expandedImage.boundingBox())!.width;
     if (test.info().project.name === "mobile-chromium") {
       const imageBox = await expandedImage.boundingBox();
       const centerX = imageBox!.x + imageBox!.width / 2;
       const centerY = imageBox!.y + imageBox!.height / 2;
       await page.touchscreen.tap(centerX, centerY);
+      // A gesture, not an animation: two taps under PhotoSwipe's 300 ms apart make a double tap.
       await page.waitForTimeout(100);
       await page.touchscreen.tap(centerX, centerY);
     } else {
@@ -206,7 +230,7 @@ test.describe("public site", () => {
     await expect
       .poll(() => expandedImage.evaluate((image) => image.getBoundingClientRect().width))
       .toBeGreaterThan(fittedWidth * 1.2);
-    await page.waitForTimeout(400);
+    await expectLightboxStill(lightbox);
     await page.keyboard.press("Escape");
     await expect(lightbox).not.toBeVisible();
 
@@ -215,7 +239,7 @@ test.describe("public site", () => {
     await expect(keyboardTrigger).toBeFocused();
     await keyboardTrigger.press("Enter");
     await expect(lightbox).toBeVisible();
-    await page.waitForTimeout(400);
+    await expectLightboxOpen(lightbox);
     await page.keyboard.press("Escape");
     await expect(lightbox).not.toBeVisible();
     await expect(keyboardTrigger).toBeFocused();
