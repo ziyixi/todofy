@@ -193,8 +193,9 @@ fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`),
 skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
 same pull request; run the script with `--list` against your checkout to see which codes are missing.
 
-The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
-`main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
+The private check job restores the shared repository cache and a public Bazel action cache read-only (under main's
+save path, which is part of an entry's version, then moved to an ephemeral directory) and never saves, so unchanged
+public dependencies hit the disk cache and private outputs never reach the public Actions cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
 receive the positions of the selected tests in the private test list, not their names: the plan job runs the planner's
 own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the list's size
@@ -514,7 +515,10 @@ required producer does not pass.
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
 cancelled through its concurrency group keeps its always() gate until a runner takes it, which with the account's 20
 concurrent jobs busy held the next push's run pending for minutes; a force-cancelled gate ends `cancelled`, never
-skipped or green.
+skipped or green. A branch run's checks hold at most 5 runners at once (`max-parallel`; main runs every group at once):
+its other groups wait inside the run rather than in the account's queue, so a `main` job queues behind fewer branch
+jobs. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
+newer push, whose plan starts from the same cumulative base.
 
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,

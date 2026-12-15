@@ -31,6 +31,18 @@ Updated: 2026-12-15
   unfinished push runs, always() jobs included, best effort and needed by nothing. `CI gate` keeps `always()`, so a
   cancelled gate is never skipped (which branch protection would count as passing). On 12-15 an older run's gate
   waited 7 minutes for a runner while the next run stayed pending.
+- Actions cache (owner saw "9 GB of 10 GB used"): from 12-07 to 12-15 `main` saved 382 entries; the repository entry
+  (median 4.3 GB, 5.2 GB on 12-15) holds archives plus Bazel's extracted copies plus every older dependency version a
+  prefix restore carried forward, so with the action caches one set filled the quota and the rarely used families lost
+  their entries (12-13..15: browser restores missed 67% on branches, 80% on `main`; check 25-30%). The saving push now
+  drops the extracted copies before planning and keeps only the archives planning read
+  (`tools/bazel/ci/repository_cache.py`; a local whole-graph fetch read 2.2 GB of archives, and extracting them took
+  60 s against 30 s from copies). Branches already only restored.
+- Private action cache: every private restore missed (0 of 374 since 12-13) because it named another path, and an
+  entry's version includes its path; it now restores under main's path and moves the outputs to the ephemeral dir.
+- Branch runs' checks hold at most 5 runners (`max-parallel`). Between 12-13 and 12-15 the 20-job cap was full for 192
+  minutes, nearly all branch jobs (6 to 9 branch runs at a time); `main` jobs waited a median 3 s but p90 174 s and up
+  to 42 min. `main` already never cancels an in-progress run: its "cancelled" runs were the replaced pending one.
 - Private flakes: fixed in the private repository (details in its own handoff archive); this branch pins that commit,
   which also carries the private main's earlier unpinned commits.
 
@@ -49,3 +61,6 @@ Updated: 2026-12-15
 ## After release
 
 - Nothing to accept by hand: the weekly CI health run reads the next browser preparation and release read-back runs.
+- The first `main` push that changes a lockfile logs `REPOSITORY_CACHE_PRUNE` in Changes; its saved size should be
+  near 2.2 GB. Compare later restores' hit rates (browser, check) and `main` jobs' queue wait (p90 174 s before) with
+  the numbers above.

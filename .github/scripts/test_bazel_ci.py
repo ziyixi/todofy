@@ -38,6 +38,11 @@ class BazelCI(unittest.TestCase):
             self.jobs["checks"]["strategy"]["matrix"],
             "${{ fromJSON(needs.changes.outputs.matrix) }}",
         )
+        # A branch run's checks hold at most 5 of the account's 20 runners, so main's jobs find one sooner; main runs
+        # every group at once.
+        self.assertEqual(
+            self.jobs["checks"]["strategy"]["max-parallel"], "${{ github.ref == 'refs/heads/main' && 20 || 5 }}"
+        )
         scripts = "\n".join(step.get("run", "") for step in self.jobs["changes"]["steps"])
         self.assertIn("tools/bazel/ci/plan.py", scripts)
         self.assertIn('--base "$BASE"', scripts)
@@ -532,6 +537,20 @@ class BazelCI(unittest.TestCase):
         step, script = self.step_script("Select affected checks and release targets")
         self.assertLess(steps.index(restore), steps.index(step))
         self.assertLess(steps.index(step), steps.index(save))
+        # The saving push drops the extracted copies before any Bazel command and keeps only the archives it read.
+        start = next(item for item in steps if item.get("name") == "Start the repository cache from its archives")
+        prune = next(item for item in steps if item.get("name") == "Keep only the archives this run read")
+        self.assertEqual(steps.index(start), steps.index(restore) + 1)
+        self.assertEqual(steps.index(prune), steps.index(save) - 1)
+        stamp = '--cache ~/.cache/personal-cloud-bazel/repository --stamp "$RUNNER_TEMP/repository-cache-start"'
+        for item, command in ((start, "start"), (prune, "prune")):
+            with self.subTest(step=item["name"]):
+                self.assertEqual(item["if"], save["if"])
+                self.assertEqual(item["run"], f"python3 tools/bazel/ci/repository_cache.py {command} {stamp}")
+        self.assertFalse(
+            [item for item in steps[: steps.index(start)] if "bazel " in item.get("run", "")],
+            "a Bazel command before the start would read extracted copies and leave archives unrefreshed",
+        )
         self.assertEqual(step["env"]["REPOSITORY_CACHE_HIT"], "${{ steps.repository-cache.outputs.cache-hit }}")
         base = "b" * 40
         plain = [
@@ -703,9 +722,14 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         for step in steps[: steps.index(baseline) + 1]:
             self.assertNotIn("setup-bazel", step.get("uses", ""))
             self.assertNotRegex(step.get("run", ""), r"(^|[\s;&|(])bazel\s")
-        # Exactly these steps carry the condition, and only it; the save adds it to its own.
+        # Exactly these steps carry the condition, and only it; the save (with its start and prune steps) adds it
+        # to its own.
+        start = by("name", "Start the repository cache from its archives")
+        prune = by("name", "Keep only the archives this run read")
         conditioned = {steps.index(step) for step in steps if "fast_lane" in step.get("if", "")}
-        self.assertEqual(conditioned, {steps.index(step) for step in (setup, install, restore, save)})
+        self.assertEqual(conditioned, {steps.index(step) for step in (setup, install, restore, start, prune, save)})
+        self.assertEqual(start["if"], save["if"])
+        self.assertEqual(prune["if"], save["if"])
         for step in (setup, install, restore):
             self.assertEqual(step["if"], self.FAST_LANE_SKIP)
         self.assertEqual(
@@ -736,7 +760,8 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             with self.subTest(context=context):
                 for step in (setup, install, restore):
                     self.assertEqual(self.condition(step["if"], context), not skipped)
-                self.assertEqual(self.condition(save["if"], context), saved)
+                for step in (start, prune, save):
+                    self.assertEqual(self.condition(step["if"], context), saved)
                 self.assertTrue(self.condition(probe["if"], context) == (context["github.ref"] == "refs/heads/main"))
         # The output keeps the other names; it is read only inside Changes (the plan step and the conditions above).
         self.assertEqual(changes["outputs"]["fast_lane"], "${{ steps.baseline.outputs.fast_lane }}")
@@ -751,7 +776,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             sorted(readers),
             sorted(
                 [
-                    *((steps.index(step), "if") for step in (setup, install, restore, save)),
+                    *((steps.index(step), "if") for step in (setup, install, restore, start, prune, save)),
                     (steps.index(plan_step), "env"),
                 ]
             ),
@@ -2825,14 +2850,29 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
                 self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
                 self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
-        private_actions = "${{ runner.temp }}/private-bazel-actions"
+        # An entry's version includes its path, so a private restore names main's save path (another one never
+        # matched: every private restore missed) and then moves the outputs to its ephemeral directory.
+        private_jobs = {
+            "private-plan": workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"],
+            "private-shards": workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["shards"],
+        }
         for job in ("private-plan", "private-shards"):
-            private = restore(job, private_actions)
+            private = restore(job, actions)
             for family in ("node", "python", "workerd"):
                 with self.subTest(consumer=job, family=family):
                     published = render(producer["key"], sha="previous", family=family, week="2026-W48")
                     self.assertIsNotNone(first_match(private, published))
                     self.assertIsNone(first_match(private, published, runner="macOS"))
+            job_steps = private_jobs[job]["steps"]
+            index = next(i for i, step in enumerate(job_steps) if step.get("id") == "action-cache")
+            move = job_steps[index + 1]
+            with self.subTest(consumer=job, step="move"):
+                self.assertEqual(move["name"], "Move the restored action cache to the ephemeral directory")
+                self.assertEqual(move.get("if"), job_steps[index].get("if"))
+                self.assertIn(
+                    'mv "$HOME/.cache/personal-cloud-bazel/actions" "$RUNNER_TEMP/private-bazel-actions"',
+                    move["run"],
+                )
 
     def test_private_selection_uses_the_pinned_entry_point_and_only_returns_a_boolean(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")

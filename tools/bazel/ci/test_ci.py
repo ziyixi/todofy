@@ -16,6 +16,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import plan
+import repository_cache
 import run as runner
 
 
@@ -1648,6 +1649,64 @@ class VerifiedPlanTest(unittest.TestCase):
                 ):
                     plan.main()
                 self.assertEqual(raised.exception.code, 2)
+
+
+class RepositoryCacheTest(unittest.TestCase):
+    """Main saves only the downloaded archives its planning run read, never extracted copies or older versions."""
+
+    @staticmethod
+    def archive(cache, digest, *, mtime, size=8):
+        entry = cache / "content_addressable" / "sha256" / digest
+        entry.mkdir(parents=True)
+        (entry / "file").write_bytes(b"x" * size)
+        (entry / f"id-{digest}").write_bytes(b"")
+        os.utime(entry / "file", (mtime, mtime))
+        return entry
+
+    def test_start_drops_extracted_copies_and_prune_keeps_only_read_archives(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "repository"
+            stamp = Path(directory) / "stamp" / "restored"
+            old = self.archive(cache, "a" * 64, mtime=1_000, size=3 * 1024 * 1024)
+            (cache / "contents" / "b" / "uuid").mkdir(parents=True)
+            repository_cache.start(cache, stamp)
+            self.assertFalse((cache / "contents").exists())
+            os.utime(stamp, (2_000, 2_000))
+            read = self.archive(cache, "c" * 64, mtime=1_000, size=2 * 1024 * 1024)
+            os.utime(read / "file", (2_000, 2_000))  # Bazel refreshes an archive it reads
+            fresh = self.archive(cache, "d" * 64, mtime=3_000)  # downloaded during the run
+            missing = self.archive(cache, "e" * 64, mtime=3_000)
+            (missing / "file").unlink()  # an alias without its archive
+            (cache / "contents" / "f").mkdir(parents=True)  # Bazel extracted again during the run
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue(), "REPOSITORY_CACHE_PRUNE kept=2 kept_mib=2 removed=2 removed_mib=3\n")
+            self.assertEqual(repository_cache.entries(cache), [read, fresh])
+            self.assertFalse(old.exists())
+            self.assertFalse((cache / "contents").exists())
+
+    def test_prune_removes_nothing_without_a_stamp_or_a_read_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "repository"
+            stamp = Path(directory) / "restored"
+            entry = self.archive(cache, "a" * 64, mtime=1_000)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+                stamp.write_bytes(b"")
+                os.utime(stamp, (2_000, 2_000))
+                repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+            self.assertTrue(entry.exists())
+            self.assertEqual(
+                re.findall(r"REPOSITORY_CACHE_PRUNE_SKIPPED: [a-z ',]+", output.getvalue()),
+                [
+                    "REPOSITORY_CACHE_PRUNE_SKIPPED: the run's start stamp is missing",
+                    "REPOSITORY_CACHE_PRUNE_SKIPPED: the run read no archive, so nothing was removed",
+                ],
+            )
+            self.assertEqual(repository_cache.entries(Path(directory) / "absent"), [])
 
 
 if __name__ == "__main__":

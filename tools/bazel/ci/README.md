@@ -74,16 +74,22 @@ weekly [CI health](../../../docs/ci-health.md) run's evidence of a test near its
 into a `Measured bounds` log group); they never fail the job, which exits with Bazel's status.
 
 Caches are written only by `main` pushes. Planning analyzes the whole graph, so it alone saves the downloaded
-repositories that every job restores. That entry (about 2.4 GB) is keyed by the lockfiles alone, so `main` uploads it
-again only when a lockfile changes; a new download that leaves every lockfile unchanged comes from the network until
-then. Each check family saves its action cache after `run.py` stops Bazel and trims it to 1.5 GiB, least recently used
+repositories that every job restores. That entry is keyed by the lockfiles alone, so `main` uploads it again only when
+a lockfile changes; a new download that leaves every lockfile unchanged comes from the network until then. The saving
+push runs `repository_cache.py start` right after the restore, which drops Bazel's extracted copies (the repository
+contents cache under `contents/`), so planning reads every archive it needs and Bazel refreshes its modification time;
+`repository_cache.py prune` then removes every archive older than the start and the copies extracted meanwhile, and
+logs `REPOSITORY_CACHE_PRUNE kept=… removed=…` with sizes. The entry holds only the current archives (about 2.2 GB in a local
+whole-graph fetch, against 5.2 GB with copies and older versions on 2026-12-15); each job extracts what it uses, which took about as
+long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download). Each check family saves its action cache after `run.py` stops Bazel and trims it to 1.5 GiB, least recently used
 first. Those keys carry the revision so the entries stay current: every family that runs on a `main` push uploads a new
 entry, the 10 GB quota fills within a few pushes, and GitHub evicts the least recently used entries. Superseded entries
 of busy families go first, but a family that has not run for several pushes can also lose its entry and then starts cold
 once. Branch, artifact and private jobs only restore. Artifact jobs restore just the repositories: their stamped builds
 took 30 to 90 seconds without action cache hits, far less than the check groups. Restore keys prefer the same lockfiles
 and fall back to the newest entry for the platform, so a dependency change starts warm instead of downloading every
-repository again. Downloaded repositories are not trimmed: if their entry grows large, change the key prefix once.
+repository again. Private jobs restore a public action cache under its saved path (an entry's version includes the
+path, so a restore under another path never matched) and move it to an ephemeral directory.
 
 ```sh
 python3 -m unittest discover -s tools/bazel/ci
