@@ -832,6 +832,25 @@ the reconcile passes over (stopped, superseded or `ci_not_green`), or one after 
 nothing and its reconcile still concludes success, as does a comparison that finds a newer `main` once it holds its
 lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
 
+### Rollback
+
+Green CI does not prove a release works in production, so every Worker release checks it after the deploy: the one
+version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
+probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
+release, fails, the recipe's last step puts the Workers back
+([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes
+the version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed
+first, back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A
+Worker stays on its new version, and every Worker deployed before it with it, when the release applied a D1 migration
+to it (the old code may not read the new schema, so it is fixed forward), when it served no single version before (a
+first deploy or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class change). The log
+gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
+`WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
+
+The release job stays failed and writes no receipt, so the unit stays `due` on `deploy-state`, the Deploy run fails
+and Home opens `actions_deploy_failed`, which the ops fix runs take up. Bound resources (D1 rows, Durable Object
+storage, R2, KV) are never rolled back.
+
 ### A newer main under the lock
 
 A comparison job (infrastructure, the VPS, each Worker) that reaches its production lock, which it may wait for behind

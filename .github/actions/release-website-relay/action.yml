@@ -42,6 +42,8 @@ runs:
       shell: bash -e {0}
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
+        python3 "$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback.py" note --ledger "$RUNNER_TEMP/released-workers.tsv" \
+          --worker ziyixi-notion-publish --directory website --config relay/wrangler.toml --migrated 0
         node relay/deploy/deploy-vars.mjs exec -- pnpm exec wrangler deploy "$PWD/.compiled/worker/index.js" --no-bundle --config relay/wrangler.toml --secrets-file "$RUNNER_TEMP/website-relay-secrets.json"
     - name: Retire the old Notion button and detector secrets
       if: inputs.required == 'true'

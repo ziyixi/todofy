@@ -88,7 +88,9 @@ runs:
       shell: bash -e {0}
       run: node tools/cf-guard/cf-guard.mjs --config todofy/wrangler.toml --config todofy/gateway/wrangler.toml
     # todofy-core first: the Durable Object class and every route a new gateway calls must exist before
-    # the gateway that binds and calls them goes live.
+    # the gateway that binds and calls them goes live. Before each deploy the release notes the version the Worker
+    # serves, for the release workflow's rollback after a failed check (tools/cloud-release/worker_rollback.py): the
+    # gateway goes back first, and the core only when the gateway did and this release migrated no D1 table.
     - name: Apply D1 migrations, then deploy todofy-core
       if: inputs.required == 'true'
       env:
@@ -97,7 +99,12 @@ runs:
       shell: bash -e {0}
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
-        npx --no-install wrangler d1 migrations apply DB --remote --config wrangler.toml
+        set -o pipefail
+        npx --no-install wrangler d1 migrations apply DB --remote --config wrangler.toml | tee "$RUNNER_TEMP/todofy-core-migrations.log"
+        migrated=1
+        if grep -q 'No migrations to apply' "$RUNNER_TEMP/todofy-core-migrations.log"; then migrated=0; fi
+        python3 "$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback.py" note --ledger "$RUNNER_TEMP/released-workers.tsv" \
+          --worker todofy-core --directory todofy --config wrangler.toml --migrated "$migrated"
         python3 deploy/deploy_vars.py exec core -- npx --no-install wrangler deploy "$PWD/.compiled/core/index.js" --no-bundle --config wrangler.toml \
           --secrets-file "$RUNNER_TEMP/todofy-core-secrets.json"
     - name: Deploy the gateway todofy
@@ -108,6 +115,8 @@ runs:
       shell: bash -e {0}
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
+        python3 "$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback.py" note --ledger "$RUNNER_TEMP/released-workers.tsv" \
+          --worker todofy --directory todofy --config gateway/wrangler.toml --migrated 0
         bash "$GITHUB_WORKSPACE/tools/cloud-release/assets-session-retry.sh" \
           python3 deploy/deploy_vars.py exec gateway -- npx --no-install wrangler deploy "$PWD/.compiled/gateway/index.js" --no-bundle \
           --config gateway/wrangler.toml --secrets-file "$RUNNER_TEMP/todofy-gateway-secrets.json"

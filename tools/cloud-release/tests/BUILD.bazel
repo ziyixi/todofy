@@ -77,6 +77,17 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_worker_rollback_test",
+    srcs = ["test_worker_rollback.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_worker_rollback"],
+    deps = ["//tools/cloud-release:worker_rollback"],
+)
+
+unittest_test(
     name = "test_vps_record_test",
     srcs = ["test_vps_record.py"],
     data = [
@@ -136,6 +147,7 @@ test_suite(
         ":test_vps_record_test",
         ":test_website_retirement_test",
         ":test_worker_release_test",
+        ":test_worker_rollback_test",
     ],
 )
 
