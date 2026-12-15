@@ -18,6 +18,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -134,13 +135,11 @@ describe('CPU per owner API request (Workers Free: 10 ms)', () => {
       );
       for (const { label, first, median } of reference.values()) {
         if (label === COLD_LABEL) {
-          expect(first, label).toBeLessThan(COLD_BOUND_MS);
+          assertBelow(label, first, COLD_BOUND_MS);
           continue;
         }
-        expect(first, `${label}: first run`).toBeLessThan(FIRST_BOUND_MS);
-        expect(median, `${label}: warm median`).toBeLessThan(
-          label === GUARD_LABEL ? GUARD_WARM_BOUND_MS : WARM_BOUND_MS,
-        );
+        assertBelow(`${label}: first run`, first, FIRST_BOUND_MS);
+        assertBelow(`${label}: warm median`, median, label === GUARD_LABEL ? GUARD_WARM_BOUND_MS : WARM_BOUND_MS);
       }
     },
   );

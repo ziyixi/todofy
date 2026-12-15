@@ -19,6 +19,7 @@
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -450,20 +451,20 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
         `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(1)}, median < ${WORKER_BOUND_MS.toFixed(1)}; ` +
           `${OBJECT} API < ${OBJECT_API_BOUND_MS.toFixed(0)}, upload < ${OBJECT_UPLOAD_BOUND_MS.toFixed(0)}, alarm < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
       );
-      expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
+      assertBelow(COLD_LABEL, get(COLD_LABEL).first, WORKER_COLD_BOUND_MS);
       for (const { label, first, median } of reference.values()) {
         if (label.endsWith(`: ${HANDLER}`) || label.endsWith(`: ${ENTRYPOINT}`)) {
-          expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
-          expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
+          assertBelow(`${label}, first run`, first, WORKER_COLD_BOUND_MS);
+          assertBelow(`${label}, warm median`, median, WORKER_BOUND_MS);
         } else if (label === `${UPLOAD}: ${OBJECT}`) {
-          expect(first, label).toBeLessThan(OBJECT_UPLOAD_BOUND_MS);
+          assertBelow(label, first, OBJECT_UPLOAD_BOUND_MS);
         } else if (label.endsWith(`: ${OBJECT}`)) {
-          expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+          assertBelow(label, first, OBJECT_API_BOUND_MS);
         }
       }
-      expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-      expect(get(ARCHIVE).first, ARCHIVE).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-      expect(get(RETENTION).first, RETENTION).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      assertBelow(ALARM, get(ALARM).first, OBJECT_ALARM_BOUND_MS);
+      assertBelow(ARCHIVE, get(ARCHIVE).first, OBJECT_ALARM_BOUND_MS);
+      assertBelow(RETENTION, get(RETENTION).first, OBJECT_ALARM_BOUND_MS);
       expect(reference.size).toBe(1 + 1 + 2 * 10 + 1 + 1 + 1);
     },
   );

@@ -76,15 +76,15 @@ export async function updateReminderSettings(
     invalid('A reminder comes 0 to 1440 minutes before');
   if (paths.includes('summary_hour') && (!Number.isInteger(hour) || hour < 0 || hour > 23))
     invalid('The summary hour is 0 to 23');
-  const stub = jobs(env);
-  const saved = await stub.reminderSettings();
-  const values: ReminderValues = {
-    timed: paths.includes('timed') ? resource.timed : saved.timed,
-    timedLeadMinutes: paths.includes('timed_lead_minutes') ? lead : saved.timedLeadMinutes,
-    dailySummary: paths.includes('daily_summary') ? resource.dailySummary : saved.dailySummary,
-    summaryHour: paths.includes('summary_hour') ? hour : saved.summaryHour,
+  // Only the masked fields go to the jobs object, which merges them with what it holds: a read here and a write
+  // there would let two requests at once each put back the other's field as it was.
+  const change: Partial<ReminderValues> = {
+    ...(paths.includes('timed') ? { timed: resource.timed } : {}),
+    ...(paths.includes('timed_lead_minutes') ? { timedLeadMinutes: lead } : {}),
+    ...(paths.includes('daily_summary') ? { dailySummary: resource.dailySummary } : {}),
+    ...(paths.includes('summary_hour') ? { summaryHour: hour } : {}),
   };
-  return settingsMessage(await stub.updateReminderSettings(values));
+  return settingsMessage(await jobs(env).updateReminderSettings(change));
 }
 
 export async function listPushDevices(env: Env): Promise<ListPushDevicesResponse> {

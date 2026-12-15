@@ -16,6 +16,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -181,13 +182,13 @@ describe('CPU per owner API request (Workers Free: 10 ms)', () => {
           `first < ${API_COLD_BOUND_MS.toFixed(2)}, median < ${API_BOUND_MS.toFixed(2)}, the legacy text, the reports and Mail's answers < ${PASSED_THROUGH_BOUND_MS.toFixed(2)}`,
       );
       for (const { label, first, median } of reference.values()) {
-        if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
+        if (label === API_INIT) assertBelow(label, first, API_INIT_BOUND_MS);
         else if (PASSED_THROUGH.has(label)) {
-          expect(first, `${label}: first run`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
-          expect(median, `${label}: warm median`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
+          assertBelow(`${label}: first run`, first, PASSED_THROUGH_BOUND_MS);
+          assertBelow(`${label}: warm median`, median, PASSED_THROUGH_BOUND_MS);
         } else {
-          expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
-          expect(median, `${label}: warm median`).toBeLessThan(API_BOUND_MS);
+          assertBelow(`${label}: first run`, first, API_COLD_BOUND_MS);
+          assertBelow(`${label}: warm median`, median, API_BOUND_MS);
         }
       }
       expect(reference.size).toBe(11);

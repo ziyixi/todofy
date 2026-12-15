@@ -30,9 +30,9 @@ not ROOT_RULES_ENFORCED, so each root is enforced on its own. Paths passed with 
 reported and classified relative to the root file's directory, so Bazel's ../<repository>/ paths for an external
 repository's files classify like the main repository's.
 
-R1 and R2 are errors for the public root (ROOT_RULES_ENFORCED); the private submodule's root follows
-PRIVATE_ROOT_RULES_ENFORCED, and while a root's switch is False its R1 and R2 are reported as warnings. merged.py holds
-the git half of the merged-branch rule and runs in CI on branch pushes only.
+R1 and R2 are errors for both roots: the public one follows ROOT_RULES_ENFORCED and the private submodule's
+PRIVATE_ROOT_RULES_ENFORCED, and if a root's switch is set back to False its R1 and R2 are reported as warnings.
+merged.py holds the git half of the merged-branch rule and runs in CI on branch pushes only.
 """
 
 from __future__ import annotations
@@ -54,8 +54,9 @@ HANDOFF_MAX_BYTES = 8192
 # R1/R2 are errors; False makes them advisory again (rollback only; test_root_rules_are_enforced asserts True,
 # so update it in the same change).
 ROOT_RULES_ENFORCED = True
-# The same switch for --profile private (the private submodule's root); flipped on its own, after the public one.
-PRIVATE_ROOT_RULES_ENFORCED = False
+# The same switch for --profile private (the private submodule's root), flipped on its own after the public one;
+# test_root_rules_are_enforced asserts True, so a rollback updates it in the same change.
+PRIVATE_ROOT_RULES_ENFORCED = True
 ROOT_RULES = frozenset({"R1", "R2"})
 
 ROOT_NAME = "HANDOFF.md"

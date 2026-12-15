@@ -1270,7 +1270,7 @@ class LinksProductionCheck(unittest.TestCase):
                 self.assertIn(f"was not built from {SHA}", output)
                 if build:
                     self.assertNotIn(build, output)
-                self.assertEqual(self.sleeps, ["5", "10", "15"])
+                self.assertEqual(self.sleeps, ["5", "10", "15", "30", "30"])
 
     def test_a_read_that_still_answers_the_previous_version_is_read_again(self):
         """For a few seconds after a deploy Cloudflare can still answer with the version it served before: the check
@@ -1363,7 +1363,7 @@ class LinksProductionCheck(unittest.TestCase):
                 code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
-                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
+                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15", "30", "30"])
         code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
         self.assertNotEqual(code, 0, output)
         self.assertEqual(calls, [])
@@ -1412,7 +1412,7 @@ class WatchProductionCheck(LinksProductionCheck):
                 code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
-                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
+                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15", "30", "30"])
         code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
         self.assertNotEqual(code, 0, output)
         self.assertEqual(calls, [])

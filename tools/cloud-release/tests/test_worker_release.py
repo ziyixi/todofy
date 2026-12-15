@@ -114,8 +114,8 @@ class WorkerReleaseTest(unittest.TestCase):
         self.assertEqual(sleeps, [5, 10])
         sleeps = []
         with self.assertRaisesRegex(ReleaseError, "^WORKER_NOT_BUILT_FROM_SOURCE$"):
-            self.release(FakeRun([OTHER] * 4), sleeps=sleeps)
-        self.assertEqual(sleeps, [5, 10, 15])
+            self.release(FakeRun([OTHER] * 6), sleeps=sleeps)
+        self.assertEqual(sleeps, [5, 10, 15, 30, 30])
 
     def test_refuses_a_split_deployment_at_once(self):
         for answer, code in [
@@ -136,14 +136,14 @@ class WorkerReleaseTest(unittest.TestCase):
         self.release(FakeRun([failed, SHA], statuses=["not json"]), sleeps=sleeps)
         self.assertEqual(sleeps, [5, 10])
         for statuses, builds, code in [
-            (["not json", "[]", failed, failed], [], "WORKER_DEPLOYMENT_UNREADABLE"),
-            ([], [failed] * 4, "WORKER_VERSION_UNREADABLE"),
-            ([failed], [OTHER, OTHER, OTHER], "WORKER_NOT_BUILT_FROM_SOURCE"),
+            (["not json", "[]", failed, failed, "not json", failed], [], "WORKER_DEPLOYMENT_UNREADABLE"),
+            ([], [failed] * 6, "WORKER_VERSION_UNREADABLE"),
+            ([failed], [OTHER] * 5, "WORKER_NOT_BUILT_FROM_SOURCE"),
         ]:
             sleeps = []
             with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
                 self.release(FakeRun(builds, statuses=statuses), sleeps=sleeps)
-            self.assertEqual(sleeps, [5, 10, 15])
+            self.assertEqual(sleeps, [5, 10, 15, 30, 30])
 
     def test_a_refused_hostname_guard_or_a_failed_deploy_stops_the_release(self):
         """The guard runs first, and its refusal (the caller's run raises on a non-zero exit) leaves production alone:
