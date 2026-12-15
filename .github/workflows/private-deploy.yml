@@ -250,12 +250,14 @@ jobs:
           LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
         run: python3 .github/scripts/private_lane.py home-plan --github-output "$GITHUB_OUTPUT"
       # The lane's private commit R and Home's current one, each checked out under its own .lane source root; the
-      # catalogues and compiled policies are new 0600 runner files nothing prints.
+      # catalogues and compiled policies are new 0600 runner files nothing prints. One generator, this run's, writes
+      # both catalogues, so their digests differ only by the private commits.
       - name: Generate the lane's Home inputs
         if: steps.plan.outputs.compare == 'true'
         uses: ./.github/actions/private-catalog
         with:
           source-root: .lane/r
+          generator-root: .
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-r-catalog.json
           ops-policy-file: ${{ runner.temp }}/lane-r-policy.json
@@ -268,6 +270,7 @@ jobs:
         uses: ./.github/actions/private-catalog
         with:
           source-root: .lane/h
+          generator-root: .
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-h-catalog.json
           ops-policy-file: ${{ runner.temp }}/lane-h-policy.json

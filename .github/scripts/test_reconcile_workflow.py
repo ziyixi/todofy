@@ -69,6 +69,7 @@ class ReconcileWorkflow(unittest.TestCase):
             generate["with"],
             {
                 "source-root": ".",
+                "generator-root": ".",
                 "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                 "output-file": "${{ runner.temp }}/private-catalog.json",
                 "source": "released",
