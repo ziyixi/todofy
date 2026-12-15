@@ -21,18 +21,9 @@
  * own: it pauses only while the backup is not connected or failing, which `archive_not_connected` and `archive_behind`
  * already report.
  */
-import { create } from '@ziyixi/proto/protobuf';
-import {
-  file_ops_v1_ops,
-  GuardLevel,
-  Health,
-  OpsStatusSchema,
-  Severity,
-  SignalSchema,
-  type Signal,
-} from '@ziyixi/proto/ops/v1/ops_pb';
+import { Severity, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, toWire } from '@ziyixi/proto/wire-json';
+import { statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, drillReport, waitingSince } from './backup.ts';
 import { activePause } from './ops-catalog.ts';
@@ -51,29 +42,11 @@ import {
 import { devices, rejectedItems } from './status.ts';
 import { utcDay, type Store } from './store.ts';
 
-const MAX_SIGNALS = fieldRules(OpsStatusSchema.field.signals).maxItems;
+// The owner UI's URL (@ziyixi/ops-kit status.ts), under the name this app's tests import.
+export { uiUrl } from '@ziyixi/ops-kit';
 
-/** An ops-v1 timestamp: RFC 3339 UTC without milliseconds. */
-export function iso(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-}
-
-function rank(severity: Severity): number {
-  return severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2;
-}
-
-function signal(code: string, severity: Severity, metrics: Record<string, number>, since?: number): Signal {
-  return create(SignalSchema, { code, severity, metrics, ...(since === undefined ? {} : { since: iso(since) }) });
-}
-
-export function uiUrl(host: string | null): string | undefined {
-  if (host === null) return undefined;
-  const url = `https://${host}/`;
-  return formatMatches(file_ops_v1_ops, 'HttpsUrl', url) ? url : undefined;
-}
-
-/** The signals of the snapshot, most severe first, then by code. */
-export function signals(store: Store, now: number): Signal[] {
+/** The signals of the snapshot, in any order (the status writes them most severe first, then by code). */
+function signals(store: Store, now: number): Signal[] {
   const out: Signal[] = [];
   const known = devices(store);
   if (known.length === 0) out.push(signal('no_device', Severity.INFO, {}));
@@ -124,9 +97,7 @@ export function signals(store: Store, now: number): Signal[] {
   const pause = activePause(store, now);
   if (pause !== null)
     out.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
-  return out
-    .sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
-    .slice(0, MAX_SIGNALS);
+  return out;
 }
 
 /** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
@@ -134,25 +105,14 @@ export const RECALL_CAPABILITIES = ['op_catalog'] as const;
 
 /** status(): a few indexed reads and meta rows. */
 export function recallStatus(store: Store, host: string | null, now: number): wire.OpsStatus {
-  const url = uiUrl(host);
-  const base = {
-    version: 'ops-v1',
-    app: 'recall',
-    generatedAt: iso(now),
-    ...(url === undefined ? {} : { uiUrl: url }),
-    capabilities: [...RECALL_CAPABILITIES],
-  };
-  try {
-    const found = signals(store, now);
-    const today = store.usage(utcDay(now));
-    const drillAge = drillReport(store, now).passedAgeHours;
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: found.some((s) => s.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+  return writeStatus(
+    { app: 'recall', now, host, capabilities: RECALL_CAPABILITIES, knownModes: { maintenance: false } },
+    () => {
+      const found = signals(store, now);
+      const today = store.usage(utcDay(now));
+      const drillAge = drillReport(store, now).passedAgeHours;
+      return {
         modes: { maintenance: false },
-        guard: { level: GuardLevel.NORMAL },
         signals: found,
         counters: {
           visits_today: today.visits,
@@ -161,18 +121,7 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
           rows_read_today: today.rows_read,
           ...(drillAge === null ? {} : { restore_drill_age_hours: drillAge }),
         },
-      }),
-    );
-  } catch {
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: Health.DOWN,
-        modes: { maintenance: false },
-        guard: { level: GuardLevel.NORMAL },
-        signals: [signal('status_unavailable', Severity.CRITICAL, {})],
-      }),
-    );
-  }
+      };
+    },
+  );
 }

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The ops.catalog.v1 run ledger and the shared operation rules (refusal order, retention, pauses) compiled into every app's Ops entrypoint.",
+  "description": "The ops.catalog.v1 run ledger, the shared operation rules (refusal order, retention, pauses, the job host) and the ops-v1 answers (runOp and getOpRun results, status and guard) compiled into every app's Ops entrypoint.",
   "exports": {
     ".": "./src/index.ts"
   },
