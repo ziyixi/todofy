@@ -1,6 +1,7 @@
 Branch: claude/project-thread-299qaa-bundle-publish
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
 
 # 发布 bundle 并签发意图（系列 PR 5）
@@ -51,14 +52,9 @@ owner 把细节交给实现者；以下已定。
   服务镜像照常钉住；截断的回答（`http.client.HTTPException`）记为 `DEPLOY_IMAGE_UNREADABLE`。
 - macOS 的 Bazel 沙箱 chmod 会丢 setuid 位：只在没留住时跳过该子用例。
 
-## 待完成
-
-- 推送分支，等 `CI gate`（含 `//tools/vps-bootstrap/host-bundle:check`）与分支的 `Clean VPS drill`，合入 PR #798。
-- 合入前最后一个提交把本文件移到 `docs/history/handoff/`，另建一份 follow-up 跟踪下面的上线后检查。
-
 ## 合并顺序
 
-在 PR 4（#787）之后；PR 6 与本 PR 无关。给 PR 7：`intent` job 把意图与令牌另作产物上传，由 deploy.yml 在
+在 PR 4（#787）之后，经 #798 合入；PR 6 与本 PR 无关。给 PR 7：`intent` job 把意图与令牌另作产物上传，由 deploy.yml 在
 `vps-production` 里平台发布之后的收敛 job 读取并按构建 job 的摘要核对；`gh attestation verify` 核对镜像；按摘要拉，
 同一序号出现第二个摘要按合同处理；去掉四处 `continue-on-error`，改测试、`docs/ci-cd.md` 与 `vps_host` 的 purpose。
 
@@ -69,15 +65,8 @@ owner 把细节交给实现者；以下已定。
 - ruff 0.17.7、mypy 2.4.1、工作流 lint（actionlint 1.7.12、ShellCheck、zizmor）、`handoff_check`、`doc_links` 通过；
   `.github/scripts` 的 vps_host、reconcile、workflows、workflow_sources、bazel_ci、private_lane、visibility 共 183 个通过。
 - 本机构建的真实 agent 对脚本写的 tar 与意图跑 `verify`：意图被接受，停在令牌语法，输出形状正是 `host_verify.py` 读的。
-- 没跑 Bazel、真实 OIDC、GHCR 推送与拉取、attestation 与在线 JWKS：由合入后 main 的运行证明。
+- 分支 `CI gate` 通过（含 `//tools/vps-bootstrap/host-bundle:check`）；分支的 `Clean VPS drill` 在移动 `bundle_tar.py`
+  之后的每个提交上通过，`host_agent` 阶段照旧。Bazel 下替身 curl 与 agent 要经 `/bin/sh`（沙箱解释器路径超出 shebang
+  上限），已改。
+- 没跑真实 OIDC、GHCR 推送与拉取、attestation 与在线 JWKS：由合入后 main 的运行证明，检查列在系列 handoff。
 
-## 上线后检查
-
-main 上第一个运行了 `VPS bootstrap bundle` 的 CI（Newsletter 与平台镜像都发布时）里。这些 job 失败不让运行变红，
-`vps_host` 虽登记为 `watch = "call"`，Home 也不读它，所以要看 job 本身：
-
-- 打包步骤成功；`VPS bundle publish` 成功，`vps-bundle-<SHA>` 能匿名拉取，`gh attestation verify` 通过。
-- `VPS host / Sign the host converge intent` 成功，`Verify the signed bundle` 的注解是 notice、码 `VERIFIED`；是 warning
-  时带着注解与日志回来修（不挡发布，PR 7 之前修好）。
-- 三个 job 都远在 10、12、7 分钟内结束；出现超时取消（不是带码的 warning）就回来查。
-- 之后 Deploy 照常给 `platform` 钉上 `service-<SHA>` 的镜像，没有 `DEPLOY_IMAGE_UNVERIFIED platform`。
