@@ -31,6 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import candidates, clocks, risk
+from .cells import object_cells
 from .client import DatasetError
 from .labels import (
     RESIDUAL_FORWARD_SUFFIXES,
@@ -1922,6 +1923,8 @@ def load_training_bundle(
             anc_df = pd.concat(anc_frames, ignore_index=True) if anc_frames else pd.DataFrame()
         else:
             anc_df = pd.read_parquet(_get_path(arts["anchors"]))
+        # Objects, as materialization builds them (pandas 3 would read the stored text as ``str``).
+        anc_df["asset_id"] = pd.Series(object_cells(anc_df["asset_id"]), index=anc_df.index, dtype=object)
         anc_df["signal_session"] = pd.Series(
             [clocks.day(v) for v in anc_df["signal_session"]],
             index=anc_df.index,
@@ -1932,7 +1935,7 @@ def load_training_bundle(
             index=anc_df.index,
             dtype=object,
         )
-        anc_df["decision_at"] = pd.to_datetime(anc_df["decision_at"], utc=True)
+        anc_df["decision_at"] = pd.to_datetime(anc_df["decision_at"], utc=True).dt.as_unit("ns")
 
         x_paths = [_get_path(p) for p in arts.get("x_tier1_parts", ())]
         x_frames = [pd.read_parquet(p) for p in x_paths]
@@ -2429,7 +2432,7 @@ class TrainingView:
 
         si_all = af["session_idx"].to_numpy(dtype=np.int32, copy=False)[keep_idx]
         ai_all = af["asset_idx"].to_numpy(dtype=np.int32, copy=False)[keep_idx]
-        sig_days_all = af["signal_session"].to_numpy(dtype=object)[keep_idx]
+        sig_days_all = object_cells(af["signal_session"])[keep_idx]
 
         order = np.lexsort((ai_all, si_all))
         rows_ord = keep_idx[order]

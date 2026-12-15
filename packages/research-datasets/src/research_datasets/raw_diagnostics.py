@@ -46,6 +46,7 @@ from . import candidates as _candidates
 from . import clocks
 from . import fundamentals_derived as _fund
 from . import sec_events as _sec_events
+from .cells import object_cells
 from .constants import MCAP_BOUND_USD
 from .price_reader import projected_prices as _projected_prices
 
@@ -164,7 +165,7 @@ def sec_kind_window_flag(
 
 
 def _decision_ns(anchors: pd.DataFrame) -> np.ndarray:
-    return clocks.instants(anchors["decision_at"].to_numpy(dtype=object))
+    return clocks.instants(object_cells(anchors["decision_at"]))
 
 
 def _issuer_ciks(version: Any, anchors: pd.DataFrame) -> list[str]:
@@ -287,9 +288,9 @@ def _clean_ff12(values: Any) -> np.ndarray:
 
 def _sec_available_ns(frame: pd.DataFrame, time_policy: str) -> np.ndarray:
     acc = "accepted_at" if "accepted_at" in frame.columns else "available_at"
-    pub = clocks.instants(frame[acc].to_numpy(dtype=object))
+    pub = clocks.instants(object_cells(frame[acc]))
     if time_policy == "observed_content" and "recorded_at" in frame.columns:
-        rec = clocks.instants(frame["recorded_at"].to_numpy(dtype=object))
+        rec = clocks.instants(object_cells(frame["recorded_at"]))
         return clocks.available_at(pub, pub == clocks.NAT, "observed_content", [rec])
     return pub
 
@@ -399,7 +400,7 @@ def _fq_restated(
         )
         if ledger.empty:
             continue
-        first_ns = clocks.instants(ledger["available_at_first"].to_numpy(dtype=object))
+        first_ns = clocks.instants(object_cells(ledger["available_at_first"]))
         v_first = pd.to_numeric(ledger["value_first"], errors="coerce").to_numpy(dtype=np.float64)
         revisions = ledger["revisions"].tolist()
         pe_ord = np.array(
