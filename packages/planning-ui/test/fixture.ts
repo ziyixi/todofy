@@ -444,12 +444,6 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
       };
       return Promise.resolve(structuredClone({ forTask: item.id, dependencies: saved }));
     },
-    addToDay(id, date) {
-      days = days.map((day) =>
-        day.date === date && !day.taskIds.includes(id) ? { ...day, taskIds: [...day.taskIds, id] } : day,
-      );
-      return Promise.resolve(structuredClone(days.filter((day) => day.date === date)));
-    },
     removeFromDay(id, date) {
       days = days.map((day) =>
         day.date === date ? { ...day, taskIds: day.taskIds.filter((value) => value !== id) } : day,
