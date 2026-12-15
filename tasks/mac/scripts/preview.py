@@ -161,10 +161,12 @@ def plan_tasks() -> list[Task]:
 
 def steps() -> list[Task]:
     """The steps of "Draft the quarterly review"."""
+    # The Worker answers every child with its parent's title (parent_title); the step's details show it.
+    parent = {"parent_id": "review", "parent_title": "Draft the quarterly review", "kind": "step"}
     return [
-        task("s1", "Pull last quarter's figures", parent_id="review", kind="step", completed=True),
-        task("s2", "Write the outline", parent_id="review", kind="step"),
-        task("s3", "List next quarter's bets", parent_id="review", kind="step"),
+        task("s1", "Pull last quarter's figures", completed=True, **parent),
+        task("s2", "Write the outline", **parent),
+        task("s3", "List next quarter's bets", **parent),
     ]
 
 

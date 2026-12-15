@@ -382,6 +382,7 @@ ts_source_library(
         "//proto/todofy/report/v1:ts",
         "//proto/ts:wire-json",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/query-kit",
         "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/lucide-react",
         "//todofy/web:node_modules/react",
@@ -402,6 +403,7 @@ ts_source_library(
         ":src__lib__format",
         ":src__lib__labels",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/query-kit",
         "//todofy/web:node_modules/react",
     ],
 )
@@ -495,6 +497,7 @@ ts_source_library(
         ":src__components__ui",
         "//proto/todofy/ui/v1:ts",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/query-kit",
         "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/react",
         "//todofy/web:node_modules/react-dom",

@@ -89,11 +89,8 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
 
   await title(4).click();
   await bar.getByRole('button', { name: 'Delete', exact: true }).click();
-  const confirm = page.getByRole('dialog', {
-    name: 'Delete tasks',
-    exact: true,
-  });
-  await expect(confirm).toContainText('Delete 1 selected task');
+  const confirm = page.getByRole('dialog', { name: 'Delete 1 task?', exact: true });
+  await expect(confirm).toContainText('The selected task and its subtasks will be deleted.');
   await confirm.getByRole('button', { name: 'Delete task', exact: true }).click();
   await expect(title(4)).toHaveCount(0);
   expect((await request.get(`/api/tasks/v1/tasks/${tasks[3]!.id}`)).status()).toBe(404);

@@ -4,8 +4,9 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
-  // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the app's own.
-  resolve: { dedupe: ['react', 'react-dom'] },
+  // @ziyixi/ui-kit and @ziyixi/query-kit are linked from the workspace with React and TanStack Query as peers: one
+  // copy of each, the app's own (a second TanStack Query would hold a second QueryClient context).
+  resolve: { dedupe: ['react', 'react-dom', '@tanstack/react-query'] },
   build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false },
   server: {
     proxy: {

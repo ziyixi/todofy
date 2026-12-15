@@ -1,0 +1,153 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
+
+go_library(
+    name = "host_agent_lib",
+    srcs = [
+        "arm.go",
+        "armhost.go",
+        "bundle.go",
+        "codes.go",
+        "converge.go",
+        "deps.go",
+        "echo.go",
+        "fallback.go",
+        "files.go",
+        "intent.go",
+        "jwks.go",
+        "jwt.go",
+        "main.go",
+        "policy.go",
+        "protocol.go",
+        "recover.go",
+        "run.go",
+        "selftest.go",
+        "state.go",
+        "status.go",
+        "systemd.go",
+        "types.go",
+        "verify.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/tools/vps-bootstrap/host-agent",
+    deps = [
+        "@com_github_coreos_go_systemd_v22//dbus",
+        "@com_github_godbus_dbus_v5//:dbus",
+        "@org_golang_x_sys//unix",
+    ],
+)
+
+# Root's host converge agent (contracts/host-converge-v1), one static linux-amd64 binary whatever machine builds it.
+# Nothing carries it into a bundle or onto a host yet: the bundle and the arm Job come in later changes.
+go_binary(
+    name = "host-agent",
+    embed = [":host_agent_lib"],
+    goarch = "amd64",
+    goos = "linux",
+    pure = "on",
+    static = "on",
+)
+
+_FIXTURES = [
+    "//contracts:host-converge-v1/fixtures/arm-baseline.json",
+    "//contracts:host-converge-v1/fixtures/arm-cases.json",
+    "//contracts:host-converge-v1/fixtures/arm-refusal.json",
+    "//contracts:host-converge-v1/fixtures/arm-refusal.schema.json",
+    "//contracts:host-converge-v1/fixtures/arm.json",
+    "//contracts:host-converge-v1/fixtures/arm.schema.json",
+    "//contracts:host-converge-v1/fixtures/armed.json",
+    "//contracts:host-converge-v1/fixtures/budget-cases.json",
+    "//contracts:host-converge-v1/fixtures/codes.json",
+    "//contracts:host-converge-v1/fixtures/converge-results.json",
+    "//contracts:host-converge-v1/fixtures/echo.json",
+    "//contracts:host-converge-v1/fixtures/floor-cases.json",
+    "//contracts:host-converge-v1/fixtures/installed.json",
+    "//contracts:host-converge-v1/fixtures/intent-cases.json",
+    "//contracts:host-converge-v1/fixtures/intent.json",
+    "//contracts:host-converge-v1/fixtures/jwks-cases.json",
+    "//contracts:host-converge-v1/fixtures/policy-cases.json",
+    "//contracts:host-converge-v1/fixtures/policy-drill-test.json",
+    "//contracts:host-converge-v1/fixtures/policy-production-test.json",
+    "//contracts:host-converge-v1/fixtures/protocol",
+    "//contracts:host-converge-v1/fixtures/replay-cases.json",
+    "//contracts:host-converge-v1/fixtures/request-file-cases.json",
+    "//contracts:host-converge-v1/fixtures/request.json",
+    "//contracts:host-converge-v1/fixtures/sequence.json",
+    "//contracts:host-converge-v1/fixtures/status-already-converged.json",
+    "//contracts:host-converge-v1/fixtures/status-busy.json",
+    "//contracts:host-converge-v1/fixtures/status-confirming.json",
+    "//contracts:host-converge-v1/fixtures/status-converged.json",
+    "//contracts:host-converge-v1/fixtures/status-converging.json",
+    "//contracts:host-converge-v1/fixtures/status-echoing.json",
+    "//contracts:host-converge-v1/fixtures/status-failed.json",
+    "//contracts:host-converge-v1/fixtures/status-locked.json",
+    "//contracts:host-converge-v1/fixtures/status-received.json",
+    "//contracts:host-converge-v1/fixtures/status-refused.json",
+    "//contracts:host-converge-v1/fixtures/status-retry.json",
+    "//contracts:host-converge-v1/fixtures/status-rolled-back.json",
+    "//contracts:host-converge-v1/fixtures/status.schema.json",
+    "//contracts:host-converge-v1/fixtures/tar-cases.json",
+    "//contracts:host-converge-v1/fixtures/target-cases.json",
+    "//contracts:host-converge-v1/fixtures/test-only-jwks.json",
+    "//contracts:host-converge-v1/fixtures/test-only-signing-key.json",
+    "//contracts:host-converge-v1/fixtures/token-cases.json",
+]
+
+# The unit templates the tests pin; the bundle copies them in a later change.
+filegroup(
+    name = "units",
+    srcs = glob(["units/*"]),
+)
+
+go_test(
+    name = "host_agent_test",
+    srcs = [
+        "arm_e2e_test.go",
+        "arm_test.go",
+        "armhost_test.go",
+        "bundle_fuzz_test.go",
+        "bundle_test.go",
+        "codes_test.go",
+        "converge_test.go",
+        "echo_test.go",
+        "fallback_test.go",
+        "files_test.go",
+        "fixture_test.go",
+        "fuzz_test.go",
+        "intent_test.go",
+        "jwks_test.go",
+        "jwt_test.go",
+        "policy_test.go",
+        "recover_test.go",
+        "run_e2e_test.go",
+        "run_edge_test.go",
+        "run_test.go",
+        "schema_test.go",
+        "selftest_test.go",
+        "state_test.go",
+        "status_test.go",
+        "systemd_test.go",
+        "tokengen_test.go",
+        "units_test.go",
+        "verify_test.go",
+    ],
+    data = _FIXTURES + [":units"],
+    embed = [":host_agent_lib"],
+    env = {"HOST_CONVERGE_FIXTURES": "$(rootpath //contracts:host-converge-v1/fixtures/protocol)"},
+    deps = [
+        "@com_github_coreos_go_systemd_v22//dbus",
+        "@com_github_godbus_dbus_v5//:dbus",
+        "@org_golang_x_sys//unix",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":host_agent_test"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "units/*",
+])

@@ -136,6 +136,11 @@ indexes the planner's selection against `bazel query 'tests(@private//:check)'` 
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
+`private_order.py` serves the Private order run, which checks a pin with the merge base's public files
+([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
+needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
+gitlink; either prints one line, or a fixed code when it fails.
+
 `private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory (or a passing
 test step: the failed attempts of a test that passed only on a retry) into one
 file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes

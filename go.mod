@@ -25,6 +25,13 @@ require modernc.org/sqlite v1.64.0
 // The host connector's upgrade helper (tools/vps-bootstrap/connector-upgrade) opens its request with openat and fstat.
 require golang.org/x/sys v0.50.0
 
+// The host converge agent (tools/vps-bootstrap/host-agent) arms a host and starts units over systemd's D-Bus API on
+// its private socket.
+require (
+	github.com/coreos/go-systemd/v22 v22.8.0
+	github.com/godbus/dbus/v5 v5.2.4
+)
+
 require (
 	bitbucket.org/creachadair/stringset v0.0.12 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.4 // indirect

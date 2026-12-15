@@ -153,26 +153,224 @@
         "buttons": {"secondary": 1, "danger": 1}
       }
     },
-    {"id": "details.more", "title": "The details' More menu"},
+    {
+      "id": "details.more",
+      "title": "The details' More menu",
+      "scene": {
+        "about": "The More menu of that task's details.",
+        "width": 214,
+        "height": 115,
+        "fields": [
+          ["item", "Duplicate"],
+          ["item", "Copy link to task"],
+          ["item", "Delete task"]
+        ],
+        "buttons": {}
+      }
+    },
     {"id": "task.move", "title": "Move to: a task's projects and sections", "todo": "web", "why": "the web's Move to opens the row's quick editor at its project list instead of a submenu"},
-    {"id": "label.picker", "title": "The Labels checklist"},
-    {"id": "goal.picker", "title": "The Goal list"},
-    {"id": "confirm.delete-tasks", "title": "Delete the selected tasks?"},
+    {
+      "id": "label.picker",
+      "title": "The Labels checklist",
+      "scene": {
+        "about": "Edit labels in that task's details: its deep work checked, errand not.",
+        "width": 260,
+        "height": 116,
+        "fields": [
+          ["text", "Search labels"],
+          ["checkbox", "deep work"],
+          ["checkbox", "errand"]
+        ],
+        "buttons": {}
+      }
+    },
+    {
+      "id": "goal.picker",
+      "title": "The Goal list",
+      "scene": {
+        "about": "Associated goal in that task's details: No goal and the year's five open key results.",
+        "width": 320,
+        "height": 320,
+        "fields": [
+          ["text", "Search goals"],
+          ["item", "No goal"],
+          ["item", "Ship the Mac app people enjoy using"],
+          ["item", "Publish six engineering notes"],
+          ["item", "Explore local-first sync"],
+          ["item", "Run a half marathon under two hours"],
+          ["item", "Lights out before midnight"]
+        ],
+        "buttons": {"icon": 1}
+      }
+    },
+    {
+      "id": "confirm.delete-tasks",
+      "title": "Delete the selected tasks?",
+      "scene": {
+        "about": "Delete with two of Work's tasks selected.",
+        "title": "Delete 2 tasks?",
+        "width": 340,
+        "height": 155,
+        "fields": [],
+        "buttons": {"secondary": 1, "danger": 1}
+      }
+    },
     {"id": "selection.menu", "title": "The selection bar's Date, Deadline, Priority, Label and Move lists", "todo": "web", "why": "the web's bar uses selects and its own date buttons for these"},
-    {"id": "view.display", "title": "A list's Display options"},
-    {"id": "catalog.editor", "title": "Add or edit a project, label or filter"},
-    {"id": "confirm.delete-catalog", "title": "Delete a project, label or filter?", "todo": "web", "why": "the web asks inside the editor instead of in a dialog"},
-    {"id": "catalog.menu", "title": "A project's, label's or filter's menu"},
-    {"id": "goals.menu", "title": "Goals' More menu"},
-    {"id": "goal.editor", "title": "Add or edit an objective or key result"},
-    {"id": "goal.focus", "title": "A key result's current focus months"},
+    {
+      "id": "view.display",
+      "title": "A list's Display options",
+      "scene": {
+        "about": "Display over the Work project's list.",
+        "width": 214,
+        "height": 199,
+        "fields": [
+          ["item", "Show completed tasks"],
+          ["item", "Custom order"],
+          ["item", "Name"],
+          ["item", "Priority"],
+          ["item", "Date"]
+        ],
+        "buttons": {}
+      }
+    },
+    {
+      "id": "catalog.editor",
+      "title": "Add or edit a project, label or filter",
+      "scene": {
+        "about": "Edit on that menu: the Work project.",
+        "width": 430,
+        "height": 424,
+        "fields": [
+          ["text", "Name"],
+          ["select", "Color"],
+          ["select", "Parent project"],
+          ["checkbox", "Archived"],
+          ["checkbox", "Add to favorites"]
+        ],
+        "buttons": {"icon": 1, "danger-quiet": 1, "secondary": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "confirm.delete-catalog",
+      "title": "Delete a project, label or filter?",
+      "scene": {
+        "about": "Delete in that editor.",
+        "title": "Delete this project?",
+        "width": 340,
+        "height": 155,
+        "fields": [],
+        "buttons": {"secondary": 1, "danger": 1}
+      }
+    },
+    {
+      "id": "catalog.menu",
+      "title": "A project's, label's or filter's menu",
+      "scene": {
+        "about": "The Work project's menu in the sidebar (right-click).",
+        "width": 256,
+        "height": 113,
+        "fields": [
+          ["item", "Edit"],
+          ["item", "Add to favorites"],
+          ["item", "Archive"]
+        ],
+        "buttons": {}
+      }
+    },
+    {
+      "id": "goals.menu",
+      "title": "Goals' More menu",
+      "scene": {
+        "about": "Goals' More menu with the first objective and its key result \"Ship the Mac app people enjoy using\" chosen.",
+        "width": 256,
+        "height": 173,
+        "fields": [
+          ["item", "Add objective"],
+          ["item", "Edit objective"],
+          ["item", "Add key result"],
+          ["item", "Edit key result"],
+          ["item", "Show archived goals"]
+        ],
+        "buttons": {}
+      }
+    },
+    {
+      "id": "goal.editor",
+      "title": "Add or edit an objective or key result",
+      "scene": {
+        "about": "Edit key result on that menu: its floor, ceiling, notes and three milestones.",
+        "width": 540,
+        "height": 844,
+        "fields": [
+          ["text", "Title"],
+          ["select", "Objective"],
+          ["select", "Kind"],
+          ["text", "Floor"],
+          ["text", "Ceiling"],
+          ["text", "Notes"],
+          ["text", "Milestone 1"],
+          ["text", "Milestone 2"],
+          ["text", "Milestone 3"],
+          ["text", "Source link"],
+          ["checkbox", "Archived"]
+        ],
+        "buttons": {"icon": 4, "quiet": 1, "secondary": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "goal.focus",
+      "title": "A key result's current focus months",
+      "scene": {
+        "about": "Adjust focus on that key result: October to December, \"Polish and release\".",
+        "width": 540,
+        "height": 357,
+        "fields": [
+          ["select", "From"],
+          ["select", "Through"],
+          ["text", "Current focus"]
+        ],
+        "buttons": {"icon": 1, "quiet": 1, "secondary": 1, "primary": 1}
+      }
+    },
     {"id": "progress.editor", "title": "Record or edit a key result's progress", "todo": "mac", "why": "the Mac records progress in place on the Goals page"},
-    {"id": "confirm.delete-progress", "title": "Delete a progress note?"},
+    {
+      "id": "confirm.delete-progress",
+      "title": "Delete a progress note?",
+      "scene": {
+        "about": "Delete on that key result's newest progress note.",
+        "title": "Delete progress note?",
+        "width": 340,
+        "height": 135,
+        "fields": [],
+        "buttons": {"secondary": 1, "danger": 1}
+      }
+    },
     {"id": "plan.outcome.menu", "title": "A Plan card's menu", "todo": "web", "why": "the web's Plan cards have no menu yet"},
     {"id": "plan.step.menu", "title": "A step's menu on Plan's week", "todo": "web", "why": "the web's Plan week has no step menu yet"},
     {"id": "focus.entries", "title": "A Focus row's time records", "todo": "mac", "why": "the Mac lists the day's records on the Focus page itself"},
-    {"id": "mail.categories", "title": "Mail categories"},
-    {"id": "confirm.delete-mail", "title": "Delete emails?"},
+    {
+      "id": "mail.categories",
+      "title": "Mail categories",
+      "scene": {
+        "about": "Mail's categories: none saved yet.",
+        "width": 520,
+        "height": 337,
+        "fields": [],
+        "buttons": {"icon": 1, "link": 1, "primary": 1}
+      }
+    },
+    {
+      "id": "confirm.delete-mail",
+      "title": "Delete emails?",
+      "scene": {
+        "about": "Delete on the first mail.",
+        "title": "Delete email?",
+        "width": 340,
+        "height": 155,
+        "fields": [],
+        "buttons": {"secondary": 1, "danger": 1}
+      }
+    },
     {"id": "mail.summary", "title": "A mail's summary", "todo": "mac", "why": "the Mac opens the summary in place in the mail's row"},
     {"id": "notifications", "title": "Notifications", "only": "web", "why": "the Mac sets these in its Settings window"},
     {"id": "quick.add", "title": "The phone's Add task sheet", "only": "web", "why": "the phone layout of the web app only"},

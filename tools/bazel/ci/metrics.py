@@ -66,6 +66,8 @@ JOB_RULES = [
         (r"^Build Home artifact for private publication$", "artifact"),
         (r"^Prepare private verification$", "private-check"),
         (r"^Private Bazel( / .*)?$", "private-check"),
+        # The order run: a pin's private check with the merge base's public files, on branch pushes only.
+        (r"^Private order( / .*)?$", "private-check"),
         (r"^Private deploy( / .*)?$", "private-release"),
         # The private lane's echo-only markers: the run left its private release (until the lane became the only
         # path), or Home's deploy, to the Private lane, or Deploy started the lane. They release nothing themselves.

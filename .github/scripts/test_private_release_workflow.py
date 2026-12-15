@@ -1087,8 +1087,19 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for name, job in jobs.items()
             if job.get("uses") == "./.github/workflows/private-check.yml"
         }
-        self.assertEqual(set(callers), {("private", "ci.yml"), ("plan", "private-deploy.yml")})
+        self.assertEqual(
+            set(callers), {("private", "ci.yml"), ("private-order", "ci.yml"), ("plan", "private-deploy.yml")}
+        )
         self.assertEqual(ci["private"]["needs"], "private-prep")
+        # The order run checks the merge base's tree, so it neither moves the pin nor needs it on the private main.
+        self.assertEqual(
+            ci["private-order"]["with"],
+            {
+                "revision": "${{ needs.private-prep.outputs.private_sha }}",
+                "base": "${{ needs.private-prep.outputs.base }}",
+                "order": "true",
+            },
+        )
         self.assertEqual(
             ci["private"]["with"],
             {

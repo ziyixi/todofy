@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@ziyixi/query-kit';
 import { useId, type FormEvent } from 'react';
 import { ApiError, todofy } from '../api/client';
 import { keys } from '../api/queries';

@@ -1,0 +1,111 @@
+{
+  "description": "T is the lowercase hex SHA-256 of the canonical JSON object mapping each component path to its manifest digest. Paths outside components never change it; a missing component is BUNDLE_INVALID.",
+  "components": [
+    "installer/connector-upgrade",
+    "installer/host-agent",
+    "trust-policy.json",
+    "units/cloudflared-platform-upgrade.path",
+    "units/cloudflared-platform-upgrade.service",
+    "units/cloudflared-platform@.service",
+    "units/host-converge-recover.service",
+    "units/host-converge.path",
+    "units/host-converge.service",
+    "units/k3s-config.yaml",
+    "units/k3s.service",
+    "units/personal-cloud-systemd-observer-v1",
+    "versions.json"
+  ],
+  "cases": [
+    {
+      "name": "base",
+      "files": {
+        "installer/connector-upgrade": "54b007d2b148e75830bec5ddd21a3d65f01abb4f110309fa2e591aefd5e6d71a",
+        "installer/host-agent": "a21dc4c67c2e6ea9c6b96ffd6d5ffc34ea427875fd99d51c97067334fdac180f",
+        "trust-policy.json": "bbbd6dab77768d588316157fbaf6594f0883047b9c0195627899abf687e04e8c",
+        "units/cloudflared-platform-upgrade.path": "2e51b95b4e01ad311be684545cea1074f2c19abaf6a7995958acb2a2054a1620",
+        "units/cloudflared-platform-upgrade.service": "80ac2de57068c74f17afc80c7bf7f23da9af62f777d6ceaeb7d8ebadc84e47bb",
+        "units/cloudflared-platform@.service": "ea1aa790a40044a315c654270cb065cfa820d21ae1957cd035503bbc03e15e48",
+        "units/host-converge-recover.service": "dd945c676d8d597b706439e7074458323cea68d9dc29bde749793749a6ea0775",
+        "units/host-converge.path": "bf71ae13611a82dbcb40d8e793b8fc36e82a1d5871b4563d65190fb97da00952",
+        "units/host-converge.service": "bfdfe2470d2d392091534240dc1bb1709630aa211c02c3dc6a827ccb71d75575",
+        "units/k3s-config.yaml": "56fcda5500b3c37c68523e2d614b5e6bbceaa7549fdcd341d7da88e355241bd3",
+        "units/k3s.service": "2e03aeb60fe64255581fd99aa9cdb623abb72261d82277dea821b0b83cd84694",
+        "units/personal-cloud-systemd-observer-v1": "f89bfdea60ae397e4cdc65d75f41e97e22c36a06c19b92ab5b887da85ca4d361",
+        "versions.json": "3cce312c8267b8bf417853544d1d6edf7cf9fc4e08b918a6e3fef70cdffc24de",
+        "sequence.json": "ad9d5288a7504d6e5f5f3749fd6b5af30e9491cda610fedb234d7101a6d227df",
+        "installer/converge.py": "8735b34292ac4aa0b7311411b9a34bc320836c89955e7b9a4649cd0ca795624d",
+        "runtime.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+      },
+      "want": "",
+      "target": "cb9c8058b6d9db8c52d1fac220194edab9037b7a9839b182ee4c08a6d99b88d7"
+    },
+    {
+      "name": "other_files_ignored",
+      "files": {
+        "installer/connector-upgrade": "54b007d2b148e75830bec5ddd21a3d65f01abb4f110309fa2e591aefd5e6d71a",
+        "installer/host-agent": "a21dc4c67c2e6ea9c6b96ffd6d5ffc34ea427875fd99d51c97067334fdac180f",
+        "trust-policy.json": "bbbd6dab77768d588316157fbaf6594f0883047b9c0195627899abf687e04e8c",
+        "units/cloudflared-platform-upgrade.path": "2e51b95b4e01ad311be684545cea1074f2c19abaf6a7995958acb2a2054a1620",
+        "units/cloudflared-platform-upgrade.service": "80ac2de57068c74f17afc80c7bf7f23da9af62f777d6ceaeb7d8ebadc84e47bb",
+        "units/cloudflared-platform@.service": "ea1aa790a40044a315c654270cb065cfa820d21ae1957cd035503bbc03e15e48",
+        "units/host-converge-recover.service": "dd945c676d8d597b706439e7074458323cea68d9dc29bde749793749a6ea0775",
+        "units/host-converge.path": "bf71ae13611a82dbcb40d8e793b8fc36e82a1d5871b4563d65190fb97da00952",
+        "units/host-converge.service": "bfdfe2470d2d392091534240dc1bb1709630aa211c02c3dc6a827ccb71d75575",
+        "units/k3s-config.yaml": "56fcda5500b3c37c68523e2d614b5e6bbceaa7549fdcd341d7da88e355241bd3",
+        "units/k3s.service": "2e03aeb60fe64255581fd99aa9cdb623abb72261d82277dea821b0b83cd84694",
+        "units/personal-cloud-systemd-observer-v1": "f89bfdea60ae397e4cdc65d75f41e97e22c36a06c19b92ab5b887da85ca4d361",
+        "versions.json": "3cce312c8267b8bf417853544d1d6edf7cf9fc4e08b918a6e3fef70cdffc24de",
+        "sequence.json": "ad9d5288a7504d6e5f5f3749fd6b5af30e9491cda610fedb234d7101a6d227df",
+        "installer/converge.py": "cbd05fe74e57de056ae2d2d0f1291cd307037ab7fde8a9b475d730791e581259",
+        "runtime.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      },
+      "want": "",
+      "target": "cb9c8058b6d9db8c52d1fac220194edab9037b7a9839b182ee4c08a6d99b88d7"
+    },
+    {
+      "name": "pin_changed",
+      "files": {
+        "installer/connector-upgrade": "54b007d2b148e75830bec5ddd21a3d65f01abb4f110309fa2e591aefd5e6d71a",
+        "installer/host-agent": "a21dc4c67c2e6ea9c6b96ffd6d5ffc34ea427875fd99d51c97067334fdac180f",
+        "trust-policy.json": "bbbd6dab77768d588316157fbaf6594f0883047b9c0195627899abf687e04e8c",
+        "units/cloudflared-platform-upgrade.path": "2e51b95b4e01ad311be684545cea1074f2c19abaf6a7995958acb2a2054a1620",
+        "units/cloudflared-platform-upgrade.service": "80ac2de57068c74f17afc80c7bf7f23da9af62f777d6ceaeb7d8ebadc84e47bb",
+        "units/cloudflared-platform@.service": "ea1aa790a40044a315c654270cb065cfa820d21ae1957cd035503bbc03e15e48",
+        "units/host-converge-recover.service": "dd945c676d8d597b706439e7074458323cea68d9dc29bde749793749a6ea0775",
+        "units/host-converge.path": "bf71ae13611a82dbcb40d8e793b8fc36e82a1d5871b4563d65190fb97da00952",
+        "units/host-converge.service": "bfdfe2470d2d392091534240dc1bb1709630aa211c02c3dc6a827ccb71d75575",
+        "units/k3s-config.yaml": "56fcda5500b3c37c68523e2d614b5e6bbceaa7549fdcd341d7da88e355241bd3",
+        "units/k3s.service": "2e03aeb60fe64255581fd99aa9cdb623abb72261d82277dea821b0b83cd84694",
+        "units/personal-cloud-systemd-observer-v1": "f89bfdea60ae397e4cdc65d75f41e97e22c36a06c19b92ab5b887da85ca4d361",
+        "versions.json": "57c13451f54d21c97aa592bcb6415c5594e1db41a6627ea54b25f34464ed8441",
+        "sequence.json": "ad9d5288a7504d6e5f5f3749fd6b5af30e9491cda610fedb234d7101a6d227df",
+        "installer/converge.py": "8735b34292ac4aa0b7311411b9a34bc320836c89955e7b9a4649cd0ca795624d",
+        "runtime.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+      },
+      "want": "",
+      "target": "11114cc2dfc3f246d96efc29164eb55d8725538faf01863a5ee030bd620a0d5c"
+    },
+    {
+      "name": "component_missing",
+      "files": {
+        "installer/connector-upgrade": "54b007d2b148e75830bec5ddd21a3d65f01abb4f110309fa2e591aefd5e6d71a",
+        "installer/host-agent": "a21dc4c67c2e6ea9c6b96ffd6d5ffc34ea427875fd99d51c97067334fdac180f",
+        "trust-policy.json": "bbbd6dab77768d588316157fbaf6594f0883047b9c0195627899abf687e04e8c",
+        "units/cloudflared-platform-upgrade.path": "2e51b95b4e01ad311be684545cea1074f2c19abaf6a7995958acb2a2054a1620",
+        "units/cloudflared-platform-upgrade.service": "80ac2de57068c74f17afc80c7bf7f23da9af62f777d6ceaeb7d8ebadc84e47bb",
+        "units/cloudflared-platform@.service": "ea1aa790a40044a315c654270cb065cfa820d21ae1957cd035503bbc03e15e48",
+        "units/host-converge-recover.service": "dd945c676d8d597b706439e7074458323cea68d9dc29bde749793749a6ea0775",
+        "units/host-converge.path": "bf71ae13611a82dbcb40d8e793b8fc36e82a1d5871b4563d65190fb97da00952",
+        "units/host-converge.service": "bfdfe2470d2d392091534240dc1bb1709630aa211c02c3dc6a827ccb71d75575",
+        "units/k3s-config.yaml": "56fcda5500b3c37c68523e2d614b5e6bbceaa7549fdcd341d7da88e355241bd3",
+        "units/personal-cloud-systemd-observer-v1": "f89bfdea60ae397e4cdc65d75f41e97e22c36a06c19b92ab5b887da85ca4d361",
+        "versions.json": "3cce312c8267b8bf417853544d1d6edf7cf9fc4e08b918a6e3fef70cdffc24de",
+        "sequence.json": "ad9d5288a7504d6e5f5f3749fd6b5af30e9491cda610fedb234d7101a6d227df",
+        "installer/converge.py": "8735b34292ac4aa0b7311411b9a34bc320836c89955e7b9a4649cd0ca795624d",
+        "runtime.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+      },
+      "want": "BUNDLE_INVALID",
+      "target": ""
+    }
+  ]
+}

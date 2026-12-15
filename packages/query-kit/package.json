@@ -1,0 +1,36 @@
+{
+  "name": "@ziyixi/query-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "TanStack Query hooks for every web UI: a useMutation that always runs the latest committed render's options.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/query-kit:typecheck_tests",
+    "test": "bazel test //packages/query-kit:unit_tests",
+    "check": "bazel test //packages/query-kit:check"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1384,6 +1384,8 @@ class Workflow(unittest.TestCase):
                 "checks",
                 "artifacts",
                 "private",
+                # The pin's second private run, with the merge base's public files.
+                "private-order",
                 "gate",
                 # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
                 "home-lane-marker",
@@ -1395,7 +1397,11 @@ class Workflow(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertEqual(
                     production_reach(block),
-                    ["reads a secret", "passes secrets to a called workflow"] if name == "private" else [],
+                    (
+                        ["reads a secret", "passes secrets to a called workflow"]
+                        if name in {"private", "private-order"}
+                        else []
+                    ),
                 )
 
     def test_the_production_reach_detector(self):

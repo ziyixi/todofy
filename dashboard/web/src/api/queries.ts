@@ -1,11 +1,5 @@
-import {
-  QueryClient,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type Query,
-} from '@tanstack/react-query';
+import { QueryClient, useInfiniteQuery, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
+import { useMutation } from '@ziyixi/query-kit';
 import { useEffect, useRef } from 'react';
 import type {
   AttentionItem,
