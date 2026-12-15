@@ -44,6 +44,10 @@ Archived: 2026-12-15
 - Branch runs' checks hold at most 5 runners (`max-parallel`). Between 12-13 and 12-15 the 20-job cap was full for 192
   minutes, nearly all branch jobs (6 to 9 branch runs at a time); `main` jobs waited a median 3 s but p90 174 s and up
   to 42 min. `main` already never cancels an in-progress run: its "cancelled" runs were the replaced pending one.
+- Tasks reminder settings: two saves in flight together could put back each other's field (the owner API read the
+  jobs object's settings, merged the masked fields and wrote the whole record), which failed the notifications
+  browser test on a branch run (the summary time reverted after a reload). The jobs object now merges the masked
+  fields itself with no await between read and write; `runtime_push-api_test` sends three at once and failed before.
 - Private flakes: fixed in the private repository (details in its own handoff archive); this branch pins that commit,
   which also carries the private main's earlier unpinned commits.
 
