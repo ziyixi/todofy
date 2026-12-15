@@ -240,7 +240,10 @@ class HostBridge(unittest.TestCase):
         # The helper could not read the daemon's file, or its own state: the same bytes again change nothing.
         for state in ("refused", "failed"):
             with self.subTest(state=state):
+                (self.requests / "request.json").unlink()
                 bridge = self.make()
+                bridge.step(IDENTITY)
+                self.assertTrue((self.requests / "request.json").exists())
                 self.helper(state, request_id="")
                 self.assertEqual(self.written(bridge, 4), 0)
         # A restarted daemon never writes the same request again: it cannot know how often it was written before.
