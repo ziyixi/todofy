@@ -38,7 +38,7 @@ import {
   PURGE_BATCH,
   RETENTION_BATCH,
 } from '../../src/limits.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { batch, document, iso, text, uuid, visit } from './data.ts';
 import { FakeDropbox } from './fake-dropbox.ts';
 import {

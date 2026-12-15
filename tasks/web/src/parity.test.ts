@@ -14,6 +14,7 @@ import {
 import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
+import { chooseExecution, planningDraft, type ExecutionMode, type PlanningDraft } from './task-planning';
 import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
 import {
   START_AHEAD_MAX_DAYS,
@@ -231,5 +232,20 @@ it('reads and changes the start-ahead field as the fixtures say', () => {
       expect(shown(field), flow.name).toEqual(want);
     }
     expect(shown(openStartAhead(field.days)), flow.name).toEqual(flow.reopen);
+  }
+});
+
+interface ExecutionCase {
+  name: string;
+  draft: Pick<PlanningDraft, 'stage' | 'singleAction' | 'quick'>;
+  base: Pick<PlanningDraft, 'stage' | 'quick'>;
+  mode: ExecutionMode;
+  expect: Pick<PlanningDraft, 'stage' | 'singleAction' | 'quick'>;
+}
+
+it("chooses a task's execution mode as the fixtures say", () => {
+  for (const { name, draft, base, mode, expect: want } of fixture<{ cases: ExecutionCase[] }>('execution').cases) {
+    const value = chooseExecution({ ...planningDraft(), ...draft }, mode, { ...planningDraft(), ...base });
+    expect({ stage: value.stage, singleAction: value.singleAction, quick: value.quick }, name).toEqual(want);
   }
 });

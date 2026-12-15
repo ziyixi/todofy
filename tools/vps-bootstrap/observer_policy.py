@@ -96,15 +96,29 @@ def preflight(bundle: str | Path) -> bytes:
     return content
 
 
+def load() -> None:
+    """The installed file into the kernel, enforcing (also a converge's rollback to the file it replaced)."""
+    command([str(PARSER), "--replace", "--skip-cache", "--quiet", str(DESTINATION)])
+    require(loaded() == PROFILE + " (enforce)", "OBSERVER_POLICY_NOT_ENFORCING")
+
+
+def unload() -> None:
+    """The profile out of the kernel: a converge's rollback on a host that had no profile file. A profile that never
+    loaded (its load failed) needs nothing, and the parser would refuse to remove it."""
+    if loaded() is None:
+        return
+    command([str(PARSER), "--remove", "--quiet", str(DESTINATION)])
+    require(loaded() is None, "OBSERVER_POLICY_STILL_LOADED")
+
+
 def install(bundle: str | Path) -> None:
     content = preflight(bundle)
     if not DESTINATION.exists():
         host.write_file(DESTINATION, content, mode=0o644)
     elif DESTINATION.read_bytes() != content:
-        # A superseded release (preflight refused anything else); --replace below loads it into the kernel.
+        # A superseded release (preflight refused anything else); load() replaces it in the kernel.
         host.write_file(DESTINATION, content, mode=0o644, replace=True)
-    command([str(PARSER), "--replace", "--skip-cache", "--quiet", str(DESTINATION)])
-    require(loaded() == PROFILE + " (enforce)", "OBSERVER_POLICY_NOT_ENFORCING")
+    load()
 
 
 def main() -> int:

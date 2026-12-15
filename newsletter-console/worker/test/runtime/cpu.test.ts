@@ -35,7 +35,7 @@ import {
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { MAX_ANSWER_BYTES } from '../../src/upstream.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { AUDIENCE, ISSUER, startHarness, type Harness } from './harness.ts';
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', 'contracts', 'newsletter-ui-v1', 'fixtures');

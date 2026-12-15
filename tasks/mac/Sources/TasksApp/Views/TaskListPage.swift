@@ -100,6 +100,7 @@ struct TaskListPage: View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
+                // ui: lists/header.subtitle
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
                 if model.route.page == .upcoming { weekSwitcher.fixedSize().padding(.top, 4) }
@@ -150,6 +151,7 @@ struct TaskListPage: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
+                    // ui: lists/header.display
                     if !compactPage { Text("Display") }
                 }
             }
@@ -190,6 +192,7 @@ struct TaskListPage: View {
             Button {
                 Task { await model.read() }
             } label: {
+                // ui: lists/header.refresh
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.kitIcon(size: 30))
@@ -247,6 +250,7 @@ struct TaskListPage: View {
         }
         ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today), id: \.key) { group in
             if groupBy != "none", !group.key.isEmpty {
+                // ui: lists/group.heading
                 SectionHeading(title: heading(group.key, by: groupBy), count: group.tasks.count,
                                color: (groupBy == "date" && group.key < model.today && group.key != TaskGrouping.noDate)
                                    || group.key == TaskGrouping.overdue ? Palette.tasksOverdue : Palette.fg)
@@ -502,6 +506,7 @@ private struct LaterRow: View {
     }
 }
 
+// ui: lists/upcoming.board
 /// Upcoming's week board (UpcomingBoard): one column per day from `start`, a day takes dropped tasks, Add task on it.
 struct UpcomingBoard: View {
     @Environment(AppModel.self) private var model
@@ -581,6 +586,7 @@ struct UpcomingBoard: View {
 }
 
 // feature: task.bulk
+// ui: lists/selection.bar
 /// The selection bar (TaskSelectionBar): count, Select all, and the batch actions, each list a glass popup.
 struct SelectionBar: View {
     @Environment(AppModel.self) private var model
@@ -599,17 +605,17 @@ struct SelectionBar: View {
                     .buttonStyle(.kit(.quiet, small: true))
                 BarMenu(title: "Date", icon: "calendar", items: [
                     BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.date, value: today) } },
-                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksAmber) {
+                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksViolet) {
                         Task { await model.batch(.date, value: TaskDates.shift(today, days: 1)) }
                     },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
                         Task { await model.batch(.date, value: Vocabulary.nextWeek(today)) }
                     },
                     BarMenu.Item(title: "No date", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.date, value: "") } },
                 ])
                 BarMenu(title: "Deadline", icon: "flag.checkered", items: [
                     BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.deadline, value: today) } },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
                         Task { await model.batch(.deadline, value: Vocabulary.nextWeek(today)) }
                     },
                     BarMenu.Item(title: "No deadline", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.deadline, value: "") } },
@@ -707,6 +713,7 @@ private struct BarMenu: View {
     }
 }
 
+// ui: lists/completed.history
 /// Completion history (CompletedHistory): every completion, newest first, paged.
 struct CompletedHistory: View {
     @Environment(AppModel.self) private var model

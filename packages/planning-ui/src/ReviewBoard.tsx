@@ -3,9 +3,9 @@ import { DragDropProvider, DragOverlay, useDragOperation, useDroppable } from '@
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { pointerIntersection } from '@dnd-kit/collision';
-import { Flag, GripVertical } from 'lucide-react';
+import { GripVertical } from 'lucide-react';
 import { addDays, displayedTitle, effectiveArea } from './domain';
-import { deadlineTitle, spokenDeadline } from './deadlines';
+import { deadlineStatus, deadlineTitle, spokenDeadline } from './deadlines';
 import { dependencyIndex } from './dependencies';
 import { dragHandle, dragInstructions, spokenDrags } from './drag-announcements';
 import { areaColor, isParked, outcomeArea, outcomeSteps, PARKED_LABEL, reviewLanes } from './planning-outcomes';
@@ -16,7 +16,6 @@ import { boardLanes, cardState, cardStatus, statusLine, type BoardLanes } from '
 import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
 import { PendingMark } from './StatusMarks';
 import { FullTitle, markCut } from './FullTitle';
-import { untouchedText } from './weekly-review';
 import { words } from './i18n';
 import type {
   Area,
@@ -47,18 +46,16 @@ export interface OutcomeCardProps {
   waitsFor?: readonly PlanningTask[];
   /** At least one prerequisite, with all of them complete. */
   dependenciesDone?: boolean;
-  /** In Parked: how long Todoist has not changed it, in place of the step counts. */
-  untouched?: boolean;
   onClick: () => void;
   /** A double-click: Week's commitments select on a click and open their panel here. */
   onOpen?: () => void;
 }
+// ui: plan/cards
 /**
- * A fixed-height card: a title of at most two lines, then one left-aligned line pinned to the
- * bottom with the step counts or, when the task waits or should start, one muted status in their
- * place. A two-part status puts its deadline part first, so that "N days late" is never cut. A
- * parked card says how long it has been untouched instead of its counts. The left edge says the
- * area, and so does the name. Only days past a deadline are drawn in --plus-danger.
+ * A card as on the Mac: an area bar, a title of at most two lines, then one muted line with its steps (or No steps
+ * yet) and its deadline or, when the task waits or should start, one status in their place. A two-part status puts
+ * its deadline part first, so that "N days late" is never cut. The bar says the area, and so does the name. Only
+ * days past a deadline are drawn in --plus-danger.
  */
 export function OutcomeCard({
   task,
@@ -70,18 +67,20 @@ export function OutcomeCard({
   pending = false,
   waitsFor,
   dependenciesDone = false,
-  untouched = false,
   onClick,
   onOpen,
 }: OutcomeCardProps) {
   const priority = task.priority > 1 ? `P${5 - task.priority}` : language === 'zh' ? '未设优先级' : 'No priority';
   const title = displayedTitle(task.title);
-  const facts = cardFacts({ task, today, language, waitsFor, dependenciesDone, untouched });
-  const counts = stepCounts(task, tasks, scheduledIds, language);
+  const facts = cardFacts({ task, today, language, waitsFor, dependenciesDone });
+  const area = outcomeArea(task, tasks, language);
+  const counts = stepCounts(task, tasks, scheduledIds, language, effectiveArea(task, tasks) === 'unassigned');
+  // Without a status, the Review board adds the deadline after the steps, as the Mac's card does.
+  const deadline = !facts.hasStatus && today ? deadlineStatus(task, today, language) : undefined;
+  const plain = deadline ? `${counts} · ${statusLine([deadline])}` : counts;
   // Screen readers hear the status, then the deadline's date: only its weekday when the line ends in its month and
   // day, the whole date when it does not.
-  const shown = facts.hasStatus ? facts.spoken : counts;
-  const area = outcomeArea(task, tasks, language);
+  const shown = facts.hasStatus ? facts.spoken : plain;
   return (
     <button
       type="button"
@@ -96,9 +95,6 @@ export function OutcomeCard({
       // the visible text is part of the name (WCAG 2.5.3); then the area, priority and pending state it shows as marks.
       aria-label={`${title}, ${shown}, ${area}, ${priority}${pending ? `, ${words(language).updating}` : ''}`}
     >
-      <Flag size={14} className="planning-priority-mark" data-priority={task.priority} aria-hidden="true">
-        <title>{priority}</title>
-      </Flag>
       <span className="planning-outcome-content">
         <span className="planning-outcome-title-row">
           <strong className="planning-outcome-title">
@@ -110,7 +106,13 @@ export function OutcomeCard({
             keeps them two words, so the name above holds it word for word. */}{' '}
         <span className="planning-outcome-meta">
           {!facts.hasStatus ? (
-            <span className="planning-outcome-counts">{counts}</span>
+            <span
+              className="planning-outcome-counts"
+              title={deadline ? deadlineTitle(task.deadline, language) : undefined}
+            >
+              {counts}
+              {deadline && <StatusPart part={deadline} first={false} />}
+            </span>
           ) : (
             <span
               className="planning-outcome-status"
@@ -128,9 +130,8 @@ export function OutcomeCard({
 }
 
 /**
- * A card's status, when it waits or should start; in Parked, else its untouched days when Todoist
- * says. The deadline part comes first, since the line ends in an ellipsis where the card is
- * narrow; `spoken` is the line as shown, then the deadline's date for screen readers.
+ * A card's status, when it waits or should start. The deadline part comes first, since the line ends in an ellipsis
+ * where the card is narrow; `spoken` is the line as shown, then the deadline's date for screen readers.
  */
 function cardFacts({
   task,
@@ -138,19 +139,11 @@ function cardFacts({
   language,
   waitsFor,
   dependenciesDone,
-  untouched,
 }: Pick<OutcomeCardProps, 'task' | 'today' | 'language' | 'waitsFor'> & {
   dependenciesDone: boolean;
-  untouched: boolean;
 }) {
   const state = today ? cardState(task, today, waitsFor, dependenciesDone) : undefined;
-  let status: StatusParts = [];
-  if (today && state) status = cardStatus(task, state, today, language, waitsFor);
-  else if (untouched) {
-    // A parked card that waits still says so; otherwise its untouched days.
-    const line = untouchedText(task, language);
-    if (line) status = [{ text: line }];
-  }
+  const status: StatusParts = today && state ? cardStatus(task, state, today, language, waitsFor) : [];
   const dated = Boolean(task.deadline && state);
   const [first, second] = status;
   // The deadline part first: the line ends in an ellipsis where the card is narrow.
@@ -167,18 +160,28 @@ function cardFacts({
 /** The parts of a card's status line. */
 type StatusParts = ReturnType<typeof cardStatus>;
 
-/** A card's step counts: all of its steps, and those planned this week. */
+/**
+ * A card's steps as the Mac's card says them: No steps yet (Area not set while it has no area), else how many, and
+ * how many of them are planned this week once any are.
+ */
 function stepCounts(
   task: OutcomeCardProps['task'],
   tasks: OutcomeCardProps['tasks'],
   scheduledIds: OutcomeCardProps['scheduledIds'],
   language: OutcomeCardProps['language'],
+  noArea: boolean,
 ): string {
   const steps = outcomeSteps(task, tasks);
+  const zh = language === 'zh';
+  // An outcome with nothing left to schedule; one with no steps of its own is its own only step.
+  if (steps.length === 0) {
+    if (noArea) return zh ? '未设范围' : 'Area not set';
+    return zh ? '还没有步骤' : 'No steps yet';
+  }
   const planned = steps.filter((step) => scheduledIds.has(step.id)).length;
-  return language === 'zh'
-    ? `${steps.length} 个步骤 · 已安排 ${planned}`
-    : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`;
+  const count = zh ? `${steps.length} 个步骤` : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;
+  if (!planned) return count;
+  return zh ? `${count} · 已安排 ${planned}` : `${count} · ${planned} planned`;
 }
 
 /** One part of a card's status: its text, a quoted title, and the days past a deadline. */
@@ -222,6 +225,7 @@ interface Props {
 const PARKED_SHOWN = 3;
 
 // feature: plan.board
+// ui: plan/lanes
 /**
  * Parked and the four stage lanes. Ready tasks surface in Parked: a drag into a stage
  * also marks them in progress, as Start does. A manually parked task leaves its parked flag behind
@@ -744,7 +748,6 @@ function DraggableOutcome({
         pending={pending}
         waitsFor={waitsFor}
         dependenciesDone={dependenciesDone}
-        untouched={lane === 'parked'}
         onClick={() => editTask(task)}
       />
       <CompleteTaskButton

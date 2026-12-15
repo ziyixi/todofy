@@ -27,6 +27,7 @@ struct DateField: View {
         Button {
             open()
         } label: {
+            // ui: date.panel/field
             HStack(spacing: 6) {
                 if date.isEmpty {
                     Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.tick)
@@ -61,12 +62,11 @@ struct DateField: View {
         return text
     }
 
+    /// The web's dateColor, for a date and a deadline alike: overdue red, today green, tomorrow violet, later purple.
+    /// Days ahead take cool colours, so none of them looks like an overdue one.
     private var color: Color {
-        if deadline { return date < model.today ? Palette.tasksOverdue : Palette.tasksDeadline }
-        if date < model.today { return Palette.tasksOverdue }
-        if date == model.today { return Palette.tasksGreen }
-        if date == TaskDates.shift(model.today, days: 1) { return Palette.tasksAmber }
-        return Palette.fg
+        // ui: date.panel/tones
+        Theme.tone(UiSpec.dateTone(date, today: model.today, place: .field))
     }
 
     private func open() {
@@ -120,7 +120,7 @@ struct DatePanel: View {
         _customTime = State(initialValue: !value.time.isEmpty && !DatePanel.presets.contains(value.time))
     }
 
-    static let presets = ["09:00", "12:00", "14:00", "18:00"]
+    static let presets = UiSpec.datePanelTimes
 
     var body: some View {
         // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
@@ -134,6 +134,7 @@ struct DatePanel: View {
         let today = model.today
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
+            // ui: date.panel/input
             KitTextField(prompt: deadline ? "Type a deadline, like Dec 18" : "Type a date, like next fri", text: $text,
                          icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
@@ -142,6 +143,7 @@ struct DatePanel: View {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // ui: date.panel/shortcuts
             ForEach(quickDates(today), id: \.title) { choice in
                 KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date),
                            checked: value.date == choice.date) {
@@ -186,9 +188,9 @@ struct DatePanel: View {
         let weekday = TaskDates.weekday(today)
         return [
             Quick(title: "Today", date: today, icon: "sun.max", color: Palette.tasksGreen),
-            Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksAmber),
+            Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksViolet),
             Quick(title: "This weekend", date: TaskDates.shift(today, days: (6 - weekday + 7) % 7), icon: "sofa", color: Palette.tasksBlue),
-            Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksViolet),
+            Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksPurple),
         ]
     }
 
@@ -219,6 +221,7 @@ struct DatePanel: View {
         .padding(.bottom, 6)
     }
 
+    // ui: date.panel/time
     private var timeRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -329,6 +332,7 @@ struct DatePanel: View {
     }
 }
 
+// ui: date.panel/month
 /// A month of days, Sunday first: the chosen day filled with the accent, today ringed, other months' days faint.
 struct MonthGrid: View {
     let month: String
@@ -410,6 +414,7 @@ private struct DayCell: View {
     }
 }
 
+// ui: date.panel/repeat
 /// The repeat rule (RecurrencePicker) over Recurrence.read/write, the model the web uses: a frequency select, the
 /// interval, weekdays, month and day, and counting from completion.
 struct RepeatEditor: View {

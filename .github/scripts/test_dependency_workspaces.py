@@ -52,9 +52,10 @@ class DependencyWorkspaces(unittest.TestCase):
                             "workspace:*" if dependency in package_names else "catalog:",
                         )
                         if spec == "catalog:":
+                            # An exact version, or an npm alias to one (TypeScript 7 beside the 6.0 API).
                             self.assertRegex(
                                 workspace["catalog"][dependency],
-                                r"^\d+\.\d+\.\d+(?:-[\w.-]+)?$",
+                                r"^(?:npm:(?:@[\w.-]+/)?[\w.-]+@)?\d+\.\d+\.\d+(?:-[\w.-]+)?$",
                             )
         lock = yaml.safe_load((ROOT / "pnpm-lock.yaml").read_text())
         self.assertEqual(set(lock["importers"]), members | {"."})

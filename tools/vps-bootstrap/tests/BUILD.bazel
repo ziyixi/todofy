@@ -59,6 +59,36 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_converge",
+    srcs = ["test_converge.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/bazel/python:test_cli_bin",
+        "//tools/vps-bootstrap:python_sources",
+    ],
+    env = {
+        "BAZEL_COPY_WORKSPACE": "1",
+        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
+    },
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_converge"],
+    deps = [
+        "//tools/vps-bootstrap:binaries",
+        "//tools/vps-bootstrap:cluster",
+        "//tools/vps-bootstrap:config",
+        "//tools/vps-bootstrap:connector_upgrade",
+        "//tools/vps-bootstrap:converge",
+        "//tools/vps-bootstrap:node_address",
+        "//tools/vps-bootstrap:observer_policy",
+        "//tools/vps-bootstrap:prepare",
+        "//tools/vps-bootstrap:recover",
+    ],
+)
+
+unittest_test(
     name = "test_node_address",
     srcs = ["test_node_address.py"],
     data = [
@@ -200,6 +230,7 @@ test_suite(
         ":test_binaries",
         ":test_bootstrap",
         ":test_connector_upgrade",
+        ":test_converge",
         ":test_node_address",
         ":test_observer_policy",
         ":test_reader",

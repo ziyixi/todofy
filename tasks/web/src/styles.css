@@ -149,6 +149,11 @@ kbd {
   min-width: 0;
   padding: 34px 44px;
 }
+/* ui: focus/mini-timer — a session's bar floats over the foot of every page, as the Mac's, so the page keeps room
+   below its last row. */
+.main-content:has(.plus-root-background .plus-timer-bar) {
+  padding-bottom: 96px;
+}
 .list-view,
 .catalog-view {
   width: min(100%, 880px);
@@ -408,6 +413,9 @@ h1 {
   align-items: center;
   gap: 9px;
   border-bottom: 1px solid var(--pc-border);
+}
+.task-group-heading[data-overdue] {
+  color: var(--tasks-overdue);
 }
 .task-group-heading span {
   font-weight: 400;
@@ -756,6 +764,12 @@ h1 {
 .catalog-heading h2 {
   margin-right: auto;
   font-size: 15px;
+}
+.catalog-heading .catalog-count {
+  margin-left: 6px;
+  color: var(--subtle);
+  font-size: 11px;
+  font-weight: 400;
 }
 .catalog-row {
   display: flex;

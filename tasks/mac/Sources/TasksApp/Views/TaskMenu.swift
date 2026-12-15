@@ -16,6 +16,7 @@ enum TaskMenu {
 
     static func confirmDelete(_ task: TaskItem, model: AppModel) {
         let step = task.kind == "step"
+        // ui: task.menu/delete
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
                                 message: step ? "“\(task.title)” will be deleted." : "“\(task.title)” and its subtasks will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
@@ -42,17 +43,20 @@ struct TaskMenuPanel: View {
         let priority = task.priority == 0 ? 4 : task.priority
         KitMenuPanel(width: 256) {
             // feature: task.menu.schedule
+            // ui: task.menu/captions
             KitMenuCaption(title: "Date")
             HStack(spacing: 0) {
                 dateButton("sun.max", Palette.tasksGreen, "Today", today, due: due)
-                dateButton("sunrise", Palette.tasksAmber, "Tomorrow", TaskDates.shift(today, days: 1), due: due)
+                dateButton("sunrise", Palette.tasksViolet, "Tomorrow", TaskDates.shift(today, days: 1), due: due)
                 dateButton("sofa", Palette.tasksBlue, "Next weekend", Vocabulary.nextWeekend(today), due: due)
-                dateButton("calendar.badge.plus", Palette.tasksViolet, "Next week", Vocabulary.nextWeek(today), due: due)
+                dateButton("calendar.badge.plus", Palette.tasksPurple, "Next week", Vocabulary.nextWeek(today), due: due)
+                // ui: task.menu/dates
                 dateButton("nosign", Palette.subtle, "No date", "", due: due)
                 KitStripButton(icon: "ellipsis", color: Palette.muted, help: "More dates…") { moreDates() }
             }
             .padding(.horizontal, 4)
             // feature: task.menu.priority
+            // ui: task.menu/priority
             KitMenuCaption(title: "Priority")
             HStack(spacing: 4) {
                 ForEach(1...4, id: \.self) { value in
@@ -71,11 +75,13 @@ struct TaskMenuPanel: View {
                 overlays.close()
                 quickEdit()
             }
+            // ui: task.menu/items
             row("Open details", "arrow.up.forward.square") {
                 overlays.close()
                 Task { await model.openTask(task.id) }
             }
             // feature: task.menu.deadline
+            // ui: task.menu/deadline
             row(task.deadline.isEmpty ? "Add deadline…" : "Deadline", "flag.checkered",
                 detail: task.deadline.isEmpty ? "" : TaskDates.label(task.deadline, today: today)) { deadline() }
             row(task.completed ? "Reopen" : "Complete", task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle") {

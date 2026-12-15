@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Dropbox } from '../src/dropbox.ts';
 import type { Env } from '../src/env.ts';
-import type { OwnerContext } from '../src/owner.ts';
+import type { OwnerContext, OwnerDropbox } from '../src/owner.ts';
 import { Quota } from '../src/quota.ts';
 import { beginScan } from '../src/scan.ts';
 import { Store, type ClientRow, type Connection } from '../src/store.ts';
@@ -53,6 +53,12 @@ export function ownerParts(
     backup: { storage: { kv: { get: () => undefined } } as never, bucket: undefined },
     restoreBackup: () => Promise.resolve({ ok: false, code: 'backup_not_found' }),
   };
+}
+
+/** The owner API's provider for a test that never reaches it: every call rejects. */
+export function unreachedDropbox(): OwnerDropbox {
+  const unreached = () => Promise.reject(new Error('this synthetic owner test does not reach Dropbox'));
+  return { space: unreached, connect: unreached, disconnect: unreached };
 }
 
 /** The SQL a store of sqliteStore runs on (Store keeps it private). */

@@ -47,7 +47,11 @@ async function openTask(page: Page, id: string, kind = 'task') {
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  if (kind !== 'step') await expect(kitSelect(dialog, 'Planning stage')).toBeEnabled();
+  // Wait for the loaded editor; Stage itself stays off while the task is Quick.
+  if (kind !== 'step')
+    await expect(
+      dialog.getByRole('group', { name: 'Execution', exact: true }).getByRole('button').first(),
+    ).toBeEnabled();
   return dialog;
 }
 
@@ -121,8 +125,8 @@ test('parent editors keep subtasks and executable steps separate and can delete 
   expect((await request.get(`/api/tasks/v1/tasks/${step.id}`)).status()).toBe(404);
   expect((await savedTask(request, parent.id)).title).toBe(parent.title);
   await page.reload();
-  await expect(subtasks.locator('h3 > span')).toHaveText('0/0');
-  await expect(steps.locator('h3 > span')).toHaveText('0/0');
+  await expect(subtasks.locator('h3 > span')).toHaveText('None');
+  await expect(steps.locator('h3 > span')).toHaveText('None');
   await expect(subtasks.getByRole('button', { name: subtaskTitle, exact: true })).toHaveCount(0);
   await expect(steps.getByRole('button', { name: stepTitle, exact: true })).toHaveCount(0);
 });
@@ -186,8 +190,9 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
     name: 'Duration (minutes)',
     exact: true,
   });
-  const timeOptions = dialog.getByRole('button', {
-    name: 'Time options',
+  // The date panel's time row: the shared times and Other.
+  const timeOptions = dialog.getByRole('group', {
+    name: 'Preset times',
     exact: true,
   });
   const save = dialog.getByRole('button', {
@@ -213,7 +218,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await expect(estimate).toHaveValue('45');
   await date.click();
   await expect(timeOptions).toBeVisible();
-  await timeOptions.click();
+  await timeOptions.getByRole('button', { name: 'Other', exact: true }).click();
   await fillTime(dialog, '14:15');
   await dialog.locator('.schedule-popup').press('Escape');
   await save.click();
@@ -272,17 +277,13 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   const date = dialog.getByRole('button', { name: 'Date', exact: true });
   await date.click();
   await expect(timeField(dialog)).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Time options', exact: true })).toHaveCount(0);
-  const repeatOptions = dialog.getByRole('button', {
-    name: 'Repeat options',
-    exact: true,
-  });
-  await expect(repeatOptions).toHaveAttribute('aria-expanded', 'false');
-  await expect(repeatOptions).toHaveText('Repeat');
-  await expect(kitSelect(dialog, 'Repeat')).toHaveCount(0);
-  await repeatOptions.click();
+  await expect(dialog.getByRole('group', { name: 'Preset times', exact: true })).toHaveCount(0);
+  // Repeat is open under the month, as on the Mac; the date field shows the rule after the date.
+  const repeatRule = date.locator('.property-repeat');
+  await expect(selectValue(dialog, 'Repeat')).toHaveText('Does not repeat');
+  await expect(repeatRule).toHaveCount(0);
   await pick(dialog, 'Repeat', 'Weekly');
-  const completionAnchor = dialog.getByRole('checkbox', {
+  const completionAnchor = dialog.getByRole('switch', {
     name: 'Count from completion',
     exact: true,
   });
@@ -311,35 +312,28 @@ test('repeat controls save calendar rules while only steps expose a clock time',
   expect((await savedTask(request, task.id)).recurrence).toBe('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR');
   // Closing the editor removes its task link, so reopen the task from a fresh page.
   await openTask(page, task.id);
+  await expect(repeatRule).toHaveText('Every 2 weeks');
   await date.click();
-  await expect(repeatOptions).toHaveAttribute('aria-expanded', 'false');
-  await expect(repeatOptions).toHaveText('Every 2 weeks');
-  await expect(kitSelect(dialog, 'Repeat')).toHaveCount(0);
-  await repeatOptions.click();
   await expect(selectValue(dialog, 'Repeat')).toHaveText('Weekly');
   await expect(dialog.getByRole('spinbutton', { name: 'Repeat interval', exact: true })).toHaveValue('2');
   await expect(day('Monday')).toHaveAttribute('aria-pressed', 'true');
   await expect(day('Friday')).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('checkbox', { name: 'Count from completion', exact: true }).check();
+  await completionAnchor.click();
+  await expect(completionAnchor).toBeChecked();
   await expect(day('Monday')).toHaveCount(0);
   await date.click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect((await savedTask(request, task.id)).recurrence).toBe('every! 2 weeks');
   await openTask(page, task.id);
+  await expect(repeatRule).toHaveText('Every 2 weeks · after completion');
   await date.click();
-  await expect(repeatOptions).toHaveText('Every 2 weeks · after completion');
-  await repeatOptions.click();
-  await expect(
-    dialog.getByRole('checkbox', {
-      name: 'Count from completion',
-      exact: true,
-    }),
-  ).toBeChecked();
-  await dialog.getByRole('checkbox', { name: 'Count from completion', exact: true }).uncheck();
+  await expect(completionAnchor).toBeChecked();
+  await completionAnchor.click();
+  await expect(completionAnchor).not.toBeChecked();
   await pick(dialog, 'Repeat', 'Monthly');
   await dialog.getByRole('spinbutton', { name: 'Repeat interval', exact: true }).fill('1');
-  await pick(dialog, 'Day of month', '30');
+  await pick(dialog, 'Day of month', 'Day 30');
   await date.click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -364,19 +358,19 @@ test('repeat controls save calendar rules while only steps expose a clock time',
     exact: true,
   });
   await stepDate.click();
-  const timeOptions = stepDialog.getByRole('button', {
-    name: 'Time options',
-    exact: true,
-  });
-  await expect(timeOptions).toHaveAttribute('aria-expanded', 'false');
-  await expect(timeOptions).toHaveText('Add time');
+  // The time row: the shared times and Other (a time field), the chosen time on the right.
+  const presets = stepDialog.getByRole('group', { name: 'Preset times', exact: true });
+  const shownTime = stepDialog.locator('.schedule-time .schedule-section-value');
+  const other = presets.getByRole('button', { name: 'Other', exact: true });
+  await expect(shownTime).toHaveText('No time');
   await expect(timeField(stepDialog)).toHaveCount(0);
-  await timeOptions.click();
+  await presets.getByRole('button', { name: '12:00', exact: true }).click();
+  await expect(shownTime).toHaveText('12:00');
+  await expect(presets.getByRole('button', { name: '12:00', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await other.click();
   await fillTime(stepDialog, '09:30');
-  await timeOptions.click();
-  await expect(timeField(stepDialog)).toHaveCount(0);
-  await expect(timeOptions).toHaveText('Time · 09:30');
-  await timeOptions.click();
+  await expect(shownTime).toHaveText('09:30');
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
   await expectTime(stepDialog, '09:30');
   const closeGeometry = await stepDate.evaluate(async (button) => {
     if (!(button instanceof HTMLButtonElement)) throw new Error('Date trigger is not a button');
@@ -400,10 +394,11 @@ test('repeat controls save calendar rules while only steps expose a clock time',
     };
   });
   expect(closeGeometry.after).toEqual(closeGeometry.before);
+  // Reopened, a time that is none of the shared ones comes back under Other.
   await stepDate.click();
-  await expect(timeOptions).toHaveAttribute('aria-expanded', 'false');
-  await expect(timeOptions).toHaveText('Time · 09:30');
-  await expect(timeField(stepDialog)).toHaveCount(0);
+  await expect(shownTime).toHaveText('09:30');
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expectTime(stepDialog, '09:30');
   await stepDate.click();
   await stepDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(stepDialog).not.toBeVisible();
@@ -487,12 +482,8 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await choose(page, stage, 'Committed');
   await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
   await dialog.getByRole('button', { name: 'No deadline', exact: true }).click();
-  const amount = dialog.getByRole('spinbutton', {
-    name: 'Start ahead amount',
-    exact: true,
-  });
-  await expect(amount).toBeDisabled();
-  await expect(amount).toHaveValue('');
+  // Start ahead only shows while there is a deadline, as on the Mac.
+  await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   const cleared = await savedTask(request, task.id);
@@ -508,8 +499,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await expect(dialog).not.toBeVisible();
   await openTask(page, task.id);
   await expect(stage.locator('.pc-select-value')).toHaveText('Committed');
-  await expect(amount).toBeDisabled();
-  await expect(amount).toHaveValue('');
+  await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
 });

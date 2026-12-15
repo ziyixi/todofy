@@ -44,7 +44,8 @@ Area: ci, rebuild
   通过；锁定的 Ruff 与 mypy 对改动文件无新问题。
 - 本机 `test_bazel_ci.py` 有 4 项私有截止时间用例失败，是 macOS 的 BSD 工具差异，与本改动无关（仅 macOS 失败；本分支未在 Linux 上运行，交 CI 覆盖）。
 - 演练本身（改写、查询、分片运行）只在 GitHub runner 上跑：本分支自己的 `New account drill` 运行即验收，墙钟时间取自该
-  分支运行：TBD from the branch run（目标 10 至 14 分钟；原单 job 的测试步骤约 23 分钟）。
+  分支运行：全部通过；计划 job 3 分钟，最长的分组（workerd-1）7.4 分钟，不排队时端到端约 11 分钟（目标 10 至 14 分钟；原单 job
+  的测试步骤约 23 分钟）。当时 runner 池已满，分组排队，整次运行墙钟 43 分钟。（合并后由主机 converge 分支补记。）
 
 ## 上线后检查
 

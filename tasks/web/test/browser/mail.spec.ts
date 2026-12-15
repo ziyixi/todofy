@@ -45,11 +45,14 @@ test('native mail creates no task until requested, replays a lost reply and dele
   ]);
   const fileBodies: Record<string, unknown>[] = [];
   const forbidden: string[] = [];
+  const timerReads: string[] = [];
   let delayRead = false;
   let finishRead: (() => void) | undefined;
   page.on('request', (sent) => {
-    // Mail reads neither Plan nor Focus to find mail.
-    if (/\/api\/tasks\/v1\/(?:plan(?:\?|$)|focus)/.test(sent.url())) forbidden.push(sent.url());
+    // Mail reads neither Plan nor Focus to find mail. The app's one timer read on load, which shows a running
+    // session's bar on every page, is counted apart.
+    if (/\/api\/tasks\/v1\/focusTimer(?:\?|$)/.test(sent.url())) timerReads.push(sent.url());
+    else if (/\/api\/tasks\/v1\/(?:plan(?:\?|$)|focus)/.test(sent.url())) forbidden.push(sent.url());
   });
   await page.route('**/api/mail/v1/mailItems?*', async (route) => {
     if (delayRead)
@@ -67,7 +70,9 @@ test('native mail creates no task until requested, replays a lost reply and dele
   });
   await page.goto('/#/mail');
   const first = page.locator('.native-mail-item').filter({ hasText: title });
-  await expect(first.getByRole('button', { name: 'Create task', exact: true })).toBeVisible();
+  // A closed row offers quick Create task and Delete in place of its day; the full actions are in the opened card.
+  await expect(first.getByRole('button', { name: `Create task from ${title}`, exact: true })).toBeAttached();
+  await expect(first.getByRole('button', { name: 'Create task', exact: true })).toHaveCount(0);
   expect(await search(request, title)).toEqual([]);
   await first.getByRole('button', { name: /^Synthetic native mail without a task/ }).click();
   await expect(first).toContainText('The full synthetic email summary.');
@@ -111,6 +116,7 @@ test('native mail creates no task until requested, replays a lost reply and dele
   expect((await readTodofy()).mail.map((mail) => mail.id)).toEqual([eventId]);
   expect((await request.get(`/api/tasks/v1/tasks/${linked.id}`)).status()).toBe(200);
   expect(forbidden).toEqual([]);
+  expect(timerReads).toHaveLength(1);
 });
 
 test('a definite mail conflict permits a fresh request after refresh, with the saved category', async ({
@@ -140,6 +146,7 @@ test('a definite mail conflict permits a fresh request after refresh, with the s
   await page.getByRole('option', { name: 'P2', exact: true }).click();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(settings).not.toBeVisible();
+  await page.getByRole('button', { name: /^Synthetic conflicting email/u }).click();
   const shortcut = page.getByRole('button', {
     name: `${labelTitle} · P2`,
     exact: true,

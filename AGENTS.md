@@ -64,6 +64,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   预算、流程或别的应用），既不静默也不顺手改：最终汇报末尾写「超出范围的建议」一节，每条一句建议，附依据和本次没做的原因，
   没有就写「无」。在 Claude 项目里运行的会话（线程与定时运行）把不是「无」的这一节用 `message_coordinator` 交给项目协调者，
   由它开线程或转告 owner；这不算问 owner，也不放宽任何写入范围。建议落进公开仓库或日志时同样只用泛称。
+- 这一节之后另写一行「规则候选：…」，多数时候是「无」：本次踩到或看到、一个检查本可拦下的坑，写一句规则、依据（哪个 PR、
+  哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；在 Claude 项目里运行的会话
+  同时随建议交给项目协调者。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后交 owner 挑，不直接写进规则登记。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。
   普通代码问题自行处理，区分已完成与受阻工作；不要要求把 token 或密码发到聊天。
 - 不覆盖其他 agent 或用户的变更；共享文件按内容合并，避免超长段落的 union merge 重复规则。
@@ -112,7 +115,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - 机器能判断的规则都写成检查，登记在 [tools/rules/rules.toml](tools/rules/rules.toml)：每条一个编号，写明执行它的检查、
   冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
-  再登记，再在这里引用编号。每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查。
+  再登记，再在这里引用编号。登记只收最重要、几个月不变的规则，条目不超过 `max_rules`：新规则只在 owner 交代的任务本身
+  需要它、或 owner 从规则巡检的候选里挑中时才加，超上限就在同一改动里删掉或并掉一条，上限只由 owner 改。
+  每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查；它也从「规则候选」、本周合并的 PR 与 CI 失败里
+  筛候选（踩过两次或出过一次事故、几个月不变、机器能判断），每周至多两条，连同该删的旧规则交 owner 挑，自己不增删规则。
 - 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
   两个各自改进的分支合并后 main 仍是绿的。登记的台账写入命令（`--write-baseline`、`ESLINT_SUPPRESSIONS=prune`）只降低
   计数、删去条目，从不升高或新增；`ESLINT_SUPPRESSIONS=all` 与 Ruff 的 `--write-baseline --all` 冻结全部现有问题，只在新开
@@ -138,7 +144,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
-- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）：功能两端都有 [规则 TASKS-PARITY]，同一界面两端一起改 [规则 TASKS-UI-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
 - 所有界面共用一套设计语言：网页控件出自组件库 `packages/ui-kit`（展示站 `ui/`），不新增浏览器自带的下拉框、日期框、
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。
@@ -193,6 +199,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
+  GitHub secrets 是 1Password 条目的副本：`config/github-secrets.toml` 列出每一个及其作用域，只由 Secrets sync 写入；
+  改值改 1Password 条目（`tools/github-secrets/put.py`），不在 GitHub 上改，在 GitHub 上改的会被改回 [规则 SECRETS]。
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
   `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
   `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。

@@ -153,15 +153,16 @@ it('keeps an open planning editor and its draft when execution changes, then reo
   });
   fireEvent.change(field, { target: { value: 'Synthetic unsaved step' } });
   const execution = () => within(within(dialog).getByRole('group', { name: 'Execution' }));
-  const quick = execution().getByRole<HTMLButtonElement>('button', { name: 'Quick' });
-  quick.focus();
-  fireEvent.click(quick);
-  await waitFor(() => expect(quick.getAttribute('aria-pressed')).toBe('true'));
-  await waitFor(() => expect(quick.disabled).toBe(false));
-  expect(execution().getByRole('button', { name: 'Quick' })).toBe(quick);
+  // Standalone keeps the commitment (Quick would clear it and take the card off the board).
+  const standalone = execution().getByRole<HTMLButtonElement>('button', { name: 'Standalone' });
+  standalone.focus();
+  fireEvent.click(standalone);
+  await waitFor(() => expect(standalone.getAttribute('aria-pressed')).toBe('true'));
+  await waitFor(() => expect(standalone.disabled).toBe(false));
+  expect(execution().getByRole('button', { name: 'Standalone' })).toBe(standalone);
   expect(within(dialog).getByRole('textbox', { name: 'Add steps' })).toBe(field);
   expect(field.value).toBe('Synthetic unsaved step');
-  expect(document.activeElement).toBe(quick);
+  expect(document.activeElement).toBe(standalone);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
   fireEvent.click(document.querySelector<HTMLButtonElement>('[data-outcome-id="release"]')!);
   const reopened = await screen.findByRole('dialog', {

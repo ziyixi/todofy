@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { GtdReportSchema, GtdTaskProgressSchema } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
@@ -80,7 +80,7 @@ it('keeps one period read while tabs change, with Routine separate and no mail c
   const view = render(<GtdPage {...props} />);
   await screen.findByText('Synthetic weekly outcome');
   expect(api.getGtdReport).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('progressbar', { name: 'Committed Tasks completion' })?.getAttribute('value')).toBe('5');
+  expect(screen.getByRole('progressbar', { name: 'Planned tasks completion' })?.getAttribute('value')).toBe('5');
   expect(screen.getByText('Synthetic routine').closest('details')?.open).toBe(false);
   expect(screen.queryByText(/Inbox open|Decide again|Review in Plan|Oldest in Inbox/)).toBeNull();
   view.rerender(<GtdPage {...props} selectedTab="completion" />);
@@ -156,8 +156,9 @@ it('does not fabricate a commitment rate for an old period with missing plan his
     }),
   );
   render(<GtdPage {...props} />);
-  await screen.findByText('Plan history is not available for this period');
-  expect(screen.queryByRole('progressbar', { name: 'Committed Tasks completion' })).toBeNull();
+  const totals = (await screen.findAllByLabelText('Completion totals')).at(-1)!;
+  expect(within(totals).getAllByRole('definition')[0]?.textContent).toBe('—');
+  expect(screen.queryByRole('progressbar', { name: 'Planned tasks completion' })).toBeNull();
   expect(screen.getByText('Tasks completed')).toBeTruthy();
 });
 
@@ -168,7 +169,7 @@ it("does not show a previous area's totals under a new area's toolbar when the r
   pick('GTD area', 'Personal');
   await screen.findByRole('alert');
   expect(screen.queryByRole('button', { name: 'Synthetic weekly outcome' })).toBeNull();
-  expect(screen.queryByText('Recorded time')).toBeNull();
+  expect(screen.queryByLabelText('Completion totals')).toBeNull();
 });
 
 it("keeps a Step's parent context without inventing the parent's completion status", async () => {
@@ -198,7 +199,7 @@ it('keeps empty, failed and retry states useful without a misleading zero comple
   );
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await screen.findByText('No planned or completed work in this period.');
-  expect(screen.queryByRole('progressbar', { name: 'Scheduled Steps completion' })).toBeNull();
+  expect(screen.queryByRole('progressbar', { name: 'Planned steps completion' })).toBeNull();
   expect(screen.queryByText('0% complete')).toBeNull();
 });
 

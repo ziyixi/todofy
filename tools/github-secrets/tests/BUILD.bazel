@@ -1,0 +1,23 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//tools/github-secrets:__subpackages__"])
+
+# A fake `op` and `gh` answer every command; the manifest is a synthetic one, and the repository's file is only loaded.
+unittest_test(
+    name = "test_sync",
+    srcs = ["test_sync.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_sync"],
+    deps = ["//tools/github-secrets:tools"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_sync"],
+)
+
+source_audit_files(patterns = ["*"])

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
+import { WeeklyGoals } from '../src/WeeklyGoals';
 import { TaskBreadcrumb } from '../src/TaskBreadcrumb';
 import { DEFAULT_PLAN_VIEW, mergePlanView, type PlanViewPatch, type PlanViewState } from '../src/plan-view-state';
 import { createPrototype } from './fixture';
@@ -23,6 +24,16 @@ async function props(): Promise<PlanViewProps> {
     completeTask: vi.fn(),
     completeReview: vi.fn(),
   };
+}
+/** What the bets' meters say, Work then Personal, for the plan PlanView shows. */
+function commitMeters(data: PlanViewProps) {
+  const { container } = render(
+    <WeeklyGoals plan={data.plan} language="en" busy={false} run={vi.fn()} actions={data.actions} />,
+  );
+  const meters = within(container);
+  return ['Work', 'Personal'].map((area) =>
+    meters.getByRole('meter', { name: `${area} commitments` }).getAttribute('aria-valuetext'),
+  );
 }
 function openWeek() {
   fireEvent.click(screen.getByRole('tab', { name: /^Week$/u }));
@@ -72,7 +83,8 @@ it('opens Review with four real stages and keeps an unplanned task outside the c
     }),
   ).toBeTruthy();
   expect(screen.queryByText('Independent unplanned task')).toBeNull();
-  expect(screen.getByText('3/5 work · 1/3 personal')).toBeTruthy();
+  // Each bet above the board counts its area's commitments against the week's slots, as the Mac's bets do.
+  expect(commitMeters(data)).toEqual(['3 of 5', '1 of 3']);
 });
 
 it('expands one commitment into its real recursive leaf steps without absorbing an independent child stage', async () => {
@@ -125,7 +137,8 @@ it('keeps week navigation usable during a save without changing the current comm
   fireEvent.click(next);
   expect(data.onWeekChange).toHaveBeenNthCalledWith(1, '2026-10-04');
   expect(data.onWeekChange).toHaveBeenNthCalledWith(2, '2026-10-18');
-  expect(screen.getByText('3/5 work · 1/3 personal')).toBeTruthy();
+  // Each bet above the board counts its area's commitments against the week's slots, as the Mac's bets do.
+  expect(commitMeters(data)).toEqual(['3 of 5', '1 of 3']);
 });
 
 it('distinguishes two planning outcomes under the same project and keeps queued tasks Plan does not list', async () => {
@@ -376,7 +389,7 @@ it('folds Committed to its heading line and keeps the runway line and Next steps
   expect(selected.classList.contains('is-selected')).toBe(true);
   // With nothing selected, folded Week says where to choose one.
   fireEvent.click(within(filter).getByRole('tab', { name: 'Personal' }));
-  expect(screen.getByText('Choose an outcome above to arrange its next steps.')).toBeTruthy();
+  expect(screen.getByText('Choose an outcome on the left to arrange its next steps.')).toBeTruthy();
   fireEvent.click(toggle);
   expect(screen.getByText('Expand Committed to choose an outcome.')).toBeTruthy();
 });

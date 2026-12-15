@@ -1,9 +1,18 @@
-import { useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { DragDropProvider, DragOverlay, useDragOperation } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { pointerIntersection } from '@dnd-kit/collision';
-import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
+import { ChevronDown, ChevronRight, GripVertical, Trash2 } from 'lucide-react';
 import { displayedTitle, effectiveArea, formattedMinutes, hasPlanningFlag, taskIndex } from './domain';
 import { AddStep } from './AddStep';
 import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
@@ -116,45 +125,52 @@ export function PlanningWeek(props: Props) {
         <span id={hintId} hidden>
           {dragInstructions(language)}
         </span>
-        <CommitmentHeading {...props} committed={committed} selected={selected} gridId={gridId} />
-        <div id={gridId} className="planning-commitment-grid" hidden={folded}>
-          {shown.map((task, index) => (
-            <Commitment
-              key={task.id}
-              task={task}
-              index={index}
-              position={positions.get(task.id) ?? index}
-              plan={plan}
-              scheduledIds={scheduledIds}
-              language={language}
-              busy={busy}
-              pending={pending?.has(pendingTask(task.id)) ?? false}
-              selected={selected?.id === task.id}
-              dragHint={hintId}
-              // A click (or Enter) selects, and on the selected card changes nothing, its open
-              // Add steps input included; a double-click opens it.
-              onSelect={() => {
-                if (selected?.id !== task.id) props.onSelect(task.id);
-              }}
-              editTask={editTask}
-              completeTask={completeTask}
-            />
-          ))}
+        {/* ui: plan/week.committed — as on the Mac: the Committed list on the left, the chosen one's Next steps on
+            the right. */}
+        <div className="planning-week-top">
+          <div className="planning-committed">
+            <CommitmentHeading {...props} committed={committed} selected={selected} gridId={gridId} />
+            <div id={gridId} className="planning-commitment-grid" hidden={folded}>
+              {shown.map((task, index) => (
+                <Commitment
+                  key={task.id}
+                  task={task}
+                  index={index}
+                  position={positions.get(task.id) ?? index}
+                  plan={plan}
+                  scheduledIds={scheduledIds}
+                  language={language}
+                  busy={busy}
+                  pending={pending?.has(pendingTask(task.id)) ?? false}
+                  selected={selected?.id === task.id}
+                  dragHint={hintId}
+                  // A click (or Enter) selects, and on the selected card changes nothing, its open
+                  // Add steps input included; a double-click opens it.
+                  onSelect={() => {
+                    if (selected?.id !== task.id) props.onSelect(task.id);
+                  }}
+                  editTask={editTask}
+                  completeTask={completeTask}
+                />
+              ))}
+            </div>
+          </div>
+          {selected ? (
+            <StepTray {...props} selected={selected} steps={steps} hintId={hintId} />
+          ) : (
+            <p className="planning-step-tray-empty">
+              {folded
+                ? words(language).expandToChoose
+                : language === 'zh'
+                  ? '选择左边的事项，安排它的小步骤。'
+                  : 'Choose an outcome on the left to arrange its next steps.'}
+            </p>
+          )}
         </div>
-        {selected ? (
-          <StepTray {...props} selected={selected} steps={steps} hintId={hintId} />
-        ) : (
-          <p className="planning-step-tray-empty">
-            {folded
-              ? words(language).expandToChoose
-              : language === 'zh'
-                ? '选择上面的事项，安排它的小步骤。'
-                : 'Choose an outcome above to arrange its next steps.'}
-          </p>
-        )}
         <QuickTasks
           tasks={quickTray(plan, currentDate, days, steps)}
           planTasks={plan.tasks}
+          timezone={plan.timezone}
           timer={timer}
           language={language}
           busy={busy}
@@ -237,6 +253,7 @@ function useWeekDrop(
     )
       refocus(moving.task.id);
   }
+  // feature: plan.steps.reorder
   // A step dropped on a sibling takes its place; its sortable accepts no other step.
   function dropOnSibling(source: StepDrag, target: WeekTarget) {
     if (
@@ -450,20 +467,26 @@ function StepTray({
             dragHint={hintId}
             editTask={editTask}
             completeTask={completeTask}
+            deleteStep={(requestId) =>
+              void run(() => actions.deleteTask(task, requestId), { pending: [pendingTask(task.id)] })
+            }
           />
         ))}
-        {/* Keyed by the commitment: another one's selection closes it and drops the draft. */}
-        <AddStep
-          key={selected.id}
-          outcome={selected}
-          open={addingStep === selected.id}
-          onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
-          busy={busy}
-          run={run}
-          actions={actions}
-          tasks={plan.tasks}
-          language={language}
-        />
+        {/* Keyed by the commitment: another one's selection closes it and drops the draft. A Standalone or Quick
+            commitment is one action of its own, so it takes no new steps. */}
+        {!hasPlanningFlag(selected, 'task') && (
+          <AddStep
+            key={selected.id}
+            outcome={selected}
+            open={addingStep === selected.id}
+            onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
+            busy={busy}
+            run={run}
+            actions={actions}
+            tasks={plan.tasks}
+            language={language}
+          />
+        )}
       </div>
     </section>
   );
@@ -669,6 +692,7 @@ function TrayStepMeta({ task, language, plannedOn }: { task: PlanningTask; langu
   );
 }
 
+// ui: plan/steps.order
 /**
  * One next step: a drag into a day plans it there, and one onto a sibling (the same parent and
  * project) puts it in that place in Todoist's order. A fixed 60px card: one line of title, whose
@@ -690,6 +714,7 @@ function TrayStep({
   dragHint,
   editTask,
   completeTask,
+  deleteStep,
 }: {
   task: PlanningTask;
   /** The plan's tasks, which give the step its area. */
@@ -708,6 +733,8 @@ function TrayStep({
   dragHint: string;
   editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
+  /** Deletes the step under this request ID (one per question asked). */
+  deleteStep: (requestId: string) => void;
 }) {
   const timing = timer?.taskId === task.id;
   const title = displayedTitle(task.title);
@@ -766,6 +793,7 @@ function TrayStep({
         <TrayStepMeta task={task} language={language} plannedOn={plannedOn} />
       </button>
       {pending && <PendingMark language={language} />}
+      <TrayStepDelete task={task} language={language} locks={[busy, pending, timing]} onDelete={deleteStep} />
       <CompleteTaskButton
         task={task}
         language={language}
@@ -773,5 +801,73 @@ function TrayStep({
         onComplete={() => completeTask(task)}
       />
     </article>
+  );
+}
+
+// feature: plan.steps.delete
+/**
+ * A next step's Delete: a bin shown on the card's hover or focus, asked once more in place over the card, as the
+ * step editor asks. Escape or Cancel keeps the step.
+ */
+function TrayStepDelete({
+  task,
+  language,
+  locks,
+  onDelete,
+}: {
+  task: PlanningTask;
+  language: Language;
+  /** Another write, this step's own, or its running session: any one holds Delete. */
+  locks: boolean[];
+  onDelete: (requestId: string) => void;
+}) {
+  const text = words(language);
+  const busy = locks.some(Boolean);
+  const title = displayedTitle(task.title);
+  const [confirming, setConfirming] = useState(false);
+  const request = useRef('');
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) cancel.current?.focus();
+  }, [confirming]);
+  const cancelOnEscape = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setConfirming(false);
+  };
+  if (!confirming)
+    return (
+      <button
+        className="plus-icon planning-step-delete"
+        aria-label={`${text.deleteStep}${language === 'zh' ? '：' : ': '}${title}`}
+        title={text.deleteStep}
+        disabled={busy}
+        onClick={() => {
+          request.current = crypto.randomUUID();
+          setConfirming(true);
+        }}
+      >
+        <Trash2 size={14} />
+      </button>
+    );
+  return (
+    <div className="planning-step-delete-confirm" role="group" aria-label={text.deleteStep}>
+      <span>{text.confirmDeleteStep(title)}</span>
+      <button ref={cancel} className="plus-button" onClick={() => setConfirming(false)} onKeyDown={cancelOnEscape}>
+        {text.cancel}
+      </button>
+      <button
+        className="plus-button plus-step-delete"
+        disabled={busy}
+        onClick={() => {
+          setConfirming(false);
+          onDelete(request.current);
+        }}
+        onKeyDown={cancelOnEscape}
+      >
+        {text.delete}
+      </button>
+    </div>
   );
 }

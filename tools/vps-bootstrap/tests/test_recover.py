@@ -272,6 +272,8 @@ class CurrentRecovery(unittest.TestCase):
         with (
             patch.object(recover.host, "write_file") as write,
             patch.object(recover, "command") as command,
+            # No converge marker: resolved, since host.real_path refuses a path reached through a symlink.
+            patch.object(recover, "CONVERGE_MARKER", self.base.resolve() / "personal-cloud-converge.json"),
             self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"),
         ):
             recover.host_services(self.bundle, other)

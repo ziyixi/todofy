@@ -13,6 +13,7 @@ import { Check, Trash2 } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
 import { api, describeError } from '../api';
 import { Dialog } from './Dialog';
+import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
 import { DeleteChoice } from './DeleteChoice';
 import { TaskFields } from './TaskFields';
 import { TaskChildren } from './TaskChildren';
@@ -110,6 +111,11 @@ interface TaskDialogProps {
   ) => Promise<Task>;
   onDelete: (task: Task) => Promise<void>;
   onOpen: (id: string) => void;
+  /** Back to the task this one was opened from, when there is one. */
+  onBack?: () => void;
+  /** More actions: a copy of the saved task, and its link on the clipboard. */
+  onDuplicate?: (task: Task) => void;
+  onCopyLink?: (task: Task) => void;
   onComplete: (task: Task) => Promise<string | undefined>;
   /** A write the dialog sent itself (a child, a step, a dependency): the host reads again. */
   onChildAdded: () => void;
@@ -444,12 +450,15 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
       <TaskPlanningFields
         value={planning.draft}
         onChange={planning.patch}
-        onExecutionChange={planning.setExecution}
+        onExecutionChange={(mode) => planning.setExecution(mode, currentTask)}
         disabled={busy || Boolean(currentTask?.completed)}
+        effort={draft.effort}
+        onEffortChange={(effort) => patch('effort', effort)}
         goal={
           <GoalPicker
             value={draft.keyResultId ?? ''}
             title={goalTitle}
+            placeholder="None"
             onOpenGoal={onClose}
             disabled={busy || Boolean(currentTask?.completed)}
             onChange={(id, title) => {
@@ -504,6 +513,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
   );
 }
 
+// ui: task.details/step
 /** The task's fields, with its planning, children and dependencies below them. */
 function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialogProps }) {
   const { displayTask, draft, busy, schedule, paste, planning } = dialog;
@@ -524,8 +534,8 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       setDate={schedule.setDate}
       setTime={schedule.setTime}
       finish={dialog.finish}
-      onOpen={props.onOpen}
       onTitlePaste={paste.pasteTitles}
+      isStep={dialog.isStep && Boolean(displayTask)}
       executable={dialog.executable}
       leadDays={planning.draft.leadDays}
       onLeadChange={(value) => planning.patch('leadDays', value)}
@@ -645,11 +655,17 @@ function DeleteConfirm({
   );
 }
 
+/** The dialog's look: a saved task's or step's details, or a new task in the same two columns. */
+function dialogClass(saved: boolean, isStep: boolean) {
+  if (!saved) return 'task-dialog task-detail-dialog new-task-dialog';
+  return `task-dialog task-detail-dialog${isStep ? ' step-detail-dialog' : ''}`;
+}
+
 // feature: task.details
 export function TaskDialog(props: TaskDialogProps) {
   const { task, onClose } = props;
   const dialog = useTaskDialog(props);
-  const { busy, error, displayTask, isStep, paste } = dialog;
+  const { busy, error, displayTask, isStep, paste, draft } = dialog;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(confirmDelete, busy, () =>
     setConfirmDelete(false),
@@ -662,7 +678,26 @@ export function TaskDialog(props: TaskDialogProps) {
     <Dialog
       title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
       onClose={onClose}
-      className={displayTask ? 'task-dialog task-detail-dialog' : 'task-dialog quick-add-dialog'}
+      className={dialogClass(Boolean(displayTask), isStep)}
+      heading={
+        <TaskDialogHeading
+          task={displayTask}
+          draft={draft}
+          catalog={props.catalog}
+          onOpen={props.onOpen}
+          onBack={props.onBack}
+        />
+      }
+      actions={
+        displayTask && (
+          <TaskDialogMore
+            isStep={isStep}
+            onDuplicate={props.onDuplicate && (() => props.onDuplicate?.(displayTask))}
+            onCopyLink={props.onCopyLink && (() => props.onCopyLink?.(displayTask))}
+            onDelete={() => setConfirmDelete(true)}
+          />
+        )
+      }
     >
       {error && (
         <p className="error-message" role="alert">

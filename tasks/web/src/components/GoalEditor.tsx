@@ -262,6 +262,7 @@ function KeyResultFields({
 }
 
 // feature: goals.edit
+// ui: goals/editor
 /** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
 export function GoalEditor(props: EditorProps) {
   const { objectives, objective, keyResult, kind, onClose, onSaved } = props;

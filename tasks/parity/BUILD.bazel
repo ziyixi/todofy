@@ -22,6 +22,34 @@ py_test(
     main = "check_features.py",
 )
 
+# The two clients' screens move together (rule TASKS-UI-PARITY): ui.toml names each screen's files and elements in
+# both clients, ui_lock.json their fingerprints; a screen whose files changed in one client only fails until the other
+# follows or the lock records why, and an element a client lacks is a todo that only shrinks (ui_todo_baseline.json).
+py_test(
+    name = "check_ui_test",
+    srcs = ["check_ui.py"],
+    data = [
+        "ui.toml",
+        "ui_lock.json",
+        "ui_todo_baseline.json",
+        "//packages/planning-ui/src:source_audit_files",
+        "//tasks/mac:sources",
+        "//tasks/web/src:application_sources_srcs",
+    ],
+    legacy_create_init = False,
+    main = "check_ui.py",
+)
+
+py_test(
+    name = "check_ui_self_test",
+    srcs = [
+        "check_ui.py",
+        "check_ui_test.py",
+    ],
+    legacy_create_init = False,
+    main = "check_ui_test.py",
+)
+
 # Synthetic cases for the check: --write-baseline drops done todos and never adds one.
 py_test(
     name = "check_features_unit_test",
@@ -60,6 +88,8 @@ test_suite(
     tests = [
         ":check_features_test",
         ":check_features_unit_test",
+        ":check_ui_self_test",
+        ":check_ui_test",
         ":undo_plan_sync_test",
     ],
 )

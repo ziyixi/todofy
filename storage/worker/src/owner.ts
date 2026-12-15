@@ -46,9 +46,12 @@ import { storedScan, type Scan, type Totals } from './scan.ts';
 import type { ClientRow, FailureRow, Store, UsageRow } from './store.ts';
 import { DAY_MS, OPERATIONS, OUTCOMES, utcDay } from './usage.ts';
 
+/** What the owner API asks the provider: its space, and to connect or disconnect. */
+export type OwnerDropbox = Pick<Dropbox, 'space' | 'connect' | 'disconnect'>;
+
 export interface OwnerContext {
   readonly store: Store;
-  readonly dropbox: Dropbox;
+  readonly dropbox: OwnerDropbox;
   readonly quota: Quota;
   readonly cleanup: Pick<Cleanup, 'batches'>;
   readonly redirectUri: string;
