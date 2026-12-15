@@ -29,8 +29,9 @@ same record; changing its body conflicts. An unfinished operation blocks another
 (`Store.accepted_targets`) before the ledger accepts it; another source, or none yet, is `RELEASE_BASE_CHANGED`.
 Resume
 requires the exact current etag and an independently deduplicated UUID; the controller makes the same resume itself
-after the declared retry time (see "Convergence"). [release-ledger-v1](../../../../contracts/release-ledger-v1/README.md) states these rules in
-Lean, proves at most one release is ever unfinished and the deployed release never moves back, and
+after the declared retry time (see "Convergence"). [release-ledger-v2](../../../../contracts/release-ledger-v2/README.md) states these rules in
+Lean, proves at most one release is ever unfinished, the deployed release never moves back to an older one and a
+release goes back at most once, only to what its workloads deploy, and
 `platform/tests/deployment/test_release_ledger_contract.py` replays its traces on the store.
 
 The durable checkpoints are:
@@ -62,7 +63,7 @@ The durable checkpoints are:
 
 Active checkpoints recover after process replacement. Each effect is either idempotent or checked
 through its durable upstream identity. Dependency failures are held and unexpected failures are failed; the controller
-continues both by itself (below). This is not an automatic rollback system.
+continues both by itself, and sends back a release whose images do not come up (below).
 
 ## Convergence
 
@@ -74,6 +75,18 @@ observes with it on every tick and takes the next step itself, so no release wai
   the controller resumes it at the checkpoint it reached, with its own continuation identity (a UUIDv5 of the release
   and its etag, so a resume repeated after a lost write is the same one). It is the same ledger call an explicit
   resume makes, so the ledger's rules and proofs are unchanged; an explicit resume still works and goes first.
+- **A release whose images do not come up goes back.** When a release stopped again at `install_self`, `apply`,
+  `self_apply` or `verify` (a standalone release: `apply` or `verify`) after `release.rollback_after` continuations,
+  the next continuation sends it back instead (`Store.roll_back`, once per release): its targets become what its
+  workloads deploy (`accepted_targets`, all of one earlier source) under the same identity and creation identity,
+  its original body is kept in the body's `rolled_back_from`, and it runs again from `install_self` (standalone:
+  `apply`) with the admission key it began with. The new daemon applies the previous daemon first, which finishes the steps it knows (a daemon without
+  this code reads only `request_id` and `targets`), and the release ends ready on the previous images. Its
+  `error_code` reads `RELEASE_ROLLED_BACK` from then on, a create of the same commit answers with it, so Deploy never
+  releases that commit again (`tools/vps-release` fails with that code) and the next commit that changes the unit
+  does. A drain, which waits for running work, never goes back, nor a release past `activate` (its images verified),
+  a repair, one that already went back, or one whose workloads deploy no single earlier source (a first release). A daemon image that never starts cannot send anything
+  back: Recreate leaves no daemon running, and the break-glass restart applies.
 - **A drain that only leftover activity holds up is remedied.** Leftover: Newsletter reports tracked activity and no
   running edition, workflow attempt, packet, delivery or Notion write, and no collection run (`controller.leftover`),
   such as an activity left uncertain after a cancelled model call. Once a release's drain has seen only that for

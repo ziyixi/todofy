@@ -14,6 +14,7 @@ from .fixtures import IDENTITY, Fixture
 
 INTENT = Intent(
     retry_seconds=300,
+    rollback_after=1,
     drain_wait_seconds=600,
     drain_stale_seconds=300,
     drain_restart=("codex-gateway", "newsletter"),
@@ -34,6 +35,10 @@ class DeclaredIntent(unittest.TestCase):
             ("retry_seconds = 300", "retry_seconds = 30"),
             ("retry_seconds = 300", "retry_seconds = 300.0"),
             ("retry_seconds = 300", "retry_seconds = 300\nextra = 1"),
+            ("rollback_after = 1", "rollback_after = 0"),
+            ("rollback_after = 1", "rollback_after = 11"),
+            ("rollback_after = 1", "rollback_after = true"),
+            ("rollback_after = 1\n", ""),
             ("wait_seconds = 600", "wait_seconds = 300"),
             ("stale_seconds = 300", "stale_seconds = true"),
             ('restart = ["codex-gateway", "newsletter"]', "restart = []"),

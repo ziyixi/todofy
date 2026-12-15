@@ -29,6 +29,10 @@ from .rollout import Authorized, RolloutUnavailable
 from .store import Record, Store
 
 WAIT_SECONDS = 600
+# Where a stopped release goes back to the previous ready targets (Controller._roll_back): it stopped while its images
+# were installed, applied or verified, never while draining (running work) or after activation.
+ROLLBACK_CHECKPOINTS = frozenset({"install_self", "apply", "self_apply", "verify"})
+STANDALONE_ROLLBACK_CHECKPOINTS = frozenset({"apply", "verify"})
 # The namespace of the continuation identities the controller gives its own resumes: one per release and etag, so a
 # resume repeated after a lost write is the same continuation.
 CONTINUATION = uuid.UUID("0d6f6c2e-55b4-4c8b-9a51-7f4b2c1e9a37")
@@ -75,6 +79,11 @@ class _Step(NamedTuple):
             for item in self.resources
             if item["kind"] == "Deployment" and item["metadata"]["name"] == self.platform.deployment
         )
+
+
+def _error_code(record: Record) -> str | None:
+    """A release's fixed code: why it stopped, or RELEASE_ROLLED_BACK once it went back to the previous targets."""
+    return record.error_code or ("RELEASE_ROLLED_BACK" if record.rolled_back else None)
 
 
 def _error(code: str, reason: Enum, message: str) -> RpcError:
@@ -268,7 +277,7 @@ class Controller:
             phase=record.phase,
             etag=record.etag,
             update_time=record.updated,
-            error_code=record.error_code or None,
+            error_code=_error_code(record),
         )
         return from_wire(pb.ReleaseSummary, to_wire(result), strict=True).message
 
@@ -285,7 +294,7 @@ class Controller:
             observed_workloads=tuple(
                 from_wire(pb.WorkloadStatus, value, strict=True).message for value in record.observed
             ),
-            error_code=record.error_code or None,
+            error_code=_error_code(record),
             source_release=record.source_release or None,
         )
         return from_wire(pb.Release, to_wire(result), strict=True).message
@@ -438,8 +447,39 @@ class Controller:
             return False
         if not self._timed_out(record, self.intent.retry_seconds):
             return False
+        if self._roll_back(record):
+            return True
         continuation = uuid.uuid5(CONTINUATION, record.identity + ":" + record.etag)
         self.store.resume(record.identity, record.etag, str(continuation))
+        return True
+
+    def _roll_back(self, record: Record) -> bool:
+        """Send a release back to what its workloads deploy now instead of continuing it, once it stopped again while
+        installing, applying or verifying its images after `release.rollback_after` continuations. It then runs those
+        targets through the same steps (the daemon's own first, so an older daemon finishes it) under the admission key
+        it began with, and ends ready on them, marked RELEASE_ROLLED_BACK. Never for a release stopped elsewhere
+        (draining waits for running work; after activation the new images were verified); the store refuses a repair,
+        a release that already went back and one whose workloads deploy no single earlier source, and it continues."""
+        if self.intent is None:
+            return False
+        keys = {target["workload_key"] for target in record.body["targets"]}
+        standalone = any(
+            self.workloads.get(adapter) is not None and keys == {self.workloads[adapter].key}
+            for adapter in ("codex-gateway", "kv-store")
+        )
+        if record.checkpoint not in (STANDALONE_ROLLBACK_CHECKPOINTS if standalone else ROLLBACK_CHECKPOINTS):
+            return False
+        if self.store.continuations(record.identity) < self.intent.rollback_after:
+            return False
+        gate_key = record.gate_key or ("" if standalone else "release-" + record.body["targets"][0]["source_sha"])
+        try:
+            self.store.roll_back(record.identity, record.etag, gate_key, "apply" if standalone else "install_self")
+        except RpcError as error:
+            if error.reason != ErrorReason.RELEASE_NOT_HELD.name:
+                raise
+            return False
+        # The daemon's own Deployment is applied again from the previous targets, whatever this process applied before.
+        self.installed.discard(record.identity)
         return True
 
     def _read_ledger(self) -> tuple[Authorized, ...] | None:

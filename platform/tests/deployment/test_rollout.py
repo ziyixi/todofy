@@ -18,6 +18,7 @@ from .fixtures import IDENTITY, REQUEST, SHA, Fixture
 TOKEN = "t" * 32
 INTENT = Intent(
     retry_seconds=300,
+    rollback_after=1,
     drain_wait_seconds=600,
     drain_stale_seconds=300,
     drain_restart=("codex-gateway", "newsletter"),
