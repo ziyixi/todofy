@@ -31,7 +31,7 @@ cover init and ephemeral containers too.
 | `ADMISSION_PRIVILEGE_ESCALATION` | every container sets `allowPrivilegeEscalation: false` |
 | `ADMISSION_CAPABILITIES` | every container drops `ALL` and adds none |
 | `ADMISSION_PROC_MOUNT` | `procMount` is `Default` |
-| `ADMISSION_SECCOMP` | every container's effective seccomp profile is `RuntimeDefault` or `Localhost` |
+| `ADMISSION_SECCOMP` | every container's effective seccomp profile (its own, else the Pod's) is `RuntimeDefault`, or `Localhost` with a listed profile (the `seccompProfiles` variable, empty today) |
 | `ADMISSION_APPARMOR` | every AppArmor field and legacy AppArmor annotation is the runtime's default or a listed Localhost profile (the `appArmorProfiles` variable); never unconfined |
 | `ADMISSION_HOST_NAMESPACES` | no `hostNetwork`, `hostPID` or `hostIPC` |
 | `ADMISSION_SYSCTLS` | no sysctls |
@@ -66,12 +66,12 @@ tightens it only after that change is on `main` (the history check below).
 ## Delivery
 
 A fresh install applies the policy with the [foundation](../bootstrap/README.md), right after the namespace and its
-identities and before the restore Job. Delivery to an installed host comes with later changes, through the release
-path's own identity and the host converge.
+identities and before the restore Job, so a rebuilt host has it from its install. An installed host gets it from
+GitHub, with no step on the host: first from the Private administration `host-arm` operation, then before every VPS
+release from the private release's Observer workload access job, with the release's own identity. Both come with
+later changes.
 
-Until then nothing updates the policy on a host after its install: a host installed in that window keeps the policy
-of the commit it was installed from. A change that relaxes the policy (a new host file, port, claim or profile)
-therefore either lands after delivery exists, or carries an owner step that applies the new bundle's policy and
-binding (both in its `foundation.json`, rendered for the host's namespace) to such a host before the release that needs
-them ([rebuild](../../../docs/rebuild.md), step 5). Without it the API server refuses that release's new Pod
-templates.
+Until then a host keeps the policy it was installed with: none on a host installed before the policy, that commit's on
+one installed since. On the latter the API server refuses the new Pod templates of a release that needs a later
+relaxation (a new host file, port, claim or profile) until `host-arm` has applied the newer policy, so if a host is
+rebuilt in that window, the delivery lands before the next relaxation is released.
