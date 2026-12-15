@@ -2,11 +2,9 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +26,7 @@ func statusTestPublisher(t *testing.T) Publisher {
 	if err := os.MkdirAll(paths.StatusDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return Publisher{Paths: paths, IDs: IDs{Root: os.Getuid(), Daemon: os.Getgid()}, Clock: statusTestClock{}}
+	return Publisher{Paths: paths, IDs: testIDs(), Clock: statusTestClock{}}
 }
 
 // statusFixtureNames are the fixtures' status-*.json files.
@@ -116,81 +114,6 @@ func TestStatusFromAnswers(t *testing.T) {
 	}
 }
 
-// statusSchema is the part of status.schema.json the shape test reads.
-type statusSchema struct {
-	AdditionalProperties bool     `json:"additionalProperties"`
-	Required             []string `json:"required"`
-	Properties           map[string]struct {
-		Type    string   `json:"type"`
-		Enum    []string `json:"enum"`
-		Const   *string  `json:"const"`
-		Pattern string   `json:"pattern"`
-		Minimum *float64 `json:"minimum"`
-		Maximum *float64 `json:"maximum"`
-	} `json:"properties"`
-}
-
-// checkStatusShape reports the first way raw breaks the schema: a missing or extra key, a type, enum, const,
-// pattern or range.
-func checkStatusShape(schema statusSchema, raw []byte) string {
-	var fields map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if decoder.Decode(&fields) != nil {
-		return "not an object"
-	}
-	for _, key := range schema.Required {
-		if _, ok := fields[key]; !ok {
-			return "missing " + key
-		}
-	}
-	for key, value := range fields {
-		property, ok := schema.Properties[key]
-		if !ok {
-			return "extra " + key
-		}
-		if problem := checkStatusField(property.Type, property.Enum, property.Const, property.Pattern, value); problem != "" {
-			return key + ": " + problem
-		}
-		if number, ok := value.(json.Number); ok {
-			parsed, err := number.Float64()
-			if err != nil || (property.Minimum != nil && parsed < *property.Minimum) ||
-				(property.Maximum != nil && parsed > *property.Maximum) || parsed != math.Trunc(parsed) {
-				return key + ": out of range"
-			}
-		}
-	}
-	return ""
-}
-
-// checkStatusField checks one value's type, enum, const and pattern.
-func checkStatusField(kind string, enum []string, constant *string, pattern string, value any) string {
-	text, isText := value.(string)
-	_, isNumber := value.(json.Number)
-	switch {
-	case kind == "integer" && !isNumber:
-		return "not an integer"
-	case (kind == "string" || len(enum) > 0 || constant != nil) && !isText:
-		return "not a string"
-	case len(enum) > 0 && !containsString(enum, text):
-		return "not in the enum"
-	case constant != nil && text != *constant:
-		return "not the constant"
-	case pattern != "" && !regexp.MustCompile(pattern).MatchString(text):
-		return "breaks the pattern"
-	}
-	return ""
-}
-
-func containsString(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
-}
-
 // shapeTestAnswers are answers with good and bad request fields.
 func shapeTestAnswers(t *testing.T) []Answer {
 	t.Helper()
@@ -208,10 +131,9 @@ func shapeTestAnswers(t *testing.T) []Answer {
 }
 
 func TestStatusShape(t *testing.T) {
-	var schema statusSchema
-	fixtureJSON(t, "status.schema.json", &schema)
-	if schema.AdditionalProperties || len(schema.Required) != 13 {
-		t.Fatalf("schema %v %d", schema.AdditionalProperties, len(schema.Required))
+	schema := loadSchema(t, "status.schema.json")
+	if len(schema.Required) != 13 {
+		t.Fatalf("schema requires %d keys", len(schema.Required))
 	}
 	publisher := Publisher{Clock: statusTestClock{}}
 	var statuses []Status
@@ -229,12 +151,12 @@ func TestStatusShape(t *testing.T) {
 	}
 	for _, status := range statuses {
 		raw := Encode(publisher.complete(status))
-		if problem := checkStatusShape(schema, raw); problem != "" {
+		if problem := schemaProblem(schema, raw); problem != "" {
 			t.Fatalf("%s: %s", raw, problem)
 		}
 	}
 	for _, name := range statusFixtureNames(t) {
-		if problem := checkStatusShape(schema, fixtureBytes(t, name)); problem != "" {
+		if problem := schemaProblem(schema, fixtureBytes(t, name)); problem != "" {
 			t.Errorf("%s: %s", name, problem)
 		}
 	}

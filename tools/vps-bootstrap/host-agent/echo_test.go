@@ -19,8 +19,7 @@ type echoHost struct {
 
 func newEchoHost(t *testing.T) *echoHost {
 	t.Helper()
-	uid := os.Getuid()
-	h := &echoHost{t: t, paths: PathsUnder(t.TempDir()), ids: IDs{Root: uid, Daemon: uid},
+	h := &echoHost{t: t, paths: PathsUnder(t.TempDir()), ids: testIDs(),
 		nonces: &nonceList{nonces: []string{echoNonce, confirmNonce}}}
 	for _, dir := range []string{h.paths.RequestDir, h.paths.StatusDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -30,9 +29,7 @@ func newEchoHost(t *testing.T) *echoHost {
 			t.Fatal(err)
 		}
 	}
-	_, err := ReadEcho(h.paths, h.ids)
-	needsWork(t, err)
-	if errorCode(err).Code != CodeRequestMissing {
+	if _, err := ReadEcho(h.paths, h.ids); errorCode(err).Code != CodeRequestMissing {
 		t.Fatalf("an empty request/ reads as %+v", errorCode(err))
 	}
 	return h

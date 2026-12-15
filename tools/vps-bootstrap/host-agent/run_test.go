@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
@@ -15,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +100,8 @@ func (s *fallbackSystemd) dial(context.Context, string) (Systemd, error) {
 func (s *fallbackSystemd) Reload(context.Context) error           { return nil }
 func (s *fallbackSystemd) Enable(context.Context, []string) error { return nil }
 func (s *fallbackSystemd) Close()                                 {}
+
+func (s *fallbackSystemd) Queue(ctx context.Context, unit string) error { return s.Start(ctx, unit) }
 
 func (s *fallbackSystemd) Start(_ context.Context, unit string) error {
 	s.mu.Lock()
@@ -223,22 +225,14 @@ type runHost struct {
 	request   Request
 	mu        sync.Mutex
 	log       []Status
+	deaf      atomic.Bool // the daemon echoes nothing while set
 }
 
 // newRunHost lays out an armed host with the production test policy, an arm floor below the request's and a request
-// for the base bundle, and skips while the other work packages' functions are the skeleton's.
+// for the base bundle.
 func newRunHost(t *testing.T) *runHost {
 	t.Helper()
-	root := t.TempDir()
-	uid := os.Getuid()
-	h := &runHost{
-		t: t, paths: PathsUnder(root), ids: IDs{Root: uid, Daemon: uid}, clock: runClock{now: fixtureNow(t)},
-		nonces:  &nonceList{nonces: []string{echoNonce, confirmNonce}},
-		systemd: &fallbackSystemd{states: map[string]string{}},
-		config:  Config{EchoTimeout: 5 * time.Second, Poll: 2 * time.Millisecond, JWKSTimeout: time.Second},
-	}
-	h.keys = jwksKeys{body: fixtureBytes(t, "test-only-jwks.json"), onFetch: func() { h.observe() }}
-	h.runner = newScriptedRunner(t, h.paths)
+	h := runHostOn(t, PathsUnder(t.TempDir()))
 	for _, dir := range append(h.paths.Layout(h.ids), dirSpec{Path: h.paths.StageDir, Mode: 0o700},
 		dirSpec{Path: h.paths.ConnectorBase, Mode: 0o755}) {
 		h.mkdir(dir.Path, os.FileMode(dir.Mode))
@@ -255,26 +249,21 @@ func newRunHost(t *testing.T) *runHost {
 		Token: signRunToken(t, h.intentRaw)}
 	h.writeRequest(h.request)
 	h.write(filepath.Join(h.paths.RequestDir, BundleFile), h.tar, 0o600)
-	h.probe()
 	return h
 }
 
-// probe skips the test while the functions it needs are the skeleton's, or when this user cannot give a file its
-// own uid as group (status files are root's in the daemon's group; the test uses its uid for both).
-func (h *runHost) probe() {
-	h.t.Helper()
-	_, errIntent := ParseIntent(h.intentRaw)
-	_, errPolicy := ReadInstalledPolicy(h.paths, h.ids)
-	_, errState := LoadState(h.paths, h.ids)
-	_, errScan := tarScanner{CheckPolicy: CheckBundlePolicy}.Scan(bytes.NewReader(h.tar), h.intent, Policy{})
-	_, errHash := FileSHA256(h.paths.AgentPolicy)
-	errRehash := RehashStage(h.paths, "absent", strings.Repeat("0", 64))
-	errWrite := WriteAtomic(filepath.Join(h.paths.StatusDir, ".probe"), nil, 0o644, h.ids.Root, h.ids.Daemon)
-	needsWork(h.t, errIntent, errPolicy, errState, errScan, errHash, errRehash, errWrite)
-	if errWrite != nil {
-		h.t.Skipf("this user cannot write root's files with its uid as group: %v", errWrite)
+// runHostOn is the harness for a host under paths, as it is: the fakes, the fixtures' clock and short waits.
+func runHostOn(t *testing.T, paths Paths) *runHost {
+	t.Helper()
+	h := &runHost{
+		t: t, paths: paths, ids: testIDs(), clock: runClock{now: fixtureNow(t)},
+		nonces:  &nonceList{nonces: []string{echoNonce, confirmNonce}},
+		systemd: &fallbackSystemd{states: map[string]string{}},
+		config:  Config{EchoTimeout: 5 * time.Second, Poll: 2 * time.Millisecond, JWKSTimeout: time.Second},
 	}
-	_ = os.Remove(filepath.Join(h.paths.StatusDir, ".probe"))
+	h.keys = jwksKeys{body: fixtureBytes(t, "test-only-jwks.json"), onFetch: func() { h.observe() }}
+	h.runner = newScriptedRunner(t, h.paths)
+	return h
 }
 
 func (h *runHost) mkdir(path string, mode os.FileMode) {
@@ -308,7 +297,7 @@ func (h *runHost) writeRequest(request Request) {
 func (h *runHost) agent() Agent {
 	return Agent{
 		Paths: h.paths, IDs: h.ids, Config: h.config, Clock: h.clock, Random: h.nonces, Keys: h.keys,
-		Scanner: tarScanner{CheckPolicy: CheckBundlePolicy}, Runner: h.runner, Signals: h.signals,
+		CheckPolicy: CheckBundlePolicy, Runner: h.runner, Signals: h.signals,
 		Dial: h.systemd.dial, Stdout: &h.stdout,
 	}
 }
@@ -346,10 +335,14 @@ func (h *runHost) observed() []Status {
 }
 
 // daemon plays the daemon's side of the echo until ctx ends: for each echoing or confirming status with a new nonce,
-// it logs the status and renames an echo of that nonce into request/.
+// it logs the status and renames an echo of that nonce into request/. While deaf it echoes nothing.
 func (h *runHost) daemon(ctx context.Context) {
 	echoed := map[string]bool{}
 	for ctx.Err() == nil {
+		if h.deaf.Load() {
+			time.Sleep(time.Millisecond)
+			continue
+		}
 		raw, err := os.ReadFile(h.paths.Status)
 		var status Status
 		if err == nil && decodeOne(raw, &status, true) == nil && status.RootNonce != "" && !echoed[status.RootNonce] {
@@ -419,56 +412,10 @@ func readIfPresent(t *testing.T, path string) []byte {
 	return raw
 }
 
-// runBundleTar is tar-cases.json's base bundle with its manifest, as that file describes it.
+// runBundleTar is tar-cases.json's base bundle with its manifest, as that file describes it (bundle_test.go).
 func runBundleTar(t *testing.T) []byte {
 	t.Helper()
-	var cases struct {
-		Intent      Intent `json:"intent"`
-		BaseEntries []struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-			Mode int64  `json:"mode"`
-			Body string `json:"body"`
-		} `json:"base_entries"`
-	}
-	fixtureJSON(t, "tar-cases.json", &cases)
-	var out bytes.Buffer
-	writer := tar.NewWriter(&out)
-	files := map[string]string{}
-	add := func(header *tar.Header, body string) {
-		if err := writer.WriteHeader(header); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := writer.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, entry := range cases.BaseEntries {
-		switch entry.Type {
-		case "dir":
-			add(&tar.Header{Name: entry.Name, Typeflag: tar.TypeDir, Mode: 0o755}, "")
-		case "file":
-			digest := sha256.Sum256([]byte(entry.Body))
-			files[strings.TrimPrefix(entry.Name, BundlePrefix)] = hex.EncodeToString(digest[:])
-			add(&tar.Header{Name: entry.Name, Typeflag: tar.TypeReg, Mode: entry.Mode, Size: int64(len(entry.Body))},
-				entry.Body)
-		default:
-			t.Fatalf("base entry type %q", entry.Type)
-		}
-	}
-	manifest, err := json.Marshal(map[string]any{
-		"files": files, "images": map[string]any{}, "profile": map[string]any{}, "schema_version": 1,
-		"source_sha": cases.Intent.SourceSHA,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	add(&tar.Header{Name: BundlePrefix + "manifest.json", Typeflag: tar.TypeReg, Mode: 0o644,
-		Size: int64(len(manifest))}, string(manifest))
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return out.Bytes()
+	return buildTarCase(t, loadTarCases(t), tarCase{})
 }
 
 // runIntent is tar-cases.json's intent for this tar's size and digest, and its canonical bytes.

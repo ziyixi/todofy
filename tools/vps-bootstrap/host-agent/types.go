@@ -171,9 +171,11 @@ type ReplayEntry struct {
 	RequestID string `json:"request_id"`
 }
 
-// PendingRun is the converge run in progress (written before converge starts).
+// PendingRun is the converge run in progress (written before converge starts): what its request named, so an
+// interrupted run is answered, and its floor raised, as the run itself would have.
 type PendingRun struct {
 	Audience       string `json:"audience"`
+	BundleSHA256   string `json:"bundle_sha256"`
 	Epoch          int64  `json:"epoch"`
 	ManifestSHA256 string `json:"manifest_sha256"`
 	RequestID      string `json:"request_id"`

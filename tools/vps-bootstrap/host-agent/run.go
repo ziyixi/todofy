@@ -183,10 +183,10 @@ func (a Agent) stage(name string, intentRaw []byte, intent Intent, policy Policy
 	})
 }
 
-// bundlePolicyCheck is the check the agent's scanner uses for a bundle's own policy (CheckBundlePolicy on the host).
+// bundlePolicyCheck is the check for a staged bundle's own policy: CheckBundlePolicy unless the agent names another.
 func (a Agent) bundlePolicyCheck() BundlePolicyCheck {
-	if scanner, ok := a.Scanner.(tarScanner); ok && scanner.CheckPolicy != nil {
-		return scanner.CheckPolicy
+	if a.CheckPolicy != nil {
+		return a.CheckPolicy
 	}
 	return CheckBundlePolicy
 }
@@ -196,8 +196,9 @@ func (a Agent) bundlePolicyCheck() BundlePolicyCheck {
 func (a Agent) runConverge(ctx context.Context, lock *os.File, state *AgentState, answer Answer, bundle Bundle) Answer {
 	intent := *answer.Intent
 	state.Pending = &PendingRun{
-		Audience: answer.Audience, Epoch: intent.Epoch, ManifestSHA256: bundle.ManifestSHA256,
-		RequestID: answer.RequestID, Sequence: intent.Sequence, SourceSHA: intent.SourceSHA, Stage: answer.RequestID,
+		Audience: answer.Audience, BundleSHA256: intent.BundleSHA256, Epoch: intent.Epoch,
+		ManifestSHA256: bundle.ManifestSHA256,
+		RequestID:      answer.RequestID, Sequence: intent.Sequence, SourceSHA: intent.SourceSHA, Stage: answer.RequestID,
 		Started: FormatUpdated(a.Clock.Now()), Target: answer.Target,
 	}
 	state.Stages.Current = answer.RequestID
@@ -343,7 +344,7 @@ func (a Agent) finalStatus(st Status) Status {
 // writeStatus writes a completed status exactly as given (a replay is the stored bytes again), root 0644 in the
 // daemon's group.
 func (a Agent) writeStatus(st Status) error {
-	return WriteAtomic(a.Paths.Status, Encode(st), 0o644, a.IDs.Root, a.IDs.Daemon)
+	return WriteAtomic(a.Paths.Status, Encode(st), 0o644, a.IDs.Root, a.IDs.DaemonGroup)
 }
 
 // publishUnsaved publishes an answer that changes no record: the lock was not taken, or root's records are unusable.

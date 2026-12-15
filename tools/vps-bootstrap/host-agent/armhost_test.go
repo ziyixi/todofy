@@ -82,8 +82,6 @@ func armHostSpecOf(t *testing.T, fixture armFixture, override json.RawMessage) a
 	return spec
 }
 
-func armIDs() IDs { return IDs{Root: os.Getuid(), Daemon: os.Getuid()} }
-
 // armTestTime is the fixtures' "updated".
 func armTestTime(t *testing.T) time.Time {
 	t.Helper()
@@ -256,7 +254,7 @@ func hostFiles(spec armHostSpec, config ArmConfig) (map[string][]byte, map[strin
 func writeTestHost(t *testing.T, spec armHostSpec, contents map[string][]byte, image testImage) *testHost {
 	t.Helper()
 	paths := PathsUnder(t.TempDir())
-	host := &testHost{Paths: paths, IDs: armIDs(), Contents: contents, Translate: map[string]string{}}
+	host := &testHost{Paths: paths, IDs: testIDs(), Contents: contents, Translate: map[string]string{}}
 	for _, dir := range []string{
 		"var/lib/personal-cloud", "usr/local/libexec/personal-cloud", "usr/local/bin", "usr/lib", "etc/rancher/k3s",
 		"etc/systemd/system", "etc/apparmor.d",
@@ -444,23 +442,6 @@ func replaceWithLink(t *testing.T, path, target string) {
 	}
 }
 
-// armProbe is the first skeleton error among the functions the arm uses from other work packages, for needsWork.
-func armProbe(t *testing.T) error {
-	t.Helper()
-	missing := filepath.Join(t.TempDir(), "missing")
-	_, scan := (tarScanner{CheckPolicy: CheckBundlePolicy}).Scan(strings.NewReader(""), Intent{}, Policy{})
-	_, lock := LockHost(missing, armIDs())
-	_, digest := FileSHA256(missing)
-	_, state := LoadState(PathsUnder(t.TempDir()), armIDs())
-	_, stage := StageBundle(PathsUnder(t.TempDir()), armIDs(), StageRequest{})
-	for _, err := range []error{scan, lock, digest, state, stage} {
-		if err == errNotImplemented {
-			return err
-		}
-	}
-	return nil
-}
-
 func TestArmCategoryPaths(t *testing.T) {
 	var fixture armFixture
 	fixtureJSON(t, "arm-cases.json", &fixture)
@@ -481,7 +462,6 @@ func TestArmCategoryPaths(t *testing.T) {
 }
 
 func TestReadArmImage(t *testing.T) {
-	needsWork(t, armProbe(t))
 	invalid := func(detail string) want { return want{Code: CodeArmBundleInvalid, Detail: detail} }
 	file := func(rel string, body []byte) imageEdit { return imageEdit{files: map[string][]byte{rel: body}} }
 	after := func(rel, link string) imageEdit {
@@ -561,7 +541,6 @@ func checkArmImage(t *testing.T, image testImage, got ArmImage) {
 }
 
 func TestReadHostFacts(t *testing.T) {
-	needsWork(t, armProbe(t))
 	var fixture armFixture
 	fixtureJSON(t, "arm-cases.json", &fixture)
 	for _, tc := range hostFactCases() {

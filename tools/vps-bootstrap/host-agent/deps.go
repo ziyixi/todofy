@@ -14,14 +14,17 @@ import (
 
 // Every effect the agent has outside its own files goes through one of these, so tests replace each with a fake.
 
-// IDs are the owners the agent expects: root's and the daemon's. Tests use their own uid for both.
+// IDs are the owners the agent expects: root's and the daemon's users, and their groups (on the host each group has its
+// user's number). Tests use their own uid and gid.
 type IDs struct {
-	Root   int
-	Daemon int
+	Root        int
+	Daemon      int
+	RootGroup   int
+	DaemonGroup int
 }
 
 // HostIDs are the IDs on the host.
-var HostIDs = IDs{Root: RootUID, Daemon: DaemonUID}
+var HostIDs = IDs{Root: RootUID, Daemon: DaemonUID, RootGroup: RootGID, DaemonGroup: DaemonGID}
 
 // Clock is wall time and waiting.
 type Clock interface {
@@ -61,6 +64,8 @@ type Systemd interface {
 	Enable(ctx context.Context, units []string) error
 	// Start starts a unit in "replace" mode and waits for the job's result; any result but "done" is an error.
 	Start(ctx context.Context, unit string) error
+	// Queue starts a unit in "replace" mode without waiting for the job: a oneshot's job ends only when its run does.
+	Queue(ctx context.Context, unit string) error
 	// ActiveState is the unit's ActiveState property ("active", "inactive", "failed", ...).
 	ActiveState(ctx context.Context, unit string) (string, error)
 	Close()
@@ -110,17 +115,17 @@ type Config struct {
 
 // Agent bundles everything one run needs.
 type Agent struct {
-	Paths   Paths
-	IDs     IDs
-	Config  Config
-	Clock   Clock
-	Random  Random
-	Keys    KeyFetcher
-	Scanner BundleScanner
-	Runner  ConvergeRunner
-	Signals Signals
-	Dial    SystemdDialer // the connector fallback's systemd (the host's private socket)
-	Stdout  io.Writer     // one JSON line per run, for the journal
+	Paths       Paths
+	IDs         IDs
+	Config      Config
+	Clock       Clock
+	Random      Random
+	Keys        KeyFetcher
+	CheckPolicy BundlePolicyCheck // the staged bundle's own trust policy; nil is CheckBundlePolicy
+	Runner      ConvergeRunner
+	Signals     Signals
+	Dial        SystemdDialer // the connector fallback's systemd (the host's private socket)
+	Stdout      io.Writer     // one JSON line per run, for the journal
 }
 
 // SystemdSocket is the manager's private socket: root reaches it without a system bus.

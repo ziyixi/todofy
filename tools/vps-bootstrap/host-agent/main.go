@@ -64,16 +64,16 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout io.Wri
 // refusal can be published.
 func hostAgent(stdout io.Writer, getenv func(string) string) (Agent, error) {
 	agent := Agent{
-		Paths:   PathsUnder("/"),
-		IDs:     HostIDs,
-		Clock:   realClock{},
-		Random:  cryptoRandom{},
-		Keys:    NewHTTPKeyFetcher(),
-		Scanner: tarScanner{CheckPolicy: CheckBundlePolicy},
-		Runner:  execRunner{},
-		Signals: newOSSignals(),
-		Dial:    DialSystemd,
-		Stdout:  stdout,
+		Paths:       PathsUnder("/"),
+		IDs:         HostIDs,
+		Clock:       realClock{},
+		Random:      cryptoRandom{},
+		Keys:        NewHTTPKeyFetcher(),
+		CheckPolicy: CheckBundlePolicy,
+		Runner:      execRunner{},
+		Signals:     newOSSignals(),
+		Dial:        DialSystemd,
+		Stdout:      stdout,
 	}
 	config, err := ConfigFromEnv(getenv)
 	agent.Config = config

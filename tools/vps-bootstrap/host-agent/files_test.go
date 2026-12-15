@@ -27,11 +27,6 @@ type requestFileCase struct {
 	Want        string `json:"want"`
 }
 
-// selfIDs are the test's own uid as root and as the daemon.
-func selfIDs() IDs {
-	return IDs{Root: os.Getuid(), Daemon: os.Getuid()}
-}
-
 // requestTestPaths lays out a temporary host with request/ as the daemon's 0700 directory.
 func requestTestPaths(t *testing.T) Paths {
 	t.Helper()
@@ -145,7 +140,7 @@ func TestRequestFileCases(t *testing.T) {
 			}
 			dir := t.TempDir()
 			content := makeRequestCaseFile(t, dir, c)
-			ids := selfIDs()
+			ids := testIDs()
 			if c.Owner == "other" {
 				ids.Daemon++
 			}
@@ -185,7 +180,7 @@ func TestOpenRequestDir(t *testing.T) {
 			if c.setup != nil {
 				c.setup(t, paths)
 			}
-			ids := selfIDs()
+			ids := testIDs()
 			if c.ids != nil {
 				ids = c.ids(ids)
 			}
@@ -205,15 +200,15 @@ func TestReadRequestAndEcho(t *testing.T) {
 	paths := requestTestPaths(t)
 	writeTestFile(t, filepath.Join(paths.RequestDir, RequestFile), fixtureBytes(t, "request.json"), 0o600)
 	writeTestFile(t, filepath.Join(paths.RequestDir, EchoFile), fixtureBytes(t, "echo.json"), 0o600)
-	request, intent, err := ReadRequest(paths, selfIDs())
+	request, intent, err := ReadRequest(paths, testIDs())
 	if err != nil || !bytes.Equal(intent, fixtureBytes(t, "intent.json")) || request.Protocol != Protocol {
 		t.Fatalf("request %+v %v", request, err)
 	}
-	echo, err := ReadEcho(paths, selfIDs())
+	echo, err := ReadEcho(paths, testIDs())
 	if err != nil || echo.RequestID != request.RequestID || echo.Nonce == "" {
 		t.Fatalf("echo %+v %v", echo, err)
 	}
-	if _, err := ReadEcho(requestTestPaths(t), selfIDs()); errorCode(err).Code != CodeRequestMissing {
+	if _, err := ReadEcho(requestTestPaths(t), testIDs()); errorCode(err).Code != CodeRequestMissing {
 		t.Fatalf("missing echo: %v", err)
 	}
 }
@@ -282,17 +277,17 @@ func TestDecodeEcho(t *testing.T) {
 func TestOpenBundle(t *testing.T) {
 	paths := requestTestPaths(t)
 	writeTestFile(t, filepath.Join(paths.RequestDir, BundleFile), []byte("0123456789"), 0o600)
-	file, err := OpenBundle(paths, selfIDs(), 10)
+	file, err := OpenBundle(paths, testIDs(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	file.Close()
 	for _, size := range []int64{0, -1, MaxBundleBytes + 1} {
-		if _, err := OpenBundle(paths, selfIDs(), size); errorCode(err) != (want{CodeBundleInvalid, DetailBundleSize}) {
+		if _, err := OpenBundle(paths, testIDs(), size); errorCode(err) != (want{CodeBundleInvalid, DetailBundleSize}) {
 			t.Errorf("size %d: %v", size, err)
 		}
 	}
-	if _, err := OpenBundle(paths, selfIDs(), 11); errorCode(err).Code != CodeBundleIncomplete {
+	if _, err := OpenBundle(paths, testIDs(), 11); errorCode(err).Code != CodeBundleIncomplete {
 		t.Errorf("short: %v", err)
 	}
 }
@@ -307,11 +302,11 @@ func lockTestFile(t *testing.T) string {
 
 func TestLockHost(t *testing.T) {
 	path := lockTestFile(t)
-	lock, err := LockHost(path, selfIDs())
+	lock, err := LockHost(path, testIDs())
 	if err != nil {
 		t.Fatalf("free lock: %v", err)
 	}
-	if _, err := LockHost(path, selfIDs()); errorCode(err).Code != CodeHostBusy {
+	if _, err := LockHost(path, testIDs()); errorCode(err).Code != CodeHostBusy {
 		t.Fatalf("held by this run: %v", err)
 	}
 	lock.Close()
@@ -323,11 +318,11 @@ func TestLockHost(t *testing.T) {
 	if err := unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LockHost(path, selfIDs()); errorCode(err).Code != CodeHostBusy {
+	if _, err := LockHost(path, testIDs()); errorCode(err).Code != CodeHostBusy {
 		t.Fatalf("held elsewhere: %v", err)
 	}
 	unix.Flock(int(other.Fd()), unix.LOCK_UN)
-	again, err := LockHost(path, selfIDs())
+	again, err := LockHost(path, testIDs())
 	if err != nil {
 		t.Fatalf("released lock: %v", err)
 	}
@@ -336,9 +331,9 @@ func TestLockHost(t *testing.T) {
 
 func TestLockHostInvalid(t *testing.T) {
 	cases := map[string]func(t *testing.T) (string, IDs){
-		"missing": func(t *testing.T) (string, IDs) { return filepath.Join(t.TempDir(), "host.lock"), selfIDs() },
+		"missing": func(t *testing.T) (string, IDs) { return filepath.Join(t.TempDir(), "host.lock"), testIDs() },
 		"not_roots": func(t *testing.T) (string, IDs) {
-			ids := selfIDs()
+			ids := testIDs()
 			ids.Root++
 			return lockTestFile(t), ids
 		},
@@ -348,16 +343,16 @@ func TestLockHostInvalid(t *testing.T) {
 			if err := os.Symlink(path, link); err != nil {
 				t.Fatal(err)
 			}
-			return link, selfIDs()
+			return link, testIDs()
 		},
 		"fifo": func(t *testing.T) (string, IDs) {
 			path := filepath.Join(t.TempDir(), "host.lock")
 			if err := unix.Mkfifo(path, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			return path, selfIDs()
+			return path, testIDs()
 		},
-		"directory": func(t *testing.T) (string, IDs) { return t.TempDir(), selfIDs() },
+		"directory": func(t *testing.T) (string, IDs) { return t.TempDir(), testIDs() },
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -443,10 +438,10 @@ func TestReadRootFile(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good")
 	writeTestFile(t, good, []byte("{}"), 0o600)
-	if raw, err := readRootFile(good, selfIDs(), 2); err != nil || string(raw) != "{}" {
+	if raw, err := readRootFile(good, testIDs(), 2); err != nil || string(raw) != "{}" {
 		t.Fatalf("good: %q %v", raw, err)
 	}
-	if _, err := readRootFile(filepath.Join(dir, "absent"), selfIDs(), 2); !errors.Is(err, os.ErrNotExist) {
+	if _, err := readRootFile(filepath.Join(dir, "absent"), testIDs(), 2); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing: %v", err)
 	}
 	writable := filepath.Join(dir, "writable")
@@ -455,13 +450,13 @@ func TestReadRootFile(t *testing.T) {
 	if err := os.Symlink(good, link); err != nil {
 		t.Fatal(err)
 	}
-	other := selfIDs()
+	other := testIDs()
 	other.Root++
 	for name, call := range map[string]func() error{
-		"oversize":       func() error { _, err := readRootFile(good, selfIDs(), 1); return err },
-		"group_writable": func() error { _, err := readRootFile(writable, selfIDs(), 2); return err },
-		"symlink":        func() error { _, err := readRootFile(link, selfIDs(), 2); return err },
-		"directory":      func() error { _, err := readRootFile(dir, selfIDs(), 2); return err },
+		"oversize":       func() error { _, err := readRootFile(good, testIDs(), 1); return err },
+		"group_writable": func() error { _, err := readRootFile(writable, testIDs(), 2); return err },
+		"symlink":        func() error { _, err := readRootFile(link, testIDs(), 2); return err },
+		"directory":      func() error { _, err := readRootFile(dir, testIDs(), 2); return err },
 		"not_roots":      func() error { _, err := readRootFile(good, other, 2); return err },
 	} {
 		if got := errorCode(call()); got.Code != CodeHostStateInvalid {

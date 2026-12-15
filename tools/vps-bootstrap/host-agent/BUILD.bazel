@@ -103,6 +103,7 @@ filegroup(
 go_test(
     name = "host_agent_test",
     srcs = [
+        "arm_e2e_test.go",
         "arm_test.go",
         "armhost_test.go",
         "bundle_fuzz_test.go",
@@ -119,7 +120,9 @@ go_test(
         "jwt_test.go",
         "policy_test.go",
         "recover_test.go",
+        "run_e2e_test.go",
         "run_test.go",
+        "schema_test.go",
         "selftest_test.go",
         "state_test.go",
         "status_test.go",

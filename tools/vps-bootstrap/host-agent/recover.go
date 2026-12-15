@@ -86,8 +86,11 @@ func (a Agent) finishInterrupted(ctx context.Context, lock *os.File, state *Agen
 	answer := Answer{
 		RequestID: pending.RequestID,
 		Audience:  pending.Audience,
-		Intent:    &Intent{Epoch: pending.Epoch, Sequence: pending.Sequence, SourceSHA: pending.SourceSHA},
-		Target:    pending.Target,
+		Intent: &Intent{
+			BundleSHA256: pending.BundleSHA256, Epoch: pending.Epoch, Sequence: pending.Sequence,
+			SourceSHA: pending.SourceSHA,
+		},
+		Target: pending.Target,
 	}
 	staged := stagedBundle(a.Paths, pending.Stage, pending.Target)
 	if pending.RollbackTried {

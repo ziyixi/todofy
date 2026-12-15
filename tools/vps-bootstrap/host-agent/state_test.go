@@ -292,7 +292,7 @@ func stateTestPaths(t *testing.T) Paths {
 
 func TestStateRoundTrip(t *testing.T) {
 	paths := stateTestPaths(t)
-	state, err := LoadState(paths, selfIDs())
+	state, err := LoadState(paths, testIDs())
 	if err != nil || !bytes.Equal(Encode(state), Encode(NewAgentState())) {
 		t.Fatalf("missing: %s %v", Encode(state), err)
 	}
@@ -302,7 +302,7 @@ func TestStateRoundTrip(t *testing.T) {
 	state.Store("6f1c2a4e-8b3d-4c5e-9f70-1a2b3c4d5e6f", "aud", StatusFor(Answer{Code: CodeConverged}, 0))
 	state.Lockout = CodeStageMissing
 	state.Pending = &PendingRun{RequestID: "r", Stage: "s"}
-	if err := SaveState(paths, selfIDs(), state); err != nil {
+	if err := SaveState(paths, testIDs(), state); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(paths.AgentState)
@@ -312,11 +312,11 @@ func TestStateRoundTrip(t *testing.T) {
 	if info, err := os.Stat(paths.AgentState); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", info, err)
 	}
-	loaded, err := LoadState(paths, selfIDs())
+	loaded, err := LoadState(paths, testIDs())
 	if err != nil || !bytes.Equal(Encode(loaded), raw) {
 		t.Fatalf("round trip: %s %v", Encode(loaded), err)
 	}
-	if err := SaveState(paths, selfIDs(), AgentState{}); err != nil {
+	if err := SaveState(paths, testIDs(), AgentState{}); err != nil {
 		t.Fatal(err)
 	}
 	if raw, _ := os.ReadFile(paths.AgentState); !bytes.Equal(raw, Encode(NewAgentState())) {
@@ -341,14 +341,14 @@ func TestStateRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			paths := stateTestPaths(t)
 			writeTestFile(t, paths.AgentState, []byte(raw), 0o600)
-			if _, err := LoadState(paths, selfIDs()); errorCode(err).Code != CodeHostStateInvalid {
+			if _, err := LoadState(paths, testIDs()); errorCode(err).Code != CodeHostStateInvalid {
 				t.Fatalf("got %v", err)
 			}
 		})
 	}
 	paths := stateTestPaths(t)
 	writeTestFile(t, paths.AgentState, []byte(base), 0o600)
-	other := selfIDs()
+	other := testIDs()
 	other.Root++
 	if _, err := LoadState(paths, other); errorCode(err).Code != CodeHostStateInvalid {
 		t.Fatalf("not root's: %v", err)
@@ -357,19 +357,19 @@ func TestStateRefused(t *testing.T) {
 
 func TestLoadArmMarkerAndInstalled(t *testing.T) {
 	paths := stateTestPaths(t)
-	if _, err := LoadArmMarker(paths, selfIDs()); errorCode(err).Code != CodeHostStateInvalid {
+	if _, err := LoadArmMarker(paths, testIDs()); errorCode(err).Code != CodeHostStateInvalid {
 		t.Fatalf("missing marker: %v", err)
 	}
-	if _, err := LoadInstalled(paths, selfIDs()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := LoadInstalled(paths, testIDs()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing installed: %v", err)
 	}
 	writeTestFile(t, paths.Armed, fixtureBytes(t, "armed.json"), 0o600)
 	writeTestFile(t, paths.Installed, fixtureBytes(t, "installed.json"), 0o600)
-	marker, err := LoadArmMarker(paths, selfIDs())
+	marker, err := LoadArmMarker(paths, testIDs())
 	if err != nil || marker.FloorSequence != 4242 || !bytes.Equal(Encode(marker), fixtureBytes(t, "armed.json")) {
 		t.Fatalf("marker %+v %v", marker, err)
 	}
-	installed, err := LoadInstalled(paths, selfIDs())
+	installed, err := LoadInstalled(paths, testIDs())
 	if err != nil || !bytes.Equal(Encode(installed), fixtureBytes(t, "installed.json")) {
 		t.Fatalf("installed %+v %v", installed, err)
 	}
@@ -378,10 +378,10 @@ func TestLoadArmMarkerAndInstalled(t *testing.T) {
 	}
 	writeTestFile(t, paths.Armed, otherProtocol("armed.json"), 0o600)
 	writeTestFile(t, paths.Installed, otherProtocol("installed.json"), 0o600)
-	if _, err := LoadArmMarker(paths, selfIDs()); errorCode(err).Code != CodeHostStateInvalid {
+	if _, err := LoadArmMarker(paths, testIDs()); errorCode(err).Code != CodeHostStateInvalid {
 		t.Errorf("marker of another protocol: %v", err)
 	}
-	if _, err := LoadInstalled(paths, selfIDs()); errorCode(err).Code != CodeHostStateInvalid {
+	if _, err := LoadInstalled(paths, testIDs()); errorCode(err).Code != CodeHostStateInvalid {
 		t.Errorf("installed of another protocol: %v", err)
 	}
 }

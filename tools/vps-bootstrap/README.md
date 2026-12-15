@@ -279,9 +279,12 @@ and `systemctl` run by path under the fixed `PATH`; `tests/test_bootstrap.py` ho
 parser, as the helper's Go tests do through its own. `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the
 confirmed switch, each rollback and its previous binary, the attempt budget, replays, unsafe request files, each
 interrupted phase, a busy host and a lock file that is not root's) and compare its files with the contract's
-fixtures. `host-agent/*_test.go` read [host-converge-v1](../../contracts/host-converge-v1/README.md)'s fixtures: its
-files round-trip through the agent's types, its code table is the agent's, and its token cases are signed with the
-test-only key. The [clean-host drill](drill/README.md) runs it
+fixtures. `host-agent/*_test.go` run every case of [host-converge-v1](../../contracts/host-converge-v1/README.md)'s fixtures
+through the agent (a whole run fails if a fixture goes unread), and fuzz the intent, token, key set, policy and tar
+readers. Two end-to-end tests run the agent under a temporary root: one arms it with the real arm, then answers
+requests through `run` with a converge script that honours SIGTERM, the key set served over TLS under GitHub's name
+with a certificate only the test trusts, and systemd's D-Bus faked below the client; the other repairs a locked-out
+host, recovers it at boot and converges again. The [clean-host drill](drill/README.md) runs the converge
 on a real host reshaped to the layout before the slots, failing it before and after the single unit stopped and killing
 one run for `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs
 (kept by a `daemon-reload`, new after a restart).

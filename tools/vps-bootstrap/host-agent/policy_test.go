@@ -278,12 +278,10 @@ func TestCheckClaimsGuards(t *testing.T) {
 // The installed policy is root's file: valid gives the policy; missing, unsafe or invalid is HOST_STATE_INVALID.
 func TestReadInstalledPolicy(t *testing.T) {
 	paths := PathsUnder(t.TempDir())
-	ids := IDs{Root: os.Getuid(), Daemon: os.Getuid()}
+	ids := testIDs()
 	if err := os.MkdirAll(filepath.Dir(paths.AgentPolicy), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, probe := readRootFile(paths.AgentPolicy, ids, MaxSmallFile)
-	needsWork(t, probe)
 	hostState := want{Code: CodeHostStateInvalid, Detail: DetailPolicy}
 	if _, err := ReadInstalledPolicy(paths, ids); errorCode(err) != hostState {
 		t.Fatalf("missing: %v", err)

@@ -29,10 +29,11 @@ func TestDialSystemdUnavailable(t *testing.T) {
 	}
 }
 
-// fakeSystemdConn is systemdConn: it records the calls and sends each started job the next result.
+// fakeSystemdConn is systemdConn: it records the calls and sends each started job the next result, then rest's.
 type fakeSystemdConn struct {
 	calls   []string
 	results []string
+	rest    string // every job's result once results is spent; "" sends none
 	fail    string // the method that fails
 	state   any
 	closed  bool
@@ -63,9 +64,11 @@ func (c *fakeSystemdConn) StartUnitContext(_ context.Context, name, mode string,
 	if err := c.call("start " + name + " " + mode); err != nil {
 		return 0, err
 	}
-	if ch != nil && len(c.results) > 0 {
-		result := c.results[0]
-		c.results = c.results[1:]
+	result := c.rest
+	if len(c.results) > 0 {
+		result, c.results = c.results[0], c.results[1:]
+	}
+	if ch != nil && result != "" {
 		go func() { ch <- result }()
 	}
 	return 1, nil

@@ -133,11 +133,7 @@ func layFallback(t *testing.T, tc fallbackCase) Paths {
 
 // TestConnectorFallback: the other slot starts only when the active one does not run and its build is committed.
 func TestConnectorFallback(t *testing.T) {
-	uid := os.Getuid()
-	ids := IDs{Root: uid, Daemon: uid}
-	_, errRead := readRootFile(filepath.Join(t.TempDir(), "absent"), ids, 1)
-	_, errHash := FileSHA256(filepath.Join(t.TempDir(), "absent"))
-	needsWork(t, errRead, errHash)
+	ids := testIDs()
 	for _, tc := range fallbackCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			systemd := &fallbackSystemd{states: tc.states, dialErr: tc.dialErr}

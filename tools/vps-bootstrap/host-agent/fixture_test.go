@@ -3,17 +3,67 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // Shared test helpers: the contract's fixtures, read in place (go test) or from Bazel's runfiles.
 
+// fixturesRead are the fixtures this run has read, for TestMain's check that every fixture is some test's input.
+var fixturesRead sync.Map
+
+// TestMain runs the tests; a whole run (no -run, -skip or -fuzz) then fails if a fixture went unread, so a fixture
+// that no test consumes cannot sit in the contract.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	code := m.Run()
+	if code == 0 && wholeRun() {
+		if unread := unreadFixtures(); len(unread) > 0 {
+			fmt.Fprintf(os.Stderr, "fixtures no test read: %v\n", unread)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// wholeRun reports whether this run runs every test.
+func wholeRun() bool {
+	for _, name := range []string{"test.run", "test.skip", "test.fuzz", "test.list"} {
+		if value := flag.Lookup(name); value != nil && value.Value.String() != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// unreadFixtures are the fixtures in the directory that no test read.
+func unreadFixtures() []string {
+	entries, err := os.ReadDir(fixturePath())
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var unread []string
+	for _, entry := range entries {
+		if _, ok := fixturesRead.Load(entry.Name()); !ok {
+			unread = append(unread, entry.Name())
+		}
+	}
+	return slices.Sorted(slices.Values(unread))
+}
+
 // fixtureDir is contracts/host-converge-v1/fixtures.
 func fixtureDir(t testing.TB) string {
 	t.Helper()
+	return fixturePath()
+}
+
+func fixturePath() string {
 	path := os.Getenv("HOST_CONVERGE_FIXTURES")
 	if path == "" {
 		return filepath.Join("..", "..", "..", "contracts", "host-converge-v1", "fixtures")
@@ -31,6 +81,7 @@ func fixtureBytes(t testing.TB, name string) []byte {
 	if err != nil {
 		t.Fatalf("fixture %s: %v", name, err)
 	}
+	fixturesRead.Store(name, true)
 	return raw
 }
 
@@ -57,15 +108,11 @@ func errorCode(err error) want {
 	return want{Code: code, Detail: detail}
 }
 
-// needsWork skips an integration test while a function another work package owns still has the skeleton's body
-// (PLAN.md): pass it the error of a probing call. Integration deletes errNotImplemented, and with it this skip.
-func needsWork(t testing.TB, probes ...error) {
-	t.Helper()
-	for _, err := range probes {
-		if err == errNotImplemented {
-			t.Skip("needs a work package that has not landed")
-		}
-	}
+// testIDs are the test's own uid as root's and the daemon's user, and its own gid as both groups: every owner the
+// agent sets is one the test can set without privileges.
+func testIDs() IDs {
+	uid, gid := os.Getuid(), os.Getgid()
+	return IDs{Root: uid, Daemon: uid, RootGroup: gid, DaemonGroup: gid}
 }
 
 func TestProtocolMarker(t *testing.T) {

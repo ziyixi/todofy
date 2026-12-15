@@ -229,7 +229,7 @@ func (a Armer) refused(outcome ArmOutcome, refusal *ArmRefusal) ArmOutcome {
 		}
 	}
 	if err == nil {
-		err = w.File(a.Host.ArmRefusal, Encode(*refusal), 0o644, a.IDs.Root, a.IDs.Daemon)
+		err = w.File(a.Host.ArmRefusal, Encode(*refusal), 0o644, a.IDs.Root, a.IDs.DaemonGroup)
 	}
 	if err != nil {
 		return outcome.failed(refuse(CodeArmWriteFailed, StepRefusal))
@@ -496,8 +496,8 @@ func repairState(facts HostFacts, image ArmImage, now time.Time) (AgentState, []
 // place when the record names one.
 func armPending(existing *PendingRun, image ArmImage, now time.Time) *PendingRun {
 	pending := PendingRun{
-		Epoch: image.Epoch, Sequence: image.Sequence, SourceSHA: image.SourceSHA, Started: FormatUpdated(now),
-		Target: image.Bundle.Target,
+		BundleSHA256: image.Intent.BundleSHA256, Epoch: image.Epoch, Sequence: image.Sequence,
+		SourceSHA: image.SourceSHA, Started: FormatUpdated(now), Target: image.Bundle.Target,
 	}
 	if existing != nil {
 		pending = *existing
@@ -548,7 +548,7 @@ func (s *armSession) close() {
 
 // runStep runs one write step.
 func (a Armer) runStep(ctx context.Context, step string, plan armPlan, session *armSession) error {
-	w, root, daemon := a.writer(), a.IDs.Root, a.IDs.Daemon
+	w, root, rootGroup, daemonGroup := a.writer(), a.IDs.Root, a.IDs.RootGroup, a.IDs.DaemonGroup
 	switch step {
 	case StepDirectories:
 		return a.writeDirectories()
@@ -561,28 +561,22 @@ func (a Armer) runStep(ctx context.Context, step string, plan armPlan, session *
 	case StepUnits:
 		return a.installUnits(plan.Image)
 	case StepInstalled:
-		return w.File(a.Host.Installed, Encode(plan.Installed), 0o600, root, root)
+		return w.File(a.Host.Installed, Encode(plan.Installed), 0o600, root, rootGroup)
 	case StepArmed:
-		return w.File(a.Host.Armed, Encode(plan.Marker), 0o600, root, root)
+		return w.File(a.Host.Armed, Encode(plan.Marker), 0o600, root, rootGroup)
 	case StepAgentState:
-		return w.File(a.Host.AgentState, Encode(plan.State), 0o600, root, root)
+		return w.File(a.Host.AgentState, Encode(plan.State), 0o600, root, rootGroup)
 	case StepStage:
 		return a.stageImage(plan.Image)
 	case StepReport:
-		if err := w.File(a.Host.ArmReport, Encode(plan.Report), 0o644, root, daemon); err != nil {
+		if err := w.File(a.Host.ArmReport, Encode(plan.Report), 0o644, root, daemonGroup); err != nil {
 			return err
 		}
 		return w.Remove(a.Host.ArmRefusal) // an earlier refusal no longer stands
 	case StepProtocol:
-		return w.File(a.Host.Marker, []byte(Protocol+"\n"), 0o644, root, daemon)
+		return w.File(a.Host.Marker, []byte(Protocol+"\n"), 0o644, root, daemonGroup)
 	}
 	return a.systemdStep(ctx, step, session)
-}
-
-// startQueuer starts a unit without waiting for it to finish (dbusSystemd): the recovery oneshot runs as long as its
-// rollback does and answers in status.json itself.
-type startQueuer interface {
-	Queue(ctx context.Context, unit string) error
 }
 
 // systemdStep runs one systemd step on the session, dialling it first if needed. Before it queues the recovery, the
@@ -605,11 +599,8 @@ func (a Armer) systemdStep(ctx context.Context, step string, session *armSession
 	case StepStartPath:
 		return systemd.Start(ctx, PathUnit)
 	case StepStartRecover:
-		a.lock.release()
-		if queuer, ok := systemd.(startQueuer); ok {
-			return queuer.Queue(ctx, RecoverUnit)
-		}
-		return systemd.Start(ctx, RecoverUnit)
+		a.lock.release() // the recovery oneshot runs as long as its rollback does and answers in status.json itself
+		return systemd.Queue(ctx, RecoverUnit)
 	}
 	return refuse(CodeArmWriteFailed, "unknown_step")
 }
@@ -634,7 +625,7 @@ func (a Armer) writeLock() error {
 	if a.lock.file != nil {
 		return nil
 	}
-	if err := a.writer().Create(a.Host.HostLock, 0o644, a.IDs.Root, a.IDs.Root); err != nil {
+	if err := a.writer().Create(a.Host.HostLock, 0o644, a.IDs.Root, a.IDs.RootGroup); err != nil {
 		return err
 	}
 	return a.takeLock()
@@ -646,7 +637,7 @@ func (a Armer) ensureParent(path string) error {
 	if armExists(parent) {
 		return nil
 	}
-	return a.writer().Dir(dirSpec{Path: parent, UID: a.IDs.Root, GID: a.IDs.Root, Mode: 0o755})
+	return a.writer().Dir(dirSpec{Path: parent, UID: a.IDs.Root, GID: a.IDs.RootGroup, Mode: 0o755})
 }
 
 // install writes one of the image's files to dest, root's, after checking its digest again.
@@ -658,7 +649,7 @@ func (a Armer) install(image ArmImage, rel, dest string, mode os.FileMode) error
 	if err := a.ensureParent(dest); err != nil {
 		return err
 	}
-	return a.writer().File(dest, data, mode, a.IDs.Root, a.IDs.Root)
+	return a.writer().File(dest, data, mode, a.IDs.Root, a.IDs.RootGroup)
 }
 
 // installUnits writes the agent's three units.
@@ -675,8 +666,8 @@ func (a Armer) installUnits(image ArmImage) error {
 // image's tar written to an unnamed file in state/stage/: the stage is checked against the same size and digest the
 // scan saw, and a retained-stage rollback rehashes it like any other.
 func (a Armer) stageImage(image ArmImage) error {
-	root := a.IDs.Root
-	if err := a.writer().Dir(dirSpec{Path: a.Host.StageDir, UID: root, GID: root, Mode: 0o700}); err != nil {
+	stageDir := dirSpec{Path: a.Host.StageDir, UID: a.IDs.Root, GID: a.IDs.RootGroup, Mode: 0o700}
+	if err := a.writer().Dir(stageDir); err != nil {
 		return err
 	}
 	source, err := os.CreateTemp(a.Host.StageDir, ".arm-*.tar")

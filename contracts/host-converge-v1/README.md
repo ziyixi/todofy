@@ -107,15 +107,16 @@ failing check is the answer and its `detail` (`fixtures/token-cases.json`):
    (`https://token.actions.githubusercontent.com/.well-known/jwks`), fetched online for each run over TLS with the
    system roots, no proxy, no redirect, at most 64 KiB and short timeouts. A fetch or a key set that fails is
    `INTENT_KEYS_UNAVAILABLE` (retryable); a `kid` the set lacks is `INTENT_KEY_UNKNOWN` (after a key rotation, the
-   next platform release signs a new intent). Only RSA keys of 2048 to 4096 bits with exponent 65537, and no `alg` or
-   `RS256`, are usable; duplicate `kid`s make the set unusable (`fixtures/jwks-cases.json`).
+   next platform release signs a new intent). Only RSA keys of 2048 to 4096 bits with an odd modulus, exponent 65537,
+   no `alg` or `RS256`, no `use` or `sig`, and a string `kid` are usable; others are skipped. Duplicate `kid`s make the
+   set unusable (`fixtures/jwks-cases.json`).
 4. **Signature** (`signature`): RSASSA-PKCS1-v1_5 with SHA-256 over the first two segments as received.
 5. **Claims**, each equal to the policy's value: `iss`, `aud` (the [audience](#intent), a string, never a list),
-   `repository_id`, `repository`, `job_workflow_ref`, `workflow_ref`, `ref`, `ref_type`, `environment` (a claim the
-   token lacks reads as `""`), `event_name` (one of the policy's), `runner_environment`; then `sha` and
-   `job_workflow_sha` both equal the intent's `source_sha` (`source_sha`), and `iat` is at most the policy's
-   `max_iat_ahead_seconds` (300) after the host's clock (`iat`). Every failure is `INTENT_INVALID` with the claim's
-   name as `detail`.
+   `repository_id` (the intent's `repository_id` too), `repository`, `job_workflow_ref`, `workflow_ref`, `ref`,
+   `ref_type`, `environment` (a claim the token lacks reads as `""`), `event_name` (one of the policy's),
+   `runner_environment`; then `sha` and `job_workflow_sha` both equal the intent's `source_sha` (`source_sha`), and
+   `iat` is at most the policy's `max_iat_ahead_seconds` (300) after the host's clock (`iat`). Every failure is
+   `INTENT_INVALID` with the claim's name as `detail`.
 
 After staging, the bundle's `manifest.json` names the same `source_sha` (`BUNDLE_INVALID`, `manifest_source_sha`), so
 `sha`, `job_workflow_sha`, the intent and the manifest name one commit.
@@ -298,9 +299,10 @@ code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with
 When STATE is still there after `converged` (its record was left), after `failed`, or after a run without a valid
 result line, the agent runs one retained-stage `--rollback`: if it prints `rolled_back` or `converged` and STATE is
 gone, the answer is `CONVERGED` for a forward `converged`, `ROLLED_BACK_HEALTH` for `failed` and
-`ROLLED_BACK_INTERRUPTED` without a result line; otherwise `CONVERGE_ROLLBACK_INCOMPLETE`. `failed` with STATE gone is
-`CONVERGE_ROLLBACK_INCOMPLETE` too (nothing is left to roll back with), and no result line with STATE gone is
-`ROLLED_BACK_INTERRUPTED` (nothing was left half-done). Converge's code is the `detail`
+`ROLLED_BACK_INTERRUPTED` without a result line; otherwise `CONVERGE_ROLLBACK_INCOMPLETE`. For a forward `converged`,
+a rollback that prints no result line but leaves STATE gone is `CONVERGED` too; one that prints `failed` is not.
+`failed` with STATE gone is `CONVERGE_ROLLBACK_INCOMPLETE` too (nothing is left to roll back with), and no result
+line with STATE gone is `ROLLED_BACK_INTERRUPTED` (nothing was left half-done). Converge's code is the `detail`
 (`CONVERGE_RESULT_MISSING` without a result line).
 
 ### Replay
@@ -344,8 +346,9 @@ or audience starts again at 1. At three, reports show the host blocked on that c
   file and rename); the three units; `state/installed.json`; `state/armed.json` (floor as in [Order](#order)); on an
   armed host, `state/agent.json` with budgets reset and these lockouts cleared: `CONVERGE_ROLLBACK_INCOMPLETE` (one
   more retained-stage rollback), `STAGE_MISSING` (the image's bundle staged for one rollback, its converge reading
-  snapshot schema 1), `HOST_STATE_INVALID` (state rebuilt, its floor from the converge marker); then systemd's
-  `Reload`, `EnableUnitFiles` and `StartUnit` (`host-converge.path`, and on an armed host with STATE
+  snapshot schema 1), `HOST_STATE_INVALID` (state rebuilt, its floor from the converge marker: a JSON object whose
+  `epoch` and `sequence` are positive integers, with an optional `source_sha`; a marker without them names no floor);
+  then systemd's `Reload`, `EnableUnitFiles` and `StartUnit` (`host-converge.path`, and on an armed host with STATE
   `host-converge-recover.service`); `status/arm.json`; and last `status/protocol`.
 - It never replaces an agent, policy or unit recorded at a higher `(epoch, sequence)`, never lowers the floor and never
   clears `CONVERGE_K3S_BINARY_REVIEW_REQUIRED`.
@@ -356,7 +359,12 @@ or audience starts again at 1. At three, reports show the host blocked on that c
   lockouts cleared and the configuration fields not verified.
 
 The arm takes the host lock before its checks when the lock file exists (`ARM_HOST_BUSY` while held), and otherwise
-right after it created it.
+right after it created it. On an armed host with STATE it lets the lock go before it starts the recovery, and does not
+wait for that job: the recovery takes the lock itself.
+
+The Job needs the host's root filesystem at `--host-root` and the systemd manager's private socket
+(`/run/systemd/private`) at `--systemd`. The namespace it compares is the one the kubelet's pod log directories under
+the host root name for the platform runtime; it reads those directories' names only, never a log.
 
 ## Units
 
@@ -369,9 +377,10 @@ the paths and capabilities it changes) and the boot recovery oneshot (`Condition
 ## Other subcommands
 
 - **`verify`** (read-only, for CI): `host-agent verify --policy FILE --intent FILE --token FILE --bundle FILE`, one of
-  them `-` for standard input. It runs steps 4, 7, 8 (hashing and reading the tar, writing nothing) and 9 without the
-  order, and prints one JSON line with the code (`VERIFIED` or the refusal), the detail, the audience, T, the epoch and
-  the sequence. Exit 0 verified, 1 refused, 2 usage, 3 retryable.
+  them `-` for standard input. Each file is read byte for byte, and one it cannot open is a usage error. It runs steps
+  4, 7, 8 (hashing and reading the tar, writing nothing) and 9 without the order, and prints one JSON line with the
+  code (`VERIFIED` or the refusal), the detail, the audience, T, the epoch and the sequence. Exit 0 verified, 1
+  refused, 2 usage, 3 retryable.
 - **`selftest`** (the gate converge runs on a new agent before it installs it): `host-agent selftest --policy FILE`
   checks the binary's protocol, the policy and the host-converge directories, prints one JSON line and exits 0 only
   for `SELFTEST_OK`.

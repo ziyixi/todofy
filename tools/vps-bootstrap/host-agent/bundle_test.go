@@ -286,7 +286,7 @@ func runTarCase(t *testing.T, fixture tarCaseFile, c tarCase, check BundlePolicy
 	bundle, err := tarScanner{CheckPolicy: check}.Scan(bytes.NewReader(raw), intent, installed)
 	checkTarCaseAnswer(t, "scan", c, bundle, err)
 	paths := requestTestPaths(t)
-	bundle, err = StageBundle(paths, selfIDs(), stageTestRequest(t, raw, intent, check))
+	bundle, err = StageBundle(paths, testIDs(), stageTestRequest(t, raw, intent, check))
 	checkTarCaseAnswer(t, "stage", c, bundle, err)
 	_, statErr := os.Lstat(paths.Stage(testStageName))
 	if (err == nil) != (statErr == nil) {
@@ -299,13 +299,9 @@ func TestTarCases(t *testing.T) {
 	if len(fixture.Cases) < 40 {
 		t.Fatalf("only %d tar cases", len(fixture.Cases))
 	}
-	_, probe := CheckBundlePolicy([]byte("{}"), Intent{}, Policy{})
 	for _, c := range fixture.Cases {
 		t.Run(c.Name, func(t *testing.T) { runTarCase(t, fixture, c, stubBundlePolicyCheck) })
-		t.Run(c.Name+"/policy", func(t *testing.T) {
-			needsWork(t, probe)
-			runTarCase(t, fixture, c, CheckBundlePolicy)
-		})
+		t.Run(c.Name+"/policy", func(t *testing.T) { runTarCase(t, fixture, c, CheckBundlePolicy) })
 	}
 }
 
@@ -359,7 +355,7 @@ func stageValidTestTar(t *testing.T) (Paths, StageRequest, Bundle) {
 	raw, intent := validTestTar(t)
 	paths := requestTestPaths(t)
 	request := stageTestRequest(t, raw, intent, stubBundlePolicyCheck)
-	bundle, err := StageBundle(paths, selfIDs(), request)
+	bundle, err := StageBundle(paths, testIDs(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +434,7 @@ func TestStageBundleCleansUp(t *testing.T) {
 			if err := os.MkdirAll(stale, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			_, err := StageBundle(paths, selfIDs(), stageTestRequest(t, raw, c.intent, c.check))
+			_, err := StageBundle(paths, testIDs(), stageTestRequest(t, raw, c.intent, c.check))
 			if got := errorCode(err); got != c.want {
 				t.Fatalf("got %+v, want %+v", got, c.want)
 			}
@@ -456,18 +452,18 @@ func TestStageBundleRefusesItsDirectory(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), paths.StageDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StageBundle(paths, selfIDs(), request); errorCode(err) != (want{CodeHostStateInvalid,
+	if _, err := StageBundle(paths, testIDs(), request); errorCode(err) != (want{CodeHostStateInvalid,
 		bundleDetailStageDir}) {
 		t.Fatalf("linked stage directory: %v", err)
 	}
-	notRoots := selfIDs()
+	notRoots := testIDs()
 	notRoots.Root++
 	if _, err := StageBundle(requestTestPaths(t), notRoots, request); errorCode(err).Code != CodeHostStateInvalid {
 		t.Fatalf("stage directory of another owner: %v", err)
 	}
 	for _, name := range []string{"", "..", "a/b", "UPPER"} {
 		request.Name = name
-		if _, err := StageBundle(requestTestPaths(t), selfIDs(), request); errorCode(err).Code != CodeHostStateInvalid {
+		if _, err := StageBundle(requestTestPaths(t), testIDs(), request); errorCode(err).Code != CodeHostStateInvalid {
 			t.Errorf("stage name %q: %v", name, err)
 		}
 	}

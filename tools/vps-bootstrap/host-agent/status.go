@@ -17,7 +17,7 @@ type Publisher struct {
 // Publish completes st (protocol, updated, the state for a final code) and writes it atomically, root 0644 in the
 // daemon's group.
 func (p Publisher) Publish(st Status) error {
-	return WriteAtomic(p.Paths.Status, Encode(p.complete(st)), 0o644, p.IDs.Root, p.IDs.Daemon)
+	return WriteAtomic(p.Paths.Status, Encode(p.complete(st)), 0o644, p.IDs.Root, p.IDs.DaemonGroup)
 }
 
 // complete is the status Publish writes: the protocol, the state a final code is published with, and the time unless

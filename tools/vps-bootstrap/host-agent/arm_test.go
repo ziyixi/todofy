@@ -158,7 +158,6 @@ func changedPaths(before, after map[string]string) []string {
 }
 
 func TestArmCases(t *testing.T) {
-	needsWork(t, armProbe(t))
 	var fixture armFixture
 	fixtureJSON(t, "arm-cases.json", &fixture)
 	for _, tc := range fixture.Cases {
@@ -246,7 +245,11 @@ func checkArmOutcome(t *testing.T, want armWant, outcome ArmOutcome, host *testH
 	}
 }
 
-// sameKeys reports whether raw is a JSON object with exactly the keys of the fixture name.
+// armSchemas are the schemas of the arm's status files.
+var armSchemas = map[string]string{"arm.json": "arm.schema.json", "arm-refusal.json": "arm-refusal.schema.json"}
+
+// sameKeys reports whether raw is a JSON object with exactly the keys of the fixture name; a status file must also be
+// what its schema allows.
 func sameKeys(t *testing.T, raw []byte, name string) bool {
 	t.Helper()
 	var got, want map[string]json.RawMessage
@@ -254,6 +257,9 @@ func sameKeys(t *testing.T, raw []byte, name string) bool {
 		return false
 	}
 	fixtureJSON(t, name, &want)
+	if schema, ok := armSchemas[name]; ok {
+		checkSchema(t, schema, raw)
+	}
 	return slices.Equal(slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
 }
 
@@ -434,10 +440,11 @@ func checkRepairedState(t *testing.T, c armedCheck) {
 // checkArmOwners: root's records are root's, the daemon reads status/, the request directory is the daemon's.
 func checkArmOwners(t *testing.T, host *testHost, owners *armOwners) {
 	t.Helper()
-	root, daemon := host.IDs.Root, host.IDs.Daemon
+	ids := host.IDs
+	root, daemon := [2]int{ids.Root, ids.RootGroup}, [2]int{ids.Root, ids.DaemonGroup}
 	want := map[string][2]int{
-		host.Paths.Armed: {root, root}, host.Paths.ArmReport: {root, daemon}, host.Paths.Marker: {root, daemon},
-		host.Paths.RequestDir: {daemon, daemon}, host.Paths.StatusDir: {root, daemon},
+		host.Paths.Armed: root, host.Paths.ArmReport: daemon, host.Paths.Marker: daemon,
+		host.Paths.RequestDir: {ids.Daemon, ids.DaemonGroup}, host.Paths.StatusDir: daemon,
 	}
 	for path, owner := range want {
 		if got, ok := owners.owners[path]; !ok || got != owner {
@@ -515,7 +522,6 @@ func (w failingWriter) File(path string, data []byte, mode os.FileMode, uid, gid
 }
 
 func TestArmFailures(t *testing.T) {
-	needsWork(t, armProbe(t))
 	var fixture armFixture
 	fixtureJSON(t, "arm-cases.json", &fixture)
 	firstSteps := []string{StepDirectories, StepLock, StepAgent, StepPolicy, StepUnits, StepInstalled, StepArmed}

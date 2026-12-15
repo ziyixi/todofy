@@ -20,10 +20,13 @@ const AudiencePrefix = Protocol + ":"
 // AgentRevision is the agent's own revision within the protocol; selftest prints it.
 const AgentRevision = 1
 
-// The release daemon's UID (platform-runtime's runAsUser), owner of every file it writes; root owns the rest.
+// The release daemon's UID (platform-runtime's runAsUser), owner of every file it writes, and its GID (runAsGroup),
+// the group that reads status/; root owns the rest.
 const (
 	DaemonUID = 10001
+	DaemonGID = 10001
 	RootUID   = 0
+	RootGID   = 0
 )
 
 // GitHub's issuer and key set: the only ones any policy of this contract names.
@@ -116,9 +119,6 @@ func codeOf(err error) (string, string) {
 	}
 	return CodeHostStateInvalid, "unexpected"
 }
-
-// errNotImplemented marks the skeleton's bodies until each work package lands (PLAN.md).
-var errNotImplemented = refuse(CodeHostStateInvalid, "not_implemented")
 
 // Encode is the canonical form of root's files: compact JSON in key order (struct fields are declared in key
 // order), no HTML escaping, and a final newline.
@@ -231,9 +231,9 @@ type dirSpec struct {
 // Layout is the host-converge directories in creation order, owned per ids.
 func (p Paths) Layout(ids IDs) []dirSpec {
 	return []dirSpec{
-		{Path: p.Control, UID: ids.Root, GID: ids.Root, Mode: 0o755},
-		{Path: p.StateDir, UID: ids.Root, GID: ids.Root, Mode: 0o700},
-		{Path: p.RequestDir, UID: ids.Daemon, GID: ids.Daemon, Mode: 0o700},
-		{Path: p.StatusDir, UID: ids.Root, GID: ids.Daemon, Mode: 0o750},
+		{Path: p.Control, UID: ids.Root, GID: ids.RootGroup, Mode: 0o755},
+		{Path: p.StateDir, UID: ids.Root, GID: ids.RootGroup, Mode: 0o700},
+		{Path: p.RequestDir, UID: ids.Daemon, GID: ids.DaemonGroup, Mode: 0o700},
+		{Path: p.StatusDir, UID: ids.Root, GID: ids.DaemonGroup, Mode: 0o750},
 	}
 }
