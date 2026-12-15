@@ -479,46 +479,84 @@
 .plus-checkbox-slot {
   flex: 0 0 18px;
 }
+/* ui: focus/mini-timer — the Mac's glass pill: a ring, the step over its status, the clock, an accent Pause. */
 .plus-timer-bar {
   position: fixed;
   z-index: 2;
-  bottom: 24px;
+  bottom: 18px;
   /* Centred on the Plus column, which mount.tsx measures as the sidebar moves. */
   left: var(--plus-content-center, calc(50% + 140px));
   transform: translateX(-50%);
-  width: min(570px, calc(var(--plus-content-width, 100vw - 280px) - 80px));
+  width: max-content;
+  max-width: min(620px, calc(var(--plus-content-width, 100vw - 280px) - 40px));
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 14px;
-  border: 1px solid var(--plus-line);
-  background: var(--plus-bg);
-  box-shadow: var(--plus-shadow-2);
-  border-radius: 8px;
-  padding: 10px 15px;
+  gap: 10px;
+  border: 1px solid var(--pc-glass-edge);
+  background: var(--pc-glass);
+  box-shadow: var(--pc-shadow-pop);
+  backdrop-filter: var(--pc-glass-blur);
+  border-radius: 18px;
+  padding: 8px 8px 8px 12px;
+}
+.plus-timer-ring {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+.plus-timer-ring circle {
+  fill: none;
+  stroke-width: 11;
+}
+.plus-timer-bar:not([data-status='running']) .plus-focus-ring-value {
+  stroke: var(--pc-tick);
 }
 .plus-timer-bar > div {
-  flex: 1;
+  flex: 0 1 220px;
   min-width: 0;
 }
-.plus-timer-bar small {
-  display: block;
-  font-size: 12px;
-  color: var(--plus-accent);
-}
-.plus-timer-bar strong {
+.plus-timer-bar strong,
+.plus-timer-line {
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 500;
+}
+.plus-timer-bar strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--plus-text);
+}
+.plus-timer-line {
+  font-size: 11.5px;
+  color: var(--plus-muted);
+}
+.plus-timer-line > small {
+  font-size: inherit;
+}
+.plus-timer-bar[data-status='running'] .plus-timer-line > small {
+  color: var(--plus-accent);
 }
 .plus-timer-bar output {
+  margin-left: 6px;
   font-variant-numeric: tabular-nums;
-  font-size: 23px;
-  font-weight: 500;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
+}
+.plus-timer-bar:not([data-status='running']) output {
+  color: var(--plus-muted);
+}
+.plus-root .plus-timer-play,
+.plus-root .plus-timer-play:hover {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--plus-accent-fill);
+  color: var(--plus-on-accent);
 }
 /* Pause when away: the question takes a line of its own above the row, in the body colour, so only the title
    gives way at narrow widths; Keep and Discard are quiet text actions in Pause/Resume's place, as in the mini
@@ -549,7 +587,7 @@
   text-underline-offset: 4px;
   transition: text-decoration-color 160ms ease;
 }
-/* Behind another page only the question's timer bar shows: the root itself takes no room. */
+/* Behind another page only the session's timer bar shows: the root itself takes no room. */
 .plus-root.plus-root-background {
   display: contents;
 }
@@ -635,7 +673,11 @@
   }
   .plus-timer-bar {
     left: 50%;
-    width: calc(100vw - 35px);
+    width: calc(100vw - 24px);
+    max-width: none;
+  }
+  .plus-timer-bar > div {
+    flex: 1 1 auto;
   }
   .plus-subtitle > span {
     display: none;

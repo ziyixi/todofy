@@ -1,25 +1,12 @@
+/* ui: plan/bets — the Mac's bets card: one paper card, Work and Personal side by side with a hairline between. */
 .plus-weekly-goals {
   border: 1px solid var(--plus-line);
-  border-radius: 7px;
-  padding: 8px 12px;
-  margin-bottom: 12px;
-}
-.plus-weekly-goals > header,
-.plus-weekly-goals h2 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.plus-weekly-goals > header {
-  margin-bottom: 4px;
-}
-/* The header type adds no weight: the rule ranks with the panel's other text spans. */
-.plus-weekly-goals > :where(header) > span {
-  color: var(--plus-muted);
-  font-size: 12px;
-}
-.plus-weekly-goals h2 {
-  font-size: 14px;
+  border-radius: 14px;
+  background: var(--plus-bg);
+  box-shadow: var(--plus-shadow-1);
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  container: bets / inline-size;
 }
 .plus-weekly-goal-grid {
   display: grid;
@@ -30,14 +17,66 @@
 .plus-weekly-goal-context {
   position: relative;
 }
+.plus-weekly-goal-context > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
 .plus-weekly-goal-context h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
   color: var(--plus-muted);
-  font-size: 12px;
-  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.plus-weekly-goal-context h3::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--area-color);
 }
 .plus-weekly-goal-context + .plus-weekly-goal-context {
   border-left: 1px solid var(--plus-line);
   padding-left: 18px;
+}
+/* How many commitment slots the area uses: "1 of 5" and a bar per slot. While a bet is edited its hint takes the
+   heading line's end instead. */
+.plus-commit-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--plus-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plus-commit-meter[data-over] {
+  color: var(--plus-danger);
+}
+.plus-commit-bars {
+  display: inline-flex;
+  gap: 3px;
+}
+.plus-commit-bars > i {
+  width: 16px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--pc-track);
+}
+.plus-commit-bars > i[data-state='used'] {
+  background: var(--area-color);
+}
+.plus-commit-bars > i[data-state='over'] {
+  background: var(--plus-danger);
+}
+.plus-weekly-goal-context:has(.plus-bet-hint) .plus-commit-meter {
+  visibility: hidden;
 }
 
 /* A Bet: the owner's line of text is its own edit button, swapped in place for a one-line input
@@ -59,7 +98,7 @@
   cursor: text;
 }
 .plus-root .plus-bet-text {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 .plus-root .plus-bet-empty {
@@ -96,7 +135,7 @@
   margin: 0 -7px;
   padding: 0 6px;
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 20px;
   background: var(--plus-surface);
@@ -190,7 +229,9 @@
 .weekly-review-bets .plus-bet-field > .plus-pending-mark {
   top: 6px;
 }
-@media (max-width: 650px) {
+/* Where the card is too narrow for two bets and their meters side by side (a phone, or a wide navigation), one above
+   the other. */
+@container bets (max-width: 560px) {
   .plus-weekly-goal-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;

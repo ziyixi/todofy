@@ -1,6 +1,7 @@
 import SwiftUI
 import TasksKit
 
+// ui: catalog/editor
 /// Add or edit a project, section, label or saved filter (CatalogEditor) as the app's own centred panel, with Delete
 /// behind a confirmation.
 struct CatalogEditorPanel: View {
@@ -147,6 +148,7 @@ struct CatalogPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 PageTitle(title: "Labels & filters")
+                // ui: catalog/groups
                 group("Filters", kind: .filter, items: model.catalog.filters.sorted { $0.sortOrder < $1.sortOrder }
                     .map { ($0.id, $0.title, $0.color, $0.query, Route(page: .filter, id: $0.id)) })
                 group("Labels", kind: .label, items: model.catalog.labels.sorted { $0.sortOrder < $1.sortOrder }

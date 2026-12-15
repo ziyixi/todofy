@@ -208,6 +208,7 @@ ts_source_library(
     srcs = [":native/ops-guard.ts"],
     deps = [
         "//contracts:ops-v1/runtime",
+        "//packages/ops-kit:lib",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",

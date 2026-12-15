@@ -68,6 +68,7 @@ import {
   opRunAnswer as answer,
   type OperationFacts,
   type OpRun,
+  opsError,
   parseRunId,
   parseRunOpInput,
   pauseRefusal as untilRefusal,
@@ -78,7 +79,6 @@ import {
   untilEffect,
   utcDay as day,
 } from '@ziyixi/ops-kit';
-import { opsError } from './ops-guard.ts';
 
 // The ledger's rules every app shares (packages/ops-kit): input parsing, codes, retention and bounds.
 export {

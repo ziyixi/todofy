@@ -49,11 +49,18 @@ export function Dialog({
   onClose,
   children,
   className = '',
+  heading,
+  actions,
 }: {
+  /** The dialog's name; its header shows it unless `heading` takes its place. */
   title: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  /** What the header shows instead of the title (task details: where the task sits). */
+  heading?: ReactNode;
+  /** Buttons before Close (task details: More actions). */
+  actions?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const drag = useSheetDrag(onClose);
@@ -91,7 +98,8 @@ export function Dialog({
       <div className="dialog-content">
         <header className="dialog-header" {...drag}>
           <span className="sheet-grabber" aria-hidden="true" />
-          <h2>{title}</h2>
+          {heading ?? <h2>{title}</h2>}
+          {actions}
           <button className="icon-button" aria-label="Close dialog" onClick={onClose}>
             <X size={18} />
           </button>

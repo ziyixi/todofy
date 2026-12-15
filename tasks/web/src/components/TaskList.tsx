@@ -91,7 +91,13 @@ export function TaskList({
       {groups.map(([group, items]) => (
         <section key={group}>
           {groupBy !== 'none' && group !== '' && (
-            <h2 className="task-group-heading">
+            // ui: lists/group.heading
+            <h2
+              className="task-group-heading"
+              data-overdue={
+                group === 'Overdue' || (groupBy === 'date' && group !== 'No date' && group < today) ? '' : undefined
+              }
+            >
               {heading(group)}
               <span>{items.length}</span>
             </h2>

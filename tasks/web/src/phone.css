@@ -180,6 +180,14 @@
   .notice {
     bottom: calc(var(--phone-bottom) + 86px);
   }
+  /* So does a session's timer bar (planning-ui's own rule loads later, so this one names the shell too), and a page
+     behind it keeps room for it. */
+  .app-shell .plus-timer-bar {
+    bottom: calc(var(--phone-bottom) + 86px);
+  }
+  .main-content:has(.plus-root-background .plus-timer-bar) {
+    padding-bottom: 170px;
+  }
 
   /* feature: phone.pull-refresh */
   .pull-indicator {

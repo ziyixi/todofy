@@ -81,7 +81,12 @@ it("shows month totals from saved areas and opens only this month's elapsed days
     within(metrics)
       .getAllByRole('definition')
       .map((node) => node.textContent),
-  ).toEqual(['4h', 'Tracked time only.', '2h', '1h', '1h']);
+  ).toEqual(['4h', '30m', '2h', '1h']);
+  expect(
+    within(metrics)
+      .getAllByRole('term')
+      .map((node) => node.textContent),
+  ).toEqual(['Recorded', 'Routines', 'Work', 'Personal']);
   // All task metadata now says another area; saved records retain their original split.
   const chart = screen.getByRole('region', { name: 'Daily recorded time' });
   const recordedDay = within(chart).getByRole('button', {
@@ -201,7 +206,7 @@ it("shows all seven week's saved-area bars and keeps future days inactive", () =
     within(metrics)
       .getAllByRole('definition')
       .map((node) => node.textContent),
-  ).toEqual(['2h', 'Tracked time only.', '1h', '30m', '30m']);
+  ).toEqual(['2h', '30m', '1h', '30m']);
   const chart = screen.getByRole('region', { name: 'Daily recorded time' });
   const bars = within(chart).getAllByRole('button');
   expect(bars).toHaveLength(7);

@@ -54,9 +54,12 @@ export interface FocusBlockProps {
   grip?: ReactNode;
   dragging?: boolean;
   insert?: 'before' | 'after';
+  /** Focus's session card shows this step: its timer controls are there, not on the card. */
+  heroed?: boolean;
 }
 
 // feature: focus.timer
+// ui: focus/queue
 export function FocusBlock(props: FocusBlockProps) {
   const { mode = 'today', taskId, task, known, plan, focus, date, language, settling = false } = props;
   const { slotRef, grip, dragging = false, insert } = props;
@@ -85,7 +88,7 @@ export function FocusBlock(props: FocusBlockProps) {
           <CardParent {...card} />
           <CardFooter {...card} session={session} />
         </div>
-        {task && mode === 'today' && <CardTimerControls {...card} />}
+        {task && mode === 'today' && !props.heroed && <CardTimerControls {...card} />}
       </article>
     </li>
   );

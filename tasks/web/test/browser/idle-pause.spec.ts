@@ -125,7 +125,7 @@ test('a count-up pauses when the screen locks and asks on return; Keep counts th
   await expect(toggle).toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem('tasks.idle-pause'))).toBe('on');
   await page.getByRole('button', { name: 'Start: Synthetic away step' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   const [pip] = await Promise.all([
     page.context().waitForEvent('page'),
     bar(page).getByRole('button', { name: 'Mini timer' }).click(),
@@ -178,7 +178,7 @@ test('a count-up pauses when the screen locks and asks on return; Keep counts th
   await expect(page.getByRole('button', { name: 'Keep: Synthetic away step' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume: Synthetic away step' })).toHaveCount(0);
   await pip.getByRole('button', { name: 'Keep' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   await expect(pip.locator('.mini')).not.toHaveAttribute('data-away');
   const kept = await readTimer();
   expect(kept.state).toBe('running');
@@ -200,7 +200,7 @@ test('a count-up pauses when the screen locks and asks on return; Keep counts th
   await expect(bar(page).locator('small')).toHaveText('Away for 2 min — count it?');
   const answered = Date.now();
   await bar(page).getByRole('button', { name: 'Discard' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   const discarded = await readTimer();
   const discard = timerCommands(state).at(-1)!;
   expect(discard.action).toBe('resume');
@@ -239,7 +239,7 @@ test('a pomodoro is not paused when away', async ({ page }) => {
   await page.getByRole('button', { name: 'Timer duration' }).click();
   await page.getByRole('option', { name: '25 min', exact: true }).click();
   await page.getByRole('button', { name: 'Start: Synthetic away step' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   // Nothing watches a pomodoro, so no detector starts.
   await page.waitForTimeout(500);
   expect(await page.evaluate(async () => (await navigator.locks.query()).held)).toEqual([]);
@@ -249,7 +249,7 @@ test('a pomodoro is not paused when away', async ({ page }) => {
   await setIdle(cdp, false, false);
   await page.waitForTimeout(1000);
   expect((await readTimer()).state).toBe('running');
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   await bar(page).getByRole('button', { name: 'Stop session' }).click();
   await expect(bar(page)).toHaveCount(0);
 });
@@ -263,7 +263,7 @@ test('after a reload on another page, a running count-up is still watched', asyn
   await page.addInitScript(() => localStorage.setItem('tasks.idle-pause', 'on'));
   await page.goto('/#/focus');
   await page.getByRole('button', { name: 'Start: Synthetic away step' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   // Today, reloaded (as the reload prompt after a deploy does): nothing has shown Plan or Focus in this page.
   await page.getByRole('link', { name: 'Today', exact: true }).click();
   await page.reload();
@@ -277,17 +277,22 @@ test('after a reload on another page, a running count-up is still watched', asyn
   await setIdleAt(page, cdp, locked + 5 * MIN, true, true);
   await expect(bar(page).locator('small')).toHaveText('Away for 5 min — count it?');
   await bar(page).getByRole('button', { name: 'Keep' }).click();
-  await expect(bar(page)).toHaveCount(0);
+  // The session's bar stays over Today, as on the Mac.
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   expect((await readTimer()).state).toBe('running');
 });
 
-test('with the setting off, a page other than Plan or Focus reads no timer', async ({ page }) => {
+test('with the setting off, another page still finds a running session and shows its bar', async ({ page }) => {
   const today = await tasksToday();
-  const state = await stubPlanning(page, { tasks, queues: { [today]: [STEP] } });
+  await stubPlanning(page, { tasks, queues: { [today]: [STEP] } });
   await startTimer(STEP);
   await page.goto('/#/today');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await page.waitForTimeout(500);
-  expect(state.tasksRequests.filter((sent) => sent.path.includes('focusTimer'))).toEqual([]);
-  await expect(page.locator('.planning-ui')).toHaveCount(0);
+  await expect(bar(page).locator('strong')).toHaveText('Synthetic away step');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
+  // Nothing watches for away: the setting is off.
+  expect(await page.evaluate(async () => (await navigator.locks.query()).held)).toEqual([]);
+  await bar(page).getByRole('button', { name: 'Open Focus' }).click();
+  await expect(page.getByRole('heading', { name: 'Focus', level: 1 })).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: 'Open Focus' })).toHaveCount(0);
 });
