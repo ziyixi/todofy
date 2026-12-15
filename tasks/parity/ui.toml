@@ -171,7 +171,11 @@ title = "A new task opens in the same two-column dialog as an existing one"
 
 [[screen.element]]
 id = "step"
-title = "A step's details: the narrow dialog with only Date and Estimate rows"
+title = "A step's details: the narrow dialog with only Date and Estimate rows, only as tall as its content (fixtures/ui.json dialog.step)"
+
+[[screen.element]]
+id = "estimate"
+title = "Estimate is picked from one list (None, then fixtures/ui.json estimate.options), never typed"
 
 [[screen.element]]
 id = "step.parent"

@@ -1,6 +1,8 @@
 import { useState, type ClipboardEvent, type ReactNode } from 'react';
-import { Check, Clock3 } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
+import { CalendarDays, Check, Timer } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
+import { estimateOptions, minutesLabel } from '../ui-spec';
 import { LabelPicker } from './LabelPicker';
 import { TaskDescription } from './TaskDescription';
 import { ProjectPicker } from './ProjectPicker';
@@ -238,31 +240,33 @@ function TaskProperties({ props }: { props: Props }) {
 }
 
 /** An estimate in whole minutes, for an executable task. */
-function EstimateField({ draft, busy, patch }: Pick<Props, 'draft' | 'busy' | 'patch'>) {
+// ui: task.details/estimate
+/** An estimate, picked from the shared list (ui-spec estimateOptions: None, 15m … 4h), never typed. */
+function EstimateField({ draft, busy, patch, icon }: Pick<Props, 'draft' | 'busy' | 'patch'> & { icon?: ReactNode }) {
+  const minutes = draft.durationMinutes || 0;
+  const options = estimateOptions(minutes).map((value) => ({ value, label: value ? minutesLabel(value) : 'None' }));
   return (
-    <label className="task-effort-field">
-      <span className="property-heading">Estimate</span>
-      <span className="task-select-control task-estimate-control">
-        <Clock3 size={16} aria-hidden="true" />
-        <input
-          aria-label="Duration (minutes)"
-          type="number"
-          min={0}
-          max={1440}
-          step={1}
-          value={draft.durationMinutes || ''}
-          placeholder="Minutes"
-          disabled={busy}
-          onChange={(event) => patch('durationMinutes', Number(event.target.value))}
-        />
+    <div className="task-property task-effort-field">
+      <span className="property-heading">
+        {icon}
+        Estimate
       </span>
-    </label>
+      <Select
+        label="Estimate"
+        plain
+        value={minutes}
+        options={options}
+        disabled={busy}
+        onChange={(value) => patch('durationMinutes', value)}
+      />
+    </div>
   );
 }
 
 /**
- * A Step's only properties, in a row under its description: when to do it (a date with its time) and how long it
- * takes. It keeps its parent's project, deadline, priority and labels, so its details show none of them.
+ * A Step's only properties, one row each under its description (the Mac app's PropertyRow): when to do it (a date with
+ * its time) and how long it takes. It keeps its parent's project, deadline, priority and labels, so its details show
+ * none of them.
  */
 function StepProperties({ props }: { props: Props }) {
   const { draft, catalog, busy, patch, dateText, preview, setDateText, setPreview, previewDate, setDate, setTime } =
@@ -272,6 +276,7 @@ function StepProperties({ props }: { props: Props }) {
     <div className="task-step-properties">
       <SchedulePicker
         label="Date"
+        icon={<CalendarDays size={15} aria-hidden="true" />}
         open={open}
         onOpenChange={setOpen}
         value={draft.dueDate}
@@ -297,7 +302,7 @@ function StepProperties({ props }: { props: Props }) {
           setPreview('');
         }}
       />
-      <EstimateField draft={draft} busy={busy} patch={patch} />
+      <EstimateField draft={draft} busy={busy} patch={patch} icon={<Timer size={15} aria-hidden="true" />} />
     </div>
   );
 }

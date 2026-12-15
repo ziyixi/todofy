@@ -205,8 +205,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
   `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
   `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
-  CI 只发布 VPS 链路和它等待的 Worker（ui、Fleet、Model Router、Newsletter console）；其余 Worker 与 Home 由 Deploy 按
-  `deploy-state` 上的 `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成）发布，落后就重试到收敛。
+  CI 只检查、构建并发布镜像，不发布任何东西；全部 Worker、Home、网站与 VPS 服务由 Deploy 按 `deploy-state` 上的
+  `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成，VPS 镜像按 digest 记录并核对来源）发布，落后就重试到收敛。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
@@ -217,7 +217,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   `MERGE_READY` 就直接合并该 head，不为追上 main 再合入重跑；`MERGE_MAIN_FIRST`（冲突，或两边改了同一文件）才合入 main
   一次、等绿后再问（[合并绿色分支](docs/ci-cd.md#merging-a-green-branch)）。main 对合并后的代码树跑累计计划、只发布通过的部分；
   合并者看含其提交的最新 main 运行，变红立即修。main 在代码树相同、分支运行与其 `CI gate` 成功、
-  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划。
+  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划，其中已合并 PR 的
+  绿色运行在相同输入下通过的检查不重跑（`merged`）。
   回退开关是仓库变量 `CI_REUSE_MODE=sha`。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和

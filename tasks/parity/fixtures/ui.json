@@ -6,7 +6,7 @@
     "plainSeconds": 6
   },
   "dialog": {
-    "about": "Task details and a new task open in a centred dialog this size at most, a step's details in a narrower one; the window keeps these margins around it. Two columns from this width.",
+    "about": "Task details and a new task open in a centred dialog this size at most, a step's details in a narrower one that is only as tall as what it shows, up to its height; the window keeps these margins around it. Two columns from this width.",
     "task": { "width": 920, "height": 840 },
     "step": { "width": 640, "height": 520 },
     "margin": { "x": 36, "y": 56 },
@@ -61,6 +61,16 @@
       { "datetime": "2026-12-12T17:30:00Z", "zone": "America/Los_Angeles", "expect": "09:30" },
       { "datetime": "2026-12-12T07:05:00Z", "zone": "America/Los_Angeles", "expect": "23:05" },
       { "datetime": "2026-12-12T07:05:00Z", "zone": "Asia/Shanghai", "expect": "15:05" }
+    ]
+  },
+  "estimate": {
+    "about": "The details dialog's Estimate is picked from a list, never typed: None, then these minutes; a saved estimate that is not one of them is listed too, in order.",
+    "options": [15, 30, 45, 60, 90, 120, 180, 240],
+    "cases": [
+      { "minutes": 0, "expect": [0, 15, 30, 45, 60, 90, 120, 180, 240] },
+      { "minutes": 90, "expect": [0, 15, 30, 45, 60, 90, 120, 180, 240] },
+      { "minutes": 50, "expect": [0, 15, 30, 45, 50, 60, 90, 120, 180, 240] },
+      { "minutes": 300, "expect": [0, 15, 30, 45, 60, 90, 120, 180, 240, 300] }
     ]
   },
   "minutes": {

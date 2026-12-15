@@ -1,6 +1,7 @@
 """desired.py folds main's green CI plans into the commit each release unit should run, and judges production."""
 
 import base64
+import email.message
 import io
 import json
 import unittest
@@ -80,7 +81,6 @@ class Config(unittest.TestCase):
             'controller = "shadow"\nother = 1\n': "DEPLOY_CONFIG_INVALID",
             "controller = \n": "DEPLOY_CONFIG_INVALID",
             text.replace("tasks", "nope"): "DEPLOY_HOLD_UNIT_UNKNOWN",
-            text.replace("tasks", "ui"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
             text.replace("tasks", "dashboard"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
             text.replace("shadow", "on") + f'source = "{S1}"\n': "DEPLOY_HOLD_ROLLBACK_UNSUPPORTED",
             text.replace("2026-12-20T00:00:00Z", "tomorrow"): "DEPLOY_HOLD_UNTIL_INVALID",
@@ -262,6 +262,12 @@ class Dispatch(unittest.TestCase):
         )
         found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "todofy", "website-relay"})
         self.assertEqual(found, ["tasks", "website-relay"])
+        # A VPS image the dispatch built names its receipt unit (platform's covers the Newsletter image too).
+        found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "platform"})
+        self.assertEqual(found, ["platform", "tasks"])
+        runs = [run(21, S2, T2) | {"created": "2026-12-15T10:00:00Z"}]
+        followed, _ = desired.follow_dispatches(self.DESIRED | {"units": {}}, runs, lambda _: ["platform"], chain({}))
+        self.assertEqual(followed["units"]["platform"]["kind"], "vps")
 
 
 class FakeApi:
@@ -449,7 +455,7 @@ class ReleasePlan(unittest.TestCase):
         api = FakeApi(self.answers([{"workflow_run": {"id": 51, "head_branch": "topic"}}]))
         outputs, events = desired.release_plan(api, REPO, self.desired("on"), self.UNITS)
         self.assertEqual(
-            outputs,
+            {key: value for key, value in outputs.items() if not key.endswith("_image")},
             {
                 "tasks_deploy": "true",
                 "tasks_source": S2,
@@ -461,8 +467,10 @@ class ReleasePlan(unittest.TestCase):
                 "dashboard_source": S2,
                 "dashboard_run": "51",
                 "dashboard_gitlink": S3,
+                "platform_gitlink": "",
             },
         )
+        self.assertEqual({outputs[key] for key in outputs if key.endswith("_image")}, {""})
         self.assertEqual(
             events,
             [f"DEPLOY_RELEASE dashboard source={S2[:12]} run=51", f"DEPLOY_RELEASE tasks source={S2[:12]} run=40"],
@@ -481,23 +489,168 @@ class ReleasePlan(unittest.TestCase):
         )
         self.assertEqual(events, [])
 
-    def test_ci_still_releases_the_vps_chain_and_the_website(self):
+    def test_a_vps_unit_releases_its_pinned_images_while_its_deploy_variables_allow_it(self):
+        images = {
+            "newsletter": f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}",
+            "platform": f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}",
+        }
+        found = {
+            "controller": "on",
+            "units": {
+                "platform": {"kind": "vps", "source": S2, "images": images},
+                "kv-store": {"kind": "vps", "source": S2},
+                "website": {"kind": "website", "source": S2},
+            },
+            "convergence": {
+                unit: {"state": "due", "desired": S2, "observed": S1} for unit in ("platform", "kv-store", "website")
+            },
+        }
+        api = FakeApi(self.answers([]))
+        units = {"platform", "kv-store", "website"}
+        switches = {"VPS_DEPLOY_ENABLED": "true", "KV_STORE_DEPLOY_ENABLED": "true"}
+        outputs, events = desired.release_plan(api, REPO, found, units, switches)
         self.assertEqual(
-            desired.controlled(set(state.units()) | {"website"}),
+            {key: value for key, value in outputs.items() if value},
             {
-                "dashboard",
-                "links",
-                "mail-hero",
-                "mailsort",
-                "personal-mcp",
-                "recall",
-                "storage",
-                "tasks",
-                "todofy",
-                "watch",
-                "website-relay",
+                "platform_deploy": "true",
+                "platform_source": S2,
+                "newsletter_image": images["newsletter"],
+                "platform_image": images["platform"],
+                "platform_gitlink": S3,
+                "kv_store_deploy": "false",
+                "website_deploy": "true",
+                "website_source": S2,
             },
         )
+        self.assertEqual(
+            events,
+            [
+                f"DEPLOY_IMAGE_UNPINNED kv-store source={S2[:12]}",
+                f"DEPLOY_RELEASE platform source={S2[:12]}",
+                f"DEPLOY_RELEASE website source={S2[:12]}",
+            ],
+        )
+        outputs, events = desired.release_plan(api, REPO, found, {"platform"}, {"VPS_DEPLOY_ENABLED": "false"})
+        self.assertEqual((outputs["platform_deploy"], outputs["platform_image"]), ("false", ""))
+        self.assertEqual(events, ["DEPLOY_VPS_DISABLED platform"])
+
+    def test_every_unit_but_the_browser_extension_is_released_from_here(self):
+        self.assertEqual(
+            {desired.kind_of(unit) for unit in set(state.units()) | {"website"}}, {"worker", "vps", "website"}
+        )
+        self.assertEqual(desired.kind_of("kv-store"), "vps")
+
+
+class Images(unittest.TestCase):
+    NEWSLETTER = f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}"
+    PLATFORM = f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}"
+
+    def test_each_vps_unit_gets_the_images_of_its_commit_once(self):
+        asked: list[tuple[str, str]] = []
+
+        def find(service: str, source: str) -> str:
+            asked.append((service, source))
+            if service == "kv-store":
+                raise desired.DesiredError("DEPLOY_IMAGE_MISSING")
+            return {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}[service]
+
+        found = {
+            "units": {
+                "platform": {"kind": "vps", "source": S2},
+                "kv-store": {
+                    "kind": "vps",
+                    "source": S1,
+                    "images": {"kv-store": "ghcr.io/x/y-other@sha256:" + "3" * 64},
+                },
+                "tasks": {"kind": "worker", "source": S2},
+            }
+        }
+        events = desired.attach_images(found, find)
+        self.assertEqual(
+            found["units"]["platform"]["images"], {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}
+        )
+        self.assertNotIn("images", found["units"]["kv-store"])
+        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING kv-store service=kv-store source={S1[:12]}"])
+        self.assertEqual(asked, [("newsletter", S2), ("platform", S2), ("kv-store", S1)])
+        # Pinned images stay; nothing is looked up again.
+        asked.clear()
+        self.assertEqual(desired.attach_images(found, find)[1:], [])
+        self.assertEqual(asked, [("kv-store", S1)])
+
+    def test_an_image_is_its_tag_pinned_by_digest_once_its_provenance_checks_out(self):
+        digest = "sha256:" + "4" * 64
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_digest", return_value=digest) as lookup:
+            find = desired.registry_images("Owner/Cloud", lambda *args: checked.append(args) or True)
+            self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
+            lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
+            self.assertEqual(checked, [("Owner/Cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+            refused = desired.registry_images("owner/cloud", lambda *_: False)
+            with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
+                refused("platform", S2)
+
+    def test_the_registry_answers_a_digest_or_a_fixed_code(self):
+        digest = "sha256:" + "5" * 64
+
+        class Answer(io.BytesIO):
+            def __init__(self, body: bytes = b"", headers: dict | None = None) -> None:
+                super().__init__(body)
+                self.headers = headers or {}
+
+        def opener(answers: list[Answer | Exception]):
+            def open_(request: object, timeout: int) -> Answer:
+                answer = answers.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            return open_
+
+        token = Answer(json.dumps({"token": "t"}).encode())
+        found = desired.registry_digest(
+            "o/c-platform", "service-x", opener([token, Answer(headers={"Docker-Content-Digest": digest})])
+        )
+        self.assertEqual(found, digest)
+        missing = desired.urllib.error.HTTPError("u", 404, "missing", email.message.Message(), None)
+        cases: dict[str, list[Answer | Exception]] = {
+            "DEPLOY_IMAGE_MISSING": [Answer(json.dumps({"token": "t"}).encode()), missing],
+            "DEPLOY_IMAGE_UNREADABLE": [Answer(b"not json")],
+        }
+        for code, answers in cases.items():
+            with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
+                desired.registry_digest("o/c-platform", "service-x", opener(answers))
+        bad: list[Answer | Exception] = [
+            Answer(json.dumps({"token": "t"}).encode()),
+            Answer(headers={"Docker-Content-Digest": "md5:1"}),
+        ]
+        with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"):
+            desired.registry_digest("o/c-platform", "service-x", opener(bad))
+
+    def test_provenance_is_main_ci_s_build_of_the_commit(self):
+        with mock.patch.object(desired.subprocess, "run") as run_:
+            run_.return_value.returncode = 0
+            self.assertTrue(desired.attested("o/c", "ghcr.io/o/c-platform@sha256:" + "6" * 64, S2))
+            command = run_.call_args.args[0]
+            self.assertEqual(
+                command[:4], ["gh", "attestation", "verify", "oci://ghcr.io/o/c-platform@sha256:" + "6" * 64]
+            )
+            self.assertEqual(
+                command[4:],
+                [
+                    "--repo",
+                    "o/c",
+                    "--signer-workflow",
+                    "o/c/.github/workflows/ci.yml",
+                    "--source-ref",
+                    "refs/heads/main",
+                    "--source-digest",
+                    S2,
+                ],
+            )
+            run_.return_value.returncode = 1
+            self.assertFalse(desired.attested("o/c", "image", S2))
+            run_.side_effect = OSError
+            self.assertFalse(desired.attested("o/c", "image", S2))
 
 
 class Main(unittest.TestCase):

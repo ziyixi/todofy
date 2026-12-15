@@ -51,7 +51,7 @@ bazel build //website:relay
 The relay archive contains `relay/wrangler.toml` and the compiled `worker/` modules. It has no site snapshot
 dependency. Actions publishes that checked archive through the deploy wrapper without rebuilding it.
 
-[CI](../../.github/workflows/ci.yml) deploys the relay from the checked main SHA before deploying Home.
+[Deploy](../../.github/workflows/deploy.yml) deploys the relay from its desired main commit before deploying Home.
 [Website release](../docs/release.md) retains the publication lock, identity verification and rollback.
 Manual Home acceptance and the next natural Cron invocation are separate production checks.
 

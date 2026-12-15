@@ -175,12 +175,12 @@ class FakeApi:
         if path == BASE + "/git/ref/heads/main":
             return self.main_ref
         listing = re.fullmatch(
-            re.escape(BASE) + r"/actions/workflows/(ci\.yml/runs\?branch=main&|private-ops\.yml/runs\?)"
+            re.escape(BASE) + r"/actions/workflows/(deploy\.yml/runs\?branch=main&|private-ops\.yml/runs\?)"
             r"status=([a-z_]+)&per_page=100",
             path,
         )
         if listing:
-            runs = self.ci_runs if listing[1].startswith("ci.yml") else self.ops_runs
+            runs = self.ci_runs if listing[1].startswith("deploy.yml") else self.ops_runs
             # A listing by state; `listed_as` stands for an index that has not caught up with the run.
             return {
                 "workflow_runs": [
@@ -936,7 +936,8 @@ def admission(**changes):
     return value
 
 
-# The jobs CI's two private release calls list once their needs finished, and the reusable workflow's job under each.
+# The jobs Deploy's two private release calls list once their needs finished, and the reusable workflow's job under
+# each.
 OBSERVER, TUNNEL = private_lane.LOCK_JOBS
 OBSERVER_RELEASE = OBSERVER + " / Release pinned private sources"
 TUNNEL_RELEASE = TUNNEL + " / Release pinned private sources"
@@ -961,7 +962,7 @@ class Admit(unittest.TestCase):
         )
         for status in private_lane.ACTIVE:
             self.assertIn(
-                f"{BASE}/actions/workflows/ci.yml/runs?branch=main&status={status}&per_page=100", api.requests
+                f"{BASE}/actions/workflows/deploy.yml/runs?branch=main&status={status}&per_page=100", api.requests
             )
             self.assertIn(f"{BASE}/actions/workflows/private-ops.yml/runs?status={status}&per_page=100", api.requests)
         # The attempt admit decided in, which the release and Home deploy compare with their own.

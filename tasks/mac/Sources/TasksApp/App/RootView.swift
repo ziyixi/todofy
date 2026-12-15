@@ -20,7 +20,7 @@ struct WindowLayout: Equatable {
 
 /// The task details dialog's size in a window (the web's .task-dialog and .task-detail-dialog): up to 920 × 840 pt,
 /// 18 pt clear of the window's sides and 28 pt of its top and bottom. From 700 pt wide it has two columns. A step's
-/// details (.step-detail-dialog) are one column, up to 640 × 520 pt.
+/// details (.step-detail-dialog) are one column, 640 pt wide and only as tall as what they show, up to 520 pt.
 enum DetailsDialog {
     static func size(in window: CGSize, step: Bool = false) -> CGSize {
         let most = step ? UiSpec.stepDialog : UiSpec.taskDialog
@@ -66,14 +66,17 @@ struct RootView: View {
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
                 if let request = model.editor {
-                    let size = DetailsDialog.size(in: proxy.size, step: request.task?.kind == "step")
+                    let step = request.task?.kind == "step"
+                    let size = DetailsDialog.size(in: proxy.size, step: step)
                     // A click outside closes the dialog, as Close does.
                     Color.black.opacity(0.16)
                         .contentShape(Rectangle())
                         .onTapGesture { model.editor = nil }
                         .transition(.opacity)
                     details(request, twoColumns: DetailsDialog.twoColumns(size))
-                        .frame(width: size.width, height: size.height)
+                        // A step's details are only as tall as what they show, up to their size.
+                        .frame(width: size.width, height: step ? nil : size.height)
+                        .frame(maxHeight: size.height)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.scale(scale: 0.97).combined(with: .opacity))
                 }

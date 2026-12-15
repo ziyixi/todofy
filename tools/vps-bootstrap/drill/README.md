@@ -33,8 +33,28 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    restart decision rests on. A second run then answers `already_converged` and changes nothing. K3s and the connector
    already run the bundle's pins here, so the drill moves the layout only; the unit tests cover replacing them and
    K3s's rollback.
-6. The host connector's A/B slots: slot `a` and the upgrade `.path` run and no single `cloudflared-platform.service` is
-   left; a good upgrade switches to slot `b`, and a failing one rolls back and leaves `b` active.
+   The converged host also carries the [upgrade bridge](../README.md#connector-upgrade-bridge): the bundle's helper
+   binary and the protocol marker.
+6. The [upgrade bridge](../README.md#connector-upgrade-bridge) ([connector_bridge.py](connector_bridge.py)), with
+   root's real helper started by its own `.path` watch and the drill writing the release daemon's requests as its
+   user. The host is the bridge's (the marker, root's history naming the pin, each directory's owner and mode). A good
+   build switches to slot `b` only once the drill echoes root's nonce; a good build left unconfirmed goes back to `b`
+   with slot `a`'s earlier binary restored and no attempt counted; a build failing the health gate goes back three
+   times, each counted, and its fourth request is refused (`ATTEMPTS_EXHAUSTED`) while a newer build switches to `a`
+   and slot `b` keeps the last good one. A downgrade, a conflicting digest, a repeated request (the same answer, nothing
+   run) and a request for the running build change nothing, and a request file root owns, a symlink, a FIFO, a hard
+   link and an oversized file are refused unread. While the drill holds the shared host lock (as a converge, the
+   install or recovery holds it), and again while converge's working directory is there, a request is answered
+   `HOST_BUSY` (refused, naming no request, the helper's unit ending in `success`) with root's history, the run state
+   and both slots as they were; written again once the host is free, it gets its own answer. The bundle's converge,
+   run while the drill holds the lock, is refused (`CONVERGE_HOST_BUSY`); with the lock free, root's history now names
+   builds above the bundle's pin, so it refuses again (`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`); each time every
+   path and unit state it may change is as before. The phase's summary line names all three (`host_busy`,
+   `converge_busy`, `converge_older_pin`). Every version is above
+   the bundle's pin, from a local origin (the helper's drill-only `CONNECTOR_UPGRADE_SOURCE_ORIGIN`, loopback only),
+   with short waits in a drill drop-in. The unit keeps its real start limit: each case starts from a fresh count (`systemctl reset-failed`), and the last
+   one runs into it on purpose: the limit's starts answer, the next is refused (`start-limit-hit`) and fails the
+   `.path` watch, and `reset-failed` with a start of the watch brings the helper back.
 
 ## Stand-ins
 
@@ -50,8 +70,9 @@ Everything is synthetic and nothing reaches production:
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
   lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
   made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.
-- The connector unit runs a placeholder (a synthetic token opens no tunnel), and the converge's slot `a` a mock that
-  answers the slot health check.
+- The connector unit runs a placeholder (a synthetic token opens no tunnel), the converge's slot `a` a mock that
+  answers the slot health check, and the upgrade bridge's builds are mocks from a local origin; the drill stands in
+  for the release daemon, which runs no release here.
 
 The drill's copy of the bundle differs in `runtime.json` only: every CronJob is suspended (nothing reports to Fleet or
 backs up on a schedule), the backup pod uses the host network, so its Storage origin can be the fake on 127.0.0.1,

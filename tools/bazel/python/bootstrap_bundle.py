@@ -15,6 +15,7 @@ parser.add_argument("--manifest", type=Path, required=True)
 parser.add_argument("--images", type=Path, required=True)
 parser.add_argument("--status", type=Path, required=True)
 parser.add_argument("--kubectl", type=Path, required=True)
+parser.add_argument("--connector-upgrade", type=Path, required=True)
 parser.add_argument("--out", type=Path, required=True)
 args = parser.parse_args()
 status = dict(line.split(" ", 1) for line in args.status.read_text().splitlines())
@@ -38,5 +39,5 @@ with tempfile.TemporaryDirectory(prefix="bootstrap-bundle-") as temporary:
     sys.path[:0] = [str(root / folder) for folder in ("tools/vps-bootstrap", "tools/vps-release", "tools/cloud-config")]
     prepare = importlib.import_module("prepare")
     bundle = Path(temporary) / "bundle"
-    prepare.prepare(root, sha, images, bundle)
+    prepare.prepare(root, sha, images, bundle, helper=args.connector_upgrade.absolute())
     shutil.copytree(bundle, args.out, dirs_exist_ok=True)

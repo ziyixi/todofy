@@ -7,8 +7,8 @@
 It writes `<id>/` (a Worker on `<id>.<zone>` that answers the owner's page behind Access and an `Ops` entrypoint Home
 reads; README.md there says what comes next), then runs the generators, which write every file outside that directory:
 tools/cloud-config/generate.py (the Worker's literals and its secrets manifest), tools/service-catalog/catalog.py
-(Home's entry, status binding and type, the app switcher, CI's release job, the release recipe and the standard release
-action, the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py,
+(Home's entry, status binding and type, the app switcher, Deploy's release job, the release recipe and the standard
+release action, the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py,
 drift_desired.py and `pnpm install --lockfile-only` (left out with --no-lock). Nothing outside `<id>/` is edited by
 hand: the acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
 
