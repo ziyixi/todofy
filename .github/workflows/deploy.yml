@@ -1,0 +1,94 @@
+name: Deploy
+
+# The release controller (tools/deploy-state/README.md#desired-state). It folds main's green CI runs and the holds of
+# config/deploy.toml into the commit each release unit should run, compares that with the release receipts, and records
+# both on the deploy-state branch (desired.json). The controller is `shadow` there: CI's own deploy jobs still release,
+# and this workflow only records what it would release (DEPLOY_DESIRED_DUE <unit>). The commit is made with this run's
+# own token, so it starts no workflow. Any other branch only reads and prints, without writing.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/deploy.yml
+      - config/deploy.toml
+      - tools/deploy-state/**
+      - tools/bazel/ci/plan.py
+      - tools/bazel/ci/releases.py
+      - tools/cloud-release/api.py
+      - tools/cloud-release/deployments.py
+  schedule:
+    - cron: '17 * * * *'
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's own runs only; nothing from the triggering run is read
+    workflows: [CI and deploy]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Every run but one on main: the same reads, printed; no write.
+  read:
+    name: Read what production should run
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # the deploy config and app manifests, and the deploy-state branch's desired.json
+      deployments: read # the release receipts
+      actions: read # main's green CI runs and the plans they uploaded
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/app.toml
+            /config/deploy.toml
+            /tools/bazel/ci/
+            /tools/cloud-release/
+            /tools/deploy-state/
+      - name: Read and print
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools/cloud-release:tools/bazel/ci
+        run: python3 tools/deploy-state/desired.py
+
+  # A run on main (a schedule, a dispatch, or the end of a CI run on main that did not skip): records.
+  record:
+    name: Record what production should run
+    if: >-
+      ${{ github.ref == 'refs/heads/main'
+      && (github.event_name != 'workflow_run'
+        || (github.event.workflow_run.head_branch == 'main'
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.conclusion != 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # commit desired.json to the deploy-state branch through the Git Data API
+      deployments: read # the release receipts
+      actions: read # main's green CI runs and the plans they uploaded
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/app.toml
+            /config/deploy.toml
+            /tools/bazel/ci/
+            /tools/cloud-release/
+            /tools/deploy-state/
+      - name: Record and compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools/cloud-release:tools/bazel/ci
+        run: python3 tools/deploy-state/desired.py --publish
