@@ -1,0 +1,205 @@
+{
+  "controller": "shadow",
+  "convergence": {
+    "codex-gateway": {
+      "desired": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "observed": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "state": "converged"
+    },
+    "dashboard": {
+      "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "state": "converged"
+    },
+    "fleet": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "kv-store": {
+      "desired": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "observed": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "state": "converged"
+    },
+    "links": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "mail-hero": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "mailsort": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "model-router": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "newsletter-console": {
+      "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "state": "converged"
+    },
+    "personal-mcp": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "platform": {
+      "desired": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "observed": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "state": "converged"
+    },
+    "recall": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "storage": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "tasks": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "todofy": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "ui": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "watch": {
+      "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "state": "converged"
+    },
+    "website": {
+      "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "state": "converged"
+    },
+    "website-relay": {
+      "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
+      "state": "converged"
+    }
+  },
+  "format": "deploy-desired-v1",
+  "green": {
+    "id": 49466420063,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49466420063",
+    "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+    "tree": "ee77429264f0a5b460641be854e4f19376113d9c"
+  },
+  "holds": [],
+  "units": {
+    "codex-gateway": {
+      "kind": "vps",
+      "run": null,
+      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
+    },
+    "dashboard": {
+      "kind": "worker",
+      "run": null,
+      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536"
+    },
+    "fleet": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "kv-store": {
+      "kind": "vps",
+      "run": null,
+      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
+    },
+    "links": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "mail-hero": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "mailsort": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "model-router": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "newsletter-console": {
+      "kind": "worker",
+      "run": null,
+      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536"
+    },
+    "personal-mcp": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "platform": {
+      "kind": "vps",
+      "run": null,
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56"
+    },
+    "recall": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "storage": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "tasks": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "todofy": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "ui": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "watch": {
+      "kind": "worker",
+      "run": null,
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
+    },
+    "website": {
+      "kind": "website",
+      "run": null,
+      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536"
+    },
+    "website-relay": {
+      "kind": "worker",
+      "run": null,
+      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536"
+    }
+  }
+}
