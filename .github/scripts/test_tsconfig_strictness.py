@@ -9,8 +9,8 @@ everything it extends.
 
 Ratchet. tsconfig_strictness_baseline.json lists, per tsconfig, the floor options it still lacks. A missing option the
 file does not list fails, so a new project starts at the floor; a listed option that is on now passes and says so (drop
-it with `python3 .github/scripts/test_tsconfig_strictness.py --write-baseline`). The website keeps Next.js's own
-configuration and is not counted.
+it with `python3 .github/scripts/test_tsconfig_strictness.py --write-baseline`, which only drops: it never lists a new
+gap). The website keeps Next.js's own configuration and is not counted.
 
 Standard library only.
 """
@@ -105,6 +105,16 @@ def read_baseline() -> dict[str, list[str]]:
     return json.loads(BASELINE.read_text(encoding="utf-8"))
 
 
+def kept(current: dict[str, list[str]], baseline: dict[str, list[str]]) -> dict[str, list[str]]:
+    """The listed gaps still open: one whose option is on now leaves, and an unlisted gap never joins."""
+    out = {}
+    for path, flags in sorted(baseline.items()):
+        still = [flag for flag in current.get(path, []) if flag in flags]
+        if still:
+            out[path] = still
+    return out
+
+
 def compare(current: dict[str, list[str]], baseline: dict[str, list[str]]) -> tuple[list[str], list[str]]:
     """Missing options the baseline does not list (fail), and listed ones that are on now (pass, say so)."""
     new = [
@@ -159,14 +169,23 @@ class TsconfigStrictnessTest(unittest.TestCase):
         self.assertEqual(new, ["b: noUnusedLocals"])
         self.assertEqual(gone, ["a: isolatedModules"])
 
+    def test_write_baseline_only_drops_gaps(self):
+        current = {"a": ["strict", "noUnusedLocals"], "b": ["isolatedModules"], "c": ["strict"]}
+        baseline = {"a": ["strict", "isolatedModules"], "b": ["isolatedModules"], "d": ["strict"]}
+        self.assertEqual(kept(current, baseline), {"a": ["strict"], "b": ["isolatedModules"]})
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current gaps as the baseline")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="drop the listed gaps that are closed now (never add one)"
+    )
     args = parser.parse_args()
     current = missing()
     if args.write_baseline:
-        BASELINE.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        BASELINE.write_text(
+            json.dumps(kept(current, read_baseline()), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     print(f"tsconfig files below the floor: {len(current)}, {sum(map(len, current.values()))} options")
 
 
