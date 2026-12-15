@@ -3,30 +3,42 @@ still loads, and its synthetic inputs pass the installer's own checks. The drill
 machine."""
 
 import asyncio
+import contextlib
 import datetime as dt
 import gzip
 import hashlib
+import io
 import json
+import os
+import socket
 import sqlite3
 import ssl
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/src"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobkit/src"))
 
+import binaries
 import clean_host
 import cluster
+import connector_upgrade
+import converge
 import fake_router
 import fake_storage
 import model_router_client as models
 import node_address
+import pre_ab_host
 import prepare
 import prepare_drill
 import registry
@@ -294,6 +306,226 @@ class DrillTests(unittest.TestCase):
             json.loads(clean_host.mirrors(list(IMAGES.values()), 5055)),
             {"mirrors": {"ghcr.io": {"endpoint": ["http://127.0.0.1:5055"]}}},
         )
+
+    def test_the_converge_case_watches_every_path_converge_may_change(self):
+        bundle = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, bundle)
+        flags = dict.fromkeys(("k3s", "connector", "compat", "layout", "units", "policy"), False)
+        before = converge.Host(slot=None, outdated_units=frozenset(cluster.SLOT_UNITS), **flags)
+        changed = converge.changed_files(bundle, before)
+        # The drill's host keeps the parent of converge's directories (the upgrade control directory's).
+        created = [path for path in converge.directories() if path != converge.STATE.parent]
+        watched = pre_ab_host.watched()
+        links = [pre_ab_host.WANTS / unit for unit in converge.CONNECTOR_UNITS]
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, *links):
+            with self.subTest(path=str(path)):
+                self.assertTrue(any(path == item or item in path.parents for item in watched))
+        # The links `systemctl enable` writes for the connector units (every one installs into multi-user.target).
+        self.assertEqual(pre_ab_host.WANTS, cluster.SYSTEMD / "multi-user.target.wants")
+        for name in (pre_ab_host.LEGACY, *pre_ab_host.SLOT_UNITS[:2]):
+            self.assertIn("\nWantedBy=multi-user.target\n", (bundle / "units" / name).read_text())
+        self.assertEqual(pre_ab_host.STATE, converge.STATE)
+        self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
+        # The mocks read the paths converge.py writes: the active-slot marker and the single unit's file.
+        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_upgrade.ACTIVE_SLOT_FILE)
+        self.assertEqual(pre_ab_host.SYSTEMD / pre_ab_host.LEGACY, converge.single_unit_path())
+        self.assertEqual(pre_ab_host.SLOT_UNITS, cluster.SLOT_UNITS)
+        self.assertEqual((pre_ab_host.SYSTEMD, pre_ab_host.CONTROL), (cluster.SYSTEMD, cluster.UPGRADE_CONTROL))
+        # The drill's single unit is the one converge.py accepts: as an install before the slots wrote it.
+        self.assertEqual(pre_ab_host.COMPAT, binaries.CONNECTOR)
+        self.assertEqual(
+            pre_ab_host.legacy_unit(bundle),
+            cluster.unit_text(bundle, pre_ab_host.LEGACY, str(binaries.CONNECTOR)),
+        )
+
+    def test_the_converge_case_fingerprint_sees_each_kind_of_change(self):
+        directory = self.base / "host"
+        directory.mkdir()
+        (directory / "file").write_bytes(b"original")
+        states = {"cloudflared-platform.service": "enabled/active"}
+        paths = [directory, self.base / "absent"]
+
+        def fingerprint():
+            return pre_ab_host.fingerprint(paths, lambda unit: states.get(unit, "disabled/inactive"))
+
+        original = fingerprint()
+        self.assertEqual(fingerprint(), original)
+        self.assertIsNone(original["paths"][str(self.base / "absent")])
+        (directory / "link").symlink_to("/etc/systemd/system/cloudflared-platform.service")
+        template = "/etc/systemd/system/cloudflared-platform@.service"
+        changes = (
+            lambda: (directory / "file").write_bytes(b"changed"),
+            lambda: (directory / "file").chmod(0o600),
+            lambda: (directory / "slots").mkdir(),
+            lambda: (self.base / "absent").write_bytes(b""),
+            lambda: states.update({"cloudflared-platform@a.service": "enabled/active"}),
+            # A link changed to another target (`systemctl enable` and `disable` write links).
+            lambda: (directory / "link").unlink() or (directory / "link").symlink_to(template),
+        )
+        for change in changes:
+            before = fingerprint()
+            change()
+            self.assertNotEqual(fingerprint(), before)
+        # Owner and group, as the rollback puts them back.
+        stat = Path.stat
+
+        def owned_by_another(path, *, follow_symlinks=True):
+            values = list(stat(path, follow_symlinks=follow_symlinks))
+            values[4] += path == directory / "file"
+            return os.stat_result(values)
+
+        before = fingerprint()
+        with patch.object(Path, "stat", owned_by_another):
+            self.assertNotEqual(fingerprint(), before)
+
+    def test_the_converge_case_reads_converge_s_result_and_progress(self):
+        lines = [
+            '{"event": "vps_host_converge", "phase": "originals", "status": "kept"}',
+            '{"event": "vps_host_converge", "phase": "connector", "status": "slot_a_healthy"}',
+            "not json",
+            '{"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"}',
+        ]
+        self.assertEqual(
+            pre_ab_host.final(lines),
+            {"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"},
+        )
+        self.assertEqual(pre_ab_host.final(lines[:3]), {})
+        self.assertEqual(pre_ab_host.progress(lines), ["slot_a_healthy"])
+        script = Path("/var/lib/clean-host-drill-converge/healthy.py")
+        drop_in = pre_ab_host.slot_drop_in(script)
+        self.assertTrue(drop_in.endswith("ExecStart=\nExecStart=/usr/bin/python3 -E -s " + str(script) + "\n"))
+        # Slot a's drop-in has the template drop-in's file name, so systemd reads only it for slot a: it must set
+        # Type=simple itself (the slot unit is Type=notify, and a mock never reports ready to systemd), and keep a
+        # crashed mock in its auto-restart while converge.py checks it.
+        self.assertEqual(clean_host.DROP_IN.name, clean_host.TEMPLATE_DROP_IN.name)
+        self.assertIn("\nType=simple\n", clean_host.TEMPLATE_DROP_IN_TEXT)
+        self.assertIn("\nType=simple\n", drop_in)
+        self.assertIn("\nRestartSec=120\n", drop_in)
+        bundle = Path("/srv/bundle")
+        self.assertEqual(
+            pre_ab_host.converge_argv(bundle),
+            [
+                "/usr/bin/python3",
+                "-E",
+                "-s",
+                "/srv/bundle/installer/converge.py",
+                "--installed-bundle",
+                "/srv/bundle",
+                "--bundle",
+                "/srv/bundle",
+            ],
+        )
+        self.assertEqual(
+            pre_ab_host.converge_argv(bundle, "--rollback")[3:], ["/srv/bundle/installer/converge.py", "--rollback"]
+        )
+
+    def test_the_converge_case_s_mocks_fail_the_slot_health_check_where_the_drill_says(self):
+        active, single = self.base / "active-slot", self.base / "cloudflared-platform.service"
+        for failure in (None, *pre_ab_host.FAILURES):
+            with self.subTest(failure=failure):
+                single.write_text("[Unit]\n")
+                active.unlink(missing_ok=True)
+                process, health = self.mock_slot(pre_ab_host.mock_connector(failure, active=active, single=single))
+                # Before the marker names slot a: only the mock that never gets ready fails the first check.
+                self.assertEqual(health(), (False, "READY_NOT_200") if failure == "never" else (True, "OK"))
+                active.write_text("a\n")
+                self.assertEqual(health(), (True, "OK") if failure in {None, "retired"} else (False, "READY_NOT_200"))
+                single.unlink()
+                if failure == "retired":
+                    # A crash, which the slot's Restart=on-failure restarts: converge.py sees it restarting.
+                    self.assertEqual(process.wait(timeout=10), 1)
+                else:
+                    time.sleep(0.2)
+                    self.assertIsNone(process.poll())
+
+    def test_the_cut_off_run_fails_the_drill_when_its_first_health_check_never_passes(self):
+        for name, code in (("silent", "import time; time.sleep(60)"), ("ended", 'print(\'{"phase": "ended"}\')')):
+            argv = [sys.executable, "-c", code]
+            with self.subTest(run=name):
+                started = time.monotonic()
+                echoed = io.StringIO()
+                with (
+                    patch.object(pre_ab_host, "converge_argv", lambda bundle, argv=argv: argv),
+                    patch.object(pre_ab_host, "CONVERGE_TIMEOUT", 1),
+                    contextlib.redirect_stdout(echoed),
+                    self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, "CONVERGE_DRILL_NOT_CUT_OFF"),
+                ):
+                    pre_ab_host.cut_off(Path("/srv/bundle"))
+                self.assertLess(time.monotonic() - started, 30)
+                # The run's own lines are echoed even though the drill failed there.
+                self.assertEqual(echoed.getvalue(), '{"phase": "ended"}\n' if name == "ended" else "\n")
+
+    def test_the_converge_case_reads_k3s_s_run_as_converge_py_does(self):
+        # The drill runs converge.py's own reader in the bundle's installer directory; here in this checkout's, with
+        # systemd's answer simulated (an argv other than converge.py's own gets none).
+        invocation = "0123456789abcdef" * 2
+        argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+        shown = f"ActiveState=active\nInvocationID={invocation}\n".encode()
+        simulated = (
+            "import converge, subprocess\n"
+            "converge.command = lambda argv, **options: subprocess.CompletedProcess(\n"
+            f"    argv, 0, {shown!r} if argv == {argv!r} else b'', b''\n"
+            ")\n"
+        )
+        read = subprocess.run(
+            [sys.executable, "-B", "-E", "-s", "-c", simulated + pre_ab_host.K3S_RUN],
+            cwd=ROOT / "tools/vps-bootstrap",
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual((read.returncode, json.loads(read.stdout)), (0, [invocation, "active"]))
+        with patch.object(pre_ab_host.subprocess, "run", return_value=read) as run:
+            self.assertEqual(pre_ab_host.k3s_run(Path("/srv/bundle")), (invocation, "active"))
+        self.assertEqual(run.call_args.args[0][:4], ["/usr/bin/python3", "-E", "-s", "-c"])
+        self.assertEqual(run.call_args.kwargs["cwd"], Path("/srv/bundle/installer"))
+        # A daemon-reload keeps the invocation and the restart replaces it; anything else fails the drill.
+        first, new = (invocation, "active"), ("f" * 32, "active")
+        for name, reads, code in (
+            ("new", [first, first, new], None),
+            ("kept_by_restart", [first, first, first], "CONVERGE_DRILL_K3S_INVOCATION_NOT_NEW"),
+            ("changed_by_reload", [first, new, new], "CONVERGE_DRILL_K3S_INVOCATION_CHANGED"),
+            ("none", [("", "inactive")], "CONVERGE_DRILL_K3S_RUN_UNREADABLE"),
+        ):
+            with (
+                self.subTest(reads=name),
+                patch.object(pre_ab_host, "k3s_run", side_effect=reads),
+                patch.object(pre_ab_host, "systemctl", return_value=""),
+                patch.object(pre_ab_host.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)),
+            ):
+                if code is None:
+                    self.assertEqual(pre_ab_host.k3s_invocations(Path("/srv/bundle")), "new_after_restart")
+                else:
+                    with self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, code):
+                        pre_ab_host.k3s_invocations(Path("/srv/bundle"))
+
+    def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
+        """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""
+        path = self.base / "mock.py"
+        path.write_bytes(script)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        environment = {**os.environ, "METRICS_ADDR": "127.0.0.1:" + str(port)}
+        process = subprocess.Popen([sys.executable, "-E", "-s", str(path)], env=environment)
+        self.addCleanup(process.wait, timeout=10)
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with socket.socket() as client:
+                if client.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.05)
+
+        def http_get(url):
+            status, _, body = get(url.replace(":2001/", ":" + str(port) + "/"))
+            return status, body.decode()
+
+        def health() -> tuple[bool, str]:
+            return connector_upgrade.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
+
+        return process, health
 
     def test_prepared_inputs_are_private_synthetic_and_accepted_by_the_installer(self):
         layouts = {}

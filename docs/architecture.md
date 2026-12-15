@@ -170,4 +170,5 @@ state remains unknown. Runtime allowlists and physical provenance remain separat
 Actions holds no SSH key or Kubernetes admin credential. It invokes the bounded daemon API, waits for ready and fresh
 physical evidence, and records actual success. Repair uses the accepted release, etag/plan fingerprint and a separate
 drain transaction; a clean check does not restart Pods. Secrets, PVCs, ledgers, pauses and existing resource identities
-are preserved. Host-entry recovery uses the reviewed bootstrap flow, not a general remote command API.
+are preserved. Host-entry recovery and the host converge (connector layout, pinned K3s and connector) use the reviewed
+bootstrap flow in an owner session, not a general remote command API.

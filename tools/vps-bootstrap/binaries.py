@@ -3,6 +3,7 @@
 import tempfile
 import time
 import urllib.request
+from collections.abc import Collection
 from pathlib import Path
 
 import host
@@ -40,7 +41,14 @@ def pinned_binary(path: str | Path, url: str, expected: str, conflict_code: str)
             temporary.unlink(missing_ok=True)
 
 
-def connector_preflight(versions: dict) -> str:
+def connector_url(versions: dict) -> str:
+    version = versions["cloudflared"]["version"]
+    return "https://github.com/cloudflare/cloudflared/releases/download/" + version + "/cloudflared-linux-amd64"
+
+
+def connector_preflight(versions: dict, earlier: Collection[str] = ()) -> str:
+    """The dedicated connector's path; an existing file must be root's, mode 0755 and the pinned build (or one of
+    `earlier`'s SHA-256, the builds a converge may still replace)."""
     path = host.real_path(CONNECTOR)
     for directory in path.parents:
         if directory.exists():
@@ -58,7 +66,7 @@ def connector_preflight(versions: dict) -> str:
             path.is_file()
             and attributes.st_uid == 0
             and attributes.st_mode & 0o7777 == 0o755
-            and checksum(path) == versions["cloudflared"]["linux_amd64_sha256"],
+            and checksum(path) in {versions["cloudflared"]["linux_amd64_sha256"], *earlier},
             "FOREIGN_PLATFORM_CONNECTOR",
         )
     return str(path)
@@ -75,9 +83,7 @@ def install_connector(versions: dict) -> None:
         parent = parent.parent
     for directory in reversed(missing):
         host.directory(directory, mode=0o755)
-    pinned = versions["cloudflared"]
-    url = (
-        "https://github.com/cloudflare/cloudflared/releases/download/" + pinned["version"] + "/cloudflared-linux-amd64"
+    pinned_binary(
+        CONNECTOR, connector_url(versions), versions["cloudflared"]["linux_amd64_sha256"], "FOREIGN_PLATFORM_CONNECTOR"
     )
-    pinned_binary(CONNECTOR, url, pinned["linux_amd64_sha256"], "FOREIGN_PLATFORM_CONNECTOR")
     connector_preflight(versions)
