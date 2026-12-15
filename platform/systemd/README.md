@@ -2,7 +2,7 @@
 
 Only standard K3s and the dedicated control-plane connector units (`cloudflared-platform@.service` A/B slots `a`/`b`,
 plus `cloudflared-platform-upgrade.path` and `cloudflared-platform-upgrade.service`, or the legacy
-`cloudflared-platform.service` on a host installed before the slots until the owner's
+`cloudflared-platform.service` on a host installed before the slots until the
 [converge](../../tools/vps-bootstrap/README.md#converge) moves it to slot `a`) run as new host systemd services. The one-shot
 `personal-cloud-node-address.service` only creates K3s's
 [fixed node address](../../tools/vps-bootstrap/README.md#fixed-node-address-and-dns) before K3s starts
@@ -27,8 +27,13 @@ starts the inactive `cloudflared-platform@{a,b}.service` on its dedicated loopba
 once an authenticated release poll came through the new connector; with the echo it flips `active-slot`, updates the
 compatibility copy `/usr/local/libexec/personal-cloud/cloudflared` and records the build, and otherwise it starts the
 previous slot again first and gives the candidate slot its previous binary back. Its unit has `TimeoutStartSec=480`, a
-start limit and a sandbox (`ProtectSystem=strict`, writable only the connector directory and the bridge's `status/`
-and `state/`); the daemon never holds a release on it.
+start limit, `Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin` and a sandbox (`ProtectSystem=strict`, writable only the
+connector directory and the bridge's `status/` and `state/`); the daemon never holds a release on it. The helper runs
+only `/usr/bin/systemctl`, by path, with that `PATH` as its whole environment, and holds the
+[shared host lock](../../tools/vps-bootstrap/README.md#host-lock) (`/var/lib/personal-cloud/host.lock`, opened
+read-only, which the sandbox's read-only view allows) for its whole run; while a converge, the install or recovery
+holds it, or a converge is in progress, it answers `HOST_BUSY` without reading the request, and the daemon asks again
+within its nudges.
 
 `platform-observer` is a five-minute CronJob with Forbid concurrency. Its main process keeps UID/GID 10001,
 no Linux capabilities, no privilege escalation, a read-only root filesystem and an

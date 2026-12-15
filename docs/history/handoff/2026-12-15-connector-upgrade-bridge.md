@@ -6,7 +6,8 @@ Updated: 2026-12-15
 Archived: 2026-12-15
 Area: platform, vps
 
-**生产未执行。** 生产主机仍是 A/B 之前的形态，还没跑过宿主组件收敛（`handoff/vps-host-ab-converge.md`）。升级桥只在收敛
+**生产未执行。** 生产主机仍是 A/B 之前的形态，还没跑过宿主组件收敛（`handoff/vps-host-ab-converge.md`；生产收敛改由
+GitHub 经主机 agent 驱动，见 `handoff/host-converge-github.md`）。升级桥只在收敛
 写下协议标记之后才工作：在那之前，daemon 在 `connector` 检查点读不到标记，直接放行，主机什么都不变。所以本分支合入、
 新 platform-runtime 启动、reconcile 零漂移都**不是**升级桥的验收；验收是收敛之后第一次自然的 Renovate cloudflared 升级
 （`handoff/connector-bridge-acceptance.md`）。
@@ -105,10 +106,39 @@ Area: platform, vps
     `connector.py`、`prepare.py` 的单元注释与 README 改了；新 daemon 测试核对回写不算催促、助手重发的答复让发布放行。
 18. **小项。** 部署 README 第 6 步原说桥的目录出错时“放行”，实际是不 hold、等满 540 s，改正了。
 
+### 冻结 v1 之前的补充
+
+19. **共享主机锁。** `/var/lib/personal-cloud/host.lock`（root、0644、空文件）：安装、收敛、恢复缺它时创建；各方都只读打开
+    （`O_RDONLY|O_NOFOLLOW|O_CLOEXEC`），`fstat` 核对是 root 的普通文件，`flock(LOCK_EX|LOCK_NB)`，谁都不等。助手整个运行
+    持有它；锁被占或收敛的工作目录在时答 `refused`/`HOST_BUSY`（新 fixture `status-busy.json`），不读请求、不写历史与
+    运行状态；锁文件不对答 `failed`/`HOST_LOCK_INVALID`。daemon 把 `HOST_BUSY` 当可重试，在原有两次催促内重写，不当作读不了
+    的答复（`RETRYABLE`）。收敛整个运行（含 `--rollback`）持有它，被占时改动前拒绝（`CONVERGE_HOST_BUSY`），之后最多等 15 s
+    让刚起来的助手退出，两边不互等。安装从输入核对完到完成标记、恢复在放回主机服务时持有它（`BOOTSTRAP_HOST_BUSY`、
+    `RECOVERY_HOST_BUSY`）。助手单元的沙箱仍可只读打开它。合同规则 8；`--lock-fd` 不在 v1。
+20. **收敛不越过已提交历史。** 收敛在改动之前用 helper 的同一规则核对自己的 connector pin：低于历史里最新的构建
+    `CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`，同版本不同摘要 `CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`；没有历史
+    不受限，不是 root 的 0600 普通文件、超过 64 KiB 或不合合同形状时 `CONVERGE_CONNECTOR_HISTORY_INVALID`。共享向量
+    `fixtures/history-cases.json`（44 例）由 Go 的 `ParseHistory`/`Monotonic` 与 Python 的 `parse_history`/`history_order`
+    各自回放。
+21. **固定环境。** 助手只按绝对路径跑 `/usr/bin/systemctl`，环境只有 `PATH=/usr/sbin:/usr/bin:/sbin:/bin`；单元模板设同一
+    `PATH`；`converge.py` 的 `main()` 先设这个 `PATH`，所有 `systemctl` 都用绝对路径。合同规则 9。
+22. **演练。** `connector_bridge.py` 新增第 7、8 项：演练持锁时、以及收敛工作目录存在时请求答 `HOST_BUSY`，历史、运行状态、
+    两个槽位不变，释放后同一请求照常答复；助手提交了更高的构建后，bundle 的收敛拒绝自己的 pin
+    （`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`），收敛可能改的路径与单元状态都不变。阶段摘要行加 `host_busy` 与
+    `converge_older_pin`；启动上限改为第 9 项。
+23. **文档与交接。** 合同 README（新代码、规则 8 与 9、fixture）、`tools/vps-bootstrap/README.md`、`platform/systemd/README.md`、
+    演练 README；`handoff/vps-host-ab-converge.md` 与 `handoff/connector-bridge-acceptance.md` 改写为由 GitHub 操作 VPS，
+    新增 `handoff/host-converge-github.md`。
+
 ## 实测证据
 
 全部是本地检查，没有生产操作，没有跑 Bazel：
 
+- 冻结前补充这一轮：connector-upgrade 的 `go test ./...`、`go vet ./...`、`gofmt -l`、`goclean` 通过；Python 3.14 下
+  test_converge（48）、test_bootstrap（37）、test_recover（12）、test_connector_health（8）、test_binaries、test_node_address、
+  test_observer_policy、test_drill（19）、platform deployment 的 connector（20）通过；`ruff check`、`ruff format --check`
+  （0.17.7）、test_python_lint（等于台账）、改动文件的 mypy 2.4.1、`handoff_check.py` 通过。反证：去掉收敛的历史核对、
+  15 s 等待或持锁，去掉助手对收敛工作目录的检查，各自让新测试失败。
 - 第二轮评审后这一轮：`go test -count=1 -race`（connector-upgrade，含新的拒绝子测试）、`go vet`、shadow 与 nilness
   （x/tools v0.50.0）、`gofmt -l`、`goclean --mode all`、linux/amd64 静态构建通过；Python 3.14 下 test_converge（43）、
   test_recover（11）、test_bootstrap（36）、test_connector_health（6）、test_drill（17）、platform deployment 的
@@ -138,6 +168,8 @@ Area: platform, vps
 
 ## 上线后检查
 
-- 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项，含第 7 项启动上限：确认 Ubuntu 24.04 的
+- **还缺的证据：** 在真实 systemd 上重跑 `Clean VPS drill`，看升级桥一项的第 7、8 项（主机锁与收敛拒绝更旧的 pin）。
+- 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项，含第 9 项启动上限：确认 Ubuntu 24.04 的
   systemd 对已过上限的 `.path` 报 `failed`、服务的 `Result` 为 `start-limit-hit`）和 `Personal cloud reconcile` 通过。
-- 生产要等收敛：先完成 `handoff/vps-host-ab-converge.md`，再按 `handoff/connector-bridge-acceptance.md` 验收。
+- 生产要等收敛：先完成 `handoff/host-converge-github.md` 与 `handoff/vps-host-ab-converge.md`，再按
+  `handoff/connector-bridge-acceptance.md` 验收；都不需要谁在 VPS 上动手。
