@@ -125,7 +125,7 @@ def coverage(
             problems.append(f"{sid}: no title")
         sides[sid] = {}
         for client in CLIENTS:
-            patterns = [str(item) for item in screen.get(client, [])]  # type: ignore[union-attr]
+            patterns = [str(item) for item in listed(screen, client)]
             found = matches(patterns, files[client])
             for pattern in patterns:
                 if not matches([pattern], files[client]):
@@ -136,6 +136,12 @@ def coverage(
     for client in CLIENTS:
         problems += placement(client, sides, groups, files[client])
     return sides, problems
+
+
+def listed(table: dict[str, object], key: str) -> list[object]:
+    """A TOML array under `key`, or an empty list when the key is missing or holds something else."""
+    value = table.get(key, [])
+    return value if isinstance(value, list) else []
 
 
 def markers(root: Path, files: list[str]) -> dict[str, list[str]]:
@@ -155,7 +161,7 @@ def element_problems(
     known: set[str] = set()
     for screen in screens:
         sid = str(screen.get("id", ""))
-        for element in screen.get("element", []):  # type: ignore[union-attr]
+        for element in (item for item in listed(screen, "element") if isinstance(item, dict)):
             eid = f"{sid}/{element.get('id', '')}"
             if eid in known:
                 problems.append(f"{eid}: listed twice")

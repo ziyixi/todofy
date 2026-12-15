@@ -45,11 +45,14 @@ test('native mail creates no task until requested, replays a lost reply and dele
   ]);
   const fileBodies: Record<string, unknown>[] = [];
   const forbidden: string[] = [];
+  const timerReads: string[] = [];
   let delayRead = false;
   let finishRead: (() => void) | undefined;
   page.on('request', (sent) => {
-    // Mail reads neither Plan nor Focus to find mail.
-    if (/\/api\/tasks\/v1\/(?:plan(?:\?|$)|focus)/.test(sent.url())) forbidden.push(sent.url());
+    // Mail reads neither Plan nor Focus to find mail. The app's one timer read on load, which shows a running
+    // session's bar on every page, is counted apart.
+    if (/\/api\/tasks\/v1\/focusTimer(?:\?|$)/.test(sent.url())) timerReads.push(sent.url());
+    else if (/\/api\/tasks\/v1\/(?:plan(?:\?|$)|focus)/.test(sent.url())) forbidden.push(sent.url());
   });
   await page.route('**/api/mail/v1/mailItems?*', async (route) => {
     if (delayRead)
@@ -113,6 +116,7 @@ test('native mail creates no task until requested, replays a lost reply and dele
   expect((await readTodofy()).mail.map((mail) => mail.id)).toEqual([eventId]);
   expect((await request.get(`/api/tasks/v1/tasks/${linked.id}`)).status()).toBe(200);
   expect(forbidden).toEqual([]);
+  expect(timerReads).toHaveLength(1);
 });
 
 test('a definite mail conflict permits a fresh request after refresh, with the saved category', async ({

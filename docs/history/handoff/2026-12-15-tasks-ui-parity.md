@@ -1,8 +1,9 @@
 # Tasks web and Mac kept in step, screen by screen
 
 Branch: claude/project-thread-qn3274
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
@@ -71,7 +72,7 @@ Area: tasks
 
 ## To do
 
-- Merge once `CI gate` is green, then the Mac release through the Tasks Mac workflow (UiSpec changes ship to the Mac).
+- After the merge: the Mac release through the Tasks Mac workflow (UiSpec changes ship to the Mac).
 
 ## Checks before merge
 
