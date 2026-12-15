@@ -13,7 +13,12 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
 import { agentPolicyBindings, fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
-import { ACTIONS_ENABLED_WORKFLOWS, ACTIONS_WORKFLOWS, runsUrl } from '../../src/github-actions.ts';
+import {
+  ACTIONS_ENABLED_WORKFLOWS,
+  ACTIONS_WORKFLOWS,
+  runsUrl,
+  type ActionsWorkflowFile,
+} from '../../src/github-actions.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -207,7 +212,7 @@ describe('app health', () => {
 
 describe('GitHub Actions on main', () => {
   const REPOSITORY = 'example-owner/example-repo';
-  const url = (file: string): string => runsUrl(REPOSITORY, file);
+  const url = (file: ActionsWorkflowFile): string => runsUrl(REPOSITORY, file);
   /** The workflows Home reads, in turn (config/github-workflows.toml): CI first. */
   const files = ACTIONS_WORKFLOWS.map(({ file }) => file);
   const at = (halfHours: number): string =>
@@ -247,7 +252,9 @@ describe('GitHub Actions on main', () => {
         GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
       },
     });
-    const [ci = '', second = '', third = '', fourth = ''] = files;
+    const [ci, second, third, fourth] = files;
+    if (ci === undefined || second === undefined || third === undefined || fourth === undefined)
+      throw new Error('fewer than four workflows');
     expect(ci).toBe('ci.yml');
     h.routes.set(url(ci), listing('failure', 101, '2026-09-29T09:40:00Z'));
     for (const file of files.slice(1)) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
