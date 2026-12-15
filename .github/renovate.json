@@ -224,9 +224,14 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test).",
+      "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test). api-linter belongs here too: it compiles its own copy of googleapis, so a new api-linter can move genproto, and go.mod's comment says to bump them together.",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["google.golang.org/genproto", "google.golang.org/genproto/**", "cloud.google.com/go/**"],
+      "matchPackageNames": [
+        "google.golang.org/genproto",
+        "google.golang.org/genproto/**",
+        "cloud.google.com/go/**",
+        "github.com/googleapis/api-linter/**"
+      ],
       "groupName": "googleapis",
       "groupSlug": "googleapis",
       "automerge": false,

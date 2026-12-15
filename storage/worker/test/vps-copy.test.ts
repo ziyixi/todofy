@@ -173,7 +173,7 @@ class Bucket implements CopyBucket {
     key: string,
     value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
     options?: R2PutOptions,
-  ): Promise<R2Object> {
+  ): Promise<void> {
     if (!(value instanceof ReadableStream || value instanceof Uint8Array || typeof value === 'string'))
       throw new Error('unexpected synthetic value');
     const data =
@@ -185,7 +185,6 @@ class Bucket implements CopyBucket {
     if (typeof options?.sha256 === 'string' && sha256(data) !== options.sha256)
       throw new Error('put: The SHA-256 checksum you specified did not match');
     this.objects.set(key, data);
-    return {} as R2Object;
   }
 
   list(options?: R2ListOptions): Promise<R2Objects> {

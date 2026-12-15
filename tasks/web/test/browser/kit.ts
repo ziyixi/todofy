@@ -63,3 +63,39 @@ export async function pickDay(page: Page, trigger: Locator, day: string): Promis
   }
   throw new Error(`Day ${day} is out of reach`);
 }
+
+/** A box as Playwright measures it. */
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A popup's box once it has settled. A kit popup is visible while it still grows in (its 120 ms entrance) and a Base UI
+ * popup before its positioner has placed it, so one read right after it shows can catch it in between: the box is
+ * read until two reads in a row agree.
+ */
+export async function settledBox(locator: Locator): Promise<Box> {
+  const seen: { previous: Box | null; settled: Box | null } = { previous: null, settled: null };
+  await expect
+    .poll(async () => {
+      const box = await locator.boundingBox();
+      const { previous } = seen;
+      if (
+        box !== null &&
+        previous !== null &&
+        box.x === previous.x &&
+        box.y === previous.y &&
+        box.width === previous.width &&
+        box.height === previous.height
+      )
+        seen.settled = box;
+      seen.previous = box;
+      return seen.settled !== null;
+    })
+    .toBe(true);
+  if (seen.settled === null) throw new Error('the box never settled');
+  return seen.settled;
+}
