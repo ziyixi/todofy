@@ -1,8 +1,9 @@
 # The public half first: check a pin with the merge base's public files
 
 Branch: claude/project-thread-kf7cij
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -19,13 +20,13 @@ Updated: 2026-12-15
 - The pin carries the private planner's `--changed-from` and drops the private ops-only check (details in the private
   repository's handoff).
 
-## Remaining
-
-- Merge the private PR once this branch's CI is green apart from the pin job, re-pin to its merge commit, archive
-  this file, squash-merge.
-
 ## Evidence
 
 - Local: `test_bazel_ci`, `test_private_release_workflow` (one env-only failure, as on main), `test_private_order`,
   `test_metrics`, the private `test_plan`, docs checks and actionlint with ShellCheck on both workflows pass.
-- This branch moves the pin and changes public files, so its own CI runs the order run on itself.
+- This branch moves the pin and changes public files, so its own CI ran the order run on itself: the preparation
+  logged `PRIVATE_ORDER required=true reason=required`, the tree step `PRIVATE_ORDER_TREE base=… head=…`, and the
+  planner `PRIVATE_PLAN_SUMMARY mode=skip count=0` (the private change uses none of the branch's public files), green.
+- The first branch run's ordinary private run failed one private test because the branch was behind main (main's
+  newer pin and its public half were missing); merging main fixed it. The private PR merged after the next run was
+  green apart from the pin job; the pin then moved to its merge commit.
