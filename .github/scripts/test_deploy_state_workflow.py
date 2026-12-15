@@ -58,6 +58,23 @@ class DeclaredVariables(unittest.TestCase):
                 self.assertEqual(tables[name]["scope"], scope)
 
 
+class ReconcileNames(unittest.TestCase):
+    """The ledger finds the reconcile's verdict by job and step name (tools/deploy-state/state.py)."""
+
+    def test_the_ledger_names_the_reconcile_jobs_and_its_compare_step(self):
+        text = (REPO / "tools/deploy-state/state.py").read_text()
+        match = re.search(r'^INFRA_JOB, INFRA_RESULT = "([^"]+)", "([^"]+)"$', text, re.MULTILINE)
+        compare = re.search(r'^INFRA_COMPARE = "([^"]+)"$', text, re.MULTILINE)
+        assert match is not None and compare is not None
+        jobs = {
+            job.get("name"): job
+            for job in workflow_data(REPO / ".github/workflows/personal-cloud-reconcile.yml")["jobs"].values()
+        }
+        self.assertIn(match[2], jobs)
+        steps = [step.get("name") for step in jobs[match[1]]["steps"]]
+        self.assertIn(compare[1], steps)
+
+
 class DeployStateWorkflow(unittest.TestCase):
     text: str
     data: dict

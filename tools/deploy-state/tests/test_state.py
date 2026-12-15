@@ -231,9 +231,23 @@ class Checks(unittest.TestCase):
                 [
                     run | {"conclusion": "skipped", "id": 1},
                     run | {"conclusion": "success", "id": 2},
+                    run | {"conclusion": "success", "id": 6},
                     run | {"conclusion": "failure", "id": 3, "head_sha": B},
                 ],
             )
+            | {
+                # Superseded: the comparison found a newer main under its lock and compared nothing.
+                f"{BASE}/actions/runs/6/jobs?per_page=100": {
+                    "jobs": [
+                        {
+                            "name": state.INFRA_JOB,
+                            "conclusion": "success",
+                            "steps": [{"name": state.INFRA_COMPARE, "conclusion": "skipped"}],
+                        },
+                        {"name": state.INFRA_RESULT, "conclusion": "success"},
+                    ]
+                }
+            }
             | {
                 f"{BASE}/actions/runs/2/jobs?per_page=100": {
                     "jobs": [{"name": state.INFRA_RESULT, "conclusion": "skipped"}]
@@ -242,7 +256,11 @@ class Checks(unittest.TestCase):
             | {
                 f"{BASE}/actions/runs/3/jobs?per_page=100": {
                     "jobs": [
-                        {"name": state.INFRA_JOB, "conclusion": "success"},
+                        {
+                            "name": state.INFRA_JOB,
+                            "conclusion": "success",
+                            "steps": [{"name": state.INFRA_COMPARE, "conclusion": "success"}],
+                        },
                         {"name": state.INFRA_RESULT, "conclusion": "failure"},
                     ]
                 }

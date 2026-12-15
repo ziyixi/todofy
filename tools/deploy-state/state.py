@@ -46,6 +46,9 @@ RUN_PAGE = 20  # a workflow's newest runs on main read per lookup
 RECONCILE_PAGE = 50
 JOB_READS = 8
 INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Require resolved infrastructure drift"
+# The comparison job's step that compares: skipped when the job found a newer main under its lock (superseded), and
+# then the result job passes without a verdict.
+INFRA_COMPARE = "Classify drift without silently approving sensitive changes"
 PENDING_PAGE = 5  # main's newest CI runs read for one still running
 # A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
 DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
@@ -299,6 +302,14 @@ def pending_ci(api: Reader, repository: str, decided: dict | None) -> dict | Non
     return None
 
 
+def _superseded(job: dict) -> bool:
+    """Whether a reconcile's comparison job passed over a newer main it found under its lock: it compared nothing."""
+    if job.get("name") != INFRA_JOB:
+        return False
+    steps = {step.get("name"): step.get("conclusion") for step in job.get("steps") or [] if isinstance(step, dict)}
+    return steps.get(INFRA_COMPARE) == "skipped"
+
+
 def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
     """main's newest decided CI run (and each release unit's deploy job in it), a newer one still running, the newest
     reconcile that judged infrastructure drift, the newest Infra apply and the newest decided Infra auto apply run."""
@@ -313,7 +324,7 @@ def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
     for run in judged[:JOB_READS]:
         jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
         named = {job.get("name"): job.get("conclusion") for job in jobs}
-        if named.get(INFRA_RESULT) in decided:
+        if named.get(INFRA_RESULT) in decided and not any(_superseded(job) for job in jobs):
             # comparison: the comparison job's own conclusion; a failure there (main moved on, an API error) means the
             # run reached no verdict, not that it found drift.
             reconcile = _run(run) | {"infrastructure": named[INFRA_RESULT], "comparison": named.get(INFRA_JOB)}
