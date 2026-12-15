@@ -6,6 +6,7 @@ unittest_test(
     srcs = ["test_drill.py"],
     data = [
         "//packages/py-jobkit:jobkit.py",
+        "//platform:manifests",
         "//platform/src/personal_cloud:python_sources",
         "//tools:repository_test_data",
         "//tools/bazel/python:test_cli_bin",
@@ -24,6 +25,7 @@ unittest_test(
     visibility = ["//tools/vps-bootstrap:__subpackages__"],
     deps = [
         "//packages/model-router-client/python:library",
+        "//platform/checks:admission",
         "//tools/vps-bootstrap:binaries",
         "//tools/vps-bootstrap:cluster",
         "//tools/vps-bootstrap:config",

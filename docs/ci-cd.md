@@ -141,6 +141,16 @@ handoff file that names a branch already merged into or deleted from `origin`, a
 that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
 token or extra permission, so another branch's state can fail a branch run but never a deploy.
 
+The Changes job also holds the platform namespace's [workload admission policy](../platform/k3s/admission/README.md)
+to the workloads of the commit it compares with: `bazel run //platform/checks:admission_history -- "$BASE"` renders
+that commit's `platform/k3s` and fails when this commit's policy refuses one of its workloads, so a relaxation lands
+with or before the change that needs it and a tightening only after the use is gone from `main` (meanwhile the
+allowance waits in `RETIRING`, the policy README's two steps). A branch that changes
+neither `platform/k3s` nor `platform/checks` skips it. `main` runs it on every push except one that reuses a green
+branch run in full, whose branch compared the same tree with the same base ([checked artifacts](#checked-artifacts)).
+On `main` an empty base (a manual dispatch) means `HEAD~1`. Only a branch whose checkout has no merge base skips for want
+of history. A base older than the policy is skipped, saying so.
+
 A branch compares with its merge base against `origin/main`. A `main` push compares with the newest successful main
 workflow ancestor, so a failed publication remains in the next cumulative release diff. A manual dispatch checks the requested applications plus shared contract/tool/infrastructure roots, then selects
 the requested publications. `all` checks the full graph. `both` means Todofy and Mail Hero; `all` means all declared
@@ -566,7 +576,7 @@ and decides how much of it main reuses:
 
 | Scope | When | What main runs |
 | --- | --- | --- |
-| `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility is not compared again: the branch compared the same tree with the same base |
+| `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility and the admission history are not compared again: the branch compared the same tree with the same base |
 | `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
 | `merged` | No run of this tree (`main` moved before the merge), but a pull request squash-merged since the base has a green branch run at its head | The normal plan minus each leaf such a run checked whose inputs are the same at that head as here; `main_always` leaves and releases always run |
 | `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
