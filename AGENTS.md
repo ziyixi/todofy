@@ -193,6 +193,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
+  GitHub secrets 是 1Password 条目的副本：`config/github-secrets.toml` 列出每一个及其作用域，只由 Secrets sync 写入；
+  改值改 1Password 条目（`tools/github-secrets/put.py`），不在 GitHub 上改，在 GitHub 上改的会被改回 [规则 SECRETS]。
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
   `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
   `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
