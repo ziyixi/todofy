@@ -47,7 +47,11 @@ async function openTask(page: Page, id: string, kind = 'task') {
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  if (kind !== 'step') await expect(kitSelect(dialog, 'Planning stage')).toBeEnabled();
+  // Wait for the loaded editor; Stage itself stays off while the task is Quick.
+  if (kind !== 'step')
+    await expect(
+      dialog.getByRole('group', { name: 'Execution', exact: true }).getByRole('button').first(),
+    ).toBeEnabled();
   return dialog;
 }
 
