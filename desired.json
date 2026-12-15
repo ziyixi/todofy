@@ -78,7 +78,7 @@
     },
     "ui": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
       "state": "converged"
     },
     "watch": {
