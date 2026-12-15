@@ -167,17 +167,12 @@
       }
     },
     "website": {
-      "code": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "code": "7c16000bc6cdd1c29c777bfdfb900ae678c0d44c",
       "content": "945feb95289b6b947da6173935ba22c6c9d63a47032f50f96f27ca9f05d34597",
       "kind": "website",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49490362464",
-      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "unverified": {
-        "created_at": "2026-12-15T10:20:11Z",
-        "source": "f1891184ea988664147a41986de6f697d63c45e6",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-15T07:46:29Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49516929262",
+      "source": "f1891184ea988664147a41986de6f697d63c45e6",
+      "verified_at": "2026-12-15T10:20:47Z"
     },
     "website-relay": {
       "kind": "worker",
