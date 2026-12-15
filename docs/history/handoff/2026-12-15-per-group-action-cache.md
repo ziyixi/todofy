@@ -13,8 +13,9 @@ Archived: 2026-12-15
   its own entry restores its family's newest entry of the same week, then of the same lockfiles, then any.
   `test_bazel_ci.py` covers the keys; `tools/bazel/ci/README.md` describes them (its old "trims to 1.5 GiB" and
   "keys carry the revision" sentences no longer matched the workflow).
-- The private gitlink moves to the private repository's merge of this branch: its web pages' mutations now run the latest committed
-  render (a wrapper and a test), and its root handoff is shorter. Details stay in that repository's archive.
+- The private follow-up (its web pages' mutations now run the latest committed render, and a shorter root
+  handoff) merged into the private repository and reached the parent through another pin that landed first; this
+  branch keeps `main`'s gitlink. Details stay in that repository's archive.
 
 ## Remaining
 
@@ -23,9 +24,10 @@ Archived: 2026-12-15
 
 ## Merge order
 
-The private pull request first (merge commit), then the gitlink moves to its merge commit and this one squash-merges.
+The private pull request merged first; `main`'s gitlink already contains it, so this pull request moves no gitlink.
 
 ## Evidence
 
 - `python3 -m unittest test_bazel_ci test_account_drill_workflow` (.github/scripts) pass.
-- The private web unit tests, lint and type check pass locally; the private branch CI runs in this PR's run.
+- The private web unit tests, lint and type check passed locally, and this branch's earlier CI run checked them
+  (private plan and three shards green; only the not-yet-on-main pin check failed).
