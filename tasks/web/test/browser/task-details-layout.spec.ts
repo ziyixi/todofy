@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { kitSelect, pick, selectValue } from './kit';
+import { kitSelect, pick, selectValue, settledBox } from './kit';
 import { createResource, csrfToken, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1200 } });
@@ -387,10 +387,9 @@ test('narrow task details keep grouped controls and floating labels within the v
   const before = await dialog.boundingBox();
   await dialog.getByText('Add labels', { exact: true }).click();
   const popup = page.getByRole('dialog', { name: 'Label picker', exact: true });
-  await expect(popup).toBeVisible();
-  const p = await popup.boundingBox();
-  expect(p?.x).toBeGreaterThanOrEqual(0);
-  expect((p?.x || 0) + (p?.width || 0)).toBeLessThanOrEqual(600);
+  const p = await settledBox(popup);
+  expect(p.x).toBeGreaterThanOrEqual(0);
+  expect(p.x + p.width).toBeLessThanOrEqual(600);
   expect(await dialog.boundingBox()).toEqual(before);
   await page.screenshot({
     path: testInfo.outputPath('tasks-details-narrow-labels.png'),

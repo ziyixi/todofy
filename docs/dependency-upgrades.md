@@ -131,7 +131,8 @@ push to it.
      ([Workspace dependencies](dependencies.md)).
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
-   - **googleapis:** Go's genproto with `proto/buf.lock` (`//proto:api_lint_test`).
+   - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
+     (`//proto:api_lint_test`).
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
    - **Release recipe actions:** add `Release-All: true` to the squash message when the change alters what other
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settledBox } from './kit';
 import { createResource, readTask, jsonBody, type WireTask, type WireTaskList, csrfToken } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
@@ -50,7 +51,7 @@ test('right click and More share actions and contextual dates stay at the clicke
     'Select task',
     'Delete',
   ]);
-  const menuBounds = await menu.boundingBox();
+  const menuBounds = await settledBox(menu);
   for (const label of labels.slice(0, 9)) {
     await menu.getByRole('menuitem', { name: label, exact: true }).hover();
     await expect(page.getByRole('tooltip')).toHaveText(label);
@@ -61,8 +62,8 @@ test('right click and More share actions and contextual dates stay at the clicke
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('textbox', { name: 'Schedule', exact: true })).toBeFocused();
   expect(await page.getByRole('dialog', { name: 'Task details', exact: true }).count()).toBe(0);
-  const dateBounds = await picker.boundingBox();
-  expect(Math.abs(dateBounds!.x - pointer.x)).toBeLessThan(40);
+  const dateBounds = await settledBox(picker);
+  expect(Math.abs(dateBounds.x - pointer.x)).toBeLessThan(40);
   await picker.locator('[data-date="2044-04-08"]').click();
   await expect(picker).not.toBeVisible();
   let result = await request.get(`/api/tasks/v1/tasks/${task.id}`);

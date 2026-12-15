@@ -1,7 +1,0 @@
-{
-  "src/native/dependencies.ts": {
-    "@typescript-eslint/no-unsafe-class-instance-assignment": {
-      "count": 1
-    }
-  }
-}

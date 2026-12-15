@@ -13,11 +13,10 @@ import {
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it, vi } from 'vitest';
-import type { Dropbox } from '../src/dropbox.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import { MAX_QUOTA_BYTES, quotaState } from '../src/quota.ts';
 import type { Scan } from '../src/scan.ts';
-import { ownerParts, sqliteStore } from './sqlite.ts';
+import { ownerParts, sqliteStore, unreachedDropbox } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const transaction = (write: () => void): void => {
@@ -184,7 +183,7 @@ describe('the owner API', () => {
     const { store, quota } = sqliteStore();
     return {
       store,
-      dropbox: {} as Dropbox,
+      dropbox: unreachedDropbox(),
       redirectUri: 'https://storage.example.test/api/dropbox/callback',
       flushUsage: vi.fn(),
       buildSha: 'synthetic',

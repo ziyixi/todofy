@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
-import { pick } from './kit';
+import { pick, settledBox } from './kit';
 import { createResource, csrfToken, readTask, jsonBody } from './seed';
 
 /** Plan's week as the Tasks API answers it: its start and the week's Bets. */
@@ -71,7 +71,7 @@ test('loads only the small catalog on picker open and keeps asynchronous and cac
   });
   await expect(search).toBeFocused();
   await expect(popup.getByText('Loading goals…')).toBeVisible();
-  const popupBefore = await popup.boundingBox();
+  const popupBefore = await settledBox(popup);
   const inputBefore = await search.boundingBox();
   const whileLoading = await geometry(dialog);
   release();
