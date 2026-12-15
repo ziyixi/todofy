@@ -83,7 +83,7 @@ watch = "home"
 file = "private-deploy.yml"
 repository = "public"
 name = "private_lane"
-purpose = "The private lane: releases the pinned private sources and Home after CI, and daily."
+purpose = "The private lane: releases the pinned private sources and Home after CI, when Deploy finds them behind, and daily."
 schedule = ["23 15 * * *"]
 watch = "personal-cloud-reconcile.yml"
 

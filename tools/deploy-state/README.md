@@ -17,7 +17,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 | File | What |
 | --- | --- |
-| `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the private application's newest successful release commit, nothing more |
+| `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
 | `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
@@ -76,7 +76,8 @@ every Deploy release reads what to run.
   and its base is the previous green run's commit, so the plans chain. Deploy replays each plan's release selection with
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
   recipe's other users, recorded as `check`) and sets each released unit to that run's commit. Runs are folded oldest
-  first, at most 20 per record. A run not after the folded commit is skipped; a plan whose base is not the folded commit
+  first, at most 20 per record. GitHub's run list filtered by status can lag minutes behind a run, so the 10 newest
+  runs are read unfiltered too and kept when they succeeded. A run not after the folded commit is skipped; a plan whose base is not the folded commit
   or one of its ancestors leaves a gap, and every unit is then set to that run's commit
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
@@ -91,7 +92,11 @@ every Deploy release reads what to run.
   newer one (GitHub's comparison) and, after a dispatch, verified at or after it; `due` otherwise, `held` under a hold
   it already meets, `unknown` with no verified receipt, `untracked` for what is published without a receipt (the browser
   extension). Units are the receipts' units: each Worker release unit, `platform` for both the Newsletter and platform
-  images, `codex-gateway`, `kv-store` and `website`.
+  images, `codex-gateway`, `kv-store` and `website`, and `private`.
+- **The private application** (`private`) should run the newest folded green commit: the private lane releases from
+  main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
+  (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
+  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it.
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's digest from the
@@ -112,6 +117,11 @@ every Deploy release reads what to run.
     digests, one VPS release at a time. While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
+  - The private application gets only the flag too: Deploy starts the private lane on `main` (job `Start the private
+    lane`, after this run's own private release lock users) unless a lane run is queued or running there
+    (`PRIVATE_LANE_IN_FLIGHT runs=<n>`, then `PRIVATE_LANE_STARTED`). A lane run that failed counts like a failed
+    release job: `failures` takes the newest failed lane run of the desired commit (once per run), and the same backoff
+    applies.
   A skipped release stays `due` and the next record tries again. A failed one (its job failed or timed out; the
   Workers went back, [Rollback](../../docs/ci-cd.md#rollback)) waits: a run that releases writes its id as `run`, and
   the next record reads that run's release jobs (`state.deploy_jobs`) into `failures` (per unit the desired commit,

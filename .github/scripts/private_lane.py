@@ -1,7 +1,8 @@
 """The private lane's decisions; the public log gets fixed codes, booleans and SHAs only.
 
 The Private lane workflow (.github/workflows/private-deploy.yml) is the only path that releases the private
-application. It runs after each successful `CI and deploy` push run on `main`, daily as a backstop and on a dispatch.
+application. It runs after each successful `CI and deploy` push run on `main`, when Deploy finds the private
+application behind its desired commit (a dispatch on `main`), daily as a backstop and on a manual dispatch.
 CI leaves the private release to it, and Home's deploy too when the pinned private source is not released yet (CI's
 `Defer Home to the private lane` job). A run works on its source: the newest commit on main's history (up to the run's
 commit) whose own newest completed CI run on main succeeded, which must be the released parent or descend from it, so
@@ -100,9 +101,9 @@ CODES = {
 # newest green commit now, and admit alone looks at the private release lock.
 REASONS = ("ready", "rehearsal", "superseded", "ci_busy", "ci_not_green")
 PROCEEDS = ("ready", "rehearsal")
-# admit's answers: only `ready` goes. `busy` defers a needed release to the next CI run, the daily backstop or a
-# dispatch; `superseded` (the source is no longer on main) and `ci_not_green` leave the run to the next one or to the
-# CI run's own repair.
+# admit's answers: only `ready` goes. `busy` defers a needed release to the next CI run, the next Deploy run (which
+# starts the lane while the private application is behind), the daily backstop or a dispatch; `superseded` (the
+# source is no longer on main) and `ci_not_green` leave the run to the next one or to the CI run's own repair.
 ADMIT_REASONS = ("ready", "superseded", "ci_not_green", "busy")
 DEFERRALS = ("busy",)
 # Why Home is redeployed (or `current`, not), in this precedence.
