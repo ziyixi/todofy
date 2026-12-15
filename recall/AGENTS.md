@@ -51,7 +51,7 @@
 - **接口**：owner API 是 `proto/recall/ui/v1`，扩展的上传是 `proto/recall/ingest/v1`（扩展只用生成的 wire 类型，
   bundle 里没有 protobuf 代码），feed 是 `proto/recall/archive/v1`；改 proto 时运行 `bazel test //proto:check`（含 lint、api-lint 与 breaking）。
   扩展、Worker、UI 与 Dropbox 归档之间的一致性由 `worker/test/smoke/smoke.mts`（`npm run test:smoke`）端到端检查。
-- **部署**：Worker 只由 CI 的 `Recall deploy` 经 `deploy/deploy-vars.mjs` 部署；不要手动 `wrangler deploy`，本地开发只用
+- **部署**：Worker 只由 Deploy 工作流的 `recall deploy` 经 `deploy/deploy-vars.mjs` 部署；不要手动 `wrangler deploy`，本地开发只用
   `wrangler.test.toml` 与 `recall/.dev.vars`（`DEV_DROPBOX_ORIGIN` 只在本机回环、开发绕过开启时生效）。扩展从不部署：
   Bazel 构建经检查的产物，main 上每个新版本连同两个 zip 的构建来源证明发布为 GitHub Release
   `recall-extension-v<version>`；agent 用 `npm run install-extension -- --release <tag>` 下载、核验来源证明后放进固定

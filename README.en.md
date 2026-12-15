@@ -182,7 +182,7 @@ bazel run //:format_ts -- tasks/worker/src/
 bazel run //:format_py -- tools/format.py
 bazel run //:format_go -- kv-store/go/
 
-# Regenerate cloud configs, catalog, CI release jobs, and rebuild order after editing app.toml / config/*.toml
+# Regenerate cloud configs, catalog, Deploy release jobs, and rebuild order after editing app.toml / config/*.toml
 bazel run //tools/cloud-config:generate_cli
 bazel run //tools/service-catalog:generate
 bazel run //tools/service-catalog:rebuild_order_cli -- --write
@@ -205,7 +205,7 @@ For local Worker execution, use local bindings, `--local` D1, and each app's `.d
    - Multi-agent note: Codex and Antigravity read `AGENTS.md`; Claude Code reads the sibling `CLAUDE.md` (`@AGENTS.md`). Rules live only in `AGENTS.md`.
 2. **Branch & handoff**: Create a branch with a generic `handoff/<slug>.md` recording work done, remaining checks, and evidence. Update affected docs alongside code (the daily [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
 3. **Check locally**: Run the affected Bazel checks. Every machine-enforced failure names its rule ID (e.g. `rule SIZE`, `rule DOCS`, `rule UI-KIT`), whose fix command lives in [tools/rules/rules.toml](tools/rules/rules.toml).
-4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys), and archive `handoff/<slug>.md` into `docs/history/handoff/` in the final commit before merging. On `main`, GitHub Actions computes affected releases from the Bazel graph (`CI and deploy`) and verifies live state via same-SHA `Personal cloud reconcile` ([docs/ci-cd.md](docs/ci-cd.md)).
+4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys), and archive `handoff/<slug>.md` into `docs/history/handoff/` in the final commit before merging. On `main`, `CI and deploy` builds only the units the Bazel graph marks affected, the `Deploy` workflow releases them from the desired state, and same-SHA `Personal cloud reconcile` verifies live state ([docs/ci-cd.md](docs/ci-cd.md)).
 
 ---
 

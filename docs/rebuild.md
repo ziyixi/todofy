@@ -168,7 +168,7 @@ KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstra
 `-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
-带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 CI 的 Observer workload access job 在它选中的
+带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 Deploy 的 Observer workload access job 在它发布的
 每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有
 任何步骤。
 
@@ -182,7 +182,7 @@ KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstra
 ```
 
 成功结果：实际 namespace 已核验并登记，精确收信规则已创建，清单 PR 已启动分支检查。
-清单分支通过 `CI gate` 后合入（main 代码树与之相同）。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
+清单分支通过 `CI gate` 后按[合并绿色分支](ci-cd.md#merging-a-green-branch)合入。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
 核对 Access、Fleet/Home、Mail Hero 后，按应用开启初始暂停开关，最后设置源邮箱转发。
 真实收信、配置的任务来源写入（当前为 Tasks）、Newsletter 发送和网站内容分别验收。
 Tasks 的服务与数据边界见 [设计](../tasks/docs/design.md)；已有任务迁移按 [导入与切换](../tasks/docs/import.md)核对后再启用写入。

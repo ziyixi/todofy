@@ -22,6 +22,16 @@ SALT = hashlib.sha256(b"synthetic private failure logs salt").hexdigest()
 OTHER_SALT = hashlib.sha256(b"another synthetic failure logs salt").hexdigest()
 REVISION = hashlib.sha1(b"synthetic private commit").hexdigest()
 SECRET_LINE = "FAIL: @@+local_repository+private//synthetic/hidden:case_test"
+# A release step's secrets (and one variable that is not), for `keep`.
+MASKED_TOKEN = "synthetic-derived-token%value"
+ENVIRONMENT = {
+    "CLOUDFLARE_API_TOKEN": "synthetic-cloudflare-token-value",
+    "PRIVATE_DEPLOY_VARS": json.dumps({"SYNTHETIC_SETTING": "synthetic-deploy-setting", "LIMIT": 3}),
+    "INFRA_TFVARS": 'account_id = "synthetic-account-identifier"\nzone = synthetic-zone-identifier\n',
+    "K3S_CLUSTER_CA": "-----BEGIN SYNTHETIC-----\nc3ludGhldGljLWNsdXN0ZXItY2E=\n-----END SYNTHETIC-----\n",
+    "PRIVATE_RELEASE_OPERATION": "synthetic-operation-name",
+    "SHORT_SECRET": "short",
+}
 
 
 def files_of(bundle: bytes) -> dict[str, bytes]:
@@ -190,6 +200,76 @@ class Seal(unittest.TestCase):
         )
         self.assertEqual(v2_res.returncode, 0, v2_res.stderr)
         self.assertEqual((v2_target / "bazel.log").read_text(), SECRET_LINE + "\n")
+
+
+class Keep(unittest.TestCase):
+    """A failed release operation's log is kept for the seal without the secrets that reach it."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.log = self.root / "private-operation.log"
+        self.kept = self.root / "private-failure-logs"
+
+    def run_main(self, environment=None):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, environment if environment is not None else ENVIRONMENT, clear=True),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = logs.main(["keep", "--log", str(self.log), "--directory", str(self.kept)])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_kept_log_has_no_masked_value_and_no_secret_variable(self):
+        self.log.write_text(
+            "::add-mask::" + MASKED_TOKEN.replace("%", "%25") + "\n"
+            "authorization synthetic-derived-token%value accepted\n"
+            "token synthetic-cloudflare-token-value and synthetic-deploy-setting\n"
+            "account synthetic-account-identifier zone synthetic-zone-identifier\n"
+            "ca c3ludGhldGljLWNsdXN0ZXItY2E=\n"
+            "kept synthetic-operation-name short\n" + SECRET_LINE + "\n"
+        )
+        self.assertEqual(self.run_main(), (0, "", ""))
+        kept = self.kept / logs.KEPT_LOG
+        self.assertEqual(
+            kept.read_text(),
+            "authorization *** accepted\n"
+            "token *** and ***\n"
+            "account *** zone ***\n"
+            "ca ***\n"
+            # A variable whose name names no secret, and a value too short to tell apart, stay.
+            "kept synthetic-operation-name short\n" + SECRET_LINE + "\n",
+        )
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.kept.stat().st_mode & 0o777, 0o700)
+
+    def test_a_long_log_keeps_its_redacted_tail_and_what_it_keeps_seals(self):
+        secret = ENVIRONMENT["CLOUDFLARE_API_TOKEN"]
+        filler = b"x" * (logs.MAX_FILE_BYTES - 4)
+        self.log.write_bytes(secret.encode() + b"\n" + filler + b"\n" + secret.encode() + b"\nend\n")
+        self.assertEqual(self.run_main(), (0, "", ""))
+        kept = (self.kept / logs.KEPT_LOG).read_bytes()
+        self.assertEqual(len(kept), logs.MAX_FILE_BYTES)
+        self.assertTrue(kept.endswith(b"x\n***\nend\n"))
+        self.assertNotIn(secret.encode(), kept)
+        output = self.root / "sealed.bin"
+        logs.seal(self.kept, output, KEY.encode(), REVISION, salt=SALT)
+        _, bundle = logs.open_sealed(output.read_bytes(), KEY.encode(), salt=SALT)
+        self.assertEqual(files_of(bundle), {logs.KEPT_LOG: kept})
+
+    def test_no_log_or_an_earlier_kept_log_keeps_nothing_new_and_prints_only_a_code(self):
+        self.assertEqual(self.run_main(), (1, "", logs.UNREADABLE + "\n"))
+        self.assertFalse(self.kept.exists())
+        self.log.write_text("synthetic-cloudflare-token-value\n")
+        self.kept.mkdir()
+        (self.kept / logs.KEPT_LOG).write_text("earlier")
+        self.assertEqual(self.run_main(), (1, "", logs.UNWRITABLE + "\n"))
+        self.assertEqual((self.kept / logs.KEPT_LOG).read_text(), "earlier")
+
+    def test_the_runner_escapes_of_a_mask_command_are_undone(self):
+        self.assertEqual(logs.unescape(b"a%25b%0Dc%0Ad%250A"), b"a%b\rc\nd%0A")
 
 
 class Format(unittest.TestCase):

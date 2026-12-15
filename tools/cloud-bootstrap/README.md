@@ -172,4 +172,4 @@ python3 tools/cloud-bootstrap/bootstrap.py cloud --mode extend --private-file <�
 ```
 
 先核对计划只有这一个桶的创建，再运行 `cloud`。它创建私有桶、保留既有资源；不启用 R2 计费、
-不升级 Workers 方案。桶已创建并验证后，才让 Watch 的 CI 发布绑定它；`BROWSER` 由同次 Worker 发布绑定。
+不升级 Workers 方案。桶已创建并验证后，才让 Watch 的发布（Deploy）绑定它；`BROWSER` 由同次 Worker 发布绑定。
