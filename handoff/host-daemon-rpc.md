@@ -9,7 +9,7 @@ Area: platform, vps
 `platform/src/personal_cloud/deployment/README.md`「Host converge」和 `contracts/host-converge-v1/README.md`
 「The daemon's side」。GitHub 操作 VPS：下面没有一步要谁在 VPS 上做什么。
 
-## 已完成（本地提交，未推送）
+## 已完成（分支已推送，PR 待 CI 与演练）
 
 - proto：两个新方法、`GetNodeStatus` 的 `view=host` 与 `NodeStatus.host`、`HostConverge.agent_request_id`、五个原因码；
   Schema 重新生成；buf lint/format/breaking、api-linter、profile_breaking 与 `gen_schema --check` 本地通过。
