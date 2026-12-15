@@ -1,14 +1,15 @@
 # pandas 3 for every Python package
 
 Branch: claude/project-thread-ysef6h
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: dependencies
 
 ## Done
 
 Owner 2026-12-15: every package goes to its newest version; notebook runs install the repository's locked environment
-([archive](../docs/history/handoff/2026-12-15-notebook-environment.md)), so nothing is held back for a notebook
+([archive](2026-12-15-notebook-environment.md)), so nothing is held back for a notebook
 runtime's own packages.
 
 - Root constraint `pandas==3.1.2` (was 2.3.3); `uv.lock` re-locked (pandas 3 no longer needs pytz).
@@ -20,7 +21,8 @@ runtime's own packages.
   Feature-group builder sources are untouched, so operator hashes and frozen goldens are unchanged.
 - Tests follow pandas 3 semantics: the reference oracle builds nanosecond datetimes and `str` text columns, and
   compares records with missing text as None.
-- Private gitlink: the private applications' pandas 3 fixes (private repository handoff).
+- Private gitlink: the private applications' pandas 3 fixes, at the private repository's merge commit (its archived
+  handoff).
 
 ## Evidence
 
