@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { addRecord, stubPlanning, tasksToday } from './planning-stub';
 import { compareSurface, readSurface, type SurfaceScene } from './surfaces';
 import { seedGoals, seedSurfaceMail, seedTasks } from './surfaces-seed';
 
@@ -120,7 +121,7 @@ test('a task: its details, their More menu and pickers, its menu and deleting it
   expect(problems).toEqual([]);
 });
 
-test('Goals: its More menu, a key result editor, its focus and deleting a progress note', async ({
+test('Goals: its More menu, a key result editor, its focus, recording progress and deleting a note', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -141,6 +142,30 @@ test('Goals: its More menu, a key result editor, its focus and deleting a progre
     .first()
     .click();
   await measure('confirm.delete-progress', page.getByRole('dialog', { name: 'Delete progress note?', exact: true }));
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Record progress', exact: true }).click();
+  await measure('progress.editor', page.getByRole('dialog', { name: 'Record progress', exact: true }));
+  expect(problems).toEqual([]);
+});
+
+test("Focus: a step's time records", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const { measure, problems } = measurer(page, testInfo);
+  // The stand-in's first step under Up next, with 25 minutes added by hand (tasks/mac/scripts/preview.py).
+  const today = await tasksToday();
+  const outcome = crypto.randomUUID();
+  const step = crypto.randomUUID();
+  await stubPlanning(page, {
+    tasks: [
+      { id: outcome, title: 'Draft the quarterly review', area: 'work', stage: 'committed' },
+      { id: step, title: "List next quarter's bets", kind: 'step', parent_id: outcome, duration_minutes: 25 },
+    ],
+    queues: { [today]: [step] },
+  });
+  await addRecord(step, today, 25);
+  await page.goto('/#/focus');
+  await page.locator(`.plus-focus-slot[data-task-id="${step}"] .plus-focus-logged`).click();
+  await measure('focus.entries', page.getByRole('dialog', { name: /^Time records/u }));
   expect(problems).toEqual([]);
 });
 

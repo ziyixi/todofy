@@ -20,6 +20,13 @@ enum KitSwatch {
     }
 }
 
+extension Font {
+    /// A text role both clients draw at one size (TasksKit TypeRole, ui.json `type`; the web's --type-* and kit tokens).
+    static func type(_ role: TypeRole, weight: Font.Weight = .regular) -> Font {
+        .system(size: CGFloat(role.size), weight: weight)
+    }
+}
+
 /// The kit's buttons: primary (accent fill), secondary (paper with a hairline), tint (soft accent), quiet (no fill
 /// until hover), danger and quiet danger. 30 pt high, 26 pt when small.
 struct KitButtonStyle: ButtonStyle {
@@ -48,7 +55,7 @@ private struct KitButtonBody: View {
     var body: some View {
         let radius: CGFloat = small ? 7 : 8
         configuration.label
-            .font(.system(size: small ? 12 : 13, weight: kind == .primary || kind == .tint || kind == .danger ? .semibold : .regular))
+            .font(.type(small ? .kitXs : .kitS, weight: kind == .primary || kind == .tint || kind == .danger ? .semibold : .regular))
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? 9 : 12)
@@ -126,7 +133,7 @@ private struct KitIconBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .font(.type(.kitS, weight: .medium))
             .labelStyle(.iconOnly)
             .foregroundStyle(on ? Palette.accentFg : (hover ? Palette.fg : Palette.muted))
             .frame(width: size, height: size)
@@ -393,7 +400,7 @@ struct KitChip: View {
                 .accessibilityLabel("Remove \(title)")
             }
         }
-        .font(.system(size: 11.5))
+        .font(.type(.kit2xs))
         .foregroundStyle(foreground)
         .padding(.horizontal, 8)
         .frame(height: 22)

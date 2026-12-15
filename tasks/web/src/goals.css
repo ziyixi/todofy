@@ -6,7 +6,7 @@
   font-size: 16px;
 }
 .goals-page h1 {
-  font-size: 30px;
+  font-size: var(--type-page-title);
 }
 .goal-year,
 .goal-current-focus,
@@ -216,7 +216,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 27px;
+  font-size: var(--type-goal-title);
   line-height: 1.35;
   letter-spacing: -0.3px;
   overflow-wrap: anywhere;
@@ -634,9 +634,6 @@
   }
   .goal-objective-tabs > button {
     font-size: 14px;
-  }
-  .goal-title-row > h2 {
-    font-size: 24px;
   }
   .goal-current-focus > strong {
     font-size: 16px;

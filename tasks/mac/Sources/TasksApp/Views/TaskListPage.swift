@@ -589,55 +589,36 @@ struct UpcomingBoard: View {
 
 // feature: task.bulk
 // ui: lists/selection.bar
-/// The selection bar (TaskSelectionBar): count, Select all, and the batch actions, each list a glass popup.
+/// The selection bar (TaskSelectionBar): the count, Select all, then Complete, Date and Deadline (each opens the date
+/// panel at its button), Priority, label and project as selects that apply their choice once to the whole selection,
+/// Duplicate and Delete; ✕ leaves selection mode.
 struct SelectionBar: View {
     @Environment(AppModel.self) private var model
     let visibleIds: [String]
+    @State private var dateAnchor = KitAnchorBox()
+    @State private var deadlineAnchor = KitAnchorBox()
 
     var body: some View {
-        let disabled = model.selected.isEmpty || !model.busyIds.isEmpty
-        let today = model.today
+        let none = model.selected.isEmpty
+        let disabled = none || !model.busyIds.isEmpty
         HStack(alignment: .center, spacing: 10) {
-            Text("\(model.selected.count) selected").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accentFg)
+            Text(none ? "Select tasks" : "\(model.selected.count) selected")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accentFg)
                 .fixedSize()
-            Button("Select all") { model.selected = Set(visibleIds) }.buttonStyle(.kitLink).fixedSize()
+            Button { model.selected = Set(visibleIds) } label: { barLabel("Select all", "checklist.checked") }
+                .buttonStyle(.kit(.quiet, small: true))
+                .disabled(!model.busyIds.isEmpty)
             Rectangle().fill(Palette.border).frame(width: 1, height: 18)
             FlowLayout(spacing: 2, lineSpacing: 2) {
-                Button { Task { await model.batch(.complete) } } label: { barLabel("Complete", "checkmark.circle") }
+                Button { Task { await model.batch(.complete) } } label: { barLabel("Complete", "checkmark") }
                     .buttonStyle(.kit(.quiet, small: true))
-                BarMenu(title: "Date", icon: "calendar", items: [
-                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.date, value: today) } },
-                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksViolet) {
-                        Task { await model.batch(.date, value: TaskDates.shift(today, days: 1)) }
-                    },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
-                        Task { await model.batch(.date, value: Vocabulary.nextWeek(today)) }
-                    },
-                    BarMenu.Item(title: "No date", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.date, value: "") } },
-                ])
-                BarMenu(title: "Deadline", icon: "flag.checkered", items: [
-                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.deadline, value: today) } },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
-                        Task { await model.batch(.deadline, value: Vocabulary.nextWeek(today)) }
-                    },
-                    BarMenu.Item(title: "No deadline", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.deadline, value: "") } },
-                ])
-                BarMenu(title: "Priority", icon: "flag", items: (1...4).map { value in
-                    BarMenu.Item(title: "Priority \(value)", icon: value == 4 ? "flag" : "flag.fill", color: Theme.priority(value)) {
-                        Task { await model.batch(.priority, value: String(value)) }
-                    }
-                })
-                BarMenu(title: "Label", icon: "tag", items: model.catalog.labels.map { label in
-                    BarMenu.Item(title: label.title, icon: "tag", color: label.color.isEmpty ? nil : Theme.color(hex: label.color)) {
-                        Task { await model.batch(.label, value: label.id) }
-                    }
-                })
-                BarMenu(title: "Move", icon: "folder", items: [BarMenu.Item(title: "Inbox", icon: "tray") { Task { await model.batch(.move, value: "") } }]
-                    + model.catalog.projects.filter { !$0.inbox && !$0.archived }.map { project in
-                        BarMenu.Item(title: project.title, swatch: project.color.isEmpty ? "#a1a697" : project.color) {
-                            Task { await model.batch(.move, value: project.id) }
-                        }
-                    })
+                Button { openDate(deadline: false) } label: { barLabel("Date", "calendar") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                    .kitAnchor(dateAnchor)
+                Button { openDate(deadline: true) } label: { barLabel("Deadline", "calendar.badge.clock") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                    .kitAnchor(deadlineAnchor)
+                selects
                 Button { Task { await model.batch(.duplicate) } } label: { barLabel("Duplicate", "plus.square.on.square") }
                     .buttonStyle(.kit(.quiet, small: true))
                 Button {
@@ -650,12 +631,55 @@ struct SelectionBar: View {
             }
             .disabled(disabled)
             Spacer(minLength: 4)
-            Button("Done") { model.stopSelecting() }.buttonStyle(.kit(.tint, small: true)).fixedSize()
+            Button { model.stopSelecting() } label: { Image(systemName: "xmark") }
+                .buttonStyle(.kitIcon(size: 28))
+                .help("Done (Esc)")
+                .accessibilityLabel("Done selecting")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentBg.opacity(0.55)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent.opacity(0.18)))
+    }
+
+    /// Priority, label and project (the web's BatchSelects): each shows its prompt again after applying its choice.
+    @ViewBuilder private var selects: some View {
+        let model = model
+        KitSelect(selection: Binding(get: { 0 }, set: { value in Task { await model.batch(.priority, value: String(value)) } }),
+                  options: (1...4).map { value in
+                      KitOption(value: value, title: "Priority \(value)", icon: value == 4 ? "flag" : "flag.fill",
+                                iconColor: Theme.priority(value))
+                  }, placeholder: "Priority…", width: 200)
+            .fixedSize()
+            .auditLabel("Set priority of selected tasks")
+        if !model.catalog.labels.isEmpty {
+            KitSelect(selection: Binding(get: { "-" }, set: { value in Task { await model.batch(.label, value: value) } }),
+                      options: model.catalog.labels.map { KitOption(value: $0.id, title: $0.title) },
+                      placeholder: "Add label…", width: 220)
+                .fixedSize()
+                .auditLabel("Add a label to selected tasks")
+        }
+        KitSelect(selection: Binding(get: { "-" }, set: { value in Task { await model.batch(.move, value: value) } }),
+                  options: [KitOption(value: "", title: "Inbox")]
+                      + model.catalog.projects.filter { !$0.inbox && !$0.archived }.map { KitOption(value: $0.id, title: $0.title) },
+                  placeholder: "Move to…", width: 220)
+            .fixedSize()
+            .auditLabel("Move selected tasks")
+    }
+
+    /// The date panel at Date or Deadline: a day, a quick date or a typed date applies its day to every selected task.
+    private func openDate(deadline: Bool) {
+        let model = model
+        let overlays = Overlays.shared
+        let anchor = deadline ? deadlineAnchor : dateAnchor
+        // surface: date.panel
+        overlays.show(deadline ? "selection-deadline" : "selection-date", at: overlays.rect(of: anchor.view)) {
+            DatePanel(value: DateChoice(), deadline: deadline) { choice, done in
+                guard done else { return }
+                overlays.close()
+                Task { await model.batch(deadline ? .deadline : .date, value: choice.date) }
+            }
+        }
     }
 
     /// Asks before deleting the selection, in the web's words (TaskSelectionBar).
@@ -673,55 +697,6 @@ struct SelectionBar: View {
             Image(systemName: icon).font(.system(size: 11))
             Text(title)
         }
-    }
-}
-
-/// A selection-bar button that opens a glass list of choices.
-private struct BarMenu: View {
-    struct Item: Identifiable {
-        let id = UUID()
-        var title: String
-        var icon = ""
-        var color: Color?
-        var swatch = ""
-        let action: () -> Void
-    }
-
-    let title: String
-    let icon: String
-    let items: [Item]
-    @State private var anchor = KitAnchorBox()
-    @State private var key = UUID().uuidString
-
-    var body: some View {
-        Button {
-            let overlays = Overlays.shared
-            let items = items
-            // surface: selection.menu
-            overlays.show(key, at: overlays.rect(of: anchor.view)) {
-                KitMenuPanel(width: 220) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(items) { item in
-                                KitMenuRow(title: item.title, icon: item.icon, iconColor: item.color, swatch: item.swatch) {
-                                    overlays.close()
-                                    item.action()
-                                }
-                            }
-                        }
-                    }
-                    .frame(height: min(CGFloat(max(items.count, 1)) * 30, 320))
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(title)
-                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Palette.tick)
-            }
-        }
-        .buttonStyle(.kit(.quiet, small: true))
-        .kitAnchor(anchor)
     }
 }
 

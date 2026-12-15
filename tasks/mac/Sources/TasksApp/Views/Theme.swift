@@ -4,11 +4,11 @@ import TasksKit
 /// The web's look in native terms: the warm-paper palette (Generated/Tokens.swift), Todoist priority colours and the
 /// named project/label colours.
 enum Theme {
-    // The web's sizes (styles.css), one CSS pixel to a point.
-    static let rowFont = Font.system(size: 14)
-    static let metaFont = Font.system(size: 11)
-    static let titleFont = Font.system(size: 25, weight: .bold)
-    static let sectionFont = Font.system(size: 14, weight: .semibold)
+    // The shared text roles (TypeRole, the web's --type-* in styles.css), one CSS pixel to a point.
+    static let rowFont = Font.type(.rowTitle)
+    static let metaFont = Font.type(.rowMeta)
+    static let titleFont = Font.type(.pageTitle, weight: .bold)
+    static let sectionFont = Font.type(.groupHeading, weight: .semibold)
     /// The reading width of a list page (the web's .list-view) and of a board page, in points.
     static let listWidth: CGFloat = 880
     static let boardWidth: CGFloat = 1500
@@ -94,7 +94,7 @@ struct PageTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(Theme.titleFont).tracking(-0.65).foregroundStyle(Palette.fg).lineLimit(1)
-            if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1) }
+            if !subtitle.isEmpty { Text(subtitle).font(.type(.pageSubtitle)).foregroundStyle(Palette.muted).lineLimit(1) }
         }
     }
 }
@@ -136,7 +136,7 @@ struct NoticeBar: View {
                 Image(systemName: model.canUndo ? "checkmark.circle.fill" : "info.circle.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(model.canUndo ? Palette.okMark : Palette.accent)
-                Text(model.notice).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(2)
+                Text(model.notice).font(.type(.notice)).foregroundStyle(Palette.fg).lineLimit(2)
                 if model.canUndo {
                     Button("Undo") { Task { await model.undo() } }
                         .buttonStyle(.kit(.tint, small: true))

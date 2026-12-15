@@ -499,6 +499,15 @@ def focus_days() -> dict[str, Any]:
                 "area": "work",
                 "etag": "1",
             },
+            {
+                "name": "focusEntries/e2",
+                "task_id": "s3",
+                "day": TODAY,
+                "seconds": 1500,
+                "source": "manual",
+                "area": "work",
+                "etag": "1",
+            },
         ],
         "tasks": [
             {

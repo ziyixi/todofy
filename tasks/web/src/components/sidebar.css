@@ -8,7 +8,7 @@
   overflow-y: auto;
   padding: 20px 13px 22px;
   background: var(--sidebar);
-  font-size: 15px;
+  font-size: var(--type-sidebar-item);
 }
 /* The shared app switcher sits where the logo was: Tasks' chip and name, opening every owner app. */
 .sidebar .brand {
@@ -73,7 +73,7 @@
   flex: none;
   margin-inline-start: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-sidebar-count);
   font-variant-numeric: tabular-nums;
 }
 .sidebar .sidebar-search {
@@ -112,7 +112,7 @@
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-sidebar-heading);
   font-weight: 450;
 }
 .sidebar .sidebar-section header {
@@ -186,7 +186,7 @@
   gap: 2px;
   margin-top: auto;
   padding-top: 28px;
-  font-size: 13px;
+  font-size: var(--type-sidebar-footer);
 }
 .sidebar .sidebar-bottom .nav-item {
   width: 100%;

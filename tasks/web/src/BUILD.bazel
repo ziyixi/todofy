@@ -2006,13 +2006,16 @@ proto_vitest_test(
     ],
 )
 
-# tasks/parity/fixtures/ui.json, which the Mac app's UiSpecTests reads too; task-dialog.css for the dialog sizes.
+# tasks/parity/fixtures/ui.json, which the Mac app's UiSpecTests reads too; task-dialog.css for the dialog sizes, the
+# stylesheets, the kit's tokens and the planning pages' styles for the text sizes.
 proto_vitest_test(
     name = "src__ui-spec_test",
     config = "//tasks/web:test_config",
     data = COMMON_TEST_DATA + [
+        ":planning-ui_link",
         "//tasks/parity:fixtures_js",
         "//tasks/web:application_sources",
+        "//tasks/web:node_modules/@ziyixi/ui-tokens",
     ],
     project = "tasks/web",
     runner = vitest.vitest_test,
