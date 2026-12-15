@@ -444,7 +444,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
       <TaskPlanningFields
         value={planning.draft}
         onChange={planning.patch}
-        onExecutionChange={planning.setExecution}
+        onExecutionChange={(mode) => planning.setExecution(mode, currentTask)}
         disabled={busy || Boolean(currentTask?.completed)}
         goal={
           <GoalPicker
@@ -526,6 +526,7 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       finish={dialog.finish}
       onOpen={props.onOpen}
       onTitlePaste={paste.pasteTitles}
+      isStep={dialog.isStep && Boolean(displayTask)}
       executable={dialog.executable}
       leadDays={planning.draft.leadDays}
       onLeadChange={(value) => planning.patch('leadDays', value)}
@@ -662,7 +663,11 @@ export function TaskDialog(props: TaskDialogProps) {
     <Dialog
       title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
       onClose={onClose}
-      className={displayTask ? 'task-dialog task-detail-dialog' : 'task-dialog quick-add-dialog'}
+      className={
+        displayTask
+          ? `task-dialog task-detail-dialog${isStep ? ' step-detail-dialog' : ''}`
+          : 'task-dialog quick-add-dialog'
+      }
     >
       {error && (
         <p className="error-message" role="alert">

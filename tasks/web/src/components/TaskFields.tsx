@@ -19,6 +19,8 @@ const EFFORTS = [
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
 interface Props {
   children?: ReactNode;
+  /** A Step: its date and estimate under the description, and none of its parent's properties. */
+  isStep?: boolean;
   executable: boolean;
   leadDays: number;
   onLeadChange: (days: number) => void;
@@ -233,25 +235,7 @@ function PriorityGroup({ props, openProperty, propertyOpenChange }: GroupProps) 
           onChange={(effort) => patch('effort', effort)}
         />
       </div>
-      {executable && (
-        <label className="task-effort-field">
-          <span className="property-heading">Estimate</span>
-          <span className="task-select-control task-estimate-control">
-            <Clock3 size={16} aria-hidden="true" />
-            <input
-              aria-label="Duration (minutes)"
-              type="number"
-              min={0}
-              max={1440}
-              step={1}
-              value={draft.durationMinutes || ''}
-              placeholder="Minutes"
-              disabled={busy}
-              onChange={(event) => patch('durationMinutes', Number(event.target.value))}
-            />
-          </span>
-        </label>
-      )}
+      {executable && <EstimateField draft={draft} busy={busy} patch={patch} />}
     </div>
   );
 }
@@ -288,6 +272,71 @@ function TaskProperties({ props }: { props: Props }) {
   );
 }
 
+/** An estimate in whole minutes, for an executable task. */
+function EstimateField({ draft, busy, patch }: Pick<Props, 'draft' | 'busy' | 'patch'>) {
+  return (
+    <label className="task-effort-field">
+      <span className="property-heading">Estimate</span>
+      <span className="task-select-control task-estimate-control">
+        <Clock3 size={16} aria-hidden="true" />
+        <input
+          aria-label="Duration (minutes)"
+          type="number"
+          min={0}
+          max={1440}
+          step={1}
+          value={draft.durationMinutes || ''}
+          placeholder="Minutes"
+          disabled={busy}
+          onChange={(event) => patch('durationMinutes', Number(event.target.value))}
+        />
+      </span>
+    </label>
+  );
+}
+
+/**
+ * A Step's only properties, in a row under its description: when to do it (a date with its time) and how long it
+ * takes. It keeps its parent's project, deadline, priority and labels, so its details show none of them.
+ */
+function StepProperties({ props }: { props: Props }) {
+  const { draft, catalog, busy, patch, dateText, preview, setDateText, setPreview, previewDate, setDate, setTime } =
+    props;
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="task-step-properties">
+      <SchedulePicker
+        label="Date"
+        open={open}
+        onOpenChange={setOpen}
+        value={draft.dueDate}
+        disabled={busy}
+        timeZone={draft.dueTimezone || catalog.timeZone}
+        onChange={(value) => {
+          if (!value) {
+            patch('recurrence', '');
+            setDateText('');
+            setPreview('');
+          }
+          return setDate(value);
+        }}
+        text={dateText}
+        onTextChange={setDateText}
+        onParse={previewDate}
+        preview={preview}
+        time={draftTime(draft, catalog.timeZone)}
+        onTimeChange={setTime}
+        recurrence={draft.recurrence}
+        onRecurrenceChange={(value) => {
+          patch('recurrence', value);
+          setPreview('');
+        }}
+      />
+      <EstimateField draft={draft} busy={busy} patch={patch} />
+    </div>
+  );
+}
+
 export function TaskFields(props: Props) {
   return (
     <div className="task-edit-body">
@@ -301,9 +350,10 @@ export function TaskFields(props: Props) {
         onTitlePaste={props.onTitlePaste}
         onDescriptionDone={props.onDescriptionDone}
       >
+        {props.isStep && <StepProperties props={props} />}
         {props.children}
       </TaskEditMain>
-      <TaskProperties props={props} />
+      {!props.isStep && <TaskProperties props={props} />}
     </div>
   );
 }

@@ -33,6 +33,7 @@ const WORDS = [
   'tasks-red',
   'tasks-green',
   'tasks-amber',
+  'tasks-violet',
   'tasks-purple',
   'tasks-overdue',
   'tasks-deadline',

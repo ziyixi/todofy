@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Trash2, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Flag, Trash2, X } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
 import { api, type Catalog } from '../api';
 import type { BatchAction } from '../useTaskActions';
@@ -99,6 +99,13 @@ function DateButtons({
   );
 }
 
+/** The priorities with their flags in Todoist's colours, as PriorityPicker lists them. */
+const PRIORITY_OPTIONS = (['red', 'orange', 'blue', 'grey'] as const).map((color, index) => ({
+  value: index + 1,
+  label: `Priority ${index + 1}`,
+  icon: <Flag size={16} style={{ color: `var(--tasks-${color})` }} fill={index < 3 ? 'currentColor' : 'none'} />,
+}));
+
 /** Priority, label and project: each choice applies once to the whole selection. */
 function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabled: boolean; onBatch: Batch }) {
   return (
@@ -110,7 +117,7 @@ function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabl
         value={null}
         placeholder="Priority…"
         disabled={disabled}
-        options={[1, 2, 3, 4].map((priority) => ({ value: priority, label: `Priority ${priority}` }))}
+        options={PRIORITY_OPTIONS}
         onChange={(priority) => void onBatch('priority', priority)}
       />
       {catalog.labels.length > 0 && (

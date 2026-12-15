@@ -229,3 +229,24 @@
     margin-left: 0;
   }
 }
+/* A Step's details: one narrow column (the Mac app's step dialog), its date and estimate under the description. */
+.step-detail-dialog .task-edit-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 761px) {
+  .step-detail-dialog.task-dialog:not(.quick-add-dialog) {
+    width: min(640px, calc(100vw - 36px));
+    height: min(520px, calc(100dvh - 56px));
+  }
+}
+.task-step-properties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 28px;
+  margin: 18px 0 0 38px;
+}
+.task-step-properties > .task-property,
+.task-step-properties > .task-effort-field {
+  min-width: 180px;
+}

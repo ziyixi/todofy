@@ -70,10 +70,15 @@ export function TaskPlanningFields({
   goal?: ReactNode;
 }) {
   const mode = value.quick ? 'quick' : value.singleAction ? 'standalone' : 'steps';
+  // A Quick action goes straight to a day and is never planned by stage: Quick clears the stage and greys it out.
   return (
     <section className="task-planning-fields" aria-label="Task planning">
       <div className="task-planning-selects">
-        <div className="task-planning-select">
+        <div
+          className="task-planning-select"
+          data-off={value.quick ? '' : undefined}
+          title={value.quick ? 'A Quick action has no planning stage.' : undefined}
+        >
           <span className="task-planning-label" aria-hidden="true">
             <Target size={16} />
             Planning
@@ -82,7 +87,7 @@ export function TaskPlanningFields({
             <Select
               label="Planning stage"
               value={value.stage}
-              disabled={disabled}
+              disabled={disabled || value.quick}
               options={STAGES}
               onChange={(stage) => onChange('stage', stage)}
             />

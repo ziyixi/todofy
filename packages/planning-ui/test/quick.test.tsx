@@ -202,6 +202,8 @@ it("shows Week's quick tasks as a quiet line of equal one-line cards under Next 
   // The full title floats from FullTitle on hover or focus, not from a second, native tooltip.
   expect(title.hasAttribute('title')).toBe(false);
   expect(title.querySelector('.planning-full-title-text')?.textContent).toBe('Synthetic quick task 1');
+  // Its own estimate in small type; the day columns show only totals.
+  expect(cards[0]!.querySelector('.planning-quick-amount')?.textContent).toBe('15m');
   fireEvent.click(title);
   expect(editTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'quick-1' }));
   // "N more" follows the heading's count, so it never takes a card's cell.

@@ -16,6 +16,9 @@
   font-size: 13px;
   color: var(--muted);
 }
+.task-planning-select[data-off] .task-planning-label {
+  opacity: 0.5;
+}
 .task-planning-label {
   display: flex;
   align-items: center;
