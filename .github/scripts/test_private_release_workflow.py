@@ -964,12 +964,28 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 (7, "::notice::PRIVATE_FAILURE_LOGS_NOT_KEPT\n::error::PRIVATE_PUBLICATION_FAILED\n"),
             )
             self.assertEqual((captured, left), (True, False))
+            # The administration workflow keeps its failed operation's log the same way.
+            administration = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
+            scope = "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
+            identity = '{"event": "k3s_identity", "scope": "administration"}\n'
+            for status in (0, 7):
+                with self.subTest(workflow="private-admin.yml", status=status):
+                    result, captured, left = self.operate(
+                        directory, "k3s-apply", status, identity + output, settings=settings, **administration
+                    )
+                    terminal = (
+                        "::error::PRIVATE_OPERATION_FAILED\n" if status else "::notice::PRIVATE_OPERATION_COMPLETE\n"
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (status, scope + terminal))
+                    self.assertEqual((captured, left), (True, False))
+                    self.assertEqual(kept.exists(), bool(status))
+                    if status:
+                        self.assertNotIn("synthetic-cloudflare-api-token", (kept / "operation.log").read_text())
+                        self.assertNotIn("synthetic-derived-credential", (kept / "operation.log").read_text())
 
     def test_every_secret_of_the_entry_step_is_one_that_keeping_redacts(self):
         """Every value the entry step takes from a secret or the job's token sits in a variable whose name the
         keeping tool treats as a secret, so a new secret cannot reach the kept log by its name alone."""
-        steps = workflow_data(ROOT / ".github/workflows/private-release.yml")["jobs"]["release"]["steps"]
-        entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         pattern = subprocess.run(
             [sys.executable, "-c", "import private_failure_logs as logs; print(logs.SECRET_NAME.pattern)"],
             cwd=ROOT / "tools/bazel/ci",
@@ -978,9 +994,16 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             text=True,
             check=True,
         ).stdout.strip()
-        secret = [name for name, value in entry["env"].items() if re.search(r"secrets\.|github\.token", value)]
-        self.assertGreaterEqual(len(secret), 10)
-        self.assertEqual([name for name in secret if not re.search(pattern, name)], [])
+        for workflow, job, name, least in (
+            ("private-release.yml", "release", ENTRY_STEP, 10),
+            ("private-admin.yml", "administer", ADMINISTRATION_STEP, 6),
+        ):
+            with self.subTest(workflow=workflow):
+                steps = workflow_data(ROOT / ".github/workflows" / workflow)["jobs"][job]["steps"]
+                entry = next(step for step in steps if step.get("name") == name)
+                secret = [key for key, value in entry["env"].items() if re.search(r"secrets\.|github\.token", value)]
+                self.assertGreaterEqual(len(secret), least)
+                self.assertEqual([key for key in secret if not re.search(pattern, key)], [])
 
     def test_a_failed_operation_uploads_only_its_sealed_log_kept_three_days(self):
         """After the entry step and the gate report, a failed job seals the kept directory exactly as a failing
@@ -1010,6 +1033,18 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             },
         )
         for step in (steps[seal], upload):
+            self.assertEqual(step["if"], "failure()")
+        # The administration workflow's job ends with the same two steps, for the source it selected.
+        steps = workflow_data(ROOT / ".github/workflows/private-admin.yml")["jobs"]["administer"]["steps"]
+        names = [step.get("name") for step in steps]
+        self.assertEqual(
+            names[names.index(ADMINISTRATION_STEP) + 1 :],
+            ["Seal the kept private failure output", "Preserve only the sealed private failure output"],
+        )
+        self.assertEqual(steps[-2]["run"], next(step for step in check if step.get("name") == steps[-2]["name"])["run"])
+        self.assertEqual(steps[-2]["env"], {"PRIVATE_REVISION": "${{ steps.source.outputs.revision }}"})
+        self.assertEqual((steps[-1]["uses"], steps[-1]["with"]), (upload["uses"], upload["with"]))
+        for step in steps[-2:]:
             self.assertEqual(step["if"], "failure()")
 
     def test_private_history_fetches_only_pinned_ancestries_and_imports_a_divergent_base(self):

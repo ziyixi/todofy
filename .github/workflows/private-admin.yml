@@ -110,6 +110,39 @@ jobs:
           if [ "$status" = 0 ]; then
             echo "::notice::PRIVATE_OPERATION_COMPLETE"
           else
+            # As in private-release.yml: the failed operation's log, without the secrets this step holds, for the
+            # seal below; the trap still removes the log.
+            if ! python3 tools/bazel/ci/private_failure_logs.py keep --log "$log" --directory "$RUNNER_TEMP/private-failure-logs" 2> /dev/null; then
+              echo "::notice::PRIVATE_FAILURE_LOGS_NOT_KEPT"
+            fi
             echo "::error::PRIVATE_OPERATION_FAILED"
             exit "$status"
           fi
+      # A failed operation's kept log leaves the runner only as ciphertext, sealed with keys derived from the private
+      # checkout's tree id exactly as private-release.yml and Private Bazel seal theirs, kept 3 days.
+      - name: Seal the kept private failure output
+        if: failure()
+        env:
+          PRIVATE_REVISION: ${{ steps.source.outputs.revision }}
+        run: |
+          kept="$RUNNER_TEMP/private-failure-logs"
+          if [ ! -d "$kept" ]; then exit 0; fi
+          if ! key=$(git -C private rev-parse --verify --quiet 'HEAD^{tree}' 2> /dev/null); then
+            rm -rf "$kept"
+            echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
+            exit 1
+          fi
+          salt=""
+          if [ -f private/ci/failure_logs_salt.hex ]; then
+            salt=$(tr -d '[:space:]' < private/ci/failure_logs_salt.hex)
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+            python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
+      - name: Preserve only the sealed private failure output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: private-failure-logs-${{ inputs.operation }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-failure-logs.bin
+          retention-days: 3
+          if-no-files-found: ignore
