@@ -142,6 +142,7 @@ proto_vitest_test(
     deps = [
         "//packages/planning-ui/src:App",
         "//packages/planning-ui/src:PlanView",
+        "//packages/planning-ui/src:WeeklyGoals",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",
@@ -501,6 +502,7 @@ proto_vitest_test(
     deps = [
         "//packages/planning-ui/src:PlanView",
         "//packages/planning-ui/src:TaskBreadcrumb",
+        "//packages/planning-ui/src:WeeklyGoals",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",

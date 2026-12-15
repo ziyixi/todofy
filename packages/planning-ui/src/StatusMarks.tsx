@@ -4,20 +4,36 @@ import { duration, elapsed, formattedMinutes } from './domain';
 import { words } from './i18n';
 import type { FocusState, Language } from './model';
 
-/** The running clock re-renders only itself once per second, not the board around it. */
-export function Elapsed({ focus }: { focus: FocusState }) {
+/** Re-renders its component once a second while the session runs: the timer bar and the Focus hero tick alone. */
+export function useTick(running: boolean) {
   const [, tick] = useState(0);
-  const running = focus.timer?.status === 'running';
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => tick((value) => value + 1), 1000);
     return () => clearInterval(id);
   }, [running]);
-  const seconds = elapsed(focus);
-  return duration(
-    focus.timer?.mode === 'pomodoro' && focus.timer.targetSeconds
-      ? Math.max(0, focus.timer.targetSeconds - seconds)
-      : seconds,
+}
+
+/** Share of the target, or of an hour for a count-up (which then starts over), as the Mac's TimerRing. */
+export function ringProgress(seconds: number, target: number): number {
+  if (target > 0) return Math.min(1, seconds / target);
+  return (seconds % 3600) / 3600;
+}
+
+/** A timer ring's track and arc (the arc never quite empties); its box and stroke width come from the caller. */
+export function TimerArcs({ progress }: { progress: number }) {
+  return (
+    <svg className="plus-ring-arcs" viewBox="0 0 100 100" aria-hidden="true">
+      <circle className="plus-focus-ring-track" cx="50" cy="50" r="45" />
+      <circle
+        className="plus-focus-ring-value"
+        cx="50"
+        cy="50"
+        r="45"
+        pathLength={1000}
+        strokeDasharray={`${Math.max(2, Math.round(progress * 1000))} 1000`}
+      />
+    </svg>
   );
 }
 

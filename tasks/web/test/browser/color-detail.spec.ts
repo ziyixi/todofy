@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settledBox } from './kit';
 import { createResource, jsonBody, type WireCatalog, type WireTask } from './seed';
 
 test('named colors persist on projects, labels and filters and keep their visual identity', async ({
@@ -150,7 +151,7 @@ test('subtasks complete and reopen inside their parent editor, with dates and a 
     .click();
   await expect(dialog).toBeVisible();
   await expect(childRow).toHaveClass(/is-completed/);
-  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('1/1');
+  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('1 of 1');
   await childRow
     .getByRole('button', {
       name: 'Reopen Synthetic dated priority step',
@@ -158,7 +159,7 @@ test('subtasks complete and reopen inside their parent editor, with dates and a 
     })
     .click();
   await expect(childRow).not.toHaveClass(/is-completed/);
-  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('0/1');
+  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('0 of 1');
   await childRow.getByRole('button', { name: 'Synthetic dated priority step', exact: true }).click();
   const parentLink = dialog.getByRole('button', {
     name: 'Open parent task',
@@ -178,11 +179,12 @@ test('the color menu uses its full native height when the viewport has room', as
   await page.goto('/#/catalog');
   await page.getByRole('button', { name: 'Add project', exact: true }).last().click();
   const dialog = page.getByRole('dialog', { name: 'Add project', exact: true });
+  await expect(dialog.getByRole('combobox', { name: 'Color', exact: true })).toBeVisible();
   const editorBounds = await dialog.boundingBox();
   const formBounds = await dialog.locator('form').boundingBox();
   await dialog.getByRole('combobox', { name: 'Color', exact: true }).click();
   const menu = page.getByRole('listbox', { name: 'Colors', exact: true });
-  const bounds = (await menu.boundingBox())!;
+  const bounds = await settledBox(menu);
   expect(bounds.height).toBeGreaterThanOrEqual(270);
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(874);

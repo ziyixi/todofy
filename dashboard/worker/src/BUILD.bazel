@@ -85,6 +85,8 @@ copied_source_files(
         "registry.ts",
         "registry-check.ts",
         "registry-types.ts",
+        "release-ledger.ts",
+        "releases-view.ts",
         "repo-layout.ts",
         "resource-identities.ts",
         "restore.ts",
@@ -213,6 +215,26 @@ ts_source_library(
         ":api-types",
         ":github-actions",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "release-ledger",
+    srcs = [":release-ledger.ts"],
+    deps = [
+        ":api-types",
+        ":github-actions",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "releases-view",
+    srcs = [":releases-view.ts"],
+    deps = [
+        ":release-ledger",
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
     ],
 )
 
@@ -858,6 +880,8 @@ ts_source_library(
         ":private-catalog",
         ":registry",
         ":registry-types",
+        ":release-ledger",
+        ":releases-view",
         ":repo-layout",
         ":backup-overview",
         ":connection-renewal",

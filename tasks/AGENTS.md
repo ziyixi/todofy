@@ -22,6 +22,15 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   (`//tasks/parity:check`). Behaviour both clients compute is pinned by `parity/fixtures`, which both test suites read.
   Both take colours and spacing from the same tokens (the Mac app generates them from `packages/ui-tokens` and the
   web's `styles.css`) and the same generated API types.
+- The two clients also look and behave alike, screen by screen: a dialog, menu, page or panel is laid out the same,
+  in the same order, with the same words, and acts the same way (what a click opens, what a choice clears, how long a
+  notice stays). [parity/ui.toml](parity/ui.toml) names the files that draw each screen in both clients and the
+  screen's elements; `parity/ui_lock.json` holds each side's fingerprint. A change to one client's side of a screen
+  fails `//tasks/parity:check` until the other client makes the same change in the same PR, or the lock records why it
+  belongs to one (rule TASKS-UI-PARITY). Both clients mark the code of each element with `ui: <screen>/<element>`; an
+  element one client does not draw yet is a todo, and the todo list only shrinks. Facts both must use (dialog sizes,
+  notice times, menu order, date colours) are in `parity/fixtures/ui.json`, which both test suites read. How to add a
+  screen or element, and how to picture both clients side by side: [parity/README.md](parity/README.md).
 - The installed PWA uses online task data. Do not add offline writes or private-data caching without a real need.
 - Todoist is not a task source; no code reads or writes it.
 - Preserve imported IDs, archived state, history and source completion counts. API access and a green build

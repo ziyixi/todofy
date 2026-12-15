@@ -19,7 +19,7 @@ import {
   Search,
   SquareCheck,
 } from 'lucide-react';
-import { Checkbox, Select } from '@ziyixi/ui-kit';
+import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
 import type { Catalog, CatalogItem, CatalogKind } from '../api';
 import { shiftDate, todayDate } from '../dates';
 import type { Route } from '../routes';
@@ -131,21 +131,63 @@ function useSelection(route: Route, actions: Props['actions']) {
   return { selecting, view, visibleIds, select, stopSelecting, startSelecting: () => setSelectMode(true) };
 }
 
-/** Today's date under Today's title, or a note that the project is archived. */
-function ViewSubtitle({ route, catalog, archived }: { route: Route; catalog: Catalog; archived: boolean }) {
-  if (route.page === 'today')
-    return (
-      <p className="view-subtitle">
-        {new Date().toLocaleDateString(undefined, {
-          timeZone: catalog.timeZone || undefined,
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric',
-        })}
-      </p>
+/** Upcoming's seven days from `start`: "Dec 14 – 20", or "Dec 29 – Jan 4" across a month (Mac weekRange). */
+function weekRange(start: string): string {
+  const end = shiftDate(start, 6);
+  const day = (value: string, month: boolean) =>
+    new Date(`${value}T12:00:00`).toLocaleDateString(
+      'en-US',
+      month ? { month: 'short', day: 'numeric' } : { day: 'numeric' },
     );
+  return `${day(start, true)} – ${day(end, start.slice(0, 7) !== end.slice(0, 7))}`;
+}
+
+// ui: lists/header.subtitle
+/** Under the title: the day (Today) or the week (Upcoming) and how many open tasks the list holds. */
+function ViewSubtitle({ props, archived }: { props: Props; archived: boolean }) {
+  const { route, catalog, list, date } = props;
   if (route.page === 'project' && archived) return <p className="view-subtitle">Archived project</p>;
-  return null;
+  if (route.page === 'search' || route.page === 'completed') return null;
+  if (list.loading && !list.tasks.length) return null;
+  const open = list.tasks.filter((task) => !task.completed).length;
+  const count = open === 1 ? '1 task' : `${open} tasks`;
+  const today = todayDate(new Date(), catalog.timeZone || undefined);
+  let lead = '';
+  if (route.page === 'today')
+    lead = new Date(`${today}T12:00:00`).toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    });
+  if (route.page === 'upcoming') lead = weekRange(date || today);
+  return <p className="view-subtitle">{lead ? `${lead} · ${count}` : count}</p>;
+}
+
+// ui: lists/header.display
+/** Display: one menu holding Show completed tasks and Sort by (the Mac's Display panel). */
+function DisplayMenu({ props, listPage }: { props: Props; listPage: boolean }) {
+  const { includeCompleted, setIncludeCompleted, orderBy, setOrderBy } = props;
+  const items: MenuItem[] = [
+    ...(listPage
+      ? [
+          // feature: view.include-completed
+          {
+            label: 'Show completed tasks',
+            checked: includeCompleted,
+            onSelect: () => setIncludeCompleted((current) => !current),
+          },
+          { separator: true } as const,
+        ]
+      : []),
+    // feature: view.sort
+    { caption: 'Sort by' },
+    ...SORT_ORDERS.map((order) => ({
+      label: order.label,
+      checked: orderBy === order.value,
+      onSelect: () => setOrderBy(order.value),
+    })),
+  ];
+  return <MenuButton label="Display" size="s" align="end" items={items} />;
 }
 
 /** A project's Edit project and new Section buttons. */
@@ -176,7 +218,8 @@ function ProjectTools({
   );
 }
 
-/** The view's title and its tools: Completed, Select, sort, project editing and Refresh. */
+// ui: lists/header.refresh
+/** The view's title and its tools: Display, Select, project editing and Refresh (the Mac's order). */
 function ViewHeader({
   props,
   project,
@@ -188,22 +231,16 @@ function ViewHeader({
   selecting: boolean;
   onToggleSelect: () => void;
 }) {
-  const { title, route, catalog, list, includeCompleted, setIncludeCompleted, orderBy, setOrderBy } = props;
+  const { title, route, list } = props;
   const listPage = route.page !== 'completed';
   return (
     <header className="view-header">
       <div>
         <h1>{title}</h1>
-        <ViewSubtitle route={route} catalog={catalog} archived={Boolean(project?.archived)} />
+        <ViewSubtitle props={props} archived={Boolean(project?.archived)} />
       </div>
       <div className="view-tools">
-        {listPage && (
-          <span className="completed-toggle">
-            <Checkbox checked={includeCompleted} onChange={setIncludeCompleted}>
-              Completed
-            </Checkbox>
-          </span>
-        )}
+        <DisplayMenu props={props} listPage={listPage} />
         {listPage && (
           <button
             type="button"
@@ -216,9 +253,6 @@ function ViewHeader({
             <SquareCheck size={17} />
           </button>
         )}
-        <span className="sort-select">
-          <Select label="Sort tasks" size="s" value={orderBy} options={SORT_ORDERS} onChange={setOrderBy} />
-        </span>
         {route.page === 'project' && (
           <ProjectTools project={project} catalogLoading={props.catalogLoading} editCatalog={props.editCatalog} />
         )}

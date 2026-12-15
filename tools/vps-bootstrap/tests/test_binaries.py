@@ -130,6 +130,19 @@ class BinaryTests(unittest.TestCase):
                 ):
                     binaries.connector_preflight(VERSIONS)
 
+    def test_an_earlier_pinned_connector_passes_only_where_the_caller_names_it(self):
+        # converge.py names the builds it may still replace; install and recovery name none.
+        self.connector.parent.mkdir(parents=True)
+        self.connector.write_bytes(b"an earlier pinned build")
+        self.connector.chmod(0o755)
+        earlier = hashlib.sha256(b"an earlier pinned build").hexdigest()
+        with self.synthetic_root():
+            self.assertEqual(binaries.connector_preflight(VERSIONS, {earlier}), str(self.connector))
+            with self.assertRaisesRegex(config.BootstrapError, "FOREIGN_PLATFORM_CONNECTOR"):
+                binaries.connector_preflight(VERSIONS)
+            with self.assertRaisesRegex(config.BootstrapError, "FOREIGN_PLATFORM_CONNECTOR"):
+                binaries.connector_preflight(VERSIONS, {"b" * 64})
+
     def test_existing_connector_directory_is_never_adopted_or_permission_changed(self):
         self.connector.parent.mkdir(parents=True)
         with (

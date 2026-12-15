@@ -181,7 +181,8 @@ test('the keyboard moves a Week commitment from its grip, and focus stays on tha
   await grip.focus();
   await page.keyboard.press('Space');
   await expect(grid.locator('.is-dragging')).toHaveCount(1);
-  await page.keyboard.press('ArrowRight');
+  // Committed is one column, as on the Mac: the next commitment is below.
+  await page.keyboard.press('ArrowDown');
   await expect(grid.locator('.is-insert-after [data-outcome-id]')).toHaveAttribute('data-outcome-id', 'audit');
   await page.keyboard.press('Space');
   await expect
@@ -249,14 +250,17 @@ test("small cards' grips show only on hover, and their titles never move", async
     await expect.poll(() => opacity(grip)).toBe('0');
   }
   // Keyboard focus shows a grip too (Tab from the tray's heading button onto the first step's
-  // grip); Review's outcome grips always show.
+  // grip). Outcome grips show the same way, as the Mac card's actions do.
   const grip = cards[0]!.locator('.planning-drag-handle');
   await page.getByRole('button', { name: 'Steps & timing: Synthetic launch' }).focus();
   await page.keyboard.press('Tab');
   await expect(grip).toBeFocused();
   expect(await grip.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
   await expect.poll(() => opacity(grip)).toBe('1');
-  expect(await opacity(page.locator('.planning-commitment .review-drag-handle').first())).toBe('1');
+  const commitment = page.locator('.planning-commitment').first();
+  expect(await opacity(commitment.locator('.review-drag-handle'))).toBe('0');
+  await commitment.hover();
+  await expect.poll(() => opacity(commitment.locator('.review-drag-handle'))).toBe('1');
 });
 
 test('on touch a card drags after a 250ms hold, and a quick swipe on it scrolls instead', async ({ page }) => {

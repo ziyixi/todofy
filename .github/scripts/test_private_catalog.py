@@ -221,16 +221,24 @@ class PrivateCatalogue(unittest.TestCase):
             '  --source "$PRIVATE_CATALOG_SELECTION" --source-sha "$PRIVATE_CATALOG_SOURCE_SHA" \\\n'
             '  --revision "$PRIVATE_CATALOG_REVISION" >> "$GITHUB_OUTPUT"\n',
         )
-        self.assertIn(
-            'generate --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT"',
-            sequence[-2]["run"],
-        )
-        # The generator runs only from the revision the first step selected.
-        self.assertIn('--revision "$PRIVATE_CATALOG_REVISION"', sequence[-2]["run"])
+        # The generator is generator-root's, and runs only from the revision the first step selected.
         self.assertEqual(
-            sequence[-2]["env"]["PRIVATE_CATALOG_REVISION"],
-            "${{ steps.private_catalog_source.outputs.revision }}",
+            sequence[-2]["run"],
+            'python3 "$PRIVATE_CATALOG_GENERATOR/.github/scripts/private_catalog.py" generate \\\n'
+            '  --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" '
+            '--revision "$PRIVATE_CATALOG_REVISION"\n',
         )
+        self.assertEqual(
+            sequence[-2]["env"],
+            {
+                "PRIVATE_CATALOG_GENERATOR": "${{ inputs.generator-root }}",
+                "PRIVATE_CATALOG_SOURCE": "${{ inputs.source-root }}",
+                "PRIVATE_CATALOG_OUTPUT": "${{ inputs.output-file }}",
+                "PRIVATE_CATALOG_REVISION": "${{ steps.private_catalog_source.outputs.revision }}",
+            },
+        )
+        self.assertEqual(action["inputs"]["generator-root"]["required"], "true")
+        self.assertNotIn("default", action["inputs"]["generator-root"])
         # The compiled ops policy, only when asked, from the revision the catalogue step just compared with the gitlink.
         policy = sequence[-1]
         self.assertNotIn("if", policy)
@@ -258,6 +266,53 @@ class PrivateCatalogue(unittest.TestCase):
             "GITHUB_TOKEN",
         ):
             self.assertNotIn(forbidden, text)
+
+    def test_the_generate_step_runs_the_generator_roots_own_generator(self):
+        """An older parent's generator, not the checkout the action runs in, writes the catalogue that parent's Home
+        reads; it gets the same command line."""
+        step = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")["runs"]["steps"][-2]
+        with tempfile.TemporaryDirectory() as directory:
+            older, calls = Path(directory) / "older-parent", Path(directory) / "calls.json"
+            generator = older / ".github/scripts/private_catalog.py"
+            generator.parent.mkdir(parents=True)
+            generator.write_text(
+                "import json, pathlib, sys\n"
+                f"pathlib.Path({str(calls)!r}).write_text(json.dumps([__file__, sys.argv[1:]]))\n"
+            )
+            tools = Path(directory) / "bin"
+            tools.mkdir()
+            (tools / "python3").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            (tools / "python3").chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                cwd=ROOT,
+                env={
+                    "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    "PRIVATE_CATALOG_GENERATOR": str(older),
+                    "PRIVATE_CATALOG_SOURCE": str(older),
+                    "PRIVATE_CATALOG_OUTPUT": str(Path(directory) / "catalog.json"),
+                    "PRIVATE_CATALOG_REVISION": SHA,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+            ran, arguments = json.loads(calls.read_text())
+        self.assertEqual(Path(ran), generator)
+        self.assertEqual(
+            arguments,
+            [
+                "generate",
+                "--source-root",
+                str(older),
+                "--output",
+                str(Path(directory) / "catalog.json"),
+                "--revision",
+                SHA,
+            ],
+        )
 
     def test_only_the_revision_step_receives_the_record_reading_token(self):
         """The token reads deployment records in the first step; the private generators never see it."""

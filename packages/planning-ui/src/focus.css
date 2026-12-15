@@ -422,3 +422,132 @@
     align-items: stretch;
   }
 }
+/* ui: focus/hero
+   The session card, as the Mac's FocusHero: a ring with the clock and its caption, then the status chip, the step,
+   its task and the actions. Before a session it offers the day's first step with Start. */
+.plus-focus-hero {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  margin: 0 0 18px;
+  padding: 26px 34px;
+  border: 1px solid var(--plus-line);
+  border-radius: 16px;
+  background: var(--plus-bg);
+  box-shadow: var(--plus-shadow-1);
+}
+.plus-focus-ring {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 148px;
+  height: 148px;
+}
+/* A ring's arcs fill its box, starting at the top. */
+.plus-ring-arcs {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.plus-focus-ring circle {
+  fill: none;
+  stroke-width: 6;
+}
+.plus-focus-ring-track {
+  stroke: var(--pc-track);
+}
+.plus-focus-ring-value {
+  stroke: var(--plus-accent-fill);
+  stroke-linecap: round;
+  transition: stroke-dasharray 300ms linear;
+}
+.plus-focus-hero:not([data-status='running']) .plus-focus-ring-value {
+  stroke: var(--pc-tick);
+}
+.plus-focus-ring > strong {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.plus-focus-ring > small {
+  color: var(--plus-muted);
+  font-size: 12px;
+}
+.plus-focus-hero-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.plus-focus-hero-title {
+  display: -webkit-box;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--plus-text);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.plus-focus-hero-lineage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--plus-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.plus-focus-hero-lineage > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--area-color);
+}
+.plus-focus-hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.plus-focus-hero-question {
+  color: var(--plus-muted);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .plus-focus-hero {
+    gap: 22px;
+    padding: 20px 22px;
+  }
+  .plus-focus-ring {
+    width: 118px;
+    height: 118px;
+  }
+  .plus-focus-ring > strong {
+    font-size: 27px;
+  }
+  .plus-focus-hero-title {
+    font-size: 18px;
+  }
+}
+@media (max-width: 480px) {
+  .plus-focus-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

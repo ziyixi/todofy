@@ -550,12 +550,10 @@ struct MenuStepRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .onHover { hover = $0 }
-        .draggable(id) {
-            Text(planning.title(id))
-                .font(.system(size: 13, weight: .medium))
+        .kitDraggableRow(id) {
+            Text(planning.title(id)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.fg).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .glass(radius: 9)
         }
         .dropDestination(for: String.self) { ids, _ in
             guard !done, let moving = ids.first, moving != id else { return false }
@@ -639,7 +637,10 @@ struct MenuAddStep: View {
         var seen = Set<String>()
         var result: [KitOption<String>] = []
         let queued = (planning.day(today)?.taskIds ?? []).compactMap { parentOf($0) }.filter { !$0.isEmpty }
-        for id in queued + committed.map(\.id) where seen.insert(id).inserted {
+        // A Standalone or Quick task is one action of its own: it takes no new steps, as on Plan.
+        let index = planning.byId
+        let parents = (queued + committed.map(\.id)).filter { index[$0].map { !PlanLogic.has($0, "task") } ?? true }
+        for id in parents where seen.insert(id).inserted {
             result.append(KitOption(value: id, title: parentTitle(id), icon: "circle.fill",
                                     iconColor: AreaChip.color(planning.effectiveArea(id))))
         }

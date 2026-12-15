@@ -58,6 +58,23 @@ class DeclaredVariables(unittest.TestCase):
                 self.assertEqual(tables[name]["scope"], scope)
 
 
+class ReconcileNames(unittest.TestCase):
+    """The ledger finds the reconcile's verdict by job and step name (tools/deploy-state/state.py)."""
+
+    def test_the_ledger_names_the_reconcile_jobs_and_its_compare_step(self):
+        text = (REPO / "tools/deploy-state/state.py").read_text()
+        match = re.search(r'^INFRA_JOB, INFRA_RESULT = "([^"]+)", "([^"]+)"$', text, re.MULTILINE)
+        compare = re.search(r'^INFRA_COMPARE = "([^"]+)"$', text, re.MULTILINE)
+        assert match is not None and compare is not None
+        jobs = {
+            job.get("name"): job
+            for job in workflow_data(REPO / ".github/workflows/personal-cloud-reconcile.yml")["jobs"].values()
+        }
+        self.assertIn(match[2], jobs)
+        steps = [step.get("name") for step in jobs[match[1]]["steps"]]
+        self.assertIn(compare[1], steps)
+
+
 class DeployStateWorkflow(unittest.TestCase):
     text: str
     data: dict
@@ -73,9 +90,12 @@ class DeployStateWorkflow(unittest.TestCase):
         [step] = [step for step in self.jobs[job]["steps"] if "run" in step]
         return step
 
-    def test_runs_after_main_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
+    def test_runs_after_main_releases_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
         on = self.data["on"]
-        self.assertEqual(on["workflow_run"]["workflows"], ["Personal cloud reconcile", "Infra apply"])
+        self.assertEqual(
+            on["workflow_run"]["workflows"],
+            ["CI and deploy", "Private lane", "Personal cloud reconcile", "Infra apply", "Infra auto apply"],
+        )
         self.assertEqual(on["workflow_run"]["branches"], ["main"])
         self.assertIn("schedule", on)
         self.assertIn("workflow_dispatch", on)

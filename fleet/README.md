@@ -70,7 +70,8 @@ submit telemetry. Missing telemetry remains unknown, and process/readiness check
 `tools/service-catalog/completeness.py` 在 CI 里要求每个 k3s 工作负载都带它），公开应用显示 app.toml 里的名字
 （`web/src/apps.ts` 的生成区段 `vps-apps`），私有应用显示 id，没有标签的旧报告行归入“未归属应用”。常驻服务显示
 Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪探针；定时任务（CronJob）显示最近一次按计划运行的结果、
-上次运行和上次成功时间、是否暂停。常驻服务最多 16 项、定时任务最多 24 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
+上次运行和上次成功时间、是否暂停，上次运行失败且 observer 读到原因时还显示失败原因（超出内存上限被终止、超过运行时限、
+被节点驱逐或出错退出）和退出码。常驻服务最多 16 项、定时任务最多 24 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
 报告只含别名、应用 id、固定状态、时间与数值，不含 namespace、对象或 Pod 名称、计划表达式、探测地址及响应内容。
 
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
@@ -87,6 +88,6 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
-`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）；主机组件只在 VPS bootstrap
-里更新，更新后下一轮报告即消失，Fleet 从不自动升级。
+`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）；主机组件只由 owner 在
+VPS bootstrap 会话里运行[收敛](../docs/rebuild.md#宿主组件收敛)更新，更新后下一轮报告即消失，Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

@@ -17,7 +17,9 @@ Observer workload access and Data-plane tunnel secret sync) and Private operatio
 one waiting entry per group and cancels the waiting one when another arrives, so admit defers a needed release
 (`busy`) while something else holds or waits for it: a Private operations run in flight, or a CI run in flight on main
 that has reached either of those jobs.
-`source` is the same choice of source for Private operations and Private administration.
+`source` is the same choice of source for Private operations and Private administration. Both note
+(PRIVATE_LANE_QUEUED, `queued`) when main's head pins another private commit than the source's: a newer pin that waits
+behind this run for its own CI on main, so a log that releases an older pin says which one comes next.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
 redeployed, and `admit` and `settle` gate and check the run. `reconcile` is Personal cloud reconcile's reading of a
@@ -552,6 +554,25 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
     return values
 
 
+def queued(environment: Mapping[str, str], api: private_source.Api, values: Mapping[str, str]) -> str | None:
+    """The PRIVATE_LANE_QUEUED line when main's head pins another private commit than the one this run works on
+    (`values`' source and revision, select's or source's): that newer pin waits for its own CI on main to succeed,
+    and the lane run that follows it releases it. None when main's head is the source, pins the same commit, or is
+    not readable now (the line is only a note: the run's outputs are already written)."""
+    source, revision = values.get("source", ""), values.get("revision", "")
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    if environment.get("GITHUB_REF") != MAIN or not _sha(source) or not _sha(revision):
+        return None
+    try:
+        head = main_head(api, repository)
+        pinned = revision if head == source else private_source._gitlink(api, "/repos/" + repository, head)
+    except (Refused, private_source.Refused):
+        return None
+    if pinned == revision:
+        return None
+    return f"PRIVATE_LANE_QUEUED revision={pinned} commit={head} source={source}"
+
+
 def checked_source(environment: Mapping[str, str], api: private_source.Api, git: Git) -> dict[str, str]:
     """{source, revision} for a Private operations or Private administration dispatch on main: the newest green commit
     on the checked-out commit's history (newest_green) and its gitlink; NOT_GREEN when there is none."""
@@ -867,6 +888,12 @@ def standing(environment: Mapping[str, str], api: private_source.Api) -> bool:
     return newest_decision(api, repository, lane_runs(api, repository)) == "failure"
 
 
+def _note_queued(environment: Mapping[str, str], api: private_source.Api, values: Mapping[str, str]) -> None:
+    line = queued(environment, api, values)
+    if line is not None:
+        print("::notice::" + line)
+
+
 def _write_outputs(path: str, values: Mapping[str, str]) -> None:
     for key, value in values.items():
         if "\n" in key + value:
@@ -911,12 +938,14 @@ def main(
                 "PRIVATE_LANE_SELECT "
                 + " ".join(f"{key}={values[key]}" for key in ("proceed", "reason", "source", "revision", "shadow_base"))
             )
+            _note_queued(environment, api, values)
             return 0
         if args.operation == "source":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = checked_source(environment, api, git or Git())
             _write_outputs(args.github_output, values)
             print(f"PRIVATE_LANE_SOURCE source={values['source']} revision={values['revision']}")
+            _note_queued(environment, api, values)
             return 0
         if args.operation == "admit":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))

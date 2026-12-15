@@ -67,6 +67,16 @@ enum PreviewSnapshots {
                 await model.openTask(first.id)
                 await pause(2)
                 capture(prefix + "today-details", in: directory)
+                // One of its steps: a narrow dialog with only the date and the estimate.
+                let children = try? await model.api.listTasks(.with { $0.parentId = first.id; $0.pageSize = 20 })
+                if let step = children?.tasks.first(where: { $0.kind == "step" && !$0.completed }) {
+                    await model.openTask(step.id, previous: [first.id])
+                    await pause(2)
+                    capture(prefix + "step-details", in: directory)
+                }
+                // The task again, for the date panel over its right column.
+                await model.openTask(first.id)
+                await pause(1)
             }
             // The date panel over the details, as the Date row opens it.
             if let root = Overlays.shared.root {

@@ -16,7 +16,7 @@ import {
   type Scan,
 } from '../src/scan.ts';
 import type { Store } from '../src/store.ts';
-import { ownerParts, setupConnected, sqliteStore } from './sqlite.ts';
+import { ownerParts, setupConnected, sqliteStore, unreachedDropbox } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-03T12:00:00Z');
 const RECENT = '2026-11-01T08:00:00Z';
@@ -307,7 +307,7 @@ describe('owner scan API', () => {
   function context(store: Store, scheduled = vi.fn()): OwnerContext {
     return {
       store,
-      dropbox: {} as Dropbox,
+      dropbox: unreachedDropbox(),
       redirectUri: 'https://storage.example.test/api/dropbox/callback',
       flushUsage: vi.fn(),
       buildSha: 'synthetic',

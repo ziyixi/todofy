@@ -4,6 +4,11 @@ inputs:
   source-root:
     description: Checked parent source directory
     required: true
+  generator-root:
+    description: >-
+      Parent checkout whose .github/scripts/private_catalog.py writes the catalogue: the one Home's archive was built
+      from when the catalogue is attached to it, so the catalogue carries only fields that Home accepts
+    required: true
   private-ssh-key:
     description: Existing read-only private repository checkout key
     required: true
@@ -59,16 +64,19 @@ runs:
         ssh-key: ${{ inputs.private-ssh-key }}
         history: commit
         branch: main
+    # The generator, and the modules it imports, come from generator-root, which may be older than this action: the
+    # generate command line stays one that every such generator still accepts.
     - name: Generate private registration without exposing its contents
       working-directory: .
       env:
+        PRIVATE_CATALOG_GENERATOR: ${{ inputs.generator-root }}
         PRIVATE_CATALOG_SOURCE: ${{ inputs.source-root }}
         PRIVATE_CATALOG_OUTPUT: ${{ inputs.output-file }}
         PRIVATE_CATALOG_REVISION: ${{ steps.private_catalog_source.outputs.revision }}
       shell: bash -e {0}
       run: |
-        python3 .github/scripts/private_catalog.py generate --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" \
-          --revision "$PRIVATE_CATALOG_REVISION"
+        python3 "$PRIVATE_CATALOG_GENERATOR/.github/scripts/private_catalog.py" generate \
+          --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" --revision "$PRIVATE_CATALOG_REVISION"
     # Only when asked, from the same checked private revision (the step above compared it with the selected one). The
     # generator prints nothing, exits with its fixed code and writes a new 0600 file only.
     - name: Compile the ops policy without exposing its contents

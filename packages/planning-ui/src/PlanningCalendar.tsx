@@ -37,6 +37,7 @@ interface Props {
   onWeekChange: (week: string) => void;
   onRemove: (day: DayPlan, id: string) => void;
 }
+// ui: plan/week.days
 export function PlanningCalendar({
   plan,
   days,
@@ -374,6 +375,7 @@ function CalendarStep({
   );
 }
 
+// ui: plan/week.step-outcome
 /**
  * What a step card says under its title: its outcome (its area when it is its own outcome; for a
  * task Plan does not list, the parent Tasks' Focus read names), and its time or estimate.

@@ -73,6 +73,7 @@ function sourceEnv(sources: {
         return Promise.resolve(sources.home?.(request) ?? snapshot());
       },
       readUsage: () => Promise.reject(new Error('UNEXPECTED_SYNTHETIC_USAGE_READ')),
+      readAppStatus: () => Promise.reject(new Error('UNEXPECTED_SYNTHETIC_APP_READ')),
     },
   };
 }
@@ -496,6 +497,7 @@ function createTestStore(overrides: Partial<Env> = {}) {
     HOME: {
       readHome: () => Promise.resolve(snapshot()),
       readUsage: () => Promise.reject(new Error('UNEXPECTED_SYNTHETIC_USAGE_READ')),
+      readAppStatus: () => Promise.reject(new Error('UNEXPECTED_SYNTHETIC_APP_READ')),
     },
     ...overrides,
   } as unknown as Env;

@@ -74,8 +74,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_vps_drill_failed: ACTIONS_RUN_FAILED,
   actions_account_drill_failed: ACTIONS_RUN_FAILED,
   actions_code_backup_failed: ACTIONS_RUN_FAILED,
+  actions_infra_auto_apply_failed: ACTIONS_RUN_FAILED,
+  actions_deploy_state_failed: ACTIONS_RUN_FAILED,
   actions_workflow_disabled: guide(
-    'CI、每日核对、私有发布与运维、干净 VPS 演练或内容配置中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
+    'CI、每日核对、私有发布与运维、干净 VPS 演练、内容配置、代码备份、基础设施自动应用或线上状态记账中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
     '在 GitHub Actions 的工作流列表里找到它并重新启用；Home 下一次读取工作流状态时自动恢复。',
   ),
   actions_unavailable: guide(
@@ -131,7 +133,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   host_component_outdated: guide(
     '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
-    '主机组件只在 VPS bootstrap（tools/vps-bootstrap）里更新，Fleet 不自动升级；主机更新后观察器下一轮报告会清掉这条提示。',
+    '在 owner 的 VPS bootstrap 会话里用当前接受发布的 bundle 运行一次收敛（tools/vps-bootstrap 的 converge.py），Fleet 不自动升级；收敛后观察器下一轮报告会清掉这条提示。',
   ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',

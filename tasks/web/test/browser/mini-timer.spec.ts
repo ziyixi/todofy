@@ -85,12 +85,14 @@ test("the mini timer floats the session, acts through Focus's own commands and c
   await expect(pip.locator('.mini')).toHaveAttribute('data-status', 'paused');
   await expect(pip.locator('.mini-status')).toHaveText('Paused');
   await pip.getByRole('button', { name: 'Resume: Draft the quarterly review' }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
 
   // On another page the window stays and its controls still work.
   await page.getByRole('link', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await expect(bar(page)).toHaveCount(0);
+  // The session's bar follows to Today, as the Mac's does, with Open Focus.
+  await expect(bar(page).locator('small')).toHaveText('In focus');
+  await expect(bar(page).getByRole('button', { name: 'Open Focus' })).toBeVisible();
   expect(pip.isClosed()).toBe(false);
   await pause.click();
   await expect.poll(async () => (await readTimer()).state).toBe('paused');
@@ -98,7 +100,7 @@ test("the mini timer floats the session, acts through Focus's own commands and c
   await pip.getByRole('button', { name: 'Resume: Draft the quarterly review' }).click();
   await expect.poll(async () => (await readTimer()).state).toBe('running');
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
-  await expect(bar(page).locator('small')).toHaveText('Focus');
+  await expect(bar(page).locator('small')).toHaveText('In focus');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
   // Past 01:00 by a second, so Tasks' own count has reached a whole minute too.
@@ -147,8 +149,9 @@ test('a session ended on another page closes the window and lets Plan/Focus go',
   const pip = await openMiniTimer(page);
   await page.getByRole('link', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  // No planning page shows, and none is drawn behind Today.
-  await expect(page.locator('.plus-root')).toHaveCount(0);
+  // No planning page shows behind Today: only the session's bar.
+  await expect(page.locator('.plus-root')).toHaveClass('plus-root plus-root-background');
+  await expect(bar(page)).toBeVisible();
   await Promise.all([
     pip.waitForEvent('close'),
     pip.getByRole('button', { name: 'Stop session: Draft the quarterly review' }).click(),

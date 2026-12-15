@@ -5,49 +5,70 @@
 .planning-view {
   min-width: 0;
 }
+/* ui: plan/toolbar — one row as on the Mac: Review or Week, the area pills, the drag hint, Weekly review. */
 .planning-toolbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
-.planning-toolbar > span {
+.planning-toolbar-hint {
   margin-left: auto;
-  font-size: 12px;
+  overflow: hidden;
   color: var(--plus-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .planning-view-tabs {
   display: flex;
   gap: 2px;
-  background: var(--plus-surface);
-  border-radius: 6px;
-  padding: 3px;
+  background: var(--pc-track);
+  border-radius: 8px;
+  padding: 2px;
 }
 .plus-root .planning-view-tabs button {
-  padding: 5px 15px;
-  border-radius: 4px;
-  font-size: 14px;
-  font-weight: 600;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--plus-muted);
+  font-size: 12.5px;
+  font-weight: 500;
 }
-.planning-view-tabs button[aria-selected='true'] {
+.plus-root .planning-view-tabs button[aria-selected='true'] {
   background: var(--plus-bg);
   box-shadow: var(--plus-shadow-1);
+  color: var(--plus-text);
+  font-weight: 600;
 }
-.plus-root .planning-label-button {
-  padding: 3px 0;
-  color: var(--plus-accent);
-  font-size: 12px;
+/* The area filters are the Mac's pills: a hairline capsule, the chosen one in the accent tint. */
+.planning-toolbar .planning-area-filter {
+  gap: 4px;
 }
-.planning-view > .planning-area-filter {
-  margin-bottom: 14px;
+.plus-root .planning-toolbar .planning-area-filter button {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--plus-line);
+  border-radius: 14px;
+  color: var(--plus-text);
+  font-size: 12.5px;
+}
+.plus-root .planning-toolbar .planning-area-filter button:hover {
+  background: var(--plus-hover);
+}
+.plus-root .planning-toolbar .planning-area-filter button[aria-selected='true'] {
+  border-color: transparent;
+  background: var(--plus-selected);
+  color: var(--plus-selected-text);
+  font-weight: 600;
 }
 /* The legend: Work's and Personal's dots are the cards' edge colours. Unassigned has none. */
 .planning-area-filter button[data-area]::before {
   content: '';
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   margin-right: 6px;
   border-radius: 50%;
   vertical-align: 1px;
@@ -55,6 +76,14 @@
 }
 .planning-area-filter button[data-area='personal']::before {
   background: var(--plus-area-personal);
+}
+@media (max-width: 760px) {
+  .planning-toolbar-hint {
+    display: none;
+  }
+  .planning-toolbar > .pc-btn {
+    margin-left: auto;
+  }
 }
 /* The one colour: days past a deadline. */
 .planning-danger-text {

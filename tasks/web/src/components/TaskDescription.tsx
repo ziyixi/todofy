@@ -5,6 +5,7 @@ import DescriptionMarkdown from './DescriptionMarkdown';
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
+// ui: task.details/description
 export function TaskDescription({
   value,
   onChange,
@@ -51,7 +52,16 @@ export function TaskDescription({
       ) : (
         <>
           {value && (
-            <div className="description-preview">
+            // A double-click on the text opens the editor, as Edit description does; a link still opens on its own.
+            <div
+              className="description-preview"
+              title={busy ? undefined : 'Double-click to edit'}
+              onDoubleClick={(event) => {
+                if (busy || (event.target as Element).closest('a')) return;
+                window.getSelection()?.removeAllRanges();
+                setEditing(true);
+              }}
+            >
               <DescriptionMarkdown>{value}</DescriptionMarkdown>
             </div>
           )}

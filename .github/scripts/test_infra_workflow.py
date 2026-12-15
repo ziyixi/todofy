@@ -4,7 +4,8 @@ discover -s .github/scripts
 A manual dispatch only, main only in the production environment and the infra-production concurrency group, one step
 that runs `infra_state.py apply` (its backup, gates and saved-plan apply are tested in infra/tests), the dispatch inputs
 through the environment only. The drift report is the infra job of personal-cloud-reconcile.yml
-(test_reconcile_workflow.py); no other workflow runs the state driver. The apply holds a production token in a public
+(test_reconcile_workflow.py) and the automatic apply of a plan that removes nothing is infra-auto-apply.yml
+(test_infra_auto_apply.py); no other workflow runs the state driver. The apply holds a production token in a public
 repository, so its shape is pinned here. The workflows are read as text (no YAML library on the runner's python3).
 Standard library only, Python 3.9+.
 """
@@ -174,15 +175,20 @@ class InfraApplyWorkflow(unittest.TestCase):
         )  # the runner's own values, never overridden
 
     def test_only_this_workflow_and_the_reconcile_run_the_state_driver(self):
-        """One drift report (the reconcile's `reconcile`) and one approved write (this workflow's `apply`); the
-        reconcile also runs the read-only token expiry check, once with each token."""
+        """One drift report (the reconcile's `reconcile`), one approved write (this workflow's `apply`) and one
+        automatic write of a plan that removes nothing (`apply --auto`); the reconcile also runs the read-only token
+        expiry check, once with each token."""
         callers = {
             path.name: re.findall(r"infra/scripts/infra_state\.py (\S+)", code(path.read_text()))
             for path in sorted(WORKFLOWS.glob("*.yml"))
         }
         self.assertEqual(
             {name: found for name, found in callers.items() if found},
-            {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"]},
+            {
+                "infra-apply.yml": ["apply"],
+                "infra-auto-apply.yml": ["apply"],
+                "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"],
+            },
         )
 
 

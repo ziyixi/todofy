@@ -66,6 +66,28 @@ describe('choices', () => {
     expect(onChange).toHaveBeenCalledWith('board');
   });
 
+  it('name a plain segment by its full name and tint the pressed one with its colour', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <Segmented
+        label="优先级"
+        plain
+        value={2}
+        onChange={onChange}
+        options={[
+          { value: 1, label: 'P1', name: '优先级 1', color: 'var(--pc-danger)' },
+          { value: 2, label: 'P2', name: '优先级 2', color: 'var(--pc-warn)' },
+        ]}
+      />,
+    );
+    expect(container.querySelector('.pc-seg')).toHaveAttribute('data-plain');
+    const pressed = screen.getByRole('button', { name: '优先级 2' });
+    expect(pressed).toHaveAttribute('aria-pressed', 'true');
+    expect(pressed.style.getPropertyValue('--pc-seg-color')).toBe('var(--pc-warn)');
+    await userEvent.click(screen.getByRole('button', { name: '优先级 1' }));
+    expect(onChange).toHaveBeenCalledWith(1);
+  });
+
   it('move between tabs with the arrow keys, one tab stop', async () => {
     function Host() {
       const [value, setValue] = useState('a');

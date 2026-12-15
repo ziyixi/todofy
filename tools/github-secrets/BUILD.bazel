@@ -1,0 +1,39 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/github-secrets:__subpackages__"])
+
+# The GitHub secrets' source in 1Password (README.md). .github/workflows/secrets-sync.yml runs sync.py with the
+# runner's own Python; the owner runs put.py; tools/cloud-bootstrap stores a fresh account's secrets through
+# secrets_store. Bazel only tests them.
+py_library(
+    name = "secrets_store",
+    srcs = ["secrets_store.py"],
+    data = ["//config:github-secrets.toml"],
+    imports = ["."],
+    visibility = [
+        "//tools/cloud-bootstrap:__subpackages__",
+        "//tools/github-secrets:__subpackages__",
+    ],
+)
+
+py_library(
+    name = "tools",
+    srcs = [
+        "put.py",
+        "sync.py",
+    ],
+    imports = ["."],
+    deps = [":secrets_store"],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tools/github-secrets/tests:check"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/github-secrets/tests:source_audit_files"],
+)

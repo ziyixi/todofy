@@ -13,14 +13,16 @@ locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
-| [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
+| [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
+| [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace, the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), and `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason ([Branch hygiene](branch-hygiene.md#finished-branches)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
+| [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
+| [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
 | I want to | Use |
 | --- | --- |
@@ -28,6 +30,7 @@ locks, deployment ordering and live verification.
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
+| Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
@@ -35,7 +38,8 @@ locks, deployment ordering and live verification.
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
 | See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table, the reason for each address it does not repair, and the Infra apply `expect` |
-| Apply an infrastructure change | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
+| Apply an infrastructure change | Push it to `main`: once its CI passes and the reconcile finds the drift, Infra auto apply applies it |
+| Apply a held infrastructure change (delete, replace, forget, a vanished object) | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
@@ -47,8 +51,8 @@ locks, deployment ordering and live verification.
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 06:00 America/Los_Angeles |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
-Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the
-[infra README](../infra/README.md#apply-p4).
+Beyond the reconcile's routine repair, Infra auto apply and Infra apply are the only writes of `infra/` resources; see
+the [infra README](../infra/README.md#apply-p4).
 
 ## Application entrypoints
 
@@ -308,6 +312,11 @@ commit (`.github/scripts/private_source.py`; no such record, or one that is malf
 with a fixed `PRIVATE_SOURCE_*` code). Home's receipt records the commit as `private_sha`, and a repair restores its
 receipt's own private inputs (the selected source's exact gitlink for a receipt from before that field). The pull
 request gate of the private check still checks the pinned gitlink's compiled policy.
+The catalogue's parent-side generator (`.github/scripts/private_catalog.py` and the service-catalog modules it imports)
+is the one the `private-catalog` action's `generator-root` names: Home's release runs the selected source's
+(`.release-source`, from which Home's archive and its catalogue parser were built), never the triggering commit's,
+whose newer fields an older Home would refuse with `PRIVATE_CATALOG_INVALID`; reconciliation's checkout is its source,
+and the private lane's comparison runs its own generator for both private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
@@ -339,6 +348,9 @@ the owner deletes it once this path has merged. To see what a run did:
   `source` is the public commit the run releases and Home deploys from, `revision` its gitlink, and `shadow_base` the
   plan's base, the released parent (the name is older than the single path). A proceeding run also has a job named
   `Private lane source <sha>`, so a later reader (the private revision check) knows which source the run worked on.
+  When `main`'s head pins another private commit than `source` (a newer pin whose CI on `main` has not succeeded yet),
+  `select` and `source` add a notice `PRIVATE_LANE_QUEUED revision=<sha> commit=<sha> source=<sha>`: that pin waits
+  behind this run, and the lane run after its own CI releases it.
 
 The lane starts when a `CI and deploy` push run on `main` succeeds (any other completion, including a pull request's
 or a fork's, skips every job), daily at 07:23 PST / 08:23 PDT, and on a manual dispatch. It runs even when `main` has
@@ -610,8 +622,9 @@ the k3s manifests for the VPS, the app manifests, and `config/github-variables.t
 deploy reads. Observed state is the orphan branch `deploy-state`, which only
 [Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
 each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the private
-application's newest release commit, `main`'s newest CI, reconcile and Infra apply results, and each variable's live
-value (a SHA-256 for keys). A record that changes nothing commits nothing, so the branch's history is the history of what
+application's newest release commit, `main`'s newest CI (with each unit's deploy job) and any newer CI still running,
+reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
+tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
 ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
 written by a bot, since its protection needs a green `CI gate` for every commit.
 
@@ -619,6 +632,18 @@ A variable whose live value differs from the file fails the run (`DEPLOY_STATE_V
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
 to the scopes a fresh account's bootstrap creates; the bootstrap keeps its own safe starting values (paused, deploys
 off), and the file holds the running account's.
+
+## Secrets from 1Password
+
+Every Actions secret is a copy of a 1Password item. `config/github-secrets.toml` names each secret a workflow reads and
+its scope (the production environment, or the repository for the few that a job outside the environment reads), and
+[Secrets sync](../.github/workflows/secrets-sync.yml) copies the items into GitHub with a read-only service account
+([tools/github-secrets](../tools/github-secrets/README.md)). A run reads only the items that changed since the last
+one, so the hourly runs stay far inside 1Password's request limits, and the deploys themselves read GitHub's copies as
+before. A secret changed or deleted on GitHub is put back from 1Password and fails the run, a secret the file does not
+name fails it and stays, a name under `[optional]` may stay unset on both sides, and a name under `[retired]` is
+deleted. `.github/scripts/test_github_secrets.py` holds the file to the names the workflows read and allows no other
+code to write a GitHub secret [规则 SECRETS].
 
 ## Production ordering and recovery
 
