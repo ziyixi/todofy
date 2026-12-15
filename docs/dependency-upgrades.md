@@ -162,7 +162,9 @@ push to it.
    fix, a Renovate rule or grouping that keeps causing work, a flaky check, a gap in this runbook. When there is at
    least one and this session can message the Claude project's coordinator (`message_coordinator`), send it the list
    (each: the suggestion, the evidence, why this run did not do it); without that tool, post it as the run thread's
-   one message. This is not asking the owner, and it widens nothing the run may change.
+   one message. This is not asking the owner, and it widens nothing the run may change. After the suggestions comes
+   the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
+   is not 「无」 also in the message to the coordinator, sent even with no suggestions.
 
 ### Never
 
