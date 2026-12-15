@@ -6,21 +6,15 @@
  * Signals cover Gmail auth/freshness and the selected provider's configuration, availability and spend failures.
  * Claude has no Cloudflare guard capability; old shed requests are refused and legacy normal requests clear state.
  */
-import { create } from '@ziyixi/proto/protobuf';
-import {
-  file_ops_v1_ops,
-  GuardLevel,
-  GuardStateSchema,
-  Health,
-  OpsService,
-  OpsStatusSchema,
-  Severity,
-  SignalSchema,
-  type GuardState,
-  type Signal,
-} from '@ziyixi/proto/ops/v1/ops_pb';
+import { Severity, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import {
+  setGuardRows,
+  statusSignal as signal,
+  statusTime as iso,
+  writeStatus,
+  type GuardOutcome,
+} from '@ziyixi/ops-kit';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
 import { backupOps, type BackupFacts } from './backup.ts';
@@ -45,57 +39,22 @@ export const SYNC_STALE_MS = 6 * ALARM_IDLE_MS;
 /** A saved classification prompt is named this long after its save (`prompt_changed`, info). */
 export const PROMPT_CHANGED_MS = 7 * DAY;
 
-const MAX_SIGNALS = fieldRules(OpsStatusSchema.field.signals).maxItems;
-
-/** An ops-v1 timestamp: RFC 3339 UTC without milliseconds. */
-export function iso(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-}
-
-function rank(severity: Severity): number {
-  return severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2;
-}
+// The ops-v1 timestamp, the owner UI's URL and the normal guard (@ziyixi/ops-kit status.ts), under the names this app's
+// tests import.
+export { normalGuard as guardState, statusTime as iso, uiUrl, type GuardOutcome } from '@ziyixi/ops-kit';
 
 // ---- the guard ------------------------------------------------------------------------------------------------------
 
-function guardMessage(): GuardState {
-  return create(GuardStateSchema, { level: GuardLevel.NORMAL });
-}
-
-export function guardState(): wire.GuardState {
-  return toWire(GuardStateSchema, guardMessage());
-}
-
-export type GuardOutcome = { readonly ok: wire.GuardState } | { readonly error: 'invalid_input' };
-
 /**
- * Claude has no shed action. Normal clears a guard stored by an older release, except while a restore loads the store
- * (`write` false, restore.ts): it refuses every other write, and the restored rows keep any such guard until then.
+ * Claude has no shed action: no shed support, so a shed is `invalid_input`, the guard always reads normal and no clock
+ * is read. Normal clears a guard stored by an older release, except while a restore loads the store (`write` false,
+ * restore.ts): it refuses every other write, and the restored rows keep any such guard until then.
  */
 export function setGuard(store: Store, input: unknown, write = true): GuardOutcome {
-  let value;
-  try {
-    value = fromWireArguments(OpsService.method.setGuard, [input]);
-  } catch (error) {
-    if (error instanceof WireJsonError) return { error: 'invalid_input' };
-    throw error;
-  }
-  if (value.level === GuardLevel.SHED) return { error: 'invalid_input' };
-  if (write) store.deleteMeta('guard_reason', 'guard_until', 'guard_set_at');
-  return { ok: guardState() };
+  return setGuardRows(store, input, 0, null, write);
 }
 
 // ---- status ---------------------------------------------------------------------------------------------------------
-
-function signal(code: string, severity: Severity, metrics: Record<string, number>, since?: number): Signal {
-  return create(SignalSchema, { code, severity, metrics, ...(since === undefined ? {} : { since: iso(since) }) });
-}
-
-export function uiUrl(host: string | null): string | undefined {
-  if (host === null) return undefined;
-  const url = `https://${host}/`;
-  return formatMatches(file_ops_v1_ops, 'HttpsUrl', url) ? url : undefined;
-}
 
 /**
  * The selected provider's last safe error as one of Home's signals: configuration (not configured; auth, including a
@@ -175,65 +134,61 @@ export interface StatusFacts {
  * before its first drill).
  */
 export function sortStatus(store: Store, env: StatusEnv, now: number, facts: StatusFacts = {}): wire.OpsStatus {
-  const url = uiUrl(publicHost(env));
+  const host = publicHost(env);
   const ceiling = modeCeiling(env);
-  const base = {
-    version: 'ops-v1',
-    app: 'mailsort',
-    generatedAt: iso(now),
-    ...(url === undefined ? {} : { uiUrl: url }),
-    capabilities: [...MAILSORT_CAPABILITIES],
-  };
-  try {
-    const settings = readSettings(store);
-    const mode = effectiveMode(settings, ceiling);
-    const guard = guardMessage();
-    const usage = store.usage(utcDay(now));
-    const auth = authState(store, env);
-    const month = utcDay(now).slice(0, 7);
-    const claude = store.claudeUsage(month);
-    const lastSync = Number(store.getMeta('last_sync_at') ?? '');
-    const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
+  return writeStatus(
+    {
+      app: 'mailsort',
+      now,
+      host,
+      capabilities: MAILSORT_CAPABILITIES,
+      // The deployment variable (MODE) is known without storage; the switches read from storage are left out.
+      knownModes: { maintenance: false, mode_limited: ceiling !== 'live' },
+    },
+    () => {
+      const settings = readSettings(store);
+      const mode = effectiveMode(settings, ceiling);
+      const usage = store.usage(utcDay(now));
+      const auth = authState(store, env);
+      const month = utcDay(now).slice(0, 7);
+      const claude = store.claudeUsage(month);
+      const lastSync = Number(store.getMeta('last_sync_at') ?? '');
+      const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
 
-    const backups = backupOps(facts.backup ?? null, now);
-    const copies = secondCopyOps(facts.copy ?? null, now);
-    const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
-    const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) =>
-      signal(item.code, item.severity, item.metrics),
-    );
-    if (mode !== 'off')
-      signals.push(
-        ...gmailSignals(store, auth, synced, now),
-        ...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros),
+      const backups = backupOps(facts.backup ?? null, now);
+      const copies = secondCopyOps(facts.copy ?? null, now);
+      const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
+      const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) =>
+        signal(item.code, item.severity, item.metrics),
       );
-    signals.push(...promptSignals(store, now));
-    signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+      if (mode !== 'off')
+        signals.push(
+          ...gmailSignals(store, auth, synced, now),
+          ...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros),
+        );
+      signals.push(...promptSignals(store, now));
 
-    const counters: Record<string, number> = {
-      decided_today: usage.decided,
-      applied_today: usage.applied,
-      unsure_today: usage.unsure,
-      review_pending: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
-      pending: store.count(`SELECT count(*) AS n FROM pending`),
-      gmail_calls_today: usage.gmail_calls,
-      claude_spent_usd: claude.cost_micros / 1_000_000,
-      claude_monthly_limit_usd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
-      claude_input_tokens: claude.input_tokens,
-      claude_cache_write_tokens: claude.cache_write_tokens,
-      claude_cache_read_tokens: claude.cache_read_tokens,
-      claude_output_tokens: claude.output_tokens,
-      ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
-      ...backups.counters,
-      ...copies.counters,
-      ...drills.counters,
-      ...comparisonCounters(store, now),
-    };
-    if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: signals.some((s) => s.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+      const counters: Record<string, number> = {
+        decided_today: usage.decided,
+        applied_today: usage.applied,
+        unsure_today: usage.unsure,
+        review_pending: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
+        pending: store.count(`SELECT count(*) AS n FROM pending`),
+        gmail_calls_today: usage.gmail_calls,
+        claude_spent_usd: claude.cost_micros / 1_000_000,
+        claude_monthly_limit_usd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
+        claude_input_tokens: claude.input_tokens,
+        claude_cache_write_tokens: claude.cache_write_tokens,
+        claude_cache_read_tokens: claude.cache_read_tokens,
+        claude_output_tokens: claude.output_tokens,
+        ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
+        ...backups.counters,
+        ...copies.counters,
+        ...drills.counters,
+        ...comparisonCounters(store, now),
+      };
+      if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
+      return {
         modes: {
           maintenance: false,
           live: mode === 'live',
@@ -241,23 +196,10 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
           mode_limited: ceiling !== 'live',
           breaker: false,
         },
-        guard,
-        signals: signals.slice(0, MAX_SIGNALS),
+        signals,
         counters,
-        ...(backups.lastBackupAt === null ? {} : { lastBackupAt: iso(backups.lastBackupAt) }),
-      }),
-    );
-  } catch {
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: Health.DOWN,
-        // The deployment variable (MODE) is known without storage; the switches read from storage are left out.
-        modes: { maintenance: false, mode_limited: ceiling !== 'live' },
-        guard: { level: GuardLevel.NORMAL },
-        signals: [signal('status_unavailable', Severity.CRITICAL, {})],
-      }),
-    );
-  }
+        lastBackupAt: backups.lastBackupAt === null ? null : iso(backups.lastBackupAt),
+      };
+    },
+  );
 }

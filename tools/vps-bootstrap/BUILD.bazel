@@ -32,8 +32,8 @@ py_library(
 )
 
 py_library(
-    name = "connector_upgrade",
-    srcs = ["connector_upgrade.py"],
+    name = "connector_health",
+    srcs = ["connector_health.py"],
     imports = ["."],
 )
 
@@ -45,7 +45,7 @@ py_library(
         ":binaries",
         ":cluster",
         ":config",
-        ":connector_upgrade",
+        ":connector_health",
         ":host",
         ":node_address",
         ":observer_policy",
@@ -147,7 +147,7 @@ py_library(
         ":binaries",
         ":cluster",
         ":config",
-        ":connector_upgrade",
+        ":connector_health",
         ":host",
         ":node_address",
         ":observer_policy",
@@ -223,12 +223,14 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//tools/vps-bootstrap/connector-upgrade:check",
         "//tools/vps-bootstrap/drill:check",
         "//tools/vps-bootstrap/tests:check",
     ],
 )
 
 source_audit_files(deps = [
+    "//tools/vps-bootstrap/connector-upgrade:source_audit_files",
     "//tools/vps-bootstrap/drill:source_audit_files",
     "//tools/vps-bootstrap/tests:source_audit_files",
 ])

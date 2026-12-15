@@ -11,8 +11,9 @@ when the handoff process or the operating boundaries change, never for a branch,
 - Released work that still waits for the owner or for a natural run is a `Branch: none`, `Status: follow-up` file in
   [handoff/](handoff/) on `main` carrying `Area:` and `Check:` headers. Filter active files by target area with
   `python3 tools/handoff/handoff_reap.py --list --area <slug>` instead of loading unrelated follow-ups.
-- Finished files move to `docs/history/handoff/<YYYY-MM-DD>-<slug>.md`. The older dated archives are listed in
-  [History](docs/history.md#archived-handoffs).
+- Finished files move to `docs/history/handoff/<YYYY-MM-DD>-<slug>.md`, in the push that finishes the work: a
+  separate archive push costs a whole extra CI run before the merge. A fix after a red run keeps the archive. The
+  older dated archives are listed in [History](docs/history.md#archived-handoffs).
 - Private application work, operating limits and owner follow-ups are recorded only in the private repository's own
   handoff files, starting from [private/HANDOFF.md](private/HANDOFF.md).
 - The latest verified release is the newest `main` commit whose `CI gate` and same-SHA `Personal cloud reconcile`

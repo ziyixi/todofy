@@ -336,6 +336,7 @@ filegroup(
 bootstrap_bundle(
     name = "bootstrap_bundle",
     srcs = ":bootstrap_sources",
+    connector_upgrade = "//tools/vps-bootstrap/connector-upgrade",
 )
 
 filegroup(

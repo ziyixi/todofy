@@ -26,6 +26,12 @@ immediately. Every inspector call times out after 30 seconds; fewer than three c
 timeouts. Median speed above five fails instead of scaling away a regression. The overall test allowance is
 300 seconds.
 
+Tests compare a scaled number with its bound through `assertBelow(name, value, bound)`, which first appends
+`{"name", "value", "bound", "unit"}` to `bounds.jsonl` in the test's undeclared outputs. After a CI group, `run.py`
+prints every number that an executed test recorded as `TEST_BOUND <label> <share>% <value>/<bound> ...`, and
+`TEST_BOUND_NEAR` from 90% of the bound, so the weekly [CI health](../../docs/ci-health.md) run sees a number creep
+towards its bound before it fails a run. A new bound in an app's CPU test uses `assertBelow`, not a bare comparison.
+
 ## Changing the workload or bounds
 
 Changing the calibration workload or workerd version requires measuring its reference again; the unit test pins the

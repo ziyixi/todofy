@@ -1,6 +1,7 @@
 """Synthetic bootstrap boundaries. Never install a service or contact a cluster."""
 
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -88,8 +89,8 @@ class BootstrapTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
 
-    def bundle(self):
-        output = self.base / "public-bundle"
+    def bundle(self, helper: Path | None = None):
+        output = self.base / ("public-bundle" if helper is None else "public-bundle-with-helper")
         deployment = yaml.safe_load((ROOT / "platform/k3s/newsletter/deployment.yaml").read_text())
         for variable in deployment["spec"]["template"]["spec"]["containers"][0]["env"]:
             if variable["name"] == "NEWSLETTER_BOOTSTRAP_DRAIN_KEY":
@@ -107,7 +108,7 @@ class BootstrapTests(unittest.TestCase):
             ],
         }
         with patch.object(prepare, "render", return_value=runtime):
-            prepare.prepare(ROOT, SHA, IMAGES, output)
+            prepare.prepare(ROOT, SHA, IMAGES, output, helper=helper)
         return output
 
     def private(self):
@@ -862,6 +863,8 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
 
     INSTALL_STEPS = (
         (install, "preflight", str(binaries.CONNECTOR)),
+        (host, "ensure_host_lock", None),
+        (host, "host_lock", contextlib.nullcontext()),
         (binaries, "install_connector", None),
         (host, "migrate", None),
         (host, "retire_legacy_runtime", None),
@@ -917,6 +920,58 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         events = [json.loads(line) for line in output.getvalue().splitlines()]
         self.assertEqual(events[-1]["status"], "complete_held")
         self.assertTrue(all(set(event) == {"event", "phase", "status"} for event in events))
+
+    def test_the_install_holds_the_host_lock_and_a_busy_host_changes_nothing(self):
+        bundle = self.bundle()
+        private_path, _ = self.private()
+        lock = self.base / "lib/personal-cloud/host.lock"
+        held: list[bool] = []
+
+        def takable() -> bool:
+            descriptor = os.open(lock, os.O_RDONLY)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            finally:
+                os.close(descriptor)
+            return True
+
+        order: list[str] = []
+        with contextlib.ExitStack() as stack:
+            for target, name, value in (
+                (os, "geteuid", lambda: 0),
+                (os, "chown", lambda *args: None),
+                (os, "fchown", lambda *args: None),
+                (host, "HOST_LOCK", lock),
+                (host, "LOCK_UID", os.getuid()),
+            ):
+                stack.enter_context(patch.object(target, name, value))
+            # The real lock, and the first change inside it notes whether another party could take it then.
+            steps = self.patch_install_steps(
+                stack, skip=("ensure_host_lock", "host_lock", "install_connector"), record_order=order
+            )
+            stack.enter_context(
+                patch.object(binaries, "install_connector", side_effect=lambda versions: held.append(takable()))
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.install(bundle, private_path)
+            # Made (root's empty 0644 file), held from the first change to the completion marker, let go after.
+            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
+            self.assertEqual((held, order), ([False], steps))
+            self.assertTrue(takable())
+            # Held elsewhere (a converge, recovery or the upgrade helper): refused once the inputs are verified, before
+            # the first change.
+            descriptor = os.open(lock, os.O_RDONLY)
+            self.addCleanup(os.close, descriptor)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            order.clear()
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_HOST_BUSY"),
+            ):
+                install.install(bundle, private_path)
+            self.assertEqual((held, order), ([False], ["bootstrap_completed", "preflight"]))
 
     def test_completed_bootstrap_is_a_noop_after_release_activation(self):
         bundle = self.bundle()
@@ -1054,6 +1109,183 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 ],
             ],
         )
+        # A bundle without the upgrade helper lays down no bridge.
+        self.assertFalse(any(Path(entry.args[0]).name == "protocol" for entry in write_file.call_args_list))
+
+    def test_the_bundle_cli_refuses_to_render_without_the_upgrade_helper(self):
+        output = self.base / "cli-bundle"
+        argv = ["prepare.py", "--sha", SHA, "--newsletter-image", IMAGES["newsletter"]]
+        argv += ["--platform-image", IMAGES["platform"], "--output", str(output)]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(prepare, "prepare") as render,
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            prepare.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("--connector-upgrade", errors.getvalue())
+        render.assert_not_called()
+        self.assertFalse(output.exists())
+        helper = self.base / "connector-upgrade"
+        with (
+            patch.object(sys, "argv", [*argv, "--connector-upgrade", str(helper)]),
+            patch.object(prepare, "prepare") as render,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(prepare.main(), 0)
+        self.assertEqual(render.call_args.kwargs["helper"], helper)
+
+    def test_fresh_install_lays_down_the_upgrade_bridge_once_its_watch_runs(self):
+        helper = self.base / "connector-upgrade"
+        helper.write_bytes(b"synthetic connector-upgrade helper")
+        bundle = self.bundle(helper)
+        self.assertEqual((bundle / "installer/connector-upgrade").stat().st_mode & 0o777, 0o755)
+        self.assertEqual(
+            config.read_json(bundle / "manifest.json")["files"]["installer/connector-upgrade"],
+            config.checksum(helper),
+        )
+        _, private = self.private()
+        connector_directory = self.base / "cloudflared"
+        connector_directory.mkdir()
+        steps = []
+
+        def path(value):
+            return connector_directory if value == "/etc/cloudflared" else Path(value)
+
+        def write_file(target, content, **options):
+            steps.append(("write", str(target), options.get("mode"), content))
+
+        def directory(target, **options):
+            steps.append(("directory", str(target), options.get("uid", 0), options.get("gid", 0), options["mode"]))
+
+        with (
+            patch.object(cluster, "Path", side_effect=path),
+            patch.object(cluster, "directory", side_effect=directory),
+            patch.object(cluster, "write_file", side_effect=write_file),
+            patch.object(cluster, "command", side_effect=lambda argv, **options: steps.append(("run", *argv[1:3]))),
+        ):
+            cluster.services(bundle, private, "/usr/local/libexec/personal-cloud/cloudflared")
+        written = {step[1]: step for step in steps if step[0] == "write"}
+        helper_path = "/usr/local/libexec/personal-cloud/connector-upgrade"
+        self.assertEqual(written[helper_path][2:], (0o755, b"synthetic connector-upgrade helper"))
+        control = "/var/lib/personal-cloud/connector-upgrade"
+        self.assertIn(("directory", control + "/request", 10001, 10001, 0o700), steps)
+        self.assertIn(("directory", control + "/status", 0, 10001, 0o750), steps)
+        self.assertIn(("directory", control + "/state", 0, 0, 0o700), steps)
+        # The history and then the marker, only once the slot and its watch run.
+        enabled = steps.index(("run", "enable", "--now"))
+        self.assertEqual(
+            [step[1] for step in steps[enabled + 1 :]],
+            [control + "/state/committed.json", control + "/status/protocol"],
+        )
+        pinned = config.read_json(bundle / "versions.json")["cloudflared"]
+        self.assertEqual(
+            json.loads(written[control + "/state/committed.json"][3]),
+            {
+                "committed": [{"sha256": pinned["linux_amd64_sha256"], "version": pinned["version"]}],
+                "protocol": "connector-upgrade-v1",
+            },
+        )
+        self.assertEqual(written[control + "/status/protocol"][2:], (0o644, b"connector-upgrade-v1\n"))
+
+    def test_upgrade_units_run_the_static_helper_sandboxed_and_bounded(self):
+        bundle = self.bundle()
+        watch = (bundle / "units/cloudflared-platform-upgrade.path").read_text()
+        service = (bundle / "units/cloudflared-platform-upgrade.service").read_text()
+        self.assertIn("PathChanged=/var/lib/personal-cloud/connector-upgrade/request/request.json\n", watch)
+        for line in (
+            "ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade\n",
+            "TimeoutStartSec=480\n",
+            "StartLimitIntervalSec=600\n",
+            "StartLimitBurst=6\n",
+            "ProtectSystem=strict\n",
+            "NoNewPrivileges=true\n",
+            "ReadWritePaths=/usr/local/libexec/personal-cloud\n",
+            "ReadWritePaths="
+            + " ".join(f"/var/lib/personal-cloud/connector-upgrade/{d}" for d in ("status", "state"))
+            + "\n",
+        ):
+            self.assertIn(line, service)
+        # StartLimit belongs to [Unit]; the request directory is the daemon's and the helper only reads it.
+        self.assertLess(service.index("StartLimitBurst"), service.index("[Service]"))
+        self.assertNotIn("python3", service)
+        self.assertNotIn("connector-upgrade/request\n", service)
+        # A fixed PATH (its children are systemctl by absolute path), and the host lock left readable: no unit line
+        # hides /var/lib from the helper, which opens the lock read-only.
+        self.assertEqual(
+            [line for line in service.splitlines() if line.startswith("Environment=")],
+            ["Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+        )
+        for setting in ("InaccessiblePaths", "TemporaryFileSystem", "ProtectSystem=full", "StateDirectory"):
+            self.assertNotIn(setting, service)
+        self.assertEqual(host.HOST_LOCK, Path("/var/lib/personal-cloud/host.lock"))
+
+    def test_the_host_lock_is_created_once_and_held_read_only_without_waiting(self):
+        lock = self.base / "lib/personal-cloud/host.lock"
+        with (
+            patch.object(host, "HOST_LOCK", lock),
+            patch.object(host, "LOCK_UID", os.getuid()),
+            patch.object(os, "chown"),
+            patch.object(os, "fchown") as fchown,
+        ):
+            host.ensure_host_lock()
+            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
+            self.assertEqual(lock.parent.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(fchown.call_args.args[1:], (os.getuid(), os.getuid()))
+            # One already there is left alone.
+            lock.chmod(0o600)
+            host.ensure_host_lock()
+            self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
+            with host.host_lock("SYNTHETIC_BUSY") as descriptor:
+                # Read-only and close-on-exec: no child a run starts holds it.
+                self.assertEqual(os.get_inheritable(descriptor), False)
+                self.assertEqual(fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE, os.O_RDONLY)
+                # Another holder (here this process's own second open, a separate lock) is refused at once.
+                with self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_BUSY"), host.host_lock("SYNTHETIC_BUSY"):
+                    pass
+                # A child process cannot take it either.
+                probe = "import fcntl as f, os, sys; f.flock(os.open(sys.argv[1], os.O_RDONLY), f.LOCK_EX | f.LOCK_NB)"
+                self.assertNotEqual(
+                    subprocess.run(
+                        [sys.executable, "-c", probe, str(lock)], capture_output=True, check=False
+                    ).returncode,
+                    0,
+                )
+            with host.host_lock("SYNTHETIC_BUSY"):
+                pass
+        # Missing, a symlink, a directory, a FIFO or another owner's file: never waited on, never followed.
+        other = self.base / "other"
+        other.write_bytes(b"")
+        cases = {
+            "missing": lambda: None,
+            "symlink": lambda: lock.symlink_to(other),
+            "directory": lambda: lock.mkdir(),
+            "fifo": lambda: os.mkfifo(lock),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                if lock.is_dir() and not lock.is_symlink():
+                    lock.rmdir()
+                elif lock.exists() or lock.is_symlink():
+                    lock.unlink()
+                spoil()
+                with (
+                    patch.object(host, "HOST_LOCK", lock),
+                    patch.object(host, "LOCK_UID", os.getuid()),
+                    self.assertRaises(config.BootstrapError) as raised,
+                    host.host_lock("SYNTHETIC_BUSY"),
+                ):
+                    pass
+                self.assertIn(str(raised.exception), {"HOST_LOCK_INVALID", "HOST_SYMLINK_REFUSED"})
+        other.chmod(0o644)
+        with (
+            patch.object(host, "HOST_LOCK", other),
+            patch.object(host, "LOCK_UID", os.getuid() + 1),
+            self.assertRaisesRegex(config.BootstrapError, "HOST_LOCK_INVALID"),
+            host.host_lock("SYNTHETIC_BUSY"),
+        ):
+            pass
 
     def test_cluster_start_and_held_runtime_verify_kubeconfig_and_rollouts(self):
         bundle = self.bundle()

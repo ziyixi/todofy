@@ -57,6 +57,18 @@ REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # The one machine-readable log line per baseline step (`metrics.py reuse` aggregates it from public logs): public
 # commit and tree IDs, a run ID, the scope and a reason code; never a branch name, URL or token.
 SHADOW_PREFIX = "REUSE_SHADOW "
+# Incremental branch plans: a branch push's nearest first-parent ancestors (not on main) whose code tree has a green
+# branch run; plan.py then checks only the leaves affected both since the base and since that commit.
+INCREMENTAL_DEPTH = 20
+INCREMENTAL_COMMITS = 4
+INCREMENTAL_PREFIX = "INCREMENTAL "
+# Merged scope: a main push whose tree no green branch run has (main moved on before the merge) reads the pull
+# requests squash-merged since its base, newest first and at most MERGED_PULLS, for a green run at each one's head.
+# plan.py then drops the leaves such a run proved whose inputs are the same at that head as here.
+MERGED = "merged"
+MERGED_PULLS = 4
+MERGED_ONTO_NEWER_MAIN = "MERGED_ONTO_NEWER_MAIN"
+MERGED_PREFIX = "MERGED_HEADS "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 # The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
 ARTIFACT_KINDS = ("worker", "image", "extension")
@@ -580,6 +592,115 @@ def reuse_decision(
         return not_reused(REUSE_LOOKUP_FAILED)
 
 
+def merged_commits(head: str, base: str) -> list[str]:
+    """main's newest first-parent commits since the base, nearest first: each squash merge of one pull request."""
+    command = ["git", "rev-list", "--first-parent", f"--max-count={MERGED_PULLS}", head]
+    if base:
+        command += ["--not", base]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout.split()
+
+
+def fetch_pull_head(number: int, head: str) -> bool:
+    """Make a merged pull request's head commit local for Target Determinator, from its public pull ref (the branch
+    is deleted on merge). False when it is still missing: that head is then left out, never a failed step."""
+
+    def present() -> bool:
+        return (
+            subprocess.run(["git", "cat-file", "-e", head + "^{commit}"], capture_output=True, check=False).returncode
+            == 0
+        )
+
+    if present():
+        return True
+    subprocess.run(
+        ["git", "fetch", "--no-tags", "--no-write-fetch-head", "--quiet", "origin", f"refs/pull/{number}/head"],
+        capture_output=True,
+        check=False,
+    )
+    return present()
+
+
+def merged_pull(commit: str, pulls: object) -> dict | None:
+    """The pull request a main commit squash-merged into main, or None (a direct push, or not that commit's merge)."""
+    if not isinstance(pulls, list):
+        return None
+    for pull in pulls:
+        if (
+            isinstance(pull, dict)
+            and pull.get("merge_commit_sha") == commit
+            and pull.get("merged_at")
+            and (pull.get("base") or {}).get("ref") == "main"
+            and isinstance(pull.get("number"), int)
+            and OBJECT_ID.fullmatch(str((pull.get("head") or {}).get("sha")))
+        ):
+            return pull
+    return None
+
+
+def merged_heads(
+    repository: str,
+    run_id: str,
+    commits: list[str],
+    *,
+    get: Callable[[str], dict],
+    download: Callable[[str], bytes],
+    fetch: Callable[[int, str], bool] = fetch_pull_head,
+) -> list[dict]:
+    """The merged pull requests' heads with a green branch run and its push plan, in the order of `commits`.
+
+    Each commit's pull request comes from GitHub's record of the merge (merge_commit_sha is that very commit); its head
+    tree's green branch runs are proven as for full scope (green_branch_runs), and the first with a readable push plan
+    of that tree is kept, once its head commit is local. A failed read ends the lookup with the heads found so far:
+    each of them stands alone, so a partial list only saves less.
+    """
+    heads: list[dict] = []
+    outcome = "complete"
+    try:
+        for commit in commits:
+            pull = merged_pull(commit, get(f"/repos/{repository}/commits/{commit}/pulls"))
+            if pull is None:
+                continue
+            head = pull["head"]["sha"]
+            tree = tree_of(repository, head, get)
+            for run in green_branch_runs(repository, run_id, tree, get):
+                try:
+                    document = plan.verified_document(branch_plan(repository, run["plan_artifact"], download))
+                except (ValueError, KeyError, zipfile.BadZipFile):
+                    continue
+                if document["tree"] != tree:
+                    continue
+                if fetch(pull["number"], head):
+                    heads.append({"head": head, "run_id": run["id"], "run_url": run["url"], "plan": document})
+                break
+    except Exception:  # noqa: BLE001 - a failed lookup only means fewer reused leaves, never a failed run.
+        outcome = "LOOKUP_FAILED"
+    print(f"{MERGED_PREFIX}commits={len(commits)} heads={len(heads)} lookup={outcome}", flush=True)
+    return heads
+
+
+def merged_decision(env: Mapping[str, str], base: str) -> dict | None:
+    """Merged scope, or None: it names the newest head's run, and the plan step reads every head (write_verified_plan).
+
+    Its reads have their own budget (bounded_reads), after the tree decision's."""
+    try:
+        commits = merged_commits(env["GITHUB_SHA"], base)
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    get, download = bounded_reads()
+    heads = merged_heads(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], commits, get=get, download=download)
+    if not heads:
+        return None
+    return {
+        "scope": MERGED,
+        "reason": MERGED_ONTO_NEWER_MAIN,
+        "run_id": heads[0]["run_id"],
+        "run_url": heads[0]["run_url"],
+        "branch_head_sha": heads[0]["head"],
+        "private_check": False,
+        "merged": heads,
+    }
+
+
 def successful_main_base(commits: list[str], repository: str, run_id: str, get: Callable[[str], dict]) -> str:
     """A failed publication stays in the cumulative release diff on the next push."""
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
@@ -646,6 +767,59 @@ def source_tree(head: str) -> str:
     return tree if result.returncode == 0 and OBJECT_ID.fullmatch(tree) else ""
 
 
+def verified_ancestor(
+    env: Mapping[str, str], get: Callable[[str], dict], download: Callable[[str], bytes]
+) -> tuple[str, str]:
+    """A branch push's verified ancestor for an incremental plan, or ("", reason) for a full one.
+
+    The candidates are the push's first-parent ancestors that are not on main, nearest first (after `git merge
+    origin/main` the first parent is the branch's previous head), at most INCREMENTAL_COMMITS of them. The first
+    whose code tree has a green branch run (green_branch_runs: this workflow, a push, success, its `CI gate` passed)
+    with a readable push plan of that tree is returned. That run proved every leaf its own base affected, so a leaf
+    whose inputs are the same here as at that commit needs no new run, and one whose inputs are the same here as at
+    this push's base is main's to check, as for any branch run. Any failed lookup means a full plan.
+    """
+    if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
+        return "", "NOT_BRANCH_PUSH"
+    try:
+        commits = subprocess.run(
+            [
+                "git",
+                "rev-list",
+                "--first-parent",
+                f"--max-count={INCREMENTAL_DEPTH}",
+                env["GITHUB_SHA"] + "^",
+                "--not",
+                "origin/main",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        for commit in commits[:INCREMENTAL_COMMITS]:
+            tree = source_tree(commit)
+            if not tree:
+                continue
+            for run in green_branch_runs(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, get):
+                try:
+                    document = plan.verified_document(
+                        branch_plan(env["GITHUB_REPOSITORY"], run["plan_artifact"], download)
+                    )
+                except (ValueError, KeyError, zipfile.BadZipFile):
+                    continue
+                if document["tree"] == tree:
+                    return commit, f"run={run['id']}"
+    except Exception:  # noqa: BLE001 - a failed lookup only means a full plan, never a failed run.
+        return "", "LOOKUP_FAILED"
+    return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
+
+
+def incremental_line(ancestor: str, reason: str) -> str:
+    if ancestor:
+        return f"{INCREMENTAL_PREFIX}ancestor={ancestor} {reason}"
+    return f"{INCREMENTAL_PREFIX}none reason={reason}"
+
+
 def baseline_outputs(
     env: dict[str, str], *, shadow: bool = False, documents: dict[str, dict] | None = None
 ) -> tuple[dict[str, str], dict]:
@@ -657,7 +831,8 @@ def baseline_outputs(
     nobody reads. In sha mode the reuse_* outputs stay none and empty and the lookup runs exactly as in the shadow; in
     tree mode they carry the decision, and a full-scope branch run whose private check passed also verifies the
     private sources. reuse_scope is never empty, so a consumer can fail closed on any other value. In tree mode,
-    `documents` (when given) receives the plans the decision read, by run ID.
+    `documents` (when given) receives the plans the decision read, by run ID, and only then (the Changes step) does a
+    main push without a green run of its tree look for merged scope (merged_decision), whose heads the report carries.
     """
     mode = reuse_mode(env)
     base = baseline(env)
@@ -686,6 +861,8 @@ def baseline_outputs(
             download=download,
             documents=documents,
         )
+        if decision["reason"] in (NO_GREEN_TREE_RUN, NO_USABLE_PLAN):
+            decision = merged_decision(env, base) or decision
     elif mode == "tree" or shadow:
         get, download = bounded_reads()
         decision = reuse_decision(
@@ -759,9 +936,10 @@ def shadow_summary(shadow: Mapping[str, str]) -> str:
     else:
         effect = (
             "`CI_REUSE_MODE` is `tree` (the default) and main acts on this decision: `full` reruns only the"
-            " `main_always` checks, `partial` also the checks that branch run did not prove, `none` the whole plan."
-            " Worker archives come from that run when all of them are available there; images and the extension"
-            " only when it built this very commit."
+            " `main_always` checks, `partial` also the checks that branch run did not prove, `merged` the checks"
+            " whose inputs changed since the head of each merged pull request's green run (the newest one shown),"
+            " `none` the whole plan. Worker archives come from a `full` or `partial` run when all of them are"
+            " available there; images and the extension only when it built this very commit."
         )
     return (
         "### Tree reuse decision\n\n"
@@ -877,14 +1055,23 @@ def tree_artifacts(reuse_run: str, tree: str, artifacts: list[Release]) -> dict[
         return {}
 
 
-def write_verified_plan(path: Path, values: Mapping[str, str], documents: Mapping[str, dict]) -> None:
-    """Write the branch plan a full or partial decision verified, for the plan step; nothing for scope none."""
-    if values["reuse_scope"] == "none":
+def write_verified_plan(
+    path: Path, values: Mapping[str, str], documents: Mapping[str, dict], merged: Sequence[dict] = ()
+) -> None:
+    """Write the branch plan a full or partial decision verified, or merged scope's heads (newest first, each with its
+    run and plan), for the plan step; nothing for scope none."""
+    scope = values["reuse_scope"]
+    if scope == "none":
         return
-    document = documents.get(values["reuse_run_id"])
-    if values["reuse_scope"] not in ("full", "partial") or not isinstance(document, dict):
-        raise RuntimeError("A reuse decision has no verified plan")
-    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    if scope == MERGED:
+        if not merged or merged[0]["run_id"] != values["reuse_run_id"]:
+            raise RuntimeError("A merged decision has no verified heads")
+        content: object = [{key: head[key] for key in ("head", "run_id", "plan")} for head in merged]
+    else:
+        content = documents.get(values["reuse_run_id"])
+        if scope not in ("full", "partial") or not isinstance(content, dict):
+            raise RuntimeError("A reuse decision has no verified plan")
+    path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
 
 
 def write_outputs(values: dict[str, str]) -> None:
@@ -937,11 +1124,14 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(2, f"::error::{error}\n")
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
         if documents is not None:
-            write_verified_plan(args.verified_plan, values, documents)
+            write_verified_plan(args.verified_plan, values, documents, shadow.get("merged", ()))
             # Only the Changes baseline decides the fast lane; its other outputs keep their values and order.
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
             print(fast_lane_line(reason), flush=True)
-            values = {**values, "fast_lane": str(not reason).lower()}
+            # A branch push also names its verified ancestor, for an incremental plan (empty: a full plan).
+            ancestor, why = verified_ancestor(os.environ, *bounded_reads())
+            print(incremental_line(ancestor, why), flush=True)
+            values = {**values, "fast_lane": str(not reason).lower(), "verified_ancestor": ancestor}
         write_outputs(values)
     else:
         if args.plan is None:

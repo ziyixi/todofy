@@ -31,8 +31,8 @@ A private application's Worker is released by its own release script, never by t
 public logs). [`worker_release.py`](worker_release.py) gives such a script the same three steps in one call,
 `release(run, wrangler, bundle=, config=, secrets_file=, variables=)`: cf-guard on the built config, `wrangler deploy`
 of the built bundle with secrets only from a 0600 file and each var (BUILD_SHA required) on the command line, and the
-read-back `production.sh` does (exactly one version at 100 %, whose BUILD_SHA is this source, read again after 5, 10
-and 15 s). It logs and fails with fixed codes only (`WORKER_*`). It is not part of the recipe facade: changing it
+read-back `production.sh` does (exactly one version at 100 %, whose BUILD_SHA is this source, read again after 5, 10,
+15, 30 and 30 s). It logs and fails with fixed codes only (`WORKER_*`). It is not part of the recipe facade: changing it
 releases no public Worker.
 
 ## Release sequence
@@ -84,8 +84,8 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
    identities, then writes a GitHub Deployment and a `success` status. For a few seconds after a deploy Cloudflare can
    still answer with the version it served before, or answer a read of the Worker, its routes or its D1 and R2
-   resources with 404, so a Worker that does not match, or a 404, is read again after 5, 10 and 15 s
-   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
+   resources with 404, so a Worker that does not match, or a 404, is read again after 5, 10, 15, 30 and 30 s
+   (`cloudflare.READBACK_WAITS`; on 12-11 two releases read the old and the new version in turn for more than 30 s) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
    its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
    completing a saved receipt copies the value it recorded.
 

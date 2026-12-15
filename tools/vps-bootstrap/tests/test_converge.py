@@ -1,6 +1,7 @@
 """The owner converge on a synthetic host: temporary files, a simulated systemd and K3s, no system operations."""
 
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -10,7 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock, patch
@@ -18,18 +19,22 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import binaries
 import cluster
-import connector_upgrade
+import connector_health
 import converge
+import host
 import node_address
 import observer_policy
 import prepare
 import recover
+import runner
 
 import config
 
 # The real unload, for the rollback of a profile whose load failed (the environment otherwise simulates it).
 UNLOAD = observer_policy.unload
+UNPATCHED_BRIDGE = cluster.bridge
 ROOT = Path(__file__).absolute().parents[3]
+CONTRACT = ROOT / "contracts/connector-upgrade-v1/fixtures"
 SHA = "a" * 40
 IMAGES = {
     "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:" + "b" * 64,
@@ -41,6 +46,8 @@ WATCH = "cloudflared-platform-upgrade.path"
 OLD_K3S, NEW_K3S, LATER_K3S = b"synthetic k3s v1.36.2", b"synthetic k3s v1.37.1", b"synthetic k3s v1.38.0"
 OLD_CONNECTOR, NEW_CONNECTOR = b"synthetic cloudflared 2026.8.2", b"synthetic cloudflared 2026.9.1"
 LATER_CONNECTOR = b"synthetic cloudflared 2026.10.1"
+# A build the upgrade bridge committed between the converge's pin and a later release's.
+BRIDGED_CONNECTOR = b"synthetic cloudflared 2026.9.4"
 KUBELET = {OLD_K3S: "v1.36.2+k3s1", NEW_K3S: "v1.37.1+k3s1", LATER_K3S: "v1.38.0+k3s1"}
 CONNECTOR_VERSION = {OLD_CONNECTOR: "2026.8.2", NEW_CONNECTOR: "2026.9.1", LATER_CONNECTOR: "2026.10.1"}
 MUTATING = {"start", "stop", "restart", "enable", "disable", "daemon-reload"}
@@ -74,6 +81,54 @@ def with_units(path: Path, extra: bytes, names: tuple[str, ...]) -> Path:
     return path
 
 
+HELPER_UNIT = "cloudflared-platform-upgrade.service"
+HELPER = b"synthetic connector-upgrade helper"
+# The upgrade units and Python helper a bundle carried before the upgrade bridge (contracts/connector-upgrade-v1).
+EARLIER_WATCH = """[Unit]
+Description=Watch personal cloud connector A/B upgrade request
+[Path]
+PathChanged=/var/lib/personal-cloud/connector-upgrade/request.json
+Unit=cloudflared-platform-upgrade.service
+[Install]
+WantedBy=multi-user.target
+"""
+EARLIER_HELPER_UNIT = """[Unit]
+Description=Personal cloud connector A/B slot upgrade
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/personal-cloud/upgrade-connector.py
+"""
+EARLIER_HELPER = b"# synthetic Python upgrade helper\n"
+
+
+def manifested(path: Path, files: dict[str, bytes]) -> Path:
+    """The bundle with these files written and its manifest checksums updated."""
+    manifest = json.loads((path / "manifest.json").read_text())
+    for name, content in files.items():
+        (path / name).write_bytes(content)
+        manifest["files"][name] = sha(content)
+    (path / "manifest.json").write_text(json.dumps(manifest))
+    return path
+
+
+def before_bridge(path: Path) -> Path:
+    """A bundle as releases before the upgrade bridge rendered it: the Python helper and its watch."""
+    return manifested(
+        path,
+        {
+            "units/" + WATCH: EARLIER_WATCH.encode(),
+            "units/" + HELPER_UNIT: EARLIER_HELPER_UNIT.encode(),
+            "installer/connector_upgrade.py": EARLIER_HELPER,
+        },
+    )
+
+
+def with_helper(path: Path) -> Path:
+    """The bundle with the static upgrade helper Bazel builds (installer/connector-upgrade)."""
+    return manifested(path, {"installer/" + cluster.HELPER: HELPER})
+
+
 class Clock:
     """converge's time: each sleep only moves the clock on."""
 
@@ -104,6 +159,8 @@ class Systemd:
         # Calls that fail every time until cleared, and calls cut off before they do anything (a closed session).
         self.broken: set[tuple[str, str]] = set()
         self.interrupts: set[tuple[str, str]] = set()
+        # What else happens right after a call (a helper the watch started just before it stopped).
+        self.after: dict[tuple[str, str], Callable[[], None]] = {}
         self.stays_inactive: set[str] = set()
         # Running units that answer `activating` (restarting after they exited), always or for their next answers.
         self.activating: set[str] = set()
@@ -173,6 +230,9 @@ class Systemd:
                 self.state(stopped)["active"] = False
 
     def __call__(self, argv, *, data=None, timeout=60, check=True):
+        # converge.py runs systemctl by its absolute path only.
+        if argv[0] != "/usr/bin/systemctl":
+            raise AssertionError(argv)
         verb, *rest = argv[1:]
         if verb in {"is-active", "is-enabled"}:
             return self.query(verb, rest[-1])
@@ -188,8 +248,10 @@ class Systemd:
         self.failing.discard((verb, unit))
         if verb in {"start", "restart", "enable"} and not self.known(unit):
             failed = True
-        if not failed and verb != "daemon-reload":
+        if not failed and verb not in {"daemon-reload", "reset-failed"}:
             self.change(verb, "--now" in rest, unit)
+        if (verb, unit) in self.after:
+            self.after.pop((verb, unit))()
         if failed and check:
             raise config.BootstrapError("SYSTEM_COMMAND_FAILED")
         return CompletedProcess(argv, 1 if failed else 0, b"", b"")
@@ -227,7 +289,7 @@ class Converge(unittest.TestCase):
         self.var = self.root / "var/lib"
         for target, name, value in (
             (binaries, "CONNECTOR", self.connector),
-            (connector_upgrade, "ACTIVE_SLOT_FILE", self.connector.parent / "active-slot"),
+            (connector_health, "ACTIVE_SLOT_FILE", self.connector.parent / "active-slot"),
             (cluster, "SYSTEMD", self.root / "etc/systemd/system"),
             (recover, "SYSTEMD", self.root / "etc/systemd/system"),
             (cluster, "BINARY", self.root / "usr/local/bin/k3s"),
@@ -238,6 +300,9 @@ class Converge(unittest.TestCase):
             (recover, "CONVERGE_MARKER", self.root / "etc/rancher/k3s/personal-cloud-converge.json"),
             (node_address, "SYSTEMD", self.root / "etc/systemd/system"),
             (node_address, "K3S", self.root / "etc/rancher/k3s"),
+            (host, "HOST_LOCK", self.root / "var/lib/personal-cloud/host.lock"),
+            # The lock file's owner as the run's fstat reads it: this test's user stands in for root.
+            (host, "LOCK_UID", os.getuid()),
         ):
             self.stack.enter_context(patch.object(target, name, value))
 
@@ -281,6 +346,16 @@ class Converge(unittest.TestCase):
             cluster.slot_units(self.installed, str(self.connector))
         unit = SLOT_A if slot == "a" else SLOT_B
         return self.systemd({unit: {"enabled": True, "active": True}, WATCH: {"enabled": True, "active": True}})
+
+    def ab_host_before_bridge(self) -> Systemd:
+        """An A/B host installed before the upgrade bridge: the Python helper beside the slots, its watch on the control
+        directory's request.json, no request, status or state directory, no marker and no history."""
+        self.installed = before_bridge(self.installed)
+        fake = self.ab_host()
+        for name, *_ in cluster.UPGRADE_DIRECTORIES:
+            shutil.rmtree(cluster.UPGRADE_CONTROL / name)
+        self.write(self.connector.parent / "upgrade-connector.py", EARLIER_HELPER, 0o755)
+        return fake
 
     def systemd(self, units: dict[str, dict[str, bool]]) -> Systemd:
         self.fake = Systemd({**units, "k3s.service": {"enabled": True, "active": True}})
@@ -370,7 +445,7 @@ class Converge(unittest.TestCase):
                 (converge.recover, "accepted_release", lambda profile, public: {}),
                 (converge, "command", self.fake),
                 (binaries.urllib.request, "build_opener", lambda *handlers: self.opener()),
-                (connector_upgrade, "wait_slot_healthy", self.healthy),
+                (connector_health, "wait_slot_healthy", self.healthy),
                 (node_address, "api_ready", lambda: True),
                 (node_address, "node_object", self.node_object),
                 (node_address, "until", self.until),
@@ -379,6 +454,8 @@ class Converge(unittest.TestCase):
                 (observer_policy, "unload", lambda: self.policy_loads.append(b"")),
                 (converge, "event", lambda phase, status: None),
                 (converge, "time", self.clock),
+                # Root's committed history, read through its descriptor (fstat), is this test's user's file here.
+                (cluster, "HISTORY_UID", os.getuid()),
             ):
                 stack.enter_context(patch.object(target, name, value))
             yield
@@ -388,6 +465,390 @@ class Converge(unittest.TestCase):
             return converge.converge(self.installed, self.bundle)
 
     # Tests -------------------------------------------------------------------------------------------------------
+
+    # The upgrade bridge ---------------------------------------------------------------------------------------------
+
+    def test_a_host_installed_before_the_bridge_moves_to_it_without_a_slot_switch(self):
+        self.ab_host_before_bridge()
+        # The release that carries the bridge already ran: kubelet made the daemon's mounts, root's and 0755.
+        for name in ("request", "status"):
+            (cluster.UPGRADE_CONTROL / name).mkdir(mode=0o755)
+        self.bundle = with_helper(self.bundle)
+        with self.environment(), patch.object(cluster, "bridge", self.bridge):
+            result = converge.converge(self.installed, self.bundle)
+            owners = {call.args[0]: call.args[1:] for call in os.chown.call_args_list}
+        self.assertEqual(
+            result,
+            {
+                "event": "vps_host_converge",
+                "status": "converged",
+                "slot": "a",
+                "layout": "updated",
+                "connector": "current",
+                "k3s": "current",
+                "observer_policy": "current",
+            },
+        )
+        root = self.connector.parent
+        for name in cluster.SLOT_UNITS:
+            self.assertEqual((cluster.SYSTEMD / name).read_bytes(), converge.slot_unit_text(self.bundle, name))
+        helper = root / cluster.HELPER
+        self.assertEqual((helper.read_bytes(), helper.stat().st_mode & 0o777), (HELPER, 0o755))
+        self.assertFalse((root / "upgrade-connector.py").exists())
+        for name, uid, gid, mode in cluster.UPGRADE_DIRECTORIES:
+            path = cluster.UPGRADE_CONTROL / name
+            self.assertEqual((path.stat().st_mode & 0o777, owners[path]), (mode, (uid, gid)), name)
+        self.assertEqual(cluster.protocol_marker().read_bytes(), b"connector-upgrade-v1\n")
+        self.assertEqual(
+            json.loads(cluster.committed_history().read_text())["committed"],
+            [{"sha256": sha(NEW_CONNECTOR), "version": CONNECTOR_VERSION[NEW_CONNECTOR]}],
+        )
+        self.assertEqual(cluster.committed_history().stat().st_mode & 0o777, 0o600)
+        # Only the watch restarts, on its new file; the slot that runs keeps running (its template did not change).
+        calls = self.fake.calls
+        self.assertNotIn(SLOT_B, {call[1] for call in calls if len(call) > 2})
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": True, "active": True})
+        restarted = calls.index(("restart", WATCH, "legacy-inactive"))
+        self.assertLess(restarted, calls.index(("bridge",)))
+        recorded = json.loads(recover.CONVERGE_MARKER.read_text())
+        for name in (WATCH, HELPER_UNIT):
+            self.assertEqual(recorded[name], sha(converge.slot_unit_text(self.bundle, name)))
+        # The next run finds the host converged.
+        self.fake.calls.clear()
+        self.assertEqual(self.run_converge()["status"], "already_converged")
+        self.assertEqual(self.fake.mutations(), [])
+
+    def bridge(self, bundle: Path) -> None:
+        self.fake.calls.append(("bridge",))
+        UNPATCHED_BRIDGE(bundle)
+
+    def cut_off_helper_run(self) -> tuple[Path, list[Path]]:
+        """A bridged, converged host whose upgrade helper was cut off (its unit's timeout, a reboot) while it waited for
+        confirmation: slot a, the pin, stopped; a later candidate runs in slot b, whose earlier binary and a download
+        are kept aside; the helper's state names the pending run (the contract's run-pending.json)."""
+        self.bundle = with_helper(self.bundle)
+        self.ab_host()
+        self.assertEqual(self.run_converge()["status"], "converged")
+        slot_b = self.connector.parent / "slots/b"
+        self.write(slot_b / "cloudflared", LATER_CONNECTOR, 0o755)
+        leftovers = [slot_b / "cloudflared.previous", slot_b / ".cloudflared.download"]
+        self.write(leftovers[0], OLD_CONNECTOR, 0o755)
+        self.write(leftovers[1], LATER_CONNECTOR[:9], 0o755)
+        state = cluster.run_state()
+        self.write(state, (CONTRACT / "run-pending.json").read_bytes(), 0o600)
+        self.fake.units[SLOT_A] = {"enabled": True, "active": False}
+        self.fake.units[SLOT_B] = {"enabled": False, "active": True}
+        self.fake.calls.clear()
+        return state, leftovers
+
+    def test_a_run_the_helper_left_pending_is_settled_so_its_next_run_moves_nothing(self):
+        state, leftovers = self.cut_off_helper_run()
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["slot"], result["connector"]), ("converged", "a", "current"))
+        # The pending run is dropped, its attempts and answers kept: the helper's next run puts nothing back
+        # (connector-upgrade's TestARunStateTheConvergeSettledPutsNothingBack reads the same bytes).
+        self.assertEqual(state.read_bytes(), (CONTRACT / "run-settled.json").read_bytes())
+        self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([path.exists() for path in leftovers], [False, False])
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": True, "active": True})
+        self.assertEqual(self.fake.units[SLOT_B], {"enabled": False, "active": False})
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
+        # No helper run while the converge moved the connector: the watch stopped first, and started last.
+        calls = [call[:2] for call in self.fake.calls]
+        self.assertEqual(calls[:2], [("stop", WATCH), ("reset-failed", cluster.HELPER_SERVICE)])
+        self.assertLess(calls.index(("disable", "--now")), calls.index(("start", WATCH)))
+        self.assertEqual(self.run_converge()["status"], "already_converged")
+
+    def test_a_rollback_puts_the_helper_s_pending_run_back_as_it_was(self):
+        state, leftovers = self.cut_off_helper_run()
+        original = self.fingerprint()
+        self.health["a"] = [False]
+        with self.environment(), self.assertRaises(converge.Undone) as raised:
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual((str(raised.exception), raised.exception.remaining), ("CONVERGE_SLOT_READY_NOT_200", []))
+        self.assertEqual(self.fingerprint(), original)
+        self.assertEqual(state.read_bytes(), (CONTRACT / "run-pending.json").read_bytes())
+        self.assertEqual([path.exists() for path in leftovers], [True, True])
+
+    def test_a_running_upgrade_helper_stops_the_converge(self):
+        helper = cluster.HELPER_SERVICE
+        self.ab_host(connector=OLD_CONNECTOR)
+        original = self.fingerprint()
+        self.fake.units[helper] = {"enabled": False, "active": True}
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "HELPER_RUNNING"):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual((self.fake.mutations(), self.opened), ([], []))
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_a_helper_started_since_the_check_stops_the_converge_before_it_keeps_anything(self):
+        helper = cluster.HELPER_SERVICE
+        for case in ("watch_started_again", "watch_does_not_start_again"):
+            with self.subTest(case=case):
+                self.reset_host()
+                self.ab_host(connector=OLD_CONNECTOR)
+                slot_b = self.connector.parent / "slots/b/cloudflared"
+                helped: list[dict[str, object]] = []
+
+                # A request the watch saw just before the converge stopped it: the helper runs, and has done what a
+                # run at its health gate has (the release's build in slot b, its pending run, slot b started).
+                def started(slot_b: Path = slot_b, helped: list[dict[str, object]] = helped) -> None:
+                    self.fake.state(helper).update(active=True)
+                    self.write(slot_b, LATER_CONNECTOR, 0o755)
+                    self.write(cluster.run_state(), (CONTRACT / "run-pending.json").read_bytes(), 0o600)
+                    self.fake.units[SLOT_B] = {"enabled": False, "active": True}
+                    state = str(converge.STATE.relative_to(self.root))
+                    helped.append({key: item for key, item in self.fingerprint()[0].items() if state not in key})
+
+                self.fake.after[("stop", WATCH)] = started
+                if case == "watch_does_not_start_again":
+                    self.fake.failing = {("start", WATCH)}
+                with self.environment(), self.assertRaises(config.BootstrapError) as raised:
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual(str(raised.exception), "CONVERGE_UPGRADE_HELPER_RUNNING")
+                # Refused before the run surveyed, downloaded or kept anything: nothing is put back under the helper,
+                # whose files and slot stay as it left them; only the watch it stopped starts again.
+                self.assertEqual(self.fingerprint()[0], helped[0])
+                self.assertFalse(converge.STATE.exists())
+                self.assertEqual(self.opened, [])
+                self.assertEqual(self.fake.units[SLOT_B], {"enabled": False, "active": True})
+                self.assertTrue(self.fake.units[helper]["active"])
+                self.assertEqual([call[:2] for call in self.fake.mutations()], [("stop", WATCH), ("start", WATCH)])
+                if case == "watch_started_again":
+                    self.assertIs(type(raised.exception), config.BootstrapError)
+                    self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
+                else:
+                    self.assertEqual(raised.exception.remaining, [WATCH])
+                    with self.environment(), patch.object(converge, "converge", side_effect=raised.exception):
+                        result = converge.outcome(Mock(rollback=False, installed_bundle=None, bundle=None))
+                    self.assertEqual((result["status"], result["remaining"]), ("failed", [WATCH]))
+
+    # The shared host lock and the fixed environment ----------------------------------------------------------------
+
+    def lock_takable(self) -> bool:
+        """Whether another party could take the host lock now."""
+        descriptor = os.open(host.HOST_LOCK, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descriptor)
+        return True
+
+    @contextlib.contextmanager
+    def lock_held(self) -> Iterator[None]:
+        """The host lock held by another party (the upgrade helper, the install or recovery)."""
+        descriptor = os.open(host.HOST_LOCK, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(descriptor)
+
+    def test_the_whole_run_holds_the_host_lock_it_creates(self):
+        self.ab_host(connector=OLD_CONNECTOR)
+        self.assertFalse(host.HOST_LOCK.exists())
+        free: list[bool] = []
+        self.fake.after[("stop", WATCH)] = lambda: free.append(self.lock_takable())
+        args = Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
+        with self.environment():
+            result = converge.outcome(args)
+            owners = [call.args[1:] for call in os.fchown.call_args_list]
+        self.assertEqual(result["status"], "converged")
+        # Created root's, 0644 and empty; held while the run changed the host, and free once it ended.
+        self.assertEqual((host.HOST_LOCK.read_bytes(), host.HOST_LOCK.stat().st_mode & 0o777), (b"", 0o644))
+        self.assertIn((host.LOCK_UID, host.LOCK_UID), owners)
+        self.assertEqual(free, [False])
+        self.assertTrue(self.lock_takable())
+
+    def test_a_host_lock_held_elsewhere_refuses_a_run_and_a_rollback_before_any_change(self):
+        self.ab_host(connector=OLD_CONNECTOR)
+        with self.environment():
+            host.ensure_host_lock()
+        original = self.fingerprint()
+        for rollback in (False, True):
+            args = Mock(rollback=rollback, installed_bundle=self.installed, bundle=self.bundle)
+            with self.subTest(rollback=rollback), self.environment(), self.lock_held():
+                result = converge.outcome(args)
+            self.assertEqual(
+                result, {"event": "vps_host_converge", "status": "refused", "error_code": "CONVERGE_HOST_BUSY"}
+            )
+        self.assertEqual((self.fake.calls, self.opened), ([], []))
+        self.assertEqual(self.fingerprint(), original)
+        # A lock file that is not root's regular file refuses the run as well.
+        host.HOST_LOCK.unlink()
+        host.HOST_LOCK.mkdir()
+        with self.environment():
+            result = converge.outcome(Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle))
+        self.assertEqual((result["status"], result["error_code"]), ("refused", "HOST_LOCK_INVALID"))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_a_helper_started_while_the_run_holds_the_lock_gets_time_to_answer_busy(self):
+        helper = cluster.HELPER_SERVICE
+        self.ab_host(connector=OLD_CONNECTOR)
+
+        # The watch saw a release's request just before it stopped: the helper starts, finds the lock taken, answers
+        # HOST_BUSY and exits a moment later (a oneshot is `activating` while it runs).
+        def started() -> None:
+            self.fake.state(helper).update(active=True)
+            self.fake.activating.add(helper)
+
+        sleep = self.clock.sleep
+
+        def exits(seconds: float) -> None:
+            sleep(seconds)
+            self.fake.state(helper).update(active=False)
+
+        self.fake.after[("stop", WATCH)] = started
+        with patch.object(self.clock, "sleep", exits):
+            result = self.run_converge()
+        self.assertEqual(result["status"], "converged")
+        self.assertEqual(self.clock.slept[:1], [1])
+        # One that is still running after the wait stops the run, as before.
+        self.reset_host()
+        self.ab_host(connector=OLD_CONNECTOR)
+        self.fake.after[("stop", WATCH)] = started
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_UPGRADE_HELPER_RUNNING"):
+            converge.converge(self.installed, self.bundle)
+        self.assertGreaterEqual(sum(self.clock.slept), converge.HELPER_IDLE_SECONDS)
+
+    def test_converge_runs_systemctl_by_path_with_the_fixed_environment(self):
+        # Its own calls and the observer profile's checks, which it reaches before any change (reviewed) and in place.
+        for name in ("converge.py", "observer_policy.py"):
+            self.assertNotIn('"systemctl"', (ROOT / "tools/vps-bootstrap" / name).read_text(), name)
+        self.assertEqual(
+            (converge.SYSTEMCTL, converge.FIXED_PATH), ("/usr/bin/systemctl", "/usr/sbin:/usr/bin:/sbin:/bin")
+        )
+        # Every child the run starts gets that PATH alone, whatever the run's own environment holds.
+        with (
+            patch.dict(os.environ, {"PATH": str(self.base), "SYNTHETIC": "1"}),
+            patch.object(runner.subprocess, "run", return_value=CompletedProcess([], 0, b"", b"")) as run,
+        ):
+            runner.command([converge.SYSTEMCTL, "daemon-reload"])
+        self.assertEqual(run.call_args.kwargs["env"], {"PATH": converge.FIXED_PATH, "LANG": "C.UTF-8"})
+        seen: list[str] = []
+
+        def outcome(args):
+            seen.append(os.environ["PATH"])
+            return {"event": "vps_host_converge", "status": "already_converged"}
+
+        argv = ["converge.py", "--installed-bundle", str(self.installed), "--bundle", str(self.bundle)]
+        with (
+            patch.dict(os.environ, {"PATH": str(self.base) + ":/usr/bin"}),
+            patch.object(sys, "argv", argv),
+            patch.object(converge.signal, "signal"),
+            patch.object(converge, "outcome", outcome),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(converge.main(), 0)
+        self.assertEqual(seen, ["/usr/sbin:/usr/bin:/sbin:/bin"])
+
+    # The upgrade bridge's committed history ---------------------------------------------------------------------------
+
+    def test_a_connector_pin_below_the_bridge_s_history_stops_before_any_change(self):
+        pin = {"sha256": sha(NEW_CONNECTOR), "version": CONNECTOR_VERSION[NEW_CONNECTOR]}
+        later = {"sha256": sha(LATER_CONNECTOR), "version": CONNECTOR_VERSION[LATER_CONNECTOR]}
+        conflict = {"sha256": sha(BRIDGED_CONNECTOR), "version": pin["version"]}
+        cases = (
+            ("a later build committed", cluster.history_bytes([pin, later]), 0o600, "DOWNGRADE_REVIEW_REQUIRED"),
+            (
+                "the pin's version, another build",
+                cluster.history_bytes([conflict]),
+                0o600,
+                "SHA_CONFLICT_REVIEW_REQUIRED",
+            ),
+            ("not the contract's form", b'{"committed":[],"protocol":"other"}', 0o600, "HISTORY_INVALID"),
+            ("not root's 0600 file", cluster.history_bytes([pin]), 0o644, "HISTORY_INVALID"),
+            (
+                "the pin's version zero-padded, another build",
+                cluster.history_bytes([{**conflict, "version": pin["version"].replace(".9.", ".09.")}]),
+                0o600,
+                "SHA_CONFLICT_REVIEW_REQUIRED",
+            ),
+        )
+        for name, content, mode, code in cases:
+            with self.subTest(name):
+                self.reset_host()
+                self.ab_host(connector=OLD_CONNECTOR)
+                self.write(cluster.committed_history(), content, mode)
+                original = self.fingerprint()
+                with self.environment(), self.assertRaises(config.BootstrapError) as raised:
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual(str(raised.exception), "CONVERGE_CONNECTOR_" + code)
+                self.assertEqual((self.fake.mutations(), self.opened), ([], []))
+                self.assertEqual(self.fingerprint(), original)
+        # A symlink in the history's place is not read.
+        self.reset_host()
+        self.ab_host(connector=OLD_CONNECTOR)
+        self.write(self.base / "elsewhere.json", cluster.history_bytes([pin]), 0o600)
+        cluster.committed_history().symlink_to(self.base / "elsewhere.json")
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_CONNECTOR_HISTORY_INVALID"):
+            converge.converge(self.installed, self.bundle)
+        # An earlier committed build is no constraint: the run converges and the history names the pin last.
+        self.reset_host()
+        self.ab_host(connector=OLD_CONNECTOR)
+        self.bundle = with_helper(self.bundle)
+        earlier = {"sha256": sha(OLD_CONNECTOR), "version": CONNECTOR_VERSION[OLD_CONNECTOR]}
+        self.write(cluster.committed_history(), cluster.history_bytes([earlier]), 0o600)
+        self.assertEqual(self.run_converge()["status"], "converged")
+        self.assertEqual(json.loads(cluster.committed_history().read_bytes())["committed"], [earlier, pin])
+
+    def test_a_run_cut_off_while_it_downloads_leaves_rollback_the_watch_to_start(self):
+        self.ab_host(connector=OLD_CONNECTOR)
+        original = self.fingerprint()
+
+        def cut_off(versions, before):
+            raise KeyboardInterrupt
+
+        # Killed during the downloads: neither its working directory nor the watch it stopped came back.
+        with (
+            self.environment(),
+            patch.object(converge, "stage", cut_off),
+            patch.object(converge, "discard"),
+            patch.object(converge, "watch_back", return_value=[]),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": False})
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_PREVIOUS_RUN_INCOMPLETE"):
+            converge.converge(self.installed, self.bundle)
+        with self.environment():
+            self.assertEqual(converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back"})
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_a_watch_its_start_limit_stopped_starts_again(self):
+        self.ab_host()
+        self.fake.units[WATCH] = {"enabled": True, "active": False}
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["layout"]), ("converged", "kept"))
+        calls = [call[:3] for call in self.fake.calls]
+        self.assertLess(
+            calls.index(("reset-failed", cluster.HELPER_SERVICE, WATCH)),
+            calls.index(("start", WATCH, "legacy-inactive")),
+        )
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
+
+    def test_a_host_moving_to_the_bridge_gets_its_earlier_helper_back_on_failure(self):
+        for case in ("watch_does_not_restart", "watch_never_settles"):
+            with self.subTest(case=case):
+                self.reset_host()
+                self.installed = pinned_bundle(self.base / ("installed-" + case), OLD_K3S, OLD_CONNECTOR)
+                self.ab_host_before_bridge()
+                self.bundle = with_helper(pinned_bundle(self.base / ("bundle-" + case), NEW_K3S, NEW_CONNECTOR))
+                original = self.fingerprint()
+                if case == "watch_does_not_restart":
+                    self.fake.failing = {("restart", WATCH)}
+                    code = "SYSTEM_COMMAND_FAILED"
+                else:
+                    # The marker and history are written, then the converged check finds the watch still starting.
+                    self.fake.activating = {WATCH}
+                    code = "CONVERGE_INCOMPLETE"
+                with self.environment(), self.assertRaises(converge.Undone) as raised:
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual((str(raised.exception), raised.exception.remaining), (code, []))
+                self.fake.activating = set()
+                self.assertEqual(self.fingerprint(), original)
+                self.assertFalse(cluster.protocol_marker().exists())
 
     def test_pre_ab_host_moves_to_slot_a_new_connection_first_and_then_replaces_k3s(self):
         self.pre_ab_host()
@@ -1124,7 +1585,7 @@ class Converge(unittest.TestCase):
                     # its health check's time: not converged.
                     self.fake.activating, self.clock.now = {SLOT_A}, 0.0
                     self.assert_rolled_back("CONVERGE_INCOMPLETE")
-                    self.assertGreaterEqual(self.clock.now, connector_upgrade.DEFAULT_READY_TIMEOUT)
+                    self.assertGreaterEqual(self.clock.now, connector_health.DEFAULT_READY_TIMEOUT)
                 else:
                     # systemd cannot name K3s's run, so a rollback could not tell whether the pinned build started:
                     # K3s is never replaced.
@@ -1206,16 +1667,22 @@ class Converge(unittest.TestCase):
         self.assertEqual(self.fingerprint(), original)
 
     def test_checksum_mismatch_refuses_before_any_host_change(self):
-        for name in ("cloudflared", "k3s"):
-            with self.subTest(download=name):
+        for kind, name in (("pre_ab", "cloudflared"), ("pre_ab", "k3s"), ("ab", "cloudflared")):
+            with self.subTest(host=kind, download=name):
                 self.reset_host()
-                self.pre_ab_host()
+                if kind == "pre_ab":
+                    self.pre_ab_host()
+                else:
+                    self.ab_host(connector=OLD_CONNECTOR)
                 self.downloads = {"cloudflared": NEW_CONNECTOR, "k3s": NEW_K3S, name: b"tampered build"}
                 original = self.fingerprint()
                 with self.environment(), self.assertRaisesRegex(config.BootstrapError, "BINARY_CHECKSUM_MISMATCH"):
                     converge.converge(self.installed, self.bundle)
                 self.assertEqual(self.fingerprint(), original)
-                self.assertEqual(self.fake.mutations(), [])
+                self.assertFalse(converge.STATE.exists())
+                # Only the upgrade watch the run stopped before its downloads, started again when it ran.
+                watch = [("stop", WATCH)] + ([("start", WATCH)] if kind == "ab" else [])
+                self.assertEqual([call[:2] for call in self.fake.mutations()], watch)
 
     def test_foreign_binaries_units_and_leftovers_stop_for_review_without_changes(self):
         def foreign_k3s():
@@ -1362,6 +1829,7 @@ class Converge(unittest.TestCase):
         self.assertEqual(self.fingerprint(), original)
 
     def test_outcomes_name_what_happened_to_the_host(self):
+        self.ab_host()
         args = Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
         for error, expected in (
             (converge.Undone("CONVERGE_SLOT_READY_NOT_200", []), {"status": "rolled_back"}),
@@ -1379,7 +1847,11 @@ class Converge(unittest.TestCase):
             ),
             (config.BootstrapError("CONVERGE_PROFILE_CHANGED"), {"status": "refused"}),
         ):
-            with self.subTest(code=str(error)), patch.object(converge, "converge", side_effect=error):
+            with (
+                self.subTest(code=str(error)),
+                self.environment(),
+                patch.object(converge, "converge", side_effect=error),
+            ):
                 result = converge.outcome(args)
             self.assertEqual(result, {"event": "vps_host_converge", "error_code": str(error), **expected})
 
@@ -1425,6 +1897,36 @@ class RecoveryAfterConverge(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
                             recover.accepted_builds(self.installed, bundle)
+
+    def test_recovery_takes_a_connector_the_upgrade_bridge_committed(self):
+        # The converge put the bundle's pin in place (its record); a release's upgrade then committed another build,
+        # and a later release whose upgrade rolled back went ready with the host still on it.
+        full = {"schema_version": 1, "bundle_sha256": "d" * 64, "k3s": sha(NEW_K3S), "cloudflared": sha(NEW_CONNECTOR)}
+        committed = [
+            {"sha256": sha(NEW_CONNECTOR), "version": CONNECTOR_VERSION[NEW_CONNECTOR]},
+            {"sha256": sha(BRIDGED_CONNECTOR), "version": "2026.9.4"},
+        ]
+        history = self.base / "connector-upgrade/state/committed.json"
+        history.parent.mkdir(parents=True)
+        with self.host(), patch.object(cluster, "UPGRADE_CONTROL", self.base / "connector-upgrade"):
+            self.place(NEW_K3S, BRIDGED_CONNECTOR, full)
+            with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                recover.accepted_builds(self.installed, self.later)
+            history.write_bytes(cluster.history_bytes(committed))
+            for mode, accepted in ((0o600, True), (0o644, False)):
+                with self.subTest(mode=oct(mode)):
+                    history.chmod(mode)
+                    if accepted:
+                        builds = recover.accepted_builds(self.installed, self.later)["cloudflared"]
+                        self.assertIn(sha(BRIDGED_CONNECTOR), builds)
+                    else:
+                        with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                            recover.accepted_builds(self.installed, self.later)
+            # A build the history never named stays foreign.
+            history.chmod(0o600)
+            self.place(NEW_K3S, b"synthetic cloudflared 2026.9.7", full)
+            with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                recover.accepted_builds(self.installed, self.later)
 
     def test_recovery_reads_the_converge_marker_only_when_a_binary_needs_it(self):
         with self.host():

@@ -9,6 +9,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import put
 import secrets_store
@@ -76,6 +77,8 @@ class Fake:
         text = data.decode() if isinstance(data, bytes) else ""
         if argv[0] == "op":
             return self.op(argv, text)
+        if argv[0] == "local-tool":
+            return self.answer(code=3)
         return self.gh(argv, text)
 
     def op(self, argv: list[str], text: str) -> SimpleNamespace:
@@ -362,6 +365,44 @@ class Owner(Case):
         self.assertIn("Software:read_items,write_items", create)
         self.assertEqual(create[-2:], ["--expires-in", "2h"])
 
+    def test_the_owners_app_gets_time_for_touch_id_and_a_service_account_does_not(self):
+        loaded = secrets_store.load_manifest(self.manifest)
+        secrets_store.OnePassword(self.fake, loaded, {"PATH": "/usr/bin"}).items()
+        secrets_store.OnePassword(self.fake, loaded, self.environ).items()
+        secrets_store.create_root(self.fake, loaded, REPOSITORY)
+        timeouts = [(argv[1], options["timeout"]) for argv, options in self.fake.calls if argv[0] == "op"]
+        approval, service = secrets_store.APPROVAL_TIMEOUT, secrets_store.TIMEOUT
+        self.assertEqual(timeouts, [("item", approval), ("item", service), ("service-account", approval)])
+
+    def put(self, argv: list[str]) -> int:
+        """put.py against this case's manifest."""
+        loaded = secrets_store.load_manifest(self.manifest)
+        with mock.patch.object(put, "load_manifest", return_value=loaded):
+            return put.main(argv, run=self.fake)
+
+    def test_run_hands_a_local_tool_the_values_in_its_environment_only(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = self.put(["run", "ALPHA", "GAMMA=GAMMA_TOKEN", "--", "local-tool", "plan"])
+        self.assertEqual(code, 3)
+        [(argv, options)] = [(argv, options) for argv, options in self.fake.calls if argv[0] == "local-tool"]
+        self.assertEqual(argv, ["local-tool", "plan"])
+        self.assertEqual(options["env"]["ALPHA"], "value-of-alpha")
+        self.assertEqual(options["env"]["GAMMA_TOKEN"], "value-of-gamma")
+        self.assertNotIn("GAMMA", options["env"])
+        self.assertNoValueLeaked(out.getvalue(), pat=None)
+
+    def test_run_refuses_an_unlisted_name_a_missing_item_and_no_command(self):
+        for argv, code in (
+            (["run", "UNLISTED", "--", "local-tool"], "SECRET_NOT_IN_MANIFEST"),
+            (["run", "MISSING", "--", "local-tool"], "SECRETS_ITEM_MISSING"),
+            (["run", "ALPHA=lower", "--", "local-tool"], "RUN_VARIABLE_INVALID"),
+            (["run", "ALPHA"], "RUN_COMMAND_MISSING"),
+        ):
+            with self.subTest(code=code), contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(self.put(argv), 1)
+                self.assertIn(code, error.getvalue())
+        self.assertFalse([argv for argv, _ in self.fake.calls if argv[0] == "local-tool"])
+
     def test_put_set_refuses_a_name_the_manifest_does_not_list(self):
         error = io.StringIO()
         with contextlib.redirect_stderr(error):
@@ -373,7 +414,7 @@ class Owner(Case):
 class Manifest(unittest.TestCase):
     def test_the_repository_file_loads(self):
         loaded = secrets_store.load_manifest()
-        self.assertEqual(loaded.vault, "Software")
+        self.assertEqual(loaded.vault, "Todofy")
         self.assertNotIn(secrets_store.ROOT, loaded.secrets)
 
     def test_refuses_the_root_a_github_name_and_an_unknown_scope(self):

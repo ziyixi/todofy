@@ -174,4 +174,8 @@ Actions holds no SSH key or Kubernetes admin credential. It invokes the bounded 
 physical evidence, and records actual success. Repair uses the accepted release, etag/plan fingerprint and a separate
 drain transaction; a clean check does not restart Pods. Secrets, PVCs, ledgers, pauses and existing resource identities
 are preserved. Host-entry recovery and the host converge (connector layout, pinned K3s and connector) use the reviewed
-bootstrap flow in an owner session, not a general remote command API.
+bootstrap flow in an owner session, not a general remote command API. The one host change a release makes is the
+connector's build, through a fixed file protocol ([connector-upgrade-v1](../contracts/connector-upgrade-v1/README.md)):
+the daemon may only ask for its image's pinned build in a directory it owns; root's helper on the host decides
+(monotonic versions, an attempt budget, its own health gate), and keeps the build only after the release's own polls
+came through it.

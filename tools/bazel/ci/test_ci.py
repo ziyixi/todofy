@@ -10,11 +10,13 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
 import plan
+import repository_cache
 import run as runner
 
 
@@ -237,6 +239,7 @@ class GroupsTest(unittest.TestCase):
                     patch.object(runner, "collect_garbage"),
                     patch.object(runner.Path, "home", return_value=Path(temporary)),
                 ):
+                    run.return_value.returncode = 0
                     runner.main(["--plan", str(path), "--group", "workerd-2", *flags])
                 test, shutdown = (call.args[0] for call in run.call_args_list)
                 self.assertEqual(test[:2], ["bazel", "test"])
@@ -250,6 +253,94 @@ class GroupsTest(unittest.TestCase):
             ):
                 runner.main(["--plan", str(path), "--group", "node", "--keep-going"])
             run.assert_not_called()
+
+
+class BoundReportTest(unittest.TestCase):
+    """run.py prints what executed bounded tests measured, so the weekly CI health run sees a test near its bound."""
+
+    @staticmethod
+    def outputs(directory, name, lines, zipped=False):
+        text = "".join(json.dumps(line) + "\n" for line in lines) + "not json\n"
+        if not zipped:
+            path = Path(directory) / name / "bounds.jsonl"
+            path.parent.mkdir()
+            path.write_text(text)
+            return [("test.outputs/bounds.jsonl", path.as_uri()), ("test.outputs/other.txt", path.as_uri())]
+        path = Path(directory) / f"{name}.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("bounds.jsonl", text)
+            archive.writestr("other.txt", "x")
+        return [("test.outputs__outputs.zip", path.as_uri())]
+
+    @staticmethod
+    def result(label, outputs=(), duration="1.5s", **cached):
+        actions = [{"name": "test.log", "uri": "file:///nowhere/test.log"}]
+        actions += [{"name": name, "uri": uri} for name, uri in outputs]
+        return {
+            "id": {"testResult": {"label": label, "run": 1, "shard": 1, "attempt": 1}},
+            "testResult": {
+                "status": "PASSED",
+                "testAttemptDuration": duration,
+                "testActionOutput": actions,
+                "executionInfo": {"cachedRemotely": cached.pop("remote", False)},
+                "cachedLocally": cached.pop("local", False),
+            },
+        }
+
+    @staticmethod
+    def completed(label, timeout):
+        return {"id": {"targetCompleted": {"label": label}}, "completed": {"success": True, "testTimeout": timeout}}
+
+    def test_executed_bounds_are_printed_and_near_ones_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            measured = [
+                {"name": "first request", "value": 9.5, "bound": 10, "unit": "reference ms"},
+                {"name": "warm median", "value": 1.25, "bound": 5, "unit": "reference ms"},
+                {"name": "over", "value": 12, "bound": 10},
+                {"name": "no bound", "value": 1, "bound": 0},
+                {"value": 1, "bound": 2},
+            ]
+            events = [
+                self.result("//a:cpu_test", self.outputs(directory, "a", measured)),
+                self.result("//z:zipped_test", self.outputs(directory, "z", measured[:1], zipped=True)),
+                self.result("//b:cached_test", self.outputs(directory, "b", measured), local=True),
+                self.result("//c:remote_test", self.outputs(directory, "c", measured), remote=True),
+                self.result("//d:missing_test", [("test.outputs/bounds.jsonl", Path(directory, "gone").as_uri())]),
+                self.result("//e:plain_test"),
+            ]
+            self.assertEqual(
+                runner.bound_report(events),
+                [
+                    "TEST_BOUND_NEAR //a:cpu_test 95% 9.50/10.00 reference ms: first request",
+                    "TEST_BOUND //a:cpu_test 25% 1.25/5.00 reference ms: warm median",
+                    "TEST_BOUND_NEAR //a:cpu_test 120% 12.00/10.00: over",
+                    "TEST_BOUND_NEAR //z:zipped_test 95% 9.50/10.00 reference ms: first request",
+                ],
+            )
+
+    def test_an_attempt_near_its_bazel_timeout_is_printed(self):
+        events = [
+            self.completed("//a:slow_test", "300s"),
+            self.completed("//a:quick_test", "300s"),
+            self.completed("//a:cached_test", "60s"),
+            self.result("//a:slow_test", duration="285.2s"),
+            self.result("//a:quick_test", duration="12s"),
+            self.result("//a:cached_test", duration="59s", local=True),
+            self.result("//a:unknown_test", duration="900s"),
+        ]
+        self.assertEqual(runner.bound_report(events), ["TEST_NEAR_TIMEOUT //a:slow_test 95% 285/300 s"])
+
+    def test_events_file_lines_that_are_not_events_are_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.json"
+            self.assertEqual(runner.read_events(path), [])
+            path.write_text('{"id": {}}\n[1]\nnot json\n{"id": {"x": 1}}\n')
+            self.assertEqual(runner.read_events(path), [{"id": {}}, {"id": {"x": 1}}])
+
+    def test_the_command_writes_build_events_only_when_asked(self):
+        self.assertFalse(any("build_event" in arg for arg in runner.command("bazel", "cpu", "t", Path("/c"))))
+        command = runner.command("bazel", "cpu", "t", Path("/c"), events="/tmp/events.json")
+        self.assertIn("--build_event_json_file=/tmp/events.json", command)
 
 
 class MainAlwaysTest(unittest.TestCase):
@@ -1590,6 +1681,344 @@ class VerifiedPlanTest(unittest.TestCase):
                 ):
                     plan.main()
                 self.assertEqual(raised.exception.code, 2)
+
+
+class RepositoryCacheTest(unittest.TestCase):
+    """Main saves only the downloaded archives its planning run read, never extracted copies or older versions."""
+
+    @staticmethod
+    def archive(cache, digest, *, mtime, size=8):
+        entry = cache / "content_addressable" / "sha256" / digest
+        entry.mkdir(parents=True)
+        (entry / "file").write_bytes(b"x" * size)
+        (entry / f"id-{digest}").write_bytes(b"")
+        os.utime(entry / "file", (mtime, mtime))
+        return entry
+
+    def test_start_drops_extracted_copies_and_prune_keeps_only_read_archives(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "repository"
+            stamp = Path(directory) / "stamp" / "restored"
+            old = self.archive(cache, "a" * 64, mtime=1_000, size=3 * 1024 * 1024)
+            (cache / "contents" / "b" / "uuid").mkdir(parents=True)
+            repository_cache.start(cache, stamp)
+            self.assertFalse((cache / "contents").exists())
+            os.utime(stamp, (2_000, 2_000))
+            read = self.archive(cache, "c" * 64, mtime=1_000, size=2 * 1024 * 1024)
+            os.utime(read / "file", (2_000, 2_000))  # Bazel refreshes an archive it reads
+            fresh = self.archive(cache, "d" * 64, mtime=3_000)  # downloaded during the run
+            missing = self.archive(cache, "e" * 64, mtime=3_000)
+            (missing / "file").unlink()  # an alias without its archive
+            (cache / "contents" / "f").mkdir(parents=True)  # Bazel extracted again during the run
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue(), "REPOSITORY_CACHE_PRUNE kept=2 kept_mib=2 removed=2 removed_mib=3\n")
+            self.assertEqual(repository_cache.entries(cache), [read, fresh])
+            self.assertFalse(old.exists())
+            self.assertFalse((cache / "contents").exists())
+
+    def test_prune_removes_nothing_without_a_stamp_or_a_read_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "repository"
+            stamp = Path(directory) / "restored"
+            entry = self.archive(cache, "a" * 64, mtime=1_000)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+                stamp.write_bytes(b"")
+                os.utime(stamp, (2_000, 2_000))
+                repository_cache.main(["prune", "--cache", str(cache), "--stamp", str(stamp)])
+            self.assertTrue(entry.exists())
+            self.assertEqual(
+                re.findall(r"REPOSITORY_CACHE_PRUNE_SKIPPED: [a-z ',]+", output.getvalue()),
+                [
+                    "REPOSITORY_CACHE_PRUNE_SKIPPED: the run's start stamp is missing",
+                    "REPOSITORY_CACHE_PRUNE_SKIPPED: the run read no archive, so nothing was removed",
+                ],
+            )
+            self.assertEqual(repository_cache.entries(Path(directory) / "absent"), [])
+
+
+class IncrementalPlanTest(unittest.TestCase):
+    """A branch push with a verified ancestor runs only the leaves affected both since its base and since that
+    ancestor; releases, recipes and main_always keep the full selection, so main may still reuse the plan."""
+
+    ANCESTOR = "a" * 40
+    BASE = VerifiedPlanTest.BASE
+    TREE = VerifiedPlanTest.TREE
+    CATALOG = VerifiedPlanTest.CATALOG
+    RECIPES = VerifiedPlanTest.RECIPES
+
+    def run_plan(self, *extra, since=None, raised=None):
+        selected = {
+            "//tasks:unit_test",
+            "//tasks:clock_test",
+            "//tasks:bound_test",
+            "//tasks:runtime_test",
+            "//platform:image_test",
+            "//tasks:release",
+            "//platform:release",
+        }
+
+        def affected(base, *args, **kwargs):
+            if base == self.BASE:
+                return set(selected), "native TD"
+            if raised is not None:
+                raise raised
+            return set(since), "native TD"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output), *extra]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(
+                    plan,
+                    "check_scope",
+                    return_value=(["//platform:check", "//tasks:check"], "q", VerifiedPlanTest.xml()),
+                ),
+                patch.object(plan, "release_scope", return_value=self.CATALOG),
+                patch.object(plan, "recipe_scope", return_value=self.RECIPES),
+                patch.object(plan, "release_all", return_value=False),
+                patch.object(plan, "baseline_targets", return_value={"//tasks:unit_test"}) as before,
+                patch.object(plan, "affected_targets", side_effect=affected) as compared,
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                plan.main()
+            return json.loads(output.read_text()), compared, before, stdout.getvalue()
+
+    def test_only_leaves_affected_since_the_ancestor_run_and_the_full_releases(self):
+        full, _, _, _ = self.run_plan()
+        # Main's merge touched the clock test and the platform image; the branch's own changes touched the rest.
+        result, compared, before, _ = self.run_plan(
+            "--verified-ancestor", self.ANCESTOR, since={"//tasks:clock_test", "//platform:image_test"}
+        )
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.ANCESTOR])
+        # The ancestor comparison covers the test leaves only (releases keep the full selection) at that commit.
+        self.assertEqual(
+            compared.call_args_list[1].kwargs["candidates"], {label for label, _, _ in VerifiedPlanTest.LEAVES}
+        )
+        self.assertEqual(before.call_args_list[1].args[0], self.ANCESTOR)
+        self.assertIs(before.call_args_list[1].args[3], False)
+        self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node": ["//tasks:clock_test"]})
+        self.assertEqual(
+            {key: result[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
+            {key: full[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
+        )
+        self.assertEqual(result["selector"], "native TD; " + plan.INCREMENTAL_NOTE.format(ancestor=self.ANCESTOR))
+        # Nothing affected since the ancestor: no check group, the releases unchanged.
+        empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
+        self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
+
+    def test_a_failed_ancestor_comparison_runs_every_affected_leaf(self):
+        full, _, _, _ = self.run_plan()
+        result, _, _, stdout = self.run_plan(
+            "--verified-ancestor", self.ANCESTOR, raised=subprocess.CalledProcessError(1, "target-determinator")
+        )
+        self.assertEqual(result["groups"], full["groups"])
+        self.assertEqual(result["selector"], "native TD")
+        self.assertIn(plan.INCREMENTAL_FALLBACK, stdout)
+
+    def test_the_ancestor_takes_a_commit_for_a_branch_push_plan_only(self):
+        for extra in (
+            ["--base", self.BASE, "--release-input-query", "--verified-ancestor", "HEAD~1"],
+            ["--release-input-query", "--verified-ancestor", self.ANCESTOR],
+            ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-ancestor", self.ANCESTOR],
+        ):
+            with (
+                self.subTest(extra=extra),
+                patch.object(sys, "argv", ["plan.py", "--output", "/dev/null", *extra]),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                plan.main()
+            self.assertEqual(stopped.exception.code, 2)
+
+
+class MergedPlanTest(unittest.TestCase):
+    """Merged scope on a main push: each merged pull request's green run proved its leaves at its head, so a leaf
+    whose inputs are the same there as here drops out; main_always leaves and releases always stay."""
+
+    BASE = VerifiedPlanTest.BASE
+    TREE = VerifiedPlanTest.TREE
+    NEWER = "1" * 40
+    OLDER = "2" * 40
+    SELECTED = frozenset(
+        {
+            "//tasks:unit_test",
+            "//tasks:clock_test",
+            "//tasks:bound_test",
+            "//tasks:runtime_test",
+            "//platform:image_test",
+            "//tasks:release",
+            "//platform:release",
+        }
+    )
+
+    def head(self, head, groups, run_id="71"):
+        return {"head": head, "run_id": run_id, "plan": VerifiedPlanTest().branch_plan(tree="e" * 40, groups=groups)}
+
+    def heads(self):
+        return [
+            self.head(
+                self.NEWER,
+                {
+                    "cpu": ["//tasks:bound_test"],
+                    "node": ["//tasks:clock_test", "//tasks:unit_test"],
+                    "workerd-1": ["//tasks:runtime_test"],
+                },
+            ),
+            self.head(self.OLDER, {"workerd-1": ["//tasks:runtime_test"]}, "72"),
+        ]
+
+    def run_plan(self, heads, *extra, changed=None, raised=None):
+        changed = changed or {}
+
+        def affected(base, *args, candidates, before):
+            if base == self.BASE:
+                return set(self.SELECTED), "native TD"
+            if raised is not None:
+                raise raised
+            return set(changed.get(base, set())) & candidates, "native TD"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            merged_path = Path(temporary) / "verified-plan.json"
+            merged_path.write_text(json.dumps(heads) if not isinstance(heads, str) else heads)
+            argv = [
+                "plan.py",
+                "--base",
+                self.BASE,
+                "--release-input-query",
+                "--output",
+                str(output),
+                "--merged-plans",
+                str(merged_path),
+                *extra,
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(
+                    plan,
+                    "check_scope",
+                    return_value=(["//platform:check", "//tasks:check"], "q", VerifiedPlanTest.xml()),
+                ),
+                patch.object(plan, "release_scope", return_value=VerifiedPlanTest.CATALOG),
+                patch.object(plan, "recipe_scope", return_value=VerifiedPlanTest.RECIPES),
+                patch.object(plan, "release_all", return_value=False),
+                patch.object(plan, "baseline_targets", return_value={"//tasks:unit_test"}) as before,
+                patch.object(plan, "affected_targets", side_effect=affected) as compared,
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                plan.main()
+            return json.loads(output.read_text()), compared, before, stdout.getvalue()
+
+    def test_each_head_drops_the_leaves_its_run_proved_at_unchanged_inputs(self):
+        # The newer head's run proved the unit and runtime tests; the runtime test's inputs changed since that head
+        # (an older pull request merged after it branched), but not since the older head, whose run proved it too.
+        result, compared, before, stdout = self.run_plan(
+            self.heads(), changed={self.NEWER: {"//tasks:runtime_test"}, self.OLDER: set()}
+        )
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.NEWER, self.OLDER])
+        # Each head compares only the leaves still left that its run checked, main_always ones excepted, and those
+        # labels exist at the head (its plan listed them), so no baseline query runs for it.
+        self.assertEqual(
+            [(call.kwargs["candidates"], call.kwargs["before"]) for call in compared.call_args_list[1:]],
+            [
+                ({"//tasks:unit_test", "//tasks:runtime_test"}, {"//tasks:unit_test", "//tasks:runtime_test"}),
+                ({"//tasks:runtime_test"}, {"//tasks:runtime_test"}),
+            ],
+        )
+        self.assertEqual([call.args[0] for call in before.call_args_list], [self.BASE])
+        self.assertEqual(
+            result["groups"],
+            {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+        )
+        self.assertEqual([item["app"] for item in result["releases"]], ["platform", "tasks"])
+        self.assertEqual(result["main_always"], ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"])
+        self.assertEqual(result["selector"], "native TD; " + plan.MERGED_NOTE)
+        self.assertEqual(
+            [line for line in stdout.splitlines() if line.startswith(plan.MERGED_PREFIX)],
+            [
+                f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=1 comparison=compared",
+                f"MERGED_REUSE head={self.OLDER} run=72 proven=1 dropped=1 comparison=compared",
+            ],
+        )
+
+    def test_a_failed_comparison_or_nothing_proven_keeps_the_leaves(self):
+        full = {"container", "cpu", "node", "workerd-1"}
+        result, compared, _, stdout = self.run_plan(
+            self.heads(), raised=subprocess.CalledProcessError(1, "target-determinator")
+        )
+        self.assertEqual(set(result["groups"]), full)
+        self.assertIn("//tasks:unit_test", result["groups"]["node"])
+        self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=0 comparison=failed", stdout)
+        # A head whose run checked none of the leaves left compares nothing.
+        result, compared, _, stdout = self.run_plan([self.head(self.NEWER, {"cpu": ["//tasks:bound_test"]})])
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE])
+        self.assertEqual(set(result["groups"]), full)
+        self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=0 dropped=0 comparison=compared", stdout)
+
+    def test_the_merged_heads_are_checked_before_any_bazel_work(self):
+        good = self.heads()
+        for name, heads in {
+            "not a list": json.dumps(good[0]),
+            "empty": "[]",
+            "too many": json.dumps(good * 3),
+            "short head": json.dumps([{**good[0], "head": "1" * 12}]),
+            "run not numeric": json.dumps([{**good[0], "run_id": "run"}]),
+            "extra key": json.dumps([{**good[0], "url": "u"}]),
+            "not a push plan": json.dumps([{**good[0], "plan": {"tree": "e" * 40}}]),
+        }.items():
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                self.run_plan(heads)
+
+    def test_merged_scope_is_its_own_main_push_scope(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            path.write_text(json.dumps(self.heads()))
+            for extra in (
+                ["--base", self.BASE, "--merged-plans", str(path)],
+                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--merged-plans", str(path)],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--merged-plans",
+                    str(path),
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "partial",
+                ],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--merged-plans",
+                    str(path),
+                    "--verified-ancestor",
+                    "a" * 40,
+                ],
+            ):
+                with (
+                    self.subTest(extra=extra),
+                    patch.object(sys, "argv", ["plan.py", "--output", "/dev/null", *extra]),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    plan.main()
+                self.assertEqual(stopped.exception.code, 2)
 
 
 if __name__ == "__main__":

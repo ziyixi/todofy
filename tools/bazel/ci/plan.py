@@ -11,7 +11,7 @@ import statistics
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 ROOTS_QUERY = 'visible(//:package.json, filter(":check$", //...))'
@@ -47,6 +47,20 @@ TD_VERSION = "target-determinator v0.34.0"
 VERIFIED_SCOPES = ("full", "partial")
 FULL_SCOPE_SELECTOR = "verified branch plan of this tree and base (full scope)"
 PARTIAL_SCOPE_NOTE = "leaves the verified branch run checked are not rerun (partial scope)"
+# A branch push with a verified ancestor (`releases.py baseline`): leaves affected since the base but not since that
+# ancestor have the inputs its green run checked.
+INCREMENTAL_NOTE = "only leaves also affected since the verified ancestor {ancestor} (incremental)"
+INCREMENTAL_FALLBACK = (
+    "INCREMENTAL_FALLBACK: the comparison with the verified ancestor failed; every affected leaf runs"
+)
+# Merged scope on a main push (`releases.py baseline`): no green branch run has this tree, but pull requests merged
+# since the base have one at their heads, newest first. A leaf such a run checked whose inputs are the same at that
+# head as here (Target Determinator from the head, over those leaves only) needs no new run; main_always leaves and
+# releases always stay. A failed comparison keeps that head's leaves.
+MERGED_LIMIT = 4
+MERGED_NOTE = "leaves the merged pull requests' green runs checked at the same inputs are not rerun (merged scope)"
+MERGED_PREFIX = "MERGED_REUSE "
+MERGED_KEYS = {"head", "run_id", "plan"}
 # The fast lane: full scope whose plan reruns and releases nothing on main, planned without Bazel (`releases.py
 # baseline` decides it before any Bazel step). Each code names the first thing that keeps a verified plan out of it.
 FAST_LANE_REFUSALS = (
@@ -300,6 +314,59 @@ def unproven_leaves(selected: set[str], verified: dict, tree: str, main_always: 
         raise ValueError("The verified branch plan has another code tree")
     proven = {label for group in verified["groups"].values() for label in group}
     return selected - (proven - set(main_always))
+
+
+def merged_plans(path: Path) -> list[dict]:
+    """Merged scope's heads as `releases.py baseline` wrote them, refused unless each has a push plan."""
+    heads = json.loads(path.read_text(encoding="utf-8"))
+    if not (
+        isinstance(heads, list)
+        and 0 < len(heads) <= MERGED_LIMIT
+        and all(
+            isinstance(head, dict)
+            and set(head) == MERGED_KEYS
+            and isinstance(head["head"], str)
+            and OBJECT_ID.fullmatch(head["head"])
+            and isinstance(head["run_id"], str)
+            and head["run_id"].isdigit()
+            for head in heads
+        )
+    ):
+        raise ValueError("The merged heads are not a list of verified heads")
+    for head in heads:
+        verified_document(head["plan"])
+    return heads
+
+
+def merged_leaves(
+    leaves: set[str],
+    heads: list[dict],
+    main_always: Iterable[str],
+    changed_since: Callable[[str, set[str]], set[str]],
+) -> set[str]:
+    """Merged scope: drop each leaf a merged head's green run checked whose inputs are unchanged since that head.
+
+    Heads go newest first, each over the leaves still left that its plan checked, main_always ones excepted;
+    `changed_since(head, labels)` names those whose inputs differ here (Target Determinator). One MERGED_REUSE line per
+    head; a failed comparison keeps that head's leaves.
+    """
+    rerun = set(main_always)
+    for head in heads:
+        checked = {label for group in head["plan"]["groups"].values() for label in group}
+        proven = (leaves & checked) - rerun
+        outcome = "compared"
+        dropped: set[str] = set()
+        if proven:
+            try:
+                dropped = proven - changed_since(head["head"], proven)
+            except Exception:  # noqa: BLE001 - only the saving is lost: that head's leaves run.
+                outcome = "failed"
+        leaves = leaves - dropped
+        print(
+            f"{MERGED_PREFIX}head={head['head']} run={head['run_id']} proven={len(proven)} dropped={len(dropped)}"
+            f" comparison={outcome}"
+        )
+    return leaves
 
 
 def write_plan(path: Path, plan: dict) -> None:
@@ -661,6 +728,17 @@ def main() -> None:
         help="full: rerun only the verified plan's main_always leaves; partial: drop the leaves it checked",
     )
     parser.add_argument(
+        "--verified-ancestor",
+        default="",
+        help="A branch push: an ancestor commit whose code tree has a green branch run (releases.py baseline); run"
+        " only the leaves affected both since the base and since it",
+    )
+    parser.add_argument(
+        "--merged-plans",
+        type=Path,
+        help="Merged scope on a main push: the merged pull requests' heads, runs and plans releases.py verified",
+    )
+    parser.add_argument(
         "--fast-lane",
         action="store_true",
         help="full scope that reruns and releases nothing (releases.py baseline decided it): planned without Bazel",
@@ -672,10 +750,22 @@ def main() -> None:
         parser.error("release comparison requires an explicit cumulative --base")
     if (args.verified_plan is None) != (args.verified_scope is None):
         parser.error("--verified-plan and --verified-scope go together")
-    if args.verified_plan is not None and (args.app or args.resume_vps_release or args.release_input_query is None):
+    if (args.verified_plan is not None or args.merged_plans is not None) and (
+        args.app or args.resume_vps_release or args.release_input_query is None
+    ):
         parser.error("a verified branch plan applies only to a push plan with the release catalog")
+    if args.merged_plans is not None and (args.verified_plan is not None or args.verified_ancestor):
+        parser.error("--merged-plans is its own scope, without --verified-plan or --verified-ancestor")
     if args.app and args.release_input_query is None:
         parser.error("--app requires the release catalog from --release-input-query")
+    if args.verified_ancestor and (
+        not OBJECT_ID.fullmatch(args.verified_ancestor)
+        or args.verified_plan is not None
+        or args.app
+        or args.resume_vps_release
+        or args.base is None
+    ):
+        parser.error("--verified-ancestor takes a commit ID, for a branch push plan with an explicit --base")
     if args.resume_vps_release and args.app not in {
         "newsletter",
         "platform",
@@ -684,6 +774,7 @@ def main() -> None:
         parser.error("--resume-vps-release requires one VPS application")
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
+    merged = merged_plans(args.merged_plans) if args.merged_plans else None
     base, reason = (args.base, "explicit baseline") if args.base is not None else baseline()
     if args.fast_lane and verified is not None:
         # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
@@ -741,6 +832,37 @@ def main() -> None:
     if verified is not None:
         leaves = unproven_leaves(selected, verified, tree, main_always)
         selector += "; " + PARTIAL_SCOPE_NOTE
+    if merged is not None:
+        leaves = merged_leaves(
+            leaves,
+            merged,
+            main_always,
+            lambda head, labels: affected_targets(
+                head,
+                args.bazel,
+                args.determinator,
+                args.bazel_startup_option,
+                candidates=labels,
+                before=labels,
+            )[0],
+        )
+        selector += "; " + MERGED_NOTE
+    if args.verified_ancestor:
+        # Releases, recipes and main_always keep the full selection: main may reuse this plan as its own.
+        try:
+            since, _ = affected_targets(
+                args.verified_ancestor,
+                args.bazel,
+                args.determinator,
+                args.bazel_startup_option,
+                candidates=candidates,
+                before=baseline_targets(args.verified_ancestor, args.bazel, args.bazel_startup_option, False),
+            )
+        except Exception:  # noqa: BLE001 - only the saving is lost: every affected leaf runs.
+            print(INCREMENTAL_FALLBACK)
+        else:
+            leaves = leaves & since
+            selector += "; " + INCREMENTAL_NOTE.format(ancestor=args.verified_ancestor)
     groups = target_groups(xml, leaves)
     write_plan(
         args.output,

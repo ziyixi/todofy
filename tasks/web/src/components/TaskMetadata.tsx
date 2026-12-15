@@ -4,7 +4,7 @@ import { dateLabel } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
 import { planningDraft, TASK_OPTIONS } from '../task-planning';
 import { scheduledTime } from '../task-schedule';
-import { dateTone, TONE_COLOR } from '../ui-spec';
+import { dateTone, minutesLabel, TONE_COLOR } from '../ui-spec';
 import './task-metadata.css';
 
 const stages: Record<string, string> = {
@@ -81,7 +81,7 @@ export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Ca
       {task.durationMinutes > 0 && (
         <span>
           <Timer size={12} />
-          {task.durationMinutes}m
+          {minutesLabel(task.durationMinutes)}
         </span>
       )}
       <span className="task-native-properties" title={text ? `Task properties: ${text}` : undefined}>

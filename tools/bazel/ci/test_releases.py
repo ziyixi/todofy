@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from functools import partial
+from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
@@ -1723,7 +1724,7 @@ class VerifiedPlanTests(unittest.TestCase):
         )
         self.assertEqual(documents, {})
 
-    def run_main(self, env, decision, document=None, argv=("baseline", "--shadow")):
+    def run_main(self, env, decision, document=None, argv=("baseline", "--shadow"), merged=None):
         def decide(*args, get, download, documents=None):
             if documents is not None and document is not None:
                 documents[decision["run_id"]] = document
@@ -1740,6 +1741,7 @@ class VerifiedPlanTests(unittest.TestCase):
                 mock.patch.object(releases, "reusable_private_check", return_value=False),
                 mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
                 mock.patch.object(releases, "reuse_decision", side_effect=decide) as called,
+                mock.patch.object(releases, "merged_decision", return_value=merged) as self.merged_lookup,
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 releases.main([*argv, "--verified-plan", target])
@@ -1773,6 +1775,48 @@ class VerifiedPlanTests(unittest.TestCase):
     def test_a_reuse_decision_without_its_plan_stops_the_step(self):
         with self.assertRaisesRegex(RuntimeError, "no verified plan"):
             self.run_main(MAIN_PUSH, FULL, None)
+
+    def test_merged_scope_writes_every_head_with_its_run_and_plan(self):
+        """Only a tree-mode main push without a green run of its tree looks for merged scope; the plan step then
+        reads each head, newest first, with the run and plan that proved it."""
+        heads = [
+            {"head": "1" * 40, "run_id": "71", "run_url": "https://github.com/o/r/actions/runs/71", "plan": plan()},
+            {"head": "2" * 40, "run_id": "72", "run_url": "https://github.com/o/r/actions/runs/72", "plan": plan()},
+        ]
+        merged = {
+            "scope": "merged",
+            "reason": releases.MERGED_ONTO_NEWER_MAIN,
+            "run_id": "71",
+            "run_url": heads[0]["run_url"],
+            "branch_head_sha": "1" * 40,
+            "private_check": False,
+            "merged": heads,
+        }
+        for reason in ("NO_GREEN_TREE_RUN", "NO_USABLE_PLAN"):
+            with self.subTest(reason=reason):
+                written, _ = self.run_main(MAIN_PUSH, releases.not_reused(reason), merged=merged)
+                self.merged_lookup.assert_called_once_with(mock.ANY, MAIN_BASE)
+                self.assertEqual(written, [{key: head[key] for key in ("head", "run_id", "plan")} for head in heads])
+        # A lookup that found nothing keeps scope none; a failed tree lookup, a tree decision, sha mode and a branch
+        # never look.
+        written, _ = self.run_main(MAIN_PUSH, releases.not_reused("NO_GREEN_TREE_RUN"), merged=None)
+        self.assertIsNone(written)
+        for env, decision in (
+            (MAIN_PUSH, releases.not_reused(REUSE_LOOKUP_FAILED)),
+            (MAIN_PUSH, {**PARTIAL, "run_id": "50"}),
+            ({**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, releases.not_reused("NO_GREEN_TREE_RUN")),
+            (BRANCH_PUSH, releases.not_reused("NO_GREEN_TREE_RUN")),
+        ):
+            with self.subTest(env=env.get("CI_REUSE_MODE", env["GITHUB_REF"]), reason=decision["reason"]):
+                self.run_main(env, decision, plan(), merged=merged)
+                self.merged_lookup.assert_not_called()
+
+    def test_a_merged_decision_without_its_heads_stops_the_step(self):
+        values = {"reuse_scope": "merged", "reuse_run_id": "71"}
+        head = {"head": "1" * 40, "run_id": "70", "run_url": "", "plan": plan()}
+        for merged in ((), [head]):
+            with self.subTest(merged=merged), self.assertRaisesRegex(RuntimeError, "no verified heads"):
+                releases.write_verified_plan(Path(os.devnull), values, {}, merged)
 
     def test_an_invalid_mode_stops_with_the_fixed_code_and_never_echoes_the_value(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1943,12 +1987,14 @@ class FastLaneTests(unittest.TestCase):
                     self.assertIsNone(verified)
                 else:
                     # The released outputs keep their values and order whatever the fast lane decides.
-                    self.assertEqual(written[:-1], previous)
+                    self.assertEqual(written[:-2], previous)
                     self.assertEqual(verified, EMPTY_FULL_PLAN)
-                self.assertEqual(written[-1], "fast_lane=" + fast)
+                self.assertEqual(written[-2:], ["fast_lane=" + fast, "verified_ancestor="])
                 self.assertEqual(
-                    [line.split("=", 1)[0] for line in written], [*BaselineCommandTests.EXPECTED_KEYS, "fast_lane"]
+                    [line.split("=", 1)[0] for line in written],
+                    [*BaselineCommandTests.EXPECTED_KEYS, "fast_lane", "verified_ancestor"],
                 )
+                self.assertIn("INCREMENTAL none reason=NOT_BRANCH_PUSH", stdout.splitlines())
                 lines = [line for line in stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")]
                 self.assertEqual(len(lines), 1)
                 self.assertRegex(lines[0], r"^REUSE_FAST_LANE=(true|false reason=[A-Z_]+)$")
@@ -2014,12 +2060,310 @@ class FastLaneTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with open(output, encoding="utf-8") as handle:
                 written = handle.read().splitlines()
-        self.assertEqual(written[-1], "fast_lane=false")
+        self.assertEqual(written[-2:], ["fast_lane=false", "verified_ancestor="])
         self.assertIn("reuse_scope=none", written)
         self.assertEqual(
             [line for line in result.stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")],
             ["REUSE_FAST_LANE=false reason=NOT_MAIN_PUSH"],
         )
+        # Outside a Git checkout the ancestry cannot be read: a full plan, never a failed step.
+        self.assertIn("INCREMENTAL none reason=LOOKUP_FAILED", result.stdout.splitlines())
+
+
+class VerifiedAncestorTests(unittest.TestCase):
+    """A branch push names the nearest first-parent ancestor, off main, whose tree has a green run with a push plan."""
+
+    COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40, "3" * 40, "4" * 40, "5" * 40]
+
+    def find(self, env=BRANCH_PUSH, *, green=None, documents=None, commits=None, runs_error=None):
+        green = green or {}
+        documents = documents or {}
+        listed = "\n".join(self.COMMITS if commits is None else commits) + "\n"
+
+        def git(command, **kwargs):
+            self.assertEqual(
+                command,
+                [
+                    "git",
+                    "rev-list",
+                    "--first-parent",
+                    "--max-count=20",
+                    env["GITHUB_SHA"] + "^",
+                    "--not",
+                    "origin/main",
+                ],
+            )
+            return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
+
+        def runs(repository, run_id, tree, get):
+            self.assertEqual((repository, run_id, get), (REPOSITORY, CURRENT, "get"))
+            if runs_error is not None:
+                raise runs_error
+            return [{"id": tree[:2], "plan_artifact": "artifact-" + tree[:2]}] if tree in green else []
+
+        with (
+            mock.patch.object(releases.subprocess, "run", side_effect=git),
+            mock.patch.object(releases, "source_tree", side_effect=lambda commit: "c" + commit[1:]),
+            mock.patch.object(releases, "green_branch_runs", side_effect=runs) as listed_runs,
+            mock.patch.object(
+                releases, "branch_plan", side_effect=lambda repository, artifact, download: documents[artifact]
+            ),
+        ):
+            found = releases.verified_ancestor(
+                {**env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT}, "get", "download"
+            )
+        return found, listed_runs
+
+    def test_the_nearest_green_ancestor_with_a_push_plan(self):
+        second = "c" + "2" * 39
+        third = "c" + "3" * 39
+        (commit, reason), listed = self.find(
+            green={second, third},
+            documents={
+                "artifact-c2": {"not": "a plan"},
+                "artifact-c3": plan(tree=third, check_roots=[], release_catalog=[], recipes=[]),
+            },
+        )
+        self.assertEqual((commit, reason), ("3" * 40, "run=c3"))
+        self.assertEqual([call.args[2] for call in listed.call_args_list], ["c" + "1" * 39, second, third])
+
+    def test_no_ancestor_means_a_full_plan(self):
+        third = "c" + "3" * 39
+        cases = {
+            "main push": ({"env": MAIN_PUSH}, ("", "NOT_BRANCH_PUSH")),
+            "dispatch": ({"env": {**BRANCH_PUSH, "GITHUB_EVENT_NAME": "workflow_dispatch"}}, ("", "NOT_BRANCH_PUSH")),
+            "first push": ({"commits": []}, ("", "NO_BRANCH_ANCESTOR")),
+            "none green": ({}, ("", "NO_GREEN_ANCESTOR")),
+            "another tree's plan": (
+                {
+                    "green": {third},
+                    "documents": {"artifact-c3": plan(tree="e" * 40, check_roots=[], release_catalog=[], recipes=[])},
+                },
+                ("", "NO_GREEN_ANCESTOR"),
+            ),
+            "lookup failed": ({"runs_error": urllib.error.URLError("down")}, ("", "LOOKUP_FAILED")),
+        }
+        for name, (arguments, expected) in cases.items():
+            with self.subTest(case=name):
+                found, _ = self.find(**arguments)
+                self.assertEqual(found, expected)
+
+    def test_only_the_nearest_four_ancestors_are_read(self):
+        fifth = "c" + "5" * 39
+        found, listed = self.find(
+            green={fifth}, documents={"artifact-c5": plan(tree=fifth, check_roots=[], release_catalog=[], recipes=[])}
+        )
+        self.assertEqual(found, ("", "NO_GREEN_ANCESTOR"))
+        self.assertEqual(listed.call_count, releases.INCREMENTAL_COMMITS)
+
+
+class MergedScopeTests(unittest.TestCase):
+    """A main push without a green run of its tree reads the pull requests merged since its base for green runs at
+    their heads (merged scope); every doubt only leaves a head out."""
+
+    COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40, "3" * 40, "4" * 40]
+
+    @staticmethod
+    def pull(commit, number, head, *, base="main", merged_at="2026-12-15T07:00:00Z"):
+        return {
+            "number": number,
+            "merge_commit_sha": commit,
+            "merged_at": merged_at,
+            "base": {"ref": base},
+            "head": {"sha": head},
+        }
+
+    def lookup(self, pulls, *, green, documents, fetched=None, failing=None):
+        """merged_heads over COMMITS: `pulls` answers each commit's associated pull requests, `green` maps a head's
+        tree to its runs' plan artifacts, `documents` maps artifacts to plans, `fetched` lists the heads git has."""
+        reads = []
+
+        def get(path):
+            reads.append(path)
+            commit = path.removeprefix(f"/repos/{REPOSITORY}/commits/").removesuffix("/pulls")
+            if commit == failing:
+                raise urllib.error.URLError("synthetic")
+            return pulls.get(commit, [])
+
+        def runs(repository, run_id, tree, get_):
+            self.assertEqual((repository, run_id, get_), (REPOSITORY, CURRENT, get))
+            return [
+                {"id": artifact[-2:], "url": "u" + artifact[-2:], "plan_artifact": artifact}
+                for artifact in green.get(tree, [])
+            ]
+
+        def fetch(number, head):
+            fetches.append((number, head))
+            return fetched is None or head in fetched
+
+        fetches = []
+        with (
+            mock.patch.object(releases, "tree_of", side_effect=lambda repository, head, get_: "c" + head[1:]),
+            mock.patch.object(releases, "green_branch_runs", side_effect=runs),
+            mock.patch.object(
+                releases, "branch_plan", side_effect=lambda repository, artifact, download: documents[artifact]
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+        ):
+            heads = releases.merged_heads(REPOSITORY, CURRENT, self.COMMITS, get=get, download="download", fetch=fetch)
+        return heads, reads, fetches, stdout.getvalue()
+
+    @staticmethod
+    def push_plan(tree):
+        return plan(tree=tree, check_roots=[], release_catalog=[], recipes=[])
+
+    def test_each_merged_pull_request_head_with_a_green_push_plan_newest_first(self):
+        first, second, fourth = "a" * 40, "b" * 40, "e" * 40
+        pulls = {
+            self.COMMITS[0]: [self.pull(self.COMMITS[0], 11, first)],
+            # A pull request whose head is also in another one's history: only the merge of this commit counts.
+            self.COMMITS[1]: [self.pull("9" * 40, 9, "9" * 40), self.pull(self.COMMITS[1], 12, second)],
+            # A direct push: no pull request merged it.
+            self.COMMITS[2]: [],
+            self.COMMITS[3]: [self.pull(self.COMMITS[3], 14, fourth)],
+        }
+        green = {"c" + first[1:]: ["artifact-01"], "c" + second[1:]: ["artifact-02", "artifact-03"]}
+        documents = {
+            "artifact-01": self.push_plan("c" + first[1:]),
+            # The newer run's plan is unreadable, so the older one of the same tree proves the head.
+            "artifact-02": {"not": "a plan"},
+            "artifact-03": self.push_plan("c" + second[1:]),
+        }
+        heads, reads, fetches, stdout = self.lookup(pulls, green=green, documents=documents)
+        self.assertEqual(
+            [(head["head"], head["run_id"], head["run_url"]) for head in heads],
+            [(first, "01", "u01"), (second, "03", "u03")],
+        )
+        self.assertEqual(heads[1]["plan"], documents["artifact-03"])
+        self.assertEqual(reads, [f"/repos/{REPOSITORY}/commits/{commit}/pulls" for commit in self.COMMITS])
+        self.assertEqual(fetches, [(11, first), (12, second)])
+        self.assertEqual(stdout, "MERGED_HEADS commits=4 heads=2 lookup=complete\n")
+
+    def test_doubtful_pull_requests_and_heads_are_left_out(self):
+        head = "a" * 40
+        tree = "c" + head[1:]
+        cases = {
+            "merged elsewhere": ({"base": "release"}, {tree: ["artifact-01"]}, None),
+            "not merged": ({"merged_at": None}, {tree: ["artifact-01"]}, None),
+            "no green run": ({}, {}, None),
+            "another tree's plan": ({}, {tree: ["artifact-09"]}, None),
+            "head not fetched": ({}, {tree: ["artifact-01"]}, set()),
+        }
+        documents = {"artifact-01": self.push_plan(tree), "artifact-09": self.push_plan("f" * 40)}
+        for name, (overrides, green, fetched) in cases.items():
+            with self.subTest(case=name):
+                pulls = {self.COMMITS[0]: [self.pull(self.COMMITS[0], 11, head, **overrides)]}
+                heads, _, _, _ = self.lookup(pulls, green=green, documents=documents, fetched=fetched)
+                self.assertEqual(heads, [])
+
+    def test_a_failed_read_keeps_the_heads_found_before_it(self):
+        first = "a" * 40
+        pulls = {self.COMMITS[0]: [self.pull(self.COMMITS[0], 11, first)]}
+        heads, reads, _, stdout = self.lookup(
+            pulls,
+            green={"c" + first[1:]: ["artifact-01"]},
+            documents={"artifact-01": self.push_plan("c" + first[1:])},
+            failing=self.COMMITS[1],
+        )
+        self.assertEqual([head["head"] for head in heads], [first])
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(stdout, "MERGED_HEADS commits=4 heads=1 lookup=LOOKUP_FAILED\n")
+
+    def test_the_commits_are_mains_newest_first_parents_since_the_base(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *arguments],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("init", "--quiet", "--initial-branch=main")
+            commits = []
+            for number in range(7):
+                Path("file").write_text(str(number))
+                git("add", "file")
+                git("commit", "--quiet", "-m", f"change {number} (#{number})")
+                commits.append(git("rev-parse", "HEAD"))
+            head = commits[-1]
+            self.assertEqual(releases.merged_commits(head, commits[4]), commits[:4:-1])
+            self.assertEqual(releases.merged_commits(head, ""), commits[: -releases.MERGED_PULLS - 1 : -1])
+            self.assertEqual(releases.merged_commits(head, head), [])
+
+    def test_a_merged_head_is_fetched_from_its_pull_ref(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(cwd, *arguments):
+                return subprocess.run(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *arguments],
+                    cwd=cwd,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            origin = root / "origin"
+            origin.mkdir()
+            git(origin, "init", "--quiet", "--initial-branch=main")
+            (origin / "file").write_text("main")
+            git(origin, "add", "file")
+            git(origin, "commit", "--quiet", "-m", "main")
+            git(root, "clone", "--quiet", str(origin), "clone")
+            # The pull request's branch is gone; only its pull ref keeps the head.
+            git(origin, "checkout", "--quiet", "-b", "feature")
+            (origin / "file").write_text("feature")
+            git(origin, "commit", "--quiet", "-am", "feature")
+            head = git(origin, "rev-parse", "HEAD")
+            git(origin, "update-ref", "refs/pull/7/head", head)
+            git(origin, "checkout", "--quiet", "main")
+            git(origin, "branch", "--quiet", "-D", "feature")
+            with contextlib.chdir(root / "clone"):
+                self.assertFalse(releases.fetch_pull_head(8, head))
+                self.assertTrue(releases.fetch_pull_head(7, head))
+                # Already local: no fetch at all.
+                with mock.patch.object(releases.subprocess, "run", wraps=subprocess.run) as ran:
+                    self.assertTrue(releases.fetch_pull_head(7, head))
+                self.assertEqual([call.args[0][:2] for call in ran.call_args_list], [["git", "cat-file"]])
+
+    def test_the_decision_names_the_newest_head_and_keeps_every_head(self):
+        heads = [
+            {"head": "1" * 40, "run_id": "71", "run_url": "u71", "plan": plan()},
+            {"head": "2" * 40, "run_id": "72", "run_url": "u72", "plan": plan()},
+        ]
+        with (
+            mock.patch.object(releases, "merged_commits", return_value=self.COMMITS) as listed,
+            mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
+            mock.patch.object(releases, "merged_heads", return_value=heads) as looked_up,
+        ):
+            decision = releases.merged_decision(MAIN_PUSH, MAIN_BASE)
+        listed.assert_called_once_with("d" * 40, MAIN_BASE)
+        looked_up.assert_called_once_with(REPOSITORY, CURRENT, self.COMMITS, get="get", download="download")
+        self.assertEqual(
+            decision,
+            {
+                "scope": "merged",
+                "reason": "MERGED_ONTO_NEWER_MAIN",
+                "run_id": "71",
+                "run_url": "u71",
+                "branch_head_sha": "1" * 40,
+                "private_check": False,
+                "merged": heads,
+            },
+        )
+        with (
+            mock.patch.object(releases, "merged_commits", return_value=[]),
+            mock.patch.object(releases, "merged_heads", return_value=[]),
+        ):
+            self.assertIsNone(releases.merged_decision(MAIN_PUSH, MAIN_BASE))
+        with (
+            mock.patch.object(releases, "merged_commits", side_effect=subprocess.CalledProcessError(128, "git")),
+            mock.patch.object(releases, "merged_heads") as never,
+        ):
+            self.assertIsNone(releases.merged_decision(MAIN_PUSH, MAIN_BASE))
+        never.assert_not_called()
 
 
 if __name__ == "__main__":

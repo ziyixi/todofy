@@ -9,9 +9,8 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { withSecretFingerprints } from '@ziyixi/ops-kit';
+import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops-kit';
 import { RECALL_OBJECT, type Env } from './env.ts';
-import { OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
 
 /**
  * The credentials app.toml marks for the owner's offline copy (the machine routes' token digests): status() reports
@@ -49,19 +48,11 @@ export class Ops extends WorkerEntrypoint<Env> implements catalog.OpCatalogServi
 
   /** runOp(input): `invalid_input` for an input the contract refuses, `unavailable` when the object fails. */
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
-      return await this.object().runOp(input);
-    });
+    return answerRunOp(input, async () => await this.object().runOp(input));
   }
 
   /** getOpRun(runId): the object's ledger only; `not_found` for a run this app has none of. */
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const id = parseRunId(runId);
-      const run = await this.object().getOpRun(id);
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+    return answerGetOpRun(runId, async (id) => await this.object().getOpRun(id));
   }
 }

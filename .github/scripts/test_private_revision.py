@@ -305,13 +305,13 @@ class Comparison(unittest.TestCase):
         responses = {
             base + "/deployments?environment=private&per_page=1": self.records,
             base + "/deployments/41/statuses?per_page=10": self.statuses,
-            base + f"/compare/{PARENT}...{SOURCE}?per_page=1": self.comparison,
+            base + f"/compare/{PARENT}...{SOURCE}?per_page=1&page=2": self.comparison,
             base + f"/contents/private?ref={PARENT}": self.contents,
             base + "/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30": self.lane_runs,
             base + "/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=5": self.runs,
-            base + f"/compare/{NEWER}...{SOURCE}?per_page=1": {"status": "behind"},
-            base + f"/compare/{SETTLED}...{SOURCE}?per_page=1": self.settled_on_source,
-            base + f"/compare/{PARENT}...{SETTLED}?per_page=1": self.release_before_settled,
+            base + f"/compare/{NEWER}...{SOURCE}?per_page=1&page=2": {"status": "behind"},
+            base + f"/compare/{SETTLED}...{SOURCE}?per_page=1&page=2": self.settled_on_source,
+            base + f"/compare/{PARENT}...{SETTLED}?per_page=1&page=2": self.release_before_settled,
             base + f"/contents/private?ref={SETTLED}": self.settled_contents,
             base + "/actions/runs/901/jobs?filter=latest&per_page=100&page=1": self.lane_jobs,
         }
@@ -353,7 +353,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
         # The record's four reads, the lane's five, and the release's place on the settled run's history.
         self.assertEqual(len(self.calls), 10)
-        self.assertIn(BASE + f"/compare/{PARENT}...{SETTLED}?per_page=1", self.calls)
+        self.assertIn(BASE + f"/compare/{PARENT}...{SETTLED}?per_page=1&page=2", self.calls)
         self.calls.clear()
         self.statuses = [{"state": "inactive"}, {"state": "success"}]
         self.comparison = {"status": "identical"}
@@ -611,7 +611,7 @@ class LaneSettlement(unittest.TestCase):
         ):
             # A failed run's listing (startup failures list none) is read for its source.
             value = self.jobs.get(int(match[1]), {"jobs": []})
-        elif match := re.fullmatch(re.escape(BASE) + r"/compare/(\w+)\.\.\.(\w+)\?per_page=1", path):
+        elif match := re.fullmatch(re.escape(BASE) + r"/compare/(\w+)\.\.\.(\w+)\?per_page=1&page=2", path):
             older, newer = match[1], match[2]
             if older == PARENT:
                 value = {"status": "ahead" if newer in self.after_release else "behind"}

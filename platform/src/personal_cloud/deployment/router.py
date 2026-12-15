@@ -16,6 +16,7 @@ from ziyixi_proto.wire_json import WireJsonError, to_wire
 
 from ..status_daemon.config import Configuration
 from .admission import Client as AdmissionClient
+from .connector import Bridge
 from .controller import Controller, Reads
 from .intent import load as load_intent
 from .kubernetes import DEFAULT_CA, DEFAULT_TOKEN, Client
@@ -50,6 +51,8 @@ class Router:
         self, method: str, target: str, headers: Mapping[str, str], read_body: Callable[[], object]
     ) -> tuple[int, dict]:
         self.authorize(headers)
+        # The deploy client's polls come through the host connector: the upgrade bridge's proof of a new build.
+        self.controller.authenticated()
         parsed = urlsplit(target)
         if parsed.fragment or len(parsed.query) > 2048:
             raise _error(
@@ -149,6 +152,7 @@ def create_router(config: Configuration, read_service: Reads) -> Router:
         reads=read_service,
         process_request_id=os.environ.get("PLATFORM_RELEASE_REQUEST_ID", ""),
         intent=load_intent(),
+        connector=Bridge(),
     )
     controller.start()
     return Router(controller, token)

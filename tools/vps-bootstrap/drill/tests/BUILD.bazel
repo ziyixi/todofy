@@ -29,7 +29,7 @@ unittest_test(
         "//tools/vps-bootstrap:binaries",
         "//tools/vps-bootstrap:cluster",
         "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:connector_upgrade",
+        "//tools/vps-bootstrap:connector_health",
         "//tools/vps-bootstrap:converge",
         "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:prepare",

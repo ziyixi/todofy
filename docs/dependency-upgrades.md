@@ -50,7 +50,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
 | Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
 | Data-plane cloudflared image | `platform/k3s/newsletter/services-tunnel.yaml` tag + digest; `VPS deploy` rolls with `maxUnavailable: 0` | Renovate |
-| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together. A merged `k3s` or `cloudflared` bump reaches the host only when the owner runs the [converge](../tools/vps-bootstrap/README.md#converge) with that release's bundle; the converge moves K3s forward one minor at a time and never back, and stops a pin that skips a minor (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), so a bump that skips a minor needs a release and a converge in between. Renovate proposes each K3s minor as its own `k3s-io/k3s` dashboard entry, apart from the host binaries group (`groupName: null` with `separateMultipleMinor`, branch `renovate/k3s-io-k3s-1.N.x`; inside the group `separateMultipleMinor` would also split each minor, as `minor-1.N-vps-host-binaries`), and the weekly run approves only the next minor. The host's kubectl is K3s's own (`k3s kubectl`): the `kubectl` entry is installed nowhere, so its bump changes nothing on the host. Neither the group nor a K3s entry is approved until production has run its first converge (follow-up `handoff/vps-host-ab-converge.md`) | Weekly run |
+| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together. A merged `k3s` bump reaches the host only when the [converge](../tools/vps-bootstrap/README.md#converge) runs with that release's bundle (driven from GitHub once the series in follow-up `handoff/host-converge-github.md` lands); a merged `cloudflared` bump reaches a host the converge moved to the [upgrade bridge](../tools/vps-bootstrap/README.md#connector-upgrade-bridge) with the next VPS release (root's helper switches slots once the release's own polls come through the new build, and refuses a downgrade), and a host not yet moved only through the converge; the converge moves K3s forward one minor at a time and never back, and stops a pin that skips a minor (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), so a bump that skips a minor needs a release and a converge in between. Renovate proposes each K3s minor as its own `k3s-io/k3s` dashboard entry, apart from the host binaries group (`groupName: null` with `separateMultipleMinor`, branch `renovate/k3s-io-k3s-1.N.x`; inside the group `separateMultipleMinor` would also split each minor, as `minor-1.N-vps-host-binaries`), and the weekly run approves only the next minor. The host's kubectl is K3s's own (`k3s kubectl`): the `kubectl` entry is installed nowhere, so its bump changes nothing on the host. Neither the group nor a K3s entry is approved until Fleet reports production's first converge done (follow-up `handoff/vps-host-ab-converge.md`): an order, not a time window | Weekly run |
 
 Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
 library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the
@@ -62,13 +62,14 @@ silently old.
 
 ## The weekly run
 
-One project scheduled task, Mondays at 13:23 Pacific (after Renovate's Monday window and its CI), starts a fresh
-session that checks out `ziyixi/todofy` and `ziyixi/todofy-private` (mounted as `private/`) from `origin/main` and
-follows this section. Its standing authorization: create `claude/deps-*` branches in both repositories, push fix
-commits to Renovate's branches, open pull requests, squash-merge any dependency pull request once its head commit's
-checks are green, close Renovate's pull requests and issues, and revert a merged upgrade. It never asks anyone; it
-waits for checks with pull request activity or a scheduled check-in, never a sleep loop. An item it cannot finish
-stays on the Dependency Dashboard for the next week, not as an open pull request (step 6).
+One project scheduled task, Mondays at 13:23 Pacific (after Renovate's Monday window and its CI), starts a fresh session
+that checks out `ziyixi/todofy` and `ziyixi/todofy-private` (mounted as `private/`) from `origin/main` and follows this
+section. Its standing authorization: create `claude/deps-*` branches in both repositories, push fix commits to
+Renovate's branches, open pull requests, squash-merge any dependency pull request once its head commit's checks are
+green (when `main` moved, as [Merging a green branch](ci-cd.md#merging-a-green-branch) says), close Renovate's pull
+requests and issues, and revert a merged upgrade. It never asks anyone; it waits for checks with pull request activity
+or a scheduled check-in, never a sleep loop. An item it cannot finish stays on the Dependency Dashboard for the next
+week, not as an open pull request (step 6).
 
 Only pull requests and issues opened by `renovate[bot]` are the run's. Everything else open in the repository (the
 owner's, other agents' and other scheduled runs' branches and pull requests) is not: never close, merge, rebase or

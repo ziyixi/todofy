@@ -25,6 +25,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -348,17 +349,17 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
           `second copy step < ${COPY_STEP_BOUND_MS.toFixed(2)}`,
       );
       for (const { label, first, median } of reference.values()) {
-        if (label === REDIRECT_COLD) expect(first, label).toBeLessThan(REDIRECT_COLD_BOUND_MS);
-        else if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
+        if (label === REDIRECT_COLD) assertBelow(label, first, REDIRECT_COLD_BOUND_MS);
+        else if (label === API_INIT) assertBelow(label, first, API_INIT_BOUND_MS);
         else if (REDIRECTS.has(label)) {
-          expect(first, `${label}: first run`).toBeLessThan(REDIRECT_COLD_BOUND_MS);
-          expect(median, `${label}: warm median`).toBeLessThan(REDIRECT_BOUND_MS);
+          assertBelow(`${label}: first run`, first, REDIRECT_COLD_BOUND_MS);
+          assertBelow(`${label}: warm median`, median, REDIRECT_BOUND_MS);
         } else if (label === COPY_STEP) {
-          expect(first, `${label}: first run`).toBeLessThan(COPY_STEP_BOUND_MS);
+          assertBelow(`${label}: first run`, first, COPY_STEP_BOUND_MS);
         } else {
-          expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
+          assertBelow(`${label}: first run`, first, API_COLD_BOUND_MS);
           const warmBound = label === BACKUP_EXPORT ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
-          expect(median, `${label}: warm median`).toBeLessThan(warmBound);
+          assertBelow(`${label}: warm median`, median, warmBound);
         }
       }
       expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 5 + 2);

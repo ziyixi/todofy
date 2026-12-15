@@ -51,7 +51,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个分支在自己的提交里维护一个 `handoff/<slug>.md`（slug 用泛称，开头写 `Branch:`、`Status:`、`Updated:`）：已完成、
   待完成、合并顺序、实测证据与上线后检查，写到没有聊天记录的人也能接手。只改本分支的文件，根 HANDOFF.md 只随流程或
   边界变化。进行中的分支尽早推送，分支 CI 不部署。
-- 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；仍待 owner
+- 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；工作做完时
+  归档随最后一次推送一起提交，不为归档单独再推一次、多等一轮 CI（CI 红了修完再推，归档留着）。仍待 owner
   或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
   做完或由每日文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
@@ -212,8 +213,12 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 本地只用本地绑定与各应用 `.dev.vars`；D1 命令显式 `--local`，开发不得使用 `--remote`。
 - 更新 `private/` gitlink 的父 PR 合并前，私有提交须已合入私有仓库的 `main`；生产作业拒绝不在其 `main` 上的私有提交。
 - 代理不以 owner 身份批准 PR、部署审核或保护规则，也不改仓库规则集、分支保护和环境保护；这些只由 owner 本人操作。
-- 分支完整通过 `CI gate` 后合并；main 的代码树须与该绿色分支运行相同。main 在代码树相同、分支运行与其 `CI gate` 成功、
-  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划。
+- 分支 head 完整通过 `CI gate` 后 squash 合并。main 已前进时跑 `python3 tools/bazel/ci/merge_ready.py <head>`：
+  `MERGE_READY` 就直接合并该 head，不为追上 main 再合入重跑；`MERGE_MAIN_FIRST`（冲突，或两边改了同一文件）才合入 main
+  一次、等绿后再问（[合并绿色分支](docs/ci-cd.md#merging-a-green-branch)）。main 对合并后的代码树跑累计计划、只发布通过的部分；
+  合并者看含其提交的最新 main 运行，变红立即修。main 在代码树相同、分支运行与其 `CI gate` 成功、
+  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划，其中已合并 PR 的
+  绿色运行在相同输入下通过的检查不重跑（`merged`）。
   回退开关是仓库变量 `CI_REUSE_MODE=sha`。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和

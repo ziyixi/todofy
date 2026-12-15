@@ -2,13 +2,15 @@
 """Write the live values infra/ needs into a tfvars file OUTSIDE the repository, without printing them.
 
     CLOUDFLARE_API_TOKEN=... python3 infra/scripts/local_tfvars.py \\
-        --account-id <id> --out ~/.config/todofy-infra/local.tfvars
+        --account-id <id> --out <a new file outside the repository>
 
 Reads (GET only) the two reusable Access policies and the Mail Hero application with a read-capable token
 from the environment, and writes account_id, the policies' include emails and the identity provider ids
 (variables.tf) with mode 0600. It refuses an output path inside this repository and never prints a value:
-only the names of the variables it wrote. IDs come from config/resources.toml, and --account-id must
-match that public configuration before any GET. Standard library only, Python 3.11+.
+only the names of the variables it wrote. Store the file as the INFRA_TFVARS item (infra_state.py `values-json`
+piped into tools/github-secrets/put.py) and delete it: local runs read that item, not a file. IDs come from
+config/resources.toml, and --account-id must match that public configuration before any GET. Standard library only,
+Python 3.11+.
 """
 
 from __future__ import annotations

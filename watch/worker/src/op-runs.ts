@@ -46,14 +46,15 @@
 import {
   activePause as sharedActivePause,
   applyPause,
-  backupNowRefusal as sharedBackupNowRefusal,
+  backupNowFactsRefusal,
+  jobOpHost,
   OpLedger,
   pauseRefusal as sharedPauseRefusal,
   untilEffect,
+  type BackupNowFacts,
+  type JobHost,
   type OperationFacts,
-  type OpRun,
   type PauseMeta,
-  type RunEnd,
   type RunOpInput,
 } from '@ziyixi/ops-kit';
 import type { Store } from './store.ts';
@@ -67,6 +68,7 @@ export {
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
+  type BackupNowFacts,
   type OperationFacts,
   type RunEnd,
 } from '@ziyixi/ops-kit';
@@ -84,38 +86,9 @@ export const OPERATION_TABLE = {
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 
-/** What backup_now decides by, read at the moment of the decision (backup.ts `manualFacts`). */
-export interface BackupNowFacts {
-  /** The BACKUPS bucket is bound. */
-  readonly configured: boolean;
-  /** Nothing a backup keeps (backup.ts storeIsEmpty). */
-  readonly empty: boolean;
-  /** A job runs, a manual one waits for its first step, or the scheduled one is due. */
-  readonly active: boolean;
-  /** When the last complete backup finished (ms), or null. */
-  readonly lastComplete: number | null;
-}
-/** Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs of it that
- * were not refused. */
-export function backupNowRefusal(
-  input: Pick<RunOpInput, 'target' | 'until'>,
-  facts: BackupNowFacts,
-  startedToday: number,
-  now: number,
-): string | null {
-  const blocked = !facts.configured ? 'backup_unconfigured' : facts.empty ? 'store_empty' : null;
-  return sharedBackupNowRefusal(
-    input,
-    {
-      blocked,
-      startedToday,
-      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
-      active: facts.active,
-      lastComplete: facts.lastComplete,
-    },
-    now,
-  );
-}
+/** Pure: why backup_now may not start now (a refusal code), or null, from backup.ts `manualFacts` (`empty`: nothing a
+ * backup keeps, backup.ts storeIsEmpty). `startedToday` counts this UTC day's runs of it that were not refused. */
+export const backupNowRefusal = backupNowFactsRefusal(OPERATION_TABLE.backup_now.perUtcDay);
 
 /** Pure: why a pause_checks run may not start now (a refusal code), or null. An until at or before `now` ends the pause. */
 export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: number): string | null {
@@ -132,8 +105,8 @@ export const PAUSE_KEYS = {
 export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
   return sharedActivePause(store, PAUSE_KEYS, now);
 }
-/** pause_checks' rows in WatchState's `meta` table. */
-function pauseMeta(store: Store): PauseMeta {
+/** pause_checks' and the guard's rows in WatchState's `meta` table (ops-status.ts). */
+export function pauseMeta(store: Store): PauseMeta {
   return {
     getMeta: (key) => store.getMeta(key),
     setMeta: (key, value) => {
@@ -145,44 +118,30 @@ function pauseMeta(store: Store): PauseMeta {
   };
 }
 
-/** WatchState's side of backup_now (state.ts, over backup.ts). */
-export interface BackupNowHost {
-  facts(now: number): BackupNowFacts;
-  /** Queues the run's manual job, inside the ledger's transaction once every check passed. */
-  start(runId: string, now: number): void;
-  /** The run's job while it waits or runs; null once it is neither (a queued one is dropped without the bucket). */
-  progress(runId: string): 'queued' | 'running' | null;
-  /** Why a run without an end and without a job ended: `run_lost`, or `backup_unconfigured` without the bucket. */
+/**
+ * WatchState's side of backup_now (state.ts, over backup.ts): its facts, its manual job (queued, inside the ledger's
+ * transaction once every check passed; dropped while queued without the bucket) and why a run without an end and
+ * without a job ended (`run_lost`, or `backup_unconfigured` without the bucket).
+ */
+export interface BackupNowHost extends JobHost<BackupNowFacts> {
   lost(): string;
 }
 
 /**
- * The run ledger in WatchState's SQLite (`op_runs`, store.ts), @ziyixi/ops-kit's OpLedger over Watch's two operations.
- * A job end that names no catalog code is recorded as `backup_failed`.
+ * The run ledger in WatchState's SQLite (`op_runs`, store.ts), @ziyixi/ops-kit's OpLedger over Watch's two operations:
+ * `run` (runOp; throws InvalidInput, or LedgerFull when the ledger holds as many runs of the new one's kind as it may),
+ * `read` (getOpRun; null when this store has none) and `finish` (the backup's report of a backup_now job's end, in the
+ * transaction that stores it). A job end that names no catalog code is recorded as `backup_failed`.
  */
-export class OpRunStore {
-  private readonly ledger: OpLedger;
-
+export class OpRunStore extends OpLedger {
   constructor(store: Store, transact: <T>(fn: () => T) => T, host: BackupNowHost) {
     const meta = pauseMeta(store);
-    this.ledger = new OpLedger({
+    super({
       sql: store,
       transact,
       failureCode: 'backup_failed',
       hosts: {
-        backup_now: {
-          refusal: (request, startedToday, now) => backupNowRefusal(request, host.facts(now), startedToday, now),
-          start: (request, now) => {
-            host.start(request.runId, now);
-            return undefined;
-          },
-          // The job is gone without its end recorded: a restore of the backup this run was making (whose own ledger
-          // read it as running), a binding that went away, or a bug.
-          progress: (runId) => {
-            const state = host.progress(runId);
-            return state === null ? { state: 'failed', code: host.lost() } : { state };
-          },
-        },
+        backup_now: jobOpHost(host, backupNowRefusal),
         // A pause run ends as it starts, with the pause it set or ended; its effect is its until.
         pause_checks: {
           refusal: (request, _startedToday, now) => pauseRefusal(request, now),
@@ -191,21 +150,5 @@ export class OpRunStore {
         },
       },
     });
-  }
-
-  /** runOp: see OpLedger.run. Throws InvalidInput, or LedgerFull when the ledger holds as many runs of the new one's
-   * kind as it may. */
-  run(input: unknown, now: number): OpRun {
-    return this.ledger.run(input, now);
-  }
-
-  /** getOpRun: the run's current state, or null when this store has none (never started, or pruned). */
-  read(runId: string, now: number): OpRun | null {
-    return this.ledger.read(runId, now);
-  }
-
-  /** The backup's report of a backup_now job's end, in the transaction that stores it; only the first one is recorded. */
-  finish(end: RunEnd, now: number): void {
-    this.ledger.finish(end, now);
   }
 }

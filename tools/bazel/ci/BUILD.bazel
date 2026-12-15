@@ -7,6 +7,7 @@ py_library(
     srcs = [
         "plan.py",
         "releases.py",
+        "repository_cache.py",
         "run.py",
     ],
     data = ["test_durations.json"],
@@ -28,6 +29,7 @@ test_suite(
     name = "check",
     tests = [
         ":drill_shards_test",
+        ":merge_ready_test",
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
@@ -54,6 +56,22 @@ py_test(
     legacy_create_init = False,
     main = "test_drill_shards.py",
     deps = [":drill_shards"],
+)
+
+# Agent tool (`python3 tools/bazel/ci/merge_ready.py <head>`): whether a green branch merges onto a main that moved
+# without merging main in first. Git only; no workflow runs it.
+py_library(
+    name = "merge_ready",
+    srcs = ["merge_ready.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "merge_ready_test",
+    srcs = ["test_merge_ready.py"],
+    legacy_create_init = False,
+    main = "test_merge_ready.py",
+    deps = [":merge_ready"],
 )
 
 # Operator tool (`python3 tools/bazel/ci/metrics.py`); no workflow runs it. It reads only, except that its

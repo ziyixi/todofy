@@ -89,7 +89,7 @@ state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信
 
 ## 4. 推送并构建
 
-提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再合入 main（main 的代码树须与该绿色分支运行相同）。
+提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再合入 main（[合并绿色分支](ci-cd.md#merging-a-green-branch)）。
 首次 main 的 Website job 若提示 `bootstrap_required`，先完成下面的网站初始化，再重跑全量发布。
 其余服务和安装包可独立完成；下载时以对应 job 成功为准。
 
@@ -265,7 +265,8 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 所以这类改动要等下一次这样的发布，或 owner 为它手动触发一次（见下面的[收敛](#宿主组件收敛)）。
 恢复从不安装固定版本：bundle 的 `versions.json` 与原安装不同时，K3s 与 connector 各自须是该 bundle 的构建、
 上次收敛记录的构建（收敛之后，或回滚把 K3s 留在固定版本之后），或原安装的构建（K3s 只在没有收敛记录过 K3s 构建时：
-Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定版本时除外），否则停下待审。收敛记录必须是 root 的 0600 文件，
+Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定版本时除外），否则停下待审；connector 还可以是 root 的已提交历史
+（升级桥的 `state/committed.json`，root 的 0600 文件）里的任一构建。收敛记录必须是 root 的 0600 文件，
 否则（或读不了）恢复在改动主机之前停下（`CONVERGE_MARKER_INVALID`），收敛也一样。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
@@ -273,8 +274,10 @@ Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定�
 
 ### 宿主组件收敛
 
-已安装主机的 connector 形态与槽位单元、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
-`host_component_outdated`，从不升级。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
+已安装主机的 connector 形态与槽位单元、升级助手和 K3s 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
+`host_component_outdated`，从不升级。平台 connector 在收敛把主机迁到[升级桥](../tools/vps-bootstrap/README.md#connector-upgrade-bridge)
+之后，随下一次 Newsletter 与平台发布换成镜像钉住的构建（root 的助手先起新槽位、过健康门，发布的轮询经新 connector 到达后才确认，
+否则自己回滚）；还没收敛到升级桥的主机（没有协议标记）只经收敛更新 connector。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
 主机要的 bundle 来自其后第一次 Newsletter 与平台发布；没有自然发布时，owner 在合并后触发一次（它会重新发布 Newsletter
 与平台工作负载，避开 Newsletter 的每日运行）：
 
@@ -306,7 +309,19 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 ```
 
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
-通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元。再把 connector 与 K3s 换成
+通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
+只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
+运行之后写下 root 的已提交历史（钉住的构建）和协议标记。收敛整个运行（`--rollback` 也是）持有
+[共享主机锁](../tools/vps-bootstrap/README.md#host-lock) `/var/lib/personal-cloud/host.lock`（没有就先建：root、0644、空文件；
+恢复同样会建并持有它），升级助手和安装也各自持有它：
+锁被别人持有时（例如升级助手正在跑）收敛在改动前停下（`CONVERGE_HOST_BUSY`，等对方跑完再跑），锁文件不是 root 的普通文件时
+停下（`HOST_LOCK_INVALID`）。root 的已提交历史里有比 bundle 的 connector 固定版本更新的构建时在改动前停下待审
+（`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`），同一版本另一个摘要也一样（`CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`）；
+没有历史不受限，历史读不了、不是 root 的 0600 文件或不合合同格式时停下（`CONVERGE_CONNECTOR_HISTORY_INVALID`）。
+勘察要改什么、下载和保留原件之前先停 `.path` 并解开两个升级单元的启动上限，换好 connector 才再启动它；这之间才起来的助手看到
+锁被占，回答 `HOST_BUSY` 后退出，收敛最多等它 15 秒，过后仍在跑就在保留任何东西之前停下（`CONVERGE_UPGRADE_HELPER_RUNNING`），
+只照原样启动 `.path`，不在助手底下放回文件；丢掉助手被打断时留下的 pending 运行
+（保留尝试次数）和槽位里的 `cloudflared.previous`、`.cloudflared.download`，另一个槽位留着在跑的候选也停掉。再把 connector 与 K3s 换成
 `platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
 一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），
 要分几次发布一级一级升。新 K3s 用主机现有的 `k3s.service` 和 `config.yaml` 重启，收敛不改它们，所以要求二者是 bundle 渲染的内容

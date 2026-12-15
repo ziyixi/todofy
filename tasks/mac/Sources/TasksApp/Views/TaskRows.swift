@@ -333,7 +333,7 @@ struct TaskMetadataView: View {
                 if task.childCount > 0 {
                     Label("\(task.completedChildCount)/\(task.childCount)", systemImage: "chevron.right")
                 }
-                if task.durationMinutes > 0 { Label("\(task.durationMinutes)m", systemImage: "timer") }
+                if task.durationMinutes > 0 { Label(TaskDates.minutes(task.durationMinutes), systemImage: "timer") }
                 if !tags.isEmpty {
                     Text(tags.joined(separator: " · ")).lineLimit(1).help("Task properties: \(tags.joined(separator: " · "))")
                 }

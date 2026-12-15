@@ -47,8 +47,18 @@ The durable checkpoints are:
    final pod template again.
 4. Verify actual running container manifest digest, observed generation, independent process build
    SHA/startup UUID and healthy frozen admission. Missing or conflicting facts never become ready.
-5. Activate release ConfigMaps, resume admission, unsuspend daily triggers and verify a fresh
-   accepting runtime receipt.
+5. Activate release ConfigMaps, resume admission and unsuspend daily triggers.
+6. At the `connector` checkpoint, ask the host to run the image's pinned connector build
+   ([connector.py](connector.py), [connector-upgrade-v1](../../../../contracts/connector-upgrade-v1/README.md)):
+   write a request (one identity per release and build, the same after a restart) into the request directory the host
+   gives the daemon's user, read root's helper's status, and echo the helper's root nonce only after an authenticated
+   machine request reached the daemon after the helper started waiting, which is the deploy client's poll through the
+   new connector. The checkpoint never holds the release: it moves on once the helper answered this request, after at
+   most 540 s, at once on a host without the protocol marker (one the owner's converge has not moved to the bridge),
+   about 90 s after its first write when the idle helper answered neither it nor its two nudges (a watch its start
+   limit stopped) or 30 s after it answered that it could not read the file; a failure in the bridge's directories
+   never holds it either, it only waits out the 540 s.
+7. Verify a fresh accepting runtime receipt.
 
 Active checkpoints recover after process replacement. Each effect is either idempotent or checked
 through its durable upstream identity. Dependency failures are held and unexpected failures are failed; the controller

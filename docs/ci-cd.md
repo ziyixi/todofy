@@ -38,6 +38,7 @@ credentials, production locks, deployment ordering and live verification.
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
+| Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); then resume the held release as above |
@@ -79,6 +80,12 @@ The Changes job discovers public `:check` facades and tagged release inputs. Fix
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
 browser (two shards), workerd (three shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
 entire app because one test file changed.
+A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
+green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
+green. Releases, recipes and `main_always` leaves stay whole, so main's tree reuse below reads the same plan shape.
+Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
+catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
+`INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
@@ -225,8 +232,9 @@ changes no public file. `OPS_POLICY_AHEAD_OF_HOME` means the base's Home refuses
 script the private tree): merge the Home change on its own first, then merge main into the pin's branch; never merge
 the private pull request while it fails. The log shows only fixed codes and Bazel's output.
 
-The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
-`main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
+The private check job restores the shared repository cache and a public Bazel action cache read-only (under main's
+save path, which is part of an entry's version, then moved to an ephemeral directory) and never saves, so unchanged
+public dependencies hit the disk cache and private outputs never reach the public Actions cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
 receive the positions of the selected tests in the private test list, not their names: the plan job runs the planner's
 own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the list's size
@@ -255,7 +263,9 @@ later). The step then keeps the captured output and, because Bazel prints a test
 the logs of the test attempts that failed during the step (`test_attempts/attempt_<N>.log`), then
 `PRIVATE_DEADLINE_REACHED` and the summary, and fails; every test the interrupt stopped is listed as
 `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
-`PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
+`PRIVATE_COMMAND_KILLED`, no attempt logs. A test step that passes keeps the failed attempts' logs of every test
+that passed only on a retry (`attempts.log`, `::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), and the job seals and
+uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
 prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
 <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
 "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written
@@ -551,6 +561,15 @@ Git identities enter terminal outputs; libraries and ordinary tests remain unsta
 The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
 required producer does not pass.
 
+`main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
+superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
+cancelled through its concurrency group keeps its always() gate until a runner takes it, which with the account's 20
+concurrent jobs busy held the next push's run pending for minutes; a force-cancelled gate ends `cancelled`, never
+skipped or green. A branch run's checks hold at most 5 runners at once (`max-parallel`; main runs every group at once):
+its other groups wait inside the run rather than in the account's queue, so a `main` job queues behind fewer branch
+jobs. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
+newer push, whose plan starts from the same cumulative base.
+
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
 and decides how much of it main reuses:
@@ -559,7 +578,18 @@ and decides how much of it main reuses:
 | --- | --- | --- |
 | `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility and the admission history are not compared again: the branch compared the same tree with the same base |
 | `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
+| `merged` | No run of this tree (`main` moved before the merge), but a pull request squash-merged since the base has a green branch run at its head | The normal plan minus each leaf such a run checked whose inputs are the same at that head as here; `main_always` leaves and releases always run |
 | `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
+
+For `merged`, Changes reads the pull request GitHub records as merged by each of `main`'s newest four first-parent
+commits since the base (`GET /repos/{owner}/{repo}/commits/{sha}/pulls`, the one whose `merge_commit_sha` is that
+commit), proves a green branch run of its head's tree as for `full`, and fetches the head from `refs/pull/<n>/head`
+(the branch is deleted on merge); it logs `MERGED_HEADS commits=<n> heads=<n> lookup=complete` (or
+`LOOKUP_FAILED`, which keeps the heads found before it). The plan step then runs Target Determinator from each head,
+newest first, over only the leaves still selected that its run checked (`main_always` ones excepted), drops those
+whose inputs did not change, and logs one `MERGED_REUSE head=<sha> run=<id> proven=<n> dropped=<n>
+comparison=compared` line per head; a failed comparison (`comparison=failed`) keeps that head's leaves. A leaf whose
+inputs changed since every head, for example because two merged pull requests both touched it, still runs on `main`.
 
 Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that fails these
 checks fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
@@ -591,8 +621,9 @@ own run IDs (`image_artifact_run_id`, `extension_artifact_run_id`), never the Wo
 image is never fetched from the branch run. With scope `none` an exact-SHA green branch run can still supply its
 still-available artifacts. Missing or expired artifacts are built again instead of being treated as reusable.
 
-The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full` or
-`partial` the gate also requires the reused run's ID. Prepare private verification makes the same lookup (its
+The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full`,
+`partial` or `merged` the gate also requires the reused run's ID (for `merged`, the newest head's run). A `merged` run
+has another tree, so its Worker archives never fit and main builds them. Prepare private verification makes the same lookup (its
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
 exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
@@ -633,6 +664,41 @@ Website's separate release workflow reads and validates the current public conte
 that snapshot explicitly; an unconfigured build cannot silently produce an empty production site. No-change checks
 skip publication. Artifact verification, live route/identity verification, release records and rollback remain in
 that workflow. Its component code SHA follows the source/build closure declared by Bazel.
+
+## Merging a green branch
+
+A branch is squash-merged once its head commit's `CI gate` passed. When `main` moved after that run, the merging session
+fetches both (`git fetch origin main <branch>`) and asks Git alone, without reading GitHub:
+
+```sh
+python3 tools/bazel/ci/merge_ready.py <head>
+```
+
+| Answer | Then |
+| --- | --- |
+| `MERGE_READY reason=UP_TO_DATE` or `NO_SHARED_FILES` (exit 0) | Squash-merge that head now (`sha=<head>`); do not merge `main` in and wait for CI again |
+| `MERGE_MAIN_FIRST reason=CONFLICT` or `SHARED_FILES` (exit 1, the shared paths listed) | Merge `origin/main` into the branch once (never rebase), wait for its `CI gate`, then ask again |
+| `MERGE_MAIN_FIRST reason=ALREADY_ON_MAIN` | Nothing to merge: `main` already contains the head |
+
+Shared files are paths that both the branch (merge base to head) and `main` (merge base to its tip) changed, also when
+Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
+lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
+branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
+branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
+
+`main` itself checks the merged tree. A push whose tree no green branch run had plans its cumulative diff from the last
+green `main` commit, minus the checks a merged pull request's green run already passed with the same inputs (scope
+`merged` in [Checked artifacts](#checked-artifacts)), and only what passes is released. Changes to different files can still meet in a check that reads both; that check fails on `main`,
+nothing it gates releases, and the session that merged fixes `main` at once. It reads the newest `main` run whose head
+contains its commit (`git merge-base --is-ancestor`): a newer push replaces a pending `main` run, so the run of its own
+squash SHA may never start, and pending or cancelled is not green.
+
+Why not keep each branch on `main`'s newest tree: in December 2026 `main` moved every 5 to 30 minutes while a branch run
+took 15 to 45, so catching up seldom converged (one pull request merged `main` in 13 times over three hours), and every
+catch-up spent runners from the account's 20 concurrent jobs. GitHub's merge queue is offered only to repositories that
+an organization owns. Reuse by whole tree saved little in that traffic, because a `main` run then usually covered
+several merges: the last seven `main` pushes that logged a decision were all `NO_GREEN_TREE_RUN`. Scope `merged`
+reuses each merged pull request's run check by check instead.
 
 ## Desired and observed state
 
@@ -750,7 +816,7 @@ reaches its runner. The deploy token's exact permissions are in
 Explicit VPS resume continues the daemon's held immutable release. It never builds or publishes replacement images.
 The existing bootstrap, draining, admission and persistence rules continue to apply.
 
-After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
+After merging a green branch ([Merging a green branch](#merging-a-green-branch)), wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
 production is running the revision or that drift is resolved.
 The reconcile after a CI dispatch, or after a Private lane run that CI or a dispatch started, does not compare

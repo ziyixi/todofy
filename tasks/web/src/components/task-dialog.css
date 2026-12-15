@@ -12,10 +12,18 @@
   flex-direction: column;
   height: 100%;
 }
+/* The Mac app's header (46 pt) and footer (54 pt with its line). */
 .task-detail-dialog .dialog-header,
 .task-detail-dialog .dialog-footer {
   flex-shrink: 0;
-  padding: 14px 20px;
+}
+.task-detail-dialog .dialog-header {
+  min-height: 47px;
+  padding: 7px 10px 7px 18px;
+}
+.task-detail-dialog .dialog-footer {
+  min-height: 54px;
+  padding: 11px 14px 11px 10px;
 }
 .task-detail-dialog .dialog-header h2 {
   color: var(--muted);
@@ -229,24 +237,82 @@
     margin-left: 0;
   }
 }
-/* A Step's details: one narrow column (the Mac app's step dialog), its date and estimate under the description. */
+/*
+ * A Step's details: one narrow column (the Mac app's step dialog), only as tall as what it shows up to its height,
+ * its date and estimate as rows under the description.
+ */
 .step-detail-dialog .task-edit-body {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 761px) {
   .step-detail-dialog.task-dialog:not(.quick-add-dialog) {
     width: min(640px, calc(100vw - 36px));
-    height: min(520px, calc(100dvh - 56px));
+    /* A modal dialog is placed with inset 0: auto would stretch it to its max-height. */
+    height: fit-content;
   }
+  .step-detail-dialog.task-dialog:not(.quick-add-dialog),
+  .step-detail-dialog .dialog-content {
+    max-height: min(520px, calc(100dvh - 56px));
+  }
+  .step-detail-dialog .dialog-content {
+    height: auto;
+  }
+}
+/* A step's title block as the Mac app's one-column details: 20 px name, 22 × 26 px padding. */
+.step-detail-dialog .task-edit-main {
+  padding: 22px 26px;
+}
+.step-detail-dialog .title-input {
+  min-height: 28px;
+  font-size: 20px;
+}
+.step-detail-dialog .task-finish {
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+  margin-top: 4px;
+}
+.step-detail-dialog .task-description-detail {
+  width: calc(100% - 32px);
+  margin-top: 6px;
+  margin-left: 32px;
+}
+.step-detail-dialog .description-edit {
+  font-size: 13px;
 }
 .task-step-properties {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 28px;
-  margin: 18px 0 0 38px;
+  flex-direction: column;
+  margin-top: 16px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
-.task-step-properties > .task-property,
-.task-step-properties > .task-effort-field {
-  min-width: 180px;
+.task-step-properties > .task-property {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  min-height: 34px;
+}
+.task-step-properties .property-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--subtle);
+}
+.task-step-properties .property-trigger,
+.task-step-properties .pc-select {
+  justify-self: start;
+  width: auto;
+  min-height: 28px;
+  margin-left: -8px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.task-detail-dialog .task-properties .task-effort-field .pc-select {
+  min-height: 34px;
+  padding: 6px 7px;
+  font-size: 15px;
 }

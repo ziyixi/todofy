@@ -1387,6 +1387,8 @@ class Workflow(unittest.TestCase):
                 "gate",
                 # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
                 "home-lane-marker",
+                # A branch push's canceller of its older runs: actions: write alone, no checkout, no secret.
+                "supersede",
             },
         )
         for name, block in before.items():
@@ -1802,6 +1804,7 @@ class Workflow(unittest.TestCase):
                 "code-backup.yml",
                 "infra-auto-apply.yml",
                 "deploy-state.yml",
+                "secrets-sync.yml",
             },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
@@ -1833,6 +1836,7 @@ class Workflow(unittest.TestCase):
                 "code-backup.yml",
                 "infra-auto-apply.yml",
                 "deploy-state.yml",
+                "secrets-sync.yml",
             },
         )
         for file in files:

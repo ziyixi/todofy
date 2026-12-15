@@ -747,6 +747,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         cases = (
             ("private_release_failed_bazel_build", True),
             ("private_release_failed_bazel_cquery", True),
+            ("private_release_failed_bazel_query", True),
+            ("PRIVATE_RELEASE_FAILED", True),
             ("private_release_failed_bazel_run", True),
             ("private_release_failed_docker_login", True),
             ("private_release_failed_command", True),
@@ -760,6 +762,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("private_release_ci_not_green", True),
             ("release_dependency_http_403", True),
             ("private_synthetic_resource", False),
+            ("PRIVATE_RELEASE_FAILED synthetic-secret", False),
             ("private_release_failed_bazel_build synthetic-secret", False),
             ("private_release_failed_bazel_build\x1b[0m", False),
             ("release_dependency_http_403 synthetic-secret", False),
