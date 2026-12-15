@@ -915,7 +915,7 @@ class Files(unittest.TestCase):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id
         and `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs
-        in its Python Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
+        in its core Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
         config is not in this repository; its name is generic like everything public about it."""
         app_of = {"todofy-core": "todofy"}
         bound = {}
