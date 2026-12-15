@@ -37,7 +37,7 @@ deliveries.
 | `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
 | `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the release ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
-| `k3s/` | Standard Kustomize runtime, volumes and least-privilege bootstrap resources |
+| `k3s/` | Standard Kustomize runtime, volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
 | `systemd/` | Host boundary contract; unit templates are in `tools/vps-bootstrap/prepare.py` |
 | `versions.json` | Pinned k3s and manifest compiler versions/checksums |
 | `../tools/vps-release/` | Actions HTTP client; no host commands or runtime source imports |
