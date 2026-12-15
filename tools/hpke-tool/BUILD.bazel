@@ -12,13 +12,11 @@ go_library(
     importpath = "github.com/ziyixi/todofy/tools/hpke-tool",
 )
 
+# Public: the private repository's image carries the binary (a package_group cannot name that repository).
 go_binary(
     name = "hpke-tool",
     embed = [":hpke_tool_lib"],
-    visibility = [
-        "//infra:__subpackages__",
-        "//tools/hpke-tool:__subpackages__",
-    ],
+    visibility = ["//visibility:public"],
 )
 
 go_test(
