@@ -29,6 +29,8 @@ MAX_VALUE = 48 * 1024
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 TIMEOUT = 60
+# An `op` without a service account's token asks the owner's app, which waits for Touch ID: give them time to answer.
+APPROVAL_TIMEOUT = 600
 WORKFLOW = "secrets-sync.yml"
 ADOPT_LIFETIME = "2h"
 
@@ -107,6 +109,7 @@ def call(
     *,
     data: str | None = None,
     env: Mapping[str, str] | None = None,
+    timeout: int = TIMEOUT,
 ) -> bytes:
     """Runs one command with its input on stdin and answers its stdout. A failure names the tool, never its output."""
     try:
@@ -116,7 +119,7 @@ def call(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=None if env is None else dict(env),
-            timeout=TIMEOUT,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -138,12 +141,16 @@ class OnePassword:
         self.run = run
         self.manifest = manifest
         self.env = without(os.environ if environ is None else environ, "GH_TOKEN", "GITHUB_TOKEN")
+        self.timeout = TIMEOUT if self.env.get(ROOT) else APPROVAL_TIMEOUT
+
+    def call(self, argv: list[str], data: str | None = None) -> bytes:
+        return call(self.run, argv, data=data, env=self.env, timeout=self.timeout)
 
     def items(self) -> dict[str, list[Item]]:
         """The vault's tagged items by title (more than one under a title is the caller's error). Reads no value."""
         argv = ["op", "item", "list", "--vault", self.manifest.vault, "--tags", self.manifest.tag, "--format", "json"]
         try:
-            listed = json.loads(call(self.run, argv, env=self.env) or b"[]")
+            listed = json.loads(self.call(argv) or b"[]")
         except ValueError:
             raise SecretsError("OP_ANSWER_INVALID") from None
         if not isinstance(listed, list):
@@ -164,7 +171,7 @@ class OnePassword:
         if not re.fullmatch(r"[a-z0-9]+", item.id) or not re.fullmatch(r"[a-z0-9]+", item.vault_id):
             raise SecretsError("OP_ANSWER_INVALID")
         reference = f"op://{item.vault_id}/{item.id}/{FIELD}"
-        answer = call(self.run, ["op", "read", "--no-newline", reference], env=self.env)
+        answer = self.call(["op", "read", "--no-newline", reference])
         return valid(answer.decode())
 
     def put(self, title: str, value: str, existing: Item | None) -> str:
@@ -180,10 +187,10 @@ class OnePassword:
             }
         )
         if existing is None:
-            call(self.run, ["op", "item", "create", "--vault", self.manifest.vault, "-"], data=template, env=self.env)
+            self.call(["op", "item", "create", "--vault", self.manifest.vault, "-"], template)
             return "created"
         argv = ["op", "item", "edit", existing.id, "--vault", self.manifest.vault]
-        call(self.run, argv, data=template, env=self.env)
+        self.call(argv, template)
         return "replaced"
 
 
@@ -250,7 +257,8 @@ def create_root(run: Run, manifest: Manifest, repository: str, *, write: bool = 
     argv += ["--vault", f"{manifest.vault}:{permissions}", "--raw"]
     if write:
         argv += ["--expires-in", ADOPT_LIFETIME]
-    secret = call(run, argv, env=without(os.environ, ROOT, "GH_TOKEN", "GITHUB_TOKEN")).decode()
+    environ = without(os.environ, ROOT, "GH_TOKEN", "GITHUB_TOKEN")
+    secret = call(run, argv, env=environ, timeout=APPROVAL_TIMEOUT).decode()
     GitHub(run, repository, "").set(ROOT, "production", secret.strip())
     return argv[3]
 

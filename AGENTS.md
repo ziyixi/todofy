@@ -51,7 +51,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个分支在自己的提交里维护一个 `handoff/<slug>.md`（slug 用泛称，开头写 `Branch:`、`Status:`、`Updated:`）：已完成、
   待完成、合并顺序、实测证据与上线后检查，写到没有聊天记录的人也能接手。只改本分支的文件，根 HANDOFF.md 只随流程或
   边界变化。进行中的分支尽早推送，分支 CI 不部署。
-- 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；仍待 owner
+- 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；工作做完时
+  归档随最后一次推送一起提交，不为归档单独再推一次、多等一轮 CI（CI 红了修完再推，归档留着）。仍待 owner
   或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
   做完或由每日文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
