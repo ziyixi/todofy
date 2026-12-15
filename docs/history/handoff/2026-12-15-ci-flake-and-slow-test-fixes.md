@@ -1,8 +1,9 @@
 # CI flake and slow test fixes from the weekly CI health suggestions
 
 Branch: claude/project-thread-9jpxbr
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -46,10 +47,6 @@ Updated: 2026-12-15
 - Private flakes: fixed in the private repository (details in its own handoff archive); this branch pins that commit,
   which also carries the private main's earlier unpinned commits.
 
-## Remaining
-
-- Merge once `CI gate` is green.
-
 ## Evidence
 
 - Local: the wrapper ran through `bazel run` in dry-run mode and, with `RUNNER_ENVIRONMENT=github-hosted`, removed a
@@ -62,5 +59,5 @@ Updated: 2026-12-15
 
 - Nothing to accept by hand: the weekly CI health run reads the next browser preparation and release read-back runs.
 - The first `main` push that changes a lockfile logs `REPOSITORY_CACHE_PRUNE` in Changes; its saved size should be
-  near 2.2 GB. Compare later restores' hit rates (browser, check) and `main` jobs' queue wait (p90 174 s before) with
+  near 2.2 GB (the follow-up branch for incremental branch plans checks it while it is open). Compare later restores' hit rates (browser, check) and `main` jobs' queue wait (p90 174 s before) with
   the numbers above.
