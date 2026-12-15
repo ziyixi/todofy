@@ -27,9 +27,8 @@
       "value": "true"
     },
     "MAILSORT_MODE": {
-      "expected": "",
       "scope": "repository",
-      "state": "drift",
+      "state": "match",
       "value": "live"
     },
     "MAIL_HERO_FORCE_SEND_PAUSED": {
@@ -74,7 +73,7 @@
     },
     "VPS_BOOTSTRAP_CERT": {
       "scope": "environment",
-      "sha256": "166165a7bc735c390e54838f930564420269101aec338d2703c320133932d0fc",
+      "sha256": "d4ae015f53b238ad7514033af3915086a12a4fcb0368dc833079bb0d84fbf0bd",
       "state": "match"
     },
     "VPS_DEPLOY_ENABLED": {
