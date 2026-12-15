@@ -36,7 +36,8 @@ def command(
     )
     if group == "cpu":
         args.append("--nocache_test_results")
-    # The new-account drill runs every planned test and reports each failure, not only the first.
+    # The new-account drill's groups build and test their other targets after one fails to build. A failing test
+    # never stops a group either way: Bazel's --test_keep_going is on by default.
     if keep_going:
         args.append("--keep_going")
     return args
@@ -66,7 +67,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--keep-going",
         action="store_true",
-        help="run every target of the group even after one fails (the new-account drill's groups)",
+        help="build and test the group's other targets after one fails to build (the new-account drill's groups)",
     )
     args = parser.parse_args(argv)
     targets = json.loads(args.plan.read_text())["groups"].get(args.group, [])

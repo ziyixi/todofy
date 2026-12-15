@@ -65,8 +65,10 @@ separate runners and share one cache key: heaviest first, each leaf goes to the 
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
 then the lower shard). `metrics.py durations` records both families. Only the first shard to finish saves the cache,
 and the other shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
-step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a group runs every
-target after a failure; CI's groups stop at the first, the new-account drill's groups use it.
+step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
+to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
+CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
+by default).
 
 The [new-account drill](../../../.github/workflows/account-drill.yml) runs the tests a synthetic account's rebuild changes
 in these same groups. Its plan job rebuilds the checkout once (`tools/cloud-bootstrap/account_drill.py`), queries the

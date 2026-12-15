@@ -10,7 +10,7 @@ Check: actions: account-drill.yml since=2026-12-15 branch=main event=schedule
 
 The new-account drill (`.github/workflows/account-drill.yml`) now rebuilds the checkout once in a plan job and runs the
 affected tests in CI's groups, one job each, behind a gate (archive `2026-12-14-account-drill-shards.md` under
-docs/history/handoff). The branch run measured the new wall time.
+docs/history/handoff). The archive records the wall time measured on the branch's own run.
 
 ## Remaining
 

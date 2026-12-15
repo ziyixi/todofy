@@ -222,8 +222,11 @@ class GroupsTest(unittest.TestCase):
             self.assertNotIn("--keep_going", command)
             self.assertIn("--keep_going", runner.command("bazel", group, "/t", Path("/c"), keep_going=True))
 
-    def test_only_the_keep_going_flag_runs_past_a_failing_target(self):
-        """CI stops a group at its first failure; the new-account drill passes --keep-going to see every one."""
+    def test_only_the_keep_going_flag_builds_past_a_broken_target(self):
+        """A target that fails to build stops a CI group; the drill's --keep-going builds and tests the rest.
+
+        Failing tests never stop a group: Bazel's --test_keep_going is on by default.
+        """
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "plan.json"
             path.write_text(json.dumps({"groups": {"workerd-2": ["//a:one", "//a:two"]}}))

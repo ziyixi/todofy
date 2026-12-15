@@ -22,7 +22,8 @@ Area: ci, rebuild
     `run.py --group <组> --keep-going`。`has_work` 为 false 时整段跳过。
   - `gate`：plan 成功，且 `has_work=true` 时所有组成功、`has_work=false` 时组 job 为 skipped，才通过；没有测试可跑算通过，
     Home 读运行结论，不会因此报 `actions_account_drill_failed`。
-- `tools/bazel/ci/run.py` 加 `--keep-going`（给 Bazel 加 `--keep_going`；CI 的组不传，行为不变），主体移进可测的 `main()`。
+- `tools/bazel/ci/run.py` 加 `--keep-going`（给 Bazel 加 `--keep_going`：某个目标构建失败时仍构建并测试本组其余目标；测试
+  失败本来就不中断一组，Bazel 的 `--test_keep_going` 默认开启；CI 的组不传，行为不变），主体移进可测的 `main()`。
 - push 触发路径加上演练实际执行的 `tools/bazel/ci/drill_shards.py`、`plan.py`、`run.py`。
 - 测试：`tools/bazel/ci/test_drill_shards.py`（新 `//tools/bazel/ci:drill_shards_test`，进 `:check`）用真实 git 仓库覆盖
   分组覆盖断言、丢测试即失败、空查询即无工作、补丁往返（含二进制与新文件）、摘要不符、另一 code tree、不干净的 checkout、
@@ -38,12 +39,12 @@ Area: ci, rebuild
   `test_workflow_lint`（锁定的 actionlint 1.7.12、ShellCheck、zizmor 1.33.1，全部零问题）、`test_wrangler_configs`、
   `test_dependency_workspaces`、`test_private_checkout`、`test_rebuild_parity`、`test_rules_registry`、`test_audit_sources`
   通过；锁定的 Ruff 与 mypy 对改动文件无新问题。
-- 本机 `test_bazel_ci.py` 有 4 项私有截止时间用例失败，是 macOS 的 BSD 工具差异，与本改动无关（在 Linux CI 上通过）。
+- 本机 `test_bazel_ci.py` 有 4 项私有截止时间用例失败，是 macOS 的 BSD 工具差异，与本改动无关（仅 macOS 失败；本分支未在 Linux 上运行，交 CI 覆盖）。
 - 演练本身（改写、查询、分片运行）只在 GitHub runner 上跑：本分支自己的 `New account drill` 运行即验收，墙钟时间取自该
   分支运行：TBD from the branch run（目标 10 至 14 分钟；原单 job 的测试步骤约 23 分钟）。
 
 ## 上线后检查
 
 - 合并后 main 的 push 会触发一次演练（本 PR 改了 `account-drill.yml`），之后每周四定时运行；Home 读 main 上的结论。
-  定时运行的验收是一份 `Branch: none` 的 follow-up（Area `ci`），由每日文档整理按其 `Check:` 自动核销。
+  定时运行的验收是一份 `Branch: none` 的 follow-up（Area `ci, rebuild`），由每日文档整理按其 `Check:` 自动核销。
 - 合并本身不发布任何 Worker、镜像或私有版本；只改 CI 工作流、CI 工具与文档。

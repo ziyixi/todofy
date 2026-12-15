@@ -341,5 +341,5 @@ workerd 证据。其余 DO 的完整历史恢复也未完成。
 GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。改写只做一次：计划 job 按 CI 的分组
 （[drill_shards.py](../tools/bazel/ci/drill_shards.py) 复用 `plan.target_groups`，workerd 与浏览器测试各分进自己的分片）把测试
 分给并行的 job，各分组的并集不等于查出的全部测试就失败；每个 job 应用计划 job 的改写补丁，核对补丁、改动清单和整份差异的摘要后
-才跑，单个测试失败也跑完本组（`--keep_going`）。没有测试读到改动的文件时算通过。
+才跑，某个目标构建失败也继续构建并测试本组其余目标（`--keep_going`；测试失败本来就不会中断本组）。没有测试读到改动的文件时算通过。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。
