@@ -31,11 +31,11 @@ Area: reconcile, infra, ci
   写明，Worker 只在选源步骤日志里写 `reconcile_superseded`。新节也写明 `RECONCILE_MAIN_UNVERIFIED`（任一修订不是完整
   提交 SHA；`gh api` 读 `main` 失败时在此之前以 gh 自己的错误失败），并把首句改为“拿到锁的比对任务”。第一个提交的说明里
   “更新的 main 反正会有自己的对账”只对基础设施与 VPS 成立，以本节为准。
-- 不需要 `Release-All: true`：本分支改了共享配方（`worker-release.yml`，以及经 `:artifact` → `:control` 进入
-  `//tools/cloud-release:worker_recipe` 的 `control.py`），但发布路径上唯一的改动是 Model Router 连接检查步骤的 `if:`，
-  Model Router 的 `Recipe check` 会运行这一步（配方检查从不设 `superseded`）；`prepare` 新增的跳过分支只在
-  `--repair --expected-main-sha` 下可达，而只有对账的 Worker 比对传 `expected_main_sha`，CI、lane、金丝雀与 Release-All 的
-  发布都不会走到它；没有 Worker 的部署内容改变。合并者若想按字面规则执行，在 squash 提交的 trailer 块里加上它也无害。
+- 合并带 `Release-All: true`（写在 squash 提交的 trailer 块里）：本分支改了共享配方（`worker-release.yml`，以及经
+  `:artifact` → `:control` 进入 `//tools/cloud-release:worker_recipe` 的 `control.py`），其中 Model Router 连接检查步骤的
+  `if:` 是金丝雀不走的分支，`docs/ci-cd.md` 要求这种改动带 trailer（拿不准时也带）。没有 Worker 的部署内容改变，所以
+  全部发布只是用同样的内容重新部署；`prepare` 新增的跳过分支只在 `--repair --expected-main-sha` 下可达，只有对账的
+  Worker 比对会走到它，任何发布都不会。
 
 ## 实测证据
 
