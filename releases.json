@@ -13,11 +13,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49447511241",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T03:26:25Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49455379527",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T04:13:44Z",
       "versions": {
-        "home": "f1930df5-6141-49ec-867c-7f6072c22681"
+        "home": "14e4c8af-6729-44f0-8420-a73cc04c7f1b"
       }
     },
     "fleet": {
@@ -165,17 +165,12 @@
       }
     },
     "website": {
-      "code": "d0362d4a56a7e402d7e04c246a4b8b67c583d86f",
+      "code": "e5cc07180daad3f0c46e7fd7949dd5308335113c",
       "content": "945feb95289b6b947da6173935ba22c6c9d63a47032f50f96f27ca9f05d34597",
       "kind": "website",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49444044051",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "unverified": {
-        "created_at": "2026-12-15T04:12:33Z",
-        "source": "e5cc07180daad3f0c46e7fd7949dd5308335113c",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-15T02:11:57Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49460700102",
+      "source": "e5cc07180daad3f0c46e7fd7949dd5308335113c",
+      "verified_at": "2026-12-15T04:13:09Z"
     },
     "website-relay": {
       "kind": "worker",
