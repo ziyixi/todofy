@@ -20,12 +20,19 @@ py_library(
     # The platform package's name: <repository>-platform.
     data = ["//config:cloud.toml"],
     imports = ["."],
+    # Deploy's tests build the manifest it pushes, to check desired.py refuses that shape behind a service tag.
+    visibility = [
+        "//tools/deploy-state/tests:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
     deps = [":bundle_tar"],
 )
 
 py_library(
     name = "host_intent",
     srcs = ["host_intent.py"],
+    # The paths the agent's target T reads (the list its own test checks TargetComponents against).
+    data = ["//contracts:host-converge-v1/fixtures/target-cases.json"],
     imports = ["."],
     deps = [":bundle_tar"],
 )

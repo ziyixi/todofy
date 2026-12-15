@@ -3,6 +3,7 @@
 import base64
 import email.message
 import hashlib
+import http.client
 import io
 import json
 import tempfile
@@ -12,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
+import bundle_image
 import desired
 import state
 from api import ReleaseError
@@ -802,6 +804,31 @@ class Images(unittest.TestCase):
         self.assertFalse(desired.bundle_shaped(SERVICE_MANIFEST))
         self.assertFalse(desired.bundle_shaped({"manifests": [{"digest": "sha256:" + "6" * 64}]}))
 
+    def test_the_manifest_the_bundle_publisher_pushes_is_the_shape_refused(self):
+        # The bytes bundle_image.py really puts at vps-bundle-<commit>, so the guard cannot drift from the publisher.
+        layer = "sha256:" + "7" * 64
+        pushed = json.loads(bundle_image.manifest(bundle_image.config(layer), layer, 4096))
+        self.assertEqual(pushed["layers"][0]["mediaType"], desired.BUNDLE_LAYER)
+        self.assertTrue(desired.bundle_shaped(pushed))
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_manifest", return_value=("sha256:" + "4" * 64, pushed)):
+            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
+            with self.assertRaisesRegex(desired.DesiredError, "^DEPLOY_IMAGE_UNVERIFIED$"):
+                find("platform", S2)
+        self.assertEqual(checked, [])
+
+    def test_a_service_image_of_several_uncompressed_layers_is_not_the_bundle_s_shape(self):
+        # Only the one-layer shape is the bundle's: a service image whose layers are all uncompressed tars is pinned.
+        layers = [{"mediaType": desired.BUNDLE_LAYER, "digest": "sha256:" + digit * 64, "size": 9} for digit in "89"]
+        service = {"mediaType": "application/vnd.oci.image.manifest.v1+json", "layers": layers}
+        self.assertFalse(desired.bundle_shaped(service))
+        digest = "sha256:" + "4" * 64
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_manifest", return_value=(digest, service)):
+            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
+            self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
+        self.assertEqual(checked, [("owner/cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+
     def test_the_registry_answers_a_manifest_and_its_digest_or_a_fixed_code(self):
         class Answer(io.BytesIO):
             def __init__(self, body: bytes = b"", headers: dict | None = None) -> None:
@@ -828,6 +855,15 @@ class Images(unittest.TestCase):
                     "o/c-platform", "service-x", opener([token(), Answer(body, headers=headers)])
                 )
                 self.assertEqual(found, (digest, SERVICE_MANIFEST))
+        # The longest manifest taken: the body padded with JSON whitespace to exactly the cap.
+        longest = body + b" " * (desired.MAX_MANIFEST_BYTES - len(body))
+        found = desired.registry_manifest("o/c-platform", "service-x", opener([token(), Answer(longest)]))
+        self.assertEqual(found, ("sha256:" + hashlib.sha256(longest).hexdigest(), SERVICE_MANIFEST))
+
+        class Cut(Answer):
+            def read(self, size: int | None = -1) -> bytes:
+                raise http.client.IncompleteRead(b"{", 10)
+
         missing = desired.urllib.error.HTTPError("u", 404, "missing", email.message.Message(), None)
         cases: dict[str, list[Answer | Exception]] = {
             "DEPLOY_IMAGE_MISSING": [token(), missing],
@@ -836,12 +872,15 @@ class Images(unittest.TestCase):
         for code, answers in cases.items():
             with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
                 desired.registry_manifest("o/c-platform", "service-x", opener(answers))
-        # A digest the body is not, a body that is not a manifest object, or one too long to be one.
+        # A digest the body is not, a body that is not a manifest object, an answer cut short (http.client's own
+        # exception, not an OSError), or one byte past the cap: still a manifest object once read, so only the length
+        # refuses it.
         for answer in (
             Answer(body, headers={"Docker-Content-Digest": "md5:1"}),
             Answer(body, headers={"Docker-Content-Digest": "sha256:" + "5" * 64}),
             Answer(b"[]"),
-            Answer(b" " * desired.MAX_MANIFEST_BYTES + body),
+            Cut(body),
+            Answer(longest + b" "),
         ):
             with (
                 self.subTest(answer=answer.getvalue()[:20]),

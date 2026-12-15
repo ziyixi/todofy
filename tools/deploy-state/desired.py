@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -92,7 +93,8 @@ MAX_MANIFEST_BYTES = 1 << 20
 # The bootstrap bundle's image (tools/vps-bootstrap/host-bundle/bundle_image.py) is in the platform package too, and its
 # provenance is main's CI build of the same commit: one image manifest whose only layer is an uncompressed tar. No
 # service image is built that way (each carries its base image's layers), so a tag that resolves to that shape is not
-# the service's image, whatever its provenance says (DEPLOY_IMAGE_UNVERIFIED).
+# the service's image, whatever its provenance says (DEPLOY_IMAGE_UNVERIFIED). bundle_image.LAYER_TYPE; the tests build
+# the manifest bundle_image.py pushes and check this refuses it.
 BUNDLE_LAYER = "application/vnd.oci.image.layer.v1.tar"
 ATTESTATION_SECONDS = 120
 # Home: the private lane also releases it (forward only), so a hold could not keep it in place.
@@ -436,7 +438,8 @@ def registry_manifest(
         manifest = json.loads(body)
     except urllib.error.HTTPError as error:
         raise DesiredError("DEPLOY_IMAGE_MISSING" if error.code == 404 else "DEPLOY_IMAGE_UNREADABLE") from None
-    except (OSError, ValueError, KeyError, TypeError):
+    # http.client.HTTPException: a cut answer (IncompleteRead) or a malformed one, which is not an OSError.
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE") from None
     digest = "sha256:" + hashlib.sha256(body).hexdigest()
     if len(body) > MAX_MANIFEST_BYTES or not isinstance(manifest, dict) or named not in (None, digest):
