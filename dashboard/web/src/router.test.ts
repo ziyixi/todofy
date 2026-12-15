@@ -1,7 +1,7 @@
 import { canonicalHash, LEGACY_ANCHORS, parseHash, routeHash, TAB_VIEW } from './router';
 
 describe('hash routes', () => {
-  it('parses the six tabs and their pages', () => {
+  it('parses the seven tabs and their pages', () => {
     expect(parseHash('')).toEqual({ view: 'home' });
     expect(parseHash('#/')).toEqual({ view: 'home' });
     expect(parseHash('#/items')).toEqual({ view: 'items' });
@@ -12,6 +12,7 @@ describe('hash routes', () => {
     expect(parseHash('#/usage')).toEqual({ view: 'usage' });
     expect(parseHash('#/usage/worker/todofy-core')).toEqual({ view: 'usage', script: 'todofy-core' });
     expect(parseHash('#/backups')).toEqual({ view: 'backups' });
+    expect(parseHash('#/releases')).toEqual({ view: 'releases' });
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
     expect(parseHash('#/flows/mail-to-task')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/flows/mail-to-task/ingest')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'ingest' });
@@ -68,6 +69,7 @@ describe('hash routes', () => {
       '#/usage',
       '#/usage/worker/home',
       '#/backups',
+      '#/releases',
       '#/flows',
       '#/flows/daily-newsletter',
       '#/flows/daily-newsletter/fetch',
@@ -81,6 +83,7 @@ describe('hash routes', () => {
       home: 'home',
       items: 'home',
       apps: 'ops',
+      releases: 'home',
       usage: 'cloudflare',
       backups: 'ops',
       flows: 'flows',

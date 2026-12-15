@@ -5,7 +5,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
-import { pick, settle } from '../../test/react';
+import { pick, selectNamed, settle, shown } from '../../test/react';
 
 // jsdom has no native showModal; browser regressions exercise the real Dialog.
 vi.mock('./Dialog', () => ({
@@ -68,6 +68,14 @@ it('renders saved Markdown on the first render without a raw-source fallback', (
   editor(() => Promise.resolve(original));
   expect(description().getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.org/guide');
   expect(screen.queryByText(/\[the guide\]/)).toBeNull();
+});
+
+it('opens the description editor on a double-click of the rendered text, but not of a link', () => {
+  editor(() => Promise.resolve(original));
+  fireEvent.doubleClick(description().getByRole('link', { name: 'the guide' }));
+  expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
+  fireEvent.doubleClick(description().getByText(/Read/u));
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe(original.description);
 });
 
 it('focuses task deletion confirmation and Escape returns to its trigger without saving or closing', () => {
@@ -363,6 +371,24 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
   expect(onClose).toHaveBeenCalledTimes(3);
 });
 
+it('clears and greys out the stage for Quick, and brings the saved stage back when Quick is left', async () => {
+  const task = create(TaskSchema, { ...original, stage: 'committed', planningFlags: ['task'] });
+  const save = vi.fn<SaveTask>().mockResolvedValue(task);
+  editor(save, task);
+  expect(selectNamed('Planning stage').hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Quick' }));
+  expect(shown('Planning stage')).toBe('Not planned');
+  expect(selectNamed('Planning stage').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Standalone' }));
+  expect(shown('Planning stage')).toBe('Committed');
+  expect(selectNamed('Planning stage').hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Quick' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]?.[3]?.paths).toEqual(['stage', 'planning_flags']);
+  expect(save.mock.calls[0]?.[3]?.values).toMatchObject({ stage: 'none', planningFlags: ['task', 'quick'] });
+});
+
 it("preserves a legacy Quick's no-op mask and only changes Routine when toggled", async () => {
   const task = create(TaskSchema, {
     ...original,
@@ -448,6 +474,20 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
   // Nothing in details sets either flag again.
   expect(screen.queryByRole('button', { name: /^Clear / })).toBeNull();
   expect(screen.queryByRole('checkbox', { name: 'Waiting' })).toBeNull();
+});
+
+it("shows a Step's date and estimate only, not its parent's project, deadline, priority or labels", () => {
+  editor(
+    () => Promise.resolve(original),
+    create(TaskSchema, { ...original, kind: 'step', parentId: 'synthetic-parent', durationMinutes: 30 }),
+  );
+  expect(screen.getByRole('dialog', { name: 'Step details' }).querySelector('.task-properties')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Date' })).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Duration (minutes)' }).value).toBe('30');
+  for (const name of ['Project', 'Deadline', 'Priority', 'Add labels'])
+    expect(screen.queryByRole('button', { name: new RegExp(`^${name}`, 'u') })).toBeNull();
+  expect(screen.queryByText('Start ahead')).toBeNull();
+  expect(screen.queryByText('Effort')).toBeNull();
 });
 
 it('leaves an actual Step executable without offering an Execution mode', () => {

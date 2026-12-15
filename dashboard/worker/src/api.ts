@@ -80,6 +80,8 @@ import { ALL_LINES, FIRST_LINE, isQuotaLine, type QuotaLine, type WindowQuota } 
 import { parseTimestamp } from './time.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
+import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
 /** What every handler gets: src/http.ts authenticated the owner before routing. */
@@ -484,6 +486,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (request.name !== 'backupOverview') throw dashboardError('NOT_FOUND');
     const overview = await callHome(() => home(ctx.env).backupOverview(ctx.at) as unknown as Promise<BackupOverview>);
     return ownAnswer(BackupOverviewSchema, overview);
+  },
+
+  async getReleasesView(request, ctx) {
+    if (request.name !== 'releasesView') throw dashboardError('NOT_FOUND');
+    const view = await callHome(() => home(ctx.env).releasesView(ctx.at) as unknown as Promise<ReleasesView>);
+    return ownAnswer(ReleasesViewSchema, view);
   },
 
   async getPlatformOpsKey(request, ctx) {

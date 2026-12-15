@@ -92,7 +92,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one tree of the repository's layout (§4.3), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1), the merges of one watched path (§4.2), one tree of the repository's layout (§4.3) and one read of the production ledger (§4.4), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -125,10 +125,13 @@ of GitHub's REST API in turn: the latest completed runs on `main` of one workflo
 [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so each is read every few ticks.
 Each other workflow whose kept run failed is read on every tick as well, so a failure that a later run fixed recovers
 on the next tick instead of a whole turn (hours) later, while Duet would still report it; at most
-`ACTIONS_CALLS_PER_TICK` (seven) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
-personal cloud reconcile, the Newsletter content config); a dispatched one is watched by whoever dispatched it, and the
+`ACTIONS_CALLS_PER_TICK` (nine) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
+personal cloud reconcile, the Newsletter content config, the two drills, the code backup, Infra auto apply and Deploy
+state); a dispatched one is watched by whoever dispatched it, and the
 website's release is the relay's evidence; so only the runs GitHub starts by itself (`push`, `schedule`, `workflow_run`)
-count, and a run of theirs that someone dispatches is neither a failure nor a recovery. Of an answer, read up to 1 MiB
+count, and a run of theirs that someone dispatches is neither a failure nor a recovery. The one exception is a dispatch
+by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after an apply
+that changed something, which no person starts and which shows the account converged. Of an answer, read up to 1 MiB
 (a page of ten runs measured about 150 KiB) without following redirects, Home keeps per workflow its id, the newest decisive run's id, its conclusion code and time,
 and while it failed when the failures began; never a title, log, URL or other text, and no URL from it is followed. A
 cancelled, skipped or other undecided run is passed over, and so is a page whose newest decisive run is older than the
@@ -136,11 +139,13 @@ one kept: that run is being re-run, which keeps its id but leaves the completed 
 
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
-`actions_account_drill_failed`, `actions_code_backup_failed`; warning, source `dashboard`, metrics
+`actions_account_drill_failed`, `actions_code_backup_failed`, `actions_infra_auto_apply_failed`,
+`actions_deploy_state_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
 keeps), until a later run succeeds. Once every workflow's runs were read, the tick's read in turn lists the repository's
 workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
-the two drills, the content release and the code backup are not `active` (or not listed): while one is, the digest has one
+the two drills, the content release, the code backup, the automatic infrastructure apply and the record of what
+production runs are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
@@ -196,6 +201,31 @@ It is information only: approval still checks the scope the plan names, and the 
 run's gate and the merged-commit check still refuse a guarded file. An approval by the policy also needs every path of
 the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
 code (an entry's id, say) stays with the owner; without a fresh read that is not judged.
+
+### 4.4 Production ledger for 发布
+
+The Deploy state workflow records what production runs on the repository's `deploy-state` branch
+([CI/CD](../../docs/ci-cd.md#desired-and-observed-state), `tools/deploy-state`): `checks.json` (main's newest decided
+CI run with each unit's deploy job, a newer run still going, the newest reconcile, Infra apply and Infra auto apply),
+`releases.json` (each unit's verified source commit and a newer receipt not verified) and `variables.json` (each Actions
+variable against `config/github-variables.toml`). A tick makes at most one more GET with the same token and repository
+(`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
+blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
+once its last read is twenty minutes old. A change therefore shows within one to four ticks. Of an answer, read up to
+256 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
+from the run links (never the links), times, conclusion and state codes, unit and variable names and the declared switch
+values (a word, a number or an instant; a key's digest is not kept): never a URL or other text. A missing branch (404) is
+kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
+
+It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
+the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
+judges each unit against main's newest decided CI run: **stuck** when its deploy job there failed and it still runs
+another commit, or a newer receipt failed; **converging** while a newer receipt is in progress, or its deploy job
+succeeded and the ledger still names an older commit; **unknown** without a verified release; **in sync** otherwise (a
+unit the run did not select keeps its release). The infrastructure is in sync, drifted (the reconcile's comparison
+succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
+read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
+file is still to be read.
 
 ## 5. Scheduled decisions
 
@@ -1113,6 +1143,12 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   verification as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); 已校验，未演练 when a
   verification passed: the backup was read back, no restore was drilled), and nothing for what is not reported; an
   app's page shows the same under 备份.
+- **发布** (`#/releases`): what production runs next to what `main` asks for (GetReleasesView, §4.4), read-only, with no
+  control of any kind: the counts of units in sync, converging and stuck and the two drifts (infrastructure, switches);
+  where the newest commit on `main` is (CI running or decided, how many selected units released, the reconcile); each
+  unit with the commit it runs, when that was verified and its state, those that need a look first; the infrastructure
+  with the newest reconcile and applies; the switches, drifted first, with the declared value; and the newest releases
+  by time. Commits and runs link to GitHub; the page names when Home last read the ledger.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet shows them in full, but decides none).

@@ -74,6 +74,8 @@ import type {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb';
+import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
+import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
 import { OpsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/ops_view_pb';
 import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
@@ -368,6 +370,9 @@ export const api = {
   /** Every backup Home can see, each with its second copy and newest verification (dashboard/docs/backup.md). */
   backupOverview: (): Promise<BackupOverview> =>
     wire(BackupOverviewSchema, () => client.getBackupOverview({ name: 'backupOverview' })),
+  /** What production runs next to what main asks for (docs/design.md §4.4): 发布 shows it. */
+  releasesView: (): Promise<ReleasesView> =>
+    wire(ReleasesViewSchema, () => client.getReleasesView({ name: 'releasesView' })),
 
   // The usage history (docs/design.md §20).
   usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>

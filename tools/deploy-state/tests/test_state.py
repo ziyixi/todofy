@@ -190,22 +190,64 @@ class Releases(unittest.TestCase):
 
 class Checks(unittest.TestCase):
     def runs(self, workflow: str, status: str, runs: list[dict]) -> dict[str, object]:
-        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={state.RUN_PAGE}"
+        page = state.RECONCILE_PAGE if workflow == "personal-cloud-reconcile.yml" else state.RUN_PAGE
+        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
         return {path: {"workflow_runs": runs}}
 
     def test_main_runs_that_decided(self):
         run = {"head_sha": A, "event": "push", "updated_at": "t", "html_url": "https://run"}
         api = FakeApi(
-            self.runs("ci.yml", "completed", [run | {"conclusion": "cancelled"}, run | {"conclusion": "success"}])
+            self.runs(
+                "ci.yml",
+                "completed",
+                [run | {"conclusion": "cancelled", "id": 9}, run | {"conclusion": "success", "id": 8}],
+            )
+            | {
+                f"{BASE}/actions/runs/8/jobs?per_page=100": {
+                    "jobs": [
+                        {"name": "Changes", "conclusion": "success"},
+                        {"name": "tasks deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
+                        {"name": "tasks deploy / tasks production release", "conclusion": "success"},
+                        {"name": "Model Router deploy / model-router production release", "conclusion": "failure"},
+                        {"name": "Model Router deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
+                        {"name": "KV store deploy", "conclusion": "skipped"},
+                        {"name": "VPS deploy", "conclusion": "success"},
+                        {"name": "Dashboard deploy", "conclusion": None},
+                        {"name": "Elsewhere deploy", "conclusion": "success"},
+                        {"name": "VPS deploy bundle", "conclusion": "success"},
+                    ]
+                },
+                f"{BASE}/actions/workflows/ci.yml/runs?branch=main&per_page={state.PENDING_PAGE}": {
+                    "workflow_runs": [
+                        {"id": 11, "status": "in_progress", "head_sha": C, "run_started_at": "s", "html_url": "u"},
+                        {"id": 10, "status": "queued", "head_sha": B},
+                        {"id": 9, "status": "completed", "conclusion": "cancelled"},
+                    ]
+                },
+            }
             | self.runs(
                 "personal-cloud-reconcile.yml",
                 "completed",
                 [
                     run | {"conclusion": "skipped", "id": 1},
                     run | {"conclusion": "success", "id": 2},
+                    run | {"conclusion": "success", "id": 6},
                     run | {"conclusion": "failure", "id": 3, "head_sha": B},
                 ],
             )
+            | {
+                # Superseded: the comparison found a newer main under its lock and compared nothing.
+                f"{BASE}/actions/runs/6/jobs?per_page=100": {
+                    "jobs": [
+                        {
+                            "name": state.INFRA_JOB,
+                            "conclusion": "success",
+                            "steps": [{"name": state.INFRA_COMPARE, "conclusion": "skipped"}],
+                        },
+                        {"name": state.INFRA_RESULT, "conclusion": "success"},
+                    ]
+                }
+            }
             | {
                 f"{BASE}/actions/runs/2/jobs?per_page=100": {
                     "jobs": [{"name": state.INFRA_RESULT, "conclusion": "skipped"}]
@@ -213,16 +255,46 @@ class Checks(unittest.TestCase):
             }
             | {
                 f"{BASE}/actions/runs/3/jobs?per_page=100": {
-                    "jobs": [{"name": state.INFRA_RESULT, "conclusion": "failure"}]
+                    "jobs": [
+                        {
+                            "name": state.INFRA_JOB,
+                            "conclusion": "success",
+                            "steps": [{"name": state.INFRA_COMPARE, "conclusion": "success"}],
+                        },
+                        {"name": state.INFRA_RESULT, "conclusion": "failure"},
+                    ]
                 }
             }
             | self.runs("infra-apply.yml", "success", [])
+            | self.runs(
+                "infra-auto-apply.yml",
+                "completed",
+                [run | {"conclusion": "cancelled", "id": 4}, run | {"conclusion": "failure", "id": 5, "head_sha": B}],
+            )
         )
-        found = state.checks(api, REPO)
+        known = {"tasks", "model-router", "kv-store", "platform", "dashboard"}
+        found = state.checks(api, REPO, known)
         self.assertEqual(found["ci"]["conclusion"], "success")
+        # A unit's most telling job: a failed release beats its skipped receipt-only variant; other names are no unit.
+        self.assertEqual(
+            found["ci"]["deploy_jobs"],
+            {"kv-store": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
+        )
+        self.assertEqual(found["ci_pending"], {"source": C, "started_at": "s", "run": "u"})
         self.assertEqual(found["reconcile"]["source"], B)
         self.assertEqual(found["reconcile"]["infrastructure"], "failure")
+        self.assertEqual(found["reconcile"]["comparison"], "success")
         self.assertIsNone(found["infra_apply"])
+        self.assertEqual((found["infra_auto_apply"]["conclusion"], found["infra_auto_apply"]["source"]), ("failure", B))
+        # A workflow that is not on main yet answers 404: no run, not a failed record.
+        path = (
+            f"{BASE}/actions/workflows/infra-auto-apply.yml/runs?branch=main&status=completed&per_page={state.RUN_PAGE}"
+        )
+        del api.answers[path]
+        self.assertIsNone(state.checks(api, REPO)["infra_auto_apply"])
+        api.answers[path] = ReleaseError("PROVIDER_HTTP_500")
+        with self.assertRaisesRegex(ReleaseError, "500"):
+            state.checks(api, REPO)
         self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
 
 

@@ -268,7 +268,10 @@ function EditorHeader({
   );
 }
 
-/** Steps, Standalone or Quick, and Routine: each choice writes at once. */
+/**
+ * Steps, Standalone or Quick, and Routine: each choice writes at once. Quick also clears the stage, since a Quick action
+ * goes straight to a day and is never planned by stage (the task details do the same).
+ */
 function TaskExecution({
   task,
   language,
@@ -289,7 +292,8 @@ function TaskExecution({
       disabled={busy}
       onModeChange={(mode) => {
         if (mode === execution) return;
-        void run(() => actions.updateTask(task, executionFlags(mode)));
+        const staged = mode === 'quick' && (task.explicitStage ?? task.stage) !== 'none';
+        void run(() => actions.updateTask(task, { ...executionFlags(mode), ...(staged ? { stage: 'none' } : {}) }));
       }}
       onRoutineChange={(routine) => {
         void run(() => actions.updateTask(task, { routine }));
@@ -468,7 +472,8 @@ function PlanningFields({
           label={text.mode}
           showLabel
           value={stage}
-          disabled={busy}
+          // A Quick action has no stage.
+          disabled={busy || hasPlanningFlag(task, 'quick')}
           options={STAGES.map((value) => ({ value, label: text[value] }))}
           onChange={(value) => planning.change({ stage: value })}
         />

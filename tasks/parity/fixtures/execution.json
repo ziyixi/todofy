@@ -1,0 +1,40 @@
+{
+  "about": "Choosing a task's execution mode in its details (web task-planning.ts chooseExecution, Mac PlanningDraft.choose): Quick clears the stage, since a Quick action is never planned by stage; leaving Quick brings back the stage the task was saved with, unless it was saved as Quick. Synthetic drafts.",
+  "cases": [
+    {
+      "name": "Quick clears a planned stage",
+      "draft": { "stage": "weekly", "singleAction": false, "quick": false },
+      "base": { "stage": "weekly", "quick": false },
+      "mode": "quick",
+      "expect": { "stage": "none", "singleAction": true, "quick": true }
+    },
+    {
+      "name": "leaving Quick brings back the saved stage",
+      "draft": { "stage": "none", "singleAction": true, "quick": true },
+      "base": { "stage": "committed", "quick": false },
+      "mode": "standalone",
+      "expect": { "stage": "committed", "singleAction": true, "quick": false }
+    },
+    {
+      "name": "a task saved as Quick stays unplanned when it leaves Quick",
+      "draft": { "stage": "none", "singleAction": true, "quick": true },
+      "base": { "stage": "none", "quick": true },
+      "mode": "steps",
+      "expect": { "stage": "none", "singleAction": false, "quick": false }
+    },
+    {
+      "name": "Standalone keeps the stage the owner chose",
+      "draft": { "stage": "monthly", "singleAction": false, "quick": false },
+      "base": { "stage": "weekly", "quick": false },
+      "mode": "standalone",
+      "expect": { "stage": "monthly", "singleAction": true, "quick": false }
+    },
+    {
+      "name": "Steps from Standalone keeps an unplanned task unplanned",
+      "draft": { "stage": "none", "singleAction": true, "quick": false },
+      "base": { "stage": "none", "quick": false },
+      "mode": "steps",
+      "expect": { "stage": "none", "singleAction": false, "quick": false }
+    }
+  ]
+}

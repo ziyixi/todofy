@@ -113,7 +113,7 @@ test('quick add, edit, complete and reopen persist through page reload', async (
   await expect(page.getByText('Synthetic edited review task', { exact: true })).toBeVisible();
 });
 
-test('steps remain attached and date preview keeps deadline independent', async ({ page, request }) => {
+test('steps remain attached and keep their repeat and time without a deadline', async ({ page, request }) => {
   const parent = await createTask(request, 'Synthetic parent commitment');
   await page.goto(`/?task=${parent.id}#/inbox`);
   const dialog = page.locator('dialog.task-dialog');
@@ -133,13 +133,8 @@ test('steps remain attached and date preview keeps deadline independent', async 
   await expect(dialog.getByRole('status').filter({ hasText: /^Next:/ })).toHaveText(/Next:/);
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
   await fillTime(dialog, '14:15');
-  await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
-  await dialog.getByLabel('Deadline text', { exact: true }).fill('2026-12-31');
-  await dialog
-    .getByRole('dialog', { name: 'Deadline picker', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true })
-    .click();
-  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveText('Dec 31');
+  // Step details have no Deadline; a step follows its parent's.
+  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(parent.title);
 
@@ -149,7 +144,6 @@ test('steps remain attached and date preview keeps deadline independent', async 
       exact: true,
     })
     .click();
-  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveText('Dec 31');
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
   await expectTime(dialog, '14:15');

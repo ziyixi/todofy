@@ -261,6 +261,8 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "job_internal",
             "job_no_reason",
             "job_still_copying",
+            "job_still_pruning",
+            "job_still_retiring",
             "job_still_running",
         ):
             with self.subTest(step=step):
