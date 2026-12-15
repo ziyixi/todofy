@@ -10,7 +10,7 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { withSecretFingerprints } from '@ziyixi/ops-kit';
+import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops-kit';
 import { drillReport } from './backup.ts';
 import {
   BATCH_BREACH_MS,
@@ -23,13 +23,7 @@ import {
 } from './budget.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
-import {
-  MODEL_ROUTER_CAPABILITIES,
-  OP_CATALOG_ERROR_CODES,
-  opsCall,
-  parseRunId,
-  parseRunOpInput,
-} from './ops-catalog.ts';
+import { MODEL_ROUTER_CAPABILITIES } from './ops-catalog.ts';
 import type { CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
@@ -253,17 +247,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
   }
   /** runOp(input): read strictly before the object is reached; no D1 statement, only RouterEngine's own storage. */
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
-      return await engine(this.env).runOp(input);
-    });
+    return answerRunOp(input, async () => await engine(this.env).runOp(input));
   }
   /** getOpRun(runId): RouterEngine's ledger only; `not_found` for a run this app has none of. */
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const run = await engine(this.env).getOpRun(parseRunId(runId));
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+    return answerGetOpRun(runId, async (id) => await engine(this.env).getOpRun(id));
   }
 }

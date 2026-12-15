@@ -401,6 +401,21 @@ export async function readFocus(start: string, end: string): Promise<Json> {
 export async function readTimer(): Promise<Json> {
   return withTasks(async (api) => (await api.read('/api/tasks/v1/focusTimer'))!);
 }
+/**
+ * Ends the dev server's Focus session if one runs or is paused. All specs share one dev server, and a session that
+ * outlives its test keeps Plan and Focus mounted behind every later test's pages, which then read Plan and Focus.
+ */
+export async function stopTimer(): Promise<void> {
+  await withTasks(async (api) => {
+    const timer = (await api.read('/api/tasks/v1/focusTimer'))!;
+    if (timer.state !== 'running' && timer.state !== 'paused') return;
+    await api.write('/api/tasks/v1/focusTimer:command', {
+      request_id: crypto.randomUUID(),
+      etag: timer.etag,
+      action: 'stop',
+    });
+  });
+}
 /** Starts the dev server's timer on a task, counting up; it counts on Tasks' today. */
 export async function startTimer(taskId: string): Promise<Json> {
   return withTasks(async (api) => {

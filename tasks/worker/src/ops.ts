@@ -11,7 +11,8 @@ import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
 import { macAppOps } from './mac-app.ts';
-import { OP_CATALOG_ERROR_CODES, OPS_CAPABILITIES, opsCall, parseRunId, parseRunOpInput } from './op-runs.ts';
+import { answerGetOpRun, answerRunOp } from '@ziyixi/ops-kit';
+import { OPS_CAPABILITIES } from './op-runs.ts';
 
 const HOUR_MS = 3_600_000;
 /** gtd_stale: no day counted for this long. */
@@ -127,19 +128,12 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
 
   /** ops.catalog.v1 runOp(input): the recorded run of input.run_id; rejects with ops-v1's ErrorCodes only. */
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
-      return await this.jobsObject().runOp(input);
-    });
+    return answerRunOp(input, async () => await this.jobsObject().runOp(input));
   }
 
   /** ops.catalog.v1 getOpRun(runId): the run's current state; rejects with `not_found` when the object has none. */
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const run = await this.jobsObject().getOpRun(parseRunId(runId));
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+    return answerGetOpRun(runId, async (id) => await this.jobsObject().getOpRun(id));
   }
 
   private jobsObject(): DurableObjectStub<TaskJobs> {

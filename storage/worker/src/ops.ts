@@ -5,11 +5,10 @@
  * in and out). StorageState answers each (state.ts): the status from its own facts (ops-status.ts) and the runs from its
  * ledger (op-runs.ts). Storage has no deferrable background work: setGuard is refused. */
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { OP_CATALOG_ERROR_CODES, opsCall } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { answerGetOpRun, answerRunOp } from '@ziyixi/ops-kit';
 import { STATE_NAME, type Env } from './env.ts';
-import { parseRunId, parseRunOpInput } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
 import type { StorageState } from './state.ts';
 
@@ -30,16 +29,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     return Promise.reject(new Error('invalid_input'));
   }
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
-      return await state(this.env).runOp(input);
-    });
+    return answerRunOp(input, async () => await state(this.env).runOp(input));
   }
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const run = await state(this.env).getOpRun(parseRunId(runId));
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+    return answerGetOpRun(runId, async (id) => await state(this.env).getOpRun(id));
   }
 }

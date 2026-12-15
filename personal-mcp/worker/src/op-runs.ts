@@ -32,9 +32,12 @@
  * the job's end.
  */
 import {
-  backupNowRefusal as sharedBackupNowRefusal,
+  backupNowFactsRefusal,
   durableSql,
+  jobOpHost,
   OpLedger,
+  type BackupNowFacts,
+  type JobHost,
   type OperationFacts,
   type OpRun,
   type RunEnd,
@@ -50,6 +53,7 @@ export {
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
+  type BackupNowFacts,
   type OperationFacts,
   type RunEnd,
 } from '@ziyixi/ops-kit';
@@ -65,34 +69,9 @@ export const OPERATION_TABLE = {
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 
-/** What backup_now decides by, at the moment of the decision (backup.ts `manualFacts`, with a running verification). */
-export interface BackupNowFacts {
-  readonly configured: boolean;
-  readonly empty: boolean;
-  readonly active: boolean;
-  readonly lastComplete: number | null;
-}
-/** Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs of it
- * that were not refused. */
-export function backupNowRefusal(
-  input: Pick<RunOpInput, 'target' | 'until'>,
-  facts: BackupNowFacts,
-  startedToday: number,
-  now: number,
-): string | null {
-  const blocked = !facts.configured ? 'backup_unconfigured' : facts.empty ? 'store_empty' : null;
-  return sharedBackupNowRefusal(
-    input,
-    {
-      blocked,
-      startedToday,
-      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
-      active: facts.active,
-      lastComplete: facts.lastComplete,
-    },
-    now,
-  );
-}
+/** Pure: why backup_now may not start now (a refusal code), or null, from backup.ts `manualFacts` (`active` with a
+ * running verification too). `startedToday` counts this UTC day's runs of it that were not refused. */
+export const backupNowRefusal = backupNowFactsRefusal(OPERATION_TABLE.backup_now.perUtcDay);
 
 /** What backup_verify reads, at the moment of the decision (backup-verify.ts `verifyFacts`). */
 export interface VerifyFacts {
@@ -116,40 +95,16 @@ export function verifyRefusal(
   return null;
 }
 
-/** The store's side of an operation (store.ts, over backup.ts and backup-verify.ts). */
-interface OperationHost<Facts> {
-  facts(): Facts;
-  /** Starts the run's job, inside the ledger's transaction once every check passed. */
-  start(runId: string, now: number): void;
-  /** The run's job while it is the current one; null once it is not. */
-  progress(runId: string): 'queued' | 'running' | null;
-}
-export type BackupNowHost = OperationHost<BackupNowFacts>;
-export type VerifyHost = OperationHost<VerifyFacts>;
+/** The store's side of an operation (store.ts, over backup.ts and backup-verify.ts): its facts, its job (started inside
+ * the ledger's transaction once every check passed) and the job while it is the current one, null once it is not; a
+ * run whose job is gone without its end recorded (a restore of the backup this run was making, or a bug) is failed
+ * with `run_lost` (@ziyixi/ops-kit `jobOpHost`). */
+export type BackupNowHost = JobHost<BackupNowFacts>;
+export type VerifyHost = JobHost<VerifyFacts>;
 
 interface Storage {
   readonly sql: SqlStorage;
   transactionSync<T>(closure: () => T): T;
-}
-
-/** An operation's job seen by the ledger: started in the ledger's transaction, a run whose job is gone without its end
- * recorded (a restore of the backup this run was making, or a bug) is failed with `run_lost`. */
-function jobHost<Facts>(
-  host: OperationHost<Facts>,
-  refusal: (request: RunOpInput, facts: Facts, startedToday: number, now: number) => string | null,
-) {
-  return {
-    refusal: (request: RunOpInput, startedToday: number, now: number) =>
-      refusal(request, host.facts(), startedToday, now),
-    start: (request: RunOpInput, now: number) => {
-      host.start(request.runId, now);
-      return undefined;
-    },
-    progress: (runId: string) => {
-      const state = host.progress(runId);
-      return state === null ? { state: 'failed' as const, code: 'run_lost' } : { state };
-    },
-  };
 }
 
 /**
@@ -172,14 +127,8 @@ export class OpRunStore {
       transact: (fn) => storage.transactionSync(fn),
       failureCode: 'backup_failed',
       hosts: {
-        backup_now: jobHost(backupNow, backupNowRefusal),
-        ...(verify === null
-          ? {}
-          : {
-              backup_verify: jobHost(verify, (request, facts, startedToday) =>
-                verifyRefusal(request, facts, startedToday),
-              ),
-            }),
+        backup_now: jobOpHost(backupNow, backupNowRefusal),
+        ...(verify === null ? {} : { backup_verify: jobOpHost(verify, verifyRefusal) }),
       },
     });
   }

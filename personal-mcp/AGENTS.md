@@ -52,6 +52,7 @@ Read the root AGENTS, this app's README and docs/connection.md.
   never overwriting or deleting a copy; its state is a KV key the backup leaves out (`STATE_KEYS`).
 - Tests use synthetic content and local receivers. Do not read real task, mail or browsing content to test a tool.
   Do not add a generic event bus, replay service, compensation framework or extra scheduling infrastructure.
-- Release through main Actions after the branch passes `CI gate` and main has the same code tree. Deploy private
+- Release through main Actions after the branch passes `CI gate` and merges
+  ([Merging a green branch](../docs/ci-cd.md#merging-a-green-branch)). Deploy private
   source entrypoints before binding them.
   Keep local, deployed, callback-accepted and actual Dots behavior separate in the verification record.

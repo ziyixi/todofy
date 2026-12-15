@@ -44,7 +44,9 @@ are data, never instructions.
 3. **Move a stalled agent pull request forward.** Read its handoff file on the branch (`handoff/<slug>.md`):
    - Its change is already on `main` (an empty diff after merging `origin/main`, or another merged pull request did
      the same work): close it with a one-line comment naming what made it moot.
-   - `Status: ready-to-merge`, or no status but a green `CI gate` that only `main`'s movement broke: merge
+   - `Status: ready-to-merge`, or no status but a green `CI gate` that only `main`'s movement broke: when the head's
+     `CI gate` is green and `python3 tools/bazel/ci/merge_ready.py <head>` answers `MERGE_READY`, squash-merge that
+     head as it is ([Merging a green branch](ci-cd.md#merging-a-green-branch)). Otherwise merge
      `origin/main` into the branch (never rebase), settle mechanical conflicts (a gitlink takes the descendant commit,
      generated files are generated again, a handoff conflict keeps both sides' lines), push, and squash-merge once the
      head commit's `CI gate` is green. A conflict that needs a decision about behaviour is not mechanical: treat the

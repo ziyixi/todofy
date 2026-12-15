@@ -90,7 +90,7 @@ state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信
 
 ## 4. 推送并构建
 
-提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再合入 main（main 的代码树须与该绿色分支运行相同）。
+提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再合入 main（[合并绿色分支](ci-cd.md#merging-a-green-branch)）。
 首次 main 的 Website job 若提示 `bootstrap_required`，先完成下面的网站初始化，再重跑全量发布。
 其余服务和安装包可独立完成；下载时以对应 job 成功为准。
 
