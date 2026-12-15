@@ -529,9 +529,9 @@ failed jobs of its push run, whose success starts the lane again, or dispatch CI
 the lane on `main`.
 
 Home watches Personal cloud reconcile, not the lane (`watch = "personal-cloud-reconcile.yml"` in
-`config/github-workflows.toml`): a failed lane run raises `actions_reconcile_failed`. Home reads one watched workflow
-per 30-minute refresh in turn, so the alert comes up to one turn (about seven hours with fourteen watched workflows)
-after the lane run ends, and the next successful reconcile clears it within a tick or two (once a lane run settled or
+`config/github-workflows.toml`): a failed lane run raises `actions_reconcile_failed`. Home reads the watched workflows in turn,
+up to six per 30-minute refresh, so the alert comes up to one turn (about an hour and a half with fourteen watched
+workflows) after the lane run ends, and the next successful reconcile clears it within a tick or two (once a lane run settled or
 deferred). Every completed `CI and deploy` run on
 `main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of the two
 starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and passes

@@ -366,10 +366,10 @@ export const CLOUDFLARE_REFRESH_MIN_SECONDS = 60;
 export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
 /**
- * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick: the read in turn (one
- * workflow's runs or the workflows' states) and the runs of at most ACTIONS_REREADS_MAX other watched workflows whose
- * kept run failed (tested against it), however many workflows the list names. Counted in outboundPerTick() within
- * MAX_OUTBOUND_PER_TICK.
+ * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick (ACTIONS_READS_PER_TICK, tested
+ * against it): the read in turn (one workflow's runs or the workflows' states), the runs of at most ACTIONS_REREADS_MAX
+ * other watched workflows whose kept run failed, then the next workflows in turn, however many workflows the list
+ * names. Counted in outboundPerTick() within MAX_OUTBOUND_PER_TICK.
  */
 export const ACTIONS_CALLS_PER_TICK = 6;
 /**
