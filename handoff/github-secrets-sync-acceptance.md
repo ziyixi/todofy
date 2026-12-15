@@ -16,7 +16,6 @@ changes nothing.
    the sync's GitHub token (`put.py token`), `put.py root --write`, `put.py sync --mode adopt` and read its run, then
    `put.py root` (read-only again), `put.py sync --mode check`, `put.py sync`.
 2. The next CI and deploy runs on `main` stay green with the synced copies.
-3. Follow-up: Home watches `secrets-sync.yml` failures (its Actions workflow list and the private ops policy rule).
 
 ## Done when
 

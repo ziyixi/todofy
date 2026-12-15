@@ -1781,6 +1781,7 @@ class Workflow(unittest.TestCase):
                 "code-backup.yml",
                 "infra-auto-apply.yml",
                 "deploy-state.yml",
+                "secrets-sync.yml",
             },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
@@ -1812,6 +1813,7 @@ class Workflow(unittest.TestCase):
                 "code-backup.yml",
                 "infra-auto-apply.yml",
                 "deploy-state.yml",
+                "secrets-sync.yml",
             },
         )
         for file in files:
