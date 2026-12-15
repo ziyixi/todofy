@@ -55,6 +55,8 @@ UNITS = (
     "cloudflared-platform-upgrade.path",
 )
 CONTROL = Path("/var/lib/personal-cloud/connector-upgrade")
+# The upgrade helper a fresh install lays beside the slots (cluster.HELPER); a host installed before the slots has none.
+HELPER = "connector-upgrade"
 # The links `systemctl enable` and `disable` write for the connector units.
 WANTS = SYSTEMD / "multi-user.target.wants"
 # Every other host path converge.py may write: K3s, the observer profile, its own marker and kept copies.
@@ -236,7 +238,7 @@ def reshape(bundle: Path) -> None:
     for name in SLOT_UNITS:
         (SYSTEMD / name).unlink(missing_ok=True)
     shutil.rmtree(BASE / "slots")
-    for name in ("active-slot", "upgrade-connector.py"):
+    for name in ("active-slot", HELPER):
         (BASE / name).unlink()
     shutil.rmtree(CONTROL)
     (SYSTEMD / LEGACY).write_bytes(legacy_unit(bundle))
@@ -358,6 +360,8 @@ def converged_host() -> None:
     require(states["cloudflared-platform-upgrade.path"] == "enabled/active", "CONVERGE_DRILL_WATCH_NOT_RUNNING")
     require(not states[LEGACY].endswith("/active"), "CONVERGE_DRILL_SINGLE_UNIT_STILL_RUNNING")
     require(not (SYSTEMD / LEGACY).exists(), "CONVERGE_DRILL_SINGLE_UNIT_LEFT")
+    require((BASE / HELPER).stat().st_mode & 0o777 == 0o755, "CONVERGE_DRILL_UPGRADE_HELPER_MISSING")
+    require((CONTROL / "status/protocol").is_file(), "CONVERGE_DRILL_BRIDGE_MARKER_MISSING")
 
 
 def rolled_back(bundle: Path, before: dict) -> None:

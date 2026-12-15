@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobki
 import binaries
 import clean_host
 import cluster
-import connector_upgrade
+import connector_bridge
+import connector_health
 import converge
 import fake_router
 import fake_storage
@@ -47,6 +48,7 @@ from jobkit import StorageObjects
 from personal_cloud.backup.export import BackupError, PartStore, run_export
 from personal_cloud.backup.recovery import recover
 from personal_cloud.backup.upload import UploadStore, storage_key
+from personal_cloud.deployment import connector as daemon_bridge
 
 import config
 
@@ -327,7 +329,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(pre_ab_host.STATE, converge.STATE)
         self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
         # The mocks read the paths converge.py writes: the active-slot marker and the single unit's file.
-        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_upgrade.ACTIVE_SLOT_FILE)
+        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_health.ACTIVE_SLOT_FILE)
         self.assertEqual(pre_ab_host.SYSTEMD / pre_ab_host.LEGACY, converge.single_unit_path())
         self.assertEqual(pre_ab_host.SLOT_UNITS, cluster.SLOT_UNITS)
         self.assertEqual((pre_ab_host.SYSTEMD, pre_ab_host.CONTROL), (cluster.SYSTEMD, cluster.UPGRADE_CONTROL))
@@ -500,6 +502,48 @@ class DrillTests(unittest.TestCase):
                     with self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, code):
                         pre_ab_host.k3s_invocations(Path("/srv/bundle"))
 
+    def test_the_bridge_case_speaks_the_host_s_and_the_daemon_s_protocol(self):
+        self.assertEqual(
+            (connector_bridge.CONTROL, connector_bridge.DAEMON_UID, connector_bridge.PROTOCOL),
+            (cluster.UPGRADE_CONTROL, cluster.DAEMON_UID, cluster.PROTOCOL),
+        )
+        self.assertEqual(connector_bridge.PROTOCOL, daemon_bridge.PROTOCOL)
+        self.assertEqual(connector_bridge.BASE, binaries.CONNECTOR.parent)
+        self.assertEqual(pre_ab_host.HELPER, cluster.HELPER)
+        self.assertIn(connector_bridge.HELPER_UNIT, cluster.SLOT_UNITS)
+        self.assertEqual(clean_host.DROP_IN.name, connector_bridge.DROP_IN.name)
+        # The daemon's user is the release daemon's (the host gives it the request directory).
+        manifest = (ROOT / "platform/k3s/newsletter/platform-runtime.yaml").read_text()
+        self.assertEqual(manifest.count("runAsUser:"), 1)
+        self.assertIn(f"\n        runAsUser: {cluster.DAEMON_UID}\n", manifest)
+        value = connector_bridge.request("2027.1.1", "0" * 64)
+        self.assertEqual(daemon_bridge.parse_request(connector_bridge.encode(value)), value)
+        self.assertEqual(connector_bridge.encode(value), daemon_bridge.encode(value))
+        # Written as the daemon writes it: its user's, 0600, one link, replaced in one rename.
+        request = self.base / "request.json"
+        with patch.object(connector_bridge, "REQUEST", request), patch.object(connector_bridge.os, "chown") as chown:
+            connector_bridge.write(value)
+        self.assertEqual(json.loads(request.read_bytes()), value)
+        details = request.stat()
+        self.assertEqual((details.st_mode & 0o777, details.st_nlink), (0o600, 1))
+        self.assertEqual(chown.call_args.args[1:], (cluster.DAEMON_UID, cluster.DAEMON_UID))
+        self.assertEqual(sorted(path.name for path in self.base.iterdir()), ["request.json"])
+
+    def test_the_bridge_case_s_builds_rise_above_the_pin_and_answer_the_gate_as_chosen(self):
+        pinned = json.loads((ROOT / "platform/versions.json").read_text())["cloudflared"]["version"]
+        versions = connector_bridge.later_versions(pinned, 4)
+        key = [tuple(map(int, item.split("."))) for item in [pinned, *versions]]
+        self.assertEqual(key, sorted(set(key)))
+        for version in versions:
+            self.assertRegex(version, r"^20\d{2}\.\d{1,2}\.\d{1,2}$")
+        _, healthy = self.mock_slot(connector_bridge.mock(versions[0], ready=200))
+        self.assertEqual(healthy(), (True, "OK"))
+        _, failing = self.mock_slot(connector_bridge.mock(versions[2], ready=503))
+        self.assertEqual(failing(), (False, "READY_NOT_200"))
+        self.assertNotEqual(
+            connector_bridge.mock(versions[0], ready=200), connector_bridge.mock(versions[1], ready=200)
+        )
+
     def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
         """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""
         path = self.base / "mock.py"
@@ -523,7 +567,7 @@ class DrillTests(unittest.TestCase):
             return status, body.decode()
 
         def health() -> tuple[bool, str]:
-            return connector_upgrade.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
+            return connector_health.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
 
         return process, health
 
