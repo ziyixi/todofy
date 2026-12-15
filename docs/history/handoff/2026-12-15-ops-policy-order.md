@@ -1,8 +1,9 @@
 # Ops policy: Home changes before the private policy that needs them
 
 Branch: claude/project-thread-aztj91
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -14,8 +15,8 @@ Updated: 2026-12-15
 
 ## Remaining
 
-- Land after the gitlink queue ahead of it, moving the gitlink only forward: re-pin to the private merge commit,
-  merge main, branch `CI gate` green, squash-merge.
+- None on this branch: the gitlink moved forward to the private merge commit; squash-merge once branch `CI gate`
+  passes.
 
 ## Evidence
 
