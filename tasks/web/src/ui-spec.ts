@@ -99,3 +99,11 @@ export const TONE_COLOR: Record<DateTone, string> = {
   later: 'var(--tasks-purple)',
   quiet: 'var(--muted)',
 };
+
+/** An estimate as both clients write it (Mac TaskDates.minutes): 45m, 2h, 1h 30m. */
+export function minutesLabel(minutes: number): string {
+  if (minutes < 60) return `${String(minutes)}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${String(hours)}h ${String(rest)}m` : `${String(hours)}h`;
+}

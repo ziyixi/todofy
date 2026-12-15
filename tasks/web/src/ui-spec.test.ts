@@ -14,6 +14,7 @@ import {
   TASK_MENU_ITEMS,
   UNDO_MS,
   dateTone,
+  minutesLabel,
 } from './ui-spec';
 
 // tasks/parity/fixtures/ui.json: the screens' facts the Mac app's UiSpecTests reads too (rule TASKS-UI-PARITY).
@@ -25,6 +26,7 @@ interface UiFixture {
   datePanel: { shortcuts: string[]; times: string[] };
   dateTones: { today: string; cases: { date: string; completed: boolean; row: string; field: string }[] };
   clock: { cases: { datetime: string; zone: string; expect: string }[] };
+  minutes: { cases: { minutes: number; expect: string }[] };
 }
 const ui = JSON.parse(readFileSync(join(import.meta.dirname, '../../parity/fixtures/ui.json'), 'utf8')) as UiFixture;
 
@@ -60,4 +62,5 @@ it('colours dates and writes times as the fixture says', () => {
   for (const item of ui.clock.cases) {
     expect(scheduledTime(item.datetime, item.zone), item.datetime).toBe(item.expect);
   }
+  for (const item of ui.minutes.cases) expect(minutesLabel(item.minutes), String(item.minutes)).toBe(item.expect);
 });

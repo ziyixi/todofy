@@ -57,5 +57,9 @@ final class UiSpecTests: XCTestCase {
             XCTAssertEqual(TaskDates.clock(try XCTUnwrap(item["datetime"] as? String), try XCTUnwrap(item["zone"] as? String)),
                            item["expect"] as? String)
         }
+        let minutes = try XCTUnwrap(ui["minutes"] as? [String: Any])
+        for item in try XCTUnwrap(minutes["cases"] as? [[String: Any]]) {
+            XCTAssertEqual(TaskDates.minutes(try XCTUnwrap(item["minutes"] as? Int)), item["expect"] as? String)
+        }
     }
 }

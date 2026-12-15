@@ -13,13 +13,5 @@
   "plan/cards:web",
   "plan/toolbar:web",
   "plan/week.committed:web",
-  "task.details/children:web",
-  "task.details/header:web",
-  "task.details/new-task:web",
-  "task.details/planning:web",
-  "task.details/priority:web",
-  "task.details/properties:web",
-  "task.details/start-ahead:web",
-  "task.details/step.parent:web",
   "task.menu/confirm:web"
 ]

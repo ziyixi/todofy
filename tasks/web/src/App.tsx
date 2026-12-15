@@ -661,6 +661,13 @@ function EditorDialog({
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
+        onBack={
+          state.previous?.length
+            ? () => void opening.openTask(state.previous?.at(-1) ?? '', false, state.previous?.slice(0, -1))
+            : undefined
+        }
+        onDuplicate={(task) => void actions.duplicateTask(task)}
+        onCopyLink={(task) => void actions.copyTaskLink(task)}
       />
     </ErrorBoundary>
   );

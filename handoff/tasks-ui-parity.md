@@ -13,9 +13,9 @@ Area: tasks
   - `tasks/parity/ui_lock.json` keeps each side's fingerprint (whitespace folded). One client's side changed alone
     fails until the other follows, or `check_ui.py --write-lock --screen <id> --why '…'` records why.
   - Each screen lists its elements (66 now); both clients mark the code with `ui: <screen>/<element>`. Elements the
-    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 23 left.
+    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 15 left.
   - `tasks/parity/fixtures/ui.json`: notice times, dialog sizes, task menu order, details rows, date panel times,
-    date tones, 24-hour clock. Web `src/ui-spec.ts` + `ui-spec.test.ts`; Mac `TasksKit/UiSpec.swift` +
+    date tones, 24-hour clock, estimate labels (1h 30m). Web `src/ui-spec.ts` + `ui-spec.test.ts`; Mac `TasksKit/UiSpec.swift` +
     `UiSpecTests`. The Mac's notice timer, details dialog size, row and date panel colours and time presets read it.
   - How to work with it: `tasks/parity/README.md`; self-test `check_ui_test.py`.
 - Web caught up with the Mac (first batch): task menu (captions, date strip order with No date, Open details,
@@ -23,12 +23,20 @@ Area: tasks
   completed tasks and Sort by; subtitle with the open task count), row dates in their tone with 24-hour times, labels
   on the metadata line, red Overdue headings, sidebar project dots, the delete confirmation's wording, Labels &
   filters with Filters first and counts. Browser specs updated for the new names.
+- Second batch, task details: the header shows where the task sits (project dot › section, · New task, ↰ parent for
+  a step or subtask, Back) with More (Duplicate, Copy link to task, Delete); the side column in the Mac order with
+  Start ahead only under a deadline and Priority as P1–P4 flag chips; Planning as one folding group of rows (Stage,
+  Context, Status, Goal, Effort, Execution, Routine) under a summary line, folding remembered; Steps and Subtasks with
+  "1 of 3" and a bar, estimates only where set; Depends on with Nothing and Add on its line, Dependents only when
+  there are any (the Mac lists them too now); a new task in the same two-column dialog. The kit gained a plain
+  `Select` and a plain, coloured `Segmented` (packages/ui-kit). `TaskDialog.test.tsx` checks the side column and
+  planning rows against `fixtures/ui.json`.
 
 ## To do
 
 - Merge after PR 706 (same area; this branch is based on it). Then the Mac release through the Tasks Mac workflow.
-- Later batches, each lowering `ui_todo_baseline.json`: task details, new task and step dialogs, date panel time and
-  repeat (task.details, date.panel); Plan and Focus, the small timer (plan, focus); Goals, Mail, GTD.
+- Later batches, each lowering `ui_todo_baseline.json`: date panel time and repeat (date.panel); the confirmation
+  card (task.menu); Plan and Focus, the small timer (plan, focus); Goals, Mail, GTD.
 
 ## Checks before merge
 

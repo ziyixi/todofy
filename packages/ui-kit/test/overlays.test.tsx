@@ -67,6 +67,16 @@ describe('select', () => {
     expect(onPick).toHaveBeenCalledWith('home');
   });
 
+  it('can be drawn plain, as its value alone, and still opens its list', async () => {
+    render(
+      <Select label="阶段" plain value="none" options={[{ value: 'none', label: '未计划' }]} onChange={() => {}} />,
+    );
+    const trigger = screen.getByRole('button', { name: '阶段：未计划' });
+    expect(trigger).toHaveAttribute('data-plain');
+    await userEvent.click(trigger);
+    expect(screen.getByRole('listbox', { name: '阶段' })).toBeVisible();
+  });
+
   it('shows its label beside the trigger and can take the first focus in a dialog', () => {
     render(
       <Select

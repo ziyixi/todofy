@@ -948,6 +948,19 @@ struct TaskDependenciesSection: View {
                     Text("No matching tasks.").font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.leading, 4)
                 }
             }
+            // The tasks that wait for this one (the web's Dependents), only when there are any.
+            if !task.dependents.isEmpty {
+                Text("Dependents").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                    .frame(height: 28).padding(.top, 8)
+                ForEach(task.dependents, id: \.taskId) { dependent in
+                    Button(dependent.title.isEmpty ? "Referenced task" : dependent.title) {
+                        Task { await model.openTask(dependent.taskId, previous: [task.id]) }
+                    }
+                    .buttonStyle(.kitLink)
+                    .lineLimit(1)
+                    .frame(minHeight: 30, alignment: .leading)
+                }
+            }
         }
         .font(.system(size: 13))
         .task(id: query) {

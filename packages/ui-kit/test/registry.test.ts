@@ -30,7 +30,7 @@ const SHARED = ['.pc-label', '.pc-hint', '.pc-error', '.pc-visually-hidden'];
 /** Exports that are not components: the kit's own icon, the language scope for shared packages, pure helpers. */
 const HELPERS = ['KitIcon', 'KitLanguageScope'];
 /** Custom properties a component sets on an element for its own rule (a dot's colour). */
-const LOCAL = ['pc-dot', 'pc-tag-color', 'pc-icon', 'pc-icon-color'];
+const LOCAL = ['pc-dot', 'pc-tag-color', 'pc-seg-color', 'pc-icon', 'pc-icon-color'];
 
 const classes = [...new Set([...css.matchAll(/\.(pc-[a-z0-9-]+)/g)].map((match) => `.${match[1] as string}`))];
 

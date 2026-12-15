@@ -62,5 +62,15 @@
       { "datetime": "2026-12-12T07:05:00Z", "zone": "America/Los_Angeles", "expect": "23:05" },
       { "datetime": "2026-12-12T07:05:00Z", "zone": "Asia/Shanghai", "expect": "15:05" }
     ]
+  },
+  "minutes": {
+    "about": "An estimate as both clients write it (a step row, a child row).",
+    "cases": [
+      { "minutes": 5, "expect": "5m" },
+      { "minutes": 45, "expect": "45m" },
+      { "minutes": 60, "expect": "1h" },
+      { "minutes": 90, "expect": "1h 30m" },
+      { "minutes": 150, "expect": "2h 30m" }
+    ]
   }
 }

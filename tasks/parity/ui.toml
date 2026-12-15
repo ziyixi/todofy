@@ -99,6 +99,7 @@ id = "task.details"
 title = "Task details, a new task and a step's details: the centred dialog and its fields and pickers"
 web = [
   "tasks/web/src/components/TaskDialog.tsx",
+  "tasks/web/src/components/TaskDialogHeader.tsx",
   "tasks/web/src/components/TaskFields.tsx",
   "tasks/web/src/components/TaskPlanningFields.tsx",
   "tasks/web/src/components/TaskChildren.tsx",
@@ -112,6 +113,7 @@ web = [
   "tasks/web/src/components/GoalPicker.tsx",
   "tasks/web/src/components/StartAheadPicker.tsx",
   "tasks/web/src/components/task-dialog.css",
+  "tasks/web/src/components/task-dialog-header.css",
   "tasks/web/src/components/task-children.css",
   "tasks/web/src/components/task-planning.css",
   "tasks/web/src/components/property-pickers.css",
@@ -129,32 +131,22 @@ mac = [
 [[screen.element]]
 id = "header"
 title = "The dialog's header: the project and section as a breadcrumb (· New task for a new one), the … menu and Close"
-todo = "web"
-why = "the web dialog's header says only Task details"
 
 [[screen.element]]
 id = "properties"
 title = "The side column's rows in the shared order (fixtures/ui.json details.properties)"
-todo = "web"
-why = "the web side column has its own order and puts Effort there"
 
 [[screen.element]]
 id = "start-ahead"
 title = "Start ahead shows only once the task has a deadline"
-todo = "web"
-why = "the web dialog always shows Start ahead"
 
 [[screen.element]]
 id = "priority"
 title = "Priority as a row of P1 to P4 flags in their colours"
-todo = "web"
-why = "the web dialog chooses priority from a select"
 
 [[screen.element]]
 id = "planning"
 title = "Planning: one folding group of rows (fixtures/ui.json details.planning) under a summary line"
-todo = "web"
-why = "the web dialog shows Planning and Context as two boxed selects"
 
 [[screen.element]]
 id = "description"
@@ -163,8 +155,6 @@ title = "The description rendered as markdown; a double-click edits it, links st
 [[screen.element]]
 id = "children"
 title = "Steps and Subtasks with an n of m count and a progress bar"
-todo = "web"
-why = "the web lists steps with No estimate on each and no progress"
 
 [[screen.element]]
 id = "dependencies"
@@ -173,8 +163,6 @@ title = "Depends on: one line per task, and Add"
 [[screen.element]]
 id = "new-task"
 title = "A new task opens in the same two-column dialog as an existing one"
-todo = "web"
-why = "the web new task is a one-column form"
 
 [[screen.element]]
 id = "step"
@@ -183,8 +171,6 @@ title = "A step's details: the narrow dialog with only Date and Estimate rows"
 [[screen.element]]
 id = "step.parent"
 title = "A step's header links back to its task (↑ and the task's title)"
-todo = "web"
-why = "the web step dialog is titled Step details and lists Dependents"
 
 [[screen]]
 id = "date.panel"

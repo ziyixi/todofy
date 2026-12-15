@@ -399,7 +399,7 @@ test('narrow task details keep grouped controls and floating labels within the v
   await expect(popup).not.toBeVisible();
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const option of await dialog.locator('.task-execution .pc-seg-option').all()) {
+  for (const option of await dialog.locator('.task-planning-execution .pc-seg-option').all()) {
     const size = await option.evaluate((element) => ({
       available: element.clientWidth,
       text: element.scrollWidth,
