@@ -7,8 +7,6 @@ import TasksKit
 /// period, definition, milestones, progress notes and the tasks that support it. Task completion never writes goal
 /// progress. Drawn with the app's own controls; editors open as glass panels beside the control that asked.
 struct GoalsPage: View {
-    /// Preview pictures only: open the key result editor once the result loads.
-    @MainActor static var snapshotEdit = false
     @Environment(AppModel.self) private var app
     @Environment(\.pageWidth) private var pageWidth
     @State private var year = Calendar.current.component(.year, from: Date())
@@ -26,9 +24,6 @@ struct GoalsPage: View {
     @State private var saving = false
     @State private var planning = PlanningModel.shared
     @State private var moreAnchor = KitAnchorBox()
-    @State private var editAnchor = KitAnchorBox()
-    @State private var focusAnchor = KitAnchorBox()
-    @State private var emptyAnchor = KitAnchorBox()
 
     private var objectives: [TasksApi.Objective] { (catalog?.objectives ?? []).filter { showArchived || !$0.archived } }
     private var objective: TasksApi.Objective? { objectives.first { $0.id == objectiveId } ?? objectives.first }
@@ -92,6 +87,7 @@ struct GoalsPage: View {
                 Button { openMore() } label: { Image(systemName: "ellipsis") }
                     .buttonStyle(.kitIcon(on: Overlays.shared.isShowing("goals-more")))
                     .kitAnchor(moreAnchor)
+                    .opensSurface("goals.menu", openMore)
                     .help("Manage goals")
                     .accessibilityLabel("Manage goals")
                 Button { Task { await load(); await readResult(shownResultId) } } label: { Image(systemName: "arrow.clockwise") }
@@ -111,46 +107,46 @@ struct GoalsPage: View {
         let anchor = overlays.rect(of: moreAnchor.view)
         // surface: goals.menu
         overlays.show("goals-more", at: anchor) {
-            KitMenuPanel(width: 230) {
+            // As the web's menu: Show archived goals without a mark.
+            KitMenuPanel(width: 256) {
                 KitMenuRow(title: "Add objective", icon: "plus") {
-                    edit(GoalEditorRequest(kind: .objective, year: year), level: 0)
+                    edit(GoalEditorRequest(kind: .objective, year: year))
                 }
                 if let objective {
                     KitMenuRow(title: "Edit objective", icon: "pencil") {
-                        edit(GoalEditorRequest(kind: .objective, year: year, objective: objective), level: 0)
+                        edit(GoalEditorRequest(kind: .objective, year: year, objective: objective))
                     }
-                    KitMenuRow(title: "Add key result", icon: "plus.circle") {
-                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective), level: 0)
+                    KitMenuRow(title: "Add key result", icon: "plus") {
+                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective))
                     }
                 }
                 if let result {
-                    KitMenuRow(title: "Edit key result", icon: "square.and.pencil") {
-                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result), level: 0)
+                    KitMenuRow(title: "Edit key result", icon: "pencil") {
+                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
                     }
                 }
                 KitMenuDivider()
-                KitMenuRow(title: "Show archived", icon: "archivebox", checked: showArchived) {
+                KitMenuRow(title: showArchived ? "Hide archived goals" : "Show archived goals") {
                     overlays.close()
                     showArchived.toggle()
                 }
             }
+            .auditSurface("goals.menu")
         }
     }
 
     /// Opens a goal editor: in place of the menu that asked (`level`), or under `anchor`.
-    private func edit(_ request: GoalEditorRequest, level: Int? = nil, anchor: KitAnchorBox? = nil) {
-        let overlays = Overlays.shared
-        let content = GoalEditorPanel(request: request) {
-            await load()
-            await readResult(shownResultId)
-        }
-        .environment(app)
-        .auditSurface("goal.editor")
+    /// Opens a goal editor over the window, as the web's dialog.
+    private func edit(_ request: GoalEditorRequest) {
+        let objectives = catalog?.objectives.filter { $0.year == year } ?? []
         // surface: goal.editor, goal.focus
-        if let level {
-            overlays.replace(level: level, key: "goal-editor", content: { content })
-        } else {
-            overlays.show("goal-editor", at: overlays.rect(of: anchor?.view)) { content }
+        Overlays.shared.present("goal-editor") {
+            GoalEditorPanel(request: request, objectives: objectives) {
+                await load()
+                await readResult(shownResultId)
+            }
+            .environment(app)
+            .auditSurface(request.kind == .focus ? "goal.focus" : "goal.editor")
         }
     }
 
@@ -197,10 +193,9 @@ struct GoalsPage: View {
                 : "Add a result, routine or exploration under this objective.")
                 .font(.system(size: 13)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             Button(objective == nil ? "Add objective" : "Add key result") {
-                edit(GoalEditorRequest(kind: objective == nil ? .objective : .keyResult, year: year, objective: objective), anchor: emptyAnchor)
+                edit(GoalEditorRequest(kind: objective == nil ? .objective : .keyResult, year: year, objective: objective))
             }
             .buttonStyle(.kit(.primary, small: true))
-            .kitAnchor(emptyAnchor)
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
@@ -232,7 +227,7 @@ struct GoalsPage: View {
                 .lineLimit(2)
             Spacer(minLength: 8)
             Button {
-                edit(GoalEditorRequest(kind: .focus, year: year, keyResult: result), anchor: focusAnchor)
+                edit(GoalEditorRequest(kind: .focus, year: year, keyResult: result))
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "pencil").font(.system(size: 11))
@@ -241,7 +236,7 @@ struct GoalsPage: View {
             }
             .buttonStyle(.kit(.secondary, small: true))
             .fixedSize()
-            .kitAnchor(focusAnchor)
+            .opensSurface("goal.focus") { edit(GoalEditorRequest(kind: .focus, year: year, keyResult: result)) }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
@@ -271,12 +266,14 @@ struct GoalsPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button {
-                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result), anchor: editAnchor)
+                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }
                     .buttonStyle(.kitIcon())
-                    .kitAnchor(editAnchor)
+                    .opensSurface("goal.editor") {
+                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
+                    }
                     .help("Edit key result")
                     .accessibilityLabel("Edit key result")
                 }
@@ -386,17 +383,20 @@ struct GoalsPage: View {
                     note = entry.note
                     evidence = entry.evidenceUrl
                     composing = true
-                }, delete: {
-                    // surface: confirm.delete-progress
-                    Overlays.shared.confirm("Delete progress note?", message: "This removes the note and its evidence link.",
-                                            action: "Delete note") {
-                        Task { await deleteProgress(entry) }
-                    }
-                })
+                }, delete: { confirmDelete(entry) })
                 }
             }
+            .opensSurface("confirm.delete-progress") { if let entry = progress.first { confirmDelete(entry) } }
             Text("Task completion is recorded separately. Confirm results here.")
                 .font(.system(size: 12)).foregroundStyle(Palette.subtle)
+        }
+    }
+
+    private func confirmDelete(_ entry: TasksApi.GoalProgress) {
+        // surface: confirm.delete-progress
+        Overlays.shared.confirm("Delete progress note?", message: "This removes the note and its evidence link.",
+                                action: "Delete note") {
+            Task { await deleteProgress(entry) }
         }
     }
 
@@ -465,10 +465,6 @@ struct GoalsPage: View {
         do {
             result = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
             progress = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
-            if Self.snapshotEdit, let result {
-                try? await Task.sleep(for: .seconds(0.5))
-                edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result), anchor: editAnchor)
-            }
         } catch {
             self.error = describeError(error)
         }
@@ -625,6 +621,16 @@ enum GoalMonths {
         guard parts.count == 2, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: 1))
         else { return month }
         return date.formatted(year ? .dateTime.month(.abbreviated).year() : .dateTime.month(.abbreviated))
+    }
+
+    /// A focus period's month choices (the web's monthOptions): Not set, then the year's months from `from` on, by
+    /// their full names.
+    static func options(year: Int, from: String) -> [KitOption<String>] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        let names = calendar.standaloneMonthSymbols
+        let months = names.enumerated().map { index, name in KitOption(value: String(format: "%04d-%02d", year, index + 1), title: name) }
+        return [KitOption(value: "", title: "Not set")] + months.filter { from.isEmpty || $0.value >= from }
     }
 
     /// "Oct – Dec focus", "Oct focus", or "Current focus".

@@ -502,6 +502,7 @@ web = [
   "tasks/web/src/App.tsx",
   "tasks/web/src/styles.css",
   "tasks/web/src/components/Dialog.tsx",
+  "tasks/web/src/components/ConfirmCard.tsx",
   "packages/planning-ui/src/App.tsx",
   "packages/planning-ui/src/styles.css",
 ]

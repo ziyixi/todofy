@@ -4,8 +4,7 @@ import { Select } from '@ziyixi/ui-kit';
 import { api, type Catalog } from '../api';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
-import { DeleteChoice } from './DeleteChoice';
-import { Dialog } from './Dialog';
+import { ConfirmCard } from './ConfirmCard';
 import { SchedulePicker } from './SchedulePicker';
 import './task-selection.css';
 
@@ -216,25 +215,16 @@ export function TaskSelectionBar({
       </button>
       {confirmDelete && (
         // surface: confirm.delete-tasks
-        <Dialog title="Delete tasks" onClose={() => setConfirmDelete(false)} className="catalog-dialog">
-          <p className="task-delete-copy">
-            Delete <strong>{count}</strong> selected {count === 1 ? 'task' : 'tasks'} and their subtasks?
-          </p>
-          <footer className="dialog-footer">
-            <span className="spacer" />
-            <DeleteChoice
-              keep="Cancel"
-              remove={`Delete ${count === 1 ? 'task' : 'tasks'}`}
-              keepClass="secondary-button"
-              removeClass="danger-button"
-              disabled={deleting}
-              confirmButton={confirmButton}
-              onKeyDown={onKeyDown}
-              onKeep={() => setConfirmDelete(false)}
-              onRemove={() => void remove()}
-            />
-          </footer>
-        </Dialog>
+        <ConfirmCard
+          title={`Delete ${count} ${count === 1 ? 'task' : 'tasks'}?`}
+          remove={count === 1 ? 'Delete task' : 'Delete tasks'}
+          busy={deleting}
+          keys={{ confirmButton, onKeyDown }}
+          onKeep={() => setConfirmDelete(false)}
+          onRemove={() => void remove()}
+        >
+          The selected {count === 1 ? 'task and its subtasks' : 'tasks and their subtasks'} will be deleted.
+        </ConfirmCard>
       )}
     </div>
   );

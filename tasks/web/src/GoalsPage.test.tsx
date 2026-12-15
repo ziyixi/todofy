@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import {
   GoalCatalogSchema,
@@ -17,6 +17,16 @@ import { clearGoalCatalogCache } from './goals-client';
 import GoalsPage from './GoalsPage';
 import { readRoute } from './routes';
 import { settle } from '../test/react';
+
+beforeAll(() => {
+  // A delete confirmation is the kit's own modal dialog: in jsdom opening and closing only set the attribute.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
 
 /** The objective's key result cards, the chosen one, and choosing one. */
 const resultCards = () => within(screen.getByRole('group', { name: 'Key results' }));

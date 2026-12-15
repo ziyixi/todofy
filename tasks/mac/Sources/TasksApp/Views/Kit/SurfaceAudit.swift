@@ -64,6 +64,41 @@ final class SurfaceAudit {
     }
 }
 
+/// A snapshot scene's ask (App/PreviewSnapshots.swift) that the view which opens surface `id` open it, as a click on
+/// its control would: the view carries `opensSurface(id) { ... }`.
+@MainActor @Observable
+final class SurfaceRequest {
+    static let shared = SurfaceRequest()
+    private(set) var id: String?
+
+    func ask(_ id: String) {
+        self.id = id
+    }
+
+    /// True once, for the view that opens `id`.
+    func take(_ id: String) -> Bool {
+        guard self.id == id else { return false }
+        self.id = nil
+        return true
+    }
+}
+
+private struct SurfaceOpener: ViewModifier {
+    let id: String
+    let open: () -> Void
+    @State private var request = SurfaceRequest.shared
+
+    func body(content: Content) -> some View {
+        if SurfaceAudit.enabled {
+            content.onChange(of: request.id, initial: true) { _, asked in
+                if asked == id, request.take(id) { open() }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 private struct AuditSurfaceKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
@@ -149,6 +184,11 @@ extension View {
     /// replaces.
     func auditControl(_ kind: String, label: String = "") -> some View {
         modifier(AuditControl(kind: kind, label: label))
+    }
+
+    /// Opens surface `id` when a snapshot scene asks for it (SurfaceRequest); nothing outside a snapshot run.
+    func opensSurface(_ id: String, _ open: @escaping () -> Void) -> some View {
+        modifier(SurfaceOpener(id: id, open: open))
     }
 
     /// Names the controls inside as a row's label does.

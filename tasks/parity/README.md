@@ -48,10 +48,11 @@ the lock again after merging.
 A surface is a dialog, a popup or a menu. `fixtures/surfaces.json` lists every one both clients open, and the place
 in each client's source that opens it carries `surface: <id>` (TSX: `// surface: …` before the element, or
 `{/* surface: … */}` in markup; Swift: `// surface: …` before the call), on its line or up to eight lines above.
-`check_surfaces.py` finds the openings (the web's `Dialog`, `KitDialog`, `MenuButton`, `dialog`, Base UI `Menu`,
-`ContextMenu` and `Popover` roots and `role="dialog"`/`"menu"`; the Mac's `Overlays` `show`, `push`, `open`, `replace`
-and `confirm`, `KitModal` and the details sheet) and fails on one without a marker, an id the list lacks, and a
-surface one client never opens. A select is a control of the surface it sits on, not a surface of its own.
+`check_surfaces.py` finds the openings (the web's `Dialog`, `KitDialog`, `ConfirmCard`, `MenuButton`, `dialog`, Base
+UI `Menu`, `ContextMenu` and `Popover` roots and `role="dialog"`/`"menu"`; the Mac's `Overlays` `show`, `push`, `open`,
+`replace`, `confirm` and `present`, `KitModal` and the details sheet) and fails on one without a marker, an id the
+list lacks, and a surface one client never opens. A select is a control of the surface it sits on, not a surface of
+its own.
 
 - **A new dialog, popup or menu**: add `{"id", "title"}` to the list and the marker in both clients. If one client
   only can have it, `only` and `why`; if the other client does not open it yet, `todo` (that client) and `why`.
@@ -60,11 +61,15 @@ surface one client never opens. A select is a control of the surface it sits on,
   `[kind, label]` (`fields`, in any order), and its buttons counted by kind (`buttons`; a Mac button style cannot read
   its own title, so buttons are not named). The kinds are listed at the top of the file. The web's
   `test/browser/surfaces.spec.ts` seeds the task, opens each scene and compares (`surfaces.ts` reads the page);
-  the Mac's `PreviewSnapshots` opens the same scenes against the stand-in, `Views/Kit/SurfaceAudit.swift` has the kit
-  controls and surface roots report themselves, and the Tasks Mac app workflow runs
+  the Mac's `PreviewSnapshots` opens the same scenes against the stand-in (a scene asks the view that opens a surface
+  to open it, as a click would: that view carries `.opensSurface("<id>") { … }`), `Views/Kit/SurfaceAudit.swift` has
+  the kit controls and surface roots report themselves, and the Tasks Mac app workflow runs
   `python3 tasks/parity/check_surfaces.py --reports <dir>` on what it wrote (its pictures are the workflow's
   `tasks-mac-surfaces-*` artifact; the runner's screen is shorter than 900 pt, so the snapshot run keeps the window
-  at the size it asks for). A new scene is added to both and to the spec in the same PR.
+  at the size it asks for). A new scene is added to both and to the spec in the same PR. Every delete confirmation
+  is the same card in both clients: the web's `components/ConfirmCard.tsx` (the kit's confirm dialog) and the Mac's
+  `Overlays.confirm`; a dialog with its own form is the web's host `Dialog` and the Mac's `KitDialogFrame` presented
+  with `Overlays.present`.
 - **The todo list**: a surface without a scene (`<id>:scene`) and one a client does not open yet (`<id>:web`,
   `<id>:mac`) are in `surfaces_todo_baseline.json`. A new one fails; when one is done,
   `python3 tasks/parity/check_surfaces.py --write-baseline` lowers the list.

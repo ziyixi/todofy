@@ -1,27 +1,27 @@
 {
-  "catalog": {"web": "8fc5cffb42a085dd", "mac": "a3802a795be0ba54"},
+  "catalog": {"web": "e9c10344faa072d9", "mac": "6674f1b39a9fa60d"},
 
   "date.panel": {"web": "1d1bb634401c8d95", "mac": "c70424059f1bfd50", "one_sided": "mac: Mac catches up with the web: the field always has a chevron and dark Add date, the shortcuts carry no check, No date is an x"},
 
   "focus": {"web": "252f8a24aac73888", "mac": "49255c83449f880b", "one_sided": "web: a surface marker only: focus.entries is a Mac todo in fixtures/surfaces.json"},
 
-  "goals": {"web": "7efc726ebca79d42", "mac": "ce27963805a2689b"},
+  "goals": {"web": "15d7d27719348d16", "mac": "42d3c75e730e8f96"},
 
   "gtd": {"web": "0936b27de4940a03", "mac": "a826e6e3dfe58a5a"},
 
-  "kit": {"web": "61ae515b4545acc8", "mac": "d12496b061b7af15", "one_sided": "mac: Mac catches up with the web: a select in the details right column is a full-width 15 pt trigger with its chevron at the far end"},
+  "kit": {"web": "61ae515b4545acc8", "mac": "d4d3302f71ab578d", "one_sided": "mac: The Mac kit follows what the web already draws: the host Dialog's frame and footer as KitDialogFrame (a sheet over the window), and the web's 34 px buttons, 22 px checkbox rows, text areas at line-height 1.4 and a taller select; the web side of these is its shell (components/Dialog.tsx, styles.css), unchanged in ui-kit."},
 
-  "lists": {"web": "e8a0dbcaf41673ac", "mac": "c07eb7a24aed6e25"},
+  "lists": {"web": "74a9a358bfa8ed2a", "mac": "ff0489f6e90219ea"},
 
-  "mail": {"web": "fb86754ae9129a7d", "mac": "887485a1cff8e97a"},
+  "mail": {"web": "429622b8296e8b42", "mac": "71617ac51aa8358c"},
 
   "plan": {"web": "d2392a3fe20b26a7", "mac": "d1c1b8697fd57ddf", "one_sided": "mac: surface markers only: the Mac's Plan menus are web todos in fixtures/surfaces.json"},
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
-  "shell": {"web": "b97874b4d0a48695", "mac": "4a7bdcec28fe81f0"},
+  "shell": {"web": "174084ed415fcf45", "mac": "4a7bdcec28fe81f0", "one_sided": "web: The web's dialog frame gains ConfirmCard (the confirmation card every delete now uses) and styles.css gives planning-ui's Mail categories Save its accent fill; the Mac's same confirmation card and dialog frame are in its kit (Views/Kit/Overlay.swift, DialogFrame.swift), changed in the same PR."},
 
-  "task.details": {"web": "5346db402ec3c110", "mac": "197e27df004376f5"},
+  "task.details": {"web": "b814b2baea0ff802", "mac": "eda9ccec1593a30e"},
 
   "task.menu": {"web": "40ca2865a0324c8d", "mac": "95037cdcaff2673f", "one_sided": "mac: Mac catches up with the web: projects are a # in their colour and sections a list, as in the web ProjectPicker"}
 }

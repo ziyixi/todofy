@@ -43,7 +43,7 @@ function GoalOptions({
     ) ?? [];
   return (
     <div className="goal-picker-options" aria-busy={loading}>
-      <button type="button" className="goal-picker-option" onClick={() => choose('', '')}>
+      <button type="button" className="goal-picker-option" data-item="No goal" onClick={() => choose('', '')}>
         <span>No goal</span>
         {!value && <Check size={14} />}
       </button>
@@ -58,6 +58,7 @@ function GoalOptions({
           <button
             type="button"
             className="goal-picker-option"
+            data-item={result.title}
             key={result.id}
             onClick={() => choose(result.id, result.title)}
           >

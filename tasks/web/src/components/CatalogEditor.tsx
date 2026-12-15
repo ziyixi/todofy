@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } from '../api';
+import { ConfirmCard } from './ConfirmCard';
 import { Dialog } from './Dialog';
 import { ColorPicker } from './ColorPicker';
 
@@ -198,30 +199,32 @@ function FilterQuery({ fields, setField }: { fields: CatalogFields; setField: Se
   );
 }
 
-/** Asks before deleting, and says what else goes with the item. */
+/** Asks before deleting, and says what else goes with the item (the Mac's confirmation). */
 function CatalogDeleteConfirm({
   kind,
   busy,
+  error,
   onKeep,
   onRemove,
 }: {
   kind: CatalogKind;
   busy: boolean;
+  error: string;
   onKeep: () => void;
   onRemove: () => void;
 }) {
   return (
-    <div className="delete-confirm">
-      <p>
-        Delete this {names[kind]}? {deleteConsequences[kind]}
-      </p>
-      <button className="secondary-button" type="button" onClick={onKeep}>
-        Keep
-      </button>
-      <button className="danger-button" type="button" disabled={busy} onClick={onRemove}>
-        Delete {names[kind]}
-      </button>
-    </div>
+    // surface: confirm.delete-catalog
+    <ConfirmCard
+      title={`Delete this ${names[kind]}?`}
+      remove={`Delete ${names[kind]}`}
+      busy={busy}
+      error={error}
+      onKeep={onKeep}
+      onRemove={onRemove}
+    >
+      {deleteConsequences[kind]}
+    </ConfirmCard>
   );
 }
 
@@ -275,7 +278,7 @@ export function CatalogEditor({
     // surface: catalog.editor
     <Dialog title={`${item ? 'Edit' : 'Add'} ${names[kind]}`} onClose={onClose} className="catalog-dialog">
       <form onSubmit={save} className="catalog-form">
-        {error && (
+        {error && !confirmDelete && (
           <p className="error-message" role="alert">
             {error}
           </p>
@@ -321,10 +324,16 @@ export function CatalogEditor({
             {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>
-        {confirmDelete && (
-          <CatalogDeleteConfirm kind={kind} busy={busy} onKeep={() => setConfirmDelete(false)} onRemove={remove} />
-        )}
       </form>
+      {confirmDelete && (
+        <CatalogDeleteConfirm
+          kind={kind}
+          busy={busy}
+          error={error}
+          onKeep={() => setConfirmDelete(false)}
+          onRemove={remove}
+        />
+      )}
     </Dialog>
   );
 }

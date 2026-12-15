@@ -30,85 +30,80 @@ struct CatalogEditorPanel: View {
         }
     }
 
+    /// The web's CatalogEditor: Name, Color, the project's parent and Archived (or the section's project, the filter's
+    /// query), Add to favorites, then Delete, Cancel and Save under a hairline.
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("\(editing ? "Edit" : "Add") \(noun)").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.fg)
-            if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
-            field("Name") {
-                KitTextField(prompt: "Name", text: $draft.title, autofocus: true) { submit() }
-            }
-            if request.kind == .project {
-                field("Parent project") {
-                    KitSelect(selection: $draft.parentId, options: [KitOption(value: "", title: "No parent")]
-                        + model.catalog.projects.filter { !$0.inbox && !$0.archived && $0.id != request.project?.id }.map {
+        KitDialogFrame(title: "\(editing ? "Edit" : "Add") \(noun)", close: { model.catalogEditor = nil }) {
+            VStack(alignment: .leading, spacing: 16) {
+                if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                KitFormField(label: "Name") {
+                    KitTextField(prompt: "", text: $draft.title, height: 38, autofocus: true) { submit() }
+                }
+                if request.kind != .section {
+                    KitFormField(label: "Color") { ColorField(hex: $draft.color) }
+                }
+                if request.kind == .project { projectFields }
+                if request.kind == .section {
+                    KitFormField(label: "Project") {
+                        KitSelect(selection: $draft.projectId, options: model.catalog.projects.filter { !$0.archived }.map {
                             KitOption(value: $0.id, title: $0.title, swatch: $0.color)
-                        }, width: 300)
-                }
-            }
-            if request.kind == .section {
-                field("Project") {
-                    KitSelect(selection: $draft.projectId, options: model.catalog.projects.filter { !$0.archived }.map {
-                        KitOption(value: $0.id, title: $0.title, swatch: $0.color)
-                    }, placeholder: "Choose a project", width: 300)
-                }
-            }
-            if request.kind != .section {
-                field("Color") { ColorField(hex: $draft.color) }
-            }
-            if request.kind == .filter {
-                field("Query") {
-                    KitTextField(prompt: "@waiting & !@blocked", text: $draft.query, axis: .vertical, lines: 2...4)
-                }
-                Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                if request.kind != .section { KitSwitch(isOn: $draft.favorite, label: "Add to favorites") }
-                if request.kind == .project, editing { KitSwitch(isOn: $draft.archived, label: "Archived") }
-            }
-            HStack(spacing: 6) {
-                if editing, !(request.project?.inbox ?? false) {
-                    Button {
-                        // surface: confirm.delete-catalog
-                        Overlays.shared.confirm("Delete this \(noun)?", message: CatalogDraft.deleteConsequences[request.kind] ?? "",
-                                                action: "Delete \(noun)") {
-                            run { try await model.deleteCatalog(request) }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "trash").font(.system(size: 11.5))
-                            Text("Delete")
-                        }
+                        }, placeholder: "Choose a project", width: 300)
                     }
-                    .buttonStyle(.kit(.dangerQuiet, small: true))
-                    .disabled(busy)
+                }
+                if request.kind == .filter {
+                    KitFormField(label: "Query") {
+                        KitTextField(prompt: "@waiting & !@blocked", text: $draft.query, axis: .vertical, lines: 2...4)
+                    }
+                    Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.")
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                if request.kind != .section { KitCheckbox(isOn: $draft.favorite, label: "Add to favorites", fontSize: 12) }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            KitDialogFooter {
+                if editing, !(request.project?.inbox ?? false) {
+                    Button("Delete") { confirmDelete() }
+                        .buttonStyle(.kit(.dangerQuiet, small: true))
+                        .disabled(busy)
+                        .opensSurface("confirm.delete-catalog", confirmDelete)
                 }
                 Spacer()
-                Button("Cancel") { model.catalogEditor = nil }.buttonStyle(.kit(.quiet, small: true))
-                Button(busy ? "Saving…" : (editing ? "Save" : "Add")) { submit() }
-                    .buttonStyle(.kit(.primary, small: true))
+                Button("Cancel") { model.catalogEditor = nil }.buttonStyle(.kit(.secondary))
+                Button(busy ? "Saving…" : "Save") { submit() }
+                    .buttonStyle(.kit(.primary))
                     .disabled(!valid)
             }
-            .padding(.top, 2)
         }
-        .padding(20)
-        .frame(width: 420, alignment: .leading)
+    }
+
+    /// A project's parent, and Archived once it exists.
+    @ViewBuilder
+    private var projectFields: some View {
+        KitFormField(label: "Parent project") {
+            KitSelect(selection: $draft.parentId, options: [KitOption(value: "", title: "No parent")]
+                + model.catalog.projects.filter { !$0.inbox && !$0.archived && $0.id != request.project?.id }.map {
+                    KitOption(value: $0.id, title: $0.title, swatch: $0.color)
+                }, width: 300)
+        }
+        if editing { KitCheckbox(isOn: $draft.archived, label: "Archived", fontSize: 12) }
     }
 
     private var valid: Bool {
         !busy && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty && !(request.kind == .section && draft.projectId.isEmpty)
     }
 
+    private func confirmDelete() {
+        // surface: confirm.delete-catalog
+        Overlays.shared.confirm("Delete this \(noun)?", message: CatalogDraft.deleteConsequences[request.kind] ?? "",
+                                action: "Delete \(noun)") {
+            run { try await model.deleteCatalog(request) }
+        }
+    }
+
     private func submit() {
         guard valid else { return }
         run { try await model.saveCatalog(request, draft, requestId: requestId) }
-    }
-
-    private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
-            content()
-        }
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
@@ -136,7 +131,7 @@ struct ColorField: View {
         let known = TaskColors.all.contains { $0.hex == current }
         let options = (known ? [] : [KitOption(value: current, title: "Custom", swatch: current)])
             + TaskColors.all.map { KitOption(value: $0.hex, title: $0.name, swatch: $0.hex) }
-        KitSelect(selection: Binding(get: { current }, set: { hex = "#\($0)" }), options: options, width: 240)
+        KitSelect(selection: Binding(get: { current }, set: { hex = "#\($0)" }), options: options, width: 240, height: 36)
     }
 }
 

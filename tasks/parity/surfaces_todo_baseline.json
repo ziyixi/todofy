@@ -1,20 +1,6 @@
 [
-  "catalog.editor:scene",
-  "catalog.menu:scene",
-  "confirm.delete-catalog:scene",
-  "confirm.delete-catalog:web",
-  "confirm.delete-mail:scene",
-  "confirm.delete-progress:scene",
-  "confirm.delete-tasks:scene",
-  "details.more:scene",
   "focus.entries:mac",
   "focus.entries:scene",
-  "goal.editor:scene",
-  "goal.focus:scene",
-  "goal.picker:scene",
-  "goals.menu:scene",
-  "label.picker:scene",
-  "mail.categories:scene",
   "mail.summary:mac",
   "mail.summary:scene",
   "plan.outcome.menu:scene",
@@ -26,6 +12,5 @@
   "selection.menu:scene",
   "selection.menu:web",
   "task.move:scene",
-  "task.move:web",
-  "view.display:scene"
+  "task.move:web"
 ]
