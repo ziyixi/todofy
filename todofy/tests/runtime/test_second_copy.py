@@ -1,10 +1,10 @@
-"""The backup's second copy on real workerd (runtime/second_copy.py): TodofyCore's Python calls Storage's BackupObjects
-over JS RPC on its service binding, with the props of wrangler.toml, and streams each part to it; a test-only
-JavaScript BackupObjects stands in for Storage, create-only and checking each create's length and Dropbox content
-hash as Storage does. One backup with a part above Dropbox's 4 MiB block (read twice: hashed a chunk at a time, then
-streamed from a read pinned to the first one's ETag) is copied part by part, its manifest last, and the core's ops
-status reports it. A probe in front reaches the object (wake, ops_status) and the fake; everything else goes to the
-gateway. The retries, conflicts and refusals are in tests/unit/test_second_copy.py. Synthetic rows only.
+"""The backup's second copy on real workerd (worker/src/runtime/second-copy.ts): the TodofyCore object calls Storage's
+BackupObjects over RPC on its service binding, with the props of wrangler.toml, and streams each part to it; a test-only
+JavaScript BackupObjects stands in for Storage, create-only and checking each create's length and Dropbox content hash
+as Storage does. One backup with a part above Dropbox's 4 MiB block (read twice: hashed a chunk at a time, then streamed
+from a read pinned to the first one's ETag) is copied part by part, its manifest last, and the core's ops status reports
+it. A probe in front reaches the object (wake, ops_status) and the fake; everything else goes to the gateway. The
+retries, conflicts and refusals are in packages/backup-copy/test/copy.test.ts. Synthetic rows only.
 """
 
 import hashlib

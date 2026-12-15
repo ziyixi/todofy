@@ -517,12 +517,13 @@ metadata:
         self.assertEqual(fixture.findings(), [])
 
     def test_a_vps_backup_copied_by_storage(self):
-        """by = "storage": Storage copies the VPS backup job's backups into its R2 bucket; it says so by reporting
-        vps_copy_stale, and only a backup job's backups are copied."""
+        """by = "storage": Storage copies a VPS backup job's backups into its R2 bucket; it says so by reporting the
+        copy's stale signal (vps_copy_stale for the platform backup, kv_copy_stale for the KV store's), and only the
+        backups of a job Storage keeps a fixed client for are copied."""
         fixture = Fixture(self)
-        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "vps-backup", "demo"))
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
         platform = (
-            DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "vps-backup"').replace(
+            DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(
                 'namespace = "demo-copies"', 'by = "storage"'
             )
         ) + "[platform.vps]\nvolumes = []\n"
@@ -540,7 +541,7 @@ metadata:
             {"opt_out": None, "namespace": None, "by": "storage"},
         )
         self.assertIn(
-            "| `demo` | owner-app | stateful | job `vps-backup` | by storage | by storage |",
+            "| `demo` | owner-app | stateful | job `platform-backup` | by storage | by storage |",
             catalog.platform_table_region(loaded),
         )
         # No copy binding comes from it: Storage's allowlist keeps only the private pair.
@@ -548,8 +549,21 @@ metadata:
             catalog.second_copy_callers_region(loaded),
             'BACKUP_OBJECT_CALLERS = \'{"private-backup":"private-backup-copies"}\'',
         )
+        # The KV store's job: its copy reports kv_copy_stale, not the platform backup's signal.
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "kv-store-backup", "demo"))
+        fixture.demo(platform=platform.replace('job = "platform-backup"', 'job = "kv-store-backup"'), bindings="")
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
+        fixture.storage(
+            callers={"private-backup": "private-backup-copies"},
+            signals='["restore_drill_failed", "restore_drill_stale", "kv_copy_stale"]',
+        )
+        self.assertEqual(fixture.findings(), [])
+        # A job Storage keeps no client for is not copied.
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "other-backup", "demo"))
+        fixture.demo(platform=platform.replace('job = "platform-backup"', 'job = "other-backup"'), bindings="")
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
         fixture.demo(
-            platform=platform.replace('job = "vps-backup"', 'binding = "BACKUPS"'),
+            platform=platform.replace('job = "platform-backup"', 'binding = "BACKUPS"'),
             bindings='[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "demo-backups"\n',
         )
         self.assertIn(("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy"), fixture.findings())
@@ -775,6 +789,23 @@ metadata:
         self.assertEqual(completeness.private_switcher(private, entries[1:])[1]["entry"], "alpha-ops")
         with self.assertRaises(catalog.CatalogError):
             completeness.private_switcher(private, [{**entries[1], "id": "alpha-jobs"}, *entries[1:]])
+
+    def test_private_fix_roots_name_each_entry_s_app_directory(self):
+        """Home's private catalogue gets each entry's app directory, as the parent sees it, for the fix scope."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        base = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
+        fixture.write("private/alpha/app.toml", base)
+        fixture.write("private/nested/beta/app.toml", base)
+        entries = [{"id": "beta-ops"}, {"id": "alpha"}, {"id": "alpha-ops"}, {"id": "other"}]
+        self.assertEqual(
+            completeness.private_fix_roots(private, entries),
+            [
+                {"entry": "alpha", "root": "private/alpha"},
+                {"entry": "alpha-ops", "root": "private/alpha"},
+                {"entry": "beta-ops", "root": "private/nested/beta"},
+            ],
+        )
 
     def test_held_credential_already_a_worker_secret(self):
         fixture = Fixture(self)

@@ -243,6 +243,10 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 它核对原安装身份和账本接受版本；缺失磁盘数据、错误 bundle 或未知归属会停止。
 它同时写入[固定节点地址与 DNS](#主机地址变化)，并在 K3s 重启后按需替换一次 CoreDNS、在恢复的 daemon Pod 里核对 API 与 DNS；
 原安装 bundle 早于固定地址时，只接受这一处已审核的 K3s 文件差异。
+平台 connector 按主机形态恢复（[细节](../tools/vps-bootstrap/README.md#connector-on-recovery)）：A/B 之前的主机重写并重启单一的
+`cloudflared-platform.service`；A/B 主机只重启活动槽位和升级 `.path`，从不写入或启动单一单元，遗留的会被停止并停用。
+恢复不在两种形态之间迁移。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；已安装主机只经这一步拿到新版本。
+恢复只接受当前已接受发布的 bundle，所以 profile 或 `recover.py` 的改动要等其后第一次平台发布的 bundle 才能用到主机上。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
 过期时用原接受 SHA 和账本中的两个 digest，按 [固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
@@ -280,7 +284,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `dashboard` | Cloudflare | 有 | R2 `HOME_BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
-| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
+| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`kv-copies/`） | Storage 每月 |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 | `platform` | VPS | 有；卷 `observer-state`、`platform-state` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 

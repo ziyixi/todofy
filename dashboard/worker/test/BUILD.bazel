@@ -112,6 +112,17 @@ js_library(
 )
 
 # The synthetic compiled ops policy the release step's check runs against (//dashboard/deploy:ops-policy_test).
+# Home's path semantics as cases, for the parent's Python port that splits private app directories
+# (tools/service-catalog/fix_splits.py).
+filegroup(
+    name = "guarded_path_cases",
+    srcs = [
+        "fixtures/guarded-path-cases.json",
+        "fixtures/guarded-path-touch-cases.json",
+    ],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
+
 js_library(
     name = "ops_policy_fixture",
     srcs = ["fixtures/ops-policy.json"],
@@ -137,6 +148,7 @@ copied_source_files(
         "drift-fixture.ts",
         "evaluate.test.ts",
         "fixtures/guarded-path-cases.json",
+        "fixtures/guarded-path-touch-cases.json",
         "fixtures/model-router-ok.json",
         "fixtures/newsletter-console-ok.json",
         "fixtures/personal-mcp-ok.json",
@@ -156,10 +168,12 @@ copied_source_files(
         "guardrails-switch-cases.ts",
         "home-operations.test.ts",
         "home-read-golden.test.ts",
+        "item-codes.test.ts",
         "http.test.ts",
         "idl.test.ts",
         "infra-changes.test.ts",
         "items-brief.test.ts",
+        "items-debounce.test.ts",
         "items-fixture.ts",
         "items-machine.test.ts",
         "items-store.test.ts",
@@ -414,6 +428,25 @@ proto_vitest_test(
         "//dashboard/worker/src:drift",
         "//dashboard/worker/src:idl",
         "//dashboard/worker/src:module_group_18",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "item-codes_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + ["//dashboard/worker/src:item-codes_json"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":item-codes.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:drift",
+        "//dashboard/worker/src:idl",
+        "//dashboard/worker/src:item-codes",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -760,11 +793,43 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "items-debounce_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":items-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":items-debounce.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/conditions",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/project",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "guardrails_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
         ":fixtures/guarded-path-cases.json",
+        ":fixtures/guarded-path-touch-cases.json",
         ":fixtures/ops-policy.json",
         ":guardrails-approval-cases.ts",
         ":guardrails-fixture.ts",

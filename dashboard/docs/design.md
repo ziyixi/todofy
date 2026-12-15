@@ -26,6 +26,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
@@ -184,8 +185,17 @@ is kept as absent. A failed read waits as §4.1's do.
 The agent's `readItem` carries the result as `fix_scope` for the item's app (its source): the directory itself when it
 holds no guarded path, nothing when the policy guards it whole, otherwise the kept split with every path checked against
 the policy again (one a newer guarded path touches is left out until the next read). It is null without a policy, a
-directory of the app's name or a layout read within two days. It is information only: approval still checks the
-scope the plan names, and the fix run's gate and the merged-commit check still refuse a guarded file.
+directory of the app's name or a layout read within two days. An item of a private registration entry gets its app's
+directory instead, as the private catalogue names it (`fix_roots`, `private/<dir>`, from the parent's
+`.github/scripts/private_catalog.py`): whole when no guarded path touches it, nothing when one covers it, otherwise the
+split the parent wrote into the same catalogue (`fix_splits`, at most 256 paths, from the private checkout's tracked
+files and its ops policy's guarded paths, `tools/service-catalog/fix_splits.py`, whose port of the path semantics
+answers the same shared cases as `rules.ts`), each path checked against the policy again as a public split is
+(`repo-layout.ts` `privateFixScope`); without a split, nothing Home approves itself, since Home reads no private tree.
+It is information only: approval still checks the scope the plan names, and the fix
+run's gate and the merged-commit check still refuse a guarded file. An approval by the policy also needs every path of
+the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
+code (an entry's id, say) stays with the owner; without a fresh read that is not judged.
 
 ## 5. Scheduled decisions
 
@@ -247,8 +257,9 @@ only (worker/src/vault-copy.ts). `capability_unreported` (warning, one per sourc
 `[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
 copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,
 region `capability-reports` of tools/service-catalog/catalog.py): the app's `last_backup_at`, `second_copy_at_ms` and
-`restore_drill_age_hours`, or Storage's counters for what it runs for the app (`vps_backup_age_hours`,
-`vps_copy_age_hours`, `drill_<caller>_age_hours`); a private catalogue adds its apps' rows (`capabilities`, each from
+`restore_drill_age_hours`, or Storage's counters for what it runs for the app (a VPS backup job's
+`vps_backup_age_hours` and `vps_copy_age_hours`, or `kv_backup_age_hours` and `kv_copy_age_hours` for the KV store's,
+and `drill_<caller>_age_hours`); a private catalogue adds its apps' rows (`capabilities`, each from
 one of its own entries whose probe Home reads as an ops-v1 status). Each digest run keeps a clock per declared capability in `state`
 (`capability_watch`): it starts when a fresh status first lacks the evidence and stops when one reports it, and a status
 older than an hour neither starts nor stops it, so a new declaration or a Home release waits a whole deadline before its
@@ -429,11 +440,20 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 | `ops_items` | One row per identity: app, signal code and object (a plan or resource id, `''` for an app-wide condition, never one run's id). Its number is the `M-<n>` the owner names; AUTOINCREMENT never hands one out twice, and a restore skips 10,000 past the backup's. Severity (and when it became critical), state, etag, condition signature, first and last sighting, attempts, verdict times, evidence, fix plan, approval, the owner's relayed note, expected signals and their link. At most 1,024 rows |
 | `ops_audit` | One row per write through a connection, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
 | `brief_reads` (`state`) | Only the brief's last read time |
+| `item_sightings` (`state`) | The conditions ticks saw without an open item, waiting to open one (below): first and last such tick and how many saw it, at most 256, each dropped once it was not seen for the policy's sighting window |
 
 **Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
 and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
 item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
-invalid (§13). A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
+invalid (§13). A condition without an open item, a new identity or the return of a closed item whose condition had
+recovered, opens it only once it persisted: under the policy's `debounce` (§13) that many later ticks must see it
+again (one by default, so a condition a tick saw and the next found gone never opens an item; a code may have its own
+number, 0 for at once). Only ticks count, each once: a refresh may read again what the tick read. The sightings add up
+while each comes within the policy's sighting window of the one before, so a condition that keeps coming back between
+ticks still opens its item, and they wait in `item_sightings`; meanwhile a closed item stays as it was, and a new item
+records its first sighting as `first_seen`. A closed item whose condition is still present but changed its signature
+opens again at once. Without a valid policy, or under one without `debounce`, every item opens at its first sighting.
+A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
 last sighting, at most hourly (rows written are a daily quota). An error rate's evidence is its Workers' numbers of the
 UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percent, the errors split into
 `script_exception`, `client_disconnected` and `exceeded_resources`, and the same for their Durable Objects as `do_*`),
@@ -616,17 +636,20 @@ of the private check runs the same bundle on the pinned private revision's compi
 the release instead of reaching Home. The private policy documents and their generator are inputs of the private
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
-**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
-text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut at code points into parts of at most
-4 KiB (`splitOpsPolicy`). It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
+**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release gzips the compiled
+text, writes it in base64 (`encodeOpsPolicy`; the JSON compresses about threefold) and writes that as the ordered
+Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut into parts of at most 4 KiB (`splitOpsPolicy`), 96 KiB in
+all. It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
 adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
-unused one (`joinOpsPolicy`); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
-part fails the text's own checks below. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
+unused one (`joinOpsPolicy`) and expands them (`decodeOpsPolicy`: strict padded base64, gzip, UTF-8, the expanded
+text stopped past its bound); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
+part fails the expansion or the text's own checks below. A joined text that starts with `{` is read as the
+uncompressed JSON earlier releases wrote. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
 `deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
 so an oversized secret fails the release before the upload.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
-most 96 KiB (all twenty-four parts; the private generator's tests hold the committed policy to three quarters of it, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+most 256 KiB (`OPS_POLICY_MAX_BYTES`; the twenty-four parts are the tighter bound, and the private generator's tests hold the committed policy to three quarters of both, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
@@ -656,8 +679,10 @@ the agent at `read_only`; the owner's tightening commands work as their switch a
 Home's synthetic self-test item (`dashboard`/`ops_selftest`, §16; an app's signal of that code is not one), any other
 is `policy_draft`.
 
-**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
-per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
+**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound,
+when a condition opens its item (`debounce`, optional: the ticks that must see it again after the first, the window
+its sightings add up in, and other numbers for some codes of a source, `*`'s for the public registry's apps after
+their own; §11; its sources are named like the rules') and, per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
 Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones
 (which cover the public registry's apps only: a private catalog's entry or a reserved app keeps its own rules, so its
 items reach the owner unless the private policy names them),
@@ -850,7 +875,9 @@ repository, and the private gate (`private-check.yml`) the pinned private Worker
 entrypoint, which runs a catalog operation for its caller. A call's input is read strictly with its schema
 (`invalid_input`); HomeState answers it through the guardrails (§14, `worker/src/ops-calls.ts`), refuses every call
 while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
-and, for what only Home takes, Home's relative path. Nothing calls it until Personal MCP's ops tools bind it.
+and, for what only Home takes, Home's relative path. The agent's item event names the field that does not fit its kind
+(`reason_missing`, `reason_not_allowed`, `plan_missing`, `plan_not_allowed`), and a plan whose runtime options carry
+parameters their operation does not take, or hours past the rule's bound, is `plan_out_of_bounds`. Nothing calls it until Personal MCP's ops tools bind it.
 
 | Role | Methods (the MCP tools) |
 | --- | --- |

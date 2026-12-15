@@ -1,6 +1,8 @@
 """Fixed D-Bus metadata calls and non-mutating polkit permission checks."""
 
+import re
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -214,6 +216,27 @@ class SystemdTests(unittest.TestCase):
         with patch.object(systemd, "open_dbus_router") as open_bus:
             open_bus.return_value.__enter__.return_value = legacy
             self.assertEqual(systemd.daemon("cloudflared_platform"), {"state": "active"})
+
+    def test_apparmor_profile_permits_exactly_the_probed_unit_objects(self):
+        """Every unit the probe may read has a Properties.Get grant, and no other unit does: a candidate without one
+        is APPARMOR_DENIED on a real host, which the mocked bus above cannot show."""
+
+        def object_path(unit):
+            # systemd's bus_label_escape: an ASCII letter (or a digit after the first) stays, all else is _xx.
+            return "/org/freedesktop/systemd1/unit/" + "".join(
+                char if char.isascii() and (char.isalpha() or (char.isdigit() and index)) else f"_{ord(char):02x}"
+                for index, char in enumerate(unit)
+            )
+
+        profile = (Path(__file__).absolute().parents[2] / "apparmor/personal-cloud-systemd-observer-v1").read_text()
+        granted = re.findall(
+            r"dbus \(send\) bus=system path=(\S+)\s+interface=org\.freedesktop\.DBus\.Properties member=Get\s",
+            profile,
+        )
+        probed = {object_path(unit) for units in systemd.UNIT_CANDIDATES.values() for unit in units}
+        self.assertEqual(len(granted), len(set(granted)))
+        self.assertEqual(set(granted), probed)
+        self.assertIn("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_40a_2eservice", probed)
 
 
 if __name__ == "__main__":

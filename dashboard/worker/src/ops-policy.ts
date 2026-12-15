@@ -3,10 +3,12 @@
  * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value; every value
  * comes from the secrets.
  *
- * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release splits the compiled text into the
- * ordered secrets OPS_POLICY_CHUNK_NAMES of at most OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them,
- * the unused ones a single space (a deploy's secrets file only adds or replaces); Home joins them again
- * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
+ * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release compresses the compiled text
+ * (gzip, then base64: encodeOpsPolicy) and splits that into the ordered secrets OPS_POLICY_CHUNK_NAMES of at most
+ * OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them, the unused ones a single space (a deploy's secrets
+ * file only adds or replaces); Home joins them again (joinOpsPolicy) and expands them (decodeOpsPolicy). A joined text
+ * that starts with `{` is the compiled text itself, as releases wrote it before they compressed it, and is read as such.
+ * The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
  * `reserved_apps`, `rules`, `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
  * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
@@ -16,7 +18,7 @@
  * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
  *
  * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
- * applies to an item (applicableRule), the inbox's time bounds and harmless validity (inboxPolicy), the brief's
+ * applies to an item (applicableRule), the inbox's time bounds, harmless validity and debounce (inboxPolicy), the brief's
  * thresholds, speak lists and security class (briefPolicy), and the inbox item a missing or invalid policy opens
  * (policyConditions).
  */
@@ -73,8 +75,13 @@ export type OpsPolicyChunkName = (typeof OPS_POLICY_CHUNK_NAMES)[number];
 export type OpsPolicySecrets = { readonly [K in OpsPolicyChunkName]?: string };
 /** An unused part: one space, since a deploy cannot remove a secret it leaves out. */
 export const OPS_POLICY_UNUSED = ' ';
-/** Home's bound of the compiled text, all its parts together (the generator's is the same 96 KiB). */
-export const OPS_POLICY_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
+/** The bound of the deployed text, all its parts together: 96 KiB of base64, about 72 KiB of gzip. */
+export const OPS_POLICY_ENCODED_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
+/**
+ * Home's bound of the compiled text (the generator's is the same 256 KiB), which decodeOpsPolicy never expands past.
+ * The policy's JSON compresses about fourfold, so the parts are the tighter bound in practice.
+ */
+export const OPS_POLICY_MAX_BYTES = 256 * 1024;
 /** The inbox item of a missing or invalid policy (source `dashboard`). */
 export const POLICY_INVALID_CODE = 'ops_policy_invalid';
 
@@ -177,6 +184,23 @@ export interface PolicyRule {
   readonly disposition: Disposition;
 }
 
+/** A source's codes (`*`: any public registry app's, after an app's own) that open after `checks` of their own. */
+export interface DebounceCodes {
+  readonly source: string;
+  readonly codes: readonly string[];
+  readonly checks: number;
+}
+
+/**
+ * When the inbox opens an item (items/project.ts): once `checks` ticks after the first saw its condition again, the
+ * sightings adding up while each comes within `window_hours` of the one before; `codes` give some codes another number.
+ */
+export interface Debounce {
+  readonly checks: number;
+  readonly window_hours: number;
+  readonly codes: readonly DebounceCodes[];
+}
+
 export interface CheckInWindow {
   readonly at: readonly string[];
   readonly open_before_minutes: number;
@@ -232,6 +256,8 @@ export interface PolicySection {
   readonly opposite_op_block_hours: number;
   readonly ops_command: { readonly pause_max_hours: number; readonly ops: readonly OpRef[] };
   readonly harmless_validity_days: number;
+  /** Absent (an older policy): null, and every item opens at its condition's first sighting. */
+  readonly debounce: Debounce | null;
   readonly retention: { readonly audit_days: number; readonly closed_item_days: number };
   readonly defaults: { readonly agent_mode: 'off' | 'read_only'; readonly mcp_command: 'off' | 'read_only' };
   readonly auto_read_only: { readonly agent_mode: readonly string[]; readonly mcp_command: readonly string[] };
@@ -490,31 +516,53 @@ function fixRun(value: unknown): PolicySection['fix_run'] {
   };
 }
 
+function debounceCodes(value: unknown): DebounceCodes {
+  const object = closed(value, ['source', 'codes', 'checks']);
+  return {
+    source: object.source === '*' ? '*' : app(object.source),
+    codes: codes(object.codes, 1),
+    checks: integer(object.checks),
+  };
+}
+
+/** When items open (optional): a default number of ticks, its window, and other numbers for some codes, each code once. */
+function debounce(value: unknown): Debounce {
+  const object = closed(value, ['checks', 'window_hours'], ['codes']);
+  const entries = object.codes === undefined ? [] : list(object.codes, debounceCodes, 1);
+  const keys = entries.flatMap((entry) => entry.codes.map((name) => `${entry.source}:${name}`));
+  need(new Set(keys).size === keys.length);
+  return { checks: integer(object.checks), window_hours: integer(object.window_hours, 1), codes: entries };
+}
+
 const SWITCH_DEFAULTS = ['off', 'read_only'] as const;
 const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
 function section(value: unknown): PolicySection {
-  const object = closed(value, [
-    'time_zone',
-    'cap_day',
-    'windows',
-    'lease',
-    'fix_run',
-    'health',
-    'owner_caps',
-    'agent_caps',
-    'shelve_max_days',
-    'decision_token_minutes',
-    'attempts',
-    'opposite_op_block_hours',
-    'ops_command',
-    'harmless_validity_days',
-    'retention',
-    'defaults',
-    'auto_read_only',
-    'home_only',
-    'speak',
-  ]);
+  const object = closed(
+    value,
+    [
+      'time_zone',
+      'cap_day',
+      'windows',
+      'lease',
+      'fix_run',
+      'health',
+      'owner_caps',
+      'agent_caps',
+      'shelve_max_days',
+      'decision_token_minutes',
+      'attempts',
+      'opposite_op_block_hours',
+      'ops_command',
+      'harmless_validity_days',
+      'retention',
+      'defaults',
+      'auto_read_only',
+      'home_only',
+      'speak',
+    ],
+    ['debounce'],
+  );
   const windows = closed(object.windows, ['ops_round', 'fix_run', 'duet_full', 'duet_light']);
   const command = closed(object.ops_command, ['pause_max_hours', 'ops']);
   const defaults = closed(object.defaults, ['agent_mode', 'mcp_command']);
@@ -542,6 +590,7 @@ function section(value: unknown): PolicySection {
     opposite_op_block_hours: integer(object.opposite_op_block_hours, 1),
     ops_command: { pause_max_hours: integer(command.pause_max_hours, 1), ops: list(command.ops, opRef, 0, true) },
     harmless_validity_days: integer(object.harmless_validity_days, 1),
+    debounce: object.debounce === undefined ? null : debounce(object.debounce),
     retention: integers(object.retention, ['audit_days', 'closed_item_days'], { audit_days: 1, closed_item_days: 1 }),
     // A default never lets the agent or the owner's commands act: raising a switch is the owner's, on Home.
     defaults: {
@@ -719,12 +768,17 @@ const SIGNAL_HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
  */
 const ANY_APP_SOURCES: ReadonlySet<string> = new Set(REGISTRY.entries.map((entry) => entry.id));
 
+/** A debounce names sources as the rules do: Home's own, or a registry entry's. */
+function debounceSources(debounce: Debounce | null, entries: ReadonlySet<string>): void {
+  for (const entry of debounce?.codes ?? []) need(HOME_SOURCES.includes(entry.source) || entries.has(entry.source));
+}
+
 /**
  * Refuses a policy that disagrees with the registry or with itself. The apps declare the facts of their operations in
  * app.toml (REGISTRY.operations): a policy operation the registry declares must have its tier, undo and timed bound,
  * and `shed` is exactly ops-v1's guard (method `set_guard`); one it lacks must be marked `planned` (it stays not
- * offered until an app declares it). The apps and sources the rules name are registry entries, but for Home's own
- * sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
+ * offered until an app declares it). The apps and sources the rules (and the debounce's sources) name are registry
+ * entries, but for Home's own sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
  * Every operation a rule, a plan, the owner's commands or the Home-only list names is one of the policy's, a T1 rule's
  * of tier T1 and a proposal's or a runtime plan's of tier T2. A reserved app is no Home source, no app of an
  * operation or a rule, and no registry entry Home reads over its Ops binding or Home itself.
@@ -775,6 +829,7 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     }
     if (what.kind === 'needs_owner') runtimeOps(what, entry.app);
   }
+  debounceSources(policy.policy.debounce, entries);
   const named = new Set([
     ...policy.ops.map((op) => op.app),
     ...policy.rules.flatMap((entry) => [entry.app, entry.source]),
@@ -825,10 +880,75 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
 /** A code point's UTF-8 size. */
 const utf8Size = (point: number): number => (point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4);
 
+/** Base64 of gzip's output, padded, nothing else: the form encodeOpsPolicy writes. */
+const ENCODED = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** Bytes per String.fromCharCode call while encoding, well below any engine's argument limit. */
+const BASE64_STEP = 0x2000;
+
+/** All of a stream's bytes, refusing more than `max`. */
+async function bounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      refuse();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
 /**
- * The compiled text as the release deploys it: every name of OPS_POLICY_CHUNK_NAMES, in order, the text cut at code
- * points into parts of at most OPS_POLICY_CHUNK_BYTES, the names left over OPS_POLICY_UNUSED. Throws OPS_POLICY_INVALID
- * for an empty text or one that needs more parts.
+ * The compiled text as the release deploys it: its UTF-8 gzipped, in base64 (about a quarter of its size, the JSON's
+ * keys and words repeating). Throws OPS_POLICY_INVALID for an empty text or one over OPS_POLICY_MAX_BYTES.
+ */
+export async function encodeOpsPolicy(raw: string): Promise<string> {
+  const text = new TextEncoder().encode(raw);
+  need(text.byteLength >= 1 && text.byteLength <= OPS_POLICY_MAX_BYTES);
+  const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = await bounded(zipped, OPS_POLICY_MAX_BYTES);
+  let binary = '';
+  for (let at = 0; at < bytes.byteLength; at += BASE64_STEP)
+    binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_STEP));
+  return btoa(binary);
+}
+
+/**
+ * The compiled text from what joinOpsPolicy returns: base64 of gzip expanded, never past OPS_POLICY_MAX_BYTES, or a
+ * text that starts with `{` as it is (the form releases deployed before they compressed). Throws OPS_POLICY_INVALID
+ * for anything else; the text itself is then still parseOpsPolicy's to check.
+ */
+export async function decodeOpsPolicy(joined: string): Promise<string> {
+  if (joined.startsWith('{')) return joined;
+  need(joined.length > 0 && joined.length <= OPS_POLICY_ENCODED_MAX_BYTES && ENCODED.test(joined));
+  const binary = atob(joined);
+  const bytes = new Uint8Array(binary.length);
+  for (let at = 0; at < binary.length; at++) bytes[at] = binary.charCodeAt(at);
+  try {
+    const expanded = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      await bounded(expanded, OPS_POLICY_MAX_BYTES),
+    );
+  } catch {
+    return refuse();
+  }
+}
+
+/**
+ * The deployed text (encodeOpsPolicy's) as the release writes it: every name of OPS_POLICY_CHUNK_NAMES, in order, the
+ * text cut at code points into parts of at most OPS_POLICY_CHUNK_BYTES, the names left over OPS_POLICY_UNUSED. Throws
+ * OPS_POLICY_INVALID for an empty text or one that needs more parts.
  */
 export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> {
   const parts: string[] = [];
@@ -852,8 +972,8 @@ export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> 
 }
 
 /**
- * The compiled text from its secrets: the parts up to the first unused one (absent, empty or OPS_POLICY_UNUSED)
- * joined; undefined when there is none. Throws OPS_POLICY_INVALID for a part after an unused one or over
+ * The deployed text from its secrets (decodeOpsPolicy's input): the parts up to the first unused one (absent, empty or
+ * OPS_POLICY_UNUSED) joined; undefined when there is none. Throws OPS_POLICY_INVALID for a part after an unused one or over
  * OPS_POLICY_CHUNK_BYTES. A part missing at the end, or a stale one, fails the text's own checks.
  */
 export function joinOpsPolicy(secrets: OpsPolicySecrets): string | undefined {
@@ -871,28 +991,28 @@ export function joinOpsPolicy(secrets: OpsPolicySecrets): string | undefined {
   return parts.length === 0 ? undefined : parts.join('');
 }
 
-let cachedRaw: string | undefined;
+let cachedJoined: string | undefined;
 let cachedRegistry: RegistryDef | undefined;
 let cachedState: PolicyState | undefined;
 
 /** Home's policy state from its secrets: missing when none is set, invalid when refused (cached per value). */
 export async function loadOpsPolicy(secrets: OpsPolicySecrets, registry: RegistryDef): Promise<PolicyState> {
-  let raw: string | undefined;
+  let joined: string | undefined;
   try {
-    raw = joinOpsPolicy(secrets);
+    joined = joinOpsPolicy(secrets);
   } catch {
     return POLICY_INVALID;
   }
-  if (raw === undefined) return POLICY_MISSING;
-  if (raw === cachedRaw && registry === cachedRegistry && cachedState !== undefined) return cachedState;
+  if (joined === undefined) return POLICY_MISSING;
+  if (joined === cachedJoined && registry === cachedRegistry && cachedState !== undefined) return cachedState;
   let state: PolicyState;
   try {
-    const policy = await parseOpsPolicy(raw, registry);
+    const policy = await parseOpsPolicy(await decodeOpsPolicy(joined), registry);
     state = { status: policy.status, policy };
   } catch {
     state = POLICY_INVALID;
   }
-  cachedRaw = raw;
+  cachedJoined = joined;
   cachedRegistry = registry;
   cachedState = state;
   return state;
@@ -1025,11 +1145,25 @@ export function securityOf(policy: OpsPolicy, source: string, code: string): boo
   return rules.length === 0 ? null : rules.some((entry) => entry.security);
 }
 
-/** The inbox's bounds from a valid policy; null without one (the inbox then deletes, extends and approves nothing). */
+/**
+ * The ticks a condition of `source` and `code` waits for: the number its source gives the code, else (a public registry
+ * app's, as rulesFor) the number `*` gives it, else the default.
+ */
+export function debounceChecks(debounce: Debounce, source: string, code: string): number {
+  const of = (named: string): number | undefined =>
+    debounce.codes.find((entry) => entry.source === named && entry.codes.includes(code))?.checks;
+  const anyApp = SIGNAL_HOME_SOURCES.includes(source) || !ANY_APP_SOURCES.has(source) ? undefined : of('*');
+  return of(source) ?? anyApp ?? debounce.checks;
+}
+
+/**
+ * The inbox's bounds from a valid policy; null without one (the inbox then deletes, extends and approves nothing, and
+ * opens every item at its condition's first sighting, as it does under a policy without `debounce`).
+ */
 export function inboxPolicy(state: PolicyState): InboxPolicy | null {
   const policy = state.policy;
   if (policy === null) return null;
-  const { retention, attempts, shelve_max_days } = policy.policy;
+  const { retention, attempts, shelve_max_days, debounce } = policy.policy;
   return {
     status: policy.status,
     closed_item_ms: retention.closed_item_days * DAY_MS,
@@ -1042,6 +1176,8 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
       if (entry === null || entry.id !== ruleId || entry.disposition.kind !== 'harmless') return null;
       return entry.disposition.validity_days * DAY_MS;
     },
+    openAfter: (source, code) => (debounce === null ? 0 : debounceChecks(debounce, source, code)),
+    sighting_window_ms: debounce === null ? 0 : debounce.window_hours * HOUR_MS,
   };
 }
 

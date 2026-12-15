@@ -6,8 +6,14 @@
  * it where it rebuilds the digest (runDigest: ticks, refreshes and the owner writes that rebuild it), never while a
  * view is built, and it changes nothing the strip, its occurrences or readHome answer.
  *
- * - A new identity is a `new` item. At ITEMS_MAX rows the oldest recovered item closed before the attempt window makes
- *   room; without one the condition waits for a later run (counted `unavailable`).
+ * - A condition without an open item (a new identity, or the return of a closed item's recovered condition) opens it
+ *   only once it persisted: the policy's `openAfter` ticks after the first that saw it must see it again (InboxPolicy;
+ *   0, and without a valid policy: at once). Only ticks count (a refresh may read a source a tick read), each once; the
+ *   sightings add up while each comes within the policy's sighting window of the one before, so a condition that keeps
+ *   coming back opens its item too, and the projection keeps them in HomeState's `state` (store.ts SIGHTINGS_KEY). One
+ *   waiting is counted `held`; its closed item stays as it is.
+ * - A new identity is a `new` item, first seen at its first sighting. At ITEMS_MAX rows the oldest recovered item closed
+ *   before the attempt window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
  *   attention-state.ts) is written with a new etag, and a rise to critical sets critical_at (the brief's new critical
  *   item). Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item
@@ -29,7 +35,7 @@ import { signature } from '../attention-state.ts';
 import { HOUR_MS } from '../time.ts';
 import { decide, type ItemEvent } from './machine.ts';
 import { checkEvidence, ITEMS_MAX, NO_EVIDENCE, type Evidence, type Item } from './schema.ts';
-import { newEtag, type ItemStore, type ItemUpdate } from './store.ts';
+import { newEtag, type ItemStore, type ItemUpdate, type Sighting } from './store.ts';
 
 /** A present condition with nothing new writes its sighting at most this often: rows written are a daily quota. */
 export const SEEN_STEP_MS = HOUR_MS;
@@ -48,6 +54,8 @@ export interface Projection {
   readonly reopened: number;
   readonly unavailable: number;
   readonly recovered: number;
+  /** Conditions without an open item that have not persisted long enough yet. */
+  readonly held: number;
 }
 
 /** Whether Home may close `item` once its condition recovered; the default keeps every item. */
@@ -180,6 +188,57 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   return reopen;
 }
 
+/** Whether a seen condition's item is a closed one whose condition had recovered: its return waits like a new one. */
+const returning = (item: Item): boolean => item.state === 'closed' && !item.active;
+
+/**
+ * The conditions without an open item that ticks saw, as stored (store.ts sightings), but those whose last sighting is
+ * further back than `window`; written back once, when changed.
+ */
+class Sightings {
+  private readonly store: ItemStore;
+  private readonly now: number;
+  private readonly byKey: Map<string, Sighting>;
+  private changed: boolean;
+
+  constructor(store: ItemStore, now: number, window: number) {
+    this.store = store;
+    this.now = now;
+    const stored = store.sightings();
+    const kept = stored.filter((entry) => now - entry.last <= window);
+    this.byKey = new Map(kept.map((entry) => [key(entry.app, entry.code), entry]));
+    this.changed = this.byKey.size !== stored.length;
+  }
+
+  /**
+   * When the condition was first seen, if its item may open now: at once for no `checks`, else once more than `checks`
+   * ticks saw it; null while it waits. A tick counts its own sighting, once.
+   */
+  ready(app: string, code: string, checks: number, tick: boolean): number | null {
+    const id = key(app, code);
+    let seen = this.byKey.get(id);
+    if (checks <= 0) return seen?.first ?? this.now;
+    if (tick && seen?.last !== this.now) {
+      seen =
+        seen === undefined
+          ? { app, code, first: this.now, last: this.now, ticks: 1 }
+          : { ...seen, last: this.now, ticks: seen.ticks + 1 };
+      this.byKey.set(id, seen);
+      this.changed = true;
+    }
+    return seen !== undefined && seen.ticks > checks ? seen.first : null;
+  }
+
+  /** The condition's item opened: its sightings are done. */
+  opened(app: string, code: string): void {
+    if (this.byKey.delete(key(app, code))) this.changed = true;
+  }
+
+  save(): void {
+    if (this.changed) this.store.writeSightings([...this.byKey.values()], this.now);
+  }
+}
+
 /** Marks the active items whose condition is gone and resolved as recovered, with the time it recovered. */
 function markRecovered(store: ItemStore, present: ReadonlySet<string>, resolved: Resolved, now: number): void {
   for (const item of store.active()) {
@@ -190,70 +249,104 @@ function markRecovered(store: ItemStore, present: ReadonlySet<string>, resolved:
   }
 }
 
+type Counts = { -readonly [K in keyof Projection]: number };
+
+/**
+ * One condition into the inbox: its open item seen again, or, once it persisted (`sightings`), its closed item opened
+ * again or a new item; `size` is the inbox's row count once a creation read it.
+ */
+function projectCondition(
+  run: ProjectionRun & { readonly sightings: Sightings; readonly tick: boolean; readonly counts: Counts },
+  condition: InboxCondition,
+  size: { rows: number | null },
+): void {
+  const { store, now, sightings, counts } = run;
+  const app = condition.source,
+    code = condition.code;
+  const item = store.find(app, code);
+  if (item !== null && !returning(item)) {
+    if (seenAgain(run, item, condition)) counts.reopened++;
+    return;
+  }
+  const first = sightings.ready(app, code, store.policy()?.openAfter(app, code) ?? 0, run.tick);
+  if (first === null) {
+    counts.held++;
+    return;
+  }
+  if (item !== null) {
+    sightings.opened(app, code);
+    if (seenAgain(run, item, condition)) counts.reopened++;
+    return;
+  }
+  size.rows ??= store.count();
+  if (size.rows >= ITEMS_MAX) {
+    if (!store.evict(now)) {
+      counts.unavailable++;
+      return;
+    }
+    size.rows--;
+  }
+  store.create(
+    {
+      app,
+      code,
+      object: '',
+      severity: condition.severity,
+      signature: signature(signed(condition)),
+      evidence: evidenceOf(condition),
+      ...run.link(null, app, code),
+    },
+    now,
+    first,
+  );
+  sightings.opened(app, code);
+  size.rows++;
+  counts.created++;
+}
+
+/** How a projection runs: `closable` (the default keeps every item) and whether a tick runs it (the default: one). */
+export interface ProjectionOptions {
+  readonly closable?: Closable;
+  /** Only a tick's sightings count toward opening an item (a refresh may read again what the tick read). */
+  readonly tick?: boolean;
+}
+
 /** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
 export function projectItems(
   store: ItemStore,
   conditions: readonly InboxCondition[],
   now: number,
   resolved: Resolved,
-  closable: Closable = () => false,
+  { closable = () => false, tick = true }: ProjectionOptions = {},
 ): Projection {
   return store.transaction(() => {
-    let created = 0,
-      reopened = 0,
-      unavailable = 0,
-      recovered = 0;
+    const counts: Counts = { created: 0, reopened: 0, unavailable: 0, recovered: 0, held: 0 };
     for (const item of store.shelvedUntil(now)) apply(store, item, { kind: 'unshelve' }, now);
     const expected = expectations(store, now);
-    const run: ProjectionRun = {
+    const sightings = new Sightings(store, now, store.policy()?.sighting_window_ms ?? 0);
+    const run = {
       store,
       now,
-      link: (number, app, code) => {
+      sightings,
+      tick,
+      counts,
+      link: (number: number | null, app: string, code: string) => {
         const by = expected.get(key(app, code));
         return by === undefined || by.number === number
           ? { linked_to: null, linked_until: null }
           : { linked_to: by.number, linked_until: by.until };
       },
     };
-    let size: number | null = null;
-    for (const condition of conditions) {
-      const app = condition.source,
-        code = condition.code;
-      const item = store.find(app, code);
-      if (item !== null) {
-        if (seenAgain(run, item, condition)) reopened++;
-        continue;
-      }
-      size ??= store.count();
-      if (size >= ITEMS_MAX) {
-        if (!store.evict(now)) {
-          unavailable++;
-          continue;
-        }
-        size--;
-      }
-      store.create(
-        {
-          app,
-          code,
-          object: '',
-          severity: condition.severity,
-          signature: signature(signed(condition)),
-          evidence: evidenceOf(condition),
-          ...run.link(null, app, code),
-        },
-        now,
-      );
-      size++;
-      created++;
-    }
+    const size = { rows: null as number | null };
+    for (const condition of conditions) projectCondition(run, condition, size);
+    sightings.save();
     markRecovered(store, new Set(conditions.map((condition) => key(condition.source, condition.code))), resolved, now);
     for (const item of store.recoveredOpen()) {
       // An item that recovered before its time was recorded counts from its last sighting.
       const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');
       if (now - (Number.isFinite(at) ? at : item.last_seen) < RECOVERED_CLOSE_MS || !closable(item)) continue;
-      if (apply(store, item, { kind: 'recovered' }, now) !== item) recovered++;
+      if (apply(store, item, { kind: 'recovered' }, now) !== item) counts.recovered++;
     }
-    return { created, reopened, unavailable, recovered };
+    return counts;
   });
 }

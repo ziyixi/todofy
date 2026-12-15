@@ -1,0 +1,419 @@
+"""`deploy-state`: what production runs now, recorded on the branch `deploy-state` (README.md).
+
+Desired state is `main`. Observed state is what GitHub's own records say runs now: each release unit's newest verified
+receipt (task `deploy:<unit>` in the production environment, the receipts tools/cloud-release/deployments.py writes),
+the private application's newest release (environment `private`), main's newest finished CI, reconcile and Infra apply
+runs, and the live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and this job compares
+with config/github-variables.toml.
+
+`--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed.
+The workflow's own token makes that commit, and its pushes start no workflow, so recording never loops. Without it the
+job only reads and prints (every branch run). Output is fixed codes, counts and public identifiers; a provider failure
+prints its code only (tools/cloud-release/api.py). Exit 1: a variable differs from the file (after publishing);
+exit 2: a read or the commit failed (nothing published).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import tomllib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from api import Api, Reader, ReleaseError, http_status
+from deployments import release_units
+
+ROOT = Path(__file__).resolve().parents[2]
+DECLARED = ROOT / "config" / "github-variables.toml"
+BRANCH = "deploy-state"
+FORMAT = "deploy-state-v1"
+# The VPS receipts tools/cloud-release/vps_record.py writes, beside the Cloudflare release units of the app manifests.
+VPS_UNITS = ("platform", "codex-gateway", "kv-store")
+# The assets-only website has no Worker script: website-release.yml writes its own receipt (task website-release).
+WEBSITE = "website"
+RECEIPTS = 10  # receipts read per unit, newest first
+STATUS_READS = 3  # receipts per unit whose statuses are read before the unit counts as never verified
+RUN_PAGE = 20  # a workflow's newest runs on main read per lookup
+JOB_READS = 3  # reconcile runs whose jobs are read for the infrastructure result
+INFRA_RESULT = "Require resolved infrastructure drift"
+SHA = re.compile(r"[0-9a-f]{40}")
+NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+ENV_PREFIX = "DEPLOY_STATE_VAR_"
+README = """# deploy-state
+
+The observed production state of this repository, written only by the Deploy state workflow
+(`.github/workflows/deploy-state.yml`, `tools/deploy-state/` on `main`). Desired state is `main`; this branch says what
+runs. Each commit is one change of what runs; nothing else writes here and nothing is built from here.
+
+- `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
+- `checks.json`: main's newest finished CI, reconcile (infrastructure drift) and Infra apply runs.
+- `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
+  `config/github-variables.toml`.
+"""
+
+
+class StateError(ValueError):
+    """A fixed diagnostic safe for public Actions logs."""
+
+
+class Writer(Protocol):
+    """What the branch commit needs: reads and JSON writes of provider paths (an Api)."""
+
+    def call(self, path: str, *, method: str = "GET", body: object = None) -> object: ...
+
+
+@dataclass(frozen=True)
+class Variable:
+    name: str
+    scope: str
+    value: str | None = None
+    same: tuple[str, ...] = ()
+    past_instant: bool = False
+    digest: str | None = None
+
+
+def load_declared(path: Path = DECLARED) -> dict[str, Variable]:
+    tables = tomllib.loads(path.read_text()).get("variables")
+    if not isinstance(tables, dict) or not tables:
+        raise StateError("DECLARED_VARIABLES_INVALID")
+    declared = {}
+    for name, table in tables.items():
+        if not NAME.fullmatch(name) or not isinstance(table, dict) or not isinstance(table.get("why"), str):
+            raise StateError("DECLARED_VARIABLE_INVALID")
+        if set(table) - {"scope", "value", "same", "past_instant", "digest", "why"}:
+            raise StateError("DECLARED_VARIABLE_INVALID")
+        value, digest, same = table.get("value"), table.get("digest"), table.get("same", [])
+        valid = (
+            table.get("scope") in {"repository", "environment"}
+            and (isinstance(value, str)) != (digest in {"required", "optional"})
+            and (value is None or digest is None)
+            and isinstance(same, list)
+            and all(isinstance(item, str) for item in same)
+            and isinstance(table.get("past_instant", False), bool)
+            and (value is not None or (not same and "past_instant" not in table))
+        )
+        if not valid:
+            raise StateError("DECLARED_VARIABLE_INVALID")
+        declared[name] = Variable(
+            name, table["scope"], value, tuple(same), table.get("past_instant", False), table.get("digest")
+        )
+    return declared
+
+
+def _past(value: str, now: datetime) -> bool:
+    if not INSTANT.fullmatch(value):
+        return False
+    try:
+        return datetime.fromisoformat(value) <= now
+    except ValueError:
+        return False
+
+
+def matches(variable: Variable, live: str, now: datetime) -> bool:
+    if variable.digest is not None:
+        return bool(live) or variable.digest == "optional"
+    return live == variable.value or live in variable.same or (variable.past_instant and _past(live, now))
+
+
+def observe_variables(
+    declared: dict[str, Variable], environ: dict[str, str], now: datetime
+) -> tuple[dict[str, dict], list[str]]:
+    """Each declared variable's record, and the names whose live value differs from the declaration."""
+    records, drift = {}, []
+    for name, variable in sorted(declared.items()):
+        if ENV_PREFIX + name not in environ:
+            raise StateError("VARIABLE_NOT_PASSED")
+        live = environ[ENV_PREFIX + name]
+        record: dict[str, object] = {"scope": variable.scope}
+        if variable.digest is None:
+            record["value"] = live
+        else:
+            record["sha256"] = hashlib.sha256(live.encode()).hexdigest() if live else None
+        if matches(variable, live, now):
+            record["state"] = "match"
+        else:
+            record["state"] = "drift"
+            if variable.value is not None:
+                record["expected"] = variable.value
+            drift.append(name)
+        records[name] = record
+    return records, drift
+
+
+def units(root: Path = ROOT) -> list[str]:
+    return sorted(set(release_units(root)) | set(VPS_UNITS))
+
+
+def _list(api: Reader, path: str, key: str | None = None) -> list[dict]:
+    value = api.call(path)
+    if key is not None:
+        value = value.get(key) if isinstance(value, dict) else None
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise StateError("GITHUB_LIST_INVALID")
+    return value
+
+
+def _verified(statuses: list[dict]) -> dict | None:
+    """The success status that verified a receipt: the newest status, or a success an inactive one followed."""
+    states = [status.get("state") for status in statuses]
+    if states[:1] == ["success"] or (states[:1] == ["inactive"] and "success" in states[1:]):
+        return statuses[states.index("success")]
+    return None
+
+
+def _receipt(unit: str, record: dict) -> bool:
+    payload = record.get("payload")
+    return (
+        isinstance(payload, dict)
+        and type(record.get("id")) is int
+        and isinstance(record.get("sha"), str)
+        and bool(SHA.fullmatch(record["sha"]))
+        and (
+            payload.get("task") == "website-release" and isinstance(payload.get("identity"), dict)
+            if unit == WEBSITE
+            else payload.get("format") == "personal-cloud-release-v1"
+        )
+    )
+
+
+def _evidence(payload: dict) -> dict:
+    """The public identities of what a receipt verified: Worker versions, the VPS release and its images, or the
+    website's code and content identity."""
+    if payload.get("task") == "website-release":
+        identity = payload["identity"]
+        return {"kind": "website", "code": identity.get("codeSha"), "content": identity.get("contentHash")}
+    runtime = payload.get("runtime")
+    if isinstance(runtime, dict):
+        targets = [target for target in runtime.get("targets", []) if isinstance(target, dict)]
+        return {
+            "kind": "vps",
+            "release": runtime.get("release"),
+            "images": {target.get("workload_key"): target.get("image_digest") for target in targets},
+        }
+    workers = [worker for worker in payload.get("workers", []) if isinstance(worker, dict)]
+    return {"kind": "worker", "versions": {worker.get("script"): worker.get("version_id") for worker in workers}}
+
+
+def release(api: Reader, repository: str, unit: str) -> dict:
+    """One unit's running release: its newest verified receipt, and a newer unverified one when there is one."""
+    base = "/repos/" + repository + "/deployments"
+    task = "website-release" if unit == WEBSITE else "deploy:" + unit
+    records = _list(api, base + "?environment=production&task=" + task + "&per_page=" + str(RECEIPTS))
+    receipts = [record for record in records if _receipt(unit, record)]
+    pending = None
+    for record in receipts[:STATUS_READS]:
+        statuses = _list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10")
+        verified = _verified(statuses)
+        if verified is None:
+            pending = pending or {
+                "source": record["sha"],
+                "state": statuses[0].get("state") if statuses else "none",
+                "created_at": record.get("created_at"),
+            }
+            continue
+        found = {
+            "source": record["sha"],
+            "verified_at": verified.get("created_at"),
+            "run": verified.get("log_url"),
+            **_evidence(record["payload"]),
+        }
+        return found | ({"unverified": pending} if pending else {})
+    return {"state": "none"} | ({"unverified": pending} if pending else {})
+
+
+def private_release(api: Reader, repository: str) -> dict:
+    """The private application's newest successful release: the source commit only (its payload stays out)."""
+    base = "/repos/" + repository + "/deployments"
+    for record in _list(api, base + "?environment=private&per_page=" + str(STATUS_READS)):
+        if type(record.get("id")) is not int or not SHA.fullmatch(str(record.get("sha"))):
+            raise StateError("GITHUB_DEPLOYMENT_INVALID")
+        verified = _verified(_list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10"))
+        if verified is not None:
+            return {"kind": "private", "source": record["sha"], "verified_at": verified.get("created_at")}
+    return {"kind": "private", "state": "none"}
+
+
+def releases(api: Reader, repository: str, root: Path = ROOT) -> dict:
+    found = {unit: release(api, repository, unit) for unit in units(root)}
+    found["private"] = private_release(api, repository)
+    return {"format": FORMAT, "units": found}
+
+
+def _run(run: dict) -> dict:
+    return {
+        "source": run.get("head_sha"),
+        "event": run.get("event"),
+        "conclusion": run.get("conclusion"),
+        "finished_at": run.get("updated_at"),
+        "run": run.get("html_url"),
+    }
+
+
+def _runs(api: Reader, repository: str, workflow: str, status: str) -> list[dict]:
+    path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={RUN_PAGE}"
+    return _list(api, path, "workflow_runs")
+
+
+def checks(api: Reader, repository: str) -> dict:
+    """main's newest decided CI run, the newest reconcile that judged infrastructure drift, the newest Infra apply."""
+    decided = {"success", "failure"}
+    ci = next((run for run in _runs(api, repository, "ci.yml", "completed") if run.get("conclusion") in decided), None)
+    reconcile = None
+    judged = [
+        run
+        for run in _runs(api, repository, "personal-cloud-reconcile.yml", "completed")
+        if run.get("conclusion") in decided
+    ]
+    for run in judged[:JOB_READS]:
+        jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
+        result = next((job for job in jobs if job.get("name") == INFRA_RESULT), None)
+        if result is not None and result.get("conclusion") in decided:
+            reconcile = _run(run) | {"infrastructure": result.get("conclusion")}
+            break
+    applied = next(iter(_runs(api, repository, "infra-apply.yml", "success")), None)
+    return {
+        "format": FORMAT,
+        "ci": _run(ci) if ci else None,
+        "reconcile": reconcile,
+        "infra_apply": _run(applied) if applied else None,
+    }
+
+
+def render(value: object) -> str:
+    return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def blob_sha(content: str) -> str:
+    """Git's blob identity of a file, to see that the branch already holds it."""
+    data = content.encode()
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data, usedforsecurity=False).hexdigest()
+
+
+def _head(api: Writer, repository: str) -> tuple[str | None, dict[str, str]]:
+    """The branch's commit and its files' blob identities, or (None, {}) before the first record."""
+    try:
+        ref = api.call(f"/repos/{repository}/git/ref/heads/{BRANCH}")
+    except ReleaseError as error:
+        if http_status(error) == 404:
+            return None, {}
+        raise
+    commit = ref.get("object", {}).get("sha") if isinstance(ref, dict) else None
+    if not isinstance(commit, str) or not SHA.fullmatch(commit):
+        raise StateError("DEPLOY_STATE_REF_INVALID")
+    tree = api.call(f"/repos/{repository}/git/commits/{commit}")
+    tree_sha = tree.get("tree", {}).get("sha") if isinstance(tree, dict) else None
+    if not isinstance(tree_sha, str) or not SHA.fullmatch(tree_sha):
+        raise StateError("DEPLOY_STATE_TREE_INVALID")
+    entries = _list(api, f"/repos/{repository}/git/trees/{tree_sha}?recursive=1", "tree")
+    return commit, {str(entry.get("path")): str(entry.get("sha")) for entry in entries if entry.get("type") == "blob"}
+
+
+def _commit(api: Writer, repository: str, files: dict[str, str], message: str, parent: str | None) -> str:
+    tree = api.call(
+        f"/repos/{repository}/git/trees",
+        method="POST",
+        body={
+            "tree": [
+                {"path": path, "mode": "100644", "type": "blob", "content": content}
+                for path, content in sorted(files.items())
+            ]
+        },
+    )
+    tree_sha = tree.get("sha") if isinstance(tree, dict) else None
+    commit = api.call(
+        f"/repos/{repository}/git/commits",
+        method="POST",
+        body={"message": message, "tree": tree_sha, "parents": [parent] if parent else []},
+    )
+    commit_sha = commit.get("sha") if isinstance(commit, dict) else None
+    if not isinstance(commit_sha, str) or not SHA.fullmatch(commit_sha):
+        raise StateError("DEPLOY_STATE_COMMIT_INVALID")
+    if parent:
+        api.call(
+            f"/repos/{repository}/git/refs/heads/{BRANCH}", method="PATCH", body={"sha": commit_sha, "force": False}
+        )
+    else:
+        api.call(
+            f"/repos/{repository}/git/refs", method="POST", body={"ref": "refs/heads/" + BRANCH, "sha": commit_sha}
+        )
+    return commit_sha
+
+
+def publish(api: Writer, repository: str, files: dict[str, str], message: str, attempts: int = 3) -> str | None:
+    """Commit `files` as the branch's whole tree; None when it already holds exactly them.
+
+    A concurrent writer's commit (a 422 on the fast-forward-only ref update) is read again and retried."""
+    for attempt in range(attempts):
+        parent, held = _head(api, repository)
+        if held == {path: blob_sha(content) for path, content in files.items()}:
+            return None
+        try:
+            return _commit(api, repository, files, message, parent)
+        except ReleaseError as error:
+            if http_status(error) != 422 or attempt == attempts - 1:
+                raise
+    raise StateError("DEPLOY_STATE_PUBLISH_FAILED")
+
+
+def _arguments(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--variables", action="store_true", help="compare DEPLOY_STATE_VAR_<NAME> with the file")
+    parser.add_argument("--publish", action="store_true", help="commit the record to the deploy-state branch")
+    return parser.parse_args(argv)
+
+
+def _summary(found: dict, drift: list[str] | None) -> None:
+    states = found["units"].values()
+    print(
+        "DEPLOY_STATE releases="
+        + str(sum("source" in state for state in states))
+        + " none="
+        + str(sum(state.get("state") == "none" for state in states))
+        + " unverified="
+        + str(sum("unverified" in state for state in states)),
+        flush=True,
+    )
+    if drift is not None:
+        print("DEPLOY_STATE_VARIABLES drift=" + str(len(drift)), flush=True)
+        for name in drift:
+            print("DEPLOY_STATE_VARIABLE_DRIFT " + name, flush=True)
+
+
+def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> int:
+    arguments = _arguments(sys.argv[1:] if argv is None else argv)
+    environ = dict(os.environ) if environ is None else environ
+    repository = environ.get("GITHUB_REPOSITORY", "")
+    try:
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+            raise StateError("REPOSITORY_INVALID")
+        if arguments.publish and not arguments.variables:
+            raise StateError("PUBLISH_NEEDS_VARIABLES")
+        api = Api("github", environ.get("GITHUB_TOKEN", ""))
+        files = {"README.md": README, "releases.json": render(releases(api, repository))}
+        files["checks.json"] = render(checks(api, repository))
+        drift = None
+        if arguments.variables:
+            records, drift = observe_variables(load_declared(), environ, datetime.now(UTC))
+            files["variables.json"] = render({"format": FORMAT, "variables": records})
+        _summary(json.loads(files["releases.json"]), drift)
+        if arguments.publish:
+            source = environ.get("GITHUB_SHA", "")
+            message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"
+            commit = publish(api, repository, files, message)
+            print("DEPLOY_STATE_PUBLISHED " + commit if commit else "DEPLOY_STATE_UNCHANGED", flush=True)
+    except (StateError, ReleaseError) as error:
+        print("DEPLOY_STATE_ERROR " + str(error), flush=True)
+        return 2
+    return 1 if drift else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
