@@ -276,6 +276,59 @@ message ReviewMeasurement {
   map<string, Tally> held_judged = 10 [(google.api.field_behavior) = OPTIONAL];
   // Both, on the links of the sample no check holds now: the precision of what the graph shows today.
   Tally in_graph = 11 [(google.api.field_behavior) = OPTIONAL];
+  // On the promotion breaker's held candidates the weekly judge and this review both judged: how far they agree.
+  VerdictAgreement breaker_agreement = 12 [(google.api.field_behavior) = OPTIONAL];
+  // Each claims-first reading's typed links, derived and kept by its check pass, by the reading (e.g. x4.4); the
+  // measurement's only, empty in pack_judged.
+  map<string, LinkRecall> recall_by_reader = 13 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Two judges' verdicts on the same links: supported or not (cannot tell counts as not).
+message VerdictAgreement {
+  // Links both judged.
+  int32 judged = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Links both found supported, or both not.
+  int32 agreed = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Links only the weekly judge found supported.
+  int32 weekly_only_supported = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Links only this review found supported.
+  int32 review_only_supported = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// A reading's typed links over the chunks both its structure and its check pass read, by loop.
+message LinkRecall {
+  // Derived by the structure pass in the event loop's chunks (news, regulators, research).
+  int32 event_derived = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Of those, kept by the check pass.
+  int32 event_verified = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Derived by the structure pass in the structure loop's chunks (annual reports, registries' texts).
+  int32 structure_derived = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Of those, kept by the check pass.
+  int32 structure_verified = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
 }
 
 // The relations the extraction's gates dropped since the pack before (the first pack: the week before).
