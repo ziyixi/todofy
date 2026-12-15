@@ -2,10 +2,10 @@
   "ci": {
     "conclusion": "success",
     "deploy_jobs": {
-      "codex-gateway": "success",
+      "codex-gateway": "skipped",
       "dashboard": "skipped",
       "fleet": "success",
-      "kv-store": "success",
+      "kv-store": "skipped",
       "links": "success",
       "mail-hero": "success",
       "mailsort": "success",
@@ -19,13 +19,13 @@
       "todofy": "success",
       "ui": "success",
       "watch": "success",
-      "website": "success",
+      "website": "skipped",
       "website-relay": "success"
     },
     "event": "push",
-    "finished_at": "2026-12-15T02:31:53Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-    "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
+    "finished_at": "2026-12-15T03:29:22Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+    "source": "ccdf07caa81a63edf493809ed66006e72eff9f56"
   },
   "ci_pending": {
     "run": "https://github.com/ziyixi/todofy/actions/runs/49454602357",
