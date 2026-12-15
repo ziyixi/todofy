@@ -1,8 +1,9 @@
 # 绿色分支在 main 前进后直接合并；网站浏览器测试不再重试
 
 Branch: claude/project-thread-x90q4s
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: ci, website
 
 ## Done
@@ -18,8 +19,7 @@ Area: ci, website
 
 ## Remaining
 
-- 网站浏览器测试在本机按 `--repeat-each` 反复跑，修掉变红的用例。
-- 私有仓库安全复查手册同一句话的改动随本分支一起合并（私有仓库自己的 handoff 记录）。
+- 无。网站浏览器测试在不重试的前提下反复跑没有出现失败，没有需要修的用例。
 
 ## Merge order
 
@@ -32,6 +32,8 @@ Area: ci, website
   同树复用基本不再生效，main 本来就在合并后的代码树上跑累计计划。
 - 2026-12-09 起 main 上 50 个 squash 合并里，48 个合并时 main 已前进；其中 29 个与 main 的新提交没有共同改动的文件
   （本工具会直接放行），19 个有（多为 docs/ci-cd.md、AGENTS.md、pnpm 锁文件），需要先合入 main 一次。
+- 网站浏览器测试本机两轮、全部 `--retries=0`：6 个目标各 `--repeat-each=6` 共 408 次，再在两个占满 CPU 的进程旁
+  `--repeat-each=10` 共 680 次，0 次失败。分支 CI 的 browser 两个分片在不重试的配置下也通过。
 - GitHub merge queue 只对组织拥有的仓库开放，本仓库属个人账户；改分支保护也只由 owner 操作。
 
 ## After release
