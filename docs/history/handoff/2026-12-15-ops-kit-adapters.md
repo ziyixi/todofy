@@ -32,8 +32,8 @@ Area: ops, mailsort, watch, recall, personal-mcp
 - 应用测试与 golden fixture 一处未改；ops-kit 新增三个测试文件并登记进 `//packages/ops-kit/test:unit_tests`。
 - 文档：ops-kit README（内容、留在应用的部分、使用者、检查）、package.json 描述、
   `contracts/ops-v1/IMPLEMENTATION.md` §2.7。
-- 合并 main 两次（最后一次到 7896f6a71）。三处冲突（Mailsort、Watch、Storage 的 `ops.ts`）里 main 只加了
-  ESLint 说明和 #732 的 `opsCall` 导入，保留本分支的版本。
+- 合并 main 三次（最后一次到 24a45742d，含 #734 把 ops-kit 的 `opsError` 放宽到全部 ops-v1 代码）。三处冲突
+  （Mailsort、Watch、Storage 的 `ops.ts`）里 main 只加了 ESLint 说明和 #732 的 `opsCall` 导入，保留本分支的版本。
 - SHARED-CODE 台账用登记的写入命令（`test_shared_code.py --write-baseline`）在合并后重写，只降不升：本分支下降
   的 mailsort 426→278、watch 393→266、recall 210→163、personal-mcp 82→58；main 已减少但未记下的 links 164→156、
   mail-hero 87→74、storage 49→47、proto 30→20、packages/backup-kit 11→9、packages/worker-kit 6→4、
@@ -49,7 +49,8 @@ Area: ops, mailsort, watch, recall, personal-mcp
 
 ## 实测证据
 
-SHARED-CODE 报告，均在合并后的基点 origin/main 7896f6a71 上测（main 用其自己的台账，分支用重写后的台账）：
+SHARED-CODE 报告，在合并后的基点 origin/main 上测（7896f6a71 与 24a45742d 两次结果相同；main 用其自己的台账，
+分支用重写后的台账）：
 
 改动前（origin/main）：
 
@@ -81,7 +82,8 @@ largest owner pairs: mailsort+watch 1256, mailsort+recall 525, dashboard+storage
 - `node --test contracts/ops-v1/validate.test.mjs`；uv 锁定环境下的 `test_shared_code`、`test_app_isolation`、
   `test_visibility`、`test_lint_coverage`、`test_rules_registry`、`test_service_catalog`、`test_release_probes`、
   `test_doc_references`；`tools/handoff` 的检查与 `doc_links.py`。
-- esbuild 打包体量（与运行时测试同样不压缩，仅作比较；守卫是每个 Worker 16 MiB），origin/main→分支：
+- esbuild 打包体量（与运行时测试同样不压缩，仅作比较；守卫是每个 Worker 16 MiB），origin/main 7896f6a71→分支
+  （#734 只改类型，合并后分支体量逐字节不变）：
   mailsort 668,434→670,132、watch 1,318,610→1,319,195、recall 516,751→517,630、personal-mcp
   2,034,829→2,035,048、links 377,723→377,968、tasks 806,157→806,381、storage 671,092→671,314、
   model-router 1,666,972→1,667,194 字节。
