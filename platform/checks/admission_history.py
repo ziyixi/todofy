@@ -1,13 +1,15 @@
 """This commit's admission policy against the platform-namespace workloads of the main commit it is released over.
 
-A release applies the policy before it replaces the running workloads, so the policy must also admit the ones it
-replaces (a Pod restarted from an old template meanwhile). So a relaxation lands with or before the change that needs
-it, and a tightening only after the change that dropped the use is on main. CI's Changes job runs this with its
-comparison base (`bazel run //platform/checks:admission_history -- "$BASE"`): on a branch the merge base with main, on
-main the last commit main released from. Without a base it compares with HEAD~1 on main (main always checks) and with
-the merge base elsewhere, and skips, saying so, only when a branch's checkout holds neither. A base older than the
-policy is skipped too: no Pod there ever ran under it, and the first policy reaches a running host only by a later
-change that releases over a base that has it.
+Today only a fresh install applies the policy. Once later changes deliver it with each release, before the release
+replaces the running workloads, the policy must also admit the ones it replaces (a Pod restarted from an old template
+meanwhile). So a relaxation lands with or before the change that needs it, and a tightening only after the change that
+dropped the use is on main.
+
+CI's Changes job runs this with its comparison base (`bazel run //platform/checks:admission_history -- "$BASE"`): on a
+branch the merge base with main, on main the last commit main released from. Without a base it compares with HEAD~1
+on main (main always checks) and with the merge base elsewhere, and skips, saying so, only when a branch's checkout
+holds neither. A base older than the policy is skipped too: no Pod there ever ran under it, and the first policy
+reaches a running host only by a later change that releases over a base that has it.
 
 The base's workloads are its own platform/k3s tree rendered with `kubectl kustomize`, never this commit's.
 """

@@ -16,7 +16,7 @@ py_library(
     imports = ["."],
     visibility = [
         "//platform:__subpackages__",
-        "//tools/vps-bootstrap:__subpackages__",
+        "//tools/vps-bootstrap/drill:__subpackages__",
     ],
     deps = ["@python_deps//pyyaml"],
 )

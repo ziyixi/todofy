@@ -32,14 +32,14 @@ cover init and ephemeral containers too.
 | `ADMISSION_CAPABILITIES` | every container drops `ALL` and adds none |
 | `ADMISSION_PROC_MOUNT` | `procMount` is `Default` |
 | `ADMISSION_SECCOMP` | every container's effective seccomp profile is `RuntimeDefault` or `Localhost` |
-| `ADMISSION_APPARMOR` | no AppArmor field and no legacy AppArmor annotation is unconfined |
+| `ADMISSION_APPARMOR` | every AppArmor field and legacy AppArmor annotation is the runtime's default or a listed Localhost profile (the `appArmorProfiles` variable); never unconfined |
 | `ADMISSION_HOST_NAMESPACES` | no `hostNetwork`, `hostPID` or `hostIPC` |
 | `ADMISSION_SYSCTLS` | no sysctls |
 | `ADMISSION_SERVICE_ACCOUNT` | `default`, `platform-controller` or `platform-observer` |
 | `ADMISSION_VOLUME_TYPES` | persistent volume claims, `emptyDir`, `configMap`, `projected` and `hostPath` volumes only |
 | `ADMISSION_CLAIMS` | only the platform's own claims (the `claims` variable) |
 | `ADMISSION_HOST_PATHS` | only the listed host paths, each with its listed type (the `hostPaths` variable) |
-| `ADMISSION_HOST_PATH_MOUNTS` | host paths mounted without `subPath`, read-only when listed so, and the system bus only by a container with the observer's AppArmor profile and a non-root uid |
+| `ADMISSION_HOST_PATH_MOUNTS` | host paths mounted whole (no `subPath` or `subPathExpr`), read-only when their entry (path and type) says so, and the system bus only by a container with the observer's AppArmor profile and a non-root uid |
 | `ADMISSION_HOST_PORTS` | host ports only those listed (`hostPorts`), each on `127.0.0.1` |
 
 The allowlists hold what the platform's workloads use today and nothing more; a test fails when one holds an unused
@@ -55,12 +55,23 @@ tightens it only after that change is on `main` (the history check below).
   code.
 - `bazel run //platform/checks:admission_history -- <base>` checks this commit's policy against the workloads of the
   commit a release replaces (CI's Changes job; [CI/CD](../../../docs/ci-cd.md)).
-- The [clean-host drill](../../../tools/vps-bootstrap/drill/README.md) installs the policy with Deny on a real node:
-  every workload starts, one Job from each CronJob starts its Pod, and every crafted case gets the answer the mirror
-  gives.
+- The [clean-host drill](../../../tools/vps-bootstrap/drill/README.md) installs the policy with Deny on a real node,
+  in its own workflow outside the CI gate, and is the only check of the real CEL: every Deployment of the drill bundle
+  with replicas becomes ready; a Pod from every workload template (Codex gateway and KV store, which the bundle leaves
+  out, included) is admitted in a server dry run; one Job from each CronJob of the bundle but `platform-backup` (whose
+  Job an earlier phase ran) starts its Pod; and every crafted case gets the answer the mirror gives. Codex gateway,
+  KV store, the services tunnel (scaled to none) and the KV store CronJobs are judged by dry run only: no Pod of
+  theirs runs in the drill.
 
 ## Delivery
 
 A fresh install applies the policy with the [foundation](../bootstrap/README.md), right after the namespace and its
 identities and before the restore Job. Delivery to an installed host comes with later changes, through the release
 path's own identity and the host converge.
+
+Until then nothing updates the policy on a host after its install: a host installed in that window keeps the policy
+of the commit it was installed from. A change that relaxes the policy (a new host file, port, claim or profile)
+therefore either lands after delivery exists, or carries an owner step that applies the new bundle's policy and
+binding (both in its `foundation.json`, rendered for the host's namespace) to such a host before the release that needs
+them ([rebuild](../../../docs/rebuild.md), step 5). Without it the API server refuses that release's new Pod
+templates.

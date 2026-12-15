@@ -2,12 +2,17 @@
 
 Each rule below mirrors one validation of the policy, under the code its message starts with and in the policy's
 order, so `denials` answers the codes Kubernetes would refuse a request with, first code first (the API server reports
-the first). The allowlists (service accounts, claims, host ports, host files) and the volume kinds are read from the
-policy itself; only the fixed words of the CEL (Strict, ALL, Default, the seccomp types, the loopback address, the
-AppArmor annotation prefix) are repeated here. The tests (platform/tests/admission) and the clean-host drill hold the
-two to the same answers: every crafted case of admission_cases.py is refused by the same first code by both.
+the first). The allowlists (service accounts, claims, host ports, AppArmor profiles, host files) and the volume kinds
+are read from the policy itself; only the fixed words of the CEL (Strict, ALL, Default, the seccomp and AppArmor
+types, the loopback address, the AppArmor annotation's prefix and values) are repeated here.
 
-Nothing here reads a cluster: the input is the resources as written, rendered with `kubectl kustomize`.
+Two places answer the crafted cases of admission_cases.py: the tests in platform/tests/admission_policy with this
+mirror, and the clean-host drill with the real CEL on a node. The drill is a workflow of its own, outside the CI gate,
+so a drift between the CEL and this mirror shows there and nowhere else.
+
+Nothing here reads a cluster: the input is the resources as written, rendered with `kubectl kustomize`. The API server
+judges them after its defaults and conversions; where those change what a rule reads (the service account), the rule
+below reads the result.
 """
 
 import json
@@ -37,6 +42,10 @@ RESOURCES = {
 SUBRESOURCES = (("", "pods/ephemeralcontainers"),)
 APPARMOR_ANNOTATION = "container.apparmor.security.beta.kubernetes.io/"
 SECCOMP_TYPES = ("RuntimeDefault", "Localhost")
+# The AppArmor types a container may run under without naming a Localhost profile (none set: the runtime's default).
+APPARMOR_DEFAULTS = ("", "RuntimeDefault")
+APPARMOR_DEFAULT_ANNOTATION = "runtime/default"
+APPARMOR_LOCALHOST_ANNOTATION = "localhost/"
 LOOPBACK = "127.0.0.1"
 
 Json = dict[str, Any]
@@ -61,6 +70,7 @@ class Policy:
     service_accounts: frozenset[str]
     claims: frozenset[str]
     host_ports: frozenset[int]
+    apparmor_profiles: frozenset[str]
     host_paths: tuple[HostPath, ...]
     volume_types: frozenset[str]
     document: Json
@@ -119,6 +129,7 @@ def load(directory: Path = DIRECTORY) -> Policy:
         service_accounts=frozenset(literal(variables["serviceAccounts"])),
         claims=frozenset(literal(variables["claims"])),
         host_ports=frozenset(literal(variables["hostPorts"])),
+        apparmor_profiles=frozenset(literal(variables["appArmorProfiles"])),
         host_paths=tuple(HostPath(**item) for item in literal(variables["hostPaths"])),
         volume_types=frozenset(kinds),
         document=document,
@@ -217,14 +228,30 @@ def seccomp(_policy: Policy, item: View) -> bool:
     return all(effective(item, c, "seccompProfile", "type", default="") in SECCOMP_TYPES for c in item.containers)
 
 
-def apparmor(_policy: Policy, item: View) -> bool:
+def apparmor_profile(policy: Policy, profile: object) -> bool:
+    """An AppArmor profile field (absent: {}) is the runtime's default or a listed Localhost profile."""
+    kind = field(profile, "type", default="")
+    return kind in APPARMOR_DEFAULTS or (
+        kind == "Localhost" and field(profile, "localhostProfile", default="") in policy.apparmor_profiles
+    )
+
+
+def apparmor_annotation(policy: Policy, value: str) -> bool:
+    return value == APPARMOR_DEFAULT_ANNOTATION or any(
+        value == APPARMOR_LOCALHOST_ANNOTATION + name for name in policy.apparmor_profiles
+    )
+
+
+def apparmor(policy: Policy, item: View) -> bool:
     return (
-        field(item.security, "appArmorProfile", "type", default="") != "Unconfined"
+        apparmor_profile(policy, field(item.security, "appArmorProfile", default={}))
         and all(
-            field(c, "securityContext", "appArmorProfile", "type", default="") != "Unconfined" for c in item.containers
+            apparmor_profile(policy, field(c, "securityContext", "appArmorProfile", default={}))
+            for c in item.containers
         )
         and all(
-            not key.startswith(APPARMOR_ANNOTATION) or value != "unconfined" for key, value in item.annotations.items()
+            not key.startswith(APPARMOR_ANNOTATION) or apparmor_annotation(policy, value)
+            for key, value in item.annotations.items()
         )
     )
 
@@ -238,10 +265,10 @@ def sysctls(_policy: Policy, item: View) -> bool:
 
 
 def service_account(policy: Policy, item: View) -> bool:
-    return all(
-        field(item.spec, name, default="default") in policy.service_accounts
-        for name in ("serviceAccountName", "serviceAccount")
-    )
+    """The API server drops an empty name and sets both fields to serviceAccountName, else to the deprecated
+    serviceAccount, before the policy reads them: one name, `default` when neither is set."""
+    name = field(item.spec, "serviceAccountName", default="") or field(item.spec, "serviceAccount", default="")
+    return (name or "default") in policy.service_accounts
 
 
 def volume_types(policy: Policy, item: View) -> bool:
@@ -274,6 +301,7 @@ def host_path_mount(policy: Policy, item: View, container: Json, mount: Json, vo
     )
     return any(
         entry.path == volume["hostPath"]["path"]
+        and entry.type == field(volume, "hostPath", "type", default="")
         and (entry.access == "rw" or field(mount, "readOnly", default=False) is True)
         and (
             entry.profile == ""

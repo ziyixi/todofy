@@ -1,9 +1,10 @@
 """Crafted resources for the platform namespace's admission policy (platform/k3s/admission/policy.yaml).
 
 Each case is a small, valid resource and the code of the validation that must refuse it first (the API server reports
-the first refused validation), or "" when the policy must admit it. Every validation has at least one case. Three
-places run the same cases: platform/tests/admission (the Python mirror, admission.py), the API-only K3s acceptance test
-(the real CEL, by server-side dry run) and the clean-host drill (the real CEL on a node that runs the workloads).
+the first refused validation), or "" when the policy must admit it. Every validation has at least one case. Two
+places answer the same cases: platform/tests/admission_policy (the Python mirror, admission.py) and the clean-host drill
+(the real CEL on a node that runs the workloads, by server-side dry runs). The drill runs in its own workflow, not in
+the CI gate.
 
 Standard library only: the drill imports it with the runner's own Python.
 """
@@ -14,6 +15,8 @@ from dataclasses import dataclass
 from typing import Any
 
 PROFILE = "personal-cloud-systemd-observer-v1"
+# A Localhost AppArmor profile the policy does not list.
+OTHER_PROFILE = "personal-cloud-unlisted-v1"
 SYSTEM_BUS = "/run/dbus/system_bus_socket"
 LIBEXEC = "/usr/local/libexec/personal-cloud"
 K3S_DATA = "/var/lib/rancher/k3s"
@@ -165,9 +168,12 @@ def _ports(*ports: Json) -> Callable[[Json], None]:
     return apply
 
 
-def _annotate(pod: Json) -> Json:
-    pod["metadata"]["annotations"] = {"container.apparmor.security.beta.kubernetes.io/probe": "unconfined"}
-    return pod
+def _annotate(value: str) -> Callable[[Json], Json]:
+    def build(pod: Json) -> Json:
+        pod["metadata"]["annotations"] = {"container.apparmor.security.beta.kubernetes.io/probe": value}
+        return pod
+
+    return build
 
 
 def _steps(*changes: Callable[[Json], None]) -> Callable[[Json], None]:
@@ -240,6 +246,8 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
             )
         ),
     ),
+    ("apparmor-annotation-runtime-default", "", _annotate("runtime/default")),
+    ("apparmor-annotation-observer-profile", "", _annotate("localhost/" + PROFILE)),
     ("root-pod", "ADMISSION_RUN_AS_NON_ROOT", _pod(ROOT)),
     ("root-init-container", "ADMISSION_RUN_AS_NON_ROOT", _pod(_root_init)),
     ("root-pod-with-state-claim", "ADMISSION_RUN_AS_NON_ROOT", _pod(_steps(ROOT, STATE))),
@@ -286,7 +294,18 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         "ADMISSION_APPARMOR",
         _pod(_container(_container_context(appArmorProfile={"type": "Unconfined"}))),
     ),
-    ("apparmor-annotation-unconfined", "ADMISSION_APPARMOR", _annotate),
+    ("apparmor-annotation-unconfined", "ADMISSION_APPARMOR", _annotate("unconfined")),
+    (
+        "apparmor-unlisted-localhost",
+        "ADMISSION_APPARMOR",
+        _pod(_context(appArmorProfile={"type": "Localhost", "localhostProfile": OTHER_PROFILE})),
+    ),
+    (
+        "container-apparmor-unlisted-localhost",
+        "ADMISSION_APPARMOR",
+        _pod(_container(_container_context(appArmorProfile={"type": "Localhost", "localhostProfile": OTHER_PROFILE}))),
+    ),
+    ("apparmor-annotation-unlisted-localhost", "ADMISSION_APPARMOR", _annotate("localhost/" + OTHER_PROFILE)),
     ("host-network", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostNetwork=True))),
     ("host-pid", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostPID=True))),
     ("host-ipc", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostIPC=True))),
@@ -325,6 +344,11 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         "host-path-sub-path",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("k3s", _host(K3S_DATA, "Directory"), "/host-fs/k3s", subPath="server")),
+    ),
+    (
+        "host-path-sub-path-expr",
+        "ADMISSION_HOST_PATH_MOUNTS",
+        _pod(_mount("k3s", _host(K3S_DATA, "Directory"), "/host-fs/k3s", subPathExpr="$(POD_NAME)")),
     ),
     (
         "extra-host-port",

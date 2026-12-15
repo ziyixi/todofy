@@ -3,6 +3,7 @@ crafted ones, as its Python mirror (platform/checks/admission.py) evaluates them
 renders the kustomizations."""
 
 import copy
+import dataclasses
 import json
 import os
 import re
@@ -84,7 +85,12 @@ class PolicyShape(unittest.TestCase):
         self.assertEqual(
             POLICY.volume_types, {"persistentVolumeClaim", "emptyDir", "configMap", "projected", "hostPath"}
         )
+        self.assertEqual(POLICY.apparmor_profiles, {admission_cases.PROFILE})
         self.assertTrue(all(entry.access == "ro" for entry in POLICY.host_paths))
+        # A host file's profile is one a container may run under, and each (path, type) is listed once.
+        self.assertLessEqual({entry.profile for entry in POLICY.host_paths} - {""}, POLICY.apparmor_profiles)
+        pairs = [(entry.path, entry.type) for entry in POLICY.host_paths]
+        self.assertEqual(len(pairs), len(set(pairs)))
         with self.assertRaisesRegex(admission.PolicyError, "literal_not_plain"):
             admission.literal("['a\\\\b']")
 
@@ -114,6 +120,16 @@ class PolicyShape(unittest.TestCase):
         self.assertEqual(host, {(entry.path, entry.type) for entry in POLICY.host_paths})
         kinds = {key for item in views for volume in item.volumes for key in volume if key != "name"}
         self.assertLessEqual(kinds, POLICY.volume_types)
+        profiles = {
+            profile["localhostProfile"]
+            for item in views
+            for profile in (
+                item.security.get("appArmorProfile", {}),
+                *(container.get("securityContext", {}).get("appArmorProfile", {}) for container in item.containers),
+            )
+            if profile.get("type") == "Localhost"
+        }
+        self.assertEqual(profiles, POLICY.apparmor_profiles)
 
     def test_the_claims_are_the_bootstrap_storage_claims(self):
         storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))
@@ -193,7 +209,45 @@ class Cases(unittest.TestCase):
         pod["spec"]["securityContext"]["appArmorProfile"] = profile
         self.assertEqual(admission.denials(POLICY, pod), [])
         pod["spec"]["securityContext"]["appArmorProfile"] = {"type": "Localhost", "localhostProfile": "other"}
-        self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_HOST_PATH_MOUNTS"])
+        self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_APPARMOR", "ADMISSION_HOST_PATH_MOUNTS"])
+        # Under the observer's profile, uid 0 is refused that mount too (not only as a root container).
+        root = copy.deepcopy(case.resource)
+        root["spec"]["containers"][0]["securityContext"]["runAsUser"] = 0
+        found = admission.denials(POLICY, root)
+        self.assertEqual(found[0], "ADMISSION_RUN_AS_USER")
+        self.assertIn("ADMISSION_HOST_PATH_MOUNTS", found)
+        root["spec"]["containers"][0].pop("volumeMounts")
+        self.assertNotIn("ADMISSION_HOST_PATH_MOUNTS", admission.denials(POLICY, root))
+
+    def test_a_host_file_mount_takes_its_access_from_the_entry_of_its_own_type(self):
+        """With two entries for one path, a mount of one type never borrows the other's write access."""
+        policy = dataclasses.replace(
+            POLICY,
+            host_paths=(
+                *POLICY.host_paths,
+                admission.HostPath(admission_cases.LIBEXEC, "DirectoryOrCreate", "rw", ""),
+            ),
+        )
+        (case,) = [case for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "writable-libexec"]
+        self.assertEqual(admission.denials(policy, case.resource), ["ADMISSION_HOST_PATH_MOUNTS"])
+        other = copy.deepcopy(case.resource)
+        other["spec"]["volumes"][0]["hostPath"]["type"] = "DirectoryOrCreate"
+        self.assertEqual(admission.denials(policy, other), [])
+
+    def test_the_service_account_is_read_as_the_api_server_leaves_it(self):
+        """An empty name is unset (default), and the deprecated field counts only when the name is unset."""
+        pod = admission_cases.probe(NAMESPACE, IMAGE)
+        for spec, codes in (
+            ({"serviceAccountName": ""}, []),
+            ({"serviceAccountName": "platform-observer", "serviceAccount": "other"}, []),
+            ({"serviceAccount": "platform-controller"}, []),
+            ({"serviceAccount": "other"}, ["ADMISSION_SERVICE_ACCOUNT"]),
+            ({"serviceAccountName": "other", "serviceAccount": "default"}, ["ADMISSION_SERVICE_ACCOUNT"]),
+        ):
+            with self.subTest(spec=spec):
+                item = copy.deepcopy(pod)
+                item["spec"].update(spec)
+                self.assertEqual(admission.denials(POLICY, item), codes)
 
     def test_an_update_is_judged_only_when_it_writes_the_pod_spec_or_template(self):
         (pod,) = [case.resource for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "root-pod"]

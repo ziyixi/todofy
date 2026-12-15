@@ -71,6 +71,9 @@ spec:
     # Loopback only, one port each for Newsletter's and the runtime daemon's host listeners.
     - name: hostPorts
       expression: '[8765, 18765]'
+    # The reviewed Localhost AppArmor profiles a container may run under besides the runtime's default: the observer's.
+    - name: appArmorProfiles
+      expression: "['personal-cloud-systemd-observer-v1']"
     # Each host file a Pod may mount: its path, type, whether a mount may write (access) and the Localhost AppArmor
     # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata.
     - name: hostPaths
@@ -129,11 +132,20 @@ spec:
       message: 'ADMISSION_SECCOMP: every container runs under the RuntimeDefault or a Localhost seccomp profile'
       reason: Forbidden
     - expression: >-
-        variables.podSecurity.?appArmorProfile.?type.orValue('') != 'Unconfined'
-        && variables.containers.all(c, c.?securityContext.?appArmorProfile.?type.orValue('') != 'Unconfined')
+        (variables.podSecurity.?appArmorProfile.?type.orValue('') in ['', 'RuntimeDefault']
+        || (variables.podSecurity.?appArmorProfile.?type.orValue('') == 'Localhost'
+        && variables.podSecurity.?appArmorProfile.?localhostProfile.orValue('') in variables.appArmorProfiles))
+        && variables.containers.all(c,
+        c.?securityContext.?appArmorProfile.?type.orValue('') in ['', 'RuntimeDefault']
+        || (c.?securityContext.?appArmorProfile.?type.orValue('') == 'Localhost'
+        && c.?securityContext.?appArmorProfile.?localhostProfile.orValue('') in variables.appArmorProfiles))
         && variables.annotations.all(k,
-        !k.startsWith('container.apparmor.security.beta.kubernetes.io/') || variables.annotations[k] != 'unconfined')
-      message: 'ADMISSION_APPARMOR: no AppArmor profile or annotation is unconfined'
+        !k.startsWith('container.apparmor.security.beta.kubernetes.io/')
+        || variables.annotations[k] == 'runtime/default'
+        || variables.appArmorProfiles.exists(p, variables.annotations[k] == 'localhost/' + p))
+      message: >-
+        ADMISSION_APPARMOR: every AppArmor profile and legacy annotation is the runtime default or a listed Localhost
+        profile
       reason: Forbidden
     - expression: >-
         variables.spec.?hostNetwork.orValue(false) == false
@@ -167,7 +179,7 @@ spec:
         variables.containers.all(c, c.?volumeMounts.orValue([]).all(m,
         variables.volumes.filter(v, v.name == m.name && has(v.hostPath)).all(v,
         m.?subPath.orValue('') == '' && m.?subPathExpr.orValue('') == ''
-        && variables.hostPaths.exists(t, t.path == v.hostPath.path
+        && variables.hostPaths.exists(t, t.path == v.hostPath.path && t.type == v.hostPath.?type.orValue('')
         && (t.access == 'rw' || m.?readOnly.orValue(false) == true)
         && (t.profile == ''
         || (c.?securityContext.?appArmorProfile.orValue(variables.podSecurity.?appArmorProfile.orValue({}))
