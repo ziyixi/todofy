@@ -383,7 +383,8 @@ with tempfile.TemporaryDirectory() as directory:
         gate = next(step for step in recipe if "check_connections.py" in step.get("run", ""))
         upload = next(step for step in recipe if step.get("uses") == "./.github/actions/release-model-router")
         record = next(step for step in recipe if "control.py record " in step.get("run", ""))
-        self.assertEqual(gate["if"], "inputs.app == 'model-router'")
+        # A superseded selection (reconcile's comparison that main moved past) runs no check at all.
+        self.assertEqual(gate["if"], "inputs.app == 'model-router' && steps.source.outputs.superseded != 'true'")
         self.assertEqual(gate["working-directory"], ".release-source")
         self.assertEqual(gate["env"], {"CLOUDFLARE_API_TOKEN": "${{ secrets.CF_DEPLOY_TOKEN }}"})
         self.assertLess(recipe.index(upload), recipe.index(gate))
@@ -505,7 +506,8 @@ with tempfile.TemporaryDirectory() as directory:
                     # The Router connection gate performs one metadata GET even without an upload.
                     if "run: python3 model-router/tools/check_connections.py" in step:
                         self.assertEqual(app, "model-router")
-                        self.assertEqual(field(step, "if"), "inputs.app == 'model-router'")
+                        # The app's concrete view drops its own `inputs.app == 'model-router' &&`.
+                        self.assertEqual(field(step, "if"), "steps.source.outputs.superseded != 'true'")
                         continue
                     self.assertRegex(
                         field(step, "if") or "",

@@ -39,7 +39,7 @@ describe('the BackupObjects allowlist', () => {
     const allowlist = callers('{"home":"home-copies"}');
     expect(callerNamespace(allowlist, { app: 'home', namespace: 'home-copies' })).toBe('home-copies');
     for (const props of [
-      { app: 'home', namespace: 'quant' },
+      { app: 'home', namespace: 'sample' },
       { app: 'tasks', namespace: 'home-copies' },
       { app: 'home' },
       { namespace: 'home-copies' },
@@ -64,7 +64,7 @@ describe('the BackupObjects allowlist', () => {
       'not json',
       '{}',
       '"mail-hero-copies"',
-      '["quant"]',
+      '["sample"]',
       '["mail-hero-copies","mail-hero-copies"]',
       '[1]',
     ]) {
