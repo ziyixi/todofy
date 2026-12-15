@@ -23,18 +23,18 @@
     },
     "links": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "model-router": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
@@ -48,8 +48,8 @@
     },
     "personal-mcp": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "platform": {
       "desired": "ccdf07caa81a63edf493809ed66006e72eff9f56",
@@ -58,23 +58,23 @@
     },
     "recall": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "storage": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "tasks": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "todofy": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "ui": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
@@ -83,13 +83,13 @@
     },
     "watch": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "website": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
-      "state": "due"
+      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "state": "converged"
     },
     "website-relay": {
       "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
