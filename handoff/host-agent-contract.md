@@ -5,7 +5,7 @@ Area: platform, vps
 
 # 合同 host-converge-v1 与 Go 主机 agent（系列 PR 3）
 
-本分支从升级桥分支（PR 1）切出，是 `handoff/host-converge-github.md` 里的 PR 3。只加合同、agent 代码与单元模板：没有
+本分支基于已合入升级桥（PR 1）与准入策略（PR 2）的 main，是 `handoff/host-converge-github.md` 里的 PR 3。只加合同、agent 代码与单元模板：没有
 bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意图，所以合入后任何主机都不变。
 
 ## 已完成
@@ -51,7 +51,7 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
 
 ## 待完成
 
-1. 推送分支、开 PR、过 `CI gate`（Bazel 只在 CI 跑：`//tools/vps-bootstrap/host-agent:check` 与审计、可见性、Go lint）。
+1. 过 `CI gate`（Bazel 只在 CI 跑：`//tools/vps-bootstrap/host-agent:check` 与审计、可见性、Go lint）。
 2. 合入前最后一个提交把本文件移到 `docs/history/handoff/`（`Status: merged`），并把系列 handoff 的 PR 3 改为已合入。
 3. 交给 PR 4（收敛 v2）：收敛按合同接受 `--lock-fd 3`、`--echo-fd 4`、`--intent`、`--arm`，打印最终结果行，并在收敛标记里
    写 `epoch`、`sequence`（可选 `source_sha`），arm 重建状态时才能据此定下限。经 agent 运行的收敛只写单元沙箱列出的路径，
@@ -59,7 +59,7 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
 
 ## 合并顺序
 
-在升级桥（PR 1）合入 main 之后合入；本分支随它 rebase。不依赖 PR 2。
+升级桥（PR 1）与准入策略（PR 2）已合入；本分支已重建在 main 上，不依赖其他未合入的分支。
 
 ## 实测证据
 
