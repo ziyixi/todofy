@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
+import { WeeklyGoals } from '../src/WeeklyGoals';
 import { createPrototype } from './fixture';
 import type { EstimateResult, FocusRange, PlusActions, PlusData } from '../src/model';
 import { choose, settle, shown } from './setup';
@@ -60,7 +61,11 @@ it("shows a step's own start window in Parked while its parent occupies the comm
     name: 'Write the introduction, Deadline tomorrow, Wed, Oct 14, Work, No priority',
   });
   expect(card.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
-  expect(screen.getByText(/3\/5 work/)).toBeTruthy();
+  // The bets above the board count it once, by its parent.
+  const { container } = render(<WeeklyGoals plan={plan} language="en" busy={false} run={vi.fn()} actions={actions} />);
+  expect(within(container).getByRole('meter', { name: 'Work commitments' }).getAttribute('aria-valuetext')).toBe(
+    '3 of 5',
+  );
 });
 // A guard against a future cap: Week's Committed has none, and wraps every commitment into rows.
 it('shows every commitment in Week, eleven of them included, each with its complete button', async () => {

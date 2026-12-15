@@ -43,7 +43,7 @@ function edit(goals: BoundFunctions<typeof queries>, name: string | RegExp) {
 
 it("shows each area's line of text in place, and an empty one last week's with Keep", async () => {
   const { goals } = await renderPlan();
-  expect(goals.getByRole('heading', { name: 'Work' })).toBeTruthy();
+  expect(goals.getByRole('heading', { name: 'Work bet' })).toBeTruthy();
   const work = goals.getByRole('button', { name: `Edit work goal: ${WORK}` });
   expect(work.textContent).toBe(WORK);
   expect(goals.getByRole('button', { name: "Write this week's personal goal" })).toBeTruthy();
@@ -341,7 +341,8 @@ it('waits for other writes before an edit or Keep starts, without taking focus a
 
 it("speaks Chinese in the owner's words", async () => {
   const { goals } = await renderPlan(createPrototype(), 'zh');
-  expect(goals.getByRole('heading', { name: '工作' })).toBeTruthy();
+  expect(goals.getByRole('heading', { name: '工作目标' })).toBeTruthy();
+  expect(goals.getByRole('meter', { name: '工作承诺' })).toBeTruthy();
   expect(goals.getByRole('button', { name: '写下这周的生活目标' })).toBeTruthy();
   expect(goals.getByText(`上周：${LAST_PERSONAL}`)).toBeTruthy();
   expect(goals.getByRole('button', { name: `沿用上周的生活目标：${LAST_PERSONAL}` }).textContent).toBe('沿用');

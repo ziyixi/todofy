@@ -307,20 +307,14 @@ mac = [
 [[screen.element]]
 id = "bets"
 title = "This week's bets as cards, each with its n of m progress and Link a goal"
-todo = "web"
-why = "the web draws the bets as a two-column table"
 
 [[screen.element]]
 id = "toolbar"
 title = "One row: Review or Week, and the area filters"
-todo = "web"
-why = "the web puts the filters on a row of their own"
 
 [[screen.element]]
 id = "cards"
-title = "An outcome card: title, area, n of m steps or No steps yet, deadline"
-todo = "web"
-why = "web cards add a drag handle, flags, a circle and idle days"
+title = "An outcome card: an area bar, the title, then its steps (No steps yet without any) and deadline"
 
 [[screen.element]]
 id = "lanes"
@@ -329,8 +323,6 @@ title = "Review lanes that take a dragged outcome"
 [[screen.element]]
 id = "week.committed"
 title = "Week: the Committed list on the left, the chosen outcome's Next steps on the right"
-todo = "web"
-why = "the web shows committed outcomes as a row of cards with the steps below"
 
 [[screen.element]]
 id = "week.days"

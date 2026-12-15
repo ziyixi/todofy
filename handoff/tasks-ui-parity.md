@@ -13,7 +13,7 @@ Area: tasks
   - `tasks/parity/ui_lock.json` keeps each side's fingerprint (whitespace folded). One client's side changed alone
     fails until the other follows, or `check_ui.py --write-lock --screen <id> --why '…'` records why.
   - Each screen lists its elements (66 now); both clients mark the code with `ui: <screen>/<element>`. Elements the
-    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 4 left (all Plan).
+    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 0 left.
   - `tasks/parity/fixtures/ui.json`: notice times, dialog sizes, task menu order, details rows, date panel times,
     date tones, 24-hour clock, estimate labels (1h 30m). Web `src/ui-spec.ts` + `ui-spec.test.ts`; Mac `TasksKit/UiSpec.swift` +
     `UiSpecTests`. The Mac's notice timer, details dialog size, row and date panel colours and time presets read it.
@@ -55,6 +55,14 @@ Area: tasks
   the host reads the timer once on load and on return whatever Pause when away says, and the page keeps room for the
   bar (phone: above the tab bar and the add button). The web keeps the bar on Focus too, for its mini timer window
   toggle (recorded as one-sided). The ring and the once-a-second tick live in `StatusMarks.tsx`.
+- Plan: the bets are one paper card, Work bet and Personal bet side by side (one above the other where the card is
+  under 560px), each with its area's commitment meter ("1 of 5", a bar per slot, red past the limit; limits 5 and 3
+  in `COMMIT_LIMITS`) and Link a goal. The toolbar is one row: Review or Week, the area pills (Review), the drag hint
+  and Weekly review. Outcome cards are the Mac's: an area bar, the title (one or two lines), then its steps (No steps
+  yet, Area not set without an area; "N steps", with "· M planned" once any are planned) and, without a status, the
+  deadline; the priority flag and Parked's untouched days are gone (Weekly review still says how long a task sat);
+  grip and complete show on hover or keyboard focus. Week puts Committed (a list of rows with area dots, its count,
+  runway line and filters) in a 260px column beside the chosen outcome's Next steps.
 - Browser specs for the second batch: the whole suite (176) was run locally against the built app; the assertions
   that described the old details (child counts `0/0`, Priority select, Start ahead always shown, Dependents always
   shown, compact quick add, Routine beside Execution) now describe the new ones. Two more failures came from PR 706
@@ -63,13 +71,13 @@ Area: tasks
 
 ## To do
 
-- PR 706 is merged: merge main, then the Plan batch (bets, toolbar, cards, week.committed), which lowers
-  `ui_todo_baseline.json` to 0. Then merge, and the Mac release through the Tasks Mac workflow.
+- Merge once `CI gate` is green, then the Mac release through the Tasks Mac workflow (UiSpec changes ship to the Mac).
 
 ## Checks before merge
 
 - Browser specs run locally without Bazel: `cd tasks/web && npx vite build && npx playwright test <spec> --trace off`
-  (port 8798 free). One shared server serves the whole run, so tasks pile up in the Inbox; `task-touch.spec.ts` then
+  (port 8798 free). Where the container's Chromium is older than Playwright's, point a local, uncommitted config at it
+  (`launchOptions.executablePath`). One shared server serves the whole run, so tasks pile up in the Inbox; `task-touch.spec.ts` then
   misses its rows below the fold. Run it alone (CI gives each group its own server).
 
 - `python3 tasks/parity/check_ui.py`, `python3 tasks/parity/check_ui_test.py`, `python3 tasks/parity/check_features.py --root .`

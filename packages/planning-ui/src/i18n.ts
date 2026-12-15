@@ -141,6 +141,9 @@ const en = {
   removeDoneDependencies: 'Remove the done dependencies',
   removedDoneDependencies: 'Removed the done dependencies',
   weeklyReview: 'Weekly review',
+  betTitle: (area: 'work' | 'personal'): string => (area === 'work' ? 'Work bet' : 'Personal bet'),
+  slotsOf: (count: number, limit: number) => `${count} of ${limit}`,
+  commitments: (area: string) => `${area} commitments`,
   saturdayRule:
     'Commitments chosen in Plan on Saturday stay for next week; the rest reset on Sunday as usual. Goals are saved for each week and never cleared.',
   // Focus's logged time and its records.
@@ -303,6 +306,9 @@ const zh: typeof en = {
   removeDoneDependencies: '移除已完成的依赖',
   removedDoneDependencies: '已移除已完成的依赖',
   weeklyReview: '周回顾',
+  betTitle: (area: 'work' | 'personal') => (area === 'work' ? '工作目标' : '生活目标'),
+  slotsOf: (count: number, limit: number) => `${count}/${limit}`,
+  commitments: (area: string) => `${area}承诺`,
   saturdayRule: '在 Plan 中周六选的承诺会留到下周，其余的周日照常重置。目标按周保存，不会被清除。',
   est: (minutes: string) => `预计 ${minutes}`,
   logged: (time: string) => `已用 ${time}`,

@@ -99,6 +99,8 @@ export type RenderGoalPicker = (props: {
   value: string;
   title?: string;
   label: string;
+  /** Shown while no goal is linked (the Plan's bets: Link a goal). */
+  placeholder?: string;
   disabled: boolean;
   onChange: (id: string, title: string) => void;
 }) => ReactNode;
