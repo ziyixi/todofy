@@ -1,20 +1,27 @@
 """The bootstrap bundle as an image in the platform package (contracts/host-converge-v1 "Bundle"): the tar package-vps
 packed is the image's one uncompressed layer, and its entrypoint is the host agent the bundle carries.
 
-  python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar TAR --sha SHA --github-output FILE
+  python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar TAR --sha SHA --bundle-sha256 HEX
+      --bundle-bytes N --github-output FILE
 
 `push` is the `VPS bundle publish` job's step: from the checked tar alone (no build, no Docker) it uploads the layer and
 a config, then puts the manifest at the tag `vps-bundle-<sha>` of `ghcr.io/<repository>-platform`, the existing public
-package (config/cloud.toml names the repository). The config and manifest carry no time and no annotation, so the same
-tar always gives the same manifest digest and a re-run publishes the same image again. It writes `name`, `digest` and
-`image` (the pinned reference) to the step's outputs for the provenance attestation. It reads the job token from
-GH_TOKEN and the user from GITHUB_ACTOR, never from its arguments.
+package (config/cloud.toml names the repository). It takes the downloaded tar only when its SHA-256 and size are the
+ones the bundle job packed (`--bundle-sha256`, `--bundle-bytes`: that job's outputs, which only it can set, while any
+job of the run could replace an artifact of the same name). The config and manifest carry no time and no annotation,
+so the same tar always gives the same manifest digest and a re-run publishes the same image again; a tag that already
+names another image is never moved (BUNDLE_IMAGE_TAG_TAKEN: a later run of the same commit can pack another bundle,
+when it built other images). It writes `name`, `digest` and `image` (the pinned reference) to the step's outputs for
+the provenance attestation. It reads the job token from GH_TOKEN and the user from GITHUB_ACTOR, never from its
+arguments.
 
 `pull` is host_verify.py's: an anonymous pull of that tag, which must be exactly the image `push` makes for the
-intent's layer digest and size, then the layer itself, by that digest. A redirect is followed for a GET only, and the
-registry token never leaves the registry's host (blobs are served from GitHub's package CDN).
+intent's layer digest and size, then the layer itself, by that digest. A redirect is followed for a GET only; a
+redirect or an upload location must keep the registry's scheme (https: never a downgrade), and the registry token goes
+only to the registry's own scheme and host (blobs are served from GitHub's package CDN).
 
-Standard library only: CI runs it with the runner's python3. Any failure is one fixed code.
+Standard library only: CI runs it with the runner's python3. Any failure is one fixed code; `push` also prints it as a
+warning annotation (the publish job continues on error until the host converge job consumes the image, series PR 7).
 """
 
 import argparse
@@ -47,6 +54,9 @@ LAYER_TYPE = "application/vnd.oci.image.layer.v1.tar"
 ACCEPT = {"Accept": MANIFEST_TYPE}
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
+HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
+BYTES = re.compile(r"[1-9][0-9]{0,8}")
+TITLE = "VPS bundle publish"
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_REDIRECTS = 3
 MAX_SMALL_BYTES = 65536
@@ -134,12 +144,23 @@ class Registry:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.name, self.base, self.service, self.sleep = name, base.rstrip("/"), service, sleep
-        self.host = urllib.parse.urlsplit(self.base).netloc
+        self.scheme, self.host = urllib.parse.urlsplit(self.base)[:2]
         self.bearer = ""
         self.opener = urllib.request.build_opener(_NoRedirect())
 
     def url(self, path: str) -> str:
         return f"{self.base}/v2/{self.name}/{path}"
+
+    def follow(self, url: str, location: str) -> str:
+        """`location` (a redirect's, or an upload session's) resolved against `url`, only over the registry's own
+        scheme: https for GHCR, so never a downgrade to plain HTTP."""
+        target = urllib.parse.urljoin(url, location)
+        require(urllib.parse.urlsplit(target).scheme == self.scheme, "BUNDLE_IMAGE_LOCATION_REFUSED")
+        return target
+
+    def own(self, url: str) -> bool:
+        """Whether `url` is the registry's own scheme and host, the only place the token or a credential goes."""
+        return urllib.parse.urlsplit(url)[:2] == (self.scheme, self.host)
 
     def authorize(self, actions: str, user: str = "", password: str = "") -> None:
         """A token for `actions` (`pull`, or `push,pull`); anonymous without a user."""
@@ -159,7 +180,8 @@ class Registry:
     def send(
         self, method: str, url: str, headers: dict[str, str], data: bytes | Path | None, authorization: str = ""
     ) -> Iterator[HTTPResponse]:
-        """One exchange. The token (or `authorization`) goes to the registry's host only; a GET follows redirects."""
+        """One exchange. The token (or `authorization`) goes to the registry's own scheme and host only; a GET follows
+        redirects over the registry's scheme."""
         with contextlib.ExitStack() as stack:
             body: object = data
             if isinstance(data, Path):
@@ -169,7 +191,7 @@ class Registry:
                 # The body goes in with the headers: setting Request.data later drops a Content-Length.
                 request = urllib.request.Request(url, data=body, method=method, headers=headers)  # type: ignore[arg-type]
                 credential = authorization or ("Bearer " + self.bearer if self.bearer else "")
-                if credential and urllib.parse.urlsplit(url).netloc == self.host:
+                if credential and self.own(url):
                     request.add_header("Authorization", credential)
                 try:
                     response = stack.enter_context(self.opener.open(request, timeout=TIMEOUT_SECONDS))
@@ -178,7 +200,7 @@ class Registry:
                     if method != "GET" or not location:
                         raise
                     error.close()
-                    url = urllib.parse.urljoin(url, location)
+                    url = self.follow(url, location)
                     continue
                 yield response
                 return
@@ -243,9 +265,9 @@ class Registry:
         """A monolithic upload: open a session, put the whole blob with its digest; a new session if that fails."""
         for session in range(2):
             opened = self.call("POST", self.url("blobs/uploads/"), code="BUNDLE_IMAGE_PUSH_FAILED", expect=(202,))
-            location = opened.headers.get("Location")
+            location = opened.headers.get("Location") or ""
             require(location, "BUNDLE_IMAGE_PUSH_FAILED")
-            target = urllib.parse.urljoin(self.base + "/", location)
+            target = self.follow(self.base + "/", location)
             target += ("&" if "?" in target else "?") + urllib.parse.urlencode({"digest": digest})
             try:
                 self.call(
@@ -260,6 +282,21 @@ class Registry:
             except ImageError:
                 if session:
                     raise
+
+    def tagged(self, reference: str) -> str | None:
+        """The digest of the manifest the tag names, or None when there is no such tag."""
+        answer = self.call(
+            "HEAD",
+            self.url("manifests/" + reference),
+            code="BUNDLE_IMAGE_PUSH_FAILED",
+            headers=ACCEPT,
+            missing=(404,),
+        )
+        if answer.status == 404:
+            return None
+        found = answer.headers.get("Docker-Content-Digest")
+        require(isinstance(found, str) and DIGEST.fullmatch(found), "BUNDLE_IMAGE_PUSH_FAILED")
+        return found
 
     def put_manifest(self, reference: str, body: bytes) -> str:
         """Puts the manifest at `reference`; answers its digest once the registry confirms it is the body's."""
@@ -299,17 +336,28 @@ class Registry:
         self.retrying("BUNDLE_IMAGE_PULL_FAILED", once)
 
 
-def push(registry: Registry, tar: Path, sha: str, user: str, password: str) -> dict[str, str]:
-    """Publishes the checked tar as the image of tag `vps-bundle-<sha>`; answers its name, digest and pinned ref."""
+def packed(sha256_hex: str, size: str) -> tuple[str, int]:
+    """The digest and size the bundle job answered, in the forms its outputs take."""
+    require(HEX_DIGEST.fullmatch(sha256_hex) and BYTES.fullmatch(size), "BUNDLE_IMAGE_INPUT_INVALID")
+    return sha256_hex, int(size)
+
+
+def push(
+    registry: Registry, tar: Path, sha: str, user: str, password: str, *, expected: tuple[str, int]
+) -> dict[str, str]:
+    """Publishes the checked tar, which must be the `expected` (SHA-256, size) the bundle job packed, as the image of
+    tag `vps-bundle-<sha>`; answers its name, digest and pinned ref. A tag naming another image stays as it is."""
     reference = tag(sha)
+    hexdigest, size = bundle_tar.digest(tar)
+    require((hexdigest, size) == expected, "BUNDLE_IMAGE_NOT_PACKED")
     bundle_tar.check(tar)
     source = json.loads(bundle_tar.member(tar, bundle_tar.PREFIX + "manifest.json"))
     require(isinstance(source, dict) and source.get("source_sha") == sha, "BUNDLE_IMAGE_SOURCE_MISMATCH")
-    hexdigest, size = bundle_tar.digest(tar)
     layer = "sha256:" + hexdigest
     config_bytes = config(layer)
     body = manifest(config_bytes, layer, size)
     registry.authorize("push,pull", user, password)
+    require(registry.tagged(reference) in (None, sha256(body)), "BUNDLE_IMAGE_TAG_TAKEN")
     for digest, data in ((layer, tar), (sha256(config_bytes), config_bytes)):
         if not registry.has_blob(digest):
             registry.upload(digest, data)
@@ -344,13 +392,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("push",))
     parser.add_argument("--tar", type=Path, required=True)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--bundle-sha256", required=True)
+    parser.add_argument("--bundle-bytes", required=True)
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     result: dict[str, object]
     try:
+        expected = packed(args.bundle_sha256, args.bundle_bytes)
         user, password = os.environ.get("GITHUB_ACTOR", ""), os.environ.get("GH_TOKEN", "")
         require(user and password, "BUNDLE_IMAGE_CREDENTIALS_MISSING")
-        published = push(Registry(repository()), args.tar, args.sha, user, password)
+        published = push(Registry(repository()), args.tar, args.sha, user, password, expected=expected)
         with args.github_output.open("a", encoding="utf-8") as outputs:
             outputs.writelines(f"{key}={published[key]}\n" for key in ("name", "digest", "image"))
         result = {"event": "vps_bundle_publish", "status": "published", **published}
@@ -358,8 +409,13 @@ def main(argv: list[str] | None = None) -> int:
         result = {"event": "vps_bundle_publish", "status": "failed", "code": str(error)}
     except (OSError, ValueError, KeyError):
         result = {"event": "vps_bundle_publish", "status": "failed", "code": "BUNDLE_IMAGE_INPUT_INVALID"}
-    print(json.dumps(result, sort_keys=True), flush=True)
-    return 0 if result["status"] == "published" else 1
+    line = json.dumps(result, sort_keys=True)
+    print(line, flush=True)
+    if result["status"] == "published":
+        return 0
+    # The job continues on error until PR 7, so the code is also an annotation on the run.
+    print(f"::warning title={TITLE}::{line}", flush=True)
+    return 1
 
 
 if __name__ == "__main__":

@@ -2,11 +2,24 @@ name: VPS host
 
 # The GitHub side of root's host converge agent (contracts/host-converge-v1), called by CI's `vps-host` job on main
 # after `VPS bundle publish`. The intent job signs this commit's intent: the trust policy names this file as the
-# token's job_workflow_ref and ci.yml as its workflow_ref, so only this call on main can sign (a direct dispatch of
-# this file would carry another workflow_ref, so it has no trigger of its own). The converge job reads the intent back
-# with the published bundle's own host agent. Nothing reaches a host from here yet.
+# token's job_workflow_ref and ci.yml as its workflow_ref, so only CI's call on main signs one a host accepts. The
+# converge job reads the intent back with the published bundle's own host agent. Nothing reaches a host from here yet.
+# For now (series PR 5) the file has no trigger of its own: a standalone dispatch would only re-send the daemon's
+# stored intent, which needs the daemon RPCs PR 6 and 7 add. When a dispatch is added, the intent job must not run on
+# it (such a token's workflow_ref is this file, which the policy refuses).
+# Until the host converge job consumes the intent (PR 7), neither job fails the run: a failed intent is a warning,
+# and the converge job reports a missing intent or token as one.
 on:
   workflow_call:
+    inputs:
+      bundle_sha256:
+        description: The bundle tar's SHA-256 (lowercase hex) as the bundle job packed it
+        type: string
+        required: true
+      bundle_bytes:
+        description: The bundle tar's size in bytes as the bundle job packed it
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -17,7 +30,8 @@ jobs:
     name: Sign the host converge intent
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    continue-on-error: true
     # The token's environment claim; the trust policy requires production.
     environment: production
     permissions:
@@ -36,10 +50,15 @@ jobs:
         with:
           name: vps-bundle-${{ github.sha }}
           path: ${{ runner.temp }}/vps-bundle
+      # Only the bytes the bundle job packed: the artifact is taken when its digest and size are that job's outputs.
       - name: Check the bundle and sign its intent
         id: sign
+        env:
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          BUNDLE_BYTES: ${{ inputs.bundle_bytes }}
         run: >-
           python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar"
+          --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES"
           --policy contracts/host-converge-v1/trust-policy-production.json --github-output "$GITHUB_OUTPUT"
 
   # Read only: the bundle image pulled anonymously and the agent's `verify` against GitHub's published keys. Its answer
@@ -47,6 +66,8 @@ jobs:
   converge:
     name: Verify the signed bundle
     needs: [intent]
+    # Also after a failed intent job, whose missing intent and token it reports as a warning.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

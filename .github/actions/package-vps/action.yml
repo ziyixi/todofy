@@ -17,6 +17,15 @@ inputs:
     description: "independent kv store image"
     required: false
     default: ''
+# The packed tar's SHA-256 and size, as the job's outputs: only this job can set them, so the publisher and the signer
+# take the downloaded tar only when it is exactly these bytes (an artifact of the run can be replaced by name).
+outputs:
+  bundle-sha256:
+    description: "the bundle tar's SHA-256, lowercase hex"
+    value: ${{ steps.pack.outputs.bundle_sha256 }}
+  bundle-bytes:
+    description: "the bundle tar's size in bytes"
+    value: ${{ steps.pack.outputs.bundle_bytes }}
 runs:
   using: composite
   steps:
@@ -70,9 +79,10 @@ runs:
     # the directory artifact above loses the files' modes. VPS bundle publish pushes exactly this file and the VPS host
     # workflow signs its intent; bundle_tar.py refuses a tree it cannot pack faithfully and reads the tar back.
     - name: Pack the bundle as one tar
+      id: pack
       working-directory: .
       shell: bash -e {0}
-      run: python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" --out "$RUNNER_TEMP/vps-bundle/bundle.tar"
+      run: python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" --out "$RUNNER_TEMP/vps-bundle/bundle.tar" --github-output "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: vps-bundle-${{ github.sha }}

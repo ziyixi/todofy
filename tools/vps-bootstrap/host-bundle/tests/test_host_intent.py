@@ -111,6 +111,10 @@ class SignTests(unittest.TestCase):
             "FAKE_CURL_RECORD": str(self.record),
         }
         self.tar = self.bundle(self.history.head, 4)
+        self.pauses: list[float] = []
+        pause = patch.object(host_intent.time, "sleep", self.pauses.append)
+        pause.start()
+        self.addCleanup(pause.stop)
         here = Path.cwd()
         self.addCleanup(os.chdir, here)
         os.chdir(self.checkout)
@@ -127,12 +131,22 @@ class SignTests(unittest.TestCase):
         bundle_tar.write(fixture_bundle(directory / "tree", manifest_source or sha, files), tar)
         return tar
 
-    def sign(self, tar: Path | None = None, policy: Path = POLICY, **environment: str) -> tuple[int, dict]:
+    def sign(
+        self, tar: Path | None = None, policy: Path = POLICY, packed: tuple[str, str] | None = None, **environment: str
+    ) -> tuple[int, dict]:
+        tar = tar or self.tar
+        digest, size = bundle_tar.digest(tar)
+        sha256, size_text = packed or (digest, str(size))
         printed = io.StringIO()
-        argv = ["--bundle", str(tar or self.tar), "--policy", str(policy), "--github-output", str(self.outputs)]
+        argv = ["--bundle", str(tar), "--bundle-sha256", sha256, "--bundle-bytes", size_text]
+        argv += ["--policy", str(policy), "--github-output", str(self.outputs)]
         with patch.dict(os.environ, {**self.environment, **environment}), contextlib.redirect_stdout(printed):
             code = host_intent.main(argv)
-        return code, json.loads(printed.getvalue())
+        lines = printed.getvalue().splitlines()
+        line = json.loads(lines[0])
+        # A failure is also a warning annotation with the same line (the job continues on error until PR 7).
+        self.assertEqual(lines[1:], [] if code == 0 else [f"::warning title=VPS host::{lines[0]}"])
+        return code, line
 
     def test_main_s_commit_gets_the_canonical_intent_and_a_token_for_exactly_it(self):
         self.history.commit("c4")
@@ -182,7 +196,21 @@ class SignTests(unittest.TestCase):
         os.chdir(self.checkout)
         git(self.checkout, "remote", "set-url", "origin", "file://" + str(self.base / "missing.git"))
         git(self.checkout, "checkout", "--quiet", "--detach", self.history.head)
+        self.pauses.clear()
         self.assert_refused("INTENT_GIT_FAILED")
+        # Three fetches, with a pause before the second and the third.
+        self.assertEqual(self.pauses, [5, 15])
+
+    def test_only_the_tar_the_bundle_job_packed_is_signed(self):
+        digest, size = bundle_tar.digest(self.tar)
+        # Another tar under the artifact's name (the right commit and place, so every other check would pass).
+        other = self.bundle(self.history.head, 4, runtime=b'{"forged": true}')
+        self.assert_refused("INTENT_BUNDLE_NOT_PACKED", tar=other, packed=(digest, str(size)))
+        self.assert_refused("INTENT_BUNDLE_NOT_PACKED", packed=(digest, str(size + 1)))
+        self.assert_refused("INTENT_BUNDLE_NOT_PACKED", packed=("0" * 64, str(size)))
+        for packed in ((digest.upper(), str(size)), (digest, "0" + str(size)), ("", ""), (digest, "1e3")):
+            with self.subTest(packed=packed):
+                self.assert_refused("INTENT_INPUT_INVALID", packed=packed)
 
     def test_a_bundle_that_is_not_this_commit_s_at_its_place_with_the_committed_policy_is_refused(self):
         head = self.history.head

@@ -11,8 +11,9 @@ agent checks the token's signature against GitHub's published keys and every cla
 does before it acts; it prints one JSON line and changes nothing.
 
 It prints that line as a notice when the agent answers VERIFIED and as a warning otherwise (a refusal, a retryable
-answer, a pull that failed or an agent that did not answer: then a local code), and always exits 0. This job's result
-blocks nothing: Deploy folds only green CI runs, and no release waits on this check while no host acts on it.
+answer, a pull that failed, an agent that did not answer, or no intent or token because the intent job failed: then a
+local code), and always exits 0. This job's result blocks nothing: Deploy folds only successful CI runs, and no
+release waits on this check while no host acts on it (until PR 7 the publish and intent jobs continue on error too).
 
 Standard library only: the runner's python3 runs it from the checkout.
 """

@@ -2,16 +2,22 @@
 
 `write` puts a bundle directory into one uncompressed tar: `bundle/`, then every directory that holds a file and every
 regular file below it, sorted by name, each owned by 0:0 with no names and time 0, directories 0755 and files 0755 when
-any execute bit is set and 0644 otherwise. The same tree always gives the same bytes, and a tree with a link, a device
-or another kind of file, an empty directory, more entries than the contract allows or a set-id or sticky bit is
-refused rather than written, so the agent never sees one from here. `check` reads a tar back and refuses anything
-`write` would not have made; `intent` is the canonical intent the token's audience names (`audience`).
+any execute bit is set and 0644 otherwise. The same tree always gives the same bytes. An empty directory is left out
+(the agent ignores a directory that holds no listed file); a tree with a link, a device or another kind of file, more
+entries than the contract allows, a name USTAR cannot store (a last component over 100 bytes, say) or a set-id or
+sticky bit is refused rather than written, and a refused or failed write leaves no file behind, so the agent never sees
+one from here. `check` reads a tar back and refuses anything `write` would not have made; `intent` is the canonical
+intent the token's audience names (`audience`).
 
 Two users share it: the clean-host drill's host agent phase (drill/agent_inputs.py, drill/host_agent_drill.py) and
 the bootstrap bundle CI publishes and signs on main (package-vps packs the bundle with the command below,
 bundle_image.py publishes the tar, host_intent.py signs its intent and host_verify.py reads it back):
 
-  python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle DIR --out FILE
+  python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle DIR --out FILE [--github-output FILE]
+
+With `--github-output` it also writes the tar's `bundle_sha256` and `bundle_bytes` to the step's outputs: CI carries
+them as job outputs, which only this job can set, and the publisher and the signer refuse a downloaded tar that is not
+exactly these bytes.
 
 Standard library only: the drill runs it with the host's own Python, CI with the runner's.
 """
@@ -69,8 +75,18 @@ def entries(directory: Path) -> list[tuple[str, Path | None]]:
             names[PREFIX + "/".join(parts[:depth]) + "/"] = None
         names[PREFIX + relative] = path
     require(len(names) <= MAX_ENTRIES, "BUNDLE_TAR_ENTRY_COUNT")
-    require(all(len(name.encode()) <= MAX_NAME_BYTES for name in names), "BUNDLE_TAR_ENTRY_PATH")
+    require(all(len(name.encode()) <= MAX_NAME_BYTES and storable(name) for name in names), "BUNDLE_TAR_ENTRY_PATH")
     return sorted(names.items())
+
+
+def storable(name: str) -> bool:
+    """Whether a USTAR header holds `name` as `header` writes it: the contract allows 255 bytes, USTAR only a last part
+    of at most 100 bytes after a prefix of at most 155 (tarfile raises ValueError otherwise)."""
+    try:
+        tarfile.TarInfo(name.rstrip("/")).tobuf(tarfile.USTAR_FORMAT, "utf-8", "strict")
+    except ValueError:
+        return False
+    return True
 
 
 def header(name: str, path: Path | None) -> tarfile.TarInfo:
@@ -98,15 +114,22 @@ def digest(path: Path) -> tuple[str, int]:
 def write(directory: Path, target: Path) -> tuple[str, int]:
     """The tar of the bundle tree `directory` at `target` (a new file); answers its SHA-256 and size."""
     listed = entries(directory)
-    with target.open("xb") as out, tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, path in listed:
-            info = header(name, path)
-            if path is None:
-                archive.addfile(info)
-                continue
-            with path.open("rb") as content:
-                archive.addfile(info, content)
-    require(0 < target.stat().st_size <= MAX_BUNDLE_BYTES, "BUNDLE_TAR_TOO_LARGE")
+    with target.open("xb") as out:
+        # From here the file is this call's own: anything that stops the write removes it, so no partial tar stays.
+        try:
+            with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+                for name, path in listed:
+                    info = header(name, path)
+                    if path is None:
+                        archive.addfile(info)
+                        continue
+                    with path.open("rb") as content:
+                        archive.addfile(info, content)
+            out.flush()
+            require(0 < target.stat().st_size <= MAX_BUNDLE_BYTES, "BUNDLE_TAR_TOO_LARGE")
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
     return digest(target)
 
 
@@ -218,12 +241,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args(argv)
     result: dict[str, object]
     try:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         sha, size = write(args.bundle, args.out)
         check(args.out)
+        if args.github_output:
+            with args.github_output.open("a", encoding="utf-8") as outputs:
+                outputs.write(f"bundle_sha256={sha}\nbundle_bytes={size}\n")
         result = {"event": "bundle_tar", "status": "ok", "bundle_sha256": sha, "bundle_bytes": size}
     except BundleTarError as error:
         result = {"event": "bundle_tar", "status": "failed", "code": str(error)}

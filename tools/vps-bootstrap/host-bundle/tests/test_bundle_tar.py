@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 sys.path.insert(0, str(Path(__file__).absolute().parent))
@@ -83,12 +84,13 @@ class BundleTarTests(unittest.TestCase):
 
     def test_links_set_id_bits_too_many_entries_and_an_existing_target_are_refused(self):
         def refused(prepare: Callable[[Path], None], code: str) -> None:
-            copy = self.base / code / "bundle"
+            case = Path(tempfile.mkdtemp(dir=self.base))
+            copy = case / "bundle"
             shutil.copytree(self.bundle, copy)
             prepare(copy)
             with self.assertRaisesRegex(bundle_tar.BundleTarError, "^" + code + "$"):
-                bundle_tar.write(copy, self.base / code / "bundle.tar")
-            self.assertFalse((self.base / code / "bundle.tar").exists())
+                bundle_tar.write(copy, case / "bundle.tar")
+            self.assertFalse((case / "bundle.tar").exists())
 
         refused(lambda copy: (copy / "link").symlink_to("runtime.json"), "BUNDLE_TAR_ENTRY_TYPE")
         refused(lambda copy: (copy / "runtime.json").chmod(0o4755), "BUNDLE_TAR_ENTRY_MODE")
@@ -100,9 +102,29 @@ class BundleTarTests(unittest.TestCase):
                 (many / str(index)).write_bytes(b"")
 
         refused(crowded, "BUNDLE_TAR_ENTRY_COUNT")
+        # Within the contract's 255 bytes, but USTAR stores a last part of at most 100 bytes after a 155-byte prefix.
+        refused(lambda copy: (copy / ("n" * 120)).write_bytes(b""), "BUNDLE_TAR_ENTRY_PATH")
+
+        def unsplittable(copy: Path) -> None:
+            (copy / ("d" * 150)).mkdir()
+            (copy / ("d" * 150) / ("f" * 90)).write_bytes(b"")
+
+        refused(unsplittable, "BUNDLE_TAR_ENTRY_PATH")
+        # A tar refused after it was written is removed; a target that was there before is never touched.
+        with patch.object(bundle_tar, "MAX_BUNDLE_BYTES", 1024):
+            refused(lambda copy: None, "BUNDLE_TAR_TOO_LARGE")
         (self.base / "taken.tar").write_bytes(b"")
         with self.assertRaises(FileExistsError):
             bundle_tar.write(self.bundle, self.base / "taken.tar")
+        self.assertTrue((self.base / "taken.tar").exists())
+
+    def test_a_long_name_ustar_can_split_is_written_and_read_back(self):
+        (self.bundle / ("d" * 90)).mkdir()
+        (self.bundle / ("d" * 90) / ("f" * 90)).write_bytes(b"deep")
+        bundle_tar.write(self.bundle, self.base / "bundle.tar")
+        name = "bundle/" + "d" * 90 + "/" + "f" * 90
+        self.assertIn(name, bundle_tar.check(self.base / "bundle.tar"))
+        self.assertEqual(bundle_tar.member(self.base / "bundle.tar", name), b"deep")
 
     def test_the_intent_and_its_audience_are_the_contract_s(self):
         fixture = (FIXTURES / "intent.json").read_bytes()
@@ -271,6 +293,22 @@ class CommandTests(unittest.TestCase):
                 "bundle_bytes": target.stat().st_size,
             },
         )
+
+    def test_the_command_writes_the_digest_and_size_to_the_step_s_outputs(self):
+        target, outputs = self.base / "bundle.tar", self.base / "github_output"
+        outputs.write_text("earlier=1\n")
+        code, line = self.run_main("--bundle", str(self.bundle), "--out", str(target), "--github-output", str(outputs))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            outputs.read_text(),
+            f"earlier=1\nbundle_sha256={line['bundle_sha256']}\nbundle_bytes={line['bundle_bytes']}\n",
+        )
+        (self.bundle / "link").symlink_to("runtime.json")
+        outputs.write_text("")
+        code, _ = self.run_main(
+            "--bundle", str(self.bundle), "--out", str(self.base / "other.tar"), "--github-output", str(outputs)
+        )
+        self.assertEqual((code, outputs.read_text()), (1, ""))
 
     def test_a_refused_tree_and_a_taken_target_print_a_code_and_fail(self):
         (self.bundle / "link").symlink_to("runtime.json")

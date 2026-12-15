@@ -56,7 +56,7 @@ class VerifyTests(unittest.TestCase):
         self.fake = FakeRegistry()
         self.addCleanup(self.fake.close)
         self.registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
-        bundle_image.push(self.registry, self.tar, SOURCE, USER, PASSWORD)
+        bundle_image.push(self.registry, self.tar, SOURCE, USER, PASSWORD, expected=bundle_tar.digest(self.tar))
         digest, size = bundle_tar.digest(self.tar)
         self.intent = bundle_tar.intent(
             epoch=1,

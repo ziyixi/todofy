@@ -1,14 +1,18 @@
 """Signs main's host converge intent (contracts/host-converge-v1 "Intent"): the `intent` job of vps-host.yml.
 
-  python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle TAR --policy POLICY --github-output FILE
+  python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle TAR --bundle-sha256 HEX --bundle-bytes N
+      --policy POLICY --github-output FILE
 
 From the bundle tar package-vps packed for this commit (the `vps-bundle-<sha>` artifact, the same bytes the publish
 job pushed) and the committed production trust policy, it renders the canonical intent and asks GitHub for this job's
 OIDC token with the audience `host-converge-v1:<SHA-256 of the intent>`. Before it signs, it checks again what the
 bundle claims, trusting nothing the build job wrote:
 
+- the downloaded tar is exactly the bytes the bundle job packed: its SHA-256 and size are that job's outputs
+  (`--bundle-sha256`, `--bundle-bytes`), which only that job can set, while any job of the run could replace an
+  artifact of the same name;
 - the run is on `refs/heads/main`, the checkout is this commit with its full history, and the commit is on the first-
-  parent chain of main's live tip (fetched into a ref of its own, as package-vps does);
+  parent chain of main's live tip (fetched into a ref of its own, as package-vps does, with a pause between attempts);
 - the policy is the production policy of this repository (its name and numeric ID), and the bundle carries exactly the
   committed policy's bytes;
 - the tar is one `bundle_tar.write` made, its manifest names this commit, and its `sequence.json` is exactly the
@@ -19,8 +23,9 @@ check (the converge job runs its `verify`). The intent and the token are the job
 intent and is not secret (the contract does not check its expiry), so it is not masked; the request token GitHub gives
 the job goes to curl on its standard input, never on a command line, and is never printed.
 
-Standard library, git and curl only: the runner's python3 runs it from the checkout. Any failure is one fixed code and
-fails the job (exit 1); nothing is signed then.
+Standard library, git and curl only: the runner's python3 runs it from the checkout. Any failure is one fixed code,
+also printed as a warning annotation, and fails the job (exit 1); nothing is signed then. Until the host converge job
+consumes the intent (series PR 7) the job continues on error, so a failure here never fails the run.
 """
 
 import argparse
@@ -31,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import bundle_tar
@@ -39,12 +45,17 @@ MAIN = "refs/heads/main"
 TIP = "refs/remotes/origin/main-tip"
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY_ID = re.compile(r"[1-9][0-9]{0,19}")
+HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
+BYTES = re.compile(r"[1-9][0-9]{0,8}")
 JWS = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 MAX_TOKEN_BYTES = 8192
 MAX_MEMBER_BYTES = 1 << 20
-FETCH_ATTEMPTS = 3
-GIT_SECONDS = 300
+# Bounded to fit the job's 15 minutes: four local git commands, three fetches with their pauses, then curl.
+GIT_SECONDS = 60
+FETCH_SECONDS = 90
+FETCH_PAUSES = (5, 15)  # seconds before the second and the third fetch
 CURL_SECONDS = 60
+TITLE = "VPS host"
 
 
 class IntentError(Exception):
@@ -96,10 +107,16 @@ def production_policy(path: Path, run: dict[str, str]) -> tuple[bytes, int]:
     return raw, epoch
 
 
-def git(*args: str) -> str:
+def packed(sha256: str, size: str) -> tuple[str, int]:
+    """The digest and size the bundle job answered, in the forms its outputs take."""
+    require(HEX_DIGEST.fullmatch(sha256) and BYTES.fullmatch(size), "INTENT_INPUT_INVALID")
+    return sha256, int(size)
+
+
+def git(*args: str, seconds: int = GIT_SECONDS) -> str:
     try:
         result = subprocess.run(
-            ["git", *args], capture_output=True, text=True, timeout=GIT_SECONDS, check=False, stdin=subprocess.DEVNULL
+            ["git", *args], capture_output=True, text=True, timeout=seconds, check=False, stdin=subprocess.DEVNULL
         )
     except (OSError, subprocess.TimeoutExpired):
         raise IntentError("INTENT_GIT_FAILED") from None
@@ -112,12 +129,15 @@ def main_sequence(sha: str) -> int:
     the first-parent chain of main's live tip."""
     require(git("rev-parse", "HEAD") == sha, "INTENT_CHECKOUT_MISMATCH")
     require(git("rev-parse", "--is-shallow-repository") == "false", "INTENT_HISTORY_SHALLOW")
-    for attempt in range(1, FETCH_ATTEMPTS + 1):
+    pauses = (0, *FETCH_PAUSES)
+    for attempt, pause in enumerate(pauses, 1):
+        if pause:
+            time.sleep(pause)
         try:
-            git("fetch", "--no-tags", "--quiet", "origin", f"+{MAIN}:{TIP}")
+            git("fetch", "--no-tags", "--quiet", "origin", f"+{MAIN}:{TIP}", seconds=FETCH_SECONDS)
             break
         except IntentError:
-            if attempt == FETCH_ATTEMPTS:
+            if attempt == len(pauses):
                 raise
     require(sha in git("rev-list", "--first-parent", TIP).split(), "INTENT_NOT_ON_MAIN")
     count = git("rev-list", "--count", "--first-parent", "HEAD")
@@ -186,16 +206,17 @@ def token_audience(token: str) -> object:
     return claims.get("aud")
 
 
-def sign(tar: Path, policy_path: Path) -> dict[str, object]:
+def sign(tar: Path, policy_path: Path, expected: tuple[str, int]) -> dict[str, object]:
     """The checked intent, its audience and the token for it."""
     run = environment()
     sha = run["GITHUB_SHA"]
     policy, epoch = production_policy(policy_path, run)
     size = tar.stat().st_size
     require(0 < size <= bundle_tar.MAX_BUNDLE_BYTES, "INTENT_BUNDLE_TOO_LARGE")
+    digest, size = bundle_tar.digest(tar)
+    require((digest, size) == expected, "INTENT_BUNDLE_NOT_PACKED")
     sequence = main_sequence(sha)
     check_bundle(tar, sha=sha, epoch=epoch, sequence=sequence, policy=policy)
-    digest, size = bundle_tar.digest(tar)
     intent = bundle_tar.intent(
         epoch=epoch,
         repository_id=run["GITHUB_REPOSITORY_ID"],
@@ -213,12 +234,14 @@ def sign(tar: Path, policy_path: Path) -> dict[str, object]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--bundle-sha256", required=True)
+    parser.add_argument("--bundle-bytes", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     result: dict[str, object]
     try:
-        signed = sign(args.bundle, args.policy)
+        signed = sign(args.bundle, args.policy, packed(args.bundle_sha256, args.bundle_bytes))
         with args.github_output.open("a", encoding="utf-8") as outputs:
             outputs.write(f"intent={signed['intent']}\ntoken={signed['token']}\n")
         intent = json.loads(str(signed["intent"]))
@@ -229,8 +252,13 @@ def main(argv: list[str] | None = None) -> int:
         result = {"event": "host_intent", "status": "failed", "code": "INTENT_BUNDLE_INVALID"}
     except (OSError, KeyError):
         result = {"event": "host_intent", "status": "failed", "code": "INTENT_INPUT_INVALID"}
-    print(json.dumps(result, sort_keys=True), flush=True)
-    return 0 if result["status"] == "signed" else 1
+    line = json.dumps(result, sort_keys=True)
+    print(line, flush=True)
+    if result["status"] == "signed":
+        return 0
+    # The job continues on error until PR 7, so the code is also an annotation on the run.
+    print(f"::warning title={TITLE}::{line}", flush=True)
+    return 1
 
 
 if __name__ == "__main__":

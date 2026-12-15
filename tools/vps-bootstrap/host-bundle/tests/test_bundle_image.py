@@ -10,6 +10,9 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import urllib.error
+import urllib.request
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,8 +40,15 @@ class ImageTests(unittest.TestCase):
     def registry(self) -> bundle_image.Registry:
         return bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
 
-    def push(self) -> dict[str, str]:
-        return bundle_image.push(self.registry(), self.tar, SOURCE, USER, PASSWORD)
+    def push(
+        self,
+        tar: Path | None = None,
+        sha: str = SOURCE,
+        password: str = PASSWORD,
+        expected: tuple[str, int] | None = None,
+    ) -> dict[str, str]:
+        tar = tar or self.tar
+        return bundle_image.push(self.registry(), tar, sha, USER, password, expected=expected or bundle_tar.digest(tar))
 
     def test_the_image_is_the_tar_as_one_uncompressed_layer_with_the_host_agent_as_entrypoint(self):
         config = bundle_image.config(self.layer)
@@ -121,15 +131,79 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_PUSH_FAILED$"):
             self.push()
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_AUTH_FAILED$"):
-            bundle_image.push(self.registry(), self.tar, SOURCE, USER, "other-token")
+            self.push(password="other-token")
 
     def test_push_refuses_a_tar_of_another_commit_or_one_write_did_not_make_before_any_request(self):
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_SOURCE_MISMATCH$"):
-            bundle_image.push(self.registry(), self.tar, "b" * 40, USER, PASSWORD)
+            self.push(sha="b" * 40)
         (self.base / "other.tar").write_bytes(self.tar.read_bytes()[:-2048])
         with self.assertRaises(bundle_tar.BundleTarError):
-            bundle_image.push(self.registry(), self.base / "other.tar", SOURCE, USER, PASSWORD)
+            self.push(self.base / "other.tar")
         self.assertFalse(self.fake.registry.requests)
+
+    def test_push_takes_only_the_tar_the_bundle_job_packed_before_any_request(self):
+        digest, size = bundle_tar.digest(self.tar)
+        # A well-formed tar of the same commit under the artifact's name, but not the bytes the bundle job answered.
+        other = self.base / "other.tar"
+        bundle_tar.write(fixture_bundle(self.base / "other", SOURCE, {"runtime.json": b"{}"}), other)
+        for tar, expected in ((other, (digest, size)), (self.tar, (digest, size + 1)), (self.tar, ("0" * 64, size))):
+            with (
+                self.subTest(expected=expected),
+                self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_NOT_PACKED$"),
+            ):
+                self.push(tar, expected=expected)
+        self.assertFalse(self.fake.registry.requests)
+        for sha256_hex, size_text in ((digest.upper(), str(size)), (digest, "0" + str(size)), ("", ""), (digest, "-1")):
+            with (
+                self.subTest(packed=(sha256_hex, size_text)),
+                self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_INPUT_INVALID$"),
+            ):
+                bundle_image.packed(sha256_hex, size_text)
+        self.assertEqual(bundle_image.packed(digest, str(size)), (digest, size))
+
+    def test_a_tag_that_names_another_image_is_never_moved(self):
+        first = self.push()
+        # The same commit packed again with other images (a later dispatched run): another tar, another digest.
+        other = self.base / "other.tar"
+        bundle_tar.write(fixture_bundle(self.base / "other", SOURCE, {"runtime.json": b"{}"}), other)
+        self.fake.registry.requests.clear()
+        with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_TAG_TAKEN$"):
+            self.push(other)
+        self.assertEqual(
+            self.fake.manifests["vps-bundle-" + SOURCE],
+            bundle_image.manifest(bundle_image.config(self.layer), self.layer, self.size),
+        )
+        self.assertFalse([request for request in self.fake.registry.requests if request["method"] in ("POST", "PUT")])
+        # The same tar again is the same image: published again, nothing moves.
+        self.assertEqual(self.push(), first)
+
+    def test_no_redirect_or_upload_location_leaves_the_registry_s_scheme_and_the_token_stays_on_its_origin(self):
+        class Opener:
+            """Answers every request with a redirect to `location`, recording what was sent."""
+
+            def __init__(self, location: str) -> None:
+                self.location = location
+                self.requests: list[tuple[str, str | None]] = []
+
+            def open(self, request: urllib.request.Request, timeout: int) -> None:
+                self.requests.append((request.full_url, request.get_header("Authorization")))
+                headers = Message()
+                headers["Location"] = self.location
+                raise urllib.error.HTTPError(request.full_url, 307, "moved", headers, None)
+
+        registry = bundle_image.Registry(NAME, base="https://registry.example.invalid", sleep=lambda seconds: None)
+        registry.bearer = "synthetic-bearer"
+        downgrade = Opener("http://registry.example.invalid/v2/elsewhere")
+        registry.opener = downgrade
+        with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_LOCATION_REFUSED$"):
+            registry.get("manifests/x", "BUNDLE_IMAGE_PULL_FAILED")
+        self.assertEqual(downgrade.requests, [(registry.url("manifests/x"), "Bearer synthetic-bearer")])
+        self.assertTrue(registry.own("https://registry.example.invalid/token"))
+        for other in ("http://registry.example.invalid/token", "https://cdn.example.invalid/blob"):
+            self.assertFalse(registry.own(other))
+        self.assertEqual(registry.follow(registry.url("blobs/x"), "/v2/y"), "https://registry.example.invalid/v2/y")
+        with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_LOCATION_REFUSED$"):
+            registry.follow(registry.base + "/", "http://registry.example.invalid/v2/upload")
 
     def test_pull_reads_the_tag_anonymously_and_the_layer_from_the_cdn_without_the_token(self):
         published = self.push()
@@ -175,7 +249,8 @@ class ImageTests(unittest.TestCase):
     def test_the_command_writes_the_attestation_s_outputs_and_takes_the_token_from_the_environment_only(self):
         outputs = self.base / "github_output"
         registry = self.registry()
-        argv = ["push", "--tar", str(self.tar), "--sha", SOURCE, "--github-output", str(outputs)]
+        packed = ["--bundle-sha256", self.layer.removeprefix("sha256:"), "--bundle-bytes", str(self.size)]
+        argv = ["push", "--tar", str(self.tar), "--sha", SOURCE, *packed, "--github-output", str(outputs)]
         environment = {"GITHUB_ACTOR": USER, "GH_TOKEN": PASSWORD}
         printed = io.StringIO()
         with (
@@ -191,10 +266,18 @@ class ImageTests(unittest.TestCase):
         line = json.loads(printed.getvalue())
         self.assertEqual((line["status"], line["digest"]), ("published", digest))
         self.assertNotIn(PASSWORD, printed.getvalue())
-        printed = io.StringIO()
-        with patch.dict(os.environ, {"GITHUB_ACTOR": USER, "GH_TOKEN": ""}), contextlib.redirect_stdout(printed):
-            self.assertEqual(bundle_image.main(argv), 1)
-        self.assertEqual(json.loads(printed.getvalue())["code"], "BUNDLE_IMAGE_CREDENTIALS_MISSING")
+        failures = {
+            "BUNDLE_IMAGE_CREDENTIALS_MISSING": ({"GITHUB_ACTOR": USER, "GH_TOKEN": ""}, argv),
+            "BUNDLE_IMAGE_INPUT_INVALID": (environment, [*argv[:5], "--bundle-sha256", "", *argv[7:]]),
+        }
+        for code, (failing, arguments) in failures.items():
+            printed = io.StringIO()
+            with self.subTest(code=code), patch.dict(os.environ, failing), contextlib.redirect_stdout(printed):
+                self.assertEqual(bundle_image.main(arguments), 1)
+                first, warning = printed.getvalue().splitlines()
+                self.assertEqual(json.loads(first)["code"], code)
+                # The job continues on error until PR 7: the code is also a warning annotation.
+                self.assertEqual(warning, f"::warning title=VPS bundle publish::{first}")
 
 
 if __name__ == "__main__":

@@ -3387,10 +3387,26 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
 
     def test_the_bundle_publisher_pushes_the_checked_tar_and_attests_its_digest(self):
-        """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact, without Bazel
-        or a build cache, and attests the digest it pushed before the registry logout, as publish-image does."""
+        """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact (only the bytes
+        whose digest and size the bundle job answered), without Bazel or a build cache, and attests the digest it
+        pushed before the registry logout, as publish-image does. Until the host converge job consumes the image
+        (series PR 7) it continues on error, so it never holds back the run's releases."""
         job = self.jobs["vps-bundle-publish"]
         self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
+        self.assertEqual(job["continue-on-error"], "true")
+        # Its `image` output only once the provenance is attested: VPS host waits on that, not on the job's result.
+        self.assertEqual(
+            job["outputs"], {"image": "${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}"}
+        )
+        self.assertEqual(
+            self.jobs["vps-bootstrap-bundle"]["outputs"],
+            {
+                "bundle_sha256": "${{ steps.package.outputs.bundle-sha256 }}",
+                "bundle_bytes": "${{ steps.package.outputs.bundle-bytes }}",
+            },
+        )
+        package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
+        self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
         for clause in (
             "!cancelled()",
             "needs.gate.result == 'success'",
@@ -3419,8 +3435,21 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             steps[1]["with"], {"name": "vps-bundle-${{ github.sha }}", "path": "${{ runner.temp }}/vps-bundle"}
         )
-        self.assertIn("bundle_image.py push", steps[3]["run"])
-        self.assertEqual(steps[3]["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertEqual(
+            steps[3]["run"],
+            'python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar" '
+            '--sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
+            '--github-output "$GITHUB_OUTPUT"',
+        )
+        self.assertEqual(
+            steps[3]["env"],
+            {
+                "GH_TOKEN": "${{ github.token }}",
+                "BUNDLE_SHA256": "${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}",
+                "BUNDLE_BYTES": "${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}",
+            },
+        )
+        self.assertEqual(steps[4]["id"], "attest")
         self.assertEqual(
             steps[4]["with"],
             {
@@ -3436,11 +3465,12 @@ exec "$SYNTHETIC_GIT" "$@"
         image = (ROOT / "tools/vps-bootstrap/host-bundle/bundle_image.py").read_text()
         self.assertIn('for key in ("name", "digest", "image")', image)
         caller = self.jobs["vps-host"]
-        self.assertEqual(caller["needs"], ["gate", "vps-bundle-publish"])
+        self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
         for clause in (
             "!cancelled()",
             "needs.gate.result == 'success'",
             "needs.vps-bundle-publish.result == 'success'",
+            "needs.vps-bundle-publish.outputs.image != ''",
             "github.ref == 'refs/heads/main'",
         ):
             self.assertIn(clause, caller["if"])

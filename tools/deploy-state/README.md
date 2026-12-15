@@ -104,10 +104,12 @@ every Deploy release reads what to run.
   ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
-  `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's digest from the
-  registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`) and checks with
-  `gh attestation verify` that the provenance names this repository's `ci.yml` on `main` at that commit
-  (`DEPLOY_IMAGE_UNVERIFIED`), then pins `ghcr.io/ziyixi/todofy-<service>@sha256:…`. A pinned entry keeps its digests
+  `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's manifest and
+  digest from the registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`),
+  refuses the bootstrap bundle's image, which shares the platform package and that provenance (one uncompressed tar
+  layer, which no service image has), and checks with `gh attestation verify` that the provenance names this
+  repository's `ci.yml` on `main` at that commit (both `DEPLOY_IMAGE_UNVERIFIED`), then pins
+  `ghcr.io/ziyixi/todofy-<service>@sha256:…`. A pinned entry keeps its digests
   until its commit (or `after`) changes; a failed lookup logs `<code> <unit> service=<service> source=<commit>` and is
   tried again by the next record.
 - **The releases** (`release_plan`, written with `--github-output`): for each unit that is `due` or `unknown`,

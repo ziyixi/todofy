@@ -448,7 +448,23 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertEqual(
             steps[pack]["run"],
             'python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" '
-            '--out "$RUNNER_TEMP/vps-bundle/bundle.tar"',
+            '--out "$RUNNER_TEMP/vps-bundle/bundle.tar" --github-output "$GITHUB_OUTPUT"',
+        )
+        # The tar's digest and size are the action's (so the job's) outputs: the publisher and the signer take only
+        # these bytes from the artifact, which any job of the run could replace by name.
+        self.assertEqual(steps[pack]["id"], "pack")
+        self.assertEqual(
+            action["outputs"],
+            {
+                "bundle-sha256": {
+                    "description": "the bundle tar's SHA-256, lowercase hex",
+                    "value": "${{ steps.pack.outputs.bundle_sha256 }}",
+                },
+                "bundle-bytes": {
+                    "description": "the bundle tar's size in bytes",
+                    "value": "${{ steps.pack.outputs.bundle_bytes }}",
+                },
+            },
         )
         uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
         self.assertEqual(len({step["uses"] for step in uploads}), 1)

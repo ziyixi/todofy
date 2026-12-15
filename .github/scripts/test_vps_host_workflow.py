@@ -1,5 +1,7 @@
-"""The VPS host workflow (vps-host.yml): only CI's call on main signs a host converge intent, the signing job holds no
-more than its OIDC token and the checkout, and the read-back holds no token at all (contracts/host-converge-v1)."""
+"""The VPS host workflow (vps-host.yml): only CI's call on main signs a host converge intent, only for the tar the
+bundle job packed, the signing job holds no more than its OIDC token and the checkout, the read-back holds no token at
+all, and until the host converge job consumes the intent (series PR 7) neither job fails the run
+(contracts/host-converge-v1)."""
 
 import ast
 import json
@@ -16,6 +18,8 @@ VERIFIER = REPO / "tools/vps-bootstrap/host-bundle/host_verify.py"
 POLICY = "contracts/host-converge-v1/trust-policy-production.json"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+# Any job that calls this file, in whatever form `uses` names it (local or `<owner>/<repo>/...@ref`).
+CALLS_VPS_HOST = re.compile(r"(^|/)\.github/workflows/vps-host\.yml(@|$)")
 
 
 def commented_permissions(text: str, job: str) -> dict[str, str]:
@@ -39,9 +43,21 @@ class VpsHostWorkflow(unittest.TestCase):
         cls.ci = workflow_data(REPO / ".github/workflows/ci.yml")
 
     def test_only_ci_s_main_call_runs_it(self):
-        # The trust policy's workflow_ref is ci.yml and its job_workflow_ref this file: a dispatch or push trigger
-        # here would only mint tokens the agent refuses.
-        self.assertEqual(self.workflow["on"], {"workflow_call": ""})
+        # The trust policy's workflow_ref is ci.yml and its job_workflow_ref this file, so only CI's call signs an
+        # intent a host accepts. Having no trigger of its own is this PR's scope, not a rule: the design's standalone
+        # dispatch (re-send the daemon's stored intent, start the first converge after an arm) needs the daemon RPCs.
+        # When it is added, the intent job must not run on a dispatch of this file; CI must stay its only caller.
+        self.assertEqual(set(self.workflow["on"]), {"workflow_call"})
+        self.assertEqual(
+            self.workflow["on"]["workflow_call"]["inputs"],
+            {
+                name: {"description": description, "type": "string", "required": "true"}
+                for name, description in (
+                    ("bundle_sha256", "The bundle tar's SHA-256 (lowercase hex) as the bundle job packed it"),
+                    ("bundle_bytes", "The bundle tar's size in bytes as the bundle job packed it"),
+                )
+            },
+        )
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
         policy = json.loads((REPO / POLICY).read_text())
         self.assertEqual(
@@ -49,26 +65,48 @@ class VpsHostWorkflow(unittest.TestCase):
         )
         self.assertEqual(policy["workflow_ref"], policy["repository"] + "/.github/workflows/ci.yml@refs/heads/main")
         self.assertEqual(policy["environment"], "production")
-        callers = {
-            path.name: name
-            for path in sorted((REPO / ".github/workflows").glob("*.yml"))
+        # Every job of every workflow, reusable ones included: a remote-form call from a workflow CI calls would carry
+        # the same job_workflow_ref and workflow_ref, so it would be a second signer outside this caller's gate.
+        callers = [
+            (path.name, name)
+            for path in sorted((REPO / ".github/workflows").glob("*.y*ml"))
             for name, job in workflow_data(path)["jobs"].items()
-            if job.get("uses") == "./.github/workflows/vps-host.yml"
-        }
-        self.assertEqual(callers, {"ci.yml": "vps-host"})
+            if CALLS_VPS_HOST.search(str(job.get("uses", "")))
+        ]
+        self.assertEqual(callers, [("ci.yml", "vps-host")])
+        for path in sorted((REPO / ".github").rglob("*.y*ml")):
+            with self.subTest(path=path.name):
+                uses = re.findall(r"^\s*(?:-\s+)?uses:\s*(\S+)", path.read_text(), re.MULTILINE)
+                found = [use for use in uses if "vps-host" in use]
+                self.assertEqual(found, ["./.github/workflows/vps-host.yml"] if path.name == "ci.yml" else [])
         caller = self.ci["jobs"]["vps-host"]
         self.assertIn("github.ref == 'refs/heads/main'", caller["if"])
+        # Only once the bundle image was published and attested: the publish job continues on error, so its result
+        # alone says nothing.
+        self.assertIn("needs.vps-bundle-publish.outputs.image != ''", caller["if"])
+        self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
         self.assertEqual(
             commented_permissions((REPO / ".github/workflows/ci.yml").read_text(), "vps-host"), caller["permissions"]
         )
         self.assertEqual(caller["permissions"], {"contents": "read", "id-token": "write"})
         self.assertNotIn("secrets", caller)
-        self.assertNotIn("with", caller)
+        # The digest and size come from the bundle job's outputs, which only that job can set.
+        self.assertEqual(
+            caller["with"],
+            {
+                "bundle_sha256": "${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}",
+                "bundle_bytes": "${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}",
+            },
+        )
 
     def test_the_intent_job_checks_out_main_s_history_and_signs_with_its_own_token_only(self):
         job = self.jobs["intent"]
         self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["environment"], "production")
+        # Nothing consumes the intent until PR 7: a failure is a warning, never a failed run (PR 7 turns it back).
+        self.assertEqual(job["continue-on-error"], "true")
+        # Room for the signer's bounded git and curl calls (host_intent.py: GIT_SECONDS, FETCH_SECONDS, CURL_SECONDS).
+        self.assertEqual(job["timeout-minutes"], "15")
         self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
         self.assertEqual(commented_permissions(self.text, "intent"), job["permissions"])
         self.assertEqual(
@@ -89,13 +127,26 @@ class VpsHostWorkflow(unittest.TestCase):
         self.assertEqual(
             steps[2]["run"],
             'python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar" '
+            '--bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
             f'--policy {POLICY} --github-output "$GITHUB_OUTPUT"',
         )
-        self.assertNotIn("env", steps[2])
+        self.assertEqual(
+            steps[2]["env"],
+            {"BUNDLE_SHA256": "${{ inputs.bundle_sha256 }}", "BUNDLE_BYTES": "${{ inputs.bundle_bytes }}"},
+        )
+        # The signer's own pauses and timeouts fit the job's.
+        signer = SIGNER.read_text()
+        seconds = {name: int(value) for name, value in re.findall(r"^([A-Z]+_SECONDS) = (\d+)", signer, re.MULTILINE)}
+        (pauses,) = re.findall(r"^FETCH_PAUSES = \(([\d, ]+)\)", signer, re.MULTILINE)
+        worst = 4 * seconds["GIT_SECONDS"] + 3 * seconds["FETCH_SECONDS"] + seconds["CURL_SECONDS"]
+        worst += sum(int(pause) for pause in pauses.split(","))
+        self.assertLess(worst, int(job["timeout-minutes"]) * 60 - 120)
 
     def test_the_converge_job_reads_only_and_never_fails_the_run(self):
         job = self.jobs["converge"]
         self.assertEqual(job["needs"], ["intent"])
+        # Also after a failed intent job: it reports the missing intent and token as a warning.
+        self.assertEqual(job["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' }}")
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertEqual(commented_permissions(self.text, "converge"), job["permissions"])
         self.assertEqual(job["environment"], {"name": "production", "deployment": "false"})
@@ -136,7 +187,19 @@ class VpsHostWorkflow(unittest.TestCase):
                 imports.add(node.module or "")
         self.assertEqual(
             imports,
-            {"argparse", "base64", "binascii", "json", "os", "re", "subprocess", "sys", "pathlib", "bundle_tar"},
+            {
+                "argparse",
+                "base64",
+                "binascii",
+                "json",
+                "os",
+                "re",
+                "subprocess",
+                "sys",
+                "time",
+                "pathlib",
+                "bundle_tar",
+            },
         )
         # Every command list it builds starts with git or curl.
         programs = {
