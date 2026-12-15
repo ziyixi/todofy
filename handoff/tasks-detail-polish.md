@@ -33,7 +33,8 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
   Only list rows (`TaskRows`) keep the default preview.
 - Mac week calendar: each Step (and each done one) shows a small line with the outcome it serves, as the web's
   calendar already did (`PlanLogic.outcome(of:)` = outcomeForTask, `PlanningModel.dayMeta` = stepMeta), plus its
-  time or estimate.
+  time or estimate. A step dropped on a day's card goes above or below it (MoveFocusStep `before_task_id`), so a
+  day's order can be changed by dragging, as on the web (feature `plan.day-queue`).
 
 ## Remaining
 
