@@ -52,7 +52,7 @@ anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
 and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
-reports left since `since` (`run_reports`, at most four, newest first; see "Scheduled run reports" below).
+reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -76,8 +76,12 @@ preference. Both tables are in the backup (schema 5).
 ## Scheduled run reports
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
-changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run;
-[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
+changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run,
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `rules_audit`, the weekly rules audit,
+[docs/rules-audit.md](../../docs/rules-audit.md); `ci_health`, the weekly CI health run,
+[docs/ci-health.md](../../docs/ci-health.md); `branch_hygiene`, the weekly branch and pull request hygiene run,
+[docs/branch-hygiene.md](../../docs/branch-hygiene.md); `security_recheck`, the monthly security recheck, whose
+runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
 morning brief relays the reports left since the last one; the owner approves nothing there. A summary (like the link
