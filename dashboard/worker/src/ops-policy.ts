@@ -18,7 +18,7 @@
  * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
  *
  * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
- * applies to an item (applicableRule), the inbox's time bounds and harmless validity (inboxPolicy), the brief's
+ * applies to an item (applicableRule), the inbox's time bounds, harmless validity and debounce (inboxPolicy), the brief's
  * thresholds, speak lists and security class (briefPolicy), and the inbox item a missing or invalid policy opens
  * (policyConditions).
  */
@@ -184,6 +184,23 @@ export interface PolicyRule {
   readonly disposition: Disposition;
 }
 
+/** A source's codes (`*`: any public registry app's, after an app's own) that open after `checks` of their own. */
+export interface DebounceCodes {
+  readonly source: string;
+  readonly codes: readonly string[];
+  readonly checks: number;
+}
+
+/**
+ * When the inbox opens an item (items/project.ts): once `checks` ticks after the first saw its condition again, the
+ * sightings adding up while each comes within `window_hours` of the one before; `codes` give some codes another number.
+ */
+export interface Debounce {
+  readonly checks: number;
+  readonly window_hours: number;
+  readonly codes: readonly DebounceCodes[];
+}
+
 export interface CheckInWindow {
   readonly at: readonly string[];
   readonly open_before_minutes: number;
@@ -239,6 +256,8 @@ export interface PolicySection {
   readonly opposite_op_block_hours: number;
   readonly ops_command: { readonly pause_max_hours: number; readonly ops: readonly OpRef[] };
   readonly harmless_validity_days: number;
+  /** Absent (an older policy): null, and every item opens at its condition's first sighting. */
+  readonly debounce: Debounce | null;
   readonly retention: { readonly audit_days: number; readonly closed_item_days: number };
   readonly defaults: { readonly agent_mode: 'off' | 'read_only'; readonly mcp_command: 'off' | 'read_only' };
   readonly auto_read_only: { readonly agent_mode: readonly string[]; readonly mcp_command: readonly string[] };
@@ -497,31 +516,53 @@ function fixRun(value: unknown): PolicySection['fix_run'] {
   };
 }
 
+function debounceCodes(value: unknown): DebounceCodes {
+  const object = closed(value, ['source', 'codes', 'checks']);
+  return {
+    source: object.source === '*' ? '*' : app(object.source),
+    codes: codes(object.codes, 1),
+    checks: integer(object.checks),
+  };
+}
+
+/** When items open (optional): a default number of ticks, its window, and other numbers for some codes, each code once. */
+function debounce(value: unknown): Debounce {
+  const object = closed(value, ['checks', 'window_hours'], ['codes']);
+  const entries = object.codes === undefined ? [] : list(object.codes, debounceCodes, 1);
+  const keys = entries.flatMap((entry) => entry.codes.map((name) => `${entry.source}:${name}`));
+  need(new Set(keys).size === keys.length);
+  return { checks: integer(object.checks), window_hours: integer(object.window_hours, 1), codes: entries };
+}
+
 const SWITCH_DEFAULTS = ['off', 'read_only'] as const;
 const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
 function section(value: unknown): PolicySection {
-  const object = closed(value, [
-    'time_zone',
-    'cap_day',
-    'windows',
-    'lease',
-    'fix_run',
-    'health',
-    'owner_caps',
-    'agent_caps',
-    'shelve_max_days',
-    'decision_token_minutes',
-    'attempts',
-    'opposite_op_block_hours',
-    'ops_command',
-    'harmless_validity_days',
-    'retention',
-    'defaults',
-    'auto_read_only',
-    'home_only',
-    'speak',
-  ]);
+  const object = closed(
+    value,
+    [
+      'time_zone',
+      'cap_day',
+      'windows',
+      'lease',
+      'fix_run',
+      'health',
+      'owner_caps',
+      'agent_caps',
+      'shelve_max_days',
+      'decision_token_minutes',
+      'attempts',
+      'opposite_op_block_hours',
+      'ops_command',
+      'harmless_validity_days',
+      'retention',
+      'defaults',
+      'auto_read_only',
+      'home_only',
+      'speak',
+    ],
+    ['debounce'],
+  );
   const windows = closed(object.windows, ['ops_round', 'fix_run', 'duet_full', 'duet_light']);
   const command = closed(object.ops_command, ['pause_max_hours', 'ops']);
   const defaults = closed(object.defaults, ['agent_mode', 'mcp_command']);
@@ -549,6 +590,7 @@ function section(value: unknown): PolicySection {
     opposite_op_block_hours: integer(object.opposite_op_block_hours, 1),
     ops_command: { pause_max_hours: integer(command.pause_max_hours, 1), ops: list(command.ops, opRef, 0, true) },
     harmless_validity_days: integer(object.harmless_validity_days, 1),
+    debounce: object.debounce === undefined ? null : debounce(object.debounce),
     retention: integers(object.retention, ['audit_days', 'closed_item_days'], { audit_days: 1, closed_item_days: 1 }),
     // A default never lets the agent or the owner's commands act: raising a switch is the owner's, on Home.
     defaults: {
@@ -726,12 +768,17 @@ const SIGNAL_HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
  */
 const ANY_APP_SOURCES: ReadonlySet<string> = new Set(REGISTRY.entries.map((entry) => entry.id));
 
+/** A debounce names sources as the rules do: Home's own, or a registry entry's. */
+function debounceSources(debounce: Debounce | null, entries: ReadonlySet<string>): void {
+  for (const entry of debounce?.codes ?? []) need(HOME_SOURCES.includes(entry.source) || entries.has(entry.source));
+}
+
 /**
  * Refuses a policy that disagrees with the registry or with itself. The apps declare the facts of their operations in
  * app.toml (REGISTRY.operations): a policy operation the registry declares must have its tier, undo and timed bound,
  * and `shed` is exactly ops-v1's guard (method `set_guard`); one it lacks must be marked `planned` (it stays not
- * offered until an app declares it). The apps and sources the rules name are registry entries, but for Home's own
- * sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
+ * offered until an app declares it). The apps and sources the rules (and the debounce's sources) name are registry
+ * entries, but for Home's own sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
  * Every operation a rule, a plan, the owner's commands or the Home-only list names is one of the policy's, a T1 rule's
  * of tier T1 and a proposal's or a runtime plan's of tier T2. A reserved app is no Home source, no app of an
  * operation or a rule, and no registry entry Home reads over its Ops binding or Home itself.
@@ -782,6 +829,7 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     }
     if (what.kind === 'needs_owner') runtimeOps(what, entry.app);
   }
+  debounceSources(policy.policy.debounce, entries);
   const named = new Set([
     ...policy.ops.map((op) => op.app),
     ...policy.rules.flatMap((entry) => [entry.app, entry.source]),
@@ -1097,11 +1145,25 @@ export function securityOf(policy: OpsPolicy, source: string, code: string): boo
   return rules.length === 0 ? null : rules.some((entry) => entry.security);
 }
 
-/** The inbox's bounds from a valid policy; null without one (the inbox then deletes, extends and approves nothing). */
+/**
+ * The ticks a condition of `source` and `code` waits for: the number its source gives the code, else (a public registry
+ * app's, as rulesFor) the number `*` gives it, else the default.
+ */
+export function debounceChecks(debounce: Debounce, source: string, code: string): number {
+  const of = (named: string): number | undefined =>
+    debounce.codes.find((entry) => entry.source === named && entry.codes.includes(code))?.checks;
+  const anyApp = SIGNAL_HOME_SOURCES.includes(source) || !ANY_APP_SOURCES.has(source) ? undefined : of('*');
+  return of(source) ?? anyApp ?? debounce.checks;
+}
+
+/**
+ * The inbox's bounds from a valid policy; null without one (the inbox then deletes, extends and approves nothing, and
+ * opens every item at its condition's first sighting, as it does under a policy without `debounce`).
+ */
 export function inboxPolicy(state: PolicyState): InboxPolicy | null {
   const policy = state.policy;
   if (policy === null) return null;
-  const { retention, attempts, shelve_max_days } = policy.policy;
+  const { retention, attempts, shelve_max_days, debounce } = policy.policy;
   return {
     status: policy.status,
     closed_item_ms: retention.closed_item_days * DAY_MS,
@@ -1114,6 +1176,8 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
       if (entry === null || entry.id !== ruleId || entry.disposition.kind !== 'harmless') return null;
       return entry.disposition.validity_days * DAY_MS;
     },
+    openAfter: (source, code) => (debounce === null ? 0 : debounceChecks(debounce, source, code)),
+    sighting_window_ms: debounce === null ? 0 : debounce.window_hours * HOUR_MS,
   };
 }
 
