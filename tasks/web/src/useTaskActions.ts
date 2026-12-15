@@ -12,6 +12,7 @@ import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { api, describeError, TASK_EDIT_FIELDS, type Task, type TaskDraft } from './api';
 import { isPlanning, type Route } from './routes';
 import { scheduledDate, scheduledTime } from './task-schedule';
+import { NOTICE_MS, UNDO_MS } from './ui-spec';
 import { taskScheduleFromText } from './task-date-actions';
 import type { planningChanges } from './task-planning';
 import { todayDate } from './dates';
@@ -41,8 +42,8 @@ const BATCH_NOTICES: Record<BatchAction, string> = {
 
 export type CompletedTask = Pick<Task, 'id' | 'name' | 'etag'>;
 
-/** How long the notice of a completion, edit or deletion offers Undo. */
-export const UNDO_MS = 10_000;
+// The notice's times are shared with the Mac app (ui-spec.ts, tasks/parity/fixtures/ui.json).
+export { NOTICE_MS, UNDO_MS } from './ui-spec';
 /** The Undo a notice offers: `notice` is the text it belongs to, `run` reverses the action. */
 interface UndoOffer {
   notice: string;
@@ -123,10 +124,18 @@ function clearBusy(setBusyIds: Setter<ReadonlySet<string>>, id: string) {
   setBusyIds((current) => new Set([...current].filter((item) => item !== id)));
 }
 
-/** The notice line and the Undo it may offer. A different notice, or its Dismiss, withdraws the Undo. */
+interface NoticeState {
+  notice: string;
+  offer: UndoOffer | null;
+}
+/**
+ * The notice line and the Undo it may offer. A different notice, or its Dismiss, withdraws the Undo. A notice goes by
+ * itself after NOTICE_MS, or UNDO_MS with Undo (the Undo with it), unless the pointer or focus is on it.
+ */
 function useNotice() {
-  const [state, setState] = useState<{ notice: string; offer: UndoOffer | null }>({ notice: '', offer: null });
-  const undoTimer = useRef(0);
+  const [state, setState] = useState<NoticeState>({ notice: '', offer: null });
+  // The notice the owner is on; a newer notice is not held.
+  const [held, setHeld] = useState<NoticeState | null>(null);
   const setNotice = useCallback<Setter<string>>((next) => {
     setState((current) => {
       const notice = typeof next === 'function' ? next(current.notice) : next;
@@ -135,18 +144,21 @@ function useNotice() {
   }, []);
   /** Shows `message` with Undo for a while; the next notice, or its Dismiss, withdraws it. */
   const offerUndo = useCallback((message: string, run: () => Promise<void>) => {
-    window.clearTimeout(undoTimer.current);
     setState({ notice: message, offer: { notice: message, run } });
-    undoTimer.current = window.setTimeout(() => {
-      setState((current) => ({ ...current, offer: null }));
-    }, UNDO_MS);
   }, []);
-  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+  const holding = held === state;
+  useEffect(() => {
+    if (!state.notice || holding) return;
+    const timer = window.setTimeout(
+      () => setState((current) => (current === state ? { notice: '', offer: null } : current)),
+      state.offer ? UNDO_MS : NOTICE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [state, holding]);
   /** The offered Undo, withdrawn with the notice; nothing when none is offered. */
   function takeUndo() {
     const offer = state.offer;
     if (!offer) return undefined;
-    window.clearTimeout(undoTimer.current);
     setState({ notice: '', offer: null });
     return offer;
   }
@@ -156,6 +168,8 @@ function useNotice() {
     offerUndo,
     canUndo: state.offer !== null && state.offer.notice === state.notice,
     takeUndo,
+    /** The pointer or focus is on the notice (true) or has left it (false). */
+    holdNotice: (on: boolean) => setHeld(on ? state : null),
   };
 }
 
@@ -859,6 +873,7 @@ export function useTaskActions(route: Route, orderBy: string, list: TaskList, to
     notice: notices.notice,
     setNotice,
     canUndo: notices.canUndo,
+    holdNotice: notices.holdNotice,
     undo,
     mutationRevision,
     planRevision,

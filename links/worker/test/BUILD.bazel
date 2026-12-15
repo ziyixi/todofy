@@ -28,7 +28,6 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
-        "jwt.ts",
         "keys.test.ts",
         "model.test.ts",
         "ops-catalog.test.ts",
@@ -298,13 +297,13 @@ js_library(
 workerd_vitest_test(
     name = "runtime_access_test",
     data = [
-        ":jwt.ts",
         ":test_support",
         "//links/worker:backup_copy_types_link",
         "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:ui_shell_types_link",
         "//links:config",
+        "//tools/worker-test:lib",
     ],
     project = "links/worker",
     runner = vitest.vitest_test,
@@ -365,13 +364,13 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
-        ":jwt.ts",
         ":test_support",
         "//links/worker:backup_copy_types_link",
         "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:ui_shell_types_link",
         "//links:config",
+        "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
     ],
     project = "links/worker",

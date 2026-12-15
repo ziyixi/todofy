@@ -14,6 +14,17 @@ enum Theme {
     static let boardWidth: CGFloat = 1500
 
     /// The flag colour of a priority (1 is the highest; 4 and 0 are none), as TaskMetadata and PriorityPicker show it.
+    /// A date's colour by its tone (UiSpec.dateTone; the web's TONE_COLOR).
+    static func tone(_ tone: UiSpec.DateTone) -> Color {
+        switch tone {
+        case .overdue: Palette.tasksOverdue
+        case .today: Palette.tasksGreen
+        case .tomorrow: Palette.tasksViolet
+        case .later: Palette.tasksPurple
+        case .quiet: Palette.muted
+        }
+    }
+
     static func priority(_ priority: Int) -> Color {
         switch priority {
         case 1: return Palette.tasksRed
@@ -134,6 +145,9 @@ struct NoticeBar: View {
             .padding(.trailing, 6)
             .frame(minHeight: 42)
             .glass(radius: 12)
+            // It goes by itself after a few seconds (AppModel.notice); the pointer on it keeps it.
+            // hit-area: the hover lights nothing up; it only holds the notice while the pointer is on it
+            .onHover { model.holdNotice($0) }
             .padding(.bottom, 22)
             .padding(.horizontal, 20)
             .transition(.move(edge: .bottom).combined(with: .opacity))

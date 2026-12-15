@@ -173,7 +173,10 @@ export async function startHarness(
     }),
   );
   const url = await mf.ready;
-  const db = await mf.getD1Database('DB', 'tasks');
+  // Miniflare names its D1 binding's class from @cloudflare/workers-types/experimental, a second declaration of the
+  // global D1Database the Worker's store functions take. It is the same workerd binding, so it is typed as one here.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- the same class, declared twice
+  const db: D1Database = await mf.getD1Database('DB', 'tasks');
   const migrations = resolve(ROOT, '../migrations');
   // wrangler's own record of the applied migrations, which the backup plan reads.
   await db

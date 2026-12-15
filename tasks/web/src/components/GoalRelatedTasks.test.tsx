@@ -60,3 +60,36 @@ it("shows a failed completion once through App's existing notice without rejecti
     window.removeEventListener('unhandledrejection', rejection);
   }
 });
+
+it('labels each supporting task with its Review lane stage, as the Mac does, and counts them', async () => {
+  const task = (id: string, boardStage: string) =>
+    create(TaskSchema, {
+      id,
+      name: `tasks/${id}`,
+      title: `Synthetic ${id}`,
+      etag: '1',
+      keyResultId: 'result',
+      boardStage,
+    });
+  vi.spyOn(api, 'listTasks').mockResolvedValue(
+    create(ListTasksResponseSchema, {
+      tasks: [task('committed', 'committed'), task('scheduled', 'weekly'), task('later', 'monthly')],
+    }),
+  );
+  render(
+    <GoalRelatedTasks
+      keyResultId="result"
+      keyResultTitle="Synthetic annual result"
+      refreshRevision={0}
+      onOpenTask={vi.fn()}
+      onCreateTask={vi.fn()}
+      onCompleteTask={vi.fn()}
+    />,
+  );
+  await screen.findByRole('button', { name: 'Synthetic later' });
+  const row = (id: string) => screen.getByRole('button', { name: `Synthetic ${id}` }).closest('.goal-task-row');
+  expect(row('committed')?.querySelector('.pc-tag')?.textContent).toBe('Committed');
+  expect(row('scheduled')?.querySelector('.pc-tag')?.textContent).toBe('This week');
+  expect(row('later')?.querySelector('.pc-tag')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Tasks supporting this goal 3' })).toBeTruthy();
+});

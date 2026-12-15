@@ -21,13 +21,19 @@
 # .github/scripts/test_rules_registry.py keeps this file true: every config and check exists, every ledger file of the
 # repository belongs to a rule, every id is cited in AGENTS.md and every citation there is an id here. A new rule gets a
 # check first, then a line here, then its citation.
+#
+# Only the rules that matter most and hold for months belong here, at most max_rules of them. A rule that would go over
+# the cap comes with the removal or merge of another in the same change; only the owner raises the cap. Candidates are
+# gathered and weighed by the weekly rules audit (docs/rules-audit.md), which proposes them and never adds one itself.
+
+max_rules = 30
 
 [[rule]]
 id = "RULES"
-rule = "机器能判断的规则都写成检查并登记在这里；AGENTS.md 只引用编号，不重复检查已经说清的细节。"
+rule = "机器能判断的规则都写成检查并登记在这里，条目不超过 max_rules；AGENTS.md 只引用编号，不重复检查已经说清的细节。"
 config = ["tools/rules/rules.toml"]
 check = [".github/scripts/test_rules_registry.py"]
-fix = "Register the check here and cite its id in AGENTS.md; remove the entry together with its check."
+fix = "Register the check here and cite its id in AGENTS.md; remove the entry together with its check. Over max_rules: remove a stale rule or merge two in the same change; only the owner raises the cap."
 
 [[rule]]
 id = "ISOLATION"
@@ -173,6 +179,14 @@ ledger = ["tasks/parity/todo_baseline.json"]
 fix = "Add the feature to the missing client (with its `feature: <id>` comment) or say in features.toml why it is one-sided; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"
 
 [[rule]]
+id = "TASKS-UI-PARITY"
+rule = "Tasks 两端的同一界面一起改：tasks/parity/ui.toml 列出每个界面在网页端和 Mac 端各由哪些文件画、各有哪些元素，ui_lock.json 记两端的指纹；只改了一端就失败，直到另一端跟上，或在锁里写明为什么只属于一端。每个元素两端代码都带 `ui: <界面>/<元素>` 注释，一端还没画的登记成待办（ui_todo_baseline.json，只减不增）。两端都要用的尺寸、时长、菜单顺序和日期颜色写在 fixtures/ui.json，两边测试都读。"
+config = ["tasks/parity/ui.toml", "tasks/parity/ui_lock.json", "tasks/parity/fixtures/ui.json"]
+check = ["tasks/parity/check_ui.py"]
+ledger = ["tasks/parity/ui_todo_baseline.json"]
+fix = "Make the same change in the other client and record both with python3 tasks/parity/check_ui.py --write-lock; if the change belongs to one client only: python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'. A new source file goes into a screen, [only] or [shared] of ui.toml; a new element gets a [[screen.element]] entry and a `ui: <screen>/<element>` comment in both clients. After a client catches up with a todo: drop its todo line and python3 tasks/parity/check_ui.py --write-baseline."
+
+[[rule]]
 id = "MAC-CONTROLS"
 rule = "Tasks 的 Mac 端界面只用自绘组件（Sources/TasksApp/Views/Kit），不再新增系统的 Picker、Menu、Toggle、DatePicker、Form、右键菜单、弹窗和 sheet 等控件；旧的用量只减不增。"
 check = ["tasks/mac/scripts/check_native_controls.py"]
@@ -214,3 +228,10 @@ config = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
 check = [".github/scripts/test_rebuild_parity.py"]
 ledger = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
 fix = "Wire the new secret/var into tools/cloud-bootstrap (private_input.py / github_config.py / bootstrap.py), or read any certificate SHA-1 from an optional environment variable."
+
+[[rule]]
+id = "SECRETS"
+rule = "GitHub Actions secrets 是 1Password 条目的副本：config/github-secrets.toml 列出工作流读取的每个 secret 及其作用域，只有 Secrets sync（tools/github-secrets）写或删 GitHub secret，1Password 令牌只交给它的工作流。"
+config = ["config/github-secrets.toml"]
+check = [".github/scripts/test_github_secrets.py"]
+fix = "Add the name to config/github-secrets.toml (scope repository only when a job outside production reads it) and to the Adopt step of .github/workflows/secrets-sync.yml, then create its item with python3 tools/github-secrets/put.py set <NAME>. Never write a GitHub secret from other code: put the value into 1Password instead."

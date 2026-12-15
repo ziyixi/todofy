@@ -243,6 +243,7 @@ struct SidebarItem: View {
     @ViewBuilder
     private var mark: some View {
         if icon.isEmpty {
+            // ui: lists/sidebar.projects
             Circle().fill(color.isEmpty ? Palette.tasksGrey : Theme.color(hex: color)).frame(width: 9, height: 9)
         } else {
             Image(systemName: icon)

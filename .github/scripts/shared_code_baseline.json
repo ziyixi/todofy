@@ -23,23 +23,23 @@
       "watch": 294
     },
     "test": {
-      "dashboard": 450,
-      "fleet": 86,
-      "links": 537,
-      "mail-hero": 30,
-      "mailsort": 866,
+      "dashboard": 286,
+      "fleet": 42,
+      "links": 351,
+      "mail-hero": 5,
+      "mailsort": 568,
       "model-router": 161,
-      "newsletter-console": 129,
+      "newsletter-console": 58,
       "packages/backup-kit": 17,
       "packages/ops-kit": 13,
       "packages/owner-client": 13,
       "personal-mcp": 148,
       "proto": 7,
-      "recall": 526,
+      "recall": 225,
       "storage": 307,
       "tasks": 159,
-      "todofy": 73,
-      "watch": 728
+      "todofy": 9,
+      "watch": 500
     }
   }
 }

@@ -142,6 +142,28 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testExecutionChoice() throws {
+        let cases = try XCTUnwrap(fixture("execution")["cases"] as? [[String: Any]])
+        func draft(_ value: [String: Any]) -> PlanningDraft {
+            var draft = PlanningDraft()
+            draft.stage = value["stage"] as? String ?? "none"
+            draft.singleAction = value["singleAction"] as? Bool ?? false
+            draft.quick = value["quick"] as? Bool ?? false
+            return draft
+        }
+        for item in cases {
+            let name = item["name"] as? String ?? ""
+            var value = draft(try XCTUnwrap(item["draft"] as? [String: Any]))
+            let base = draft(try XCTUnwrap(item["base"] as? [String: Any]))
+            let mode = try XCTUnwrap(ExecutionMode(rawValue: item["mode"] as? String ?? ""), name)
+            value.choose(mode, base: base)
+            let expected = try XCTUnwrap(item["expect"] as? [String: Any])
+            XCTAssertEqual(value.stage, expected["stage"] as? String, name)
+            XCTAssertEqual(value.singleAction, expected["singleAction"] as? Bool, name)
+            XCTAssertEqual(value.quick, expected["quick"] as? Bool, name)
+        }
+    }
+
     func testQuickTasks() throws {
         let file = try fixture("quick-tasks")
         let today = try XCTUnwrap(file["today"] as? String)

@@ -80,7 +80,6 @@ copied_source_files(
         "dropbox.test.ts",
         "feed.test.ts",
         "golden/ops-v1.json",
-        "jwt.ts",
         "ops-catalog.test.ts",
         "ops-golden.test.ts",
         "retention.test.ts",
@@ -498,10 +497,10 @@ js_library(
 workerd_vitest_test(
     name = "runtime_api_test",
     data = [
-        ":jwt.ts",
         ":runtime_fixture_data",
         ":test_support",
         "//recall/shared:url",
+        "//tools/worker-test:lib",
     ],
     project = "recall/worker",
     runner = vitest.vitest_test,
@@ -545,11 +544,11 @@ workerd_vitest_test(
 workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
-        ":jwt.ts",
         ":runtime_fixture_data",
         ":test_support",
         "//recall/shared:segment",
         "//recall/shared:url",
+        "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
     ],
     project = "recall/worker",

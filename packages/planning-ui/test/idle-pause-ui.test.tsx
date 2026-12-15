@@ -323,7 +323,7 @@ it('pauses at the moment the screen locked; back, the bar and the mini timer ask
   expect(page.timer).toHaveBeenLastCalledWith('resume', 'step', expect.objectContaining({ timerEtag: 'e2' }), {
     at: iso(NOW + 5 * MIN),
   });
-  expect(within(bar()).getByText('Focus')).toBeTruthy();
+  expect(within(bar()).getByText('In focus')).toBeTruthy();
   expect(pip.document.querySelector('.mini')?.hasAttribute('data-away')).toBe(false);
   expect(spoken()).toContain('Away time counted.');
   // Watching again: the next absence pauses again.
@@ -455,26 +455,26 @@ it('watches in one window only: with the watch held elsewhere, it waits for it',
   expect(request.mock.calls[0]![1].signal.aborted).toBe(true);
 });
 
-it('behind another page, the timer bar shows only while the question waits', async () => {
+it('behind another page, the timer bar stays, and the question takes its status line', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   stubIdleDetection();
   const page = mount(data());
   await settled();
   page.rerender({ background: true });
-  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(within(bar()).getByText('In focus')).toBeTruthy();
+  expect(within(bar()).getByRole('button', { name: 'Open Focus' })).toBeTruthy();
+  expect(screen.queryByRole('heading')).toBeNull();
+  expect(document.querySelector('.plus-root')?.className).toBe('plus-root plus-root-background');
   vi.setSystemTime(NOW + 5 * MIN);
   await report('active', 'locked');
   expect(page.timer).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('complementary')).toBeNull();
   vi.setSystemTime(NOW + 9 * MIN);
   await report('active', 'unlocked');
   expect(within(bar()).getByText('Away for 4 min — count it?')).toBeTruthy();
-  expect(screen.queryByRole('heading')).toBeNull();
-  expect(document.querySelector('.plus-root')?.className).toBe('plus-root plus-root-background');
+  expect(within(bar()).queryByText('In focus')).toBeNull();
   await settle(() => fireEvent.click(within(bar()).getByRole('button', { name: 'Keep' })));
-  expect(screen.queryByRole('complementary')).toBeNull();
-  expect(document.querySelector('.plus-root')).toBeNull();
+  expect(within(bar()).getByText('In focus')).toBeTruthy();
 });
 
 it('turned off while away, it asks at once', async () => {

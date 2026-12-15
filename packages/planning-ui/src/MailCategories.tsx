@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Flag, Plus, X } from 'lucide-react';
 import { KitLanguageScope, Select } from '@ziyixi/ui-kit';
 import { mailWords, words } from './i18n';
 import { categoryName, MAX_CATEGORIES } from './mail';
@@ -25,7 +25,12 @@ interface Props {
 }
 
 type Draft = Omit<MailCategory, 'id'> & { key: number };
-const PRIORITIES = [1, 2, 3, 4];
+/** Each priority with its flag in Todoist's colour (red, orange, blue, grey), as the task details list them. */
+const PRIORITIES = (['red', 'orange', 'blue', 'grey'] as const).map((color, index) => ({
+  value: index + 1,
+  label: `P${index + 1}`,
+  icon: <Flag size={15} style={{ color: `var(--pc-todo-${color})` }} fill={index < 3 ? 'currentColor' : 'none'} />,
+}));
 
 // feature: mail.categories
 /**
@@ -63,6 +68,7 @@ function useCategoryDrafts(actions: MailCategoryActions) {
   return { saved, failed, drafts, setDrafts, newKey: () => keys.current++, mounted };
 }
 
+// ui: mail/categories
 /**
  * The Mail categories dialog: each category is one existing label and a priority (at most four,
  * names generated, none at all is fine). Converting a mail with a category adds them to its task.
@@ -213,7 +219,7 @@ function CategoryRow({
           label={`${mail.priority} ${index + 1}`}
           value={draft.priority}
           disabled={saving}
-          options={PRIORITIES.map((priority) => ({ value: priority, label: `P${priority}` }))}
+          options={PRIORITIES}
           onChange={(priority) => onChange({ priority })}
         />
       </KitLanguageScope>

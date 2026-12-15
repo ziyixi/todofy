@@ -86,48 +86,44 @@
   color: var(--muted);
   font-size: 14px;
 }
+/* ui: gtd/metrics */
 .gtd-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   margin: 24px 0 0;
+  padding: 16px 6px;
+  border: 1px solid var(--pc-line);
+  border-radius: 14px;
+  background: var(--pc-surface);
 }
 .gtd-metric {
-  position: relative;
+  flex: 1 1 0;
   min-width: 0;
-  padding: 0 24px;
+  padding: 0 16px;
   border-left: 1px solid var(--line);
 }
 .gtd-metric:first-child {
-  padding-left: 0;
   border-left: 0;
 }
 .gtd-metric dt {
+  overflow: hidden;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .gtd-metric dd {
-  margin: 6px 0 8px;
-  font-size: 30px;
+  margin: 6px 0 0;
+  font-size: 24px;
   line-height: 1.25;
-  font-weight: 650;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .gtd-metric :where(dd) > span {
+  margin-left: 5px;
   color: var(--muted);
-  font-weight: 500;
-}
-.gtd-metric small {
-  display: block;
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.gtd-metric-detail {
-  position: absolute;
-  top: 38px;
-  right: 24px;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 .gtd-page progress {
   display: block;
@@ -150,10 +146,9 @@
   background: var(--accent-fill);
   border-radius: 4px;
 }
-.gtd-metric-note {
-  margin: 18px 0 0;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--line);
+.gtd-page .gtd-metric progress {
+  max-width: 160px;
+  margin-top: 6px;
 }
 .gtd-columns {
   display: grid;
@@ -405,10 +400,16 @@
   .gtd-completion-pair > span {
     max-width: 32px;
   }
-  .gtd-metric-detail {
-    position: static;
-    display: block;
-    margin: 3px 0 8px;
+}
+@media (max-width: 1000px) {
+  /* As on the Mac, the figures wrap onto more rows when the row would squeeze them, without hairlines. */
+  .gtd-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    row-gap: 14px;
+  }
+  .gtd-metric {
+    border-left: 0;
   }
 }
 @media (max-width: 650px) {
@@ -418,27 +419,6 @@
   .gtd-controls {
     justify-content: space-between;
     width: 100%;
-  }
-  .gtd-metrics {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-  .gtd-metric {
-    border-left: 0;
-    padding: 0 0 16px;
-    border-bottom: 1px solid var(--line);
-  }
-  .gtd-metric dd {
-    font-size: 28px;
-  }
-  .gtd-metric-detail {
-    position: absolute;
-    right: 0;
-    top: 36px;
-  }
-  .gtd-metric-note {
-    border-bottom: 0;
-    padding-bottom: 0;
   }
   .gtd-task-row,
   .gtd-task-row:has(.gtd-task-progress) {

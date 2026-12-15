@@ -23,6 +23,8 @@ export interface SelectProps<T> {
   icon?: ReactNode;
   /** Take the focus when a dialog opens (a dialog focuses the first element marked `data-autofocus`). */
   firstFocus?: boolean;
+  /** The value alone with its chevron, no field box (a property row's Stage or Context); hovering fills it. */
+  plain?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ export interface SelectProps<T> {
  */
 export function Select<T extends string | number>(props: SelectProps<T>) {
   const words = useKitWords();
-  const { label, showLabel, value, options, size = 'm', disabled, icon, firstFocus } = props;
+  const { label, showLabel, value, options, size = 'm', disabled, icon, firstFocus, plain } = props;
   const placeholder = props.placeholder ?? words.unselected;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,6 +56,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
       id={id}
       className="pc-select"
       data-size={size === 's' ? 's' : undefined}
+      data-plain={plain ? '' : undefined}
       aria-haspopup="listbox"
       aria-expanded={open !== false}
       aria-label={showLabel ? undefined : `${label}${words.colon}${current?.label ?? placeholder}`}

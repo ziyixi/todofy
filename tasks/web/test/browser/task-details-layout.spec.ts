@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { kitSelect, pick, selectValue } from './kit';
+import { kitSelect, pick, selectValue, settledBox } from './kit';
 import { createResource, csrfToken, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1200 } });
@@ -112,11 +112,12 @@ test('reopening a task shows its dependencies with the dialog, with no check pen
   const open = () => page.getByText(title, { exact: true }).click();
   const geometry = async () => ({
     heading: await dependencies.getByRole('heading', { name: /^Depends on/u }).boundingBox(),
-    reverseHeading: await dependencies.getByRole('heading', { name: 'Dependents', exact: true }).boundingBox(),
     section: await dependencies.boundingBox(),
   });
   await open();
   await expect(dependencies.getByRole('button', { name: prerequisite.title, exact: true })).toBeVisible();
+  // Dependents only show when some task depends on this one, as on the Mac.
+  await expect(dependencies.getByRole('heading', { name: 'Dependents', exact: true })).toHaveCount(0);
   const first = await geometry();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await open();
@@ -192,7 +193,8 @@ test('label selection floats above details and quick add without expanding eithe
   const add = page.getByRole('dialog', { name: 'Add task', exact: true });
   await expect(add).toBeVisible();
   const addBefore = await add.boundingBox();
-  expect(addBefore?.height).toBeLessThan(before?.height || 0);
+  // A new task opens in the same two-column frame as task details, as on the Mac.
+  expect(addBefore).toEqual(before);
   await add.getByText('Add labels', { exact: true }).click();
   await expect(search).toBeVisible();
   expect(await add.boundingBox()).toEqual(addBefore);
@@ -242,7 +244,6 @@ test('property popups keep both task editors still on first open and reopen', as
     }));
     const fields = [
       { role: 'combobox', name: 'Project', popup: '.destination-popup' },
-      { role: 'combobox', name: 'Priority', popup: '.priority-popup' },
       { role: 'button', name: 'Date', popup: '[aria-label="Date picker"]' },
       {
         role: 'button',
@@ -284,7 +285,7 @@ test('property popups keep both task editors still on first open and reopen', as
   }
 });
 
-test('quick add keeps its compact frame while its one write, planning included, is pending', async ({ page }) => {
+test('a new task keeps its frame while its one write, planning included, is pending', async ({ page }) => {
   let release!: () => void;
   let pending!: () => void;
   const hold = new Promise<void>((resolve) => {
@@ -312,20 +313,20 @@ test('quick add keeps its compact frame while its one write, planning included, 
   await add.getByRole('button', { name: 'Add task', exact: true }).click();
   await requested;
   const after = await page.locator('.task-dialog').boundingBox();
-  const quick = await page
+  const newTask = await page
     .locator('.task-dialog')
-    .evaluate((element) => element.classList.contains('quick-add-dialog'));
+    .evaluate((element) => element.classList.contains('new-task-dialog'));
   console.log(
     JSON.stringify({
       event: 'quick_add_pending_geometry',
       before,
       after,
-      quick,
+      newTask,
     }),
   );
   release();
   await expect(page.locator('.task-dialog')).toHaveCount(0);
-  expect(quick).toBe(true);
+  expect(newTask).toBe(true);
   expect(after).toEqual(before);
   // The content and the stage are one CreateTask.
   expect(creates).toEqual([expect.objectContaining({ stage: 'committed' })]);
@@ -364,7 +365,9 @@ test('narrow task details keep grouped controls and floating labels within the v
   const toggle = (await routine.boundingBox())!;
   expect(group.x).toBeGreaterThanOrEqual(0);
   expect(group.x + group.width).toBeLessThanOrEqual(600);
-  expect(toggle.x).toBeGreaterThanOrEqual(group.x + group.width);
+  // Routine has its own row under Execution, as on the Mac.
+  expect(toggle.y).toBeGreaterThanOrEqual(group.y + group.height);
+  expect(toggle.x).toBeGreaterThanOrEqual(0);
   expect(toggle.x + toggle.width).toBeLessThanOrEqual(600);
   expect(toggle.width).toBeGreaterThanOrEqual(32);
   expect(toggle.height).toBeGreaterThanOrEqual(18);
@@ -387,10 +390,9 @@ test('narrow task details keep grouped controls and floating labels within the v
   const before = await dialog.boundingBox();
   await dialog.getByText('Add labels', { exact: true }).click();
   const popup = page.getByRole('dialog', { name: 'Label picker', exact: true });
-  await expect(popup).toBeVisible();
-  const p = await popup.boundingBox();
-  expect(p?.x).toBeGreaterThanOrEqual(0);
-  expect((p?.x || 0) + (p?.width || 0)).toBeLessThanOrEqual(600);
+  const p = await settledBox(popup);
+  expect(p.x).toBeGreaterThanOrEqual(0);
+  expect(p.x + p.width).toBeLessThanOrEqual(600);
   expect(await dialog.boundingBox()).toEqual(before);
   await page.screenshot({
     path: testInfo.outputPath('tasks-details-narrow-labels.png'),
@@ -399,7 +401,7 @@ test('narrow task details keep grouped controls and floating labels within the v
   await expect(popup).not.toBeVisible();
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const option of await dialog.locator('.task-execution .pc-seg-option').all()) {
+  for (const option of await dialog.locator('.task-planning-execution .pc-seg-option').all()) {
     const size = await option.evaluate((element) => ({
       available: element.clientWidth,
       text: element.scrollWidth,

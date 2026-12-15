@@ -15,18 +15,21 @@ export function CatalogView({
   onSaved: () => Promise<void>;
   onError: (message: string) => void;
 }) {
+  // ui: catalog/groups: Filters first, then Labels, each heading with its count (the Mac's order)
   const groups = [
-    {
-      kind: 'label' as const,
-      title: 'Labels',
-      items: catalog.labels,
-      icon: Tag,
-    },
     {
       kind: 'filter' as const,
       title: 'Filters',
-      items: catalog.filters,
+      items: [...catalog.filters].sort((a, b) => a.sortOrder - b.sortOrder),
       icon: ListFilter,
+      empty: 'No saved filters yet.',
+    },
+    {
+      kind: 'label' as const,
+      title: 'Labels',
+      items: [...catalog.labels].sort((a, b) => a.sortOrder - b.sortOrder),
+      icon: Tag,
+      empty: 'No labels yet.',
     },
   ];
   return (
@@ -34,15 +37,17 @@ export function CatalogView({
       <header className="view-header">
         <h1>Labels &amp; filters</h1>
       </header>
-      {groups.map(({ kind, title, items, icon: Icon }) => (
+      {groups.map(({ kind, title, items, icon: Icon, empty }) => (
         <section key={kind}>
           <header className="catalog-heading">
-            <h2>{title}</h2>
+            <h2>
+              {title} <span className="catalog-count">{items.length}</span>
+            </h2>
             <button className="icon-button" onClick={() => onEdit(kind)} aria-label={`Add ${kind}`}>
               <Plus size={17} />
             </button>
           </header>
-          {items.length === 0 && <p className="muted catalog-empty">{`No ${title.toLowerCase()} yet.`}</p>}
+          {items.length === 0 && <p className="muted catalog-empty">{empty}</p>}
           {items.map((item) => {
             const count = catalog.taskCounts?.find((entry) => entry.view === kind && entry.id === item.id)?.count;
             return (

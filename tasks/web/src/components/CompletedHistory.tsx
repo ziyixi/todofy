@@ -6,6 +6,7 @@ import { displayedTitle } from '@ziyixi/planning-ui/domain';
 import type { Completion } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 
 // feature: view.completed.history
+// ui: lists/completed.history
 export function CompletedHistory({ onOpen }: { onOpen: (id: string) => void }) {
   const [items, setItems] = useState<Completion[]>([]);
   const [nextPage, setNextPage] = useState('');

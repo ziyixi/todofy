@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Select } from '@base-ui/react/select';
 import { Check, ChevronDown, Flag } from 'lucide-react';
+import { Segmented } from '@ziyixi/ui-kit';
 import './property-pickers.css';
 
 /** Todoist's flag colours (styles.css --tasks-*, lifted at night); a flag is filled except for priority 4. */
@@ -68,6 +69,53 @@ export function PriorityPicker({
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
+    </div>
+  );
+}
+
+// ui: task.details/priority
+/**
+ * Priority in task details (the Mac app's PriorityChips): P1–P4 in a row, each with its flag in its colour; the chosen
+ * one is tinted with it, its flag filled (P4's stays an outline).
+ */
+export function PriorityChips({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  const chosen = value || 4;
+  return (
+    <div className="task-property priority-chips">
+      <span className="property-heading" aria-hidden="true">
+        Priority
+      </span>
+      <Segmented
+        label="Priority"
+        plain
+        value={chosen}
+        disabled={disabled}
+        onChange={onChange}
+        options={PRIORITIES.map((item) => ({
+          value: item.value,
+          name: item.label,
+          color: item.color,
+          label: (
+            <>
+              <Flag
+                size={11}
+                aria-hidden="true"
+                style={{ color: item.color }}
+                fill={item.value === chosen && item.value < 4 ? 'currentColor' : 'none'}
+              />
+              P{item.value}
+            </>
+          ),
+        }))}
+      />
     </div>
   );
 }

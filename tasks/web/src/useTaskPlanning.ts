@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { planningDraft, type PlanningDraft } from './task-planning';
+import { chooseExecution, planningDraft, type ExecutionMode, type PlanningDraft } from './task-planning';
 import type { Task } from './api';
-import { executionFlags, type ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
 
 /**
  * The dialog's planning draft, from the task as GetTask answered it; it is saved with the task. Choosing a stage
- * takes the task out of Parked and Waiting, which Plan would otherwise keep it in or hide it for.
+ * takes the task out of Parked and Waiting, which Plan would otherwise keep it in or hide it for. Choosing Quick
+ * clears the stage (chooseExecution).
  */
 export function useTaskPlanning(task?: Task) {
   const [draft, setDraft] = useState<PlanningDraft>(() => planningDraft(task));
@@ -20,8 +20,9 @@ export function useTaskPlanning(task?: Task) {
       ...(field === 'parked' && value === true ? { stage: 'none', active: false } : {}),
     }));
   }
-  function setExecution(mode: ExecutionMode) {
-    setDraft((current) => ({ ...current, ...executionFlags(mode) }));
+  /** `saved`: the task as last saved, whose stage leaving Quick brings back. */
+  function setExecution(mode: ExecutionMode, saved?: Task) {
+    setDraft((current) => chooseExecution(current, mode, planningDraft(saved ?? task)));
   }
   return { draft, setDraft, patch, setExecution };
 }

@@ -54,7 +54,6 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
   await expect(native.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(native.getByRole('spinbutton', { name: 'Duration (minutes)', exact: true })).toBeVisible();
   await native.getByRole('button', { name: 'Date', exact: true }).click();
-  await native.getByRole('button', { name: 'Time options', exact: true }).click();
   await expectTime(native, '13:25');
   await expect(native.getByRole('textbox', { name: 'Time: hours', exact: true })).toBeEnabled();
   await native.locator('.schedule-popup').press('Escape');

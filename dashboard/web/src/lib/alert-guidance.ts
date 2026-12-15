@@ -133,7 +133,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   ),
   host_component_outdated: guide(
     '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
-    '主机组件只在 VPS bootstrap（tools/vps-bootstrap）里更新，Fleet 不自动升级；主机更新后观察器下一轮报告会清掉这条提示。',
+    '在 owner 的 VPS bootstrap 会话里用当前接受发布的 bundle 运行一次收敛（tools/vps-bootstrap 的 converge.py），Fleet 不自动升级；收敛后观察器下一轮报告会清掉这条提示。',
   ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
