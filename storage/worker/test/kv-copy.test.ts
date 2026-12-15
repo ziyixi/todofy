@@ -82,7 +82,7 @@ function memoryBucket() {
   const map = new Map<string, Uint8Array>();
   let puts = 0;
   const bucket: KvCopyBucket = {
-    head: (key) => Promise.resolve(map.has(key) ? ({ key } as R2Object) : null),
+    head: (key) => Promise.resolve(map.has(key) ? { key } : null),
     get: (key) => {
       const data = map.get(key);
       if (data === undefined) return Promise.resolve(null);
@@ -105,13 +105,12 @@ function memoryBucket() {
         data = new Uint8Array();
       }
       map.set(key, data);
-      return { key } as R2Object;
     },
     list: ({ prefix = '' } = {}) => {
       const objects = [...map.keys()]
         .filter((key) => key.startsWith(prefix))
         .sort()
-        .map((key) => ({ key }) as R2Object);
+        .map((key) => ({ key }));
       return Promise.resolve({ objects, delimitedPrefixes: [], truncated: false } as unknown as R2Objects);
     },
     delete: (keys) => {

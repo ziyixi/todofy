@@ -49,6 +49,7 @@ export function readGuardInput(input: unknown): GuardRequest {
   try {
     value = fromWireArguments(OpsService.method.setGuard, [input]);
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- the Ops answer is the code alone, never the input's wire error
     if (error instanceof WireJsonError) throw new Error('invalid_input');
     throw error;
   }

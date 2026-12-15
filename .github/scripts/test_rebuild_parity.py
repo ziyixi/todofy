@@ -46,6 +46,7 @@ def _bootstrap_coverage(root: Path) -> tuple[set[str], set[str], dict[str, objec
         str(root / "tools/cloud-bootstrap"),
         str(root / "tools/cloud-config"),
         str(root / "infra/scripts"),
+        str(root / "tools/github-secrets"),
     ]
     for index, entry in enumerate(paths):
         if entry not in sys.path:
@@ -55,6 +56,7 @@ def _bootstrap_coverage(root: Path) -> tuple[set[str], set[str], dict[str, objec
     import github_config
     import github_secrets
     import private_input
+    import secrets_store
 
     example = json.loads((root / "tools/cloud-bootstrap/example.private.json").read_text(encoding="utf-8"))
     example["infra_values"]["access_owner_emails"] = ["owner@example.invalid", "alias@example.invalid"]
@@ -77,6 +79,8 @@ def _bootstrap_coverage(root: Path) -> tuple[set[str], set[str], dict[str, objec
         | set(bootstrap.SERVICE_TOKEN_SECRETS)
         | {"PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET", "CF_DEPLOY_TOKEN"}
         | {spec["github_secret"] for spec in specs.values()}
+        # The Secrets sync's own 1Password token: secrets_store.store creates its service account when GitHub has none.
+        | {secrets_store.ROOT}
     )
     covered_vars = (
         set(github_config.DEFAULT_VARIABLES)

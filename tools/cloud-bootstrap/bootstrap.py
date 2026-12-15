@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "infra/scripts"))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "tools/cloud-config"))
+sys.path.insert(2, str(Path(__file__).resolve().parents[2] / "tools/github-secrets"))
 
 import infra_state
 from bootstrap_inventory import write_resources
@@ -24,7 +25,7 @@ from cloud_profile import (
 )
 from finalize import namespaces
 from github_config import initialize as initialize_github
-from github_secrets import set_production, worker_secret_values
+from github_secrets import store_production, worker_secret_values
 from inventory_pr import create as inventory_pr
 from private_input import (
     BootstrapError,
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             export_inventory(args.resources_output, inventory)
             update_private(args.private_file, private, REPO)
             # Only this private tfvars secret changes: no application key is generated or rotated.
-            set_production(
+            store_production(
                 profile["repository"], {"INFRA_TFVARS": json.dumps(private["infra_values"], separators=(",", ":"))}
             )
             url = inventory_pr(REPO, profile["repository"]) if args.create_pr else ""
@@ -196,8 +197,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             write_private(args.output, vps, REPO)
         setup = initialize_github(profile["repository"], mode=args.mode, extra_variables=derived_variables(configured))
-        set_production(profile["repository"], configured)
-        event("production_secrets_set", secret_names=sorted(configured), vps_private_written=True, **setup)
+        kept_private = store_production(profile["repository"], configured)
+        event(
+            "production_secrets_stored",
+            secret_names=sorted(set(configured) - set(kept_private)),
+            private_only=kept_private,
+            vps_private_written=True,
+            **setup,
+        )
         return 0
     except (BootstrapError, ProfileError, infra_state.Refused, OSError) as error:
         event(

@@ -4,7 +4,9 @@ import { ContentError } from "./errors";
 
 export const KATEX_SAFE_OPTIONS = {
   output: "htmlAndMathml",
-  strict: "error",
+  // Every LaTeX-incompatible input fails. A glyph KaTeX's fonts carry no metrics for (since 0.19 reported through
+  // `strict` as symbolNotInFont, for example `\textit{a|b}`) renders in a fallback font as before and logs nothing.
+  strict: (errorCode) => (errorCode === "symbolNotInFont" ? "ignore" : "error"),
   throwOnError: true,
   trust: false,
 } as const satisfies KatexOptions;

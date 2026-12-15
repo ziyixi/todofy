@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settledBox } from './kit';
 import { createResource, jsonBody, type WireCatalog, type WireTask } from './seed';
 
 test('named colors persist on projects, labels and filters and keep their visual identity', async ({
@@ -178,11 +179,12 @@ test('the color menu uses its full native height when the viewport has room', as
   await page.goto('/#/catalog');
   await page.getByRole('button', { name: 'Add project', exact: true }).last().click();
   const dialog = page.getByRole('dialog', { name: 'Add project', exact: true });
+  await expect(dialog.getByRole('combobox', { name: 'Color', exact: true })).toBeVisible();
   const editorBounds = await dialog.boundingBox();
   const formBounds = await dialog.locator('form').boundingBox();
   await dialog.getByRole('combobox', { name: 'Color', exact: true }).click();
   const menu = page.getByRole('listbox', { name: 'Colors', exact: true });
-  const bounds = (await menu.boundingBox())!;
+  const bounds = await settledBox(menu);
   expect(bounds.height).toBeGreaterThanOrEqual(270);
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(874);
