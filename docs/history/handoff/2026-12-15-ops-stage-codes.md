@@ -1,8 +1,9 @@
 # Home lists the flow stages' codes for the ops policy's inventory check
 
 Branch: claude/project-thread-aztj91
-Status: in-progress
-Updated: 2026-12-14
+Status: merged
+Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -14,7 +15,7 @@ Updated: 2026-12-14
 
 ## Remaining
 
-- Branch `CI gate` green on the merged private commit, then squash-merge.
+- None on this branch; squash-merge once branch `CI gate` passes on the merged private commit.
 
 ## Merge order
 
