@@ -5,3 +5,4 @@ resources:
   - rbac.yaml
   - ../observer-discovery
   - storage.yaml
+  - ../admission

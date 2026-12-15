@@ -417,6 +417,51 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             if resource["kind"] == "PersistentVolume":
                 self.assertEqual(resource["spec"]["claimRef"]["namespace"], "fresh-cloud")
                 self.assertTrue(resource["spec"]["hostPath"]["path"].startswith("/srv/fresh/"))
+        (binding,) = [item for item in resources if item["kind"] == "ValidatingAdmissionPolicyBinding"]
+        self.assertEqual(
+            binding["spec"]["matchResources"]["namespaceSelector"],
+            {"matchLabels": {"kubernetes.io/metadata.name": "fresh-cloud"}},
+        )
+
+    def test_foundation_carries_the_admission_policy_bound_to_the_namespace(self):
+        directory = ROOT / "platform/k3s/admission"
+        self.assertEqual(
+            yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"],
+            ["policy.yaml", "binding.yaml"],
+        )
+        bootstrap = yaml.safe_load((ROOT / "platform/k3s/bootstrap/kustomization.yaml").read_text())
+        self.assertIn("../admission", bootstrap["resources"])
+        (policy,) = yaml.safe_load_all((directory / "policy.yaml").read_text())
+        (binding,) = yaml.safe_load_all((directory / "binding.yaml").read_text())
+        items = config.read_json(self.bundle() / "foundation.json")["items"]
+        kinds = [item["kind"] for item in items]
+        # After the namespace and its accounts: nothing in the namespace runs before the policy does.
+        self.assertEqual(kinds[-2:], ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"])
+        self.assertEqual(items[-2], policy)
+        self.assertEqual(items[-1], binding)
+        self.assertEqual(policy["spec"]["failurePolicy"], "Fail")
+        self.assertEqual(binding["spec"]["validationActions"], ["Deny"])
+        self.assertEqual(binding["spec"]["policyName"], policy["metadata"]["name"])
+        self.assertNotIn("Pod", kinds)
+        self.assertNotIn("Job", kinds)
+        # A selector the rewrite does not know could select more than the one namespace: refused, not kept.
+        with (
+            patch.object(yaml, "safe_load_all", self.widened_binding()),
+            self.assertRaisesRegex(config.BootstrapError, "ADMISSION_BINDING_INVALID"),
+        ):
+            prepare.foundation(ROOT, {"vps": {"namespace": "fresh-cloud", "state_root": "/srv/fresh"}})
+
+    @staticmethod
+    def widened_binding():
+        load = yaml.safe_load_all
+
+        def documents(text):
+            for item in load(text):
+                if item["kind"] == "ValidatingAdmissionPolicyBinding":
+                    item["spec"]["matchResources"]["namespaceSelector"]["matchLabels"]["other"] = "label"
+                yield item
+
+        return documents
 
     def test_bundle_includes_canonical_list_only_observer_discovery_grants(self):
         directory = ROOT / "platform/k3s/observer-discovery"

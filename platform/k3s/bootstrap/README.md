@@ -19,6 +19,10 @@ proto admission validates the configured resource names, images and safe Pod spe
 using its controller identity. RBAC does not independently restrict the names of objects created.
 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) documents this boundary.
 
+The foundation also carries the namespace's [workload admission policy](../admission/README.md), bound to the
+configured namespace by its `kubernetes.io/metadata.name` label: every Pod and Pod template there, the restore Job's
+first, must meet its least-privilege baseline. The installer applies it with the namespace, before any workload.
+
 The cross-namespace discovery grant lives only in `../observer-discovery/`. Bootstrap includes those
 canonical resources. An existing cluster receives them through the protected native Actions plan/apply
 path; the runtime daemon does not apply foundation RBAC. Its separate role grants no Secrets, logs,
@@ -49,7 +53,8 @@ are scheduling metadata, **not filesystem quotas or backups**. These local volum
 new VPS recovery still needs restored state and fresh provider authentication where required.
 [Kubernetes persistent volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) describe the lifecycle.
 
-Namespace, binding subjects and PV claim namespaces must all use the rendered configured namespace.
+Namespace, binding subjects, PV claim namespaces and the admission binding's namespace selector must all use the
+rendered configured namespace.
 Host persistent paths must all use the rendered state root. Secrets stay in
 regular private local input files, never these manifests. Applying a bootstrap directory is not a
 verified release; the final GitHub operation must reach `ready` with actual provenance and admission

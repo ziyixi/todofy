@@ -64,11 +64,15 @@ def foundation(root: Path, profile: dict) -> dict:
     import yaml
 
     items = []
+    # The admission policy and its binding (../admission) come with the namespace, so every Job and Pod an install
+    # creates there, the restore Job first, is admitted under it.
     for name in (
         "namespace.yaml",
         "rbac.yaml",
         "../observer-discovery/rbac.yaml",
         "storage.yaml",
+        "../admission/policy.yaml",
+        "../admission/binding.yaml",
     ):
         items.extend(yaml.safe_load_all((root / "platform/k3s/bootstrap" / name).read_text()))
     namespace = profile["vps"]["namespace"]
@@ -80,6 +84,10 @@ def foundation(root: Path, profile: dict) -> dict:
             item["metadata"]["namespace"] = namespace
         for subject in item.get("subjects", []):
             subject["namespace"] = namespace
+        if item["kind"] == "ValidatingAdmissionPolicyBinding":
+            labels = item["spec"]["matchResources"]["namespaceSelector"]["matchLabels"]
+            require(set(labels) == {"kubernetes.io/metadata.name"}, "ADMISSION_BINDING_INVALID")
+            labels["kubernetes.io/metadata.name"] = namespace
         if item["kind"] == "PersistentVolume":
             item["spec"]["claimRef"]["namespace"] = namespace
             item["spec"]["hostPath"]["path"] = item["spec"]["hostPath"]["path"].replace(
