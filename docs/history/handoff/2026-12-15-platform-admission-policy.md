@@ -1,8 +1,9 @@
 # 平台命名空间的工作负载准入策略
 
 Branch: claude/project-thread-299qaa-admission-policy
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 GitHub 操作 VPS：本文件没有一步要谁在 VPS 上运行什么或在 VPS 会话里查看什么，结果只从 GitHub 与 Fleet 读。
 
@@ -33,10 +34,12 @@ GitHub 操作 VPS：本文件没有一步要谁在 VPS 上运行什么或在 VPS
 - unittest：`platform/tests/admission_policy`、`tools/vps-bootstrap/tests`、`tools/vps-bootstrap/drill/tests`、
   `.github/scripts/test_bazel_ci.py`。
 
-## 待完成（合并前提）
+## 合并前提（合并时已满足）
 
 - 分支 CI：`test_admission`、ruff、类型检查与 Changes 作业的历史检查。
-- 分支上的 Clean VPS drill 全绿，admission 阶段一行（`cases_refused`、`delivery` 等）在 90 分钟内。
+- 分支上的 Clean VPS drill 全绿（2026-12-15，提交 4c6418683，共 239 s）：admission 阶段 21 s，`ready_deployments 3`、
+  `template_pods 11`、`cronjob_pods 2`、`repair_job admitted`、`cases_admitted 16`、`cases_refused 61`、
+  `ephemeral refused`、`delivery applies`；升级桥一项照旧。
 - 节点支持 Strict：生产节点的 K3s 是 `platform/versions.json` 的 pin（v1.37.1+k3s1，自 2026-10 未变；收敛之前 Renovate 的
   K3s 条目暂停，见 `handoff/vps-host-ab-converge.md`），即演练（`ADMISSION_NODE_WITHOUT_STRICT_GROUPS`）证明支持 Strict
   的版本。平台的 Deployment 都是 Recreate，节点不支持时合并后的第一次发布会停下 Newsletter 与发布 daemon，所以合并前
@@ -61,8 +64,7 @@ GitHub 操作 VPS：本文件没有一步要谁在 VPS 上运行什么或在 VPS
 
 ## 合并顺序与上线后检查
 
-- 合并前最后一个提交：本文件移到 `docs/history/handoff/<日期>-platform-admission-policy.md`，并新建
-  `handoff/platform-admission-policy-acceptance.md`（`Branch: none`、`Status: follow-up`、`Area: platform, vps`、
+- 合并前最后一个提交把本文件移到这里，并新建 `handoff/platform-admission-policy-acceptance.md`（`Branch: none`、`Status: follow-up`、`Area: platform, vps`、
   `Check: actions: personal-cloud-reconcile.yml since=<合并次日> branch=main event=schedule min=1`：定时 reconcile 比对
   VPS，有可修复的漂移就失败，到那时两个 CronJob 也已带 Strict 跑过），正文带上下面的检查，没有主机上的步骤。
 - 之后再合并 main 时，若 main 又给平台命名空间加了宿主路径、端口或 claim，同样先放宽并加用例。
