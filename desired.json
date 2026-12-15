@@ -57,8 +57,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "6a572d248ba58629dbeb963d630798edd627950d",
-      "observed": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
+      "desired": "405fe639cfae095d932b8d640387546152447d8d",
+      "observed": "6a572d248ba58629dbeb963d630798edd627950d",
       "state": "due"
     },
     "recall": {
@@ -82,8 +82,8 @@
       "state": "converged"
     },
     "ui": {
-      "desired": "6a572d248ba58629dbeb963d630798edd627950d",
-      "observed": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
+      "desired": "405fe639cfae095d932b8d640387546152447d8d",
+      "observed": "6a572d248ba58629dbeb963d630798edd627950d",
       "state": "due"
     },
     "watch": {
@@ -106,13 +106,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 49662639681,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
-    "source": "6a572d248ba58629dbeb963d630798edd627950d",
-    "tree": "b21df671dae64b9a0f2277fdc57500f88f0c0295"
+    "id": 49671230603,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49671230603",
+    "source": "405fe639cfae095d932b8d640387546152447d8d",
+    "tree": "e37e304d31695e2719652bf41f112ec058bf61c6"
   },
   "holds": [],
-  "run": 49663168713,
+  "run": 49671904687,
   "units": {
     "codex-gateway": {
       "images": {
@@ -196,10 +196,10 @@
       "source": "43ed529dcd5169e80ac08ca288b152eab29b4117"
     },
     "private": {
-      "gitlink": "07d375fc55abcfc594a713032a9bdccbf55dd03b",
+      "gitlink": "79f3e90d3501ddd927e6b3236abf4f4ea096587e",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
-      "source": "6a572d248ba58629dbeb963d630798edd627950d"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49671230603",
+      "source": "405fe639cfae095d932b8d640387546152447d8d"
     },
     "recall": {
       "check": {
@@ -235,8 +235,8 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
-      "source": "6a572d248ba58629dbeb963d630798edd627950d"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49671230603",
+      "source": "405fe639cfae095d932b8d640387546152447d8d"
     },
     "watch": {
       "check": {
