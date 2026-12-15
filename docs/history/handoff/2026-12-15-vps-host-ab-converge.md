@@ -1,10 +1,10 @@
 # 生产主机跑一次宿主组件收敛（由 GitHub 驱动）；之前不批准 VPS host binaries 组和 K3s 条目
 
 Branch: none
-Status: follow-up
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
-Check: owner: once handoff/host-converge-github.md is done and an agent has dispatched Private administration host-arm, glance at Fleet that the host converge is done (PR 8 of that series turns this into a machine probe)
 
 ## 为什么还开着
 
@@ -24,7 +24,7 @@ Check: owner: once handoff/host-converge-github.md is done and an agent has disp
 （`platform/versions.json` 里的 host `cloudflared`，以及不装到任何地方的 `kubectl`），也不得批准组外单列的 K3s 条目
 （`k3s-io/k3s`，每个小版本一条）。一旦合并，observer 镜像带上新的 pin，主机组件比 pin 旧，Fleet 报
 `host_component_outdated`；在第一次收敛之前，这条提醒没有已验证的办法消掉。
-[依赖升级](../docs/dependency-upgrades.md) 那一行写着同样的暂停。这是先后顺序，不是时间窗口。
+[依赖升级](../../dependency-upgrades.md) 那一行写着同样的暂停。这是先后顺序，不是时间窗口。
 
 ## 剩下的步骤
 
@@ -50,9 +50,4 @@ Check: owner: once handoff/host-converge-github.md is done and an agent has disp
      `CONVERGE_MARKER_INVALID`、`RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`。都不手改主机，带着错误码回来修。
 4. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
    `host_component_outdated`；节点状态报告主机已收敛；再跑一次收敛回答 `already_converged`。
-5. 然后删掉 [依赖升级](../docs/dependency-upgrades.md) 那一行的暂停句子，归档本文件。从这时起每周依赖运行可以批准
-   "VPS host binaries" 组与下一个 K3s 小版本条目：新的 K3s pin 由 GitHub 驱动的收敛用对应发布的 bundle 带到主机；新的
-   cloudflared pin 随它的 VPS 发布经升级桥到主机（验收见 `handoff/connector-bridge-acceptance.md`）。收敛让 K3s 一次最多
-   前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答 `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；Renovate
-   把 K3s 移出该组、每个小版本一个 Dashboard 条目（`groupName: null` 加 `separateMultipleMinor`），每周依赖运行一次只批准
-   下一个小版本，收敛后再升下一个；真正的保护是收敛的版本差检查。
+5. 结案完成：已删掉 [依赖升级](../../dependency-upgrades.md) 那一行的暂停句子并归档本文件。生产主机已由 GitHub 驱动完成 `host-arm`（`ARMED`）、首次收敛（`HOST_CONVERGED`）、二次幂等验证（`HOST_ALREADY_CONVERGED`）与 `Personal cloud reconcile` 节点状态核验（`armed=true agent=already_converged`）；Fleet 页面视觉核验由 `handoff/host-converge-reporting-acceptance.md` 跟踪，升级桥后续验收见 `handoff/connector-bridge-acceptance.md`。从这时起每周依赖运行可以批准 "VPS host binaries" 组与下一个 K3s 小版本条目。
