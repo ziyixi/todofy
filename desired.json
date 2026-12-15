@@ -3,8 +3,8 @@
   "convergence": {
     "codex-gateway": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
-      "observed": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
-      "state": "due"
+      "observed": "f1891184ea988664147a41986de6f697d63c45e6",
+      "state": "converged"
     },
     "dashboard": {
       "desired": "182869c92880dfe3305482a7ac979363c99fd28c",
@@ -21,8 +21,8 @@
     },
     "kv-store": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
-      "observed": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
-      "state": "due"
+      "observed": "f1891184ea988664147a41986de6f697d63c45e6",
+      "state": "converged"
     },
     "links": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -56,8 +56,8 @@
     },
     "platform": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
-      "observed": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
-      "state": "due"
+      "observed": "f1891184ea988664147a41986de6f697d63c45e6",
+      "state": "converged"
     },
     "private": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
@@ -131,7 +131,7 @@
     "tree": "afa8b023bf1bfa7decbf17b782ecdf78dcfb3458"
   },
   "holds": [],
-  "run": 49524350025,
+  "run": 49524963980,
   "units": {
     "codex-gateway": {
       "images": {
