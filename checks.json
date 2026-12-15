@@ -5,16 +5,16 @@
       "codex-gateway": "skipped",
       "fleet": "skipped",
       "kv-store": "skipped",
-      "model-router": "skipped",
+      "model-router": "success",
       "newsletter-console": "skipped",
       "platform": "skipped",
       "ui": "success",
-      "website": "skipped"
+      "website": "success"
     },
     "event": "push",
-    "finished_at": "2026-12-15T07:11:42Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49481048154",
-    "source": "56c0c86aab11a21657236e3c795f3bec3ce087b6"
+    "finished_at": "2026-12-15T07:42:22Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49485409855",
+    "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060"
   },
   "ci_pending": {
     "run": "https://github.com/ziyixi/todofy/actions/runs/49489844096",
