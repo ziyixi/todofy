@@ -21,6 +21,7 @@ from ..status_daemon.adapters import baked_source_sha
 from ..status_daemon.config import Configuration, Workload
 from . import connector as host_connector
 from .admission import Admission, AdmissionBusy, AdmissionConflict, AdmissionUnavailable
+from .host_store import StoredIntent
 from .intent import Intent
 from .kubernetes import DependencyUnavailable, Kube
 from .reconcile import Planner
@@ -47,6 +48,20 @@ class Connector(Protocol):
 
     def authenticated(self) -> None: ...
     def step(self, identity: str) -> bool: ...
+
+
+class HostMessenger(Protocol):
+    """The host converge's messenger (host_converge.Messenger)."""
+
+    def authenticated(self) -> None: ...
+    def holding(self) -> bool: ...
+    def step(self) -> bool: ...
+    def set_intent(self, request: api.SetHostIntentRequest) -> pb.HostIntent: ...
+    def start(
+        self, request_id: str, intent_etag: str, release_refusal: Callable[[StoredIntent], str]
+    ) -> pb.HostConverge: ...
+    def view(self) -> pb.HostStatus: ...
+    def close(self) -> None: ...
 
 
 class Rollouts(Protocol):
@@ -118,6 +133,7 @@ class Controller:
         intent: Intent | None = None,
         connector: Connector | None = None,
         ledger: Rollouts | None = None,
+        host: HostMessenger | None = None,
     ) -> None:
         self.config, self.store, self.kube, self.admission, self.renderer = (
             config,
@@ -151,11 +167,15 @@ class Controller:
         self.ledger = ledger
         self.pulled: datetime | None = None
         self.pull_error: str | None = None
+        # The host converge's messenger; without one the host methods are unimplemented and nothing holds releases.
+        self.host = host
 
     def create(self, request: api.CreateReleaseRequest) -> pb.Release:
         selected, body = self._body(request)
         # Under the step lock no release finishes between the comparison and the insert.
         with self.step_lock:
+            if self.host is not None and not self._known(request.release_id):
+                self._refuse_held()
             if request.expected_source_sha is not None and self._base_changed(
                 request.release_id, selected, request.expected_source_sha
             ):
@@ -199,15 +219,30 @@ class Controller:
             "targets": [to_wire(target) for target in sorted(targets, key=lambda target: target.workload_key)],
         }
 
-    def _base_changed(self, identity: str, keys: set[str], expected: str) -> bool:
-        """Whether the selected workloads' deployed source (each one's newest ready release) is not `expected`.
-        A retry of an accepted creation is answered by the store as before, whatever has finished since."""
+    def _known(self, identity: str) -> bool:
+        """Whether the store already accepted this release: a retry of its creation is answered as before."""
         try:
             self.store.get(identity)
-            return False
+            return True
         except RpcError as error:
             if error.code != "NOT_FOUND":
                 raise
+        return False
+
+    def _refuse_held(self) -> None:
+        """HOST_CONVERGE_IN_PROGRESS while a host converge attempt holds releases."""
+        if self.host is not None and self.host.holding():
+            raise _error(
+                "FAILED_PRECONDITION",
+                ErrorReason.HOST_CONVERGE_IN_PROGRESS,
+                "A host converge holds releases until root answers it or its deadline passes.",
+            )
+
+    def _base_changed(self, identity: str, keys: set[str], expected: str) -> bool:
+        """Whether the selected workloads' deployed source (each one's newest ready release) is not `expected`.
+        A retry of an accepted creation is answered by the store as before, whatever has finished since."""
+        if self._known(identity):
+            return False
         deployed = self.store.accepted_targets(keys)
         return len(deployed) != len(keys) or {target["source_sha"] for target in deployed} != {expected}
 
@@ -215,14 +250,60 @@ class Controller:
         return self.release(self.store.get(request.name.split("/", 1)[1]))
 
     def authenticated(self) -> None:
-        """An authenticated machine request reached the daemon: what the connector bridge confirms a new build by."""
+        """An authenticated machine request reached the daemon: what the connector bridge confirms a new build by, and
+        root's host agent the transport before and after a host converge changes the host."""
         if self.connector is not None:
             self.connector.authenticated()
+        if self.host is not None:
+            self.host.authenticated()
 
     def resume(self, request: api.ResumeReleaseRequest) -> pb.Release:
-        record = self.store.resume(request.name.split("/", 1)[1], request.etag, request.request_id)
+        identity = request.name.split("/", 1)[1]
+        with self.step_lock if self.host is not None else contextlib.nullcontext():
+            # A retry of an accepted continuation is answered as before; only a new one waits for a host converge.
+            previous = None
+            if self.host is not None:
+                previous = self.store.resume_receipt(identity, request.etag, request.request_id)
+            if previous is None:
+                self._refuse_held()
+            record = previous or self.store.resume(identity, request.etag, request.request_id)
         self.wake.set()
         return self.release(record)
+
+    def _messenger(self) -> HostMessenger:
+        if self.host is None:
+            raise _error("UNIMPLEMENTED", CommonReason.METHOD_NOT_ALLOWED, "Host converges are not configured.")
+        return self.host
+
+    def set_host_intent(self, request: api.SetHostIntentRequest) -> pb.HostIntent:
+        return self._messenger().set_intent(request)
+
+    def start_host_converge(self, request: api.StartHostConvergeRequest) -> pb.HostConverge:
+        """Under the step lock, so no release starts between the acceptance's checks and its record."""
+        host = self._messenger()
+        with self.step_lock:
+            result = host.start(request.request_id, request.intent_etag, self._release_refusal)
+        self.wake.set()
+        return result
+
+    def host_status(self) -> pb.HostStatus:
+        return self._messenger().view()
+
+    def _release_refusal(self, stored: StoredIntent) -> str:
+        """Why the releases do not let a host converge start: RELEASE_ACTIVE while one is unfinished or the newest is
+        not ready, INTENT_NOT_CURRENT when the newest ready releases of Newsletter and the platform deploy other images
+        than the ones the intent came with ("" when neither)."""
+        latest = self.store.latest()
+        if self.store.active() is not None or (latest is not None and latest.phase != "ready"):
+            return "RELEASE_ACTIVE"
+        wanted = {
+            self.workloads["newsletter"].key: stored.newsletter_digest,
+            self.workloads["personal-cloud"].key: stored.platform_digest,
+        }
+        deployed = {
+            target["workload_key"]: target["image_digest"] for target in self.store.accepted_targets(set(wanted))
+        }
+        return "" if deployed == wanted else "INTENT_NOT_CURRENT"
 
     def plan(self, *, fresh: bool = False) -> pb.ReconcilePlan:
         with self.step_lock:
@@ -238,6 +319,7 @@ class Controller:
             previous = self.store.reconcile_receipt(frozen)
             if previous is not None:
                 return self.release(previous)
+            self._refuse_held()
             plan = self.planner.collect()
             self.plan_cache, self.plan_observed = plan, self.clock().timestamp()
             if plan.state not in {"clean", "repairable"}:
@@ -314,6 +396,8 @@ class Controller:
         self.kube.close()
         if self.ledger is not None:
             self.ledger.close()
+        if self.host is not None:
+            self.host.close()
 
     def _run(self) -> None:
         while not self.stop.is_set():
@@ -412,12 +496,29 @@ class Controller:
         return True
 
     def step(self) -> bool:
+        hosted = self._host_step()
+        return self._release_step() or hosted
+
+    def _host_step(self) -> bool:
+        """The host converge attempt's next step, outside the step lock (a bundle fetch takes a while): releases wait
+        for it through the hold, never through the lock."""
+        if self.host is None or self.stop.is_set():
+            return False
+        try:
+            return self.host.step()
+        except Exception:  # noqa: BLE001 — the messenger reports its own failures; the releases' step still runs.
+            return False
+
+    def _release_step(self) -> bool:
         entries = None if self.stop.is_set() else self._read_ledger()
         with self.step_lock:
             if self.stop.is_set():
                 return False
             record = self.store.active()
             if record is None:
+                if self.host is not None and self.host.holding():
+                    # No continuation or pull starts while a host converge holds releases.
+                    return False
                 return self._continue_stopped() or (entries is not None and self._pull(entries))
             try:
                 return self._step(record)

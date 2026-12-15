@@ -57,6 +57,8 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
    成功且 `vps-bundle-<SHA>` 的 attestation 能核对，`Verify the signed bundle` 的注解是 notice、码 `VERIFIED`，三个 job
    都没有超时取消，之后 Deploy 照常钉住 `platform`；不符就在 PR 7 里一起修。
 6. **守护进程 RPC。** `SetHostIntent`、`StartHostConverge`，以及 `GetNodeStatus.host`（收敛与升级助手的最新答复）。
+   （已合入，归档 `docs/history/handoff/2026-12-15-host-daemon-rpc.md`；验收见
+   `handoff/host-daemon-rpc-acceptance.md`。）
 7. **工作流接线。** 收敛 job 与 VPS 发布同在 `vps-production` 并发组；它运行时私有发布通道延后。
 8. **报告。** observer、Fleet 与 Home 报告主机收敛的状态与结果。
 9. **`host-arm` 操作。** Private administration 新增 `host-arm`，第一次启用主机 agent。同一 PR 把

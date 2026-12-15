@@ -12,15 +12,18 @@ tunnel). Then:
    have admitted every workload above (the release daemon's upgrade bridge mounts among them), refuse the crafted
    cases and take a later policy as a release delivers it, under the release identity's field manager
    (admission_drill.py);
-5. installing again must change nothing (`already_initialized`);
+5. installing again must change nothing (`already_initialized`), and the release daemon, whose pod started before
+   any converge, must find only the host-converge parent kubelet created for it and answer unarmed (daemon_host.py);
 6. the host converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
-   then change nothing (pre_ab_host.py);
+   then change nothing (pre_ab_host.py), taking the parent kubelet created as its own;
 7. root's host agent (host_agent_drill.py), installed by that converge with the drill's trust policy and nothing
    enabled, must arm the host, converge a bundle one sequence later once the drill, standing in for the release daemon,
    echoed its nonces before and after the change, replay a repeated request, refuse a bundle below its floor and answer
    HOST_BUSY while the shared host lock is held; each request is signed by this job's own GitHub OIDC token for the
-   drill's trust policy (agent_inputs.py and the workflow's token step);
+   drill's trust policy (agent_inputs.py and the workflow's token step); then the release daemon must read the armed
+   host through its read-only mount, refuse a start by its releases without writing a request, and keep the layout
+   across a restart of its pod (daemon_host.py);
 8. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
    standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
    gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
@@ -69,6 +72,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import admission_drill
 import connector_bridge
+import daemon_host
 import fake_router
 import fake_storage
 import host_agent_drill
@@ -421,6 +425,11 @@ def diagnostics(namespace: str) -> None:
         print("::endgroup::", flush=True)
 
 
+def restart_kubectl(*args: str) -> subprocess.CompletedProcess:
+    """kubectl for the daemon's restart: its answer, with time for the rollout's own wait."""
+    return kubectl(*args, timeout=daemon_host.RESTART_TIMEOUT + 60, check=False)
+
+
 def run_kubectl(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
     """kubectl for the admission phase: its answer whatever it is (a refusal is an answer there)."""
     return subprocess.run([*KUBECTL, *args], input=stdin, capture_output=True, timeout=120, check=False)
@@ -488,10 +497,14 @@ def drill(work: Path, source_bundle: Path, agent_inputs: Path) -> dict:
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
         phases.log("reinstall", {"bootstrap": "already_initialized"})
+        # The release daemon started first: kubelet made the host-converge parent the converge below must take.
+        release_token = json.loads(credentials.read_text())["platform_env"]["PLATFORM_DEPLOY_TOKEN"]
+        phases.log("daemon_host_unarmed", daemon_host.unarmed(release_token))
         phases.log("pre_ab_converge", converge_drill(bundle))
         # Before the bridge's case: its builds rise above the bundle's connector pin, which the agent's converge, like
         # any converge, then refuses.
         phases.log("host_agent", host_agent_drill.drill(agent_inputs))
+        phases.log("daemon_host_armed", daemon_host.armed(release_token, restart_kubectl, namespace))
         slot_a_placeholder()
         phases.log("connector_upgrade_bridge", connector_bridge.drill(bundle, DROP_IN))
     except BaseException:
@@ -524,6 +537,7 @@ def main() -> int:
         DrillError,
         pre_ab_host.ConvergeDrillError,
         host_agent_drill.HostAgentDrillError,
+        daemon_host.DaemonHostDrillError,
         admission_drill.AdmissionDrillError,
         connector_bridge.BridgeDrillError,
     ) as error:

@@ -459,6 +459,42 @@ class API(unittest.TestCase):
             )
             self.assertNotIn("private", failed.text)
 
+    def test_the_host_view_is_opt_in_and_authorized_before_any_read(self):
+        service = Service(self.cache, ("newsletter",))
+        host = pb.HostStatus(armed=False)
+        seen = []
+
+        def answer(headers):
+            seen.append(headers.get("Authorization"))
+            if headers.get("Authorization") != "Bearer synthetic-machine":
+                raise RpcError("UNAUTHENTICATED", "UNAUTHORIZED", "Release machine authentication is required.")
+            return host
+
+        # A daemon that serves no host view says so; the default view never has one.
+        with self.assertRaises(RpcError) as error:
+            service.get("/api/v1/nodeStatus?view=host")
+        self.assertEqual(error.exception.code, "UNIMPLEMENTED")
+        service.host = answer
+        self.assertIsNone(service.get("/api/v1/nodeStatus").host)
+        self.assertEqual(seen, [])
+        reads = self.reads
+        with self.assertRaises(RpcError) as error:
+            service.get("/api/v1/nodeStatus?view=host", {"Authorization": "Bearer wrong"})
+        self.assertEqual((error.exception.code, self.reads), ("UNAUTHENTICATED", reads))
+        status = service.get("/api/v1/nodeStatus?view=host", {"Authorization": "Bearer synthetic-machine"})
+        self.assertEqual(status.host, host)
+        for invalid in ("/api/v1/nodeStatus?view=full", "/api/v1/nodeStatus?view=host&view=host"):
+            with self.assertRaises(RpcError) as error:
+                service.get(invalid, {"Authorization": "Bearer synthetic-machine"})
+            self.assertEqual(error.exception.code, "INVALID_ARGUMENT")
+        with TestClient(create_app(service, None)) as client:
+            plain = client.get("/api/v1/nodeStatus")
+            self.assertNotIn("host", plain.json())
+            hosted = client.get("/api/v1/nodeStatus?view=host", headers={"Authorization": "Bearer synthetic-machine"})
+            self.assertEqual((hosted.status_code, hosted.json()["host"]), (200, {"armed": False}))
+            refused = client.get("/api/v1/nodeStatus?view=host")
+            self.assertEqual(refused.status_code, 401)
+
     def test_daemon_entrypoint_validates_config_and_serves(self):
         config = Configuration("vps", "personal-cloud", (CONFIG,), "example/project")
         router = Mock(summary=Mock(), plan=Mock())

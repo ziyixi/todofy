@@ -31,3 +31,10 @@ restart = ["codex-gateway", "newsletter"]
 # is unfinished; it creates the newest one it has not seen. Deploy also sends each one directly, so this is the path
 # that converges when that call cannot reach the VPS.
 poll_seconds = 120
+
+[host_converge]
+# Whether the daemon starts host converge attempts (contracts/host-converge-v1): StartHostConverge carries the intent
+# GitHub signed to root's host agent and holds releases until root answers (src/personal_cloud/deployment/
+# host_converge.py, README "Host converge"). false refuses every new attempt with HOST_CONVERGE_DISABLED; one already
+# started still ends as it would. A host nobody armed answers UNARMED either way.
+enabled = true

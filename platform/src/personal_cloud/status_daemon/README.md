@@ -19,15 +19,21 @@ Status. Unknown workload aliases and invalid queries fail before provider reads.
   specs and annotations cannot supply actual identity. Missing generation remains absent.
 - `server.py`: FastAPI/Uvicorn transport, thirty-second snapshot cache, sixty-second maximum fallback
   age, generated read API and deployment router hook. Blocking reads/controller calls run in the
-  framework thread pool. Release summary is read fresh outside the snapshot cache. Automatic OpenAPI
-  and documentation routes are disabled; shared protobuf bindings remain the sole API schema.
+  framework thread pool. Release summary is read fresh outside the snapshot cache. GetNodeStatus's
+  opt-in `view=host` adds the host converge's view through the deployment router, which authorizes the
+  release credential before any read ([deployment README](../deployment/README.md#host-converge)).
+  Automatic OpenAPI and documentation routes are disabled; shared protobuf bindings remain the sole API
+  schema.
 
 The server listens on container port 8080. Status reads require the private ClusterIP transport or
-the host's loopback port 18765. Actions uses the release API through Cloudflare Access and an independent release credential,
+the host's loopback port 18765; the one exception is `GET /api/v1/nodeStatus?view=host`, which also
+needs the release credential (and counts as the authenticated machine request root's echo waits for).
+Actions uses the release API through Cloudflare Access and an independent release credential,
 without a kubeconfig, SSH key or Kubernetes token. The deployment router authorizes POST requests
 before FastAPI consumes their body stream. Bodies are bounded to 16 KiB and five seconds; the shared
 JSON decoder runs only after authentication. Uvicorn shutdown closes the controller and SDK clients
-through the application lifespan. Status and release authorization remain separate; the operations prefix
+through the application lifespan. Status and release authorization remain separate, but for that host
+view, which only the release credential reads; the operations prefix
 `/api/ops/` has its own credential and handler ([deployment README](../deployment/README.md#operations-channel)).
 
 `PLATFORM_RUNTIME_CONFIG` selects `/etc/personal-cloud/runtime.json` by default:

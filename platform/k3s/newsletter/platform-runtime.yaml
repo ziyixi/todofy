@@ -112,6 +112,13 @@ spec:
             - name: connector-status
               mountPath: /run/personal-cloud/connector-upgrade/status
               readOnly: true
+            # Root's host agent (deployment/host_converge.py, contracts/host-converge-v1): the daemon writes only in
+            # request/, which it owns; status/ is root's, and the daemon reads it only through the read-only mount.
+            - name: host-converge
+              mountPath: /run/personal-cloud/host-converge
+            - name: host-converge
+              mountPath: /run/personal-cloud/host-converge-ro
+              readOnly: true
       volumes:
         - name: config
           configMap:
@@ -128,6 +135,13 @@ spec:
         - name: connector-status
           hostPath:
             path: /var/lib/personal-cloud/connector-upgrade/status
+            type: DirectoryOrCreate
+        # The parent, never its children: a parent kubelet creates (root's, 0755) is the one the host's converge
+        # creates, while children kubelet created would have the wrong owners and stop it. The daemon starts before
+        # or after the converge, or on a host without one, and answers UNARMED until root's marker is there.
+        - name: host-converge
+          hostPath:
+            path: /var/lib/personal-cloud/host-converge
             type: DirectoryOrCreate
 ---
 apiVersion: v1

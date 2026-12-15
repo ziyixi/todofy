@@ -19,6 +19,7 @@ INTENT = Intent(
     drain_stale_seconds=300,
     drain_restart=("codex-gateway", "newsletter"),
     rollout_poll_seconds=120,
+    host_converge=True,
 )
 DECLARED = Path(__file__).resolve().parents[2] / "intent.toml"
 
@@ -26,6 +27,13 @@ DECLARED = Path(__file__).resolve().parents[2] / "intent.toml"
 class DeclaredIntent(unittest.TestCase):
     def test_the_declared_file_is_the_intent_the_image_bakes(self):
         self.assertEqual(intent.parse(DECLARED.read_text()), INTENT)
+
+    def test_host_converges_switch_off_only_by_declaration(self):
+        text = DECLARED.read_text()
+        self.assertFalse(intent.parse(text.replace("enabled = true", "enabled = false", 1)).host_converge)
+        without = text[: text.index("[host_converge]")]
+        with self.assertRaisesRegex(ValueError, "^invalid_intent$"):
+            intent.parse(without)
 
     def test_anything_but_the_exact_shape_is_refused(self):
         text = DECLARED.read_text()
@@ -51,6 +59,11 @@ class DeclaredIntent(unittest.TestCase):
             ("[rollout]", "[pull]"),
             ("[rollout]", "[rollout]\nurl = 'https://example.invalid'"),
             ("version = 1", "version = "),
+            ("enabled = true", "enabled = 1"),
+            ("enabled = true", 'enabled = "true"'),
+            ("enabled = true\n", ""),
+            ("[host_converge]", "[host]"),
+            ("enabled = true", "enabled = true\nwait_seconds = 60"),
         ):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "^invalid_intent$"):
                 intent.parse(text.replace(*change, 1))

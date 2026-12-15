@@ -10,6 +10,7 @@ py_library(
         "admission_drill.py",
         "clean_host.py",
         "connector_bridge.py",
+        "daemon_host.py",
         "fake_router.py",
         "fake_storage.py",
         "host_agent_drill.py",
@@ -69,6 +70,7 @@ py_binary(
 test_suite(
     name = "check",
     tests = [
+        "//tools/vps-bootstrap/drill/tests:test_daemon_host",
         "//tools/vps-bootstrap/drill/tests:test_drill",
         "//tools/vps-bootstrap/drill/tests:test_host_agent_drill",
     ],

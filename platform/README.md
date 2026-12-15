@@ -33,7 +33,7 @@ deliveries.
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations, signed operations channel |
+| `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations, signed operations channel, the messenger to root's host agent ([Host converge](src/personal_cloud/deployment/README.md#host-converge)) |
 | `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
 | `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the release ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
@@ -48,6 +48,11 @@ Newsletter, the daemon, the Codex gateway and the [KV store](../kv-store/README.
 the release's source SHA and are promoted from the exact tested image tar; deployment uses registry digests. The daemon Deployment and observer
 CronJob use the same platform image. No application executable or Python dependencies are installed on
 the host. If k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
+
+The daemon is also the release side of root's host agent ([host-converge-v1](../contracts/host-converge-v1/README.md)):
+it stores the intent GitHub signed and, on an armed host with its releases settled, hands it with its bundle to root
+through a directory it owns, holding releases until root answers; `GetNodeStatus?view=host` reports the result. It
+mounts the host's host-converge directory whole, so the pod starts whether or not a converge laid it out.
 
 The Codex gateway has its own one-target release path. It does not change Newsletter admission or
 its daily trigger, and it is the only Pod that mounts the existing Codex login volume.

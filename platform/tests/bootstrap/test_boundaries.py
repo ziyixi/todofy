@@ -147,12 +147,12 @@ class BootstrapBoundaries(unittest.TestCase):
         standalone = yaml.safe_load((ROOT / "k3s/kv-store-storage/pvc.yaml").read_text())
         self.assertEqual(standalone, kv_claim)
 
-    def test_release_daemon_mounts_only_the_connector_bridge_s_two_host_directories(self):
+    def test_release_daemon_mounts_only_the_connector_bridge_and_the_host_converge_directories(self):
         documents = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/platform-runtime.yaml").read_text()))
         deployment = next(item for item in documents if item["kind"] == "Deployment")
         pod = deployment["spec"]["template"]["spec"]
-        # The host's request directory belongs to this user (tools/vps-bootstrap/cluster.py DAEMON_UID); fsGroup never
-        # changes a hostPath's owner, so the host creates it with its owner.
+        # The host's request directories belong to this user (tools/vps-bootstrap/cluster.py DAEMON_UID, the host
+        # converge's layout); fsGroup never changes a hostPath's owner, so the host creates them with their owners.
         self.assertEqual((pod["securityContext"]["runAsUser"], pod["securityContext"]["runAsGroup"]), (10001, 10001))
         self.assertNotIn("hostNetwork", pod)
         self.assertNotIn("hostPID", pod)
@@ -164,20 +164,33 @@ class BootstrapBoundaries(unittest.TestCase):
             {
                 "connector-request": {"path": control + "request", "type": "DirectoryOrCreate"},
                 "connector-status": {"path": control + "status", "type": "DirectoryOrCreate"},
+                # The parent alone: kubelet may create it (root's, 0755, as the converge's layout has it), never a
+                # child of the wrong owner that would stop the converge (contracts/host-converge-v1 "Files").
+                "host-converge": {"path": "/var/lib/personal-cloud/host-converge", "type": "DirectoryOrCreate"},
             },
         )
-        mounts = {item["name"]: item for item in pod["containers"][0]["volumeMounts"]}
+        mounts = [item for item in pod["containers"][0]["volumeMounts"] if item["name"] in host_paths]
         self.assertEqual(
-            mounts["connector-request"],
-            {"name": "connector-request", "mountPath": "/run/personal-cloud/connector-upgrade/request"},
+            mounts,
+            [
+                {"name": "connector-request", "mountPath": "/run/personal-cloud/connector-upgrade/request"},
+                {
+                    "name": "connector-status",
+                    "mountPath": "/run/personal-cloud/connector-upgrade/status",
+                    "readOnly": True,
+                },
+                {"name": "host-converge", "mountPath": "/run/personal-cloud/host-converge"},
+                {"name": "host-converge", "mountPath": "/run/personal-cloud/host-converge-ro", "readOnly": True},
+            ],
         )
-        self.assertEqual(
-            mounts["connector-status"],
-            {"name": "connector-status", "mountPath": "/run/personal-cloud/connector-upgrade/status", "readOnly": True},
-        )
+        # The daemon's code reads root's status only through the read-only mount, and writes only in request/.
+        source = (ROOT / "src/personal_cloud/deployment/host_converge.py").read_text()
+        self.assertIn('Path("/run/personal-cloud/host-converge/request")', source)
+        self.assertIn('Path("/run/personal-cloud/host-converge-ro/status")', source)
         # Never root's state (the history and the run), the slots, or the platform volume's own directory.
-        for mount in mounts.values():
+        for mount in pod["containers"][0]["volumeMounts"]:
             self.assertFalse(mount["mountPath"].startswith("/var/lib/personal-cloud/"))
+            self.assertNotIn("subPath", mount)
 
     def test_observer_cronjob_uses_image_and_only_fixed_nonroot_metadata_mounts(self):
         values = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
