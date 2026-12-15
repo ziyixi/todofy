@@ -103,7 +103,9 @@ def load_bundle(directory: str | Path) -> dict:
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
-    require(isinstance(files, dict) and 10 <= len(files) <= 40, "BUNDLE_FILES_INVALID")
+    # The installer's modules, the units, the pins and, since host-converge-v1, the host agent with its units, trust
+    # policy, sequence and arm baseline: well under the cap, which only bounds what the installer reads.
+    require(isinstance(files, dict) and 10 <= len(files) <= 64, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
             isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_@.-]+", relative),

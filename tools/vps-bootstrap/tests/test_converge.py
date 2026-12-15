@@ -1,5 +1,6 @@
 """The owner converge on a synthetic host: temporary files, a simulated systemd and K3s, no system operations."""
 
+import argparse
 import contextlib
 import fcntl
 import hashlib
@@ -18,9 +19,11 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import binaries
+import bundle_agent
 import cluster
 import connector_health
 import converge
+import converge_agent
 import host
 import node_address
 import observer_policy
@@ -57,8 +60,64 @@ def sha(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def pinned_bundle(path: Path, k3s: bytes, connector: bytes) -> Path:
-    """A prepared bundle whose versions.json pins these synthetic builds, with its manifest checksum updated."""
+# The host agent a bundle carries here: a synthetic build (converge_agent.command answers its selftest), the real
+# units, a production policy of the profile's repository, and the sequence these tests' bundles share.
+AGENT = b"synthetic host agent\n"
+AGENT_UNITS = ROOT / "tools/vps-bootstrap/host-agent/units"
+REPOSITORY_ID = "123456789"
+SEQUENCE = 4242
+SELFTEST_OK = b'{"code":"SELFTEST_OK","protocol":"host-converge-v1","revision":1}\n'
+
+
+def with_agent(path: Path, *, agent: bytes = AGENT, sequence: int = SEQUENCE, kind: str = "production") -> Path:
+    """The bundle with the host agent's files (bundle_agent.add_agent, as prepare writes them), listed in its
+    manifest; files a call before wrote are replaced."""
+    manifest = json.loads((path / "manifest.json").read_text())
+    inputs = path.parent / (path.name + "-agent-inputs")
+    shutil.rmtree(inputs, ignore_errors=True)
+    inputs.mkdir()
+    (inputs / "host-agent").write_bytes(agent)
+    repository = manifest["profile"]["repository"]
+    if kind == "drill":
+        policy = bundle_agent.render_policy(
+            kind,
+            repository=repository,
+            repository_id=REPOSITORY_ID,
+            epoch=1,
+            ref="refs/heads/drill",
+            event_names=("workflow_dispatch",),
+        )
+    else:
+        policy = bundle_agent.render_policy(kind, repository=repository, repository_id=REPOSITORY_ID, epoch=1)
+    (inputs / "trust-policy.json").write_bytes(bundle_agent.encode(policy))
+    for name in bundle_agent.FILES:
+        (path / name).unlink(missing_ok=True)
+    bundle_agent.add_agent(
+        path,
+        agent=inputs / "host-agent",
+        units=AGENT_UNITS,
+        policy=inputs / "trust-policy.json",
+        sequence=sequence,
+        sha=SHA,
+        repository=repository,
+    )
+    for name in bundle_agent.FILES:
+        manifest["files"][name] = sha((path / name).read_bytes())
+    (path / "manifest.json").write_text(json.dumps(manifest))
+    return path
+
+
+def pinned_bundle(
+    path: Path,
+    k3s: bytes,
+    connector: bytes,
+    *,
+    agent: bytes = AGENT,
+    sequence: int = SEQUENCE,
+    kind: str = "production",
+) -> Path:
+    """A prepared bundle whose versions.json pins these synthetic builds, with its manifest checksum updated, carrying
+    the host agent (with_agent)."""
     prepare.prepare(ROOT, SHA, IMAGES, path)
     versions = json.loads((path / "versions.json").read_text())
     versions["k3s"] = {"version": KUBELET[k3s], "linux_amd64_sha256": sha(k3s)}
@@ -67,7 +126,20 @@ def pinned_bundle(path: Path, k3s: bytes, connector: bytes) -> Path:
     manifest = json.loads((path / "manifest.json").read_text())
     manifest["files"]["versions.json"] = sha((path / "versions.json").read_bytes())
     (path / "manifest.json").write_text(json.dumps(manifest))
-    return path
+    return with_agent(path, agent=agent, sequence=sequence, kind=kind)
+
+
+def owner_args(*, rollback: bool, installed_bundle: Path | None, bundle: Path | None) -> argparse.Namespace:
+    """The owner's form of converge's arguments, as converge.arguments parses them."""
+    return argparse.Namespace(
+        rollback=rollback,
+        installed_bundle=installed_bundle,
+        bundle=bundle,
+        arm=None,
+        intent=None,
+        lock_fd=None,
+        echo_fd=None,
+    )
 
 
 def with_units(path: Path, extra: bytes, names: tuple[str, ...]) -> Path:
@@ -260,7 +332,10 @@ class Systemd:
         return [call for call in self.calls if call[0] in MUTATING]
 
 
-class Converge(unittest.TestCase):
+class Harness(unittest.TestCase):
+    """A synthetic host, its simulated systemd and K3s, and converge's environment; test_converge_agent and
+    test_converge_v2 build on it too."""
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -280,6 +355,11 @@ class Converge(unittest.TestCase):
         self.policy_failing: set[int] = set()
         self.policy_calls = 0
         self.clock = Clock()
+        # Whether the host already runs the bundle's agent (common_host), and each selftest the run asked for.
+        self.agent_installed = True
+        self.selftests: list[tuple[str, bytes]] = []
+        self.failing_agents: set[bytes] = set()
+        self.failing_paths: set[str] = set()
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.paths()
@@ -303,6 +383,12 @@ class Converge(unittest.TestCase):
             (host, "HOST_LOCK", self.root / "var/lib/personal-cloud/host.lock"),
             # The lock file's owner as the run's fstat reads it: this test's user stands in for root.
             (host, "LOCK_UID", os.getuid()),
+            (converge_agent, "CONTROL", self.root / "var/lib/personal-cloud/host-converge"),
+            # Root and the release daemon's user and group, as the agent's files and directories are owned: this test's.
+            (converge_agent, "ROOT_UID", os.getuid()),
+            (converge_agent, "ROOT_GID", os.getgid()),
+            (converge_agent, "DAEMON_UID", os.getuid()),
+            (converge_agent, "DAEMON_GID", os.getgid()),
         ):
             self.stack.enter_context(patch.object(target, name, value))
 
@@ -325,6 +411,18 @@ class Converge(unittest.TestCase):
         for name, path, mode in node_address.k3s_files():
             if name in converge.K3S_FILES:
                 self.write(path, (self.installed / "units" / name).read_bytes(), mode)
+        if self.agent_installed:
+            self.agent_host(self.bundle)
+
+    def agent_host(self, bundle: Path) -> None:
+        """The host agent as an arm or converge put it in place from `bundle`: its directories, files and record."""
+        for path, _, _, mode in converge_agent.layout():
+            path.mkdir(parents=True, exist_ok=True)
+            path.chmod(mode)
+        for name, (source, _, mode) in converge_agent.COMPONENTS.items():
+            self.write(converge_agent.destination(name), (bundle / source).read_bytes(), mode)
+        agent = converge_agent.bundled(bundle, config.load_bundle(bundle))
+        self.write(converge_agent.installed_path(), bundle_agent.encode(agent.record()), 0o600)
 
     def pre_ab_host(self, *, k3s: bytes = OLD_K3S, connector: bytes = OLD_CONNECTOR) -> Systemd:
         """A host installed before the slots: one connector unit running the compatibility copy."""
@@ -444,6 +542,7 @@ class Converge(unittest.TestCase):
                 (converge.node_address, "supported", lambda: None),
                 (converge.recover, "accepted_release", lambda profile, public: {}),
                 (converge, "command", self.fake),
+                (converge_agent, "command", self.agent_command),
                 (binaries.urllib.request, "build_opener", lambda *handlers: self.opener()),
                 (connector_health, "wait_slot_healthy", self.healthy),
                 (node_address, "api_ready", lambda: True),
@@ -460,12 +559,28 @@ class Converge(unittest.TestCase):
                 stack.enter_context(patch.object(target, name, value))
             yield
 
+    def agent_command(self, argv, *, data=None, timeout=60, check=True):
+        """converge_agent's programs: systemctl (the simulated systemd) and the agent's selftest, which a build in
+        failing_agents fails."""
+        if argv[0] == runner.SYSTEMCTL:
+            return self.fake(argv, data=data, timeout=timeout, check=check)
+        if argv[1:3] != ["selftest", "--policy"] or len(argv) != 4:
+            raise AssertionError(argv)
+        build = Path(argv[0]).read_bytes()
+        self.selftests.append((argv[0], build))
+        if build in self.failing_agents or argv[0] in self.failing_paths:
+            return CompletedProcess(argv, 1, b'{"code":"SELFTEST_LAYOUT_INVALID","protocol":"host-converge-v1"}\n', b"")
+        return CompletedProcess(argv, 0, SELFTEST_OK, b"")
+
     def run_converge(self) -> dict[str, object]:
         with self.environment():
             return converge.converge(self.installed, self.bundle)
 
-    # Tests -------------------------------------------------------------------------------------------------------
+    def reset_host(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
 
+
+class Converge(Harness):
     # The upgrade bridge ---------------------------------------------------------------------------------------------
 
     def test_a_host_installed_before_the_bridge_moves_to_it_without_a_slot_switch(self):
@@ -487,6 +602,7 @@ class Converge(unittest.TestCase):
                 "connector": "current",
                 "k3s": "current",
                 "observer_policy": "current",
+                "agent": "current",
             },
         )
         root = self.connector.parent
@@ -619,7 +735,7 @@ class Converge(unittest.TestCase):
                 else:
                     self.assertEqual(raised.exception.remaining, [WATCH])
                     with self.environment(), patch.object(converge, "converge", side_effect=raised.exception):
-                        result = converge.outcome(Mock(rollback=False, installed_bundle=None, bundle=None))
+                        result = converge.outcome(owner_args(rollback=False, installed_bundle=None, bundle=None))
                     self.assertEqual((result["status"], result["remaining"]), ("failed", [WATCH]))
 
     # The shared host lock and the fixed environment ----------------------------------------------------------------
@@ -650,7 +766,7 @@ class Converge(unittest.TestCase):
         self.assertFalse(host.HOST_LOCK.exists())
         free: list[bool] = []
         self.fake.after[("stop", WATCH)] = lambda: free.append(self.lock_takable())
-        args = Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
+        args = owner_args(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
         with self.environment():
             result = converge.outcome(args)
             owners = [call.args[1:] for call in os.fchown.call_args_list]
@@ -667,7 +783,7 @@ class Converge(unittest.TestCase):
             host.ensure_host_lock()
         original = self.fingerprint()
         for rollback in (False, True):
-            args = Mock(rollback=rollback, installed_bundle=self.installed, bundle=self.bundle)
+            args = owner_args(rollback=rollback, installed_bundle=self.installed, bundle=self.bundle)
             with self.subTest(rollback=rollback), self.environment(), self.lock_held():
                 result = converge.outcome(args)
             self.assertEqual(
@@ -679,7 +795,7 @@ class Converge(unittest.TestCase):
         host.HOST_LOCK.unlink()
         host.HOST_LOCK.mkdir()
         with self.environment():
-            result = converge.outcome(Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle))
+            result = converge.outcome(owner_args(rollback=False, installed_bundle=self.installed, bundle=self.bundle))
         self.assertEqual((result["status"], result["error_code"]), ("refused", "HOST_LOCK_INVALID"))
         self.assertEqual(self.fake.calls, [])
 
@@ -863,6 +979,7 @@ class Converge(unittest.TestCase):
                 "connector": "replaced",
                 "k3s": "replaced",
                 "observer_policy": "current",
+                "agent": "current",
             },
         )
         root = self.connector.parent
@@ -938,9 +1055,6 @@ class Converge(unittest.TestCase):
                 self.assertEqual(self.fingerprint(), before)
                 self.assertEqual(self.fake.mutations(), [])
                 self.assertEqual(self.opened, [])
-
-    def reset_host(self) -> None:
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def test_ab_host_on_an_older_connector_switches_through_the_other_slot(self):
         self.ab_host(connector=OLD_CONNECTOR)
@@ -1471,7 +1585,7 @@ class Converge(unittest.TestCase):
         del marker["cloudflared-platform-upgrade.service"]
         self.write(recover.CONVERGE_MARKER, json.dumps(marker).encode(), 0o600)
         with self.environment():
-            earlier = converge.earlier_builds(self.installed)
+            earlier = converge.earlier_builds(converge.install_builds(self.installed))
         self.assertEqual(set(earlier), set(converge.RECORDED))
         self.assertEqual(earlier["k3s"], {sha(OLD_K3S), sha(NEW_K3S)})
         self.assertEqual(
@@ -1765,6 +1879,10 @@ class Converge(unittest.TestCase):
                 "k3s": sha(NEW_K3S),
                 "cloudflared": sha(NEW_CONNECTOR),
                 **{name: sha((cluster.SYSTEMD / name).read_bytes()) for name in cluster.SLOT_UNITS},
+                # The bundle's place in main's order, which the host agent's arm reads as its floor.
+                "epoch": 1,
+                "sequence": SEQUENCE,
+                "source_sha": SHA,
             },
         )
         self.assertEqual(recover.CONVERGE_MARKER.stat().st_mode & 0o777, 0o600)
@@ -1830,7 +1948,7 @@ class Converge(unittest.TestCase):
 
     def test_outcomes_name_what_happened_to_the_host(self):
         self.ab_host()
-        args = Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
+        args = owner_args(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
         for error, expected in (
             (converge.Undone("CONVERGE_SLOT_READY_NOT_200", []), {"status": "rolled_back"}),
             (

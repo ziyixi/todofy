@@ -361,3 +361,58 @@ class CurrentRecovery(unittest.TestCase):
             recover.host_services(self.bundle, other)
         write.assert_not_called()
         command.assert_not_called()
+
+
+class ConvergeMarker(unittest.TestCase):
+    """The converge marker: its builds (converge_record) and, from a sequenced bundle on, its point (converge_point)."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.marker = Path(temporary.name).resolve() / "personal-cloud-converge.json"
+        patcher = patch.object(recover, "CONVERGE_MARKER", self.marker)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.builds = {"schema_version": 1, "bundle_sha256": "d" * 64, "k3s": "e" * 64, "cloudflared": "f" * 64}
+        self.point = {"epoch": 1, "sequence": 4242, "source_sha": "9" * 40}
+
+    def written(self, value: object) -> None:
+        self.marker.write_text(json.dumps(value))
+        self.marker.chmod(0o600)
+
+    def root_owned(self):
+        original = Path.stat
+
+        def stat(path, *, follow_symlinks=True):
+            values = list(original(path, follow_symlinks=follow_symlinks))
+            values[4] = 0
+            return os.stat_result(values)
+
+        return patch.object(Path, "stat", stat)
+
+    def test_the_point_is_no_build_and_reads_back_as_written(self):
+        with self.root_owned():
+            self.assertEqual((recover.converge_record(), recover.converge_point()), ({}, None))
+            self.written(self.builds)
+            self.assertEqual(recover.converge_point(), None)
+            self.written({**self.builds, **self.point})
+            self.assertEqual(
+                recover.converge_record(), {key: self.builds[key] for key in self.builds if key != "schema_version"}
+            )
+            self.assertEqual(recover.converge_point(), self.point)
+
+    def test_a_point_that_is_not_all_three_valid_keys_is_refused(self):
+        for name, point in (
+            ("partial", {"epoch": 1, "sequence": 4242}),
+            ("zero_sequence", {**self.point, "sequence": 0}),
+            ("boolean_epoch", {**self.point, "epoch": True}),
+            ("string_sequence", {**self.point, "sequence": "4242"}),
+            ("over_safe_integer", {**self.point, "sequence": 2**53}),
+            ("uppercase_commit", {**self.point, "source_sha": "A" * 40}),
+            ("short_commit", {**self.point, "source_sha": "9" * 39}),
+        ):
+            with self.subTest(name), self.root_owned():
+                self.written({**self.builds, **point})
+                for read in (recover.converge_record, recover.converge_point):
+                    with self.assertRaisesRegex(config.BootstrapError, "CONVERGE_MARKER_INVALID"):
+                        read()
