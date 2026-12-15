@@ -4,33 +4,33 @@
     "deploy_jobs": {
       "codex-gateway": "skipped",
       "dashboard": "skipped",
-      "fleet": "success",
+      "fleet": "skipped",
       "kv-store": "skipped",
       "links": "success",
       "mail-hero": "success",
-      "mailsort": "skipped",
-      "model-router": "skipped",
+      "mailsort": "success",
+      "model-router": "success",
       "newsletter-console": "success",
       "personal-mcp": "success",
       "platform": "skipped",
       "recall": "success",
-      "storage": "skipped",
+      "storage": "success",
       "tasks": "success",
-      "todofy": "skipped",
+      "todofy": "success",
       "ui": "success",
       "watch": "success",
       "website": "success",
       "website-relay": "success"
     },
     "event": "push",
-    "finished_at": "2026-12-15T04:12:44Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49454602357",
-    "source": "e5cc07180daad3f0c46e7fd7949dd5308335113c"
+    "finished_at": "2026-12-15T04:52:39Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49461128781",
+    "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536"
   },
   "ci_pending": {
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49465777745",
-    "source": "7896f6a7120d4c9f0aeaa1c5cea1118b795f1d36",
-    "started_at": "2026-12-15T04:47:11Z"
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49466420063",
+    "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+    "started_at": "2026-12-15T04:52:09Z"
   },
   "format": "deploy-state-v1",
   "infra_apply": {
