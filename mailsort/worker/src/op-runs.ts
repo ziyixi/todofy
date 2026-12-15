@@ -50,7 +50,6 @@ import {
   type BackupNowFacts,
   type JobHost,
   type OperationFacts,
-  type OpHost,
   type RunOpInput,
 } from '@ziyixi/ops-kit';
 import type { Store } from './store.ts';
@@ -125,15 +124,6 @@ export interface BackupNowHost extends JobHost<BackupNowFacts> {
   setMode(mode: ModeName, now: number): boolean;
 }
 
-/** A mode operation's host: the owner's mode, as UpdateSettings writes it; a run that finds it already set changes
- * nothing. */
-function modeHost(host: BackupNowHost, name: ModeName): OpHost {
-  return {
-    refusal: (request) => modeRefusal(request, host.ceiling()),
-    start: (_request, now) => ({ changed: host.setMode(name, now) ? 1 : 0 }),
-  };
-}
-
 /**
  * The run ledger in MailsortState's SQLite (`op_runs`, store.ts), @ziyixi/ops-kit's OpLedger over mailsort's three
  * operations: `run` (runOp; throws InvalidInput, or LedgerFull when the ledger holds as many runs of the new one's kind
@@ -142,14 +132,19 @@ function modeHost(host: BackupNowHost, name: ModeName): OpHost {
  */
 export class OpRunStore extends OpLedger {
   constructor(store: Store, transact: <T>(fn: () => T) => T, host: BackupNowHost) {
+    const mode = (name: ModeName) => ({
+      refusal: (request: RunOpInput) => modeRefusal(request, host.ceiling()),
+      // The owner's mode, as UpdateSettings writes it; a run that finds it already set changes nothing.
+      start: (_request: RunOpInput, now: number) => ({ changed: host.setMode(name, now) ? 1 : 0 }),
+    });
     super({
       sql: store,
       transact,
       failureCode: 'backup_failed',
       hosts: {
         backup_now: jobOpHost(host, backupNowRefusal),
-        mode_off: modeHost(host, 'off'),
-        mode_live: modeHost(host, 'live'),
+        mode_off: mode('off'),
+        mode_live: mode('live'),
       },
     });
   }
