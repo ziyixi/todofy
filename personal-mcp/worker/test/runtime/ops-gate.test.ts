@@ -35,6 +35,7 @@ const SERVICE_TOKEN = 'synthetic-agent-client.access';
 const MAIN_TOOLS = [
   'action_notice_confirm',
   'action_notice_get',
+  'cloud_app_status',
   'cloud_status',
   'connection_status',
   'day_brief',
