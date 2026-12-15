@@ -82,17 +82,29 @@ and requires the checkout's changed list and whole diff to have the plan's diges
 --keep-going`. An empty plan is `has_work=false`: the matrix jobs are skipped and the drill's gate passes, so Home does
 not report a failure for a rebuild no test reads.
 
+After the group's tests, `run.py` reads their build events and prints, for tests that executed in this run (not
+cached), each bound a test recorded with `tools/workerd-cpu`'s `assertBelow` (`TEST_BOUND`, or `TEST_BOUND_NEAR` from
+90% of the bound) and each test attempt that took 90% of its Bazel timeout (`TEST_NEAR_TIMEOUT`). The lines are the
+weekly [CI health](../../../docs/ci-health.md) run's evidence of a test near its limit (the `TEST_BOUND` lines fold
+into a `Measured bounds` log group); they never fail the job, which exits with Bazel's status.
+
 Caches are written only by `main` pushes. Planning analyzes the whole graph, so it alone saves the downloaded
-repositories that every job restores. That entry (about 2.4 GB) is keyed by the lockfiles alone, so `main` uploads it
-again only when a lockfile changes; a new download that leaves every lockfile unchanged comes from the network until
-then. Each check family saves its action cache after `run.py` stops Bazel and trims it to 1.5 GiB, least recently used
+repositories that every job restores. That entry is keyed by the lockfiles alone, so `main` uploads it again only when
+a lockfile changes; a new download that leaves every lockfile unchanged comes from the network until then. The saving
+push runs `repository_cache.py start` right after the restore, which drops Bazel's extracted copies (the repository
+contents cache under `contents/`), so planning reads every archive it needs and Bazel refreshes its modification time;
+`repository_cache.py prune` then removes every archive older than the start and the copies extracted meanwhile, and
+logs `REPOSITORY_CACHE_PRUNE kept=… removed=…` with sizes. The entry holds only the current archives (about 2.2 GB in a local
+whole-graph fetch, against 5.2 GB with copies and older versions on 2026-12-15); each job extracts what it uses, which took about as
+long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download). Each check family saves its action cache after `run.py` stops Bazel and trims it to 1.5 GiB, least recently used
 first. Those keys carry the revision so the entries stay current: every family that runs on a `main` push uploads a new
 entry, the 10 GB quota fills within a few pushes, and GitHub evicts the least recently used entries. Superseded entries
 of busy families go first, but a family that has not run for several pushes can also lose its entry and then starts cold
 once. Branch, artifact and private jobs only restore. Artifact jobs restore just the repositories: their stamped builds
 took 30 to 90 seconds without action cache hits, far less than the check groups. Restore keys prefer the same lockfiles
 and fall back to the newest entry for the platform, so a dependency change starts warm instead of downloading every
-repository again. Downloaded repositories are not trimmed: if their entry grows large, change the key prefix once.
+repository again. Private jobs restore a public action cache under its saved path (an entry's version includes the
+path, so a restore under another path never matched) and move it to an ephemeral directory.
 
 ```sh
 python3 -m unittest discover -s tools/bazel/ci
@@ -128,7 +140,8 @@ prints only a fixed code when it fails.
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
 gitlink; either prints one line, or a fixed code when it fails.
 
-`private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory into one
+`private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory (or a passing
+test step: the failed attempts of a test that passed only on a retry) into one
 file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes
 the directory and prints only a fixed line or code; the job uploads that file. The private repository's
 `ci/failure_logs.py` opens it.
@@ -208,6 +221,18 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   passes `plan.py --fast-lane`: the same full-scope document, written without any Bazel command and refused unless
   empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
   an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
+- Incremental branch plans. On a branch push the same baseline step outputs `verified_ancestor`: the nearest of the
+  push's first `INCREMENTAL_COMMITS` (4) first-parent ancestors that are not on `origin/main` whose code tree has a
+  green branch run (`green_branch_runs`) with a push plan of that tree. It logs one line, `INCREMENTAL ancestor=<sha>
+  run=<id>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`, `NO_GREEN_ANCESTOR`,
+  `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app` or
+  resumed release): Target Determinator compares that commit with this one too, and only the leaves affected since
+  both the base and that commit run; the selector names the commit. A leaf unchanged since that commit was checked
+  green by its run, or by the run that run built on; one unchanged since the base is main's to check, as on any branch
+  run. Releases, recipes and `main_always` leaves keep the full selection, so main's `full` and `partial` reuse of
+  this run stay sound (`partial` drops only the leaves this run checked). A failed comparison prints
+  `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
+  reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every

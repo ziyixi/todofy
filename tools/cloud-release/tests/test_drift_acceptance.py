@@ -703,7 +703,7 @@ class DriftAcceptance(unittest.TestCase):
         }
         with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
             record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
-        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,)])
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,), (30,), (30,)])
         self.assertEqual(len(fixture.deployments), recorded)
 
     def test_a_new_version_that_answers_404_is_read_again_before_it_fails(self):
@@ -730,7 +730,7 @@ class DriftAcceptance(unittest.TestCase):
             self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"),
         ):
             record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
-        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,)])
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,), (30,), (30,)])
         self.assertEqual(len(fixture.deployments), recorded)
 
     def test_bad_physical_readback_cannot_create_a_successful_deployment(self):
