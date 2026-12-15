@@ -7,6 +7,8 @@ import {
   DATE_PANEL_TIMES,
   DETAILS_PROPERTIES,
   DIALOG,
+  GTD_METRICS,
+  GTD_METRIC_TITLES,
   NOTICE_MS,
   PLANNING_ROWS,
   STEP_ROWS,
@@ -29,6 +31,7 @@ interface UiFixture {
   clock: { cases: { datetime: string; zone: string; expect: string }[] };
   minutes: { cases: { minutes: number; expect: string }[] };
   mailReceived: { now: string; zone: string; cases: { received: string; expect: string }[] };
+  gtdMetrics: Record<'overview' | 'completion' | 'time', string[]> & { titles: Record<string, string> };
 }
 const ui = JSON.parse(readFileSync(join(import.meta.dirname, '../../parity/fixtures/ui.json'), 'utf8')) as UiFixture;
 
@@ -73,4 +76,10 @@ it('writes when a mail came as the fixture says', () => {
     const seconds = Date.parse(item.received) / 1000;
     expect(mailReceivedLabel(seconds, new Date(now), zone), item.received).toBe(item.expect);
   }
+});
+
+it('lists the GTD metric strips as the fixture says', () => {
+  const { titles, overview, completion, time } = ui.gtdMetrics;
+  expect(GTD_METRICS).toEqual({ overview, completion, time });
+  expect(GTD_METRIC_TITLES).toEqual(titles);
 });

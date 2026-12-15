@@ -125,3 +125,34 @@ export function mailReceivedLabel(seconds: number, now: Date, timeZone?: string)
     timeZone,
   });
 }
+
+// ui: gtd/metrics
+export type GtdView = 'overview' | 'completion' | 'time';
+export type GtdMetric =
+  | 'planned-tasks'
+  | 'planned-steps'
+  | 'tasks-completed'
+  | 'steps-completed'
+  | 'routines'
+  | 'recorded'
+  | 'routine-time'
+  | 'work'
+  | 'personal';
+
+/** The GTD metric strip of each view, in order, and each figure's title (Mac UiSpec.gtdMetrics). */
+export const GTD_METRICS: Record<GtdView, readonly GtdMetric[]> = {
+  overview: ['planned-tasks', 'planned-steps', 'tasks-completed', 'steps-completed', 'routines'],
+  completion: ['tasks-completed', 'steps-completed', 'routines'],
+  time: ['recorded', 'routine-time', 'work', 'personal'],
+};
+export const GTD_METRIC_TITLES: Record<GtdMetric, string> = {
+  'planned-tasks': 'Planned tasks',
+  'planned-steps': 'Planned steps',
+  'tasks-completed': 'Tasks completed',
+  'steps-completed': 'Steps completed',
+  routines: 'Routines',
+  recorded: 'Recorded',
+  'routine-time': 'Routines',
+  work: 'Work',
+  personal: 'Personal',
+};

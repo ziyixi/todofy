@@ -37,6 +37,19 @@ public enum UiSpec {
     public static let datePanelShortcuts = ["today", "tomorrow", "this-weekend", "next-week", "no-date"]
     public static let datePanelTimes = ["09:00", "12:00", "14:00", "18:00"]
 
+    // ui: gtd/metrics
+    /// The GTD metric strip of each view, in order, and each figure's title.
+    public static let gtdMetrics: [String: [String]] = [
+        "overview": ["planned-tasks", "planned-steps", "tasks-completed", "steps-completed", "routines"],
+        "completion": ["tasks-completed", "steps-completed", "routines"],
+        "time": ["recorded", "routine-time", "work", "personal"],
+    ]
+    public static let gtdMetricTitles = [
+        "planned-tasks": "Planned tasks", "planned-steps": "Planned steps", "tasks-completed": "Tasks completed",
+        "steps-completed": "Steps completed", "routines": "Routines", "recorded": "Recorded", "routine-time": "Routines",
+        "work": "Work", "personal": "Personal",
+    ]
+
     public enum Place: Sendable { case row, field }
 
     public enum DateTone: String, Sendable { case overdue, today, tomorrow, later, quiet }

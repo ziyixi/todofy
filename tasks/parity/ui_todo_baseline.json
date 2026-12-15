@@ -4,7 +4,6 @@
   "goals/results:web",
   "goals/support:web",
   "goals/year:web",
-  "gtd/metrics:web",
   "plan/bets:web",
   "plan/cards:web",
   "plan/toolbar:web",

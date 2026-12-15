@@ -84,5 +84,22 @@
       { "received": "2026-01-02T20:00:00Z", "expect": "Jan 2" },
       { "received": "2025-12-31T20:00:00Z", "expect": "Dec 31, 2025" }
     ]
+  },
+  "gtdMetrics": {
+    "about": "The GTD metric strip of each view, in order, and each figure's title.",
+    "overview": ["planned-tasks", "planned-steps", "tasks-completed", "steps-completed", "routines"],
+    "completion": ["tasks-completed", "steps-completed", "routines"],
+    "time": ["recorded", "routine-time", "work", "personal"],
+    "titles": {
+      "planned-tasks": "Planned tasks",
+      "planned-steps": "Planned steps",
+      "tasks-completed": "Tasks completed",
+      "steps-completed": "Steps completed",
+      "routines": "Routines",
+      "recorded": "Recorded",
+      "routine-time": "Routines",
+      "work": "Work",
+      "personal": "Personal"
+    }
   }
 }

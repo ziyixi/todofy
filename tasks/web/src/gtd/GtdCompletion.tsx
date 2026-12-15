@@ -70,7 +70,7 @@ export function GtdOverview({ report, period, onOpenTask }: ReportProps) {
   const total = report.recordedSeconds;
   return (
     <>
-      <CompletionMetrics report={report} time />
+      <CompletionMetrics report={report} view="overview" />
       <div className="gtd-columns">
         <section>
           <div className="gtd-section-heading">
@@ -136,7 +136,7 @@ export function GtdCompletion({ report, period, onOpenTask }: ReportProps) {
   );
   return (
     <>
-      <CompletionMetrics report={report} />
+      <CompletionMetrics report={report} view="completion" />
       <div className="gtd-columns gtd-completion-columns">
         <section>
           <div className="gtd-section-heading">

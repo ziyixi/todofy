@@ -946,6 +946,7 @@ js_library(
     srcs = [":gtd/GtdMetrics.tsx"],
     deps = [
         ":src__gtd__model",
+        ":src__ui-spec",
         "//proto/tasks/ui/v1:ts",
     ],
 )
@@ -982,6 +983,7 @@ js_library(
         ":gtd/gtd-time.css",
     ],
     deps = [
+        ":src__gtd__GtdMetrics",
         ":src__gtd__model",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",

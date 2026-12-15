@@ -474,9 +474,7 @@ mac = ["tasks/mac/Sources/TasksApp/Planning/GtdPage.swift"]
 
 [[screen.element]]
 id = "metrics"
-title = "The metric strip: Planned tasks, Planned steps n of m, completions, Routines"
-todo = "web"
-why = "the web says Committed Tasks and Scheduled Steps"
+title = "The metric strip in a card, per view (fixture gtdMetrics); planned counts n of m with a bar when any, a dash with no plan history"
 
 [[screen.element]]
 id = "progress"

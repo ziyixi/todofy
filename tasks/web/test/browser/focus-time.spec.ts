@@ -256,7 +256,7 @@ test('Focus statistics open GTD Time, and its calendar returns to editable daily
   await expect(page.getByRole('tab', { name: 'Time', exact: true })).toHaveAttribute('aria-selected', 'true');
   const stats = page.locator('dl[aria-label="Recorded time totals"]');
   const totals = stats.locator(':scope > div > dd:first-of-type');
-  await expect(totals).toHaveText(['1h 5m', '45m', '20m']);
+  await expect(totals).toHaveText(['1h 5m', '0m', '45m', '20m']);
   const bars = page.locator('.gtd-time .gtd-time-bars > button');
   await expect(bars).toHaveCount(7);
   await expect(bars.first()).toHaveAccessibleName(/^Sun,/u);

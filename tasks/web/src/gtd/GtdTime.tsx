@@ -4,6 +4,7 @@ import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { addDays, displayedTitle, formattedMinutes, planningWeekStart, monthStart } from '@ziyixi/planning-ui/domain';
 import { readableDate, shortDay } from '@ziyixi/planning-ui/PlanningCalendar';
 import { loggedTime as recordedTime, type GtdPeriod } from './model';
+import { MetricStrip } from './GtdMetrics';
 import './gtd-time.css';
 
 type ReportDay = GtdReport['days'][number];
@@ -41,27 +42,7 @@ export function GtdTime({
         : '';
   return (
     <div className="gtd-time">
-      <dl className="gtd-time-metrics" aria-label="Recorded time totals">
-        <div>
-          <dt>Recorded time</dt>
-          <dd>{recordedTime(report.recordedSeconds)}</dd>
-          <dd className="gtd-time-metric-note">Tracked time only.</dd>
-        </div>
-        <div>
-          <dt>Work</dt>
-          <dd>{recordedTime(report.workSeconds)}</dd>
-        </div>
-        <div>
-          <dt>Personal</dt>
-          <dd>{recordedTime(report.personalSeconds)}</dd>
-        </div>
-        {report.unassignedSeconds > 0 && (
-          <div>
-            <dt>Unassigned</dt>
-            <dd>{recordedTime(report.unassignedSeconds)}</dd>
-          </div>
-        )}
-      </dl>
+      <MetricStrip report={report} view="time" />
       <div className="gtd-time-content">
         <section className="gtd-time-chart" aria-labelledby={chartHeading}>
           <div className="gtd-time-heading">

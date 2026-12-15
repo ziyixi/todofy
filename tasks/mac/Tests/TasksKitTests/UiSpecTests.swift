@@ -74,4 +74,13 @@ final class UiSpecTests: XCTestCase {
             XCTAssertEqual(UiSpec.mailReceived(received, now: now, zone: zone), item["expect"] as? String)
         }
     }
+
+    func testGtdMetrics() throws {
+        let ui = try fixture()
+        let gtd = try XCTUnwrap(ui["gtdMetrics"] as? [String: Any])
+        for view in ["overview", "completion", "time"] {
+            XCTAssertEqual(UiSpec.gtdMetrics[view], gtd[view] as? [String], view)
+        }
+        XCTAssertEqual(UiSpec.gtdMetricTitles, gtd["titles"] as? [String: String])
+    }
 }
