@@ -187,8 +187,8 @@ class VpsHostWorkflow(unittest.TestCase):
             self.seconds(PUBLISHER, "PUSH_DEADLINE_SECONDS"), int(publish["timeout-minutes"]) * 60 - ROOM_SECONDS
         )
         minutes = [int(job["timeout-minutes"]) for job in (publish, self.jobs["intent"], self.jobs["converge"])]
+        # docs/ci-cd.md states this sum ("at most 29 minutes"); the docs audit, not this test, reads the docs.
         self.assertEqual(sum(minutes), 29)
-        self.assertIn("at most 29 minutes", (REPO / "docs/ci-cd.md").read_text())
 
     def test_no_value_reaches_a_shell_and_nothing_is_masked_or_secret(self):
         for name, job in self.jobs.items():
