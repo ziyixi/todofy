@@ -101,11 +101,25 @@ unittest_test(
     ],
 )
 
+# The private splits against Home's path semantics: the shared cases beside Home's guardrails tests.
+unittest_test(
+    name = "test_fix_splits",
+    srcs = ["test_fix_splits.py"],
+    data = ["//dashboard/worker/test:guarded_path_cases"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_fix_splits"],
+    deps = ["//tools/service-catalog:fix_splits"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_catalog",
         ":test_completeness",
+        ":test_fix_splits",
         ":test_inventory",
         ":test_rebuild_order",
     ],

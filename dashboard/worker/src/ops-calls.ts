@@ -5,8 +5,10 @@
  *
  * - The wire's inputs (checked by the entrypoint with their schema) become the guardrails' own inputs, field for field:
  *   a fix plan's texts are marked agent_authored here, and a decision or a command takes exactly its kind's fields (any
- *   other is `invalid_input`, as the guardrails answer a malformed write). Every answer is checked against its schema
- *   before it leaves (a bug throws, never a wrong answer).
+ *   other is `invalid_input`, as the guardrails answer a malformed write). The agent's item event names the field that
+ *   does not fit its kind instead (agentEventOf: `reason_missing`, `reason_not_allowed`, `plan_missing`,
+ *   `plan_not_allowed`). Every answer is checked against its schema before it leaves (a bug throws, never a wrong
+ *   answer).
  * - The brief (items/brief.ts): the open items and the audit window without Home's self-test item, the guardrails'
  *   changes and health, Home's last tick, the brief's own previous reads (recorded by this read, its only write) and the
  *   headline: the usage line that runs out first at its recent rate (usage-history.ts headlineOf; not connected before
@@ -381,6 +383,24 @@ function ownerDecision(given: W.DecideRequest['decision']): OwnerDecision | null
   return decision;
 }
 
+/** Why an agent event's fields do not fit its kind: the field it lacks, or the one it may not carry. */
+type EventFieldsCode = 'reason_missing' | 'reason_not_allowed' | 'plan_missing' | 'plan_not_allowed';
+
+/**
+ * The guardrails' event of the agent's `given` one, or why its fields do not fit its kind: a harmless verdict takes a
+ * reason and no plan, an escalation a plan and no reason, every other kind neither.
+ */
+function agentEventOf(given: W.AgentEvent): AgentEvent | EventFieldsCode {
+  const { kind, reason, plan } = given;
+  if (kind === 'harmless') {
+    if (plan !== undefined) return 'plan_not_allowed';
+    return reason === undefined ? 'reason_missing' : { kind, reason };
+  }
+  if (reason !== undefined) return 'reason_not_allowed';
+  if (kind === 'escalate') return plan === undefined ? 'plan_missing' : { kind, plan: draftOf(plan) };
+  return plan === undefined ? { kind } : 'plan_not_allowed';
+}
+
 /** A refusal's shared fields. */
 const refusal = (outcome: Refused): { ok: false; code: string; home_path: string | null } => ({
   ok: false,
@@ -533,20 +553,9 @@ export class OpsCalls {
   }
 
   private async write(input: W.WriteItemRequest, now: number): Promise<W.WriteItemResponse> {
-    const { kind } = input.event;
-    const event: AgentEvent | null =
-      kind === 'harmless'
-        ? input.event.reason === undefined || input.event.plan !== undefined
-          ? null
-          : { kind, reason: input.event.reason }
-        : kind === 'escalate'
-          ? input.event.plan === undefined || input.event.reason !== undefined
-            ? null
-            : { kind, plan: draftOf(input.event.plan) }
-          : input.event.plan !== undefined || input.event.reason !== undefined
-            ? null
-            : { kind };
-    if (event === null) return answer(WriteItemResponseSchema, { ...malformed, item: null });
+    const event = agentEventOf(input.event);
+    if (typeof event === 'string')
+      return answer(WriteItemResponseSchema, { ok: false, code: event, home_path: null, item: null });
     const outcome = await this.deps.guardrails.update(
       'ops',
       {
