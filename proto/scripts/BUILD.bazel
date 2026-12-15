@@ -40,6 +40,10 @@ py_test(
     ],
     legacy_create_init = False,
     main = "//proto/tools:bazel_selftest.py",
+    # The 76 cases ran one after another for a median of about 220 s on CI (up to 460 s), the slowest Python test
+    # whenever a change reached the proto tooling; four shards share the runner's cores (rules-selftest.sh deals the
+    # cases).
+    shard_count = 4,
     deps = [
         "//proto/tools:breaking_rules",
         "@python_deps//pyyaml",

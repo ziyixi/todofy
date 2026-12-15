@@ -6,7 +6,8 @@ the private application's newest release (environment `private`), main's newest 
 Infra auto apply runs, and the live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and
 this job compares with config/github-variables.toml.
 
-`--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed.
+`--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed,
+and carries over the Deploy workflow's `desired.json` (desired.py) unchanged.
 The workflow's own token makes that commit, and its pushes start no workflow, so recording never loops. Without it the
 job only reads and prints (every branch run). Output is fixed codes, counts and public identifiers; a provider failure
 prints its code only (tools/cloud-release/api.py). Exit 1: a variable differs from the file (after publishing);
@@ -59,12 +60,17 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 ENV_PREFIX = "DEPLOY_STATE_VAR_"
+# The files the Deploy workflow writes (desired.py); a record of what runs carries them over unchanged.
+DESIRED_FILES = frozenset({"desired.json"})
 README = """# deploy-state
 
-The observed production state of this repository, written only by the Deploy state workflow
-(`.github/workflows/deploy-state.yml`, `tools/deploy-state/` on `main`). Desired state is `main`; this branch says what
-runs. Each commit is one change of what runs; nothing else writes here and nothing is built from here.
+Production state of this repository, written only by two workflows (`tools/deploy-state/` on `main`): what runs, by
+Deploy state (`.github/workflows/deploy-state.yml`), and what should run, by Deploy (`.github/workflows/deploy.yml`).
+The hand-written desired state is `main` (`config/deploy.toml` names who releases and the holds). Each commit is one
+change of either side; nothing else writes here and nothing is built from here.
 
+- `desired.json` (Deploy): the commit each release unit should run, folded from main's green CI runs and the holds,
+  and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
   and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
@@ -165,7 +171,7 @@ def units(root: Path = ROOT) -> list[str]:
     return sorted(set(release_units(root)) | set(VPS_UNITS))
 
 
-def _list(api: Reader, path: str, key: str | None = None) -> list[dict]:
+def read_list(api: Reader, path: str, key: str | None = None) -> list[dict]:
     value = api.call(path)
     if key is not None:
         value = value.get(key) if isinstance(value, dict) else None
@@ -219,11 +225,11 @@ def release(api: Reader, repository: str, unit: str) -> dict:
     """One unit's running release: its newest verified receipt, and a newer unverified one when there is one."""
     base = "/repos/" + repository + "/deployments"
     task = "website-release" if unit == WEBSITE else "deploy:" + unit
-    records = _list(api, base + "?environment=production&task=" + task + "&per_page=" + str(RECEIPTS))
+    records = read_list(api, base + "?environment=production&task=" + task + "&per_page=" + str(RECEIPTS))
     receipts = [record for record in records if _receipt(unit, record)]
     pending = None
     for record in receipts[:STATUS_READS]:
-        statuses = _list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10")
+        statuses = read_list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10")
         verified = _verified(statuses)
         if verified is None:
             pending = pending or {
@@ -245,10 +251,10 @@ def release(api: Reader, repository: str, unit: str) -> dict:
 def private_release(api: Reader, repository: str) -> dict:
     """The private application's newest successful release: the source commit only (its payload stays out)."""
     base = "/repos/" + repository + "/deployments"
-    for record in _list(api, base + "?environment=private&per_page=" + str(STATUS_READS)):
+    for record in read_list(api, base + "?environment=private&per_page=" + str(STATUS_READS)):
         if type(record.get("id")) is not int or not SHA.fullmatch(str(record.get("sha"))):
             raise StateError("GITHUB_DEPLOYMENT_INVALID")
-        verified = _verified(_list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10"))
+        verified = _verified(read_list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10"))
         if verified is not None:
             return {"kind": "private", "source": record["sha"], "verified_at": verified.get("created_at")}
     return {"kind": "private", "state": "none"}
@@ -272,12 +278,12 @@ def _run(run: dict) -> dict:
 
 def _runs(api: Reader, repository: str, workflow: str, status: str, page: int = RUN_PAGE) -> list[dict]:
     path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
-    return _list(api, path, "workflow_runs")
+    return read_list(api, path, "workflow_runs")
 
 
 def deploy_jobs(api: Reader, repository: str, run: dict, known: set[str]) -> dict[str, str]:
     """Each release unit's deploy job conclusion in one CI run (skipped: the run did not release it)."""
-    jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
+    jobs = read_list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
     found: dict[str, str] = {}
     for job in jobs:
         match = DEPLOY_JOB.fullmatch(str(job.get("name", "")))
@@ -296,7 +302,7 @@ def pending_ci(api: Reader, repository: str, decided: dict | None) -> dict | Non
     """main's newest CI run still running that is newer than the newest decided one: what is converging now."""
     path = f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&per_page={PENDING_PAGE}"
     newest = (decided or {}).get("id", 0)
-    for run in _list(api, path, "workflow_runs"):
+    for run in read_list(api, path, "workflow_runs"):
         if run.get("status") != "completed" and isinstance(run.get("id"), int) and run["id"] > newest:
             return {"source": run.get("head_sha"), "started_at": run.get("run_started_at"), "run": run.get("html_url")}
     return None
@@ -322,7 +328,7 @@ def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
         if run.get("conclusion") in decided
     ]
     for run in judged[:JOB_READS]:
-        jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
+        jobs = read_list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
         named = {job.get("name"): job.get("conclusion") for job in jobs}
         if named.get(INFRA_RESULT) in decided and not any(_superseded(job) for job in jobs):
             # comparison: the comparison job's own conclusion; a failure there (main moved on, an API error) means the
@@ -357,7 +363,7 @@ def blob_sha(content: str) -> str:
     return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data, usedforsecurity=False).hexdigest()
 
 
-def _head(api: Writer, repository: str) -> tuple[str | None, dict[str, str]]:
+def branch_head(api: Reader, repository: str) -> tuple[str | None, dict[str, str]]:
     """The branch's commit and its files' blob identities, or (None, {}) before the first record."""
     try:
         ref = api.call(f"/repos/{repository}/git/ref/heads/{BRANCH}")
@@ -372,20 +378,21 @@ def _head(api: Writer, repository: str) -> tuple[str | None, dict[str, str]]:
     tree_sha = tree.get("tree", {}).get("sha") if isinstance(tree, dict) else None
     if not isinstance(tree_sha, str) or not SHA.fullmatch(tree_sha):
         raise StateError("DEPLOY_STATE_TREE_INVALID")
-    entries = _list(api, f"/repos/{repository}/git/trees/{tree_sha}?recursive=1", "tree")
+    entries = read_list(api, f"/repos/{repository}/git/trees/{tree_sha}?recursive=1", "tree")
     return commit, {str(entry.get("path")): str(entry.get("sha")) for entry in entries if entry.get("type") == "blob"}
 
 
-def _commit(api: Writer, repository: str, files: dict[str, str], message: str, parent: str | None) -> str:
+def _commit(
+    api: Writer, repository: str, files: dict[str, str], message: str, parent: str | None, *, kept: dict[str, str]
+) -> str:
+    """One commit whose tree is `files` (by content) and `kept` (another writer's files, by blob identity)."""
+    entries = [
+        {"path": path, "mode": "100644", "type": "blob", "content": content} for path, content in files.items()
+    ] + [{"path": path, "mode": "100644", "type": "blob", "sha": sha} for path, sha in kept.items()]
     tree = api.call(
         f"/repos/{repository}/git/trees",
         method="POST",
-        body={
-            "tree": [
-                {"path": path, "mode": "100644", "type": "blob", "content": content}
-                for path, content in sorted(files.items())
-            ]
-        },
+        body={"tree": sorted(entries, key=lambda entry: entry["path"])},
     )
     tree_sha = tree.get("sha") if isinstance(tree, dict) else None
     commit = api.call(
@@ -407,16 +414,26 @@ def _commit(api: Writer, repository: str, files: dict[str, str], message: str, p
     return commit_sha
 
 
-def publish(api: Writer, repository: str, files: dict[str, str], message: str, attempts: int = 3) -> str | None:
-    """Commit `files` as the branch's whole tree; None when it already holds exactly them.
+def publish(
+    api: Writer,
+    repository: str,
+    files: dict[str, str],
+    message: str,
+    attempts: int = 3,
+    *,
+    keep: frozenset[str] = frozenset(),
+) -> str | None:
+    """Commit `files` and, of the branch's other files, those `keep` names (another writer's: DESIRED_FILES for this
+    job) as the branch's whole tree; None when it already holds exactly that.
 
     A concurrent writer's commit (a 422 on the fast-forward-only ref update) is read again and retried."""
     for attempt in range(attempts):
-        parent, held = _head(api, repository)
-        if held == {path: blob_sha(content) for path, content in files.items()}:
+        parent, held = branch_head(api, repository)
+        kept = {path: sha for path, sha in held.items() if path in keep and path not in files}
+        if held == {path: blob_sha(content) for path, content in files.items()} | kept:
             return None
         try:
-            return _commit(api, repository, files, message, parent)
+            return _commit(api, repository, files, message, parent, kept=kept)
         except ReleaseError as error:
             if http_status(error) != 422 or attempt == attempts - 1:
                 raise
@@ -468,7 +485,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
         if arguments.publish:
             source = environ.get("GITHUB_SHA", "")
             message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"
-            commit = publish(api, repository, files, message)
+            commit = publish(api, repository, files, message, keep=DESIRED_FILES)
             print("DEPLOY_STATE_PUBLISHED " + commit if commit else "DEPLOY_STATE_UNCHANGED", flush=True)
     except (StateError, ReleaseError) as error:
         print("DEPLOY_STATE_ERROR " + str(error), flush=True)
