@@ -47,10 +47,41 @@ Area: platform, vps
    `fleet/README.md`、`dashboard/web/src/lib/alert-guidance.ts` 的处理建议、`docs/dependency-upgrades.md`、
    `docs/architecture.md`、`platform/systemd/README.md`、部署 README（新检查点）、drill README、合同 README。
 
+### 评审后的修正
+
+8. **候选只由新构建回答健康门。** 助手开始前先腾空目标槽位：它的单元还在跑（被打断的旧运行留下的候选）而活动槽位也在跑时
+   先停掉它，活动槽位没跑时答 `failed`/`TARGET_SLOT_RUNNING`、什么都不动；候选改用 `restart` 启动，所以旧进程不能替新
+   构建过门。合同的 `failed` 行与规则 4 写明，Go 测试用“进程记住启动时的二进制”的假主机证明。
+9. **收敛与助手协调。** 助手在跑时收敛直接拒绝（`CONVERGE_UPGRADE_HELPER_RUNNING`，主机不变）；动 connector 前先停
+   `.path`、`reset-failed` 两个单元（解开启动上限），检查之后才起来的助手让这次收敛回滚；把助手留下的 pending 运行置空
+   （保留尝试次数与最近答复，否则下次运行会把收敛放好的槽位换回去），删掉槽位里的 `cloudflared.previous` 与
+   `.cloudflared.download`；另一个槽位还在跑或已启用时停掉。这些文件都进 `changed_files`，失败时原样放回。`run.json` 的
+   形状写进合同，新增 fixture `run-pending.json`、`run-settled.json`，Go 测试证明置空后的状态让下次运行什么都不动。
+10. **恢复认可升级桥提交过的构建。** connector 既不是 bundle 的也不是安装时的，就读 root 的已提交历史
+    （`state/committed.json`，root 所有、0600 才算），其中每个构建都可接受；不是 root 的 0600 文件或不合合同形状时不认任何
+    构建。README 的 “Recovery boundaries” 写明。
+11. **daemon 少催。** 同一请求最多重写两次（`MAX_NUDGES`），助手对读不了的请求或自己的状态答 `refused`/`failed`（不带
+    `request_id`）时不再重写；重启后的 daemon 不再重写同一请求。两个连续发布最多启动助手六次，不超过单元的启动上限。
+    超过上限时 `.path` 变 `failed`，此后发布不换 connector，Fleet 的 `host_component_outdated` 在下一次报告时提示；
+    恢复是收敛或 `systemctl reset-failed` 两个单元再启动 `.path`（README 与 `prepare.py` 的注释写明）。
+12. **演练不再撞启动上限。** 每个触发助手的用例开始前 `reset-failed`（同时清零启动计数）并确认 `.path` 在跑；新增第 7 项
+    故意撞上限：上限内的启动都有答复，下一次被拒（`start-limit-hit`）、`.path` 变 `failed`、没有答复，`reset-failed`
+    加启动 `.path` 后恢复。离线测试用带启动上限的假 systemd 跑这一项，并核对每个用例都从清零的计数开始。
+13. **小项。** `prepare.py` 的命令行必须给 `--connector-upgrade`（库函数仍可不给，供测试）；
+    `contracts/release-ledger-v1/README.md` 写明 `connector` 检查点不在 v1 的轨迹里及为什么不影响账本。
+
 ## 实测证据
 
 全部是本地检查，没有生产操作，没有跑 Bazel：
 
+- 评审后这一轮：`go test -count=1 ./tools/vps-bootstrap/connector-upgrade/`、`go vet`（含 shadow 与 nilness）、
+  `gofmt -l`、`goclean --mode all`、linux/amd64 静态构建通过；Python 3.14 下 test_converge（41）、test_recover（11）、
+  test_bootstrap（36）、test_connector_health（6）、test_drill（17）、platform deployment 的 connector（17）、release、
+  router、convergence、reconcile、ops_commands、codex_gateway 通过；`ruff format --check`、`ruff check`（0.17.7）、
+  `test_python_lint`（53，等于台账）、`test_python_types`（0）、test_doc_references、test_audit_sources、
+  test_rules_registry、test_lint_coverage、test_app_isolation、docs_audit、`handoff_check.py`、`doc_links.py` 通过。
+  新测试都做过反证：去掉对应修正（腾空目标槽位与 `restart`、置空 pending 运行、助手在跑时拒绝、停另一个槽位、认可
+  已提交历史、重写次数上限、读不了时不重写、重启后不重写、演练两处 `reset-failed`、命令行必需参数）各自让新测试失败。
 - Go：`go test ./tools/vps-bootstrap/connector-upgrade/`（17 个测试，含与 fixture 逐字节比较）、`go vet`、shadow 与
   nilness 分析器、`gofmt -l`、`goclean`（体量规则）、linux/amd64 静态构建，均通过。
 - Python（`uv run --only-group ci`，Python 3.14）：`tools/vps-bootstrap/tests` 的 test_converge、test_recover、
@@ -59,9 +90,10 @@ Area: platform, vps
   （0.17.7）通过；仓库的 python_lint、python_types（mypy 2.4.1，离线缓存里没有 pyyaml 与 protobuf 的类型桩）、
   lint_coverage、visibility、shared_code、app_isolation、doc_references、audit_sources、rules_registry 检查通过。
 - 没跑：Bazel 构建与测试（含 nogo、bundle 规则、`deployment_test_release_ledger_contract` 要的 Lean 用例）、
-  Clean VPS drill、`alert-guidance.ts` 的 Prettier 与 dashboard 测试。
+  Clean VPS drill（真实 systemd 上的启动上限一项也只在那里跑）、`alert-guidance.ts` 的 Prettier 与 dashboard 测试。
 
 ## 上线后检查
 
-- 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项）和 `Personal cloud reconcile` 通过。
+- 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项，含第 7 项启动上限：确认 Ubuntu 24.04 的
+  systemd 对已过上限的 `.path` 报 `failed`、服务的 `Result` 为 `start-limit-hit`）和 `Personal cloud reconcile` 通过。
 - 生产要等收敛：先完成 `handoff/vps-host-ab-converge.md`，再按 `handoff/connector-bridge-acceptance.md` 验收。
