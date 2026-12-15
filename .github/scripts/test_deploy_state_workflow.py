@@ -187,24 +187,50 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", record["if"])
         self.assertIn("github.event.workflow_run.conclusion != 'skipped'", record["if"])
         self.assertEqual(read["if"], "github.ref != 'refs/heads/main'")
-        self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
-        self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
+        self.assertEqual(
+            record["permissions"],
+            {"contents": "write", "deployments": "read", "actions": "read", "attestations": "read"},
+        )
+        self.assertEqual(
+            read["permissions"], {"contents": "read", "deployments": "read", "actions": "read", "attestations": "read"}
+        )
         [plan, _] = [step for step in record["steps"] if "run" in step]
         self.assertEqual(
             plan["run"], 'python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"'
         )
         self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/desired.py")
-        self.assertNotIn("vars.", self.text)
+        # The only variables: the VPS switches, by name, in the record step (desired.py VPS_SWITCHES).
+        switches = {"VPS_DEPLOY_ENABLED", "KV_STORE_DEPLOY_ENABLED"}
+        self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.text)), switches)
+        self.assertEqual({name: plan["env"][name] for name in switches}, {n: f"${{{{ vars.{n} }}}}" for n in switches})
         self.assertNotIn("toJSON", self.text)
         for job in (record, read):
             self.assertNotIn("secrets.", str(job))
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
-        # Every other job is a release through the shared recipe, which holds the production environment.
+        # Every other job is a release: through the shared recipe or the private publisher (each holds the production
+        # environment), a VPS release in the production environment, or the website's dispatch.
+        others = {
+            name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
+        }
         self.assertEqual(
-            {name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"},
-            {"record", "read"},
+            others,
+            {
+                "record",
+                "read",
+                "observer-access",
+                "services-tunnel-secret",
+                "platform-deploy",
+                "codex-gateway-deploy",
+                "kv-store-deploy",
+                "website-deploy",
+            },
         )
+        for name in ("observer-access", "services-tunnel-secret"):
+            self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
+        for name in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
+            self.assertEqual(self.jobs[name]["environment"], "production")
+            self.assertEqual(self.jobs[name]["concurrency"]["group"], "vps-production")
 
     def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
         """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
@@ -215,13 +241,22 @@ class DeployWorkflow(unittest.TestCase):
         import desired
         import state
 
-        units = desired.controlled(set(state.units()) | {state.WEBSITE})
-        keys = {f"{unit.replace('-', '_')}_{field}" for unit in units for field in ("deploy", "source", "run")}
+        units = set(state.units()) | {state.WEBSITE}
+        vps = set(desired.UNIT_IMAGES)
+        keys = {f"{unit.replace('-', '_')}_{field}" for unit in units - vps for field in ("deploy", "source", "run")}
+        keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source")}
+        keys |= {
+            f"{service.replace('-', '_')}_image" for services in desired.UNIT_IMAGES.values() for service in services
+        }
+        keys |= {"platform_gitlink"}
         outputs = self.jobs["record"]["outputs"]
         self.assertEqual(set(outputs), keys | {"dashboard_private_pending"})
         for key in keys:
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
-        self.assertEqual({name.removesuffix("-deploy") for name in self.jobs} - {"record", "read"}, units)
+        self.assertEqual(
+            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read"},
+            units | {"observer-access", "services-tunnel-secret"},
+        )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")
         self.assertTrue(pending["run"].startswith("pending=true\n"))

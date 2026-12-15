@@ -394,32 +394,19 @@ class ReconcileWorkflow(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, block)
 
-    def test_normal_ci_requires_a_recovery_bundle_before_accepting_a_vps_release(self):
+    def test_a_vps_release_comes_only_from_a_green_run_that_built_its_recovery_bundle(self):
+        """CI builds the recovery bundle whenever it publishes the paired images, so a run whose bundle failed is not
+        green; the Deploy workflow folds only green runs (desired.py) and releases the platform unit from them."""
         text = (REPO / ".github/workflows/ci.yml").read_text()
-        block = job(text, "vps-deploy")
-        dependencies = re.search(r"needs: \[([^\]]+)\]", block)
-        self.assertIsNotNone(dependencies)
-        self.assertIn("vps-bootstrap-bundle", dependencies.group(1).split(", "))
-        branches = re.search(r"&& \(\((.*?)\n      && needs\.gate\.result", block, re.DOTALL)
-        self.assertIsNotNone(branches)
-        resume, publication = branches.group(1).split("||", 1)
-        self.assertIn(
-            "github.event_name == 'workflow_dispatch' && inputs.resume_vps_release",
-            resume,
-        )
-        self.assertIn("needs.vps-bootstrap-bundle.result == 'skipped'", resume)
-        self.assertNotIn("needs.vps-bootstrap-bundle.result == 'success'", resume)
-        self.assertIn(
-            "!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)",
-            publication,
-        )
-        self.assertIn("needs.vps-bootstrap-bundle.result == 'success'", publication)
-        self.assertNotIn("needs.vps-bootstrap-bundle.result == 'skipped'", publication)
-        self.assertEqual(block.count("needs.vps-bootstrap-bundle.result"), 2)
         bundle = job(text, "vps-bootstrap-bundle")
         self.assertIn("needs.newsletter-deploy.result == 'success'", bundle)
         self.assertIn("needs.platform-image.result == 'success'", bundle)
         self.assertNotIn("VPS_DEPLOY_ENABLED", bundle)
+        self.assertNotIn("vps-deploy", text)
+        self.assertIn("&status=success", (REPO / "tools/deploy-state/desired.py").read_text())
+        deploy = job((REPO / ".github/workflows/deploy.yml").read_text(), "platform-deploy")
+        self.assertIn("needs.record.outputs.platform_deploy == 'true'", deploy)
+        self.assertIn("newsletter-image: ${{ needs.record.outputs.newsletter_image }}", deploy)
 
     def test_inputs_never_reach_shell_code_and_actions_stay_pinned(self):
         in_run = False

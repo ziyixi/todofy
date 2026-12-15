@@ -83,7 +83,7 @@ class Manifest(unittest.TestCase):
             sys.path.remove(str(REPO / TOOL))
         loaded = secrets_store.load_manifest(MANIFEST)
         self.assertEqual(secrets_store.ROOT, ROOT)
-        self.assertEqual(loaded.vault, "Software")
+        self.assertEqual(loaded.vault, "Todofy")
 
     def test_a_secret_a_job_outside_the_environment_reads_is_a_repository_secret(self):
         """An environment's secret is invisible to a job that names no environment. A reusable workflow's caller is

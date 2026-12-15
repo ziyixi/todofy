@@ -414,7 +414,7 @@ class Owner(Case):
 class Manifest(unittest.TestCase):
     def test_the_repository_file_loads(self):
         loaded = secrets_store.load_manifest()
-        self.assertEqual(loaded.vault, "Software")
+        self.assertEqual(loaded.vault, "Todofy")
         self.assertNotIn(secrets_store.ROOT, loaded.secrets)
 
     def test_refuses_the_root_a_github_name_and_an_unknown_scope(self):

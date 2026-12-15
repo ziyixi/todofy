@@ -5,6 +5,7 @@ machine."""
 import asyncio
 import contextlib
 import datetime as dt
+import fcntl
 import gzip
 import hashlib
 import io
@@ -32,7 +33,8 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobki
 import binaries
 import clean_host
 import cluster
-import connector_upgrade
+import connector_bridge
+import connector_health
 import converge
 import fake_router
 import fake_storage
@@ -47,6 +49,7 @@ from jobkit import StorageObjects
 from personal_cloud.backup.export import BackupError, PartStore, run_export
 from personal_cloud.backup.recovery import recover
 from personal_cloud.backup.upload import UploadStore, storage_key
+from personal_cloud.deployment import connector as daemon_bridge
 
 import config
 
@@ -78,6 +81,44 @@ def get(url: str, method: str = "GET") -> tuple[int, dict, bytes]:
     except urllib.error.HTTPError as error:
         with error:
             return error.code, dict(error.headers), error.read()
+
+
+class BridgeSystemd:
+    """systemd as the bridge case meets it, with the helper unit's start limit: a trigger while the watch runs starts
+    the helper, which answers at once from the request file; a start past `burst` since the last reset-failed is
+    refused (start-limit-hit) and fails the watch, and only reset-failed and a start bring it back."""
+
+    def __init__(self, request: Path, status: Path) -> None:
+        self.request, self.status = request, status
+        self.starts = self.refused = 0
+        self.watch, self.result = "active", "success"
+        self.calls: list[str] = []
+
+    def run(self, argv: list[str], **_options: object) -> subprocess.CompletedProcess:
+        verb, unit = argv[1], argv[-1]
+        self.calls.append(verb)
+        output = ""
+        if verb == "reset-failed":
+            self.starts, self.result = 0, "success"
+            self.watch = "inactive" if self.watch == "failed" else self.watch
+        elif verb == "start":
+            self.watch = "active"
+        elif verb == "is-active":
+            output = self.watch if unit == connector_bridge.WATCH else "inactive"
+        elif verb == "show":
+            output = self.result
+        return subprocess.CompletedProcess(argv, 0, output + "\n", "")
+
+    def trigger(self) -> None:
+        self.calls.append("trigger")
+        if self.watch != "active":
+            return
+        self.starts += 1
+        if self.starts > connector_bridge.start_limit_burst():
+            self.watch, self.result, self.refused = "failed", "start-limit-hit", self.refused + 1
+            return
+        code = "REQUEST_INVALID" if self.request.read_bytes() == connector_bridge.INVALID else "REQUEST_OTHER"
+        self.status.write_text(json.dumps({"code": code, "state": "refused"}))
 
 
 class DrillTests(unittest.TestCase):
@@ -317,7 +358,8 @@ class DrillTests(unittest.TestCase):
         created = [path for path in converge.directories() if path != converge.STATE.parent]
         watched = pre_ab_host.watched()
         links = [pre_ab_host.WANTS / unit for unit in converge.CONNECTOR_UNITS]
-        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, *links):
+        lock = converge.host.HOST_LOCK
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, lock, *links):
             with self.subTest(path=str(path)):
                 self.assertTrue(any(path == item or item in path.parents for item in watched))
         # The links `systemctl enable` writes for the connector units (every one installs into multi-user.target).
@@ -327,7 +369,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(pre_ab_host.STATE, converge.STATE)
         self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
         # The mocks read the paths converge.py writes: the active-slot marker and the single unit's file.
-        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_upgrade.ACTIVE_SLOT_FILE)
+        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_health.ACTIVE_SLOT_FILE)
         self.assertEqual(pre_ab_host.SYSTEMD / pre_ab_host.LEGACY, converge.single_unit_path())
         self.assertEqual(pre_ab_host.SLOT_UNITS, cluster.SLOT_UNITS)
         self.assertEqual((pre_ab_host.SYSTEMD, pre_ab_host.CONTROL), (cluster.SYSTEMD, cluster.UPGRADE_CONTROL))
@@ -459,7 +501,7 @@ class DrillTests(unittest.TestCase):
         # The drill runs converge.py's own reader in the bundle's installer directory; here in this checkout's, with
         # systemd's answer simulated (an argv other than converge.py's own gets none).
         invocation = "0123456789abcdef" * 2
-        argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+        argv = ["/usr/bin/systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
         shown = f"ActiveState=active\nInvocationID={invocation}\n".encode()
         simulated = (
             "import converge, subprocess\n"
@@ -500,6 +542,227 @@ class DrillTests(unittest.TestCase):
                     with self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, code):
                         pre_ab_host.k3s_invocations(Path("/srv/bundle"))
 
+    def test_the_bridge_case_speaks_the_host_s_and_the_daemon_s_protocol(self):
+        self.assertEqual(
+            (connector_bridge.CONTROL, connector_bridge.DAEMON_UID, connector_bridge.PROTOCOL),
+            (cluster.UPGRADE_CONTROL, cluster.DAEMON_UID, cluster.PROTOCOL),
+        )
+        self.assertEqual(connector_bridge.PROTOCOL, daemon_bridge.PROTOCOL)
+        self.assertEqual(connector_bridge.BASE, binaries.CONNECTOR.parent)
+        self.assertEqual(pre_ab_host.HELPER, cluster.HELPER)
+        self.assertIn(connector_bridge.HELPER_UNIT, cluster.SLOT_UNITS)
+        self.assertEqual(clean_host.DROP_IN.name, connector_bridge.DROP_IN.name)
+        # The daemon's user is the release daemon's (the host gives it the request directory).
+        manifest = (ROOT / "platform/k3s/newsletter/platform-runtime.yaml").read_text()
+        self.assertEqual(manifest.count("runAsUser:"), 1)
+        self.assertIn(f"\n        runAsUser: {cluster.DAEMON_UID}\n", manifest)
+        value = connector_bridge.request("2027.1.1", "0" * 64)
+        self.assertEqual(daemon_bridge.parse_request(connector_bridge.encode(value)), value)
+        self.assertEqual(connector_bridge.encode(value), daemon_bridge.encode(value))
+        # Written as the daemon writes it: its user's, 0600, one link, replaced in one rename.
+        request = self.base / "request.json"
+        with patch.object(connector_bridge, "REQUEST", request), patch.object(connector_bridge.os, "chown") as chown:
+            connector_bridge.write(value)
+        self.assertEqual(json.loads(request.read_bytes()), value)
+        details = request.stat()
+        self.assertEqual((details.st_mode & 0o777, details.st_nlink), (0o600, 1))
+        self.assertEqual(chown.call_args.args[1:], (cluster.DAEMON_UID, cluster.DAEMON_UID))
+        self.assertEqual(sorted(path.name for path in self.base.iterdir()), ["request.json"])
+
+    def bridge_systemd(self) -> "BridgeSystemd":
+        """The bundle's helper unit and its start limit, with request and status files here."""
+        bundle = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, bundle)
+        units = self.base / "systemd"
+        units.mkdir()
+        unit = (bundle / "units" / connector_bridge.HELPER_UNIT).read_bytes()
+        (units / connector_bridge.HELPER_UNIT).write_bytes(unit)
+        fake = BridgeSystemd(self.base / "request.json", self.base / "status.json")
+        for name, value in (("SYSTEMD", units), ("REQUEST", fake.request), ("STATUS", fake.status)):
+            self.enterContext(patch.object(connector_bridge, name, value))
+        self.enterContext(patch.object(connector_bridge.subprocess, "run", fake.run))
+        self.enterContext(patch.object(connector_bridge.os, "chown"))
+        self.enterContext(patch.object(connector_bridge.time, "sleep"))
+        write = connector_bridge.write
+
+        def written(value: dict | bytes, *, owner: int = connector_bridge.DAEMON_UID) -> None:
+            write(value, owner=owner)
+            fake.trigger()
+
+        self.enterContext(patch.object(connector_bridge, "write", written))
+        return fake
+
+    def test_the_bridge_case_runs_into_the_helper_s_start_limit_only_on_purpose(self):
+        fake = self.bridge_systemd()
+        burst = connector_bridge.start_limit_burst()
+        # The unit's limit leaves room for two releases in a row, each written at most 1 + MAX_NUDGES times.
+        self.assertEqual(burst, 6)
+        self.assertLessEqual(2 * (1 + daemon_bridge.MAX_NUDGES), burst)
+        # Every case starts the helper from a fresh count: reset-failed before its trigger.
+        found = connector_bridge.answer(lambda: connector_bridge.write(connector_bridge.INVALID), lambda _: True, "X")
+        self.assertEqual(found, {"code": "REQUEST_INVALID", "state": "refused"})
+        self.assertEqual(fake.calls[:2], ["reset-failed", "is-active"])
+        self.assertLess(fake.calls.index("reset-failed"), fake.calls.index("trigger"))
+        # Case 7: `burst` starts answer, the next fails the watch, and the owner's recovery brings it back.
+        fake.calls.clear()
+        result = connector_bridge.start_limit()
+        self.assertEqual(result, {"burst": burst, "next": "start-limit-hit", "recovered": "reset-failed"})
+        self.assertEqual(fake.refused, 1)
+        self.assertEqual(fake.calls.count("trigger"), burst + 2)
+        self.assertEqual((fake.watch, fake.starts), ("active", 1))
+
+    def test_the_busy_host_case_holds_what_converge_and_the_helper_hold(self):
+        # The drill holds the very lock and makes the very directory the helper checks (its fixed configuration, pinned
+        # by main_test.go to the same paths host.py and converge.py name).
+        self.assertEqual(connector_bridge.HOST_LOCK, converge.host.HOST_LOCK)
+        self.assertEqual(connector_bridge.CONVERGE_STATE, converge.STATE)
+        lock, state = self.base / "host.lock", self.base / "converge"
+        lock.write_bytes(b"")
+        self.enterContext(patch.object(connector_bridge, "HOST_LOCK", lock))
+        self.enterContext(patch.object(connector_bridge, "CONVERGE_STATE", state))
+        self.enterContext(patch.object(connector_bridge, "helper_files", lambda: {"history": "unchanged"}))
+        held: list[tuple[bool, bool]] = []
+
+        def answer(trigger: Callable[[], None], done: Callable[[dict], bool], code: str) -> dict:
+            # The helper meets the lock taken, or converge's directory, and answers busy; free, it answers the request.
+            trigger()
+            taken = not self.lock_takable(lock)
+            held.append((taken, state.exists()))
+            busy = {"code": "HOST_BUSY", "request_id": "", "state": "refused"}
+            found = (
+                busy if taken or state.exists() else {"code": "ALREADY_ACTIVE", "request_id": "r", "state": "committed"}
+            )
+            self.assertTrue(done(found), code)
+            return found
+
+        self.enterContext(patch.object(connector_bridge, "answer", answer))
+        self.enterContext(patch.object(connector_bridge, "write", lambda value: None))
+        self.enterContext(patch.object(connector_bridge, "unit_result", lambda unit: "success"))
+        found = connector_bridge.host_busy({"request_id": "r"})
+        self.assertEqual(found["code"], "ALREADY_ACTIVE")
+        self.assertEqual(held, [(True, False), (False, True), (False, False)])
+        self.assertFalse(state.exists())
+        # A busy answer is a quiet refusal: a helper unit that ended `failed` (exit-code) fails the drill.
+        with (
+            patch.object(connector_bridge, "unit_result", lambda unit: "exit-code"),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_UNIT_FAILED_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
+        # A busy answer that names a request, or a helper file that changed, fails the drill.
+        with (
+            patch.object(connector_bridge, "answer", lambda *_: {"code": "HOST_BUSY", "request_id": "r"}),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_ANSWER_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
+        files = iter([{"history": "before"}, {"history": "after"}])
+        with (
+            patch.object(connector_bridge, "helper_files", lambda: next(files)),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_CHANGED_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
+        # A directory left from elsewhere is never taken over.
+        state.mkdir()
+        with self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_CONVERGE_STATE_LEFT"):
+            connector_bridge.host_busy({"request_id": "r"})
+
+    def lock_takable(self, lock: Path) -> bool:
+        descriptor = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descriptor)
+        return True
+
+    def test_the_busy_converge_case_runs_converge_while_the_drill_holds_the_lock(self):
+        # The code converge answers when another party holds the lock (converge.held).
+        self.assertIn(f'"{connector_bridge.CONVERGE_BUSY}"', Path(converge.__file__).read_text())
+        lock = self.base / "host.lock"
+        lock.write_bytes(b"")
+        self.enterContext(patch.object(connector_bridge, "HOST_LOCK", lock))
+        refused = {"event": "vps_host_converge", "status": "refused", "error_code": "CONVERGE_HOST_BUSY"}
+        taken: list[bool] = []
+
+        def run(bundle: Path) -> tuple[dict, list[str]]:
+            taken.append(not self.lock_takable(lock))
+            return refused, []
+
+        with (
+            patch.object(pre_ab_host, "watched", list),
+            patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, {"a": 1}]),
+            patch.object(pre_ab_host, "converge", side_effect=run),
+        ):
+            self.assertEqual(connector_bridge.converge_busy(Path("/srv/bundle")), "CONVERGE_HOST_BUSY")
+        # Converge ran while the lock was held, and the drill let it go after.
+        self.assertEqual(taken, [True])
+        self.assertTrue(self.lock_takable(lock))
+        for result, after, code in (
+            ({**refused, "status": "converged"}, {"a": 1}, "BRIDGE_DRILL_CONVERGE_BUSY_NOT_REFUSED"),
+            (refused, {"a": 2}, "BRIDGE_DRILL_CONVERGE_BUSY_CHANGED_THE_HOST"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch.object(pre_ab_host, "watched", list),
+                patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, after]),
+                patch.object(pre_ab_host, "converge", return_value=(result, [])),
+                self.assertRaisesRegex(connector_bridge.BridgeDrillError, code),
+            ):
+                connector_bridge.converge_busy(Path("/srv/bundle"))
+        self.assertTrue(self.lock_takable(lock))
+
+    def test_the_older_pin_case_wants_converge_s_refusal_and_an_unchanged_host(self):
+        refused = {"event": "vps_host_converge", "status": "refused", "error_code": connector_bridge.OLDER_PIN}
+        self.assertEqual(converge.HISTORY_CODES["DOWNGRADE"], connector_bridge.OLDER_PIN)
+        with (
+            patch.object(pre_ab_host, "watched", list),
+            patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, {"a": 1}]),
+            patch.object(pre_ab_host, "converge", return_value=(refused, [])) as run,
+        ):
+            self.assertEqual(connector_bridge.older_pin_refused(Path("/srv/bundle")), connector_bridge.OLDER_PIN)
+        run.assert_called_once_with(Path("/srv/bundle"))
+        for result, after, code in (
+            ({**refused, "status": "converged"}, {"a": 1}, "BRIDGE_DRILL_CONVERGE_NOT_REFUSED"),
+            (refused, {"a": 2}, "BRIDGE_DRILL_CONVERGE_CHANGED_THE_HOST"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch.object(pre_ab_host, "watched", list),
+                patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, after]),
+                patch.object(pre_ab_host, "converge", return_value=(result, [])),
+                self.assertRaisesRegex(connector_bridge.BridgeDrillError, code),
+            ):
+                connector_bridge.older_pin_refused(Path("/srv/bundle"))
+
+    def test_the_confirmed_case_starts_from_a_fresh_count_too(self):
+        events: list[str] = []
+        pending = {"request_id": "r", "state": "pending", "phase": "confirming", "nonce": "n", "root_nonce": "f" * 32}
+        statuses = iter([pending, {**pending, "state": "committed", "phase": "", "root_nonce": ""}])
+        with (
+            patch.object(connector_bridge, "fresh", lambda: events.append("fresh")),
+            patch.object(connector_bridge, "write", lambda value: events.append("write")),
+            patch.object(connector_bridge, "STATUS", self.base / "status.json"),
+            patch.object(connector_bridge, "status", lambda: next(statuses)),
+            patch.object(connector_bridge, "is_active", lambda unit: "inactive"),
+        ):
+            found = connector_bridge.run({"request_id": "r", "nonce": "n", "confirm": ""}, confirm=True)
+        self.assertEqual((found["state"], events), ("committed", ["fresh", "write", "write"]))
+
+    def test_the_bridge_case_s_builds_rise_above_the_pin_and_answer_the_gate_as_chosen(self):
+        pinned = json.loads((ROOT / "platform/versions.json").read_text())["cloudflared"]["version"]
+        versions = connector_bridge.later_versions(pinned, 4)
+        key = [tuple(map(int, item.split("."))) for item in [pinned, *versions]]
+        self.assertEqual(key, sorted(set(key)))
+        for version in versions:
+            self.assertRegex(version, r"^20\d{2}\.\d{1,2}\.\d{1,2}$")
+        _, healthy = self.mock_slot(connector_bridge.mock(versions[0], ready=200))
+        self.assertEqual(healthy(), (True, "OK"))
+        _, failing = self.mock_slot(connector_bridge.mock(versions[2], ready=503))
+        self.assertEqual(failing(), (False, "READY_NOT_200"))
+        self.assertNotEqual(
+            connector_bridge.mock(versions[0], ready=200), connector_bridge.mock(versions[1], ready=200)
+        )
+
     def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
         """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""
         path = self.base / "mock.py"
@@ -523,7 +786,7 @@ class DrillTests(unittest.TestCase):
             return status, body.decode()
 
         def health() -> tuple[bool, str]:
-            return connector_upgrade.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
+            return connector_health.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
 
         return process, health
 

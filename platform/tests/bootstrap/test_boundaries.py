@@ -147,6 +147,38 @@ class BootstrapBoundaries(unittest.TestCase):
         standalone = yaml.safe_load((ROOT / "k3s/kv-store-storage/pvc.yaml").read_text())
         self.assertEqual(standalone, kv_claim)
 
+    def test_release_daemon_mounts_only_the_connector_bridge_s_two_host_directories(self):
+        documents = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/platform-runtime.yaml").read_text()))
+        deployment = next(item for item in documents if item["kind"] == "Deployment")
+        pod = deployment["spec"]["template"]["spec"]
+        # The host's request directory belongs to this user (tools/vps-bootstrap/cluster.py DAEMON_UID); fsGroup never
+        # changes a hostPath's owner, so the host creates it with its owner.
+        self.assertEqual((pod["securityContext"]["runAsUser"], pod["securityContext"]["runAsGroup"]), (10001, 10001))
+        self.assertNotIn("hostNetwork", pod)
+        self.assertNotIn("hostPID", pod)
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        host_paths = {name: item["hostPath"] for name, item in volumes.items() if "hostPath" in item}
+        control = "/var/lib/personal-cloud/connector-upgrade/"
+        self.assertEqual(
+            host_paths,
+            {
+                "connector-request": {"path": control + "request", "type": "DirectoryOrCreate"},
+                "connector-status": {"path": control + "status", "type": "DirectoryOrCreate"},
+            },
+        )
+        mounts = {item["name"]: item for item in pod["containers"][0]["volumeMounts"]}
+        self.assertEqual(
+            mounts["connector-request"],
+            {"name": "connector-request", "mountPath": "/run/personal-cloud/connector-upgrade/request"},
+        )
+        self.assertEqual(
+            mounts["connector-status"],
+            {"name": "connector-status", "mountPath": "/run/personal-cloud/connector-upgrade/status", "readOnly": True},
+        )
+        # Never root's state (the history and the run), the slots, or the platform volume's own directory.
+        for mount in mounts.values():
+            self.assertFalse(mount["mountPath"].startswith("/var/lib/personal-cloud/"))
+
     def test_observer_cronjob_uses_image_and_only_fixed_nonroot_metadata_mounts(self):
         values = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
         self.assertEqual(len(values), 1)

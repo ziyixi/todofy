@@ -1100,7 +1100,7 @@ class ReuseShadow(unittest.TestCase):
                 "decisions": 3,
                 "without_decision": 1,
                 "modes": {"sha": 3},
-                "scopes": {"full": 1, "partial": 1, "none": 1},
+                "scopes": {"full": 1, "partial": 1, "merged": 0, "none": 1},
                 "reasons": {"NO_GREEN_TREE_RUN": 1, "SAME_TREE_OTHER_BASE": 1, "SAME_TREE_SAME_BASE": 1},
                 "full_share": 0.3333,
                 "would_save_minutes": {
@@ -1156,7 +1156,7 @@ class ReuseShadow(unittest.TestCase):
         code, text, _ = self.run_main([], self.github())
         self.assertEqual(code, 0)
         self.assertIn("4 main push runs, 3 with a decision", text)
-        self.assertIn("scope: full 1 (33.3%), partial 1, none 1", text)
+        self.assertIn("scope: full 1 (33.3%), partial 1, merged 0, none 1", text)
         self.assertIn("would-be saved on 1 full-scope runs: 17 runner min", text)
         self.assertIn("sha mode (shadow), would-be saved on 1 full-scope runs: 17 runner min", text)
         self.assertIn("tree mode (acted on), still ran on 0 full-scope runs: 0 runner min", text)
@@ -1174,7 +1174,7 @@ class ReuseShadow(unittest.TestCase):
         self.assertEqual(report["archives"]["decisions_compared"], 0)
         self.assertEqual(report["archives"]["decisions_unchecked"], 2)
         self.assertFalse([path for path in github.paths if "/artifacts" in path])
-        self.assertEqual(report["scopes"], {"full": 1, "partial": 1, "none": 1})
+        self.assertEqual(report["scopes"], {"full": 1, "partial": 1, "merged": 0, "none": 1})
 
     def test_a_run_github_no_longer_serves_leaves_its_apps_unpaired(self):
         def answer(status):
@@ -1268,7 +1268,7 @@ class ReuseShadow(unittest.TestCase):
         ]
         report = metrics.compute_reuse_shadow(rows)
         self.assertEqual(report["modes"], {"sha": 2, "tree": 2})
-        self.assertEqual(report["scopes"], {"full": 3, "partial": 0, "none": 1})
+        self.assertEqual(report["scopes"], {"full": 3, "partial": 0, "merged": 0, "none": 1})
         self.assertEqual(
             report["would_save_minutes"],
             {
@@ -1307,6 +1307,22 @@ class ReuseShadow(unittest.TestCase):
         self.assertEqual(metrics.shadow_decision(stream.getvalue()), expected)
         self.assertEqual(tuple(metrics.SHADOW_FIELDS), releases.SHADOW_KEYS)
         self.assertIsNone(metrics.shadow_decision("base=" + "c" * 40 + "\n"))
+
+    def test_merged_scope_is_counted_without_an_archive_comparison(self):
+        """A merged decision names the newest merged pull request's run, whose tree differs from main's: it counts
+        as its own scope, and its archives are never compared with main's (they cannot be the same)."""
+        merged = {
+            **self.decision(releases.MERGED, releases.MERGED_ONTO_NEWER_MAIN, self.TREE_A, "201", "d" * 40),
+            "merged": [{"head": "d" * 40, "run_id": "201", "plan": {}}],
+        }
+        stream = io.StringIO()
+        releases.report_shadow(merged, "", stream)
+        decision = metrics.shadow_decision(stream.getvalue())
+        self.assertEqual(decision, {key: merged[key] for key in releases.SHADOW_KEYS})
+        report = metrics.compute_reuse_shadow([{"run_id": 301, "decision": decision, "saved": None, "archives": []}])
+        self.assertEqual(report["scopes"], {"full": 0, "partial": 0, "merged": 1, "none": 0})
+        self.assertEqual(report["archives"]["decisions_to_compare"], 0)
+        self.assertIn("merged 1, none 0", metrics.render_reuse(report))
 
     def test_refusals_and_bad_arguments(self):
         private = FakeGitHub({"repos/x/y": {"private": True}})

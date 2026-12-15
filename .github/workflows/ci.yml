@@ -1,4 +1,6 @@
-# Bazel selects affected checks and declared release inputs. Actions publishes the checked artifacts.
+# Bazel selects affected checks and declared release inputs. Actions publishes the checked artifacts: Worker archives,
+# the VPS images and the Recall extension. It releases nothing: the Deploy workflow (deploy.yml) releases every unit
+# from main's green runs, and the Private lane the private application. The name stays for the workflows that follow it.
 name: CI and deploy
 
 on:
@@ -11,14 +13,6 @@ on:
         type: choice
         options: [both, all, todofy, mail-hero, dashboard, website, links, watch, newsletter, fleet, platform, codex-gateway, kv-store, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console]
         default: both
-      resume_vps_release:
-        description: Resume the investigated held VPS release without rebuilding its images
-        type: boolean
-        default: false
-      resume_source_sha:
-        description: Original held release's full source SHA
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -90,30 +84,23 @@ jobs:
       recipe_check: ${{ steps.releases.outputs.recipe_check }}
       recipe_check_matrix: ${{ steps.releases.outputs.recipe_check_matrix }}
       base: ${{ steps.baseline.outputs.base }}
-      # Tree reuse: none, full or partial, and the green branch run of this tree that full or partial relies on.
+      # Tree reuse: none, full, partial or merged, and the green branch run that scope relies on (merged: the newest
+      # merged pull request's).
       reuse_scope: ${{ steps.baseline.outputs.reuse_scope }}
       reuse_run_id: ${{ steps.baseline.outputs.reuse_run_id }}
       # true only on the fast lane: full scope with nothing to run or release on main, so Changes used no Bazel.
       fast_lane: ${{ steps.baseline.outputs.fast_lane }}
-      private_sha: ${{ steps.private.outputs.sha }}
       # A main push only: whether the pinned private source is not released yet.
       private_pending: ${{ steps.pending.outputs.pending }}
       tree: ${{ steps.tree.outputs.tree }}
-      # Per-application outputs keep the production dependency ordering explicit below.
+      # What this run publishes (the VPS images and the Recall extension) and the Home mark for the private lane.
+      # The Deploy workflow releases everything else from main's green runs (tools/deploy-state/README.md).
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
       kv_store_deploy: ${{ steps.releases.outputs.kv_store_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
-      # BEGIN service-catalog worker-deploy-outputs
-      fleet_deploy: ${{ steps.releases.outputs.fleet_deploy }}
-      ui_deploy: ${{ steps.releases.outputs.ui_deploy }}
-      # END service-catalog worker-deploy-outputs
-      model_router_deploy: ${{ steps.releases.outputs.model_router_deploy }}
-      newsletter_console_deploy: ${{ steps.releases.outputs.newsletter_console_deploy }}
       newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
-      platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
       platform_publish: ${{ steps.releases.outputs.platform_publish }}
       recall_extension_publish: ${{ steps.releases.outputs.recall_extension_publish }}
-      website_deploy: ${{ steps.releases.outputs.website_deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,10 +115,10 @@ jobs:
         run: |
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
-      # The private release runs only in the Private lane, after this run succeeds. Home deploys its own changes here
-      # unless the pinned private source is not released yet: then its registry and policy would change before the
-      # private release, so Home is deferred to the lane. Any failure to read the released source counts as pending.
-      # Only a push: the lane follows CI push runs only, so a dispatch defers nothing to it.
+      # The private release runs only in the Private lane, after this run succeeds. The Deploy workflow releases Home's
+      # changes unless the pinned private source is not released yet: then its registry and policy would change before
+      # the private release, so this run marks Home for the lane (home-lane-marker). Any failure to read the released
+      # source counts as pending. Only a push: the lane follows CI push runs only, so a dispatch defers nothing to it.
       - name: Compare the pinned and released private sources
         id: pending
         if: >-
@@ -162,7 +149,9 @@ jobs:
       # CI_REUSE_MODE picks main's reuse rule: unset means tree, sha (the rollback) restores the exact-SHA rule, and
       # any other value fails the step with REUSE_MODE_INVALID. In either mode --shadow makes this step decide tree
       # reuse on main and log one REUSE_SHADOW line, which `metrics.py reuse` reads; a failed lookup is scope none.
-      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step.
+      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step. Without
+      # a green run of this tree it looks for merged scope: the newest pull requests merged since the base whose
+      # heads have a green branch run, each fetched from its pull ref, written with their plans for the plan step.
       # It needs no Bazel, so it runs before the Bazel set-up and decides the fast lane, logging one REUSE_FAST_LANE
       # line: a main push in tree mode with full scope, the probe's exact hit and a verified plan with nothing to run
       # or release on main skip the Bazel set-up, Target Determinator and the repository cache download and save.
@@ -221,6 +210,9 @@ jobs:
       # it below, plans full as partial: Target Determinator fetches every repository, and the same leaves drop out.
       # That fallback reads the real restore, which the fast lane skips: the fast lane writes the same full-scope
       # plan without any Bazel command (plan.py --fast-lane) and refuses one with anything to run or release.
+      # merged: the usual plan without each leaf a merged pull request's green run checked whose inputs are the same
+      # at that head as here (Target Determinator from each head, over those leaves only); main_always leaves and
+      # releases stay. A failed comparison keeps that head's leaves.
       # A branch push whose recent branch commit already has a green run (the baseline step's verified_ancestor)
       # runs only the leaves also affected since that commit; releases, recipes and main_always stay whole, so main's
       # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
@@ -233,7 +225,6 @@ jobs:
           REPOSITORY_CACHE_HIT: ${{ steps.repository-cache.outputs.cache-hit }}
           FAST_LANE: ${{ steps.baseline.outputs.fast_lane }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
-          RESUME: ${{ inputs.resume_vps_release && 'true' || 'false' }}
           # Target Determinator's baseline checkout must not initialize private sources.
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: submodule.private.update
@@ -241,7 +232,6 @@ jobs:
         run: |
           args=()
           if [ -n "$RELEASE_APP" ]; then args+=(--app "$RELEASE_APP"); fi
-          if [ "$RESUME" = true ]; then args+=(--resume-vps-release); fi
           scope=$REUSE_SCOPE
           if [ "$FAST_LANE" = true ]; then
             if [ "$scope" != full ]; then echo "::error::FAST_LANE_SCOPE_INVALID"; exit 1; fi
@@ -251,29 +241,26 @@ jobs:
             scope=partial
           fi
           case "$scope" in
-            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ] && [ "$RESUME" != true ]; then
+            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ]; then
                     args+=(--verified-ancestor "$VERIFIED_ANCESTOR")
                   fi ;;
             full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
+            merged) args+=(--merged-plans "$RUNNER_TEMP/verified-plan.json") ;;
             *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
           esac
           python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \
             --release-input-query 'attr(tags, "release:", //...)' "${args[@]}"
       # With a reuse run (tree mode, full or partial), Worker archives come from it all or nothing, images and the
-      # extension only when it built this commit; without one, the exact-SHA rule applies.
+      # extension only when it built this commit; without one, the exact-SHA rule applies. A merged-scope run has
+      # another tree, so it supplies no archive and main builds them all.
       - name: Select independent publications and checked artifact reuse
         id: releases
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
-          RESUME: ${{ inputs.resume_vps_release && 'true' || 'false' }}
-          RESUME_SHA: ${{ inputs.resume_source_sha }}
           REUSE_RUN: ${{ steps.baseline.outputs.reuse_run_id }}
         run: |
-          args=()
-          if [ "$RESUME" = true ]; then args+=(--resume); fi
-          python3 tools/bazel/ci/releases.py select --plan bazel-plan.json --app "$RELEASE_APP" \
-            --resume-sha "$RESUME_SHA" --reuse-run "$REUSE_RUN" "${args[@]}"
+          python3 tools/bazel/ci/releases.py select --plan bazel-plan.json --app "$RELEASE_APP" --reuse-run "$REUSE_RUN"
       # In full scope the reused branch run compared this same tree against this same base (its Changes job, which
       # its CI gate required, ran this step), so main does not repeat it. Partial and none compare here.
       - name: Compare proto compatibility against the actual Git base
@@ -595,10 +582,11 @@ jobs:
           if [ "$HAS_CHECKS" = true ]; then test "$CHECKS" = success; fi
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
-          # Checks and archives another run proved are not selected here; full or partial reuse names that green run.
+          # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
+          # green run.
           case "$REUSE_SCOPE" in
             none) ;;
-            full|partial) test -n "$REUSE_RUN" ;;
+            full|partial|merged) test -n "$REUSE_RUN" ;;
             *) exit 1 ;;
           esac
 
@@ -612,7 +600,6 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && !(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
       && needs.changes.outputs.newsletter_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -645,7 +632,6 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && !(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
       && needs.changes.outputs.platform_publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -680,7 +666,6 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && !(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
       && needs.changes.outputs.codex_gateway_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -715,7 +700,6 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && !(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
       && needs.changes.outputs.kv_store_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -768,207 +752,9 @@ jobs:
           codex-gateway-image: ${{ needs.codex-gateway-image.outputs.image }}
           kv-store-image: ${{ needs.kv-store-image.outputs.image }}
 
-  observer-access:
-    name: Observer workload access
-    needs: [changes, gate, private]
-    if: >-
-      ${{ !cancelled()
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && needs.private.result == 'success'
-      && needs.changes.outputs.platform_deploy == 'true'
-      && vars.VPS_DEPLOY_ENABLED == 'true' }}
-    permissions:
-      contents: read
-      checks: read # the private release reads the commit's checks
-      packages: write # publishes the private images
-      deployments: write # records the private release
-      id-token: write # the cluster identity of the protected private publisher
-    uses: ./.github/workflows/private-release.yml
-    with:
-      revision: ${{ needs.changes.outputs.private_sha }}
-      operation: k3s-apply
-      manifests: platform/k3s/observer-discovery
-    # A cluster-only operation: no infrastructure secret or deploy setting reaches its runner.
-    secrets:
-      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
-      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
-      K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-
-  # After Observer workload access: CI's two callers of the private release lock queue one at a time, so while a
-  # release or Private operations run holds the lock neither replaces the other as the group's one pending entry.
-  services-tunnel-secret:
-    name: Data-plane tunnel secret sync
-    needs: [changes, gate, private, observer-access]
-    if: >-
-      ${{ !cancelled()
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && needs.private.result == 'success'
-      && needs.observer-access.result == 'success'
-      && needs.changes.outputs.platform_deploy == 'true'
-      && vars.VPS_DEPLOY_ENABLED == 'true' }}
-    permissions:
-      contents: read
-      checks: read # the private release reads the commit's checks
-      packages: write # publishes the private images
-      deployments: write # records the private release
-      id-token: write # the cluster identity of the protected private publisher
-    uses: ./.github/workflows/private-release.yml
-    with:
-      revision: ${{ needs.changes.outputs.private_sha }}
-      operation: k3s-sync-services-tunnel
-    # Reads only the active tunnel token via Cloudflare API and writes Secret/platform-services-tunnel alone.
-    secrets:
-      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
-      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
-      K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-
-  vps-deploy:
-    name: VPS deploy
-    needs: [changes, newsletter-deploy, platform-image, vps-bootstrap-bundle, fleet-deploy, observer-access, services-tunnel-secret, gate, model-router-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && ((github.event_name == 'workflow_dispatch' && inputs.resume_vps_release
-          && needs.newsletter-deploy.result == 'skipped' && needs.platform-image.result == 'skipped'
-          && needs.vps-bootstrap-bundle.result == 'skipped')
-        || (!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
-          && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success'
-          && needs.vps-bootstrap-bundle.result == 'success'))
-      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
-      && needs.observer-access.result == 'success'
-      && needs.services-tunnel-secret.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
-      && needs.gate.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.platform_deploy == 'true'
-      && vars.VPS_DEPLOY_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: production
-    permissions:
-      contents: read
-      deployments: write # records the VPS deployment
-    concurrency:
-      group: vps-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run deploy-vps steps
-        uses: ./.github/actions/deploy-vps
-        with:
-          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ${{ needs.newsletter-deploy.outputs.image }}
-          platform-image: ${{ needs.platform-image.outputs.image }}
-          codex-gateway-image: ''
-          kv-store-image: ''
-          resume-release: ${{ inputs.resume_vps_release && 'true' || 'false' }}
-          gateway-only: 'false'
-          kv-store-only: 'false'
-          source-sha: ${{ inputs.resume_vps_release && inputs.resume_source_sha || github.sha }}
-
-  codex-gateway-deploy:
-    name: Codex gateway deploy
-    needs: [changes, codex-gateway-image, fleet-deploy, gate]
-    if: >-
-      ${{ !cancelled() && needs.changes.result == 'success'
-      && ((github.event_name == 'workflow_dispatch' && inputs.resume_vps_release
-          && needs.codex-gateway-image.result == 'skipped')
-        || (!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
-          && needs.codex-gateway-image.result == 'success'))
-      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
-      && needs.gate.result == 'success' && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.codex_gateway_deploy == 'true'
-      && vars.VPS_DEPLOY_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: production
-    permissions:
-      contents: read
-      deployments: write # records the VPS deployment
-    concurrency:
-      group: vps-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Deploy the independent inference service
-        uses: ./.github/actions/deploy-vps
-        with:
-          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ${{ needs.codex-gateway-image.outputs.image }}
-          kv-store-image: ''
-          resume-release: ${{ inputs.resume_vps_release && 'true' || 'false' }}
-          gateway-only: 'true'
-          kv-store-only: 'false'
-          source-sha: ${{ inputs.resume_vps_release && inputs.resume_source_sha || github.sha }}
-
-  kv-store-deploy:
-    name: KV store deploy
-    needs: [changes, kv-store-image, fleet-deploy, gate]
-    if: >-
-      ${{ !cancelled() && needs.changes.result == 'success'
-      && ((github.event_name == 'workflow_dispatch' && inputs.resume_vps_release
-          && needs.kv-store-image.result == 'skipped')
-        || (!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
-          && needs.kv-store-image.result == 'success'))
-      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
-      && needs.gate.result == 'success' && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.kv_store_deploy == 'true'
-      && vars.VPS_DEPLOY_ENABLED == 'true'
-      && vars.KV_STORE_DEPLOY_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: production
-    permissions:
-      contents: read
-      deployments: write # records the VPS deployment
-    concurrency:
-      group: vps-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Deploy the independent KV store service
-        uses: ./.github/actions/deploy-vps
-        with:
-          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ''
-          kv-store-image: ${{ needs.kv-store-image.outputs.image }}
-          resume-release: ${{ inputs.resume_vps_release && 'true' || 'false' }}
-          gateway-only: 'false'
-          kv-store-only: 'true'
-          source-sha: ${{ inputs.resume_vps_release && inputs.resume_source_sha || github.sha }}
-
-  # A changed shared Worker recipe really releases only its canary, newsletter-console, which does not wait here. Every
-  # other user of the recipe that is not releasing runs the recipe's read-only check_only preflight against its live
-  # configuration, and every other Worker deploy in this run waits for all of those checks.
+  # A changed shared Worker recipe really releases only its canary, newsletter-console. Every other user of the recipe
+  # that is not releasing runs the recipe's read-only check_only preflight against its live configuration here, so the
+  # Deploy workflow releases from this run only once all of those checks passed.
   worker-recipe-check:
     name: Recipe check (${{ matrix.app }})
     needs: [changes, gate]
@@ -992,63 +778,6 @@ jobs:
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
-
-  # The plain Worker releases, one per release unit, each after the units its Workers bind (tools/service-catalog/
-  # ci_jobs.py; ci_jobs.HAND_KEPT names the jobs written by hand and why). Generated: run catalog.py.
-  # BEGIN service-catalog worker-deploys
-  fleet-deploy:
-    name: fleet deploy
-    needs: [changes, gate, worker-recipe-check, ui-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.fleet_deploy == 'true' }}
-    permissions:
-      contents: read # check out the released source
-      actions: read # download the Worker archive CI built
-      deployments: write # the production environment records the release
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: fleet
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets:
-      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-      FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
-      FLEET_ACCESS_OWNER_ALIASES: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
-      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
-      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
-      FLEET_WORKER_SECRETS: ${{ secrets.FLEET_WORKER_SECRETS }}
-
-  ui-deploy:
-    name: ui deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.ui_deploy == 'true' }}
-    permissions:
-      contents: read # check out the released source
-      actions: read # download the Worker archive CI built
-      deployments: write # the production environment records the release
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: ui
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets:
-      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-  # END service-catalog worker-deploys
 
   # The mark for the Private lane, which runs after this run succeeds and is the only path that releases the private
   # application: this run left Home's deploy to it because the pinned private source is not released yet. It prints
@@ -1180,79 +909,3 @@ jobs:
           gh release create "$tag" "$zip" "$orion_zip" --target "$GITHUB_SHA" --title "recall extension $version" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
-
-  model-router-deploy:
-    name: Model Router deploy
-    needs: [changes, gate, worker-recipe-check, codex-gateway-deploy, ui-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && (needs.codex-gateway-deploy.result == 'success' || needs.changes.outputs.codex_gateway_deploy != 'true' || vars.VPS_DEPLOY_ENABLED != 'true')
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.model_router_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read # downloads the checked Worker artifact
-      deployments: write # records the production deployment
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: model-router
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    # Only the secrets this unit's release reads (ci_jobs.release_secrets; test_worker_release_workflow.py checks).
-    secrets:
-      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-      MODEL_ROUTER_WORKER_SECRETS: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
-
-  newsletter-console-deploy:
-    name: Newsletter console deploy
-    needs: [changes, gate, vps-deploy, ui-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.vps-deploy.result == 'success' || needs.vps-deploy.result == 'skipped')
-      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.newsletter_console_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read # downloads the checked Worker artifact
-      deployments: write # records the production deployment
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: newsletter-console
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    # Only the secrets this unit's release reads (ci_jobs.release_secrets; test_worker_release_workflow.py checks).
-    secrets:
-      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-
-  website-deploy:
-    name: Website deploy
-    needs: [changes, gate, ui-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.website_deploy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write # dispatches the website release workflow
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run dispatch-website steps
-        uses: ./.github/actions/dispatch-website
-

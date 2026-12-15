@@ -88,7 +88,9 @@ def foundation(root: Path, profile: dict) -> dict:
     return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
-def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
+def prepare(root: Path, sha: str, images: dict[str, str], output: Path, *, helper: Path | None = None) -> None:
+    """The bundle; `helper` is the host connector's upgrade helper, the static binary Bazel builds
+    (//tools/vps-bootstrap/connector-upgrade), copied to installer/connector-upgrade."""
     profile, _ = verified_images(root, sha, images)
     require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
     runtime = render(root, sha, images)
@@ -183,20 +185,48 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 """,
+        # The upgrade bridge (contracts/connector-upgrade-v1): the release daemon's request starts root's helper,
+        # which may run for its health gates and the daemon's confirmation, never past TimeoutStartSec. A helper
+        # started more than StartLimitBurst times in StartLimitIntervalSec is refused and fails its watch until the
+        # owner's converge or `systemctl reset-failed` on both units (README "Connector upgrade bridge"); one release's
+        # request starts the helper at most three times (contracts/connector-upgrade-v1 rule 7), so two releases in a
+        # row stay within the limit. The helper runs systemctl by its absolute path with this fixed PATH alone, and
+        # holds the shared host lock (/var/lib/personal-cloud/host.lock) for its run: it opens it read-only, which the
+        # read-only view ProtectSystem=strict gives it allows, and flock needs no write access.
         "cloudflared-platform-upgrade.path": """[Unit]
-Description=Watch personal cloud connector A/B upgrade request
+Description=Watch the personal cloud connector upgrade request
 [Path]
-PathChanged=/var/lib/personal-cloud/connector-upgrade/request.json
+PathChanged=/var/lib/personal-cloud/connector-upgrade/request/request.json
 Unit=cloudflared-platform-upgrade.service
 [Install]
 WantedBy=multi-user.target
 """,
         "cloudflared-platform-upgrade.service": """[Unit]
-Description=Personal cloud connector A/B slot upgrade
+Description=Personal cloud connector A/B slot upgrade (connector-upgrade-v1)
 After=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=6
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/personal-cloud/upgrade-connector.py
+ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+TimeoutStartSec=480
+UMask=0022
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/usr/local/libexec/personal-cloud
+ReadWritePaths=/var/lib/personal-cloud/connector-upgrade/status /var/lib/personal-cloud/connector-upgrade/state
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+SystemCallArchitectures=native
 """,
         node_address.UNIT: node_address.UNIT_TEXT,
         node_address.NETWORK_MANAGER: node_address.NETWORK_MANAGER_TEXT,
@@ -218,6 +248,10 @@ ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/personal-cloud/upgrade-conne
     for path in Path(__file__).parent.glob("*.py"):
         if path.name != "prepare.py":
             shutil.copyfile(path, output / "installer" / path.name)
+    if helper is not None:
+        require(helper.is_file() and helper.stat().st_size > 0, "CONNECTOR_UPGRADE_HELPER_MISSING")
+        shutil.copyfile(helper, output / "installer" / "connector-upgrade")
+        (output / "installer" / "connector-upgrade").chmod(0o755)
     files = {
         path.relative_to(output).as_posix(): checksum(path) for path in sorted(output.rglob("*")) if path.is_file()
     }
@@ -246,6 +280,8 @@ def main() -> int:
     parser.add_argument("--codex-gateway-image")
     parser.add_argument("--kv-store-image")
     parser.add_argument("--output", type=Path, required=True)
+    # Required here: every bundle the CLI renders ships the upgrade bridge (prepare() without a helper is for tests).
+    parser.add_argument("--connector-upgrade", type=Path, required=True, help="the upgrade helper Bazel builds")
     args = parser.parse_args()
     try:
         prepare(
@@ -258,6 +294,7 @@ def main() -> int:
                 **({"kv-store": args.kv_store_image} if args.kv_store_image else {}),
             },
             args.output,
+            helper=args.connector_upgrade,
         )
     except (BootstrapError, OSError, ValueError, KeyError):
         print(json.dumps({"event": "bootstrap_prepare", "status": "failed"}))

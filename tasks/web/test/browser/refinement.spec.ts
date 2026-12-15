@@ -186,10 +186,8 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   });
   const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
   const date = dialog.getByRole('button', { name: 'Date', exact: true });
-  const estimate = dialog.getByRole('spinbutton', {
-    name: 'Duration (minutes)',
-    exact: true,
-  });
+  // The estimate is picked from a list (fixtures/ui.json estimate), never typed.
+  const estimate = kitSelect(dialog, 'Estimate');
   // The date panel's time row: the shared times and Other.
   const timeOptions = dialog.getByRole('group', {
     name: 'Preset times',
@@ -215,7 +213,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await checkedMode('Quick');
   // Scheduling controls follow the draft immediately, before any save.
   await expect(estimate).toBeVisible();
-  await expect(estimate).toHaveValue('45');
+  await expect(selectValue(dialog, 'Estimate')).toHaveText('45m');
   await date.click();
   await expect(timeOptions).toBeVisible();
   await timeOptions.getByRole('button', { name: 'Other', exact: true }).click();
@@ -230,12 +228,12 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await openTask(page, task.id);
   await checkedMode('Quick');
   await expect(estimate).toBeVisible();
-  await expect(estimate).toHaveValue('45');
+  await expect(selectValue(dialog, 'Estimate')).toHaveText('45m');
 
   await execution.getByText('Standalone', { exact: true }).click();
   await checkedMode('Standalone');
   await expect(estimate).toBeVisible();
-  await expect(estimate).toHaveValue('45');
+  await expect(selectValue(dialog, 'Estimate')).toHaveText('45m');
   await date.click();
   await expect(timeOptions).toBeVisible();
   await dialog.locator('.schedule-popup').press('Escape');

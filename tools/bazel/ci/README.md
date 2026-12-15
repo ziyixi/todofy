@@ -177,6 +177,14 @@ nobody reads in front of the private build.
   one is `full`, so an older `full` run wins over a newer `partial` one (stacked branches after a failed main run).
 - Every read shares one 25-second budget, with the usual retry. Any lookup or download error, or a spent budget, is
   `none` with `REUSE_LOOKUP_FAILED`: the lookup never fails or holds up the step, and main then runs its whole plan.
+- Merged scope. With `--verified-plan` (the Changes step) in `tree` mode, a decision of `NO_GREEN_TREE_RUN` or
+  `NO_USABLE_PLAN` looks further (`merged_decision`, its own 25-second budget): for each of `main`'s newest
+  `MERGED_PULLS` (4) first-parent commits since the base, the pull request GitHub records as merging that very
+  commit (`commits/{sha}/pulls`, `merge_commit_sha`, base `main`), a green branch run of its head's tree proven as
+  above with a push plan of that tree, and the head fetched from `refs/pull/<n>/head` (`fetch_pull_head`; the branch
+  is deleted on merge). Any doubt leaves that head out; a failed read keeps the heads found before it. With at least
+  one head the scope is `merged` (`MERGED_ONTO_NEWER_MAIN`, the newest head's run and commit in the line), and the
+  step logs `MERGED_HEADS commits=<n> heads=<n> lookup=complete|LOOKUP_FAILED`.
 
 The step logs the decision as one line with public commit, tree and run IDs and codes only (here shortened), and on
 `main` adds it to the step summary. The line keeps its `REUSE_SHADOW` name in both modes, so `metrics.py reuse`
@@ -190,7 +198,8 @@ Its outputs always include `reuse_scope` (`none` on branches, dispatches and fai
 `reuse_run_url`. In `sha` mode they stay `none` and empty and every other output keeps its released value, so main
 behaves exactly as before tree reuse. In `tree` mode they carry the decision, a `full` run whose private check passed
 also sets `private_verified`, and with `--verified-plan` the step writes the very plan document the decision read
-(`full` or `partial`; nothing for `none`). The plan step acts on it:
+(`full` or `partial`), or for `merged` a list of `{head, run_id, plan}` newest first (nothing for `none`). The plan
+step acts on it:
 
 - `plan.py --verified-plan <file> --verified-scope full` refuses a document without the shape of a push plan, then
   runs no Target Determinator and no baseline worktree. It still queries this commit's release catalog and recipes,
@@ -199,6 +208,12 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   with its base, catalog, releases and recipes, and `release_all` read from main's own range (below).
 - `--verified-scope partial` plans as usual, then drops the leaves the branch plan checked, except `main_always` ones.
   Releases and recipes come from the full selection, and the selector says so.
+- `--merged-plans <file>` (scope `merged`) refuses anything but one to `MERGED_LIMIT` (4) heads with a push plan
+  each, plans as usual, then for each head, newest first, runs Target Determinator from that head over the leaves
+  still selected that its plan checked, `main_always` ones excepted (they exist at the head, so no baseline query),
+  and drops those whose inputs did not change. Releases and recipes keep the full selection. One `MERGED_REUSE
+  head=<sha> run=<id> proven=<n> dropped=<n> comparison=compared|failed` line per head; a failed comparison keeps
+  that head's leaves.
 - With scope `full` the Changes job skips the proto compatibility comparison: the branch compared the same tree with
   the same base.
 - The Changes job saves the shared repository cache only on a `main` push that missed its exact (lockfile) key. A
@@ -241,8 +256,9 @@ SHA is this commit. The outputs keep `artifact_run_id` and
 entry (`apps` picks ci.yml's per-Worker upload steps, `builds` the targets). A failed artifact lookup prints
 `REUSE_ARTIFACTS_LOOKUP_FAILED` and main builds every selected artifact. Without `--reuse-run` (scope `none`, or `sha`
 mode) the exact-SHA rule decides, and every earlier output keeps its value and order (the three new ones follow them,
-pointing at the same run). The `CI gate` additionally requires
-`reuse_run_id` whenever `reuse_scope` is `full` or `partial`.
+pointing at the same run). A `merged` run has another tree, so `tree_reusable_artifacts` refuses it and main builds
+every artifact. The `CI gate` additionally requires `reuse_run_id` whenever `reuse_scope` is `full`, `partial` or
+`merged`.
 
 ## Merge readiness
 
@@ -283,7 +299,7 @@ counts as a Worker release.
 
 `metrics.py reuse` (`--runs 20` by default) reads the last completed `main` push runs. From each Changes job log it
 takes the `REUSE_SHADOW` line (a run from before the shadow or with an expired log counts as without a decision) and
-counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes of that run's public check
+counts decisions by mode, scope (`full`, `partial`, `merged`, `none`) and reason. For `full` scope it adds up the runner minutes of that run's public check
 groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive builds and its private test
 shards, separately per mode. In `sha` mode (the shadow) they are the minutes main would have skipped; a `main_always`
 leaf in another group would keep that group, so this is an upper bound. In `tree` mode main acted on the decision, so

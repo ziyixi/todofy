@@ -90,6 +90,7 @@ filegroup(
 source_audit_files(
     patterns = [
         "*",
+        "connector-upgrade-v1/**",
         "fleet-report-v1/**",
         "mail-received-v1/**",
         "newsletter-ui-v1/**",
