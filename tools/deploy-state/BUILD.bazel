@@ -1,0 +1,28 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/deploy-state:__subpackages__"])
+
+# The observed production state on the deploy-state branch (README.md). .github/workflows/deploy-state.yml runs state.py
+# with the runner's own Python and tools/cloud-release on PYTHONPATH; Bazel only tests it.
+py_library(
+    name = "state",
+    srcs = ["state.py"],
+    data = ["//config:github-variables.toml"],
+    imports = ["."],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:deployments",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tools/deploy-state/tests:check"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/deploy-state/tests:source_audit_files"],
+)

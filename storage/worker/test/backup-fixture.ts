@@ -188,7 +188,7 @@ export function seed(target: StateStore, usageRows = 50_000): void {
       },
     ],
   });
-  for (const [index, namespace] of ['quant', 'home', 'tasks'].entries()) {
+  for (const [index, namespace] of ['sample', 'home', 'tasks'].entries()) {
     store.addClient({
       id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`,
       label: `Synthetic “${namespace}” 汉字`,
@@ -225,8 +225,8 @@ export function seed(target: StateStore, usageRows = 50_000): void {
       'INSERT INTO recent_failures(slot,time,client_id,operation,reason,http_status,retry_after) VALUES (?,?,?,?,?,?,?)',
     )
     .run(0, at, '00000000-0000-4000-8000-000000000001', 'put', 'INSUFFICIENT_SPACE', 507, 0);
-  quota.setTier('quant', 'a');
-  quota.add('quant', 123_456_789);
+  quota.setTier('sample', 'a');
+  quota.add('sample', 123_456_789);
   quota.add('home', 4096);
   quota.setLimit(400 * 10 ** 9);
   database

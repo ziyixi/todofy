@@ -1,0 +1,285 @@
+"""deploy-state reads GitHub's records, compares the variables and commits only a changed record."""
+
+import hashlib
+import json
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+import state
+from api import ReleaseError
+
+REPO = "owner/cloud"
+BASE = "/repos/owner/cloud"
+NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+A, B, C = "a" * 40, "b" * 40, "c" * 40
+
+
+class FakeApi:
+    """Answers GET paths from `answers` (an exception is raised) and keeps every write."""
+
+    def __init__(self, answers: dict[str, object]) -> None:
+        self.answers = answers
+        self.reads: list[str] = []
+        self.writes: list[tuple[str, str, object]] = []
+        self.write_errors: list[ReleaseError] = []
+
+    def call(self, path: str, *, method: str = "GET", body: object = None) -> object:
+        if method != "GET":
+            self.writes.append((method, path, body))
+            if self.write_errors:
+                raise self.write_errors.pop(0)
+            if path.endswith("/git/trees"):
+                return {"sha": "1" * 40}
+            if path.endswith("/git/commits"):
+                return {"sha": "2" * 40}
+            return {}
+        self.reads.append(path)
+        answer = self.answers.get(path, ReleaseError("PROVIDER_HTTP_404"))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def receipt(identifier: int, sha: str, payload: dict | None = None) -> dict:
+    return {
+        "id": identifier,
+        "sha": sha,
+        "created_at": "2026-12-14T10:00:00Z",
+        "payload": payload or {"format": "personal-cloud-release-v1", "workers": [{"script": "x", "version_id": "v"}]},
+    }
+
+
+def deployments(unit: str, records: list[dict], environment: str = "production") -> dict[str, object]:
+    if environment == "private":
+        return {f"{BASE}/deployments?environment=private&per_page={state.STATUS_READS}": records}
+    task = "website-release" if unit == "website" else "deploy:" + unit
+    return {f"{BASE}/deployments?environment=production&task={task}&per_page={state.RECEIPTS}": records}
+
+
+def statuses(identifier: int, states: list[str]) -> dict[str, object]:
+    return {
+        f"{BASE}/deployments/{identifier}/statuses?per_page=10": [
+            {"state": name, "created_at": "2026-12-14T11:0" + str(index) + ":00Z", "log_url": "https://run/" + name}
+            for index, name in enumerate(states)
+        ]
+    }
+
+
+class Variables(unittest.TestCase):
+    def test_the_repository_file_declares_valid_variables(self):
+        declared = state.load_declared()
+        self.assertIn("VPS_DEPLOY_ENABLED", declared)
+        self.assertEqual(declared["OPS_FIX_GRANT_PUBLIC_KEY"].digest, "required")
+        self.assertEqual(declared["DASHBOARD_PASSKEY_REGISTRATION_UNTIL"].scope, "environment")
+
+    def test_a_declaration_needs_exactly_one_of_value_and_digest(self):
+        for table in (
+            'scope = "repository"\nwhy = "w"',
+            'scope = "repository"\nvalue = "x"\ndigest = "required"\nwhy = "w"',
+            'scope = "repository"\ndigest = "sometimes"\nwhy = "w"',
+            'scope = "organization"\nvalue = "x"\nwhy = "w"',
+            'scope = "repository"\nvalue = "x"',
+            'scope = "repository"\ndigest = "optional"\npast_instant = true\nwhy = "w"',
+            'scope = "repository"\nvalue = "x"\nextra = 1\nwhy = "w"',
+        ):
+            with self.subTest(table=table), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "variables.toml"
+                path.write_text("[variables.SWITCH]\n" + table + "\n")
+                with self.assertRaisesRegex(state.StateError, "DECLARED_VARIABLE_INVALID"):
+                    state.load_declared(path)
+
+    def test_values_match_exactly_or_through_their_equivalents(self):
+        window = state.Variable("W", "environment", value="closed", same=("",), past_instant=True)
+        self.assertTrue(state.matches(window, "closed", NOW))
+        self.assertTrue(state.matches(window, "", NOW))
+        self.assertTrue(state.matches(window, "2026-12-14T11:59:59Z", NOW))
+        self.assertFalse(state.matches(window, "2026-12-14T12:30:00Z", NOW))
+        self.assertFalse(state.matches(window, "2026-13-14T11:00:00Z", NOW))
+        self.assertFalse(state.matches(window, "open", NOW))
+        switch = state.Variable("S", "repository", value="true")
+        self.assertFalse(state.matches(switch, "", NOW))
+        self.assertFalse(state.matches(switch, "2026-12-14T11:59:59Z", NOW))
+
+    def test_keys_are_recorded_as_digests_and_drift_is_named(self):
+        declared = {
+            "KEY": state.Variable("KEY", "repository", digest="required"),
+            "CERT": state.Variable("CERT", "environment", digest="optional"),
+            "SWITCH": state.Variable("SWITCH", "repository", value="false"),
+        }
+        environ = {"DEPLOY_STATE_VAR_KEY": "", "DEPLOY_STATE_VAR_CERT": "pem", "DEPLOY_STATE_VAR_SWITCH": "true"}
+        records, drift = state.observe_variables(declared, environ, NOW)
+        self.assertEqual(drift, ["KEY", "SWITCH"])
+        self.assertEqual(records["KEY"], {"scope": "repository", "sha256": None, "state": "drift"})
+        self.assertEqual(records["CERT"]["sha256"], hashlib.sha256(b"pem").hexdigest())
+        self.assertNotIn("pem", json.dumps(records))
+        self.assertEqual(
+            records["SWITCH"], {"scope": "repository", "value": "true", "expected": "false", "state": "drift"}
+        )
+
+    def test_a_variable_the_workflow_does_not_pass_fails(self):
+        declared = {"SWITCH": state.Variable("SWITCH", "repository", value="false")}
+        with self.assertRaisesRegex(state.StateError, "VARIABLE_NOT_PASSED"):
+            state.observe_variables(declared, {}, NOW)
+
+
+class Releases(unittest.TestCase):
+    def test_the_newest_verified_receipt_is_what_runs(self):
+        api = FakeApi(
+            deployments("tasks", [receipt(3, C), receipt(2, B), receipt(1, A)])
+            | statuses(3, ["pending"])
+            | statuses(2, ["inactive", "success"])
+        )
+        found = state.release(api, REPO, "tasks")
+        self.assertEqual(found["source"], B)
+        self.assertEqual(found["verified_at"], "2026-12-14T11:01:00Z")
+        self.assertEqual(found["run"], "https://run/success")
+        self.assertEqual(found["kind"], "worker")
+        self.assertEqual(found["versions"], {"x": "v"})
+        self.assertEqual(found["unverified"]["source"], C)
+        self.assertEqual(found["unverified"]["state"], "pending")
+        self.assertNotIn(f"{BASE}/deployments/1/statuses?per_page=10", api.reads)
+
+    def test_a_vps_receipt_records_its_release_and_images(self):
+        payload = {
+            "format": "personal-cloud-release-v1",
+            "runtime": {
+                "release": "releases/00000000-0000-4000-8000-000000000000",
+                "targets": [{"workload_key": "newsletter", "image_digest": "sha256:" + "d" * 64}],
+            },
+        }
+        api = FakeApi(deployments("platform", [receipt(5, A, payload)]) | statuses(5, ["success"]))
+        found = state.release(api, REPO, "platform")
+        self.assertEqual(found["kind"], "vps")
+        self.assertEqual(found["release"], payload["runtime"]["release"])
+        self.assertEqual(found["images"], {"newsletter": "sha256:" + "d" * 64})
+        self.assertNotIn("unverified", found)
+
+    def test_the_website_receipt_records_its_code_and_content(self):
+        payload = {"task": "website-release", "identity": {"codeSha": B, "contentHash": "e" * 64}}
+        api = FakeApi(deployments("website", [receipt(6, A, payload)]) | statuses(6, ["success", "in_progress"]))
+        found = state.release(api, REPO, "website")
+        self.assertEqual((found["kind"], found["source"], found["code"]), ("website", A, B))
+        self.assertEqual(found["content"], "e" * 64)
+        other = FakeApi(deployments("website", [receipt(6, A)]))
+        self.assertEqual(state.release(other, REPO, "website"), {"state": "none"})
+
+    def test_records_of_other_formats_and_units_without_receipts(self):
+        other = {"id": 9, "sha": A, "payload": {}}
+        api = FakeApi(deployments("links", [other]))
+        self.assertEqual(state.release(api, REPO, "links"), {"state": "none"})
+        failed = FakeApi(deployments("links", [receipt(4, A)]) | statuses(4, ["failure"]))
+        self.assertEqual(state.release(failed, REPO, "links")["unverified"]["state"], "failure")
+
+    def test_the_private_release_keeps_only_its_commit(self):
+        record = {"id": 7, "sha": A, "payload": {"closures": {"x": "y"}}}
+        api = FakeApi(deployments("", [record], "private") | statuses(7, ["success"]))
+        self.assertEqual(
+            state.private_release(api, REPO),
+            {"kind": "private", "source": A, "verified_at": "2026-12-14T11:00:00Z"},
+        )
+
+    def test_units_are_the_manifests_release_units_and_the_vps_receipts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tasks").mkdir()
+            (root / "tasks/app.toml").write_text('id = "tasks"\n[[workers]]\nconfig = "tasks/wrangler.toml"\n')
+            self.assertEqual(state.units(root), ["codex-gateway", "kv-store", "platform", "tasks"])
+
+
+class Checks(unittest.TestCase):
+    def runs(self, workflow: str, status: str, runs: list[dict]) -> dict[str, object]:
+        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={state.RUN_PAGE}"
+        return {path: {"workflow_runs": runs}}
+
+    def test_main_runs_that_decided(self):
+        run = {"head_sha": A, "event": "push", "updated_at": "t", "html_url": "https://run"}
+        api = FakeApi(
+            self.runs("ci.yml", "completed", [run | {"conclusion": "cancelled"}, run | {"conclusion": "success"}])
+            | self.runs(
+                "personal-cloud-reconcile.yml",
+                "completed",
+                [
+                    run | {"conclusion": "skipped", "id": 1},
+                    run | {"conclusion": "success", "id": 2},
+                    run | {"conclusion": "failure", "id": 3, "head_sha": B},
+                ],
+            )
+            | {
+                f"{BASE}/actions/runs/2/jobs?per_page=100": {
+                    "jobs": [{"name": state.INFRA_RESULT, "conclusion": "skipped"}]
+                }
+            }
+            | {
+                f"{BASE}/actions/runs/3/jobs?per_page=100": {
+                    "jobs": [{"name": state.INFRA_RESULT, "conclusion": "failure"}]
+                }
+            }
+            | self.runs("infra-apply.yml", "success", [])
+        )
+        found = state.checks(api, REPO)
+        self.assertEqual(found["ci"]["conclusion"], "success")
+        self.assertEqual(found["reconcile"]["source"], B)
+        self.assertEqual(found["reconcile"]["infrastructure"], "failure")
+        self.assertIsNone(found["infra_apply"])
+        self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
+
+
+class Publish(unittest.TestCase):
+    FILES = {"README.md": "x\n", "releases.json": "{}\n"}  # noqa: RUF012
+
+    def branch(self, files: dict[str, str]) -> dict[str, object]:
+        return {
+            f"{BASE}/git/ref/heads/deploy-state": {"object": {"sha": A}},
+            f"{BASE}/git/commits/{A}": {"tree": {"sha": B}},
+            f"{BASE}/git/trees/{B}?recursive=1": {
+                "tree": [{"path": path, "type": "blob", "sha": state.blob_sha(text)} for path, text in files.items()]
+            },
+        }
+
+    def test_blob_identity_is_gits(self):
+        self.assertEqual(state.blob_sha("hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a")
+
+    def test_the_first_record_creates_the_orphan_branch(self):
+        api = FakeApi({})
+        self.assertEqual(state.publish(api, REPO, self.FILES, "m"), "2" * 40)
+        [tree, commit, ref] = api.writes
+        self.assertEqual([entry["path"] for entry in tree[2]["tree"]], ["README.md", "releases.json"])
+        self.assertEqual(commit[2]["parents"], [])
+        self.assertEqual(ref, ("POST", f"{BASE}/git/refs", {"ref": "refs/heads/deploy-state", "sha": "2" * 40}))
+
+    def test_an_unchanged_record_commits_nothing(self):
+        api = FakeApi(self.branch(self.FILES))
+        self.assertIsNone(state.publish(api, REPO, self.FILES, "m"))
+        self.assertEqual(api.writes, [])
+
+    def test_a_change_or_a_left_over_file_moves_the_branch_forward_only(self):
+        for held in ({"README.md": "x\n", "releases.json": "{ }\n"}, self.FILES | {"old.json": "{}\n"}):
+            with self.subTest(held=sorted(held)):
+                api = FakeApi(self.branch(held))
+                self.assertEqual(state.publish(api, REPO, self.FILES, "m"), "2" * 40)
+                self.assertEqual(api.writes[1][2]["parents"], [A])
+                self.assertEqual(
+                    api.writes[2], ("PATCH", f"{BASE}/git/refs/heads/deploy-state", {"sha": "2" * 40, "force": False})
+                )
+
+    def test_a_concurrent_commit_is_read_again(self):
+        api = FakeApi(self.branch({}))
+        api.write_errors = [ReleaseError("PROVIDER_HTTP_422")]
+        self.assertEqual(state.publish(api, REPO, self.FILES, "m"), "2" * 40)
+        self.assertEqual(api.reads.count(f"{BASE}/git/ref/heads/deploy-state"), 2)
+        failing = FakeApi(self.branch({}))
+        failing.write_errors = [ReleaseError("PROVIDER_HTTP_500")]
+        with self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_500"):
+            state.publish(failing, REPO, self.FILES, "m")
+
+
+class Main(unittest.TestCase):
+    def test_publishing_needs_the_variables_and_a_repository(self):
+        self.assertEqual(state.main(["--publish"], {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}), 2)
+        self.assertEqual(state.main([], {"GITHUB_REPOSITORY": "not a repository", "GITHUB_TOKEN": "t"}), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

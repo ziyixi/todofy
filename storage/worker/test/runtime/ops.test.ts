@@ -62,7 +62,7 @@ it('answers ops-v1 status and runs scan_sizes once a UTC day from the Alarm, whi
 
   await current.connect();
   for (let index = 0; index < 30; index++)
-    current.provider.files.set(`/namespaces/quant/part-${String(index)}`, {
+    current.provider.files.set(`/namespaces/sample/part-${String(index)}`, {
       bytes: new Uint8Array(100),
       revision: 'rq' + String(index),
     });
@@ -92,7 +92,7 @@ it('answers ops-v1 status and runs scan_sizes once a UTC day from the Alarm, whi
     code: 'daily_cap',
   });
   expect(
-    value<catalog.OpRun>(await current.ops('runOp', run('00000004', { target: 'quant' })), OpRunSchema),
+    value<catalog.OpRun>(await current.ops('runOp', run('00000004', { target: 'sample' })), OpRunSchema),
   ).toMatchObject({ state: 'refused', code: 'invalid_argument' });
   expect(await current.ops('runOp', { ...run('00000005'), via: 'someone' })).toEqual({ error: 'invalid_input' });
   expect(await current.ops('getOpRun', `op-${day}-99999999`)).toEqual({ error: 'not_found' });
@@ -140,7 +140,7 @@ it('clears scan_stale once a scan succeeds on a store no namespace has written t
 it('adds each write to its namespace and refuses tier-B writes at the quota while tier A writes on', async () => {
   current = await harness();
   await current.connect();
-  const quant = await current.client('quant');
+  const sample = await current.client('sample');
   const home = await current.client('home');
   const reader = await current.client('home', 'read_only');
   const put = async (
@@ -167,7 +167,7 @@ it('adds each write to its namespace and refuses tier-B writes at the quota whil
       }>()
     )?.quota;
 
-  expect((await put('a.bin', quant.api_key, new Uint8Array(400)))?.status).toBe(200);
+  expect((await put('a.bin', sample.api_key, new Uint8Array(400)))?.status).toBe(200);
   const head = await put('head.json', home.api_key, new Uint8Array(100));
   const revision = (await head?.json<{ revision: string }>())?.revision ?? '';
   // A replacement adds the difference to the revision it replaced.
@@ -198,9 +198,10 @@ it('adds each write to its namespace and refuses tier-B writes at the quota whil
   expect((await batch(manifest))?.status).toBe(200);
   expect(await quota()).toMatchObject({ used_bytes: 510, state: 'ok' });
 
-  // The owner sets quant to tier A and lowers the limit to the bytes stored: tier B is refused, tier A writes on.
+  // The owner sets sample to tier A and lowers the limit to the bytes stored: tier B is refused, tier A writes on.
   expect(
-    (await current.owner('namespaces/quant?update_mask=tier', 'PATCH', { name: 'namespaces/quant', tier: 'a' })).status,
+    (await current.owner('namespaces/sample?update_mask=tier', 'PATCH', { name: 'namespaces/sample', tier: 'a' }))
+      .status,
   ).toBe(200);
   expect(
     (await current.owner('quota?update_mask=limit_bytes', 'PATCH', { name: 'quota', limit_bytes: 510 })).status,
@@ -212,12 +213,12 @@ it('adds each write to its namespace and refuses tier-B writes at the quota whil
     answer?.error.details.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason,
   ).toBe('QUOTA_EXCEEDED');
   expect((await put('c.bin', reader.api_key, new Uint8Array(1)))?.status).toBe(403);
-  expect((await put('more.bin', quant.api_key, new Uint8Array(5)))?.status).toBe(200);
+  expect((await put('more.bin', sample.api_key, new Uint8Array(5)))?.status).toBe(200);
   expect(await quota()).toMatchObject({
     used_bytes: 515,
     state: 'exceeded',
     namespaces: [
-      { name: 'namespaces/quant', tier: 'a', used_bytes: 405 },
+      { name: 'namespaces/sample', tier: 'a', used_bytes: 405 },
       { name: 'namespaces/home', tier: 'b', used_bytes: 110 },
     ],
   });

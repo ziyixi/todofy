@@ -184,6 +184,8 @@ BACKUP_PREFIX = "backups"
 # token, the passphrase and the values are all at hand for `plan`; this turns a one-word slip (apply for plan) into a
 # refusal. It is accident-proofing, not a security boundary: anyone who can edit this file can remove it.
 APPLY_WORKFLOW, APPLY_REF, APPLY_EVENT = "Infra apply", "refs/heads/main", "workflow_dispatch"
+# That workflow's file, as the reconcile's copy-ready dispatch names it (dispatch_command).
+APPLY_WORKFLOW_FILE = "infra-apply.yml"
 # Hex digits of the plan fingerprint (plan_fingerprint): what binds a dispatch to the plan the reviewer saw.
 FINGERPRINT_DIGITS = 12
 
@@ -1443,6 +1445,11 @@ def github_output(path: Path | None, state: str) -> None:
             handle.write(f"state={state}\n")
 
 
+def plan_expect(summary: dict) -> str:
+    """The "Infra apply" expect input that applies exactly this plan's actions on its addresses."""
+    return format_expect(plan_counts(summary), plan_fingerprint(summary))
+
+
 def apply_instruction(summary: dict, refused: bool) -> str:
     """What the reconcile tells the reviewer to dispatch: the "Infra apply" inputs for this plan's actions and
     addresses (the line `plan` prints; values are not bound), or that its gates would refuse the plan whatever the
@@ -1452,13 +1459,26 @@ def apply_instruction(summary: dict, refused: bool) -> str:
             'infra_state: "Infra apply" would refuse this plan (a type outside ALLOWED_TYPES, a FROZEN object, '
             "or outputs that differ from a wrangler.toml); change infra/ or the configuration on main first"
         )
-    text = (
-        f'infra_state: "Infra apply" expect for this plan: '
-        f"{format_expect(plan_counts(summary), plan_fingerprint(summary))}"
-    )
+    text = f'infra_state: "Infra apply" expect for this plan: {plan_expect(summary)}'
     if destructive(summary):
         text += f"; confirm_destructive {CONFIRM_PHRASE} only if the delete, replace or forget above is intended"
     return text
+
+
+def dispatch_command(summary: dict) -> str:
+    """apply_instruction's dispatch as a command to copy: the expect input alone. The destructive confirmation and the
+    handoff export are never part of it; a reviewer adds them by hand, and only when intended (a destructive plan
+    dispatched with this command alone is refused)."""
+    return f"gh workflow run {APPLY_WORKFLOW_FILE} --ref main -f expect={plan_expect(summary)}"
+
+
+def reasons_table(reasons: list[dict[str, str]]) -> str:
+    """Why the routine repair leaves each address to a person: reconcile_policy's fixed reason codes beside the
+    addresses as the plan summary's table prints them (safe_address, with the same placeholders), nothing more."""
+    rows = sorted(reasons, key=lambda item: (item["address"], item["reason"]))
+    lines = ["Not repaired automatically, by address:", "", "| Reason | Address |", "| --- | --- |"]
+    lines += [f"| {item['reason']} | `{item['address']}` |" for item in rows]
+    return "\n".join(lines) + "\n"
 
 
 def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
@@ -1483,6 +1503,7 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         reasons = manual_reasons(document, team, profile["vps"]["k3s_api_host"])
         module = load_summary_module()
         keys = module.Keys(module.config_keys(str(INFRA)))
+        module.summarize(document, keys)  # numbers each placeholder as the plan summary's table above does
         reasons = [
             {"address": module.safe_address(item["address"], keys), "reason": item["reason"]} for item in reasons
         ]
@@ -1490,7 +1511,15 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         unsafe = bool(refused or reasons or destructive(summary))
         if unsafe or (getattr(args, "check_only", False) and plan_counts(summary)):
             state = "needs_manual" if unsafe else "repairable"
+            if reasons:
+                report(reasons_table(reasons), env)
             report(apply_instruction(summary, refused) + "\n", env)
+            if not refused:
+                report(
+                    "infra_state: once the plan's address table is what you expected, and only while main is still "
+                    f"this summary's Source: `{dispatch_command(summary)}`\n",
+                    env,
+                )
             github_output(getattr(args, "github_output", None), state)
             print(
                 json.dumps(
@@ -1530,7 +1559,8 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     require_apply_context(env)  # before the values, the token or a request: a local slip does nothing at all
     from platform_export import recipient_problem
 
-    problem = recipient_problem(env)  # a handoff to an unexpected recipient refuses before anything is written
+    # A handoff that names no expected recipient fingerprint, or another recipient, refuses before anything is written.
+    problem = recipient_problem(env)
     if problem:
         raise Refused(problem)
     values = read_values_argument(args.var_file, env)

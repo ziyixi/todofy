@@ -1,20 +1,18 @@
-# HPKE MLKEM768-X25519 recipient key rotation
+# HPKE handoff recipient key rotation
 
 Branch: none
 Status: follow-up
 Updated: 2026-12-14
 Area: infra
-Check: owner: rotate VPS_BOOTSTRAP_CERT to HPKE public key, store private key in vault, and verify one no-change Infra apply export
+Check: owner: rotate the handoff recipient key with the private runbook, then confirm one no-change Infra apply export that passes export_recipient_sha256
 
 ## Remaining
 
-1. On the owner machine, generate an HPKE `MLKEM768-X25519` key pair with
-   `bazel run //tools/hpke-tool -- keygen --pub /tmp/recipient.pub.pem --priv /tmp/recipient.priv.pem` (note the printed
-   SHA-256 `fingerprint=...`).
-2. Store the public key PEM in GitHub repository variable `VPS_BOOTSTRAP_CERT`, and store the private key PEM in-place
-   in the recovery vault (`platform/handoff_recipient_key`), then securely delete the temporary key files.
-3. Dispatch one no-change `Infra apply` (`expect: none`, `export_handoff: true`, `export_recipient_sha256: <fingerprint>`)
-   and verify one downloaded `.hpke` artifact decrypts locally with
-   `bazel run //tools/hpke-tool -- decrypt --priv <key> --in platform-bootstrap.hpke`.
+The `production` environment variable `VPS_BOOTSTRAP_CERT` still holds a key from before the HPKE handoff, so every
+Infra apply with `export_handoff` is refused until the owner rotates it. The steps, and every one that touches the
+private key, are in the private runbook. The public side is ready: `hpke-tool keygen --priv -` and `public --priv -`
+keep the key off disk, and an export names the fingerprint it expects
+([2026-12-14-hpke-key-off-disk](../docs/history/handoff/2026-12-14-hpke-key-off-disk.md)).
 
-Archive this file once 1–3 are completed.
+Done when one no-change Infra apply with `export_handoff` and `export_recipient_sha256` uploads its artifacts and one
+of them decrypts; then archive this file.
