@@ -49,6 +49,10 @@ if __name__ == "__main__":
             shutil.copyfile(source, tools / name)
         # profile_breaking locates the reviewed rules beside the module, as production does.
         shutil.copyfile(tools / "reviewed-rules.json", root / "reviewed-rules.json")
+        if os.environ.get("TEST_SHARD_STATUS_FILE"):
+            # Touching the status file tells Bazel this runner honours its shard index: the script runs every
+            # TEST_TOTAL_SHARDS-th case from TEST_SHARD_INDEX.
+            Path(os.environ["TEST_SHARD_STATUS_FILE"]).touch()
         env = dict(os.environ, PROTO_BUF=str(args.buf.resolve()), PROTO_PYTHON=sys.executable)
         env.setdefault("BAZEL_BINDIR", ".")
         env["JS_BINARY__NO_CD_BINDIR"] = "1"

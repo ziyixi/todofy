@@ -16,6 +16,19 @@ py_library(
     ],
 )
 
+# What production should run (desired.json): .github/workflows/deploy.yml runs desired.py the same way, with
+# tools/bazel/ci on PYTHONPATH too, for CI's own release selection.
+py_library(
+    name = "desired",
+    srcs = ["desired.py"],
+    data = ["//config:deploy.toml"],
+    imports = ["."],
+    deps = [
+        ":state",
+        "//tools/bazel/ci:planner",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = ["//tools/deploy-state/tests:check"],

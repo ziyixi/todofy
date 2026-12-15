@@ -249,15 +249,25 @@ jobs:
           LANE_HOME_OWED: ${{ needs.select.outputs.home_owed }}
           LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
         run: python3 .github/scripts/private_lane.py home-plan --github-output "$GITHUB_OUTPUT"
+      # The run's source, whose generator writes Home's catalogue when the Dashboard deploy below releases Home from it
+      # (worker-release.yml's .release-source). This run's own commit may be newer, and its generator may write fields
+      # that source's does not, so the comparison would see changes Home's deploy never makes, or miss ones it does.
+      - name: Check out the run's source for its catalogue generator
+        if: steps.plan.outputs.compare == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          path: .lane/source
+          persist-credentials: false
       # The lane's private commit R and Home's current one, each checked out under its own .lane source root; the
-      # catalogues and compiled policies are new 0600 runner files nothing prints. One generator, this run's, writes
-      # both catalogues, so their digests differ only by the private commits.
+      # catalogues and compiled policies are new 0600 runner files nothing prints. One generator, the run's source's,
+      # writes both catalogues, so their digests differ only by the private commits.
       - name: Generate the lane's Home inputs
         if: steps.plan.outputs.compare == 'true'
         uses: ./.github/actions/private-catalog
         with:
           source-root: .lane/r
-          generator-root: .
+          generator-root: .lane/source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-r-catalog.json
           ops-policy-file: ${{ runner.temp }}/lane-r-policy.json
@@ -270,7 +280,7 @@ jobs:
         uses: ./.github/actions/private-catalog
         with:
           source-root: .lane/h
-          generator-root: .
+          generator-root: .lane/source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-h-catalog.json
           ops-policy-file: ${{ runner.temp }}/lane-h-policy.json
