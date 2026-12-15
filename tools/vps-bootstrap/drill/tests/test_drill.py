@@ -1073,5 +1073,20 @@ class DrillTests(unittest.TestCase):
         self.assertNotEqual((second / "storage.key").read_text(), (work / "storage.key").read_text())
 
 
+class FailureReportTests(unittest.TestCase):
+    def test_an_input_or_host_error_names_its_class_and_frames_but_not_its_message(self) -> None:
+        def read_input() -> None:
+            raise KeyError("a-secret-looking-value")
+
+        try:
+            read_input()
+        except KeyError as error:
+            report = clean_host.where(error)
+        self.assertEqual(report["error"], "KeyError")
+        self.assertTrue(report["at"][-1].startswith("test_drill.py:"))
+        self.assertTrue(report["at"][-1].endswith(":read_input"))
+        self.assertNotIn("a-secret-looking-value", json.dumps(report))
+
+
 if __name__ == "__main__":
     unittest.main()

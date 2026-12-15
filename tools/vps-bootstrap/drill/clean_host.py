@@ -59,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -528,10 +529,16 @@ def main() -> int:
     ) as error:
         log({"status": "failed", "code": str(error)})
         return 1
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        log({"status": "failed", "code": "DRILL_INPUT_OR_HOST_INVALID"})
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        log({"status": "failed", "code": "DRILL_INPUT_OR_HOST_INVALID", **where(error)})
         return 1
     return 0
+
+
+def where(error: BaseException) -> dict:
+    """The exception's class and its innermost frames (file, line, function), never its message or values."""
+    frames = traceback.extract_tb(error.__traceback__)[-4:]
+    return {"error": type(error).__name__, "at": [f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in frames]}
 
 
 if __name__ == "__main__":
