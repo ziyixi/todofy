@@ -483,7 +483,9 @@ class CompositeActions(unittest.TestCase):
         action = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")
         scripts = set()
         for step in action["runs"]["steps"]:
-            scripts.update(re.findall(r"python3 \.github/scripts/([a-z_]+\.py)\b", step.get("run", "")))
+            scripts.update(
+                re.findall(r"python3 \"?(?:\$[A-Z_]+/)?\.github/scripts/([a-z_]+\.py)\b", step.get("run", ""))
+            )
         self.assertEqual(scripts, {"private_catalog.py"})
         pending = list(scripts)
         while pending:

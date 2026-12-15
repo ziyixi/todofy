@@ -36,6 +36,9 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { runVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy } from './second-copy.ts';
 import { backupOverview } from './backup-overview.ts';
+import { actionsConfig } from './github-actions.ts';
+import { storedLedger } from './release-ledger.ts';
+import { releasesView } from './releases-view.ts';
 import {
   backupStatusView,
   DRILL_OBJECT,
@@ -51,6 +54,7 @@ import {
 } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
 import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
 import { withBreakdownResources } from './discovery.ts';
@@ -298,6 +302,7 @@ export class HomeState extends HomeTick {
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
       const layout = await this.readLayout(now);
+      const ledger = await this.readLedger(now);
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
@@ -319,6 +324,7 @@ export class HomeState extends HomeTick {
           actions,
           infra_changes: infraChanges,
           repo_layout: layout,
+          release_ledger: ledger,
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,
@@ -786,6 +792,19 @@ export class HomeState extends HomeTick {
       this.registry,
       this.statusDocs(),
       backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }),
+    );
+  }
+
+  /**
+   * GetReleasesView (releases-view.ts): the production ledger as the tick last read it; reads one document and calls
+   * nothing.
+   */
+  releasesView(at: number | null = null): ReleasesView {
+    const config = actionsConfig(this.env);
+    return releasesView(
+      storedLedger(this.doc<unknown>('release_ledger')),
+      config?.repository ?? null,
+      at ?? Date.now(),
     );
   }
 

@@ -43,6 +43,7 @@ class WorkerReleaseWorkflow(unittest.TestCase):
             generate["with"],
             {
                 "source-root": ".release-source",
+                "generator-root": ".release-source",
                 "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                 "output-file": "${{ runner.temp }}/private-catalog.json",
                 "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
@@ -67,6 +68,34 @@ class WorkerReleaseWorkflow(unittest.TestCase):
             block = self.releases[app + "-deploy"]
             for name in ("Read the selected private revision", "Remove the generated private registration"):
                 self.assertEqual(name in block, app == "dashboard")
+
+    def test_home_catalogue_generator_is_the_checkout_home_was_built_from(self):
+        """Home validates and serves the catalogue with the parser in the archive built from .release-source, so the
+        catalogue's generator is that checkout's too, never the triggering commit's: a newer generator adds fields an
+        older Home refuses with PRIVATE_CATALOG_INVALID (a private lane deploying an older source, 2026-12-15)."""
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        generate = next(step for step in recipe if step.get("id") == "private_catalog")
+        self.assertEqual(generate["with"]["generator-root"], ".release-source")
+        self.assertEqual(generate["with"]["source-root"], ".release-source")
+        source = next(step for step in recipe if step.get("with", {}).get("path") == ".release-source")
+        self.assertEqual(source["with"]["ref"], "${{ steps.source.outputs.source_sha }}")
+        self.assertLess(recipe.index(source), recipe.index(generate))
+        # The action's one generate step runs generator-root's private_catalog.py, never the one beside the action.
+        action = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")["runs"]["steps"]
+        writers = [step for step in action if re.search(r"private_catalog\.py\"? generate", step.get("run", ""))]
+        self.assertEqual(len(writers), 1)
+        self.assertEqual(writers[0]["env"]["PRIVATE_CATALOG_GENERATOR"], "${{ inputs.generator-root }}")
+        self.assertTrue(
+            writers[0]["run"].startswith(
+                'python3 "$PRIVATE_CATALOG_GENERATOR/.github/scripts/private_catalog.py" generate '
+            )
+        )
+        # Home's own parser checks the catalogue from that same checkout before the deploy.
+        dashboard = workflow_data(ROOT / ".github/actions/release-dashboard/action.yml")
+        validate = next(
+            step for step in dashboard["runs"]["steps"] if "tools/private-catalog.mjs" in step.get("run", "")
+        )
+        self.assertEqual(validate["working-directory"], ".release-source/dashboard/worker")
 
     def test_home_receipt_records_the_private_commit_its_registration_came_from(self):
         recipe = self.release_data["jobs"]["release"]["steps"]

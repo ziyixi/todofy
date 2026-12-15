@@ -186,6 +186,13 @@ BACKUP_PREFIX = "backups"
 APPLY_WORKFLOW, APPLY_REF, APPLY_EVENT = "Infra apply", "refs/heads/main", "workflow_dispatch"
 # That workflow's file, as the reconcile's copy-ready dispatch names it (dispatch_command).
 APPLY_WORKFLOW_FILE = "infra-apply.yml"
+# Where `apply --auto` may run: .github/workflows/infra-auto-apply.yml (its `name:`), started on main by a completed
+# reconcile run that found drift. It takes no expect and no confirmation and exports nothing: it applies only a plan
+# that deletes, replaces and forgets nothing and creates nothing again that disappeared outside OpenTofu, from the
+# commit the workflow chose (the newest green one), and holds any other plan for a reviewed "Infra apply" dispatch
+# (README.md "Apply").
+AUTO_WORKFLOW, AUTO_EVENT = "Infra auto apply", "workflow_run"
+AUTO_INPUTS = ("INFRA_APPLY_EXPECT", "INFRA_CONFIRM_DESTRUCTIVE", "VPS_BOOTSTRAP_CERT", "VPS_BOOTSTRAP_CERT_SHA256")
 # Hex digits of the plan fingerprint (plan_fingerprint): what binds a dispatch to the plan the reviewer saw.
 FINGERPRINT_DIGITS = 12
 
@@ -1369,6 +1376,11 @@ def backup_state(session: Session, environment: str, env: dict[str, str]) -> str
     return key
 
 
+def backup_announced(session: Session, environment: str, env: dict[str, str]) -> None:
+    key = backup_state(session, environment, env)
+    print(f"apply: encrypted state copied to {BUCKET}/{key} and read back")
+
+
 _BACKUP_NAME = re.compile(r"terraform\.tfstate\.[0-9]{8}T[0-9]{6}Z(?:-run[0-9]+)?")
 _LIST_KEY = re.compile(rb"<Key>([^<]*)</Key>")
 _LIST_TOKEN = re.compile(rb"<NextContinuationToken>([^<]*)</NextContinuationToken>")
@@ -1424,22 +1436,55 @@ def command_list_backups(args: argparse.Namespace, env: dict[str, str]) -> int:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def require_apply_context(env: dict[str, str]) -> None:
-    """Refuses unless this is the "Infra apply" workflow, dispatched on main, on a GitHub Actions runner."""
+def require_apply_context(env: dict[str, str], *, auto: bool = False) -> None:
+    """Refuses unless this is the "Infra apply" workflow, dispatched on main, on a GitHub Actions runner; with `auto`,
+    the "Infra auto apply" workflow, started on main by a reconcile run, given none of the dispatch's inputs."""
+    workflow, event = (AUTO_WORKFLOW, AUTO_EVENT) if auto else (APPLY_WORKFLOW, APPLY_EVENT)
     if not (
         on_actions_runner(env)
         and env.get("GITHUB_REF") == APPLY_REF
-        and env.get("GITHUB_EVENT_NAME") == APPLY_EVENT
-        and env.get("GITHUB_WORKFLOW") == APPLY_WORKFLOW
+        and env.get("GITHUB_EVENT_NAME") == event
+        and env.get("GITHUB_WORKFLOW") == workflow
     ):
+        if auto:
+            raise Refused(f'apply --auto runs only in the "{AUTO_WORKFLOW}" workflow after a reconcile run on main')
         raise Refused(
             f'apply runs only in the "{APPLY_WORKFLOW}" workflow dispatched on main '
             '(infra/README.md "Apply"); locally, run `plan`'
         )
+    if auto and any(env.get(name) for name in AUTO_INPUTS):
+        raise Refused("apply --auto takes no expect and no confirmation, and exports no handoff")
+
+
+def vanished(plan_json: Any) -> int:
+    """How many managed objects the plan's refresh found gone outside OpenTofu (resource_drift deletes). The plan
+    creates each again, empty: a lost database or bucket would come back with nothing in it."""
+    drift = plan_json.get("resource_drift") if isinstance(plan_json, dict) else None
+    items = [item for item in drift if isinstance(item, dict)] if isinstance(drift, list) else []
+    return sum(
+        1
+        for item in items
+        if item.get("mode") == "managed" and "delete" in ((item.get("change") or {}).get("actions") or [])
+    )
+
+
+def auto_gate(summary: dict, plan_json: Any) -> tuple[dict[str, int], str | None] | None:
+    """The expect an automatic apply holds itself to: this plan's own counts and fingerprint, or None when only a
+    reviewed dispatch may apply it: it deletes, replaces or forgets a resource, or creates again one that is gone."""
+    held = "held_destructive" if destructive(summary) else "held_vanished" if vanished(plan_json) else None
+    if held:
+        print(json.dumps({"event": "infra_auto_apply", "status": held}, sort_keys=True))
+        print(
+            "apply: held. The plan deletes, replaces or forgets a resource, or creates again one that disappeared: "
+            'review the address table and dispatch "' + APPLY_WORKFLOW + '" with its expect (and confirmation)'
+        )
+        return None
+    found = plan_counts(summary)
+    return found, plan_fingerprint(summary) if found else None
 
 
 def github_output(path: Path | None, state: str) -> None:
-    """The reconcile's verdict for the workflow's result job."""
+    """The reconcile's verdict for the workflow's result job; the apply's outcome for "Infra auto apply"."""
     if path is not None:
         with path.open("a", encoding="utf-8") as handle:
             handle.write(f"state={state}\n")
@@ -1556,7 +1601,8 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 
 def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
-    require_apply_context(env)  # before the values, the token or a request: a local slip does nothing at all
+    auto = getattr(args, "auto", False) is True
+    require_apply_context(env, auto=auto)  # before the values, the token or a request: a local slip does nothing at all
     from platform_export import recipient_problem
 
     # A handoff that names no expected recipient fingerprint, or another recipient, refuses before anything is written.
@@ -1564,7 +1610,11 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     if problem:
         raise Refused(problem)
     values = read_values_argument(args.var_file, env)
-    expected, fingerprint = parse_expect(args.expect if args.expect is not None else env.get(EXPECT_ENV, ""))
+    if auto and args.expect is not None:
+        raise Refused("apply --auto takes no expect and no confirmation, and exports no handoff")
+    expected, fingerprint = (
+        ({}, None) if auto else parse_expect(args.expect if args.expect is not None else env.get(EXPECT_ENV, ""))
+    )
     confirm = env.get(CONFIRM_ENV, "")
     if confirm not in ("", CONFIRM_PHRASE):
         raise Refused(f"{CONFIRM_ENV} must be empty or exactly {CONFIRM_PHRASE}")
@@ -1572,11 +1622,17 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     session = None
     try:
         session = Session(environment=args.environment, values=values, work=work, env=env)
-        key = backup_state(session, args.environment, env)
-        print(f"apply: encrypted state copied to {BUCKET}/{key} and read back")
+        if not auto:
+            backup_announced(session, args.environment, env)
         session.tofu.init(args.environment)
         tofu_code, summary, rendered, plan_json = session.plan_full("apply")
         report(rendered, env)
+        if auto:
+            gate = auto_gate(summary, plan_json)
+            if gate is None:
+                github_output(args.github_output, "held")
+                return EXIT_OK
+            expected, fingerprint = gate
         apply_gate(
             summary,
             plan_json,
@@ -1590,7 +1646,10 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
                 raise Refused("tofu reports changes that the summary does not classify; nothing was applied")
             print("apply: nothing to apply")
             export_platform_credentials(session, env)
+            github_output(args.github_output, "in_sync")
             return EXIT_OK
+        if auto:  # only before a real write, so a held or empty plan after every reconcile leaves no copy behind
+            backup_announced(session, args.environment, env)
         require_hostname_availability(plan_json, env, values["account_id"])
         print("apply: every gate passed; applying exactly the saved plan")
         session.tofu.apply(work / "apply.tfplan", diagnostic_plan=plan_json)
@@ -1602,6 +1661,7 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
         print('apply: done. The plan after the apply is "No changes".')
         record_notices(plan_json, env)
         export_platform_credentials(session, env)
+        github_output(args.github_output, "applied")
         return EXIT_OK
     except Refused as error:
         print(f"infra_state: {error}", file=sys.stderr)
@@ -1801,6 +1861,14 @@ def main(argv: list[str] | None = None) -> int:
         "--expect",
         help="the reviewed plan's exact actions and fingerprint, e.g. "
         f"import=5,outputs=3@<fingerprint>, or none (default: ${EXPECT_ENV})",
+    )
+    apply.add_argument(
+        "--auto",
+        action="store_true",
+        help='only in "Infra auto apply": apply a plan that deletes, replaces and forgets nothing, without an expect',
+    )
+    apply.add_argument(
+        "--github-output", type=Path, help="append state=applied, in_sync or held (held: --auto only) to this file"
     )
     apply.add_argument("--work-dir", type=Path, help="parent outside the repository for a new private work directory")
     apply.add_argument("--keep-work-dir", action="store_true", help="keep the new work directory (its log)")

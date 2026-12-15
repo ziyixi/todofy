@@ -46,8 +46,8 @@ why = "main releases the KV store to the VPS"
 
 [variables.MAILSORT_MODE]
 scope = "repository"
-value = ""
-why = "no emergency ceiling on mailsort's mode (mailsort/docs/design.md section 10)"
+value = "live"
+why = "mailsort's mode ceiling: live lowers nothing; unset or anything else reads as off (mailsort/worker/src/env.ts)"
 
 [variables.MAIL_HERO_FORCE_SEND_PAUSED]
 scope = "repository"

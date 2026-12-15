@@ -202,6 +202,7 @@ copied_source_files(
         "fixtures/private-catalog.json",
         "raw.d.ts",
         "registry.test.ts",
+        "release-ledger.test.ts",
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
@@ -727,6 +728,21 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:github-actions",
         "//dashboard/worker/src:infra-changes",
+    ],
+)
+
+proto_vitest_test(
+    name = "release-ledger_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":release-ledger.test.ts"],
+    deps = [
+        "//dashboard/worker/src:github-actions",
+        "//dashboard/worker/src:release-ledger",
+        "//dashboard/worker/src:releases-view",
     ],
 )
 
