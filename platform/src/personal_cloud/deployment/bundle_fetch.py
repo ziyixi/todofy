@@ -77,6 +77,7 @@ class Registry:
                 raw.extend(chunk)
                 if len(raw) > TOKEN_LIMIT:
                     raise ValueError("bundle_token")
+                self._left(deadline)
         value = json.loads(raw)
         token = value.get("token") or value.get("access_token") if isinstance(value, dict) else None
         if not isinstance(token, str) or not token or any(character.isspace() for character in token):

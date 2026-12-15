@@ -401,13 +401,17 @@ class Messenger:
         return True
 
     def _send(self, attempt: Attempt, now: float) -> bool:
-        """Fetch the bundle, then write the request: one rename, after the attempt records it as sent."""
+        """Fetch the bundle, then write the request: one rename, after the attempt records it as sent, and only while
+        the start hold is still in force with its grace to spare."""
         left = attempt.created_at + DRAIN_SECONDS + FETCH_SECONDS - now
         intent = host_protocol.decode_intent(attempt.intent)
         if left <= 0 or intent is None:
             return self._finish(attempt, error_code="UNAVAILABLE" if intent is not None else "INTERNAL")
         sha256, size = host_protocol.bundle_of(intent)
         self.registry.fetch(sha256, size, self.request_directory / "bundle.tar", seconds=min(FETCH_SECONDS, left))
+        if self._now() >= attempt.hold_until - HOLD_GRACE_SECONDS:
+            # The fetch outlasted the start hold's own deadline: releases may run again, so root never gets the request.
+            return self._finish(attempt, error_code="UNAVAILABLE")
         path = self.request_directory / "request.json"
         host_files.stage(path, (host_protocol.request(attempt.intent, attempt.agent_request_id, attempt.token),))
         baseline = host_protocol.digest(self._status_raw())

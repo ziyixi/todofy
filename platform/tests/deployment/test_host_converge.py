@@ -9,6 +9,7 @@ import re
 import stat
 import tempfile
 import unittest
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -84,10 +85,12 @@ class Bundles:
     def __init__(self) -> None:
         self.calls: list[tuple[str, int, Path, float]] = []
         self.error: Exception | None = None
+        self.during: Callable[[], None] = lambda: None
         self.closed = False
 
     def fetch(self, sha256: str, size: int, path: Path, *, seconds: float) -> None:
         self.calls.append((sha256, size, path, seconds))
+        self.during()
         if self.error is not None:
             raise self.error
         host_files.write(path, b"synthetic-bundle")
@@ -603,6 +606,25 @@ class Drain(Harness):
         self.assertTrue(self.messenger.step())
         self.assertEqual((self.bundles.calls, self.converge().error_code), ([], "UNAVAILABLE"))
 
+    def test_a_fetch_that_outlasts_the_start_hold_writes_no_request(self):
+        for finished_at, sent in ((START + 479, True), (START + 480, False)):
+            with self.subTest(finished_at=finished_at - START):
+                self.setUp()
+                self.accepted()
+                self.messenger.step()
+                self.bundles.during = lambda at=finished_at: setattr(self, "now", at)
+                self.assertTrue(self.messenger.step())
+                answer = self.converge()
+                request = self.request_dir / "request.json"
+                if sent:
+                    self.assertEqual((answer.phase, answer.error_code), ("sent", None))
+                    self.assertTrue(request.exists())
+                    continue
+                self.assertEqual((answer.phase, answer.error_code), ("finished", "UNAVAILABLE"))
+                self.assertFalse(request.exists() or host_files.staged(request))
+                self.assertEqual(self.gate.calls[-1], ("resume", "host-" + REQUEST_ID))
+                self.assertFalse(self.messenger.holding())
+
 
 class Restart(Harness):
     def test_a_daemon_stopped_before_the_rename_renames_on_its_next_step(self):
@@ -860,6 +882,19 @@ class Stream(httpx.SyncByteStream):
             yield self.data[start : start + 256]
 
 
+class Trickle(httpx.SyncByteStream):
+    """A body that arrives one small piece a second, counting what was read."""
+
+    def __init__(self, data: bytes, tick: Callable[[], None]) -> None:
+        self.data, self.tick, self.read = data, tick, 0
+
+    def __iter__(self):
+        for start in range(0, len(self.data), 256):
+            self.tick()
+            self.read += 1
+            yield self.data[start : start + 256]
+
+
 class Fetch(unittest.TestCase):
     """bundle_fetch.Registry against a synthetic registry and package CDN."""
 
@@ -873,11 +908,14 @@ class Fetch(unittest.TestCase):
         self.requests: list[httpx.Request] = []
         self.served, self.location, self.token_status = self.BLOB, "https://cdn.test/blob", 200
         self.clock = 0.0
+        self.token_body: Trickle | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         self.clock += 1
         if request.url.path == "/token":
+            if self.token_body is not None:
+                return httpx.Response(200, stream=self.token_body)
             return httpx.Response(self.token_status, json={"token": "synthetic-pull"})
         if request.url.path == f"/v2/example/project-platform/blobs/sha256:{self.sha256}":
             return httpx.Response(307, headers={"location": self.location})
@@ -937,6 +975,19 @@ class Fetch(unittest.TestCase):
         self.setUp()
         with self.assertRaises(BundleUnavailable):
             self.fetch(seconds=2)
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
+    def test_a_token_that_trickles_in_stops_at_the_deadline(self):
+        body = json.dumps({"token": "synthetic-pull", "padding": "x" * 20_000}).encode()
+
+        def tick() -> None:
+            self.clock += 1
+
+        self.token_body = Trickle(body, tick)
+        with self.assertRaises(BundleUnavailable):
+            self.fetch(seconds=10)
+        self.assertLessEqual(self.token_body.read, 10)
+        self.assertEqual([request.url.path for request in self.requests], ["/token"])
         self.assertEqual(list(self.path.parent.iterdir()), [])
 
 

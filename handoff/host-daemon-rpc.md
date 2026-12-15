@@ -18,7 +18,7 @@ Area: platform, vps
   `[host_converge] enabled = true`。
 - 挂载与准入：pod 只挂父目录 `/var/lib/personal-cloud/host-converge`（`DirectoryOrCreate`），读写、只读各一次；
   准入白名单只加父目录，四个新用例。收敛回滚保留它自己建的父目录。
-- 测试：`test_host_converge.py`（51 个）、transport、boundaries、proto、收敛的父目录与回滚各例；演练 `daemon_host.py`
+- 测试：`test_host_converge.py`（53 个）、transport、boundaries、proto、收敛的父目录与回滚各例；演练 `daemon_host.py`
   的 `daemon_host_unarmed`（收敛前）与 `daemon_host_armed`（host_agent 后，含一次重启）及其离线测试。
 
 ## 决定与理由
@@ -36,7 +36,8 @@ Area: platform, vps
    `(epoch, sequence)` 为 `HOST_INTENT_STALE`，超时重试遇到更新的意图也如此，PR 7 读作“已被取代”。AIP-155 的例外
    写在服务头与方法注释。令牌只入不出。
 6. **期限。** 排空 60 s、取 bundle 300 s（写入至多在受理后 360 s），`received` 120 s 与终答 3000 s 都从写入算；
-   总长约 3360 s，在收敛 job 60 分钟之内。
+   总长约 3360 s，在收敛 job 60 分钟之内。取 bundle 的令牌与正文都逐块对照同一期限；取完时若已到开始保持的期限
+   （留 30 s 宽限），就不写请求、以 `UNAVAILABLE` 结束，保持始终覆盖写入。
 7. **期限先于 root。** 每步先读状态、再取时间、先判期限：迟到的 `received` 不推进、不延长保持；期限后不回显，
    root 便答 `TRANSPORT_UNCONFIRMED`、不改主机。终态即使晚到也照收。保持上限是当前期限加 30 s 宽限，只覆盖执行
    期限那一步的迟到。
