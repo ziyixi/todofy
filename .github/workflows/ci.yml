@@ -235,7 +235,7 @@ jobs:
             scope=partial
           fi
           case "$scope" in
-            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ] && [ "$RESUME" != true ]; then
+            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ]; then
                     args+=(--verified-ancestor "$VERIFIED_ANCESTOR")
                   fi ;;
             full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
