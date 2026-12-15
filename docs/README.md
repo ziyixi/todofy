@@ -30,7 +30,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 - **app.toml + Wrangler:** validated service declarations and committed Cloudflare configuration.
   The catalog references Wrangler hostnames/resources; it does not invent a parallel production configuration.
 - **proto + contracts:** the IDL and wire profile, consumer semantics and frozen compatibility evidence.
-- **App docs:** current operations and implementation. Each app's `docs/verification.md` says what was actually
+- **App docs:** current operations and implementation. Each app's `<app>/docs/verification.md` says what was actually
   tested and when, as behavioural conclusions with at most one evidence link each, rather than in root `docs/`.
 - **History:** superseded choices and migration context, clearly labelled so they cannot be mistaken for current behavior.
 
