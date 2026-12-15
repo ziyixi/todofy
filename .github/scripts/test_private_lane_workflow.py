@@ -175,18 +175,18 @@ class Workflow(unittest.TestCase):
                 "source": {},
                 "plan": self.ci["jobs"]["private"]["permissions"],
                 "admit": {"contents": "read", "actions": "read"},
-                # Exactly Private release's permissions, which CI's Observer workload access declares too.
+                # Exactly Private release's permissions, which Deploy's Observer workload access declares too.
                 "release": publisher["permissions"],
                 "home": {"contents": "read"},
                 "home-artifact": {"contents": "read"},
-                # Exactly the permissions of ci.yml's Home deploy.
+                # Exactly the permissions of deploy.yml's Home deploy.
                 "home-deploy": self.deploy["jobs"]["dashboard-deploy"]["permissions"],
                 "deferred": {},
                 "settle": {"contents": "read"},
             },
         )
         self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read", "packages": "read"})
-        self.assertEqual(self.jobs["release"]["permissions"], self.ci["jobs"]["observer-access"]["permissions"])
+        self.assertEqual(self.jobs["release"]["permissions"], self.deploy["jobs"]["observer-access"]["permissions"])
         self.assertEqual(
             self.jobs["release"]["permissions"],
             {"contents": "read", "checks": "read", "packages": "write", "deployments": "write", "id-token": "write"},
@@ -659,7 +659,7 @@ class Workflow(unittest.TestCase):
             release["secrets"]["FLEET_REPORT_HMAC_KEY"],
             "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
         )
-        observer = self.ci["jobs"]["observer-access"]["secrets"]
+        observer = self.deploy["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
         self.assertEqual({name: release["secrets"][name] for name in observer}, observer)
         self.assertEqual(len(release["secrets"]), 11)

@@ -1697,10 +1697,11 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
 
     ci_path = ".github/workflows/ci.yml"
     ci = replace_region(
-        (catalog.root / ci_path).read_text(), "worker-deploy-outputs", ci_jobs.outputs_region(catalog), "      #"
+        (catalog.root / ci_path).read_text(),
+        "worker-artifact-uploads",
+        ci_jobs.artifact_uploads_region(catalog),
+        "      #",
     )
-    ci = replace_region(ci, "worker-artifact-uploads", ci_jobs.artifact_uploads_region(catalog), "      #")
-    ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
     deploy_path = ".github/workflows/deploy.yml"
     deploy = replace_region(
         (catalog.root / deploy_path).read_text(),

@@ -385,12 +385,12 @@ the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps`
 Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)),
 so every app's switcher lists the same apps. Home's binding to each `ops_v1` entry's Ops
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). The plain
-Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)):
-the units CI still releases in [`ci.yml`](../.github/workflows/ci.yml) (regions `worker-deploys` and
-`worker-deploy-outputs`), every other one in [`deploy.yml`](../.github/workflows/deploy.yml) (regions
-`controlled-deploys` and `controlled-outputs`, [desired state](../tools/deploy-state/README.md#desired-state)). Each
-release unit's job waits for the units it binds, and Home's job (`deploy.yml` region `home-deploy`) waits for every
-controlled unit it binds; the other jobs `ci_jobs.HAND_KEPT` names stay hand-written in `ci.yml`. The reconcile's Worker
+Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),
+all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-deploys` and `controlled-outputs`,
+[desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads
+each Worker's archive (region `worker-artifact-uploads`). Each release unit's job waits for the units it binds and the
+VPS releases of `ci_jobs.VPS_WAITS`, and Home's job (`deploy.yml` region `home-deploy`) waits for every unit it binds;
+the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
