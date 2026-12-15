@@ -41,8 +41,11 @@ WEBSITE = "website"
 RECEIPTS = 10  # receipts read per unit, newest first
 STATUS_READS = 3  # receipts per unit whose statuses are read before the unit counts as never verified
 RUN_PAGE = 20  # a workflow's newest runs on main read per lookup
-JOB_READS = 3  # reconcile runs whose jobs are read for the infrastructure result
-INFRA_RESULT = "Require resolved infrastructure drift"
+# Reconcile runs read for the newest that judged infrastructure drift: most runs after the lane skip or pass over
+# (their result job skips), so a page of them and up to JOB_READS job reads of those that decided.
+RECONCILE_PAGE = 50
+JOB_READS = 8
+INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Require resolved infrastructure drift"
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
@@ -257,8 +260,8 @@ def _run(run: dict) -> dict:
     }
 
 
-def _runs(api: Reader, repository: str, workflow: str, status: str) -> list[dict]:
-    path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={RUN_PAGE}"
+def _runs(api: Reader, repository: str, workflow: str, status: str, page: int = RUN_PAGE) -> list[dict]:
+    path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
     return _list(api, path, "workflow_runs")
 
 
@@ -270,17 +273,24 @@ def checks(api: Reader, repository: str) -> dict:
     reconcile = None
     judged = [
         run
-        for run in _runs(api, repository, "personal-cloud-reconcile.yml", "completed")
+        for run in _runs(api, repository, "personal-cloud-reconcile.yml", "completed", RECONCILE_PAGE)
         if run.get("conclusion") in decided
     ]
     for run in judged[:JOB_READS]:
         jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
-        result = next((job for job in jobs if job.get("name") == INFRA_RESULT), None)
-        if result is not None and result.get("conclusion") in decided:
-            reconcile = _run(run) | {"infrastructure": result.get("conclusion")}
+        named = {job.get("name"): job.get("conclusion") for job in jobs}
+        if named.get(INFRA_RESULT) in decided:
+            # comparison: the comparison job's own conclusion; a failure there (main moved on, an API error) means the
+            # run reached no verdict, not that it found drift.
+            reconcile = _run(run) | {"infrastructure": named[INFRA_RESULT], "comparison": named.get(INFRA_JOB)}
             break
     applied = next(iter(_runs(api, repository, "infra-apply.yml", "success")), None)
-    auto = _runs(api, repository, "infra-auto-apply.yml", "completed")
+    try:
+        auto = _runs(api, repository, "infra-auto-apply.yml", "completed")
+    except ReleaseError as error:
+        if http_status(error) != 404:  # GitHub knows a workflow only once it is on main
+            raise
+        auto = []
     automatic = next((run for run in auto if run.get("conclusion") in decided), None)
     return {
         "format": FORMAT,

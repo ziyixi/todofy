@@ -14,7 +14,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 | File | What |
 | --- | --- |
 | `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the private application's newest successful release commit, nothing more |
-| `checks.json` | `main`'s newest CI run that succeeded or failed, the newest reconcile whose `Require resolved infrastructure drift` job decided (its `infrastructure` result), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
+| `checks.json` | `main`'s newest CI run that succeeded or failed, the newest reconcile whose `Require resolved infrastructure drift` job decided (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
 

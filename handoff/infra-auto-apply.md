@@ -21,7 +21,9 @@ Updated: 2026-12-15
 - Docs: `infra/README.md` "Apply (P4)", `docs/ci-cd.md` (workflow table, two "I want to" rows), `docs/rebuild.md`,
   `tools/cloud-bootstrap/README.md`, `AGENTS.md`.
 - Observed-state ledger: Deploy state also follows Infra auto apply and records its newest decided run
-  (`checks.json` `infra_auto_apply`).
+  (`checks.json` `infra_auto_apply`; a 404 before the workflow reaches `main` is no run). It reads 50 reconcile runs
+  and up to 8 of their job lists, since most runs after the lane skip their result job, and records `comparison`:
+  a reconcile whose comparison job failed (for example because `main` moved on under the lock) reached no verdict.
 - Home watches Infra auto apply (`actions_infra_auto_apply_failed`) and Deploy state (`actions_deploy_state_failed`)
   and keeps both enabled; it counts a dispatch by a workflow's job token (`github-actions[bot]`) as a run no person
   started, so the reconcile check after an automatic apply clears `actions_reconcile_failed`. The private ops policy

@@ -190,7 +190,8 @@ class Releases(unittest.TestCase):
 
 class Checks(unittest.TestCase):
     def runs(self, workflow: str, status: str, runs: list[dict]) -> dict[str, object]:
-        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={state.RUN_PAGE}"
+        page = state.RECONCILE_PAGE if workflow == "personal-cloud-reconcile.yml" else state.RUN_PAGE
+        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
         return {path: {"workflow_runs": runs}}
 
     def test_main_runs_that_decided(self):
@@ -213,7 +214,10 @@ class Checks(unittest.TestCase):
             }
             | {
                 f"{BASE}/actions/runs/3/jobs?per_page=100": {
-                    "jobs": [{"name": state.INFRA_RESULT, "conclusion": "failure"}]
+                    "jobs": [
+                        {"name": state.INFRA_JOB, "conclusion": "success"},
+                        {"name": state.INFRA_RESULT, "conclusion": "failure"},
+                    ]
                 }
             }
             | self.runs("infra-apply.yml", "success", [])
@@ -227,8 +231,18 @@ class Checks(unittest.TestCase):
         self.assertEqual(found["ci"]["conclusion"], "success")
         self.assertEqual(found["reconcile"]["source"], B)
         self.assertEqual(found["reconcile"]["infrastructure"], "failure")
+        self.assertEqual(found["reconcile"]["comparison"], "success")
         self.assertIsNone(found["infra_apply"])
         self.assertEqual((found["infra_auto_apply"]["conclusion"], found["infra_auto_apply"]["source"]), ("failure", B))
+        # A workflow that is not on main yet answers 404: no run, not a failed record.
+        path = (
+            f"{BASE}/actions/workflows/infra-auto-apply.yml/runs?branch=main&status=completed&per_page={state.RUN_PAGE}"
+        )
+        del api.answers[path]
+        self.assertIsNone(state.checks(api, REPO)["infra_auto_apply"])
+        api.answers[path] = ReleaseError("PROVIDER_HTTP_500")
+        with self.assertRaisesRegex(ReleaseError, "500"):
+            state.checks(api, REPO)
         self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
 
 
