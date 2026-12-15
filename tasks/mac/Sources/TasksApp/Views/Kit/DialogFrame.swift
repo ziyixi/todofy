@@ -60,7 +60,7 @@ struct KitFormField<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 12, weight: weight)).foregroundStyle(Palette.muted)
+            Text(label).font(.type(.kitXs, weight: weight)).foregroundStyle(Palette.muted)
             content().auditLabel(label)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

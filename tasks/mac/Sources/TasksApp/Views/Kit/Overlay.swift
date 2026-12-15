@@ -439,9 +439,9 @@ private struct ConfirmDialogView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { overlays.dismissDialog() }
             VStack(alignment: .leading, spacing: 8) {
-                Text(dialog.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text(dialog.title).font(.type(.kitM, weight: .semibold)).foregroundStyle(Palette.fg)
                 if !dialog.message.isEmpty {
-                    Text(dialog.message).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    Text(dialog.message).font(.type(.kitS)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {

@@ -12,6 +12,33 @@
     "margin": { "x": 36, "y": 56 },
     "twoColumnsFrom": 700
   },
+  "type": {
+    "about": "Text sizes, the web's px and the Mac's pt (the same length on screen). The web keeps the page's root at the browser's 16 px (rootPx), so the component kit's rem sizes come out as its tokens say (kit-*), the sizes the Mac kit draws; its own text starts at body. Each role is that text in both clients: web styles.css declares --type-<role> and its CSS uses it, the Mac draws it as Font.type(.<role>) (TasksKit TypeRole).",
+    "rootPx": 16,
+    "body": 14,
+    "roles": {
+      "page-title": 25,
+      "page-subtitle": 12,
+      "sidebar-item": 15,
+      "sidebar-footer": 13,
+      "sidebar-heading": 12,
+      "sidebar-count": 12,
+      "row-title": 14,
+      "row-meta": 11,
+      "group-heading": 14,
+      "notice": 13,
+      "details-title": 25,
+      "details-title-narrow": 22,
+      "step-title": 20,
+      "details-text": 15,
+      "details-label": 13,
+      "goal-title": 22,
+      "kit-2xs": 11.5,
+      "kit-xs": 12,
+      "kit-s": 13,
+      "kit-m": 15
+    }
+  },
   "taskMenu": {
     "about": "A task's menu, top to bottom: the date icons, the priority flags, then the items; - is a divider.",
     "dates": ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"],

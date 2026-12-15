@@ -40,6 +40,36 @@ final class UiSpecTests: XCTestCase {
         XCTAssertEqual(UiSpec.datePanelTimes, panel["times"] as? [String])
     }
 
+    /// Each text role's size is the fixture's, and the app draws every role somewhere (`.type(.role`), so a role
+    /// whose text went back to a size of its own shows up here.
+    func testTypeRoles() throws {
+        let type = try XCTUnwrap(try fixture()["type"] as? [String: Any])
+        XCTAssertEqual(UiSpec.bodyText, type["body"] as? Double)
+        let roles = try XCTUnwrap(type["roles"] as? [String: Double])
+        XCTAssertEqual(Set(roles.keys), Set(TypeRole.allCases.map(\.rawValue)))
+        for role in TypeRole.allCases { XCTAssertEqual(role.size, roles[role.rawValue], role.rawValue) }
+        let app = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/TasksApp")
+        var source = ""
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "swift" {
+            source += try String(contentsOf: file, encoding: .utf8)
+        }
+        // The cases named after each `.type(` on its line (a choice between roles included).
+        var used = Set<String>()
+        for line in source.split(separator: "\n") {
+            guard let start = line.range(of: ".type(") else { continue }
+            for word in line[start.upperBound...].split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "." })
+            where word.hasPrefix(".") {
+                used.insert(String(word.dropFirst()))
+            }
+        }
+        for role in TypeRole.allCases {
+            XCTAssertTrue(used.contains(String(describing: role)), "no text is drawn as .type(.\(role))")
+        }
+    }
+
     func testPlanCardSteps() throws {
         let card = try XCTUnwrap(try fixture()["planCard"] as? [String: Any])
         for item in try XCTUnwrap(card["cases"] as? [[String: Any]]) {

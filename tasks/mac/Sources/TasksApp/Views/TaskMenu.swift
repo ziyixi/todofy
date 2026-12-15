@@ -2,8 +2,8 @@ import SwiftUI
 import TasksKit
 
 /// A task's menu (TaskMenu), the same for right-click and the row's More button, drawn as frosted glass in the manner
-/// of Todoist's: the dates and priority flags as rows of icons, then grouped actions with icons, Move to as a submenu
-/// with search, and Delete behind a confirmation.
+/// of Todoist's: the dates and priority flags as rows of icons, then grouped actions with icons; Move to opens the
+/// project select's list in the menu's place, as the web's does, and Delete asks first.
 @MainActor
 enum TaskMenu {
     static func key(_ task: TaskItem) -> String { "task-menu-\(task.id)" }
@@ -34,10 +34,8 @@ struct TaskMenuPanel: View {
     @Environment(\.overlayLevel) private var level
     let task: TaskItem
     let quickEdit: () -> Void
-    @State private var moveAnchor = KitAnchorBox()
 
     private var overlays: Overlays { Overlays.shared }
-    private var moveKey: String { "move-\(task.id)" }
 
     var body: some View {
         let today = model.today
@@ -92,9 +90,7 @@ struct TaskMenuPanel: View {
             }
             KitMenuDivider()
             // feature: task.menu.move
-            KitMenuRow(title: "Move to", icon: "folder", submenu: true, active: overlays.isShowing(moveKey),
-                       onHover: { inside in if inside { openMove() } }) { openMove() }
-                .kitAnchor(moveAnchor)
+            row("Move to", "folder") { openMove() }
             // feature: task.menu.duplicate
             row("Duplicate", "plus.square.on.square") {
                 overlays.close()
@@ -171,43 +167,16 @@ struct TaskMenuPanel: View {
         }
     }
 
+    /// The project select's list (ProjectSectionPicker) in the menu's place, as the web opens its ProjectPicker at the
+    /// More button: choosing a project or section moves the task there.
     private func openMove() {
-        guard !overlays.isShowing(moveKey) else { return }
         let task = task
-        // surface: task.move
-        overlays.push(moveKey, from: level ?? 0, at: overlays.rect(of: moveAnchor.view)) {
-            MoveMenu(task: task)
-        }
-    }
-}
-
-/// Move to (TaskMenu's project chooser): a search field, Inbox, then each open project with its sections.
-struct MoveMenu: View {
-    @Environment(AppModel.self) private var model
-    let task: TaskItem
-    @State private var search = ""
-
-    var body: some View {
-        let choices = ProjectChoices.list(model.catalog, current: task.projectId)
-        let shown = search.isEmpty ? choices : choices.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.detail.localizedCaseInsensitiveContains(search) }
-        KitMenuPanel(width: 236) {
-            KitTextField(prompt: "Find a project", text: $search, icon: "magnifyingglass", height: 30, autofocus: true)
-                .padding(2)
-                .padding(.bottom, 4)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { choice in
-                        KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.iconColor, swatch: choice.swatch,
-                                   checked: choice.projectId == task.projectId && choice.sectionId == task.sectionId,
-                                   indent: choice.indent) {
-                            Overlays.shared.close()
-                            Task { await model.moveTask(task, projectId: choice.projectId, sectionId: choice.sectionId) }
-                        }
-                    }
-                    if shown.isEmpty { Text("No projects match").font(.system(size: 12.5)).foregroundStyle(Palette.muted).padding(10) }
-                }
-            }
-            .frame(height: min(CGFloat(max(shown.count, 1)) * 30, 320))
+        let model = model
+        KitOptionList.replace("move-\(task.id)", level: level ?? 0,
+                              options: ProjectSectionPicker.options(model.catalog, projectId: task.projectId, sectionId: task.sectionId),
+                              selected: "\(task.projectId)|\(task.sectionId)", width: 260) { value in
+            let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            Task { await model.moveTask(task, projectId: parts.first ?? "", sectionId: parts.count > 1 ? parts[1] : "") }
         }
     }
 }

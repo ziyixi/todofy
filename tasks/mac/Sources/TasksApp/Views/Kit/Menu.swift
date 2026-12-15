@@ -44,11 +44,11 @@ struct KitMenuRow: View {
                 }
                 Text(title).lineLimit(1)
                 Spacer(minLength: 8)
-                if !detail.isEmpty { Text(detail).font(.system(size: 11.5)).foregroundStyle(Palette.subtle).lineLimit(1) }
+                if !detail.isEmpty { Text(detail).font(.type(.kit2xs)).foregroundStyle(Palette.subtle).lineLimit(1) }
                 if checked { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.accent) }
                 if submenu { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.tick) }
             }
-            .font(.system(size: 13))
+            .font(.type(.kitS))
             .foregroundStyle(destructive ? Palette.danger : (lit ? Palette.accentFg : Palette.fg))
             .padding(.leading, 10 + CGFloat(indent) * 16)
             .padding(.trailing, 10)

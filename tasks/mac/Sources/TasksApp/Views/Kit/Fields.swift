@@ -9,7 +9,7 @@ struct KitTextField: View {
     var icon = ""
     var axis: Axis = .horizontal
     var lines: ClosedRange<Int> = 1...1
-    var font: Font = .system(size: 13)
+    var font: Font = .type(.kitS)
     var bare = false
     var height: CGFloat = 32
     var autofocus = false
@@ -81,14 +81,18 @@ struct KitNumberField: View {
     var width: CGFloat = 52
     var range: ClosedRange<Int> = 0...100_000
     var suffix = ""
+    /// Called with the value when Return or leaving the field ends an edit (a time record saves then, as on the web).
+    var onCommit: ((Int) -> Void)?
     @State private var text: String
     @FocusState private var focused: Bool
 
-    init(value: Binding<Int>, width: CGFloat = 52, range: ClosedRange<Int> = 0...100_000, suffix: String = "") {
+    init(value: Binding<Int>, width: CGFloat = 52, range: ClosedRange<Int> = 0...100_000, suffix: String = "",
+         onCommit: ((Int) -> Void)? = nil) {
         _value = value
         self.width = width
         self.range = range
         self.suffix = suffix
+        self.onCommit = onCommit
         _text = State(initialValue: Self.shown(value.wrappedValue))
     }
 
@@ -121,6 +125,7 @@ struct KitNumberField: View {
 
     private func commit() {
         text = Self.shown(value)
+        onCommit?(value)
     }
 }
 
@@ -172,7 +177,7 @@ struct KitSelect<Value: Hashable>: View {
                     Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
                 }
             }
-            .font(.system(size: column ? 15 : 13))
+            .font(.type(column ? .detailsText : .kitS))
             .padding(.horizontal, column ? 7 : (plain ? 8 : 10))
             .frame(minHeight: height ?? (column ? 34 : (plain ? 28 : 30)))
             .background {
@@ -283,5 +288,20 @@ struct KitOptionList<Value: Hashable>: View {
         .padding(6)
         .frame(width: width)
         .glass()
+    }
+}
+
+extension KitOptionList {
+    /// A select's list opened by itself in place of the menu at `level`, where a menu item stands for the select (the
+    /// task menu's Move to, as the web opens its ProjectPicker at the row's More button). Choosing closes every popup.
+    @MainActor static func replace(_ key: String, level: Int, options: [KitOption<Value>], selected: Value, width: CGFloat = 248,
+                        pick: @escaping (Value) -> Void) {
+        let overlays = Overlays.shared
+        overlays.replace(level: level, key: key) {
+            KitOptionList(options: options, selected: selected, width: width) { value in
+                overlays.close()
+                pick(value)
+            }
+        }
     }
 }

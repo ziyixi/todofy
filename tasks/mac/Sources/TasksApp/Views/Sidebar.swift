@@ -206,7 +206,7 @@ struct SidebarItem: View {
                     Text(title).lineLimit(1)
                     Spacer(minLength: 4)
                     if let count, count > 0 {
-                        Text("\(count)").font(.system(size: 12, weight: .regular)).monospacedDigit()
+                        Text("\(count)").font(.type(.sidebarCount)).monospacedDigit()
                             .foregroundStyle(selected ? Palette.accentFg : Palette.subtle)
                             .help("\(count) open tasks")
                     }
@@ -226,12 +226,12 @@ struct SidebarItem: View {
                 .accessibilityLabel("\(disclosure ? "Collapse" : "Expand") \(title)")
             }
         }
-        .font(.system(size: small ? 13 : 13.5, weight: selected ? .semibold : .regular))
+        .font(.type(small ? .sidebarFooter : .sidebarItem, weight: selected ? .semibold : .regular))
         .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
         .padding(.leading, 10)
         .padding(.trailing, disclosure == nil ? 10 : 4)
-        // The web uses 40px rows; a desktop window is shorter, so rows are a little tighter.
-        .frame(height: small ? 28 : 32)
+        // The web's 40 px rows (.sidebar .nav-item), the footer's too.
+        .frame(height: 40)
         .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
         // The whole highlighted row opens it, not only the title: the padding around the buttons answers too.
         .contentShape(Rectangle())
@@ -266,11 +266,11 @@ struct SidebarAddButton: View {
                     .foregroundStyle(Palette.onAccent)
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(Palette.accent))
-                Text("Add task").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.accent)
+                Text("Add task").font(.type(.sidebarItem, weight: .semibold)).foregroundStyle(Palette.accent)
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .frame(height: 36)
+            .frame(height: 42)
             .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Palette.hover : Color.clear))
             .contentShape(Rectangle())
         }
@@ -306,8 +306,8 @@ struct SidebarGroup<Action: View>: View {
             Spacer()
             action()
         }
-        .font(.system(size: 11.5, weight: .semibold))
-        .foregroundStyle(Palette.subtle)
+        .font(.type(.sidebarHeading, weight: .medium))
+        .foregroundStyle(Palette.muted)
         .padding(.leading, 10)
         .padding(.trailing, 2)
         .padding(.top, 16)

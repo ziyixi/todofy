@@ -22,6 +22,9 @@ public enum UiSpec {
     /// The details dialog has two columns from this width.
     public static let twoColumnsFrom = 700.0
 
+    /// The web's body text, which its rows and fields start from; the Mac app draws each text by its TypeRole.
+    public static let bodyText = 14.0
+
     /// A task's menu: the date icons, then (after the priority flags) the items, `-` a divider.
     public static let taskMenuDates = ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"]
     public static let taskMenuItems = [
@@ -103,5 +106,46 @@ public enum UiSpec {
             format.dateFormat = "MMM d, yyyy"
         }
         return format.string(from: time)
+    }
+}
+
+/// A text role both clients draw at one size (ui.json `type`): the web's px is the Mac's pt, the same length on screen.
+/// The web declares each as `--type-<role>` (the kit's as its rem tokens on a 16 px root); the Mac draws it as
+/// `Font.type(.role)`. UiSpecTests holds the sizes to the fixture and finds every role in the app's sources.
+public enum TypeRole: String, CaseIterable, Sendable {
+    case pageTitle = "page-title"
+    case pageSubtitle = "page-subtitle"
+    case sidebarItem = "sidebar-item"
+    case sidebarFooter = "sidebar-footer"
+    case sidebarHeading = "sidebar-heading"
+    case sidebarCount = "sidebar-count"
+    case rowTitle = "row-title"
+    case rowMeta = "row-meta"
+    case groupHeading = "group-heading"
+    case notice
+    case detailsTitle = "details-title"
+    case detailsTitleNarrow = "details-title-narrow"
+    case stepTitle = "step-title"
+    case detailsText = "details-text"
+    case detailsLabel = "details-label"
+    case goalTitle = "goal-title"
+    /// The component kit's text sizes: the smallest marks, small controls, controls, and dialog titles.
+    case kit2xs = "kit-2xs"
+    case kitXs = "kit-xs"
+    case kitS = "kit-s"
+    case kitM = "kit-m"
+
+    public var size: Double {
+        switch self {
+        case .pageTitle, .detailsTitle: 25
+        case .detailsTitleNarrow, .goalTitle: 22
+        case .stepTitle: 20
+        case .sidebarItem, .detailsText, .kitM: 15
+        case .rowTitle, .groupHeading: 14
+        case .sidebarFooter, .notice, .detailsLabel, .kitS: 13
+        case .pageSubtitle, .sidebarHeading, .sidebarCount, .kitXs: 12
+        case .kit2xs: 11.5
+        case .rowMeta: 11
+        }
     }
 }

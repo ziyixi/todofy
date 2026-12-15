@@ -131,6 +131,13 @@ enum PreviewSnapshots {
             Overlays.shared.dismissSheet()
             await open("confirm.delete-progress", picture: prefix + "confirm-progress", in: directory, prefix: prefix)
             Overlays.shared.dismissDialog()
+            await open("progress.editor", picture: prefix + "progress-editor", in: directory, prefix: prefix)
+            Overlays.shared.dismissSheet()
+            // Focus: the first queued step's time records, as its logged time opens them.
+            model.route = Route(page: .focus)
+            await pause(2)
+            await open("focus.entries", picture: prefix + "focus-entries", in: directory, prefix: prefix)
+            Overlays.shared.close()
             model.route = Route(page: .today)
             await pause(1)
             model.addTask()

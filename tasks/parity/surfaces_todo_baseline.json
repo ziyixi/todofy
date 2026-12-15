@@ -1,16 +1,1 @@
-[
-  "focus.entries:mac",
-  "focus.entries:scene",
-  "mail.summary:mac",
-  "mail.summary:scene",
-  "plan.outcome.menu:scene",
-  "plan.outcome.menu:web",
-  "plan.step.menu:scene",
-  "plan.step.menu:web",
-  "progress.editor:mac",
-  "progress.editor:scene",
-  "selection.menu:scene",
-  "selection.menu:web",
-  "task.move:scene",
-  "task.move:web"
-]
+[]

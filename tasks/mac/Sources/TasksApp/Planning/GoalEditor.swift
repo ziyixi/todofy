@@ -234,3 +234,86 @@ struct GoalEditorPanel: View {
         }
     }
 }
+
+// ui: goals/notes
+/// Record or edit a progress note (the web's ProgressEditor), as its dialog over the window: Progress note, Evidence
+/// link (optional), Cancel and Save progress. Only the note and its evidence are written.
+struct ProgressEditorPanel: View {
+    @Environment(AppModel.self) private var app
+    let keyResultId: String
+    let entry: TasksApi.GoalProgress?
+    let saved: (TasksApi.GoalProgress) -> Void
+    @State private var note: String
+    @State private var evidence: String
+    @State private var busy = false
+    @State private var error = ""
+    @State private var requestId = TasksConnection.requestId()
+
+    init(keyResultId: String, entry: TasksApi.GoalProgress?, saved: @escaping (TasksApi.GoalProgress) -> Void) {
+        self.keyResultId = keyResultId
+        self.entry = entry
+        self.saved = saved
+        _note = State(initialValue: entry?.note ?? "")
+        _evidence = State(initialValue: entry?.evidenceUrl ?? "")
+    }
+
+    var body: some View {
+        KitDialogFrame(title: entry == nil ? "Record progress" : "Edit progress", width: 540, close: { Overlays.shared.dismissSheet() }) {
+            VStack(alignment: .leading, spacing: 14) {
+                KitFormField(label: "Progress note", weight: .regular) {
+                    // Five rows, as the web's textarea (rows=5) draws them.
+                    KitTextField(prompt: "", text: $note, axis: .vertical, lines: 5...5, height: 116, autofocus: true)
+                }
+                KitFormField(label: "Evidence link (optional)", weight: .regular) {
+                    KitTextField(prompt: "https://", text: $evidence, height: 36)
+                }
+                if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                HStack(spacing: 9) {
+                    Spacer()
+                    Button("Cancel") { Overlays.shared.dismissSheet() }.buttonStyle(.kit(.secondary)).disabled(busy)
+                    Button(busy ? "Saving…" : "Save progress") { Task { await save() } }
+                        .buttonStyle(.kit(.primary))
+                        .disabled(busy || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.top, 15)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+        }
+    }
+
+    private func save() async {
+        busy = true
+        error = ""
+        defer { busy = false }
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let result: TasksApi.GoalProgress
+            if let entry {
+                result = try await app.api.updateGoalProgress(.with {
+                    $0.goalProgress = .with {
+                        $0.name = entry.name
+                        $0.note = text
+                        $0.evidenceUrl = evidence
+                    }
+                    $0.updateMask = ["note", "evidence_url"]
+                    $0.etag = entry.etag
+                    $0.requestId = requestId
+                })
+            } else {
+                result = try await app.api.createGoalProgress(.with {
+                    $0.requestId = requestId
+                    $0.goalProgress = .with {
+                        $0.keyResultId = keyResultId
+                        $0.note = text
+                        $0.evidenceUrl = evidence
+                    }
+                })
+            }
+            saved(result)
+            Overlays.shared.dismissSheet()
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+}

@@ -38,6 +38,12 @@ the same things and look and behave the same way. Four machine checks keep them 
   too: their change still fails the Tasks check until the Mac follows or the why is recorded.
 - **A shared value** (a size, a time, an order): put it in `fixtures/ui.json`, the web's `src/ui-spec.ts` and the Mac's
   `TasksKit/UiSpec.swift`, and read it from there in both clients' views.
+- **A text size**: `fixtures/ui.json` `type` names each text both clients draw (page title, sidebar rows, task rows,
+  details title and values, the kit's sizes…) and its size, a CSS pixel to a point. The web declares it as
+  `--type-<role>` in `src/styles.css` and its CSS uses `var(--type-<role>)`; the Mac draws `.font(.type(.role))`
+  (TasksKit `TypeRole`). The web's page root stays at the browser's 16 px (Tasks' 14 px is the body's), so the
+  component kit's rem tokens come out at the kit's own sizes, which the Mac kit draws too. Both test suites hold their
+  table to the fixture and fail on a role neither draws.
 
 The fingerprint ignores whitespace. The lock has a blank line between screens, so two branches that change different
 screens merge without a conflict; two that change the same screen conflict on its line, and the second one records
