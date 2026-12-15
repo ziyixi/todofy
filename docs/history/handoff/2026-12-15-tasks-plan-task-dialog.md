@@ -1,8 +1,9 @@
 # Tasks web: Plan and Focus open the app's own task dialog
 
 Branch: claude/project-thread-3wxfzh
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
