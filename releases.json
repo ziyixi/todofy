@@ -50,11 +50,11 @@
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49485795578",
-      "source": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "verified_at": "2026-12-15T07:16:02Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49490375074",
+      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "verified_at": "2026-12-15T07:47:47Z",
       "versions": {
-        "mail-hero": "c15ea3cb-f2a6-4dad-bd81-1f9d663ec751"
+        "mail-hero": "a909b802-d692-4113-b257-399b7886aa30"
       }
     },
     "mailsort": {
@@ -111,20 +111,20 @@
     },
     "recall": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49481853277",
-      "source": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "verified_at": "2026-12-15T06:48:26Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49490375074",
+      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "verified_at": "2026-12-15T07:45:24Z",
       "versions": {
-        "recall": "44bed761-d8e4-4785-9b02-43db67f2415e"
+        "recall": "ea8455ba-9c94-40a0-872d-b5535b619b2a"
       }
     },
     "storage": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49466420063",
-      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
-      "verified_at": "2026-12-15T05:12:22Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49490375074",
+      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "verified_at": "2026-12-15T07:46:47Z",
       "versions": {
-        "storage": "3f2421d4-5579-49df-b7e9-b52e4b3af447"
+        "storage": "811e4786-16f8-4de0-b2a3-1af50f1ca0f6"
       }
     },
     "tasks": {
@@ -165,12 +165,12 @@
       }
     },
     "website": {
-      "code": "f106f613ccde2c9d9c5becd4e98282901dcc97ba",
+      "code": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
       "content": "945feb95289b6b947da6173935ba22c6c9d63a47032f50f96f27ca9f05d34597",
       "kind": "website",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49464994942",
-      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
-      "verified_at": "2026-12-15T04:45:48Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49490362464",
+      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
+      "verified_at": "2026-12-15T07:46:29Z"
     },
     "website-relay": {
       "kind": "worker",
