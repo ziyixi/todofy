@@ -15,7 +15,7 @@ from api import ReleaseError
 REPO = "owner/cloud"
 BASE = "/repos/owner/cloud"
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
-KNOWN = {"tasks", "todofy", "ui", "platform", "codex-gateway", "website", "newsletter-console"}
+KNOWN = {"tasks", "todofy", "ui", "platform", "codex-gateway", "website", "newsletter-console", "dashboard"}
 S0, S1, S2, S3 = ("0" * 39 + str(n) for n in range(4))
 T1, T2, T3 = ("e" * 39 + str(n) for n in range(1, 4))
 CATALOG = [
@@ -66,7 +66,7 @@ def chain(pairs: dict[tuple[str, str], bool]) -> desired.Ancestry:
 class Config(unittest.TestCase):
     def test_the_repository_file_is_valid(self):
         config = desired.load_config(desired.CONFIG.read_text(), set(state.units()) | {"website"}, NOW)
-        self.assertEqual(config.controller, "shadow")
+        self.assertEqual(config.controller, "on")
         self.assertEqual(config.holds, ())
 
     def test_a_hold_freezes_or_rolls_one_known_unit_for_at_most_thirty_days(self):
@@ -76,10 +76,13 @@ class Config(unittest.TestCase):
         rollback = desired.load_config(text + f'source = "{S1}"\n', KNOWN, NOW).holds[0]
         self.assertEqual(rollback.record()["source"], S1)
         cases = {
-            'controller = "on"\n': "DEPLOY_CONFIG_INVALID",
+            'controller = "off"\n': "DEPLOY_CONFIG_INVALID",
             'controller = "shadow"\nother = 1\n': "DEPLOY_CONFIG_INVALID",
             "controller = \n": "DEPLOY_CONFIG_INVALID",
             text.replace("tasks", "nope"): "DEPLOY_HOLD_UNIT_UNKNOWN",
+            text.replace("tasks", "ui"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
+            text.replace("tasks", "dashboard"): "DEPLOY_HOLD_UNIT_UNCONTROLLED",
+            text.replace("shadow", "on") + f'source = "{S1}"\n': "DEPLOY_HOLD_ROLLBACK_UNSUPPORTED",
             text.replace("2026-12-20T00:00:00Z", "tomorrow"): "DEPLOY_HOLD_UNTIL_INVALID",
             text.replace("2026-12-20", "2027-02-20"): "DEPLOY_HOLD_TOO_LONG",
             text.replace('" w "', '""'): "DEPLOY_HOLD_WHY_INVALID",
@@ -206,6 +209,61 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.verdicts(observed, (expired,))["tasks"], "due")
 
 
+class Dispatch(unittest.TestCase):
+    DESIRED = {  # noqa: RUF012
+        "dispatch": 20,
+        "units": {"tasks": {"kind": "worker", "source": S1, "run": None}, "todofy": {"kind": "worker", "source": S3}},
+    }
+
+    def test_a_dispatch_releases_the_units_it_built_again_from_its_commit_or_a_newer_desired_one(self):
+        runs = [
+            run(19, S2, T2) | {"created": "2026-12-15T09:00:00Z"},
+            run(21, S2, T2) | {"created": "2026-12-15T10:00:00Z"},
+            run(22, S2, T2) | {"created": None},
+        ]
+        named = {21: ["tasks", "todofy", "mailsort"], 22: []}
+        found, events = desired.follow_dispatches(self.DESIRED, runs, lambda r: named[r["id"]], chain({}))
+        self.assertEqual(events, ["DEPLOY_DESIRED_DISPATCH run=21 units=3", "DEPLOY_DESIRED_DISPATCH run=22 units=0"])
+        self.assertEqual(found["dispatch"], 22)
+        after = {"after": "2026-12-15T10:00:00Z"}
+        self.assertEqual(found["units"]["tasks"], {"kind": "worker", "source": S2, "run": "https://run/21"} | after)
+        # todofy should already run a newer commit: the dispatch keeps it and asks only for a fresh release.
+        self.assertEqual(found["units"]["todofy"], {"kind": "worker", "source": S3, "run": None} | after)
+        self.assertEqual(found["units"]["mailsort"]["source"], S2)
+        self.assertEqual(self.DESIRED["dispatch"], 20)
+
+    def test_a_unit_named_by_a_dispatch_is_due_until_a_release_verified_after_it(self):
+        units = {"tasks": {"source": S1, "after": "2026-12-15T10:00:00Z"}}
+        for verified, state_ in (
+            (None, "due"),
+            ("2026-12-15T09:59:59Z", "due"),
+            ("2026-12-15T10:00:00Z", "converged"),
+            ("2026-12-15T10:30:00Z", "converged"),
+        ):
+            observed = {"tasks": {"source": S1} | ({"verified_at": verified} if verified else {})}
+            with self.subTest(verified=verified):
+                found = desired.judge({"units": units}, observed, (), chain({}), NOW)
+                self.assertEqual(found["tasks"]["state"], state_)
+
+    def test_the_units_of_a_dispatch_are_the_known_worker_archives_it_uploaded(self):
+        api = FakeApi(
+            {
+                f"{BASE}/actions/runs/21/artifacts?per_page={desired.DISPATCH_ARTIFACTS}": {
+                    "artifacts": [
+                        {"name": f"worker-tasks-{T2}"},
+                        {"name": f"worker-website-relay-{T2}"},
+                        {"name": f"worker-todofy-{T1}"},
+                        {"name": f"worker-other-{T2}"},
+                        {"name": f"bazel-plan-{T2}"},
+                        {"name": f"platform-image-{S2}"},
+                    ]
+                }
+            }
+        )
+        found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "todofy", "website-relay"})
+        self.assertEqual(found, ["tasks", "website-relay"])
+
+
 class FakeApi:
     def __init__(self, answers: dict[str, object]) -> None:
         self.answers = answers
@@ -224,25 +282,30 @@ class FakeApi:
         return answer
 
 
-def runs_answer(runs: list[dict]) -> dict:
-    path = f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page={desired.GREEN_PAGE}"
-    return {
-        path: {
+def runs_answer(runs: list[dict], dispatches: tuple[dict, ...] | list[dict] = ()) -> dict:
+    def page(event: str, found: list[dict]) -> tuple[str, dict]:
+        path = (
+            f"{BASE}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=success"
+            f"&per_page={desired.GREEN_PAGE}"
+        )
+        return path, {
             "workflow_runs": [
                 {
                     "id": item["id"],
                     "head_sha": item["source"],
                     "head_commit": {"tree_id": item["tree"]},
                     "head_branch": "main",
-                    "event": "push",
+                    "event": event,
                     "conclusion": "success",
                     "html_url": item["run"],
+                    "created_at": item.get("created"),
                 }
-                for item in reversed(runs)
+                for item in reversed(found)
             ]
-            + [{"id": 99, "head_sha": S3, "head_branch": "main", "event": "push", "conclusion": "success"}]
+            + [{"id": 99, "head_sha": S3, "head_branch": "main", "event": event, "conclusion": "success"}]
         }
-    }
+
+    return dict([page("push", runs), page("workflow_dispatch", list(dispatches))])
 
 
 def zipped(document: dict) -> bytes:
@@ -280,7 +343,7 @@ class Record(unittest.TestCase):
         with mock.patch.object(state, "releases", return_value=self.OBSERVED):
             found, events, folded = desired.record(api, REPO, self.CONFIG, lambda _: self.fail("read"), NOW)
         self.assertEqual(events, ["DEPLOY_DESIRED_INITIALIZED run=11"])
-        self.assertEqual(folded, 0)
+        self.assertEqual((folded, found["dispatch"]), (0, 0))
         self.assertEqual(found["green"], run(11, S1, T1))
         self.assertEqual(set(found["units"]), {"tasks", "todofy"})
         self.assertEqual(
@@ -301,6 +364,30 @@ class Record(unittest.TestCase):
         self.assertEqual(
             desired.summary(found, folded),
             f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0",
+        )
+
+    def test_dispatches_before_the_first_followed_one_are_history_and_later_ones_are_followed(self):
+        previous = desired.initial(self.OBSERVED["units"], run(10, S1, T1))
+        dispatches = [run(12, S1, T1) | {"created": "2026-12-15T10:00:00Z"}]
+        answers = runs_answer([run(10, S1, T1)], dispatches) | branch({"desired.json": state.render(previous)})
+        with mock.patch.object(state, "releases", return_value=self.OBSERVED):
+            found, events, _ = desired.record(FakeApi(answers), REPO, self.CONFIG, lambda _: b"", NOW)
+        self.assertEqual((found["dispatch"], events), (12, []))
+        previous["dispatch"] = 11
+        answers |= branch({"desired.json": state.render(previous)})
+        answers[f"{BASE}/actions/runs/12/artifacts?per_page={desired.DISPATCH_ARTIFACTS}"] = {
+            "artifacts": [{"name": f"worker-todofy-{T1}"}]
+        }
+        with mock.patch.object(state, "releases", return_value=self.OBSERVED):
+            found, events, _ = desired.record(FakeApi(answers), REPO, self.CONFIG, lambda _: b"", NOW)
+        self.assertEqual(found["dispatch"], 12)
+        self.assertEqual(found["units"]["todofy"]["source"], S1)
+        self.assertEqual(
+            events,
+            [
+                "DEPLOY_DESIRED_DISPATCH run=12 units=1",
+                f"DEPLOY_DESIRED_DUE todofy desired={S1[:12]} observed={S0[:12]}",
+            ],
         )
 
     def test_an_expired_or_unreadable_plan_stops_the_record(self):
@@ -325,6 +412,92 @@ class Record(unittest.TestCase):
         broken = FakeApi(branch({"desired.json": state.render({"format": desired.FORMAT, "green": {}})}))
         with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_DESIRED_UNREADABLE"):
             desired.read_previous(broken, REPO)
+
+
+class ReleasePlan(unittest.TestCase):
+    UNITS = {"tasks", "todofy", "dashboard"}  # noqa: RUF012
+
+    @staticmethod
+    def desired(controller: str) -> dict:
+        return {
+            "controller": controller,
+            "convergence": {
+                "tasks": {"state": "due", "desired": S2, "observed": S1},
+                "todofy": {"state": "converged", "desired": S1, "observed": S2},
+                "dashboard": {"state": "unknown", "desired": S2, "observed": None},
+                "ui": {"state": "due", "desired": S2, "observed": S1},
+            },
+        }
+
+    @staticmethod
+    def answers(home: list[dict]) -> dict[str, object]:
+        artifacts = f"actions/artifacts?name=worker-{{}}-{T2}&per_page={desired.ARTIFACT_PAGE}"
+        return {
+            f"{BASE}/git/commits/{S2}": {"tree": {"sha": T2}},
+            f"{BASE}/git/trees/{T2}": {"tree": [{"path": "private", "type": "commit", "sha": S3}]},
+            f"{BASE}/" + artifacts.format("tasks"): {
+                "artifacts": [
+                    {"workflow_run": {"id": 50, "head_branch": "topic"}},
+                    {"workflow_run": {"id": 40, "head_branch": "main"}},
+                    {"workflow_run": {"id": 60, "head_branch": "main"}, "expired": True},
+                ]
+            },
+            f"{BASE}/" + artifacts.format("dashboard"): {"artifacts": home},
+        }
+
+    def test_the_controller_releases_each_due_unit_from_the_run_that_kept_its_archive(self):
+        api = FakeApi(self.answers([{"workflow_run": {"id": 51, "head_branch": "topic"}}]))
+        outputs, events = desired.release_plan(api, REPO, self.desired("on"), self.UNITS)
+        self.assertEqual(
+            outputs,
+            {
+                "tasks_deploy": "true",
+                "tasks_source": S2,
+                "tasks_run": "40",
+                "todofy_deploy": "false",
+                "todofy_source": "",
+                "todofy_run": "",
+                "dashboard_deploy": "true",
+                "dashboard_source": S2,
+                "dashboard_run": "51",
+                "dashboard_gitlink": S3,
+            },
+        )
+        self.assertEqual(
+            events,
+            [f"DEPLOY_RELEASE dashboard source={S2[:12]} run=51", f"DEPLOY_RELEASE tasks source={S2[:12]} run=40"],
+        )
+
+    def test_an_expired_archive_leaves_the_unit_due_and_says_so(self):
+        outputs, events = desired.release_plan(FakeApi(self.answers([])), REPO, self.desired("on"), self.UNITS)
+        self.assertEqual((outputs["dashboard_deploy"], outputs["dashboard_gitlink"]), ("false", ""))
+        self.assertIn(f"DEPLOY_ARTIFACT_MISSING dashboard source={S2[:12]}", events)
+
+    def test_shadow_releases_nothing_and_reads_nothing(self):
+        outputs, events = desired.release_plan(FakeApi({}), REPO, self.desired("shadow"), self.UNITS)
+        self.assertEqual(
+            {key: value for key, value in outputs.items() if value},
+            {"tasks_deploy": "false", "todofy_deploy": "false", "dashboard_deploy": "false"},
+        )
+        self.assertEqual(events, [])
+
+    def test_ci_still_releases_the_vps_chain_and_the_website(self):
+        self.assertEqual(
+            desired.controlled(set(state.units()) | {"website"}),
+            {
+                "dashboard",
+                "links",
+                "mail-hero",
+                "mailsort",
+                "personal-mcp",
+                "recall",
+                "storage",
+                "tasks",
+                "todofy",
+                "watch",
+                "website-relay",
+            },
+        )
 
 
 class Main(unittest.TestCase):

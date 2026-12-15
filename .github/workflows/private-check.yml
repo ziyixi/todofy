@@ -287,6 +287,22 @@ jobs:
           python3 private/ops/generate.py generate --output "$RUNNER_TEMP/gate-ops-policy.json"
           bazel build //dashboard:ops_policy_cli "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
           node bazel-bin/dashboard/tools/ops-policy.mjs --check "$RUNNER_TEMP/gate-ops-policy.json" "$RUNNER_TEMP/gate-private-catalog.json"
+      # Parser first, then policy (private ops/README.md): the pinned compiled policy must also pass the Home of the
+      # merge base, main's, since once its private pull request merges every other branch checks it with main's Home
+      # in the step above. The private script (ops/check_order.py) puts the base's public files in place, writes the
+      # catalogue and builds Home's parser from them, checks the policy and puts the branch's files back, clean; it
+      # skips a pin the base already has and a branch with no public change. Branch pushes only; the log gets fixed
+      # codes and Bazel's own output, as above.
+      - name: Check the compiled ops policy with the merge base's Home
+        if: ${{ !inputs.verified && github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+        env:
+          BASE_SHA: ${{ inputs.base }}
+        run: |
+          if [ ! -f private/ops/check_order.py ]; then
+            echo "The pinned private revision has no parser-first check."
+            exit 0
+          fi
+          python3 private/ops/check_order.py --parent . --base "$BASE_SHA" "--bazel-arg=--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
       # The shards receive positions in the private test list, not names: the planner's own query lists every private
       # test, and the index holds that list's digest and size and the positions of the selected tests in it, in the
       # planner's order (tools/bazel/ci/private_target_index.py). The list's order and digest are keyed (HMAC-SHA256)

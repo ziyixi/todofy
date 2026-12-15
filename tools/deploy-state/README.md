@@ -60,12 +60,15 @@ reads and prints without the variables (they are readable only inside a workflow
 
 `desired.py`, run by [Deploy](../../.github/workflows/deploy.yml) after each CI run on `main`, hourly and on demand,
 writes `desired.json`: the commit each release unit should run, and whether production runs it. It is the one place
-every release reads what to run once the controller releases; today it only records.
+every Deploy release reads what to run.
 
-- **The hand-written half** is `config/deploy.toml` on `main`: `controller` (`shadow`: CI's own deploy jobs release, as
-  before, and Deploy only records) and the `[[hold]]` list. A hold keeps one unit where production runs it, or rolls it
-  to `source` (a green commit on `main`), until `until`, at most 30 days ahead; an expired hold is ignored and logged
-  `DEPLOY_HOLD_EXPIRED <unit>`. An unknown unit, a bad field or a longer hold fails the record.
+- **The hand-written half** is `config/deploy.toml` on `main`: `controller` and the `[[hold]]` list. With `on`, Deploy
+  releases every controlled unit that does not run what it should; `shadow` only records, which pauses every
+  controlled release (CI no longer has their jobs). A hold keeps one controlled unit where production runs it until
+  `until`, at most 30 days ahead; an expired hold is ignored and logged `DEPLOY_HOLD_EXPIRED <unit>`. A hold on a unit
+  CI still releases or on Home (the private lane also releases it) fails the record (`DEPLOY_HOLD_UNIT_UNCONTROLLED`), and
+  so does a rollback `source` while the controller is on (`DEPLOY_HOLD_ROLLBACK_UNSUPPORTED`: releases are forward only).
+  An unknown unit, a bad field or a longer hold fails it too.
 - **The folded half** comes from `main`'s green CI push runs. Each uploads its plan (`bazel-plan-<tree>`, kept 7 days),
   and its base is the previous green run's commit, so the plans chain. Deploy replays each plan's release selection with
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
@@ -75,17 +78,31 @@ every release reads what to run once the controller releases; today it only reco
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
   green run.
+- **Dispatches.** A green CI dispatch on `main` (`app=<name>`, `both`, `all`: after a deploy variable changed, or for a
+  rebuild) names the Workers it built archives for (`worker-<unit>-<tree>` in that run). Each of them should then run the
+  dispatch's commit (or the newer one it already should) from a release verified at or after the dispatch was created
+  (`after`); `dispatch` keeps the newest dispatch run followed, and the first record takes the existing ones as history.
+  `DEPLOY_DESIRED_DISPATCH run=<id> units=<n>` per dispatch followed.
 - **The judgement** per unit (`convergence`): `converged` when its newest verified receipt is the desired commit or a
-  newer one (GitHub's comparison), `due` otherwise, `held` under a hold it already meets, `unknown` with no verified
-  receipt, `untracked` for what is published without a receipt (the browser extension). Units are the receipts' units:
-  each Worker release unit, `platform` for both the Newsletter and platform images, `codex-gateway`, `kv-store` and
-  `website`.
+  newer one (GitHub's comparison) and, after a dispatch, verified at or after it; `due` otherwise, `held` under a hold
+  it already meets, `unknown` with no verified receipt, `untracked` for what is published without a receipt (the browser
+  extension). Units are the receipts' units: each Worker release unit, `platform` for both the Newsletter and platform
+  images, `codex-gateway`, `kv-store` and `website`.
+- **The releases** (`release_plan`, written with `--github-output`): for each controlled unit (every Worker but `ui`,
+  Fleet, Model Router and the Newsletter console, which CI still releases, plus Home) that is `due` or `unknown`,
+  `<unit>_deploy=true`, `<unit>_source` (the desired commit) and `<unit>_run`, the run that kept the Worker archive CI
+  built for that commit's tree (a `main` run first, else the green branch run `main` reused). Deploy's job for the unit
+  calls the shared release recipe with `forward_only` and `require_ci_success`, after the controlled units it binds;
+  a failed or skipped release stays `due` and the next record tries again. An archive older than 7 days is gone:
+  `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
+  `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,
+  failing closed), Deploy leaves Home to the private lane, which releases the private application and then Home.
 
 Output: `DEPLOY_DESIRED controller=… green=<commit> folded=<n> units=<n> due=<n> held=<n> unknown=<n>`, a
 `DEPLOY_DESIRED_DUE <unit> desired=<commit> observed=<commit>` per lagging unit, `DEPLOY_DESIRED_INITIALIZED`,
-`DEPLOY_DESIRED_SKIPPED` and `DEPLOY_DESIRED_CHAIN_RESET run=<id>` when they happen, then `DEPLOY_DESIRED_PUBLISHED
-<commit>` or `DEPLOY_DESIRED_UNCHANGED`; a failure prints `DEPLOY_DESIRED_ERROR <code>` and publishes nothing (exit 2).
-In shadow a `due` unit right after a green CI run means the fold and CI disagree, which is what this phase is for.
+`DEPLOY_DESIRED_SKIPPED` and `DEPLOY_DESIRED_CHAIN_RESET run=<id>` when they happen, `DEPLOY_RELEASE <unit> source=…
+run=…` per release this run makes, then `DEPLOY_DESIRED_PUBLISHED <commit>` or `DEPLOY_DESIRED_UNCHANGED`; a failure
+prints `DEPLOY_DESIRED_ERROR <code>` and publishes nothing (exit 2).
 
 ```sh
 GITHUB_REPOSITORY=ziyixi/todofy GITHUB_TOKEN=$(gh auth token) GH_TOKEN=$(gh auth token) \

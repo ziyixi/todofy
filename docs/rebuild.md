@@ -109,7 +109,9 @@ gh run list --workflow ci.yml -R "$cloud_repo"
 gh run watch <本次 run ID> --exit-status -R "$cloud_repo"
 ```
 
-成功结果：Workers 已发布，Newsletter、Platform、Codex gateway 和 KV store 四个镜像已按 digest 发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
+成功结果：CI 自己发布的 Worker（ui、Fleet、Model Router、Newsletter console）已发布，Newsletter、Platform、Codex gateway 和 KV store 四个镜像已按 digest 发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
+其余 Worker 由这次 CI 成功后的 **Deploy** 运行发布（`gh run list --workflow deploy.yml -R "$cloud_repo"`，日志每个发布一行 `DEPLOY_RELEASE`）；
+Home 要等私有应用的固定版本发布后才发布，由 Private lane 或之后的 Deploy 运行完成。
 `VPS_DEPLOY_ENABLED=false` 时服务器部署等待一次性安装。
 静态网站是异步发布，另确认 **Website release** 成功；CI 的 dispatch 成功只代表已启动它。
 
@@ -180,7 +182,7 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=both
 ```
 
 已有环境在变量原来的 repo/environment 范围修改；`production` 变量用 `--env production`。
-仅修改 GitHub 变量不会改变已运行 Worker。
+仅修改 GitHub 变量不会改变已运行 Worker：这次 dispatch 成功后，Deploy 重新发布它构建过的 Worker。
 
 ## 检查与修复
 

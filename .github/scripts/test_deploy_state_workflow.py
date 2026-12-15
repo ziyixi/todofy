@@ -94,7 +94,7 @@ class DeployStateWorkflow(unittest.TestCase):
         on = self.data["on"]
         self.assertEqual(
             on["workflow_run"]["workflows"],
-            ["CI and deploy", "Private lane", "Personal cloud reconcile", "Infra apply", "Infra auto apply"],
+            ["CI and deploy", "Deploy", "Private lane", "Personal cloud reconcile", "Infra apply", "Infra auto apply"],
         )
         self.assertEqual(on["workflow_run"]["branches"], ["main"])
         self.assertIn("schedule", on)
@@ -189,17 +189,56 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(read["if"], "github.ref != 'refs/heads/main'")
         self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
         self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
-        self.assertEqual(self.step("record")["run"], "python3 tools/deploy-state/desired.py --publish")
+        [plan, _] = [step for step in record["steps"] if "run" in step]
+        self.assertEqual(
+            plan["run"], 'python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"'
+        )
         self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/desired.py")
-        self.assertNotIn("secrets.", self.text)
         self.assertNotIn("vars.", self.text)
+        self.assertNotIn("toJSON", self.text)
         for job in (record, read):
+            self.assertNotIn("secrets.", str(job))
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
+        # Every other job is a release through the shared recipe, which holds the production environment.
+        self.assertEqual(
+            {name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"},
+            {"record", "read"},
+        )
+
+    def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
+        """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
+        released, and a failed read of that counts as pending (Home stays due)."""
+        for directory in ("tools/deploy-state", "tools/cloud-release", "tools/bazel/ci"):
+            if str(REPO / directory) not in sys.path:
+                sys.path.insert(0, str(REPO / directory))
+        import desired
+        import state
+
+        units = desired.controlled(set(state.units()) | {state.WEBSITE})
+        keys = {f"{unit.replace('-', '_')}_{field}" for unit in units for field in ("deploy", "source", "run")}
+        outputs = self.jobs["record"]["outputs"]
+        self.assertEqual(set(outputs), keys | {"dashboard_private_pending"})
+        for key in keys:
+            self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
+        self.assertEqual({name.removesuffix("-deploy") for name in self.jobs} - {"record", "read"}, units)
+        pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
+        self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")
+        self.assertTrue(pending["run"].startswith("pending=true\n"))
+        self.assertIn("python3 .github/scripts/private_source.py pending", pending["run"])
+        self.assertEqual(outputs["dashboard_private_pending"], "${{ steps.pending.outputs.pending }}")
+        self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", self.jobs["dashboard-deploy"]["if"])
+        sparse = self.jobs["record"]["steps"][0]["with"]["sparse-checkout"]
+        self.assertIn("/.github/scripts/private_source.py", sparse.splitlines())
 
     def test_the_trigger_paths_cover_what_the_job_runs(self):
         paths = self.data["on"]["push"]["paths"]
-        for path in (".github/workflows/deploy.yml", "config/deploy.toml", "tools/deploy-state/**"):
+        for path in (
+            ".github/workflows/deploy.yml",
+            ".github/scripts/private_source.py",
+            "config/deploy.toml",
+            "tools/deploy-state/**",
+        ):
             self.assertIn(path, paths)
         source = (REPO / "tools/deploy-state/desired.py").read_text() + (
             REPO / "tools/deploy-state/state.py"

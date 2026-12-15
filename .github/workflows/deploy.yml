@@ -2,14 +2,18 @@ name: Deploy
 
 # The release controller (tools/deploy-state/README.md#desired-state). It folds main's green CI runs and the holds of
 # config/deploy.toml into the commit each release unit should run, compares that with the release receipts, and records
-# both on the deploy-state branch (desired.json). The controller is `shadow` there: CI's own deploy jobs still release,
-# and this workflow only records what it would release (DEPLOY_DESIRED_DUE <unit>). The commit is made with this run's
-# own token, so it starts no workflow. Any other branch only reads and prints, without writing.
+# both on the deploy-state branch (desired.json); the commit is made with this run's own token, so it starts no
+# workflow. With `controller = "on"` it then releases each controlled unit (every Worker but the ones CI still
+# releases, and Home) that does not run what it should: through the shared Worker release recipe, forward only, from the
+# desired commit and the Worker archive CI built for it, each after the controlled units it binds. A failed release
+# stays due, so the next run (after every CI run on main, and hourly) tries again until production converges. Home
+# waits for its private source's release, which the private lane does first. Any other branch only reads and prints.
 on:
   push:
     branches: ['**']
     paths:
       - .github/workflows/deploy.yml
+      - .github/scripts/private_source.py
       - config/deploy.toml
       - tools/deploy-state/**
       - tools/bazel/ci/plan.py
@@ -18,7 +22,8 @@ on:
       - tools/cloud-release/deployments.py
   schedule:
     - cron: '17 * * * *'
-  workflow_run: # zizmor: ignore[dangerous-triggers] main's own runs only; nothing from the triggering run is read
+  # Every release names a green main commit the record found itself; nothing from the triggering run is read.
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's own runs only
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
@@ -60,7 +65,8 @@ jobs:
           PYTHONPATH: tools/cloud-release:tools/bazel/ci
         run: python3 tools/deploy-state/desired.py
 
-  # A run on main (a schedule, a dispatch, or the end of a CI run on main that did not skip): records.
+  # A run on main (a schedule, a dispatch, or the end of a CI run on main that did not skip): records, and names what
+  # this run releases (desired.py release_plan).
   record:
     name: Record what production should run
     if: >-
@@ -74,7 +80,45 @@ jobs:
     permissions:
       contents: write # commit desired.json to the deploy-state branch through the Git Data API
       deployments: read # the release receipts
-      actions: read # main's green CI runs and the plans they uploaded
+      actions: read # main's green CI runs, the plans they uploaded and the Worker archives the releases download
+    outputs:
+      # Whether Home's private source is not released yet (the lane releases it, then Home); empty or true holds.
+      dashboard_private_pending: ${{ steps.pending.outputs.pending }}
+      # BEGIN service-catalog controlled-outputs
+      dashboard_deploy: ${{ steps.record.outputs.dashboard_deploy }}
+      dashboard_source: ${{ steps.record.outputs.dashboard_source }}
+      dashboard_run: ${{ steps.record.outputs.dashboard_run }}
+      links_deploy: ${{ steps.record.outputs.links_deploy }}
+      links_source: ${{ steps.record.outputs.links_source }}
+      links_run: ${{ steps.record.outputs.links_run }}
+      mail_hero_deploy: ${{ steps.record.outputs.mail_hero_deploy }}
+      mail_hero_source: ${{ steps.record.outputs.mail_hero_source }}
+      mail_hero_run: ${{ steps.record.outputs.mail_hero_run }}
+      mailsort_deploy: ${{ steps.record.outputs.mailsort_deploy }}
+      mailsort_source: ${{ steps.record.outputs.mailsort_source }}
+      mailsort_run: ${{ steps.record.outputs.mailsort_run }}
+      personal_mcp_deploy: ${{ steps.record.outputs.personal_mcp_deploy }}
+      personal_mcp_source: ${{ steps.record.outputs.personal_mcp_source }}
+      personal_mcp_run: ${{ steps.record.outputs.personal_mcp_run }}
+      recall_deploy: ${{ steps.record.outputs.recall_deploy }}
+      recall_source: ${{ steps.record.outputs.recall_source }}
+      recall_run: ${{ steps.record.outputs.recall_run }}
+      storage_deploy: ${{ steps.record.outputs.storage_deploy }}
+      storage_source: ${{ steps.record.outputs.storage_source }}
+      storage_run: ${{ steps.record.outputs.storage_run }}
+      tasks_deploy: ${{ steps.record.outputs.tasks_deploy }}
+      tasks_source: ${{ steps.record.outputs.tasks_source }}
+      tasks_run: ${{ steps.record.outputs.tasks_run }}
+      todofy_deploy: ${{ steps.record.outputs.todofy_deploy }}
+      todofy_source: ${{ steps.record.outputs.todofy_source }}
+      todofy_run: ${{ steps.record.outputs.todofy_run }}
+      watch_deploy: ${{ steps.record.outputs.watch_deploy }}
+      watch_source: ${{ steps.record.outputs.watch_source }}
+      watch_run: ${{ steps.record.outputs.watch_run }}
+      website_relay_deploy: ${{ steps.record.outputs.website_relay_deploy }}
+      website_relay_source: ${{ steps.record.outputs.website_relay_source }}
+      website_relay_run: ${{ steps.record.outputs.website_relay_run }}
+      # END service-catalog controlled-outputs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,13 +126,344 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*/app.toml
+            /.github/scripts/private_source.py
             /config/deploy.toml
             /tools/bazel/ci/
             /tools/cloud-release/
             /tools/deploy-state/
-      - name: Record and compare
+      - name: Record, compare and plan the releases
+        id: record
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: tools/cloud-release:tools/bazel/ci
-        run: python3 tools/deploy-state/desired.py --publish
+        run: python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"
+      # Home's registry and ops policy come from the released private source: while the commit Home's source pins is
+      # not released, the private lane releases it and then Home. Any failure to read the released source counts as
+      # pending; Home stays due, and a later run releases it if the lane has not.
+      - name: Compare Home's pinned and released private sources
+        id: pending
+        if: steps.record.outputs.dashboard_deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOME_SOURCE: ${{ steps.record.outputs.dashboard_source }}
+          HOME_GITLINK: ${{ steps.record.outputs.dashboard_gitlink }}
+        run: |
+          pending=true
+          if answer=$(python3 .github/scripts/private_source.py pending \
+            --source-sha "$HOME_SOURCE" --gitlink "$HOME_GITLINK") && [ "$answer" = pending=false ]; then
+            pending=false
+          fi
+          printf 'pending=%s\n' "$pending" >> "$GITHUB_OUTPUT"
+          echo "PRIVATE_LANE_PENDING pending=$pending"
+
+  # The controlled units' releases, one per unit, each after the controlled units its Workers bind (the ones CI releases
+  # finished before its run turned green). Generated: run catalog.py (tools/service-catalog/ci_jobs.py).
+  # BEGIN service-catalog controlled-deploys
+  mail-hero-deploy:
+    name: mail-hero deploy
+    needs: [record, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.mail_hero_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: mail-hero
+      source_sha: ${{ needs.record.outputs.mail_hero_source }}
+      artifact_run_id: ${{ needs.record.outputs.mail_hero_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      MAIL_HERO_ACCESS_OWNER: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
+      MAIL_HERO_ACCESS_OWNER_ALIASES: ${{ secrets.MAIL_HERO_ACCESS_OWNER_ALIASES }}
+      MAIL_HERO_RECEIVE_ADDRESS: ${{ secrets.MAIL_HERO_RECEIVE_ADDRESS }}
+      MAIL_HERO_WORKER_SECRETS: ${{ secrets.MAIL_HERO_WORKER_SECRETS }}
+
+  todofy-deploy:
+    name: todofy deploy
+    needs: [record, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.todofy_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: todofy
+      source_sha: ${{ needs.record.outputs.todofy_source }}
+      artifact_run_id: ${{ needs.record.outputs.todofy_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      TODOFY_ACCESS_OWNER: ${{ secrets.TODOFY_ACCESS_OWNER }}
+      TODOFY_ACCESS_OWNER_ALIASES: ${{ secrets.TODOFY_ACCESS_OWNER_ALIASES }}
+      TODOFY_CORE_WORKER_SECRETS: ${{ secrets.TODOFY_CORE_WORKER_SECRETS }}
+      TODOFY_WORKER_SECRETS: ${{ secrets.TODOFY_WORKER_SECRETS }}
+
+  links-deploy:
+    name: links deploy
+    needs: [record, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.links_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: links
+      source_sha: ${{ needs.record.outputs.links_source }}
+      artifact_run_id: ${{ needs.record.outputs.links_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      LINKS_WORKER_SECRETS: ${{ secrets.LINKS_WORKER_SECRETS }}
+
+  watch-deploy:
+    name: watch deploy
+    needs: [record, tasks-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.watch_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: watch
+      source_sha: ${{ needs.record.outputs.watch_source }}
+      artifact_run_id: ${{ needs.record.outputs.watch_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      WATCH_WORKER_SECRETS: ${{ secrets.WATCH_WORKER_SECRETS }}
+
+  website-relay-deploy:
+    name: website-relay deploy
+    needs: [record]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.website_relay_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: website-relay
+      source_sha: ${{ needs.record.outputs.website_relay_source }}
+      artifact_run_id: ${{ needs.record.outputs.website_relay_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      WEBSITE_RELAY_WORKER_SECRETS: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
+
+  mailsort-deploy:
+    name: mailsort deploy
+    needs: [record, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.mailsort_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: mailsort
+      source_sha: ${{ needs.record.outputs.mailsort_source }}
+      artifact_run_id: ${{ needs.record.outputs.mailsort_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      MAILSORT_WORKER_SECRETS: ${{ secrets.MAILSORT_WORKER_SECRETS }}
+
+  recall-deploy:
+    name: recall deploy
+    needs: [record]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.recall_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: recall
+      source_sha: ${{ needs.record.outputs.recall_source }}
+      artifact_run_id: ${{ needs.record.outputs.recall_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      RECALL_WORKER_SECRETS: ${{ secrets.RECALL_WORKER_SECRETS }}
+
+  tasks-deploy:
+    name: tasks deploy
+    needs: [record, todofy-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.tasks_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: tasks
+      source_sha: ${{ needs.record.outputs.tasks_source }}
+      artifact_run_id: ${{ needs.record.outputs.tasks_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}
+
+  personal-mcp-deploy:
+    name: personal-mcp deploy
+    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy != 'true')
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.personal_mcp_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: personal-mcp
+      source_sha: ${{ needs.record.outputs.personal_mcp_source }}
+      artifact_run_id: ${{ needs.record.outputs.personal_mcp_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      PERSONAL_MCP_WORKER_SECRETS: ${{ secrets.PERSONAL_MCP_WORKER_SECRETS }}
+
+  storage-deploy:
+    name: storage deploy
+    needs: [record]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.storage_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: storage
+      source_sha: ${{ needs.record.outputs.storage_source }}
+      artifact_run_id: ${{ needs.record.outputs.storage_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+  # END service-catalog controlled-deploys
+
+  # BEGIN service-catalog home-deploy
+  dashboard-deploy:
+    name: Dashboard deploy
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
+      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy != 'true')
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy != 'true')
+      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy != 'true')
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy != 'true')
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
+      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.dashboard_deploy == 'true'
+      && needs.record.outputs.dashboard_private_pending == 'false' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: dashboard
+      source_sha: ${{ needs.record.outputs.dashboard_source }}
+      artifact_run_id: ${{ needs.record.outputs.dashboard_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_ALERT_MAIL_API_KEY: ${{ secrets.DASHBOARD_ALERT_MAIL_API_KEY }}
+      DASHBOARD_ALERT_MAIL_FROM: ${{ secrets.DASHBOARD_ALERT_MAIL_FROM }}
+      DASHBOARD_CF_ANALYTICS_TOKEN: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
+      DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
+      DASHBOARD_OPS_FIX_GRANT_KEY: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+  # END service-catalog home-deploy

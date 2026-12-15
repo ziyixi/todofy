@@ -56,6 +56,14 @@ from ops_bindings import main as ops_bindings_main
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
+# The Deploy workflow releases the controlled units (tools/deploy-state/README.md#desired-state); CI the rest.
+DEPLOY_WORKFLOW = REPO / ".github" / "workflows" / "deploy.yml"
+
+
+def release_source() -> str:
+    """ci.yml followed by the Deploy workflow's jobs: the two workflows whose jobs release Workers."""
+    return WORKFLOW.read_text().rstrip("\n") + "\n\n" + DEPLOY_WORKFLOW.read_text().split("\njobs:\n", 1)[1]
+
 
 # Worker/config identity comes from the per-app catalog; hosts remain Wrangler-owned.
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
@@ -164,11 +172,11 @@ CI_VARIABLE = "CI_REUSE_MODE"
 # The former switch for where the private release ran. The Private lane is the only path now, so nothing reads it
 # (docs/ci-cd.md, "Private lane").
 LANE_VARIABLE = "PRIVATE_LANE"
-# Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
-# check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
+# Every Worker deploy job: the ci.yml and deploy.yml jobs that call the release recipe to deploy. The shared recipe
+# check calls it check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
 DEPLOY_JOBS = tuple(
     name
-    for name, block in source_jobs(WORKFLOW.read_text()).items()
+    for name, block in source_jobs(release_source()).items()
     if "uses: ./.github/workflows/worker-release.yml" in block
     and not re.search(r"^      check_only: true$", block, re.MULTILINE)
 )
@@ -1362,7 +1370,12 @@ class Workflow(unittest.TestCase):
         publishes only checked artifacts. Public checks have no secrets; the private check only receives its
         repository-read key. No pre-gate job may deploy or touch the Cloudflare account."""
         self.assertEqual(production_reach(effective_ci().split("\njobs:\n", 1)[0]), [])
-        before = {name: block for name, block in self.jobs.items() if name == "gate" or "gate" not in needs(block)}
+        ci = source_jobs(WORKFLOW.read_text())
+        before = {
+            name: block
+            for name, block in self.jobs.items()
+            if name in ci and (name == "gate" or "gate" not in needs(block))
+        }
         self.assertEqual(
             set(before),
             {
@@ -1710,7 +1723,9 @@ class Workflow(unittest.TestCase):
         for name in ("fleet-deploy",):
             [dry] = [step for step in steps(self.jobs[name]) if "--dry-run" in step["run"]]
             self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/fleet-bundle"', dry["run"])
-        self.assertIn("fleet-deploy", needs(self.jobs["dashboard-deploy"]))
+        # CI releases Fleet before its run turns green; Deploy releases Home from green commits only.
+        self.assertIn("fleet-deploy", source_jobs(WORKFLOW.read_text()))
+        self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
 
     def test_every_worker_deploy_other_than_ui_waits_for_the_ui_canary(self):
         """ui-deploy acts as the vanguard canary for every other Worker release (generated and HAND_KEPT alike):
@@ -1718,7 +1733,8 @@ class Workflow(unittest.TestCase):
         source = source_jobs(WORKFLOW.read_text())
         self.assertNotIn("ui-deploy", needs(source["ui-deploy"]))
         for job_name in (*DEPLOY_JOBS, "website-deploy"):
-            if job_name == "ui-deploy":
+            # A Deploy job releases a commit whose CI run, ui's release included, went green first.
+            if job_name == "ui-deploy" or job_name not in source:
                 continue
             block = source[job_name]
             with self.subTest(job=job_name):
@@ -1748,7 +1764,8 @@ class Workflow(unittest.TestCase):
         WebsiteSync), which must be live first: Dashboard deploy needs the deploy job of each bound Worker's release
         unit and goes on only after that job succeeded or did not run, so a release never binds a missing entrypoint."""
         units = {worker["script"]: worker["release"] for worker in load_catalog(REPO).workers}
-        source = source_jobs(WORKFLOW.read_text())
+        source = source_jobs(release_source())
+        ci = source_jobs(WORKFLOW.read_text())
         deploys = {}
         for name in DEPLOY_JOBS:
             app = re.search(r"^      app: (\S+)$", source[name], re.MULTILINE)
@@ -1760,6 +1777,10 @@ class Workflow(unittest.TestCase):
         for service in services:
             with self.subTest(binding=service["binding"]):
                 job = deploys[units[service["service"]]]
+                if job in ci:
+                    # Released by CI, whose run went green before Deploy releases Home from its commit.
+                    self.assertNotIn(job, needs(home))
+                    continue
                 self.assertIn(job, needs(home))
                 self.assertIn(f"needs.{job}.result == 'success'", home)
 
@@ -1850,7 +1871,9 @@ class Workflow(unittest.TestCase):
         self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
         self.assertNotIn("--remote", runs)
         self.assertIn("vps-deploy", needs(job))
-        self.assertIn("newsletter-console-deploy", needs(self.jobs["dashboard-deploy"]))
+        # CI releases the console before its run turns green; Deploy releases Home from green commits only.
+        self.assertIn("newsletter-console-deploy", source_jobs(WORKFLOW.read_text()))
+        self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
 
     def test_deploy_jobs_pass_values_through_env_only(self):
         """No ${{ }} inside a deploy job's scripts (values reach them through env:), no account variable

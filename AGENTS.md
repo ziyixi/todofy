@@ -204,6 +204,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
   `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
   `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
+  CI 只发布 VPS 链路和它等待的 Worker（ui、Fleet、Model Router、Newsletter console）；其余 Worker 与 Home 由 Deploy 按
+  `deploy-state` 上的 `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成）发布，落后就重试到收敛。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
@@ -215,7 +217,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   回退开关是仓库变量 `CI_REUSE_MODE=sha`。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和
-  `Require resolved infrastructure drift` 均通过；本次发布的 Worker 由 CI 各自的发布 job 当场核验。
+  `Require resolved infrastructure drift` 均通过；本次发布的 Worker 由 CI 或 Deploy 各自的发布 job 当场核验。
   CI 之后的对账不比对 Worker，全部 Worker 在每日定时和手动 `check`/`repair` 时比对。
   较旧 SHA、被跳过的对账、等锁时 main 已前进而未比对的对账（基础设施与 VPS 写在摘要，Worker 写在选源日志）
   和单独的部署成功不证明当前无漂移。

@@ -149,7 +149,10 @@ def release_jobs() -> dict[str, str]:
 
 
 def effective_ci() -> str:
-    source = (ROOT / ".github/workflows/ci.yml").read_text()
+    """ci.yml, followed by the Deploy workflow's jobs (deploy.yml releases the controlled units), with each release
+    job's recipe expanded: a release job's checks hold in whichever workflow runs it."""
+    source = (ROOT / ".github/workflows/ci.yml").read_text().rstrip("\n") + "\n\n"
+    source += (ROOT / ".github/workflows/deploy.yml").read_text().split("\njobs:\n", 1)[1]
     releases = release_jobs()
     for name, caller in jobs(source).items():
         if re.search(r"^      check_only: true$", caller, re.MULTILINE):
