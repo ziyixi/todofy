@@ -27,6 +27,7 @@ async function reasoned<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- only a Storage reason crosses the binding, never the cause
     throw new Error(error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message : 'INTERNAL');
   }
 }

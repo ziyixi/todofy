@@ -22,6 +22,7 @@ locks, deployment ordering and live verification.
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
+| [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
 | I want to | Use |
 | --- | --- |
@@ -29,6 +30,7 @@ locks, deployment ordering and live verification.
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
+| Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
@@ -631,6 +633,18 @@ A variable whose live value differs from the file fails the run (`DEPLOY_STATE_V
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
 to the scopes a fresh account's bootstrap creates; the bootstrap keeps its own safe starting values (paused, deploys
 off), and the file holds the running account's.
+
+## Secrets from 1Password
+
+Every Actions secret is a copy of a 1Password item. `config/github-secrets.toml` names each secret a workflow reads and
+its scope (the production environment, or the repository for the few that a job outside the environment reads), and
+[Secrets sync](../.github/workflows/secrets-sync.yml) copies the items into GitHub with a read-only service account
+([tools/github-secrets](../tools/github-secrets/README.md)). A run reads only the items that changed since the last
+one, so the hourly runs stay far inside 1Password's request limits, and the deploys themselves read GitHub's copies as
+before. A secret changed or deleted on GitHub is put back from 1Password and fails the run, a secret the file does not
+name fails it and stays, a name under `[optional]` may stay unset on both sides, and a name under `[retired]` is
+deleted. `.github/scripts/test_github_secrets.py` holds the file to the names the workflows read and allows no other
+code to write a GitHub secret [规则 SECRETS].
 
 ## Production ordering and recovery
 

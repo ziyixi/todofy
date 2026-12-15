@@ -1,4 +1,4 @@
-"""GitHub's existing authentication encrypts production secrets; values enter gh only through stdin."""
+"""A fresh account's GitHub secrets, kept in 1Password (tools/github-secrets); values reach `op` on stdin only."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 
 from private_input import BootstrapError
+from secrets_store import SecretsError, store
 
 
 def worker_secret_values(
@@ -81,24 +82,18 @@ def worker_secret_values(
     return result, sorted(missing)
 
 
-def set_production(
+def store_production(
     repository: str, secrets: dict[str, str], run: Callable[..., subprocess.CompletedProcess] = subprocess.run
-) -> None:
+) -> list[str]:
+    """Each secret config/github-secrets.toml names into its 1Password item, then a Secrets sync copies them to GitHub
+    (tools/github-secrets; no code here writes a GitHub secret [规则 SECRETS]). Values reach `op` only on stdin.
+    Answers the names the manifest does not list: they stay in the private file only."""
     if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
         raise BootstrapError("GITHUB_REPOSITORY_INVALID")
     for name, value in sorted(secrets.items()):
         if re.fullmatch(r"[A-Z][A-Z0-9_]+", name) is None or not isinstance(value, str) or "\x00" in value:
             raise BootstrapError("GITHUB_SECRET_INVALID")
-        try:
-            result = run(
-                ["gh", "secret", "set", name, "--repo", repository, "--env", "production"],
-                input=value.encode(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=60,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            raise BootstrapError("GITHUB_SECRET_WRITE_FAILED") from None
-        if result.returncode:
-            raise BootstrapError("GITHUB_SECRET_WRITE_FAILED")
+    try:
+        return store(secrets, repository, run)
+    except SecretsError as error:
+        raise BootstrapError(f"GITHUB_SECRET_STORE_FAILED_{error}") from None
