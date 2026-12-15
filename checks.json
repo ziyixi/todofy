@@ -3,29 +3,18 @@
     "conclusion": "success",
     "deploy_jobs": {
       "codex-gateway": "skipped",
-      "dashboard": "skipped",
       "fleet": "skipped",
       "kv-store": "skipped",
-      "links": "skipped",
-      "mail-hero": "skipped",
-      "mailsort": "skipped",
       "model-router": "skipped",
       "newsletter-console": "skipped",
-      "personal-mcp": "skipped",
       "platform": "skipped",
-      "recall": "skipped",
-      "storage": "skipped",
-      "tasks": "skipped",
-      "todofy": "skipped",
       "ui": "success",
-      "watch": "skipped",
-      "website": "skipped",
-      "website-relay": "skipped"
+      "website": "skipped"
     },
     "event": "push",
-    "finished_at": "2026-12-15T06:27:10Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49475940457",
-    "source": "474b11d08f28b24a781b3296aaecac47fa604638"
+    "finished_at": "2026-12-15T06:44:47Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49477770733",
+    "source": "be7412d93d002a5389462d56c4921fc374b04e25"
   },
   "ci_pending": {
     "run": "https://github.com/ziyixi/todofy/actions/runs/49481048154",
