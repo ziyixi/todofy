@@ -284,6 +284,21 @@ export function useBackupOverview(enabled: boolean) {
   });
 }
 
+// ---- the releases ------------------------------------------------------------------------------------------
+
+export const RELEASES_KEY = ['v2', 'releasesView'] as const;
+
+/** 发布's view (GetReleasesView): read while the tab is shown, every 5 minutes like the views. */
+export function useReleasesView(enabled: boolean) {
+  return useQuery({
+    queryKey: RELEASES_KEY,
+    queryFn: () => api.releasesView(),
+    enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
 // ---- the usage history -------------------------------------------------------------------------------------
 
 export const usageHistoryKey = (quota: QuotaResource, days: number) => ['v2', 'usageHistory', quota, days] as const;

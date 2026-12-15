@@ -1,4 +1,9 @@
-import type { ReadHomeRequest, ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import type {
+  ReadAppStatusRequest,
+  ReadAppStatusResponse,
+  ReadHomeRequest,
+  ReadHomeResponse,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { expect, it } from 'vitest';
 import {
   createMailClient,
@@ -26,6 +31,7 @@ interface Sources {
   tasks?: (request: NativeRequest) => Response | Promise<Response>;
   recall?: (request: NativeRequest) => Response | Promise<Response>;
   home?: (request: ReadHomeRequest) => Promise<ReadHomeResponse>;
+  appStatus?: (request: ReadAppStatusRequest) => Promise<ReadAppStatusResponse>;
 }
 
 function homeSnapshot(): ReadHomeResponse {
@@ -72,6 +78,7 @@ function homeSnapshot(): ReadHomeResponse {
 function tools(sources: Sources = {}) {
   const seen: NativeRequest[] = [];
   const homeReads: ReadHomeRequest[] = [];
+  const appReads: ReadAppStatusRequest[] = [];
   const binding = (source: 'mail' | 'tasks' | 'recall') =>
     ({
       async fetch(request: Request) {
@@ -99,12 +106,16 @@ function tools(sources: Sources = {}) {
         return sources.home?.(request) ?? Promise.resolve(homeSnapshot());
       },
       readUsage: () => Promise.reject(new Error('Unexpected synthetic usage read')),
+      readAppStatus(request) {
+        appReads.push(request);
+        return sources.appStatus?.(request) ?? Promise.reject(new Error('Unexpected synthetic app read'));
+      },
     },
   };
   const call = createToolCaller('synthetic-content', (server) => {
     registerContentTools(server, env);
   });
-  return { env, seen, homeReads, call };
+  return { env, seen, homeReads, appReads, call };
 }
 
 function refusal(reason: string, message = 'Synthetic source refusal', status = 409) {
@@ -550,6 +561,74 @@ it('reads cached Home facts and validates event-poll helpers through generated c
     ['GET', `/api/v1/${PAGE}`, {}],
   ]);
   await expect(readHomeSnapshot(client.env, -1)).rejects.toThrow();
+});
+
+function appStatus(entry: string): ReadAppStatusResponse {
+  const known = entry === 'tasks';
+  return {
+    generated_at: AT,
+    build: 'synthetic',
+    app: known
+      ? {
+          entry,
+          reachable: true,
+          checked_at: AT,
+          error: null,
+          consecutive_failures: 0,
+          status: {
+            version: 'ops-v1',
+            app: 'tasks',
+            generated_at: AT,
+            health: 'degraded',
+            modes: { maintenance: false },
+            guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
+            signals: [{ code: 'mac_app_behind', severity: 'warning', metrics: { hours: 7 }, since: AT }],
+            counters: { mac_app_build: 2929, mac_feed_build: 2931, mac_report_age_hours: 0.5 },
+            last_backup_at: AT,
+            ui_url: 'https://tasks.example.org/',
+            capabilities: [],
+          },
+          status_at: AT,
+        }
+      : null,
+    entries: ['mail-hero', 'tasks'],
+  };
+}
+
+it("reads one app's cached counters, modes and signals, and names the entries Home reads", async () => {
+  const client = tools({ appStatus: (request) => Promise.resolve(appStatus(request.entry)) });
+  expect((await client.call('cloud_app_status', { app: 'tasks' })).result?.structuredContent).toMatchObject({
+    app: {
+      entry: 'tasks',
+      checked_at: AT,
+      status: {
+        modes: { maintenance: false },
+        signals: [{ code: 'mac_app_behind' }],
+        counters: { mac_app_build: 2929, mac_feed_build: 2931, mac_report_age_hours: 0.5 },
+      },
+      status_at: AT,
+    },
+    entries: ['mail-hero', 'tasks'],
+  });
+  expect((await client.call('cloud_app_status', { app: 'storage' })).result?.structuredContent).toEqual({
+    generated_at: AT,
+    build: 'synthetic',
+    app: null,
+    entries: ['mail-hero', 'tasks'],
+  });
+  expect(client.appReads).toEqual([{ entry: 'tasks' }, { entry: 'storage' }]);
+  expect(client.homeReads).toEqual([]);
+  expect(client.seen).toEqual([]);
+});
+
+it("refuses a malformed app id before Home and hides Home's failure detail", async () => {
+  const client = tools({ appStatus: () => Promise.reject(new Error('Synthetic private Home detail')) });
+  for (const input of [{}, { app: '' }, { app: 'Tasks' }, { app: 'tasks', refresh: true }, { app: 'a'.repeat(33) }])
+    expect((await client.call('cloud_app_status', input)).result?.isError, JSON.stringify(input)).toBe(true);
+  expect(client.appReads).toEqual([]);
+  const failed = await client.call('cloud_app_status', { app: 'tasks' });
+  expect(failed.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'HOME_UNAVAILABLE' } } });
+  expect(JSON.stringify(failed)).not.toContain('Synthetic private');
 });
 
 it('returns meaningful known source failures and hides unconfirmed transport details', async () => {

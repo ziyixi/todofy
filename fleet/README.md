@@ -70,7 +70,8 @@ submit telemetry. Missing telemetry remains unknown, and process/readiness check
 `tools/service-catalog/completeness.py` 在 CI 里要求每个 k3s 工作负载都带它），公开应用显示 app.toml 里的名字
 （`web/src/apps.ts` 的生成区段 `vps-apps`），私有应用显示 id，没有标签的旧报告行归入“未归属应用”。常驻服务显示
 Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪探针；定时任务（CronJob）显示最近一次按计划运行的结果、
-上次运行和上次成功时间、是否暂停。常驻服务最多 16 项、定时任务最多 24 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
+上次运行和上次成功时间、是否暂停，上次运行失败且 observer 读到原因时还显示失败原因（超出内存上限被终止、超过运行时限、
+被节点驱逐或出错退出）和退出码。常驻服务最多 16 项、定时任务最多 24 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
 报告只含别名、应用 id、固定状态、时间与数值，不含 namespace、对象或 Pod 名称、计划表达式、探测地址及响应内容。
 
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示

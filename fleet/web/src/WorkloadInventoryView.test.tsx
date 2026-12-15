@@ -66,6 +66,8 @@ describe('discovered workload readiness', () => {
               last_schedule_time: '2026-10-02T11:20:00Z',
               last_success_time: '2026-10-01T11:23:41Z',
               active_count: 0,
+              last_failure: 'oom_killed',
+              last_exit_code: 137,
             },
             {
               workload_key: 'sample-restore',
@@ -81,6 +83,7 @@ describe('discovered workload readiness', () => {
               readiness_probe: false,
               app: 'sample',
               active_count: 1,
+              last_failure: 'deadline_exceeded',
             },
           ],
         }}
@@ -91,12 +94,16 @@ describe('discovered workload readiness', () => {
     expect(within(failed).getByText('上次运行失败')).toBeVisible();
     expect(within(failed).getByText(/^上次运行 \S/)).toBeVisible();
     expect(within(failed).queryByText(/就绪探针|就绪 \?/)).toBeNull();
+    // Why the last failed run ended, from its failed Pod; a job that did not fail shows none.
+    expect(within(failed).getByText('失败原因 超出内存上限被终止（退出码 137）')).toBeVisible();
     const paused = screen.getByRole('rowheader', { name: 'sample-restore' }).closest('tr') as HTMLElement;
     expect(within(paused).getByText('已暂停')).toBeVisible();
     expect(within(paused).getByText('上次运行 从未')).toBeVisible();
     expect(within(paused).getByText('上次成功 从未')).toBeVisible();
+    expect(within(paused).queryByText(/失败原因/)).toBeNull();
     const running = screen.getByRole('rowheader', { name: 'sample-sync' }).closest('tr') as HTMLElement;
     expect(within(running).getByText('运行中 1 个')).toBeVisible();
+    expect(within(running).getByText('失败原因 超过运行时限')).toBeVisible();
   });
   it.each([undefined, null])('keeps legacy reports without an inventory unknown (%s)', (inventory) => {
     render(<WorkloadInventoryView inventory={inventory} />);

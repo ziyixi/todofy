@@ -1,0 +1,461 @@
+/**
+ * The production ledger (docs/design.md "Releases"): what production runs, as the Deploy state workflow records it on
+ * this repository's `deploy-state` branch (tools/deploy-state; docs/ci-cd.md "Desired and observed state"), read
+ * through GitHub's REST API with the same optional read-only GITHUB_ACTIONS_TOKEN as github-actions.ts (the repository is
+ * public, so reading its trees and blobs needs no further permission). Information only: the 发布 page shows it
+ * (releases-view.ts); nothing is reported from it, since a failed release already fails its CI run (actions_ci_failed)
+ * and the ledger's own failures are actions_deploy_state_failed.
+ *
+ * - Cost: at most RELEASES_CALLS_PER_TICK (one) request per tick: a ledger file the branch's tree lists under a blob
+ *   not read yet (checks.json first), else the branch's tree once its last read is LEDGER_READ_INTERVAL_MS old. A
+ *   failed read waits as github-actions.ts's do (backoffMs). An answer is read up to LEDGER_MAX_RESPONSE_BYTES; a
+ *   larger one is a failed read.
+ * - What is kept: per file its blob SHA, and of its content only commit SHAs, run ids (from the run links, which are
+ *   never followed), times, conclusion and state codes, unit and variable names and the variables' declared values
+ *   (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
+ *
+ * Pure functions and one fetch: HomeState's tick runs pollLedger (state-tick.ts) and GetReleasesView reads the document.
+ */
+import { RELEASES_CALLS_PER_TICK } from './api-types.ts';
+import {
+  ACTIONS_TIMEOUT_MS,
+  actionsConfig,
+  askedWaitMs,
+  backoffMs,
+  boundedText,
+  type ActionsEnv,
+  type ActionsFetch,
+} from './github-actions.ts';
+import { HOUR_MS, MINUTE_MS, parseTimestamp } from './time.ts';
+
+export { RELEASES_CALLS_PER_TICK };
+/** The branch the Deploy state workflow writes (tools/deploy-state/state.py BRANCH). */
+export const LEDGER_BRANCH = 'deploy-state';
+/** The files read, in the order a change is read: what CI and the reconcile say first, the variables last. */
+export const LEDGER_FILES = ['checks.json', 'releases.json', 'variables.json'] as const;
+export type LedgerFile = (typeof LEDGER_FILES)[number];
+/** The tree is read again once its last read is this old (a tick is 30 minutes). */
+export const LEDGER_READ_INTERVAL_MS = 20 * MINUTE_MS;
+/** A larger answer is a failed read; releases.json, the largest file, measured about 12 KiB. */
+export const LEDGER_MAX_RESPONSE_BYTES = 256 * 1024;
+/** A read this old, or reads failing this many times in a row, make the ledger `unavailable`. */
+export const LEDGER_STALE_MS = 6 * HOUR_MS;
+export const LEDGER_UNAVAILABLE_AFTER_FAILURES = 2;
+/** Units and variables kept. */
+export const LEDGER_UNITS_MAX = 48;
+export const LEDGER_VARIABLES_MAX = 64;
+
+const SHA = /^[0-9a-f]{40}$/;
+const UNIT = /^[a-z][a-z0-9-]{0,39}$/;
+const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** A declared switch value kept as it is: a word, a number or an instant. */
+export const VARIABLE_VALUE = /^[A-Za-z0-9_.:,=+-]{1,80}$/;
+/** The run id of a GitHub Actions run or job link; the link itself is never kept. */
+const RUN_LINK = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/([1-9][0-9]{0,19})(\/|$)/;
+
+/** GitHub's conclusions as the view names them; any other is `other`. */
+export type Conclusion = 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'other';
+const CONCLUSIONS: readonly Conclusion[] = ['success', 'failure', 'cancelled', 'skipped', 'timed_out'];
+
+export interface LedgerRun {
+  readonly source: string;
+  readonly conclusion: Conclusion;
+  readonly at: number | null;
+  readonly run_id: string | null;
+}
+
+export interface LedgerCi extends LedgerRun {
+  /** Each release unit's deploy job conclusion in that run. */
+  readonly deploy_jobs: Readonly<Record<string, Conclusion>>;
+}
+
+export interface LedgerReconcile extends LedgerRun {
+  /** The infrastructure result job's conclusion (null: not decided). */
+  readonly infrastructure: Conclusion | null;
+  /** The comparison job's conclusion (null: an older ledger that did not record it). */
+  readonly comparison: Conclusion | null;
+}
+
+export interface LedgerChecks {
+  readonly ci: LedgerCi | null;
+  readonly ci_pending: { readonly source: string; readonly at: number | null; readonly run_id: string | null } | null;
+  readonly reconcile: LedgerReconcile | null;
+  readonly infra_apply: LedgerRun | null;
+  readonly infra_auto_apply: LedgerRun | null;
+}
+
+export type ReceiptState = 'in_progress' | 'failed' | 'other';
+
+export interface LedgerUnit {
+  readonly kind: 'worker' | 'vps' | 'website' | 'private' | 'unknown';
+  readonly source: string | null;
+  readonly verified_at: number | null;
+  readonly run_id: string | null;
+  readonly unverified: { readonly source: string; readonly state: ReceiptState; readonly at: number | null } | null;
+}
+
+export interface LedgerVariable {
+  readonly drift: boolean;
+  readonly value: string | null;
+  readonly expected: string | null;
+  readonly digest_only: boolean;
+}
+
+export interface LedgerFileDoc {
+  /** The blob the branch's last tree read lists for it; null when it lists none. */
+  readonly listed: string | null;
+  /** The blob whose content is kept; null before one was read. */
+  readonly read: string | null;
+}
+
+/** HomeState's `release_ledger` document. */
+export interface LedgerDoc {
+  readonly version: 1;
+  readonly configured: boolean;
+  /** The last tree read found the branch (true), found none (false), or none succeeded yet (null). */
+  readonly branch: boolean | null;
+  /** The last successful read, of the tree or a file. */
+  readonly checked_at: number | null;
+  /** The last successful read of the tree. */
+  readonly tree_at: number | null;
+  readonly files: Readonly<Record<LedgerFile, LedgerFileDoc>>;
+  readonly checks: LedgerChecks | null;
+  readonly units: Readonly<Record<string, LedgerUnit>> | null;
+  readonly variables: Readonly<Record<string, LedgerVariable>> | null;
+  /** No read before this (the backoff), epoch ms; 0: the next due tick reads. */
+  readonly next_read_at: number;
+  readonly consecutive_failures: number;
+}
+
+const NO_FILE: LedgerFileDoc = { listed: null, read: null };
+
+export const NO_LEDGER: LedgerDoc = {
+  version: 1,
+  configured: false,
+  branch: null,
+  checked_at: null,
+  tree_at: null,
+  files: { 'checks.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
+  checks: null,
+  units: null,
+  variables: null,
+  next_read_at: 0,
+  consecutive_failures: 0,
+};
+
+/** A stored document as this version reads it; anything else (none yet, another shape) is NO_LEDGER. */
+export function storedLedger(doc: unknown): LedgerDoc {
+  if (typeof doc !== 'object' || doc === null || (doc as { version?: unknown }).version !== 1) return NO_LEDGER;
+  const stored = doc as Partial<LedgerDoc>;
+  return { ...NO_LEDGER, ...stored, files: { ...NO_LEDGER.files, ...stored.files } };
+}
+
+type Json = Readonly<Record<string, unknown>>;
+
+const record = (value: unknown): Json | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : null;
+const sha = (value: unknown): string | null => (typeof value === 'string' && SHA.test(value) ? value : null);
+const conclusion = (value: unknown): Conclusion | null =>
+  typeof value !== 'string'
+    ? null
+    : (((CONCLUSIONS as readonly string[]).includes(value) ? value : 'other') as Conclusion);
+
+/** The run id a run or job link names; null for anything else. */
+export function runIdOf(link: unknown): string | null {
+  if (typeof link !== 'string') return null;
+  return RUN_LINK.exec(link)?.[1] ?? null;
+}
+
+/** A run record (tools/deploy-state state.py `_run`), or null. */
+function run(value: unknown, at: 'finished_at' | 'started_at' = 'finished_at'): LedgerRun | null {
+  const row = record(value);
+  const source = sha(row?.source);
+  if (row === null || source === null) return null;
+  return {
+    source,
+    conclusion: conclusion(row.conclusion) ?? 'other',
+    at: parseTimestamp(row[at]),
+    run_id: runIdOf(row.run),
+  };
+}
+
+/** checks.json as kept; null when it is not one. */
+export function parseChecks(value: unknown): LedgerChecks | null {
+  const doc = record(value);
+  if (doc?.format !== 'deploy-state-v1') return null;
+  const ci = run(doc.ci);
+  const jobs: Record<string, Conclusion> = {};
+  for (const [unit, job] of Object.entries(record(record(doc.ci)?.deploy_jobs) ?? {})) {
+    const decided = conclusion(job);
+    if (UNIT.test(unit) && decided !== null && Object.keys(jobs).length < LEDGER_UNITS_MAX) jobs[unit] = decided;
+  }
+  const pending = run(doc.ci_pending, 'started_at');
+  const reconcile = run(doc.reconcile);
+  const judged = record(doc.reconcile);
+  return {
+    ci: ci === null ? null : { ...ci, deploy_jobs: jobs },
+    ci_pending: pending === null ? null : { source: pending.source, at: pending.at, run_id: pending.run_id },
+    reconcile:
+      reconcile === null
+        ? null
+        : {
+            ...reconcile,
+            infrastructure: conclusion(judged?.infrastructure),
+            comparison: conclusion(judged?.comparison),
+          },
+    infra_apply: run(doc.infra_apply),
+    infra_auto_apply: run(doc.infra_auto_apply),
+  };
+}
+
+const KINDS = new Set(['worker', 'vps', 'website', 'private']);
+const IN_PROGRESS = new Set(['pending', 'queued', 'in_progress']);
+const FAILED = new Set(['failure', 'error']);
+
+/** A unit's record (tools/deploy-state state.py `release`), or null. */
+function unit(value: unknown): LedgerUnit | null {
+  const row = record(value);
+  if (row === null) return null;
+  const pending = record(row.unverified);
+  const pendingSource = sha(pending?.source);
+  const state = typeof pending?.state === 'string' ? pending.state : '';
+  const source = sha(row.source);
+  return {
+    kind: typeof row.kind === 'string' && KINDS.has(row.kind) ? (row.kind as LedgerUnit['kind']) : 'unknown',
+    source,
+    verified_at: source === null ? null : parseTimestamp(row.verified_at),
+    run_id: source === null ? null : runIdOf(row.run),
+    unverified:
+      pendingSource === null
+        ? null
+        : {
+            source: pendingSource,
+            state: IN_PROGRESS.has(state) ? 'in_progress' : FAILED.has(state) ? 'failed' : 'other',
+            at: parseTimestamp(pending?.created_at),
+          },
+  };
+}
+
+/** releases.json's units as kept; null when it is not one. */
+export function parseReleases(value: unknown): Record<string, LedgerUnit> | null {
+  const doc = record(value);
+  const units = record(doc?.units);
+  if (doc?.format !== 'deploy-state-v1' || units === null) return null;
+  const kept: Record<string, LedgerUnit> = {};
+  for (const name of Object.keys(units).sort()) {
+    const parsed = UNIT.test(name) ? unit(units[name]) : null;
+    if (parsed !== null && Object.keys(kept).length < LEDGER_UNITS_MAX) kept[name] = parsed;
+  }
+  return kept;
+}
+
+const value = (raw: unknown): string | null => (typeof raw === 'string' && VARIABLE_VALUE.test(raw) ? raw : null);
+
+/** variables.json's variables as kept; null when it is not one. */
+export function parseVariables(raw: unknown): Record<string, LedgerVariable> | null {
+  const doc = record(raw);
+  const variables = record(doc?.variables);
+  if (doc?.format !== 'deploy-state-v1' || variables === null) return null;
+  const kept: Record<string, LedgerVariable> = {};
+  for (const name of Object.keys(variables).sort()) {
+    const row = record(variables[name]);
+    if (row === null || !VARIABLE.test(name) || Object.keys(kept).length >= LEDGER_VARIABLES_MAX) continue;
+    const digestOnly = 'sha256' in row;
+    kept[name] = {
+      drift: row.state !== 'match',
+      value: digestOnly ? null : value(row.value),
+      expected: row.state === 'match' ? null : value(row.expected),
+      digest_only: digestOnly,
+    };
+  }
+  return kept;
+}
+
+/** The blobs a tree answer lists for the ledger files; null when it is not a tree. */
+export function listedBlobs(answer: unknown): Record<LedgerFile, string | null> | null {
+  const tree = record(answer)?.tree;
+  if (!Array.isArray(tree)) return null;
+  const listed: Record<LedgerFile, string | null> = {
+    'checks.json': null,
+    'releases.json': null,
+    'variables.json': null,
+  };
+  for (const entry of tree as unknown[]) {
+    const row = record(entry);
+    const path = row?.path;
+    if (row?.type === 'blob' && typeof path === 'string' && (LEDGER_FILES as readonly string[]).includes(path)) {
+      listed[path as LedgerFile] = sha(row.sha);
+    }
+  }
+  return listed;
+}
+
+/** The file the next read is for: the first whose listed blob is not the one read; null when none. */
+export function nextFile(doc: LedgerDoc): LedgerFile | null {
+  return (
+    LEDGER_FILES.find((file) => doc.files[file].listed !== null && doc.files[file].listed !== doc.files[file].read) ??
+    null
+  );
+}
+
+type Read =
+  | { readonly ok: true; readonly status: number; readonly body: unknown }
+  | { readonly ok: false; readonly code: string; readonly asked: number | null };
+
+/** One GET of the API; a 404 is an answer (the branch is missing), never throws. */
+async function get(
+  config: { repository: string; token: string },
+  path: string,
+  accept: string,
+  now: number,
+  fetcher: ActionsFetch,
+): Promise<Read> {
+  let response: Response;
+  try {
+    response = await fetcher(`https://api.github.com/repos/${config.repository}/${path}`, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        accept,
+        authorization: `Bearer ${config.token}`,
+        'x-github-api-version': '2026-03-10',
+        'user-agent': 'home',
+      },
+      signal: AbortSignal.timeout(ACTIONS_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return { ok: false, code: timedOut ? 'timeout' : 'network_error', asked: null };
+  }
+  if (response.status !== 200) {
+    const asked = response.status === 403 || response.status === 429 ? askedWaitMs(response, now) : null;
+    // Never read: an error's text is not kept, and its links are not followed.
+    await response.body?.cancel();
+    if (response.status === 404) return { ok: true, status: 404, body: null };
+    return {
+      ok: false,
+      code: response.status === 429 || asked !== null ? 'rate_limited' : `http_${String(response.status)}`,
+      asked,
+    };
+  }
+  let text: string | null;
+  try {
+    text = await boundedText(response, LEDGER_MAX_RESPONSE_BYTES);
+  } catch {
+    return { ok: false, code: 'invalid_response', asked: null };
+  }
+  if (text === null) return { ok: false, code: 'too_large', asked: null };
+  try {
+    return { ok: true, status: 200, body: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, code: 'invalid_response', asked: null };
+  }
+}
+
+/** A file's content into the document; null when it is not that file's shape. */
+function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | null {
+  if (file === 'checks.json') {
+    const checks = parseChecks(body);
+    return checks === null ? null : { ...doc, checks };
+  }
+  if (file === 'releases.json') {
+    const units = parseReleases(body);
+    return units === null ? null : { ...doc, units };
+  }
+  const variables = parseVariables(body);
+  return variables === null ? null : { ...doc, variables };
+}
+
+export interface LedgerPoll {
+  readonly doc: LedgerDoc;
+  /** Outbound requests made: 0 or 1. */
+  readonly calls: number;
+  /** For the tick's log: not_configured, backoff, fresh, tree, a file's name, missing, or the failure's code. */
+  readonly outcome: string;
+}
+
+const failed = (doc: LedgerDoc, code: string, asked: number | null, now: number): LedgerPoll => {
+  const failures = doc.consecutive_failures + 1;
+  return {
+    doc: { ...doc, next_read_at: now + backoffMs(failures, asked), consecutive_failures: failures },
+    calls: 1,
+    outcome: code,
+  };
+};
+
+/** The read of one file's listed blob, as raw bytes. */
+async function readFile(
+  config: { repository: string; token: string },
+  doc: LedgerDoc,
+  file: LedgerFile,
+  now: number,
+  fetcher: ActionsFetch,
+): Promise<LedgerPoll> {
+  const blob = doc.files[file].listed ?? '';
+  const read = await get(config, `git/blobs/${blob}`, 'application/vnd.github.raw+json', now, fetcher);
+  if (!read.ok) return failed(doc, read.code, read.asked, now);
+  // A blob that is gone (404) or not that file's shape is skipped: the next tree read lists what is there now.
+  const next = read.status === 200 ? withFile(doc, file, read.body) : null;
+  if (next === null) return failed(doc, read.status === 404 ? 'blob_missing' : 'invalid_file', null, now);
+  return {
+    doc: {
+      ...next,
+      files: { ...doc.files, [file]: { listed: blob, read: blob } },
+      checked_at: now,
+      next_read_at: 0,
+      consecutive_failures: 0,
+    },
+    calls: 1,
+    outcome: file,
+  };
+}
+
+/** The read of the branch's tree: which blob each file has now. */
+async function readTree(
+  config: { repository: string; token: string },
+  doc: LedgerDoc,
+  now: number,
+  fetcher: ActionsFetch,
+): Promise<LedgerPoll> {
+  const read = await get(config, `git/trees/${LEDGER_BRANCH}`, 'application/vnd.github+json', now, fetcher);
+  if (!read.ok) return failed(doc, read.code, read.asked, now);
+  const listed = read.status === 200 ? listedBlobs(read.body) : null;
+  if (read.status === 200 && listed === null) return failed(doc, 'invalid_response', null, now);
+  const files = Object.fromEntries(
+    LEDGER_FILES.map((file) => [file, { listed: listed?.[file] ?? null, read: doc.files[file].read }]),
+  ) as Record<LedgerFile, LedgerFileDoc>;
+  return {
+    doc: {
+      ...doc,
+      branch: listed !== null,
+      files,
+      checked_at: now,
+      tree_at: now,
+      next_read_at: 0,
+      consecutive_failures: 0,
+    },
+    calls: 1,
+    outcome: listed === null ? 'missing' : 'tree',
+  };
+}
+
+/**
+ * The tick's read (at most one request): nothing without the token (the document is reset), nothing before
+ * `next_read_at`; else the first file whose listed blob was not read, else the tree once LEDGER_READ_INTERVAL_MS
+ * passed since its last read. Never throws.
+ */
+export async function pollLedger(
+  env: ActionsEnv,
+  previous: LedgerDoc,
+  now: number,
+  fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init),
+): Promise<LedgerPoll> {
+  const config = actionsConfig(env);
+  if (config === null) return { doc: NO_LEDGER, calls: 0, outcome: 'not_configured' };
+  const doc: LedgerDoc = previous.configured ? previous : { ...NO_LEDGER, configured: true };
+  if (now < doc.next_read_at) return { doc, calls: 0, outcome: 'backoff' };
+  const file = nextFile(doc);
+  if (file !== null) return readFile(config, doc, file, now, fetcher);
+  if (doc.tree_at !== null && now - doc.tree_at < LEDGER_READ_INTERVAL_MS) return { doc, calls: 0, outcome: 'fresh' };
+  return readTree(config, doc, now, fetcher);
+}

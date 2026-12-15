@@ -1326,6 +1326,32 @@ class Main(unittest.TestCase):
         )
         self.assertEqual(dict(line.split("=", 1) for line in output.splitlines()), self.select_outputs())
 
+    def test_select_notes_a_newer_pin_on_main_that_waits_for_its_ci(self):
+        # main moved on to NEWER (pinning A5) while this run releases SOURCE's A4: the log names the pin that waits.
+        status, stdout, _ = self.run_main("select", workflow_run(), api=FakeApi(main=NEWER), git=FakeGit())
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            stdout.splitlines()[1:],
+            [f"::notice::PRIVATE_LANE_QUEUED revision={A5} commit={NEWER} source={SOURCE}"],
+        )
+        # A rehearsal, or a main whose pin cannot be read now: no note, and the run's outputs stand.
+        unreadable = private_source.Refused(private_source.UNAVAILABLE)
+        for name, environment, api in (
+            ("rehearsal", dispatch(GITHUB_REF="refs/heads/claude/synthetic"), FakeApi(main=NEWER)),
+            (
+                "unreadable",
+                workflow_run(),
+                FakeApi(main=NEWER, failures={BASE + f"/contents/private?ref={NEWER}": unreadable}),
+            ),
+        ):
+            with self.subTest(name):
+                status, stdout, _ = self.run_main("select", environment, api=api, git=FakeGit())
+                self.assertEqual((status, len(stdout.splitlines())), (0, 1))
+        # A newer commit that pins the same private commit queues nothing.
+        values = self.select_outputs()
+        self.assertIsNone(private_lane.queued(workflow_run(), FakeApi(main=P3), {**values, "revision": A3}))
+        self.assertIsNone(private_lane.queued(workflow_run(), FakeApi(main=NEWER), {**values, "revision": A5}))
+
     def select_outputs(self):
         return private_lane.select(workflow_run(), FakeApi(), FakeGit())
 
@@ -1351,7 +1377,15 @@ class Main(unittest.TestCase):
         status, stdout, output = self.run_main("source", environment, api=FakeApi(completed=completed), git=FakeGit())
         self.assertEqual(
             (status, stdout, output),
-            (0, f"PRIVATE_LANE_SOURCE source={P3} revision={A3}\n", f"source={P3}\nrevision={A3}\n"),
+            (
+                0,
+                # main's head (SOURCE) pins A4, whose CI failed: the note names it as the pin that waits.
+                (
+                    f"PRIVATE_LANE_SOURCE source={P3} revision={A3}\n"
+                    f"::notice::PRIVATE_LANE_QUEUED revision={A4} commit={SOURCE} source={P3}\n"
+                ),
+                f"source={P3}\nrevision={A3}\n",
+            ),
         )
         for changes, api, git, code in (
             (
