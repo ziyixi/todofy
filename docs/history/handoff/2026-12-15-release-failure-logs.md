@@ -35,7 +35,9 @@ next failure must be diagnosable without rerunning it, and without any private n
 - `tools/bazel/ci`: test_private_failure_logs (12, one skipped without a private checkout).
 - `.github/scripts` from the repository root: test_private_release_workflow (34; the private-checkout history test
   fails in a container without the private submodule, as on main), test_private_lane_workflow, test_workflow_lint,
-  test_github_workflows, test_bazel_ci seal-step test, test_python_types.
+  test_github_workflows, test_bazel_ci seal-step and entry-point tests, test_python_types; the workflow tests also with
+  `PYTHONSAFEPATH=1`, as Bazel runs them (the step harness drops it, as a runner never sets it, so the keeping tool
+  imports its neighbour; the first CI run failed without that).
 - ruff check/format, actionlint, zizmor (pedantic), doc links, handoff check.
 
 ## Follow-up

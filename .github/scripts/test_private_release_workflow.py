@@ -462,7 +462,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         result = subprocess.run(
             ["bash", "-e", "-c", script],
             env={
-                **os.environ,
+                # A runner does not set PYTHONSAFEPATH, so the step's own tools import their neighbours.
+                **{key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
                 "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "PRIVATE_RELEASE_OPERATION": operation,
