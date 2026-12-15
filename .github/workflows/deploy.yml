@@ -9,12 +9,13 @@ name: Deploy
 # signing its release of the recorded images onto the deploy-state branch (rollout.json), which the VPS daemon pulls by
 # itself, and asking the daemon for it, the website through its own workflow. Each waits for the units it binds,
 # every Worker for the `ui` canary, Model Router for the Codex gateway, the VPS release for Fleet, Model Router and its
-# cluster operations, and Newsletter console for the VPS release. A failed release (its Workers went back) waits 1, 2,
-# 4 … hours, at most a day, before the next run (after every CI run on main, and hourly) tries the same commit again,
-# and every run fails while it waits; a newer commit releases at once. Home waits for its private source's
-# release, which the private lane does first; while the private application runs an older commit than main's newest
-# green one, Deploy starts the private lane (a failed lane run waits out the same backoff). Any other branch only
-# reads and prints.
+# cluster operations, and Newsletter console for the VPS release. After a platform release, the host converge job
+# hands the release daemon the host intent main's CI signed for that commit and follows root's converge; it never
+# fails the run. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
+# (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
+# commit releases at once. Home waits for its private source's release, which the private lane does first; while the
+# private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
+# run waits out the same backoff). Any other branch only reads and prints.
 on:
   push:
     branches: ['**']
@@ -969,6 +970,90 @@ jobs:
           kv-store-only: 'false'
           source-sha: ${{ needs.record.outputs.kv_store_source }}
 
+  # The host converge (contracts/host-converge-v1, tools/vps-release/README.md#host-converge): once this run released
+  # the platform unit, the release daemon gets the host intent main's CI signed for that commit (vps-host.yml), with
+  # the Newsletter and platform-runtime images this run released, and root converges the host to it. host_input.py
+  # finds the intent and checks it, its token and the bundle image (one layer, main's provenance) again; a commit
+  # whose CI signed nothing skips the rest with a notice. After the store, it waits for the private release lock
+  # (private_lane.py host-lock, at most 10 minutes; PRIVATE_LANE_BUSY skips the attempt), then asks for one converge
+  # and follows it to root's answer or the daemon's deadline, trying retryable answers again after 30, 60, 120 and 240
+  # seconds. Each step ends with a notice or a warning and exits 0, and the job continues on error, so a host converge
+  # never fails Deploy; a broken connection is HOST_PENDING, never a success. It holds vps-production for at most 60
+  # minutes (55 of steps): with GitHub's one pending job per group, an older pending VPS job is replaced more often.
+  host-converge:
+    name: VPS host converge
+    needs: [record, platform-deploy, codex-gateway-deploy, kv-store-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.platform-deploy.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.platform_deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    # The production environment's daemon credentials; `deployment: false` records no deployment, so the release
+    # receipts never see this job.
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read # checks out this run's tools
+      actions: read # main's CI runs at the released commit and their intent artifact; the private lock's runs
+      attestations: read # the bundle image's build provenance
+    concurrency:
+      group: vps-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # One budget for every step: 55 minutes from here, inside the job's 60.
+      - name: Set the host converge deadline
+        id: clock
+        run: echo "deadline=$(($(date +%s) + 3300))" >> "$GITHUB_OUTPUT"
+      - name: Find and check the host intent CI signed for the released commit
+        id: input
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PLATFORM_SOURCE: ${{ needs.record.outputs.platform_source }}
+          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-bootstrap/host-bundle
+        run: >-
+          python3 tools/deploy-state/host_input.py --source "$PLATFORM_SOURCE" --out "$RUNNER_TEMP/vps-host-intent"
+          --github-output "$GITHUB_OUTPUT"
+      - if: steps.input.outputs.found == 'true'
+        uses: ./.github/actions/setup-bazel
+      - name: Store the intent with the images this run released
+        id: store
+        if: steps.input.outputs.found == 'true'
+        env:
+          PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+          PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+          PLATFORM_DEPLOY_TOKEN: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
+          NEWSLETTER_IMAGE: ${{ needs.record.outputs.newsletter_image }}
+          PLATFORM_IMAGE: ${{ needs.record.outputs.platform_image }}
+          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
+        run: >-
+          bazel run //tools/vps-release:host_converge_cli -- store --intent-dir "$RUNNER_TEMP/vps-host-intent"
+          --newsletter-image "$NEWSLETTER_IMAGE" --platform-image "$PLATFORM_IMAGE" --deadline "$HOST_DEADLINE"
+          --github-output "$GITHUB_OUTPUT"
+      - name: Wait for the private release lock
+        id: lock
+        if: steps.store.outputs.stored == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
+        run: python3 .github/scripts/private_lane.py host-lock --github-output "$GITHUB_OUTPUT"
+      - name: Converge the host to the stored intent
+        if: steps.lock.outputs.free == 'true'
+        env:
+          PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+          PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+          PLATFORM_DEPLOY_TOKEN: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
+          HOST_ETAG: ${{ steps.store.outputs.etag }}
+          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
+        run: bazel run //tools/vps-release:host_converge_cli -- start --etag "$HOST_ETAG" --deadline "$HOST_DEADLINE"
+
   # The static website: its own workflow builds and publishes main's site and writes its receipt, so this job only asks
   # for a release, and not while one is already queued or running (a slow one would otherwise be asked again each run).
   website-deploy:
@@ -1007,10 +1092,11 @@ jobs:
   # The private application runs what the private lane last settled. While that is older than main's newest green
   # commit, this starts the lane (the only path that releases it) on main, unless a lane run is already queued or
   # running there; the lane works from the newest green commit itself. It waits for this run's own private release
-  # lock users (the VPS release's cluster operations), so the lane's admit does not defer behind them.
+  # lock users (the VPS release's cluster operations) and its host converge, so the lane's admit does not defer behind
+  # them.
   private-deploy:
     name: Start the private lane
-    needs: [record, services-tunnel-secret]
+    needs: [record, services-tunnel-secret, host-converge]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'

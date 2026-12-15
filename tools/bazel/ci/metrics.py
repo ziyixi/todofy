@@ -82,6 +82,8 @@ JOB_RULES = [
                 r"|KV store image|VPS bootstrap bundle|VPS deploy|Codex gateway deploy|KV store deploy"
                 # The bundle image and the host intent: signed and read back on main, nothing reaches a host.
                 r"|VPS bundle publish|VPS host( / .*)?"
+                # Deploy's host converge (and the converge-only dispatch's job of the same name).
+                r"|VPS host converge"
                 # Deploy's signing of the VPS releases onto deploy-state (rollout.json), which the daemon pulls.
                 r"|Authorize the VPS releases|Put the (platform|Codex gateway|KV store) release on the ledger)$"
             ),
