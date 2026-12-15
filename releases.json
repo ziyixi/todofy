@@ -106,15 +106,9 @@
     },
     "private": {
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49530493590",
-      "source": "e2643b1960826c94bb09d6068c385cf12ef0db68",
-      "unverified": {
-        "created_at": "2026-12-15T11:42:46Z",
-        "run_id": 49531993513,
-        "source": "e1382c87a55943086504a14f215659c4d9e2720d",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-15T11:42:04Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49531993513",
+      "source": "e1382c87a55943086504a14f215659c4d9e2720d",
+      "verified_at": "2026-12-15T11:46:11Z"
     },
     "recall": {
       "kind": "worker",
