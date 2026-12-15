@@ -12,11 +12,14 @@ deploy, Home's private inputs (catalogue and compiled ops policy) differ from th
 it, and `settle` checks that every step it needed did so. A dispatch on another ref is a rehearsal: the same logic for
 that ref's commit, releasing and deploying nothing.
 
-The release runs through Private release, whose `private-production` concurrency group CI's Observer workload access
-and Private operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one
-when another arrives, so admit defers a needed release (`busy`) while something else holds or waits for it: a
-Private operations run in flight, or a CI run in flight on main that has reached its Observer workload access job.
-`source` is the same choice of source for Private operations and Private administration.
+The release runs through Private release, whose `private-production` concurrency group CI's two callers (LOCK_JOBS:
+Observer workload access and Data-plane tunnel secret sync) and Private operations share. GitHub keeps one running and
+one waiting entry per group and cancels the waiting one when another arrives, so admit defers a needed release
+(`busy`) while something else holds or waits for it: a Private operations run in flight, or a CI run in flight on main
+that has reached either of those jobs.
+`source` is the same choice of source for Private operations and Private administration. Both note
+(PRIVATE_LANE_QUEUED, `queued`) when main's head pins another private commit than the source's: a newer pin that waits
+behind this run for its own CI on main, so a log that releases an older pin says which one comes next.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
 redeployed, and `admit` and `settle` gate and check the run. `reconcile` is Personal cloud reconcile's reading of a
@@ -51,9 +54,11 @@ GREEN_RUNS = 50
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
 OPS_WORKFLOW = "private-ops.yml"
-# CI's one job that takes the private release lock (through Private release), listed once its needs have finished; the
-# reusable workflow's own job is listed under it as "<name> / <job>".
-OBSERVER_JOB = "Observer workload access"
+# CI's jobs that take the private release lock (through Private release), each listed once its needs have finished; the
+# reusable workflow's own job is listed under it as "<name> / <job>". They share their needs, so both are listed
+# together, and one of them waits as the group's pending entry while the other runs (test_private_release_workflow.py
+# holds this to ci.yml's private-release.yml callers).
+LOCK_JOBS = ("Observer workload access", "Data-plane tunnel secret sync")
 MAIN = "refs/heads/main"
 # The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
 # old run counts as much as a new one. RUNS is the page read per workflow and state.
@@ -291,10 +296,10 @@ def active_runs(
     return list(found.values())
 
 
-def observer_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
-    """Whether CI run `run_id` has reached its Observer workload access job (or the reusable workflow's job under it)
-    and that job has not completed: it holds or waits for the private release lock. Every page is read until such a
-    job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
+def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
+    """Whether CI run `run_id` has reached one of its LOCK_JOBS (or the reusable workflow's job under it) and that job
+    has not completed: it holds or waits for the private release lock. Every page is read until such a job or the end;
+    a run with more than JOB_PAGES pages of jobs fails closed."""
     for page in range(1, JOB_PAGES + 1):
         path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
         jobs = _list(_get(api, path), "jobs")
@@ -302,21 +307,26 @@ def observer_waiting(api: private_source.Api, repository: str, run_id: int) -> b
             name = job.get("name")
             if not isinstance(name, str):
                 raise Refused(UNAVAILABLE)
-            if (name == OBSERVER_JOB or name.startswith(OBSERVER_JOB + " / ")) and job.get("status") != "completed":
+            if lock_job(name) and job.get("status") != "completed":
                 return True
         if len(jobs) < JOBS_PER_PAGE:
             return False
     raise Refused(UNAVAILABLE)
 
 
+def lock_job(name: str) -> bool:
+    """Whether a listed job's name is one of LOCK_JOBS or the reusable workflow's job under one."""
+    return any(name == lock or name.startswith(lock + " / ") for lock in LOCK_JOBS)
+
+
 def lock_busy(api: private_source.Api, repository: str) -> bool:
     """Whether something holds or waits for the private release lock: a Private operations run in flight, or a CI run in
-    flight on main (any event) that has reached its Observer workload access job. A CI run short of that job is not:
-    a release that starts first holds the lock, and the observer then waits as the group's one pending entry, which
-    only a third arrival could replace."""
+    flight on main (any event) that has reached one of its LOCK_JOBS. A CI run short of those jobs is not: a release
+    that starts first holds the lock, and CI's lock jobs then queue behind it. Once they are listed, one of them already
+    holds or waits for the lock, and a release arriving then would replace (cancel) a waiting one."""
     if active_runs(api, repository, OPS_WORKFLOW):
         return True
-    return any(observer_waiting(api, repository, run["id"]) for run in active_runs(api, repository, "ci.yml", "main"))
+    return any(lock_job_waiting(api, repository, run["id"]) for run in active_runs(api, repository, "ci.yml", "main"))
 
 
 def job_succeeded(api: private_source.Api, repository: str, run_id: int, name: str) -> bool:
@@ -542,6 +552,25 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
         home_owed=_text(home_owed(api, repository, git, source, home_source)),
     )
     return values
+
+
+def queued(environment: Mapping[str, str], api: private_source.Api, values: Mapping[str, str]) -> str | None:
+    """The PRIVATE_LANE_QUEUED line when main's head pins another private commit than the one this run works on
+    (`values`' source and revision, select's or source's): that newer pin waits for its own CI on main to succeed,
+    and the lane run that follows it releases it. None when main's head is the source, pins the same commit, or is
+    not readable now (the line is only a note: the run's outputs are already written)."""
+    source, revision = values.get("source", ""), values.get("revision", "")
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    if environment.get("GITHUB_REF") != MAIN or not _sha(source) or not _sha(revision):
+        return None
+    try:
+        head = main_head(api, repository)
+        pinned = revision if head == source else private_source._gitlink(api, "/repos/" + repository, head)
+    except (Refused, private_source.Refused):
+        return None
+    if pinned == revision:
+        return None
+    return f"PRIVATE_LANE_QUEUED revision={pinned} commit={head} source={source}"
 
 
 def checked_source(environment: Mapping[str, str], api: private_source.Api, git: Git) -> dict[str, str]:
@@ -859,6 +888,12 @@ def standing(environment: Mapping[str, str], api: private_source.Api) -> bool:
     return newest_decision(api, repository, lane_runs(api, repository)) == "failure"
 
 
+def _note_queued(environment: Mapping[str, str], api: private_source.Api, values: Mapping[str, str]) -> None:
+    line = queued(environment, api, values)
+    if line is not None:
+        print("::notice::" + line)
+
+
 def _write_outputs(path: str, values: Mapping[str, str]) -> None:
     for key, value in values.items():
         if "\n" in key + value:
@@ -903,12 +938,14 @@ def main(
                 "PRIVATE_LANE_SELECT "
                 + " ".join(f"{key}={values[key]}" for key in ("proceed", "reason", "source", "revision", "shadow_base"))
             )
+            _note_queued(environment, api, values)
             return 0
         if args.operation == "source":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = checked_source(environment, api, git or Git())
             _write_outputs(args.github_output, values)
             print(f"PRIVATE_LANE_SOURCE source={values['source']} revision={values['revision']}")
+            _note_queued(environment, api, values)
             return 0
         if args.operation == "admit":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))

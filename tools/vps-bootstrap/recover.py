@@ -11,6 +11,7 @@ from pathlib import Path
 
 import binaries
 import cluster
+import connector_upgrade
 import host
 import node_address
 import observer_policy
@@ -38,6 +39,10 @@ LATER_HOST_FILES = {
     node_address.RESOLV_CONF,
 }
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+SYSTEMD = Path("/etc/systemd/system")
+# A host installed before the A/B slots runs this one connector unit; an A/B host never runs it.
+LEGACY_CONNECTOR = "cloudflared-platform.service"
+UPGRADE_WATCH = "cloudflared-platform-upgrade.path"
 
 
 def accepted_release(profile: dict, public: dict) -> dict[str, str]:
@@ -150,6 +155,38 @@ def runtime_resources(bundle: str | Path, public: dict, release: dict[str, str])
     return selected
 
 
+def active_slot() -> str | None:
+    """The A/B host's active connector slot, or None on a host installed before the slots.
+
+    The marker is the one an A/B install writes (cluster.py), the upgrade helper switches (connector_upgrade.py) and
+    the observer reads; an unreadable one stops recovery before any host change."""
+    marker = host.real_path(connector_upgrade.ACTIVE_SLOT_FILE)
+    if not marker.exists():
+        return None
+    require(marker.is_file() and marker.stat().st_size <= 8, "RECOVERY_CONNECTOR_SLOT_INVALID")
+    slot = marker.read_text().strip()
+    require(slot in connector_upgrade.SLOT_PORTS, "RECOVERY_CONNECTOR_SLOT_INVALID")
+    return slot
+
+
+def start_connector(slot: str | None) -> None:
+    """Restart the registered connector: a pre-A/B host's one unit, or the active slot with its upgrade watch.
+
+    On an A/B host the legacy unit would run the compatibility binary beside the slot, and the observer hashes only
+    the slot's binary, so it is never written or started there; one left from an earlier install or recovery is
+    stopped and disabled after the slot runs."""
+    if slot is None:
+        command(["systemctl", "enable", LEGACY_CONNECTOR], timeout=30)
+        command(["systemctl", "restart", LEGACY_CONNECTOR], timeout=45)
+        return
+    unit = "cloudflared-platform@" + slot + ".service"
+    command(["systemctl", "enable", unit], timeout=30)
+    command(["systemctl", "restart", unit], timeout=45)
+    command(["systemctl", "enable", "--now", UPGRADE_WATCH], timeout=30)
+    if host.real_path(SYSTEMD / LEGACY_CONNECTOR).exists():
+        command(["systemctl", "disable", "--now", LEGACY_CONNECTOR], timeout=45)
+
+
 def host_services(installed: str | Path, bundle: str | Path) -> None:
     require(
         read_json(Path(installed) / "versions.json") == read_json(Path(bundle) / "versions.json"),
@@ -166,13 +203,14 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
     ):
         if name in LATER_HOST_FILES and "units/" + name not in listed:
             continue
-        # The fixed node address and DNS are the one reviewed change to a host's K3s files.
+        current = (Path(installed) / "units" / name).read_bytes()
+        desired = (Path(bundle) / "units" / name).read_bytes()
+        # The fixed node address and DNS are the one reviewed change to a host's K3s files; the installed observer
+        # profile may be an earlier release that this bundle's supersedes.
         require(
-            node_address.accepted(
-                name,
-                (Path(installed) / "units" / name).read_bytes(),
-                (Path(bundle) / "units" / name).read_bytes(),
-            ),
+            observer_policy.accepted(current, desired)
+            if name == observer_policy.PROFILE
+            else node_address.accepted(name, current, desired),
             "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED",
         )
     versions = read_json(Path(bundle) / "versions.json")
@@ -181,6 +219,7 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
         "RECOVERY_HOST_BINARY_REVIEW_REQUIRED",
     )
     connector = binaries.connector_preflight(versions)
+    slot = active_slot()
     token = host.real_path(Path("/etc/cloudflared/platform-token"))
     require(
         token.is_file() and token.stat().st_uid == 0 and token.stat().st_mode & 0o077 == 0,
@@ -188,9 +227,9 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
     )
     node_address.preflight(bundle, restore=True)
     node_address.install(bundle, restore=True)
-    for name in ("k3s.service", "cloudflared-platform.service"):
+    for name in ("k3s.service",) if slot else ("k3s.service", LEGACY_CONNECTOR):
         content = (Path(bundle) / "units" / name).read_text().replace("@CLOUDFLARED@", connector).encode()
-        host.write_file(Path("/etc/systemd/system") / name, content, mode=0o644, replace=True)
+        host.write_file(SYSTEMD / name, content, mode=0o644, replace=True)
     for name in ("k3s-config.yaml", "firewall.v4", "firewall.v6"):
         destination = "config.yaml" if name == "k3s-config.yaml" else name
         host.write_file(
@@ -211,8 +250,7 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
         raise BootstrapError("RECOVERY_CLUSTER_UNAVAILABLE")
     node_address.wait_cluster(load_bundle(bundle)["profile"]["observer_node_key"])
     node_address.upstream_dns()
-    command(["systemctl", "enable", "cloudflared-platform.service"], timeout=30)
-    command(["systemctl", "restart", "cloudflared-platform.service"], timeout=45)
+    start_connector(slot)
 
 
 def recover(installed: str | Path, bundle: str | Path) -> dict[str, str]:

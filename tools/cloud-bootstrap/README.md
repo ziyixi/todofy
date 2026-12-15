@@ -141,7 +141,7 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 `Personal cloud reconcile` 自动修复仅限专用 runtime CNAME 指回同一个 Tunnel、已认证 loopback ingress。认证策略、IdP、邮件 rule、资源 ID、create/delete 和未知 provider shape 都进入人工审核。
 
-检查输出 `state`，并在 Infrastructure 摘要中给出 Infra apply 可直接使用的 `expect`（动作计数和计划指纹）。其他变更审阅地址表后在 main 上运行 Infra apply；它重新计划，动作和指纹完全一致才应用。正常邮件写入造成的无变更 D1 大小差异不影响指纹。根域邮件 DNS、其他 tunnel、其他账号资源不进入修复范围。
+检查输出 `state`，并在 Infrastructure 摘要中给出 Infra apply 可直接使用的 `expect`（动作计数和计划指纹）。其他变更由 Infra auto apply 在对账之后自动应用（删除、替换、移除或重建已消失的对象除外）；停下的计划审阅地址表后在 main 上运行 Infra apply，它重新计划，动作和指纹完全一致才应用。正常邮件写入造成的无变更 D1 大小差异不影响指纹。根域邮件 DNS、其他 tunnel、其他账号资源不进入修复范围。
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 

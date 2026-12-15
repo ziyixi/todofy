@@ -4,7 +4,8 @@ discover -s .github/scripts
 A manual dispatch only, main only in the production environment and the infra-production concurrency group, one step
 that runs `infra_state.py apply` (its backup, gates and saved-plan apply are tested in infra/tests), the dispatch inputs
 through the environment only. The drift report is the infra job of personal-cloud-reconcile.yml
-(test_reconcile_workflow.py); no other workflow runs the state driver. The apply holds a production token in a public
+(test_reconcile_workflow.py) and the automatic apply of a plan that removes nothing is infra-auto-apply.yml
+(test_infra_auto_apply.py); no other workflow runs the state driver. The apply holds a production token in a public
 repository, so its shape is pinned here. The workflows are read as text (no YAML library on the runner's python3).
 Standard library only, Python 3.9+.
 """
@@ -49,6 +50,17 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         # The handoff is off unless a dispatch asks for it.
         self.assertRegex(on, r"export_handoff:\n(?:        .+\n)*?        default: false\n        type: boolean\n")
+        # GitHub cannot require one input only with another: the description says so, and the script refuses an
+        # export without the fingerprint (platform_export.RECIPIENT_SHA256_REQUIRED) or without a recipient key
+        # (platform_export.RECIPIENT_MISSING), whichever of the flag and the key says an export is asked for.
+        self.assertRegex(on, r"export_recipient_sha256:\n        description: Required with export_handoff\. ")
+        for asked in ({"VPS_BOOTSTRAP_CERT": "x"}, {"INFRA_EXPORT_HANDOFF": "true"}):
+            with self.subTest(asked=asked):
+                self.assertEqual(platform_export.recipient_problem(asked), "PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED")
+        self.assertEqual(
+            platform_export.recipient_problem({"INFRA_EXPORT_HANDOFF": "true", "VPS_BOOTSTRAP_CERT_SHA256": "0" * 64}),
+            "PLATFORM_EXPORT_RECIPIENT_MISSING",
+        )
         self.assertRegex(on, r"expect:\n(?:        .+\n)*?        required: true\n")
         self.assertRegex(on, r"confirm_destructive:\n(?:        .+\n)*?        default: ''\n")
         for trigger in (
@@ -99,9 +111,11 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         self.assertIn("INFRA_APPLY_EXPECT: ${{ inputs.expect }}\n", self.code)
         self.assertIn("INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}\n", self.code)
+        # The flag reaches the script as well as the key, so an export asked for with the variable empty is refused.
+        self.assertIn(f"{platform_export.EXPORT_ENV}: ${{{{ inputs.export_handoff }}}}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}\n", self.code)
         self.assertIn("VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}\n", self.code)
-        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 5 + len(platform_export.ARTIFACTS))
+        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 6 + len(platform_export.ARTIFACTS))
         self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.code)), {"VPS_BOOTSTRAP_CERT"})
         self.assertNotRegex(self.code, r"run: .*\$\{\{")
 
@@ -151,6 +165,9 @@ class InfraApplyWorkflow(unittest.TestCase):
     def test_the_script_recognises_this_workflow_by_its_name(self):
         """infra_state.py apply refuses unless GITHUB_WORKFLOW is this workflow's name (and main, workflow_dispatch)."""
         self.assertEqual(re.findall(r"(?m)^name: (.+)$", self.code), [infra_state.APPLY_WORKFLOW])
+        # The reconcile's copy-ready dispatch names this file; its one input there is `expect`.
+        self.assertEqual(APPLY.name, infra_state.APPLY_WORKFLOW_FILE)
+        self.assertIn("      expect:\n", self.code)
         self.assertEqual(infra_state.APPLY_EVENT, "workflow_dispatch")
         self.assertEqual(infra_state.APPLY_REF, "refs/heads/main")
         self.assertNotRegex(
@@ -158,15 +175,20 @@ class InfraApplyWorkflow(unittest.TestCase):
         )  # the runner's own values, never overridden
 
     def test_only_this_workflow_and_the_reconcile_run_the_state_driver(self):
-        """One drift report (the reconcile's `reconcile`) and one approved write (this workflow's `apply`); the
-        reconcile also runs the read-only token expiry check, once with each token."""
+        """One drift report (the reconcile's `reconcile`), one approved write (this workflow's `apply`) and one
+        automatic write of a plan that removes nothing (`apply --auto`); the reconcile also runs the read-only token
+        expiry check, once with each token."""
         callers = {
             path.name: re.findall(r"infra/scripts/infra_state\.py (\S+)", code(path.read_text()))
             for path in sorted(WORKFLOWS.glob("*.yml"))
         }
         self.assertEqual(
             {name: found for name, found in callers.items() if found},
-            {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"]},
+            {
+                "infra-apply.yml": ["apply"],
+                "infra-auto-apply.yml": ["apply"],
+                "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"],
+            },
         )
 
 

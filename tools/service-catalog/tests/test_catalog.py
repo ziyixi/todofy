@@ -277,12 +277,12 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(keyed[("links", "restore_drill")], ("storage", "drill_links_age_hours"))
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
-        # The VPS backup job's evidence is Storage's, for each app it backs up, under the app's status entry or first
-        # entry.
-        for source in ("newsletter", "platform-runtime"):
-            self.assertEqual(keyed[(source, "backup")], ("storage", "vps_backup_age_hours"))
-            self.assertEqual(keyed[(source, "second_copy")], ("storage", "vps_copy_age_hours"))
-            self.assertEqual(keyed[(source, "restore_drill")], ("storage", "drill_vps_age_hours"))
+        # A VPS backup job's evidence is Storage's, under the name Storage keeps that job's copy by (the platform
+        # backup's `vps`, the KV store's `kv`), for each app it backs up, under the app's status entry or first entry.
+        for source, name in (("newsletter", "vps"), ("platform-runtime", "vps"), ("kv-store", "kv")):
+            self.assertEqual(keyed[(source, "backup")], ("storage", f"{name}_backup_age_hours"))
+            self.assertEqual(keyed[(source, "second_copy")], ("storage", f"{name}_copy_age_hours"))
+            self.assertEqual(keyed[(source, "restore_drill")], ("storage", f"drill_{name}_age_hours"))
         # Home's own backup and second copy are its own conditions; an archive and an opt-out report nothing.
         self.assertEqual({capability for source, capability in keyed if source == "dashboard"}, {"restore_drill"})
         self.assertNotIn(("recall", "backup"), keyed)
@@ -313,6 +313,30 @@ class CatalogTests(unittest.TestCase):
             "dashboard",
             {row["source"] for row in catalog.capability_reports(dataclasses.replace(loaded, platform=own))},
         )
+
+    def test_storage_job_copies_are_the_fixed_clients_storage_keeps(self):
+        """STORAGE_JOB_COPIES holds the same (name, namespace) pairs as Storage's fixed backup clients, and each job is
+        a VPS backup job an app declares."""
+        sources = {
+            "vps-backup.ts": ("VPS_APP", "VPS_NAMESPACE"),
+            "kv-backup.ts": ("KV_APP", "KV_NAMESPACE"),
+        }
+        pairs = set()
+        for name, (app, namespace) in sources.items():
+            text = (catalog.REPO / "storage/worker/src" / name).read_text()
+            values = [re.search(rf"export const {key} = '([a-z0-9-]+)';", text) for key in (app, namespace)]
+            self.assertTrue(all(values), name)
+            pairs.add((values[0][1], values[1][1]))
+        self.assertEqual({(item["name"], item["namespace"]) for item in catalog.STORAGE_JOB_COPIES.values()}, pairs)
+        loaded = catalog.load_catalog()
+        jobs = {
+            block["capabilities"]["backup"]["name"]
+            for block in loaded.platform.values()
+            if block is not None
+            and block["capabilities"].get("backup", {}).get("form") == "job"
+            and block["capabilities"]["backup"]["opt_out"] is None
+        }
+        self.assertEqual(set(catalog.STORAGE_JOB_COPIES), jobs)
 
     def test_private_switcher_places_name_the_app_s_one_page_entry(self):
         def block(switcher):
@@ -1245,7 +1269,7 @@ guard = false
         ):
             with self.subTest(test=test), self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
                 catalog.load_catalog(self.operations_fixture(self.OPERATION, test))
-        # A Python Worker's pytest module is its own test too.
+        # A Python service's pytest module is its own test too.
         python = 'operations_test = "demo/tests/test_ops_catalog.py"\n'
         self.assertEqual(
             [op["id"] for op in catalog.load_catalog(self.operations_fixture(self.OPERATION, python)).operations],

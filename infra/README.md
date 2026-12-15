@@ -96,8 +96,13 @@ and regenerates committed configuration. Do not restore the old hand-written imp
 [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) is the only drift report. Its
 Infrastructure job plans current `main` after each successful main CI (so a pushed `infra/` change is compared
 once its CI passes), daily and on a manual `check`. Its summary shows the address table; for a plan it does not
-repair, it ends with the Infra apply `expect` for that plan's actions and addresses, or says that Infra apply would
-refuse it.
+repair, it lists each address it leaves to a person with its fixed reason code (the address as the table shows it),
+then ends with the Infra apply `expect` for that plan's actions and addresses and the `gh workflow run` command that
+passes it (`expect` alone), or says that Infra apply would refuse it. When `main` moves on while the job waits for the
+infrastructure lock, it compares nothing, says so in the summary and succeeds; the reconcile after the newer `main`'s
+CI or the Private lane run that follows it compares infrastructure instead. When nothing else in that run fails, Home counts it as a successful reconcile
+and clears an earlier failure although it compared no infrastructure
+([A newer main under the lock](../docs/ci-cd.md#a-newer-main-under-the-lock)).
 These production checks are separate from account-free source tests.
 
 | Result | Meaning | Next step |
@@ -120,25 +125,44 @@ new account's first bootstrap can plan, not that its names are free.
 
 ## Apply (P4)
 
-There are two write paths for these resources, both on main and under the same infrastructure lock:
+There are three write paths for these resources, all on main and under the same infrastructure lock:
 
 1. Routine reconcile repairs only the dedicated runtime/API CNAMEs and authenticated loopback Tunnel ingress, preserving
    the Tunnel target and exact route/audience policy in [reconcile_policy.py](scripts/reconcile_policy.py).
-2. [Infra apply](../.github/workflows/infra-apply.yml) applies every other change. Its `expect` input is the action
-   counts and plan fingerprint that the reconcile's Infrastructure summary prints for the reviewed address table; it
-   plans again and applies only a plan with the same actions on the same addresses. Attribute values and the source
-   revision are not compared, so dispatch it only while `main` is still the summary's `Source`. Its
-   destructive-confirmation input is only for an explicitly reviewed retirement.
+2. [Infra auto apply](../.github/workflows/infra-auto-apply.yml) follows each reconcile run on main whose comparison
+   found drift that the repair did not fix. It plans main's newest commit whose CI succeeded (never one behind the
+   newest Infra apply dispatch) and applies the plan with every gate of Infra apply, its own counts and fingerprint as
+   the expect, unless the plan deletes, replaces or forgets a resource or creates again an object that disappeared
+   outside OpenTofu (it would come back empty): such a plan is held, nothing is written, and the reconcile keeps
+   failing until a reviewed dispatch. After an apply that changed something it starts the reconcile again as a check;
+   that check never starts another automatic apply. A merged change to `infra/` therefore reaches Cloudflare without
+   a dispatch.
+3. [Infra apply](../.github/workflows/infra-apply.yml) applies what the automatic path holds. Its `expect` input is the
+   action counts and plan fingerprint that the reconcile's Infrastructure summary prints for the reviewed address
+   table; it plans again and applies only a plan with the same actions on the same addresses. Attribute values and the
+   source revision are not compared, so dispatch it (the summary's copy-ready command) only while `main` is still the
+   summary's `Source`. Its destructive-confirmation input is only for an explicitly reviewed retirement, and the
+   copy-ready command never carries it. Only it exports the handoffs below.
 
 With `export_handoff`, Infra apply also writes each encrypted one-time handoff as an HPKE (`MLKEM768-X25519`) `.hpke`
-artifact for the recipient public key in `VPS_BOOTSTRAP_CERT`, refused unless its SHA-256 fingerprint equals
-`export_recipient_sha256`; [tools/hpke-tool](../tools/hpke-tool/README.md) makes the key pair and decrypts an artifact.
+artifact for the recipient public key in the `production` environment variable `VPS_BOOTSTRAP_CERT`. Such a dispatch
+must also pass `export_recipient_sha256`, the fingerprint of the key the owner expects. The workflow passes the flag
+itself (`INFRA_EXPORT_HANDOFF`) as well as the key, and the apply refuses before it backs up, plans or reads anything:
+with `PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED` without a fingerprint, with `PLATFORM_EXPORT_RECIPIENT_MISSING` while
+the variable is empty (a fresh rebuild does not set it; the owner does), and with `PLATFORM_EXPORT_RECIPIENT_MISMATCH`
+for a key with another fingerprint. An export that was asked for is never skipped silently. The owner takes the
+fingerprint from the key pair itself (`hpke-tool public` prints it), never from the variable it checks.
+[tools/hpke-tool](../tools/hpke-tool/README.md) makes the key pair and decrypts an artifact with the private key kept
+off disk. Only the owner dispatches an export; the fresh rebuild (`tools/cloud-bootstrap --mode fresh`) reads the
+credentials from its own OpenTofu outputs and needs no handoff.
 
-Private operations' `infra-apply` is a third, separate path: it writes only the private application's own
+Private operations' `infra-apply` is a fourth, separate path: it writes only the private application's own
 infrastructure, under that application's release lock and its own reviewed plan fingerprint.
 
-Access permissions, identity providers, receiving rules, resource creation/deletion and unknown provider shapes
-require review. A routine repair cannot create empty storage in place of missing data. Owner pauses and operating
+A merged change is the review of what it declares: Access permissions, identity providers, receiving rules and new
+resources apply automatically once its CI passes. Deletion, replacement, forgetting and the recreation of a vanished
+object require a reviewed dispatch; unknown provider shapes still fail the gates. Neither the repair nor the automatic
+apply creates empty storage in place of missing data. Owner pauses and operating
 switches remain authoritative. Do not apply raw OpenTofu commands outside these workflows.
 
 A failed apply may have changed some resources. Re-read the current plan before deciding the next action; do not

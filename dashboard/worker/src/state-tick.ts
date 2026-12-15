@@ -67,6 +67,7 @@ import { targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
+import { pollLedger, storedLedger } from './release-ledger.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
@@ -458,6 +459,17 @@ export abstract class HomeTick extends HomeViews {
   }
 
   /**
+   * The tick's read of the production ledger on the deploy-state branch (release-ledger.ts): at most one request, its
+   * document rewritten only when it changed. Returns the outcome's code for the tick's log.
+   */
+  protected async readLedger(now: number): Promise<string> {
+    const raw = this.doc<unknown>('release_ledger');
+    const result = await pollLedger(this.env, storedLedger(raw), now);
+    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
+    return result.outcome;
+  }
+
+  /**
    * The tick's read of the repository's layout around the guarded paths (repo-layout.ts): at most one request, its
    * document rewritten only when it changed. Returns the outcome's code for the tick's log.
    */
@@ -692,7 +704,8 @@ export abstract class HomeTick extends HomeViews {
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
             ...renewalConditions(this.policyState, now),
           ];
-    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved);
+    // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).
+    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved, lastTickAt === now);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
@@ -722,12 +735,14 @@ export abstract class HomeTick extends HomeViews {
    * (guardrails/conditions.ts), a Newsletter batch's once a fresh status shows none of its own records left (the strip's
    * rule keeps a batch for its dismissal, attention-state.ts newsletterBatchCleared). An item whose condition recovered
    * and stayed away is closed (project.ts), a security item excepted. It writes nothing the strip or readHome read; a
-   * failure writes nothing and the digest goes on.
+   * failure writes nothing and the digest goes on. A condition without an open item opens it once the policy's number
+   * of later ticks saw it too (`tick`: whether a tick runs this projection).
    */
   private projectInbox(
     now: number,
     items: readonly InboxCondition[],
     resolved: (condition: AttentionCondition) => boolean,
+    tick: boolean,
   ): void {
     const recovered = (app: string, code: string): boolean =>
       app === 'dashboard' && code === POLICY_INVALID_CODE
@@ -743,8 +758,8 @@ export abstract class HomeTick extends HomeViews {
     const lastFull = this.inbox.lastFullRead();
     const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item);
     try {
-      const result = projectItems(this.inbox, items, now, recovered, closable);
-      if (result.created + result.reopened + result.unavailable + result.recovered > 0)
+      const result = projectItems(this.inbox, items, now, recovered, { closable, tick });
+      if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)
         console.log(JSON.stringify({ event: 'items', ...result }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));

@@ -85,12 +85,15 @@ copied_source_files(
         "registry.ts",
         "registry-check.ts",
         "registry-types.ts",
+        "release-ledger.ts",
+        "releases-view.ts",
         "repo-layout.ts",
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
         "shell-apps.ts",
         "shell-rows.ts",
+        "stage-codes.json",
         "state.ts",
         "state-store.ts",
         "state-tick.ts",
@@ -216,6 +219,26 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "release-ledger",
+    srcs = [":release-ledger.ts"],
+    deps = [
+        ":api-types",
+        ":github-actions",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "releases-view",
+    srcs = [":releases-view.ts"],
+    deps = [
+        ":release-ledger",
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "repo-layout",
     srcs = [":repo-layout.ts"],
     deps = [
@@ -275,10 +298,14 @@ ts_source_library(
     srcs = [":drift-desired.json"],
 )
 
-# The copy of HOME_ITEM_CODES the private ops policy's inventory check reads (test/item-codes.test.ts holds it).
+# The copies of HOME_ITEM_CODES and STAGE_CODES the private ops policy's inventory check reads
+# (test/item-codes.test.ts holds them).
 ts_source_library(
     name = "item-codes_json",
-    srcs = [":item-codes.json"],
+    srcs = [
+        ":item-codes.json",
+        ":stage-codes.json",
+    ],
 )
 
 ts_source_library(
@@ -790,6 +817,7 @@ ts_source_library(
     deps = [
         ":capability-report",
         ":drift",
+        ":items/schema",
         ":registry",
         ":registry-check",
         ":registry-types",
@@ -852,6 +880,8 @@ ts_source_library(
         ":private-catalog",
         ":registry",
         ":registry-types",
+        ":release-ledger",
+        ":releases-view",
         ":repo-layout",
         ":backup-overview",
         ":connection-renewal",

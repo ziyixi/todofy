@@ -1,0 +1,115 @@
+name: Deploy state
+
+# What production runs now, recorded on the orphan branch `deploy-state` (tools/deploy-state/README.md): each release
+# unit's newest verified receipt, the private application's newest release, main's newest CI, reconcile and Infra
+# apply results, and the live Actions variables compared with config/github-variables.toml. Desired state is main; this
+# branch is the observed side. The commit is made with this run's own token, so it starts no workflow. A variable that
+# differs from the file fails the run after recording it (DEPLOY_STATE_VARIABLE_DRIFT <name>). Any other branch only
+# reads and prints, without the variables and without writing.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/deploy-state.yml
+      - config/github-variables.toml
+      - tools/deploy-state/**
+      - tools/cloud-release/api.py
+      - tools/cloud-release/deployments.py
+  schedule:
+    - cron: '29 */6 * * *'
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's own runs only; nothing from the triggering run is read
+    workflows: [CI and deploy, Private lane, Personal cloud reconcile, Infra apply, Infra auto apply]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-state-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Every run but one on main: the same reads, printed; no variables, no write.
+  read:
+    name: Read what production runs
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # the app manifests that name the release units
+      deployments: read # the release receipts
+      actions: read # main's CI, reconcile and both Infra apply workflows' runs and the reconcile's jobs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/app.toml
+            /config/github-variables.toml
+            /tools/cloud-release/
+            /tools/deploy-state/
+      - name: Read and print
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools/cloud-release
+        run: python3 tools/deploy-state/state.py
+
+  # A run on main (a schedule, a dispatch, or a run on main of CI, the private lane, the reconcile or either Infra apply
+  # that did not skip): records and compares. The variables are read one by one by name: reading them all at once is
+  # not allowed here.
+  record:
+    name: Record what production runs
+    if: >-
+      ${{ github.ref == 'refs/heads/main'
+      && (github.event_name != 'workflow_run'
+        || (github.event.workflow_run.head_branch == 'main'
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.conclusion != 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The environment-level variables are readable only here; `deployment: false` records no deployment, so the
+    # release receipts never see this job.
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: write # commit the record to the deploy-state branch through the Git Data API
+      deployments: read # the release receipts
+      actions: read # main's CI, reconcile and both Infra apply workflows' runs and the reconcile's jobs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*/app.toml
+            /config/github-variables.toml
+            /tools/cloud-release/
+            /tools/deploy-state/
+      - name: Record and compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools/cloud-release
+          # One per variable of config/github-variables.toml (.github/scripts/test_deploy_state_workflow.py).
+          DEPLOY_STATE_VAR_CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
+          DEPLOY_STATE_VAR_DASHBOARD_CANARY_ENABLED: ${{ vars.DASHBOARD_CANARY_ENABLED }}
+          DEPLOY_STATE_VAR_DASHBOARD_PASSKEY_RECOVERY: ${{ vars.DASHBOARD_PASSKEY_RECOVERY }}
+          DEPLOY_STATE_VAR_DASHBOARD_PASSKEY_REGISTRATION_UNTIL: ${{ vars.DASHBOARD_PASSKEY_REGISTRATION_UNTIL }}
+          DEPLOY_STATE_VAR_KV_STORE_DEPLOY_ENABLED: ${{ vars.KV_STORE_DEPLOY_ENABLED }}
+          DEPLOY_STATE_VAR_MAILSORT_MODE: ${{ vars.MAILSORT_MODE }}
+          DEPLOY_STATE_VAR_MAIL_HERO_FORCE_SEND_PAUSED: ${{ vars.MAIL_HERO_FORCE_SEND_PAUSED }}
+          DEPLOY_STATE_VAR_MAIL_HERO_MAINTENANCE_MODE: ${{ vars.MAIL_HERO_MAINTENANCE_MODE }}
+          DEPLOY_STATE_VAR_MAIL_HERO_NATIVE_BACKUP_ENABLED: ${{ vars.MAIL_HERO_NATIVE_BACKUP_ENABLED }}
+          DEPLOY_STATE_VAR_MODEL_ROUTER_MAINTENANCE_MODE: ${{ vars.MODEL_ROUTER_MAINTENANCE_MODE }}
+          DEPLOY_STATE_VAR_OPS_FIX_GRANT_PUBLIC_KEY: ${{ vars.OPS_FIX_GRANT_PUBLIC_KEY }}
+          DEPLOY_STATE_VAR_PERSONAL_CLOUD_AUTO_REPAIR: ${{ vars.PERSONAL_CLOUD_AUTO_REPAIR }}
+          DEPLOY_STATE_VAR_TODOFY_MAINTENANCE_MODE: ${{ vars.TODOFY_MAINTENANCE_MODE }}
+          DEPLOY_STATE_VAR_TODOFY_PROCESSING_PAUSED: ${{ vars.TODOFY_PROCESSING_PAUSED }}
+          DEPLOY_STATE_VAR_VPS_BOOTSTRAP_CERT: ${{ vars.VPS_BOOTSTRAP_CERT }}
+          DEPLOY_STATE_VAR_VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}
+          DEPLOY_STATE_VAR_WEBSITE_BOOTSTRAP_APPROVAL: ${{ vars.WEBSITE_BOOTSTRAP_APPROVAL }}
+          DEPLOY_STATE_VAR_WEBSITE_LEGACY_REPOSITORY: ${{ vars.WEBSITE_LEGACY_REPOSITORY }}
+        run: python3 tools/deploy-state/state.py --variables --publish

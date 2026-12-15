@@ -1,7 +1,15 @@
 /** Cached private read over the real HomeState SQL store; all source statuses are synthetic. */
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
-import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
+import type {
+  ReadAppStatusResponse,
+  ReadHomeResponse,
+  ReadUsageResponse,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import {
+  ReadAppStatusResponseSchema,
+  ReadHomeResponseSchema,
+  ReadUsageResponseSchema,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
 import { expectWire } from '../wire-conformance.ts';
 import type { AttentionItem, OpsApp } from '../../src/api-types.ts';
 import { REGISTRY } from '../../src/registry.ts';
@@ -66,6 +74,38 @@ describe('private Home snapshot', () => {
     expect((await read()).attention.find((row) => row.item.code === 'delivery_failed')?.occurrence_seq).toBe(
       episode?.occurrence_seq,
     );
+  });
+
+  it("serves one app's stored status with its counters over HomeService.ReadAppStatus without outbound calls", async () => {
+    h = await startFlows({ bindings: { CANARY_ENABLED: 'false' } });
+    const active = h;
+    const apps = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1').map((entry) => entry.id as OpsApp);
+    answerProbes(h);
+    const ok = await status('mail-hero');
+    await h.answer('mail-hero', 'status', {
+      value: await status('mail-hero', { counters: { ...ok.counters, ingest_today_messages: 37 } }),
+    });
+    await h.tick(NOW);
+    await h.called();
+    await Promise.all(apps.map((app) => active.calls(app)));
+    const outboundBefore = h.outboundLog.length;
+    const namespace = await h.mf.getDurableObjectNamespace('HOME', 'home');
+    const stub = namespace.get(namespace.idFromName('home-v1')) as unknown as {
+      readAppStatus(entry: string, at: number): Promise<ReadAppStatusResponse>;
+    };
+    const found = await stub.readAppStatus('mail-hero', NOW);
+    expectWire(ReadAppStatusResponseSchema, found);
+    expect(found.generated_at).toBe(new Date(NOW).toISOString());
+    expect(found.app).toMatchObject({ entry: 'mail-hero', reachable: true, status: { app: 'mail-hero' } });
+    expect(found.app?.status?.counters['ingest_today_messages']).toBe(37);
+    expect(found.entries).toEqual(expect.arrayContaining(apps));
+    const missing = await stub.readAppStatus('no-such-app', NOW);
+    expectWire(ReadAppStatusResponseSchema, missing);
+    expect(missing.app).toBeNull();
+    expect(missing.entries).toEqual(found.entries);
+    expect(await h.called()).toEqual([]);
+    expect((await Promise.all(apps.map((app) => active.calls(app)))).flat()).toEqual([]);
+    expect(h.outboundLog.length).toBe(outboundBefore);
   });
 
   it('serves cached Free and Paid usage over HomeService.ReadUsage without outbound calls', async () => {

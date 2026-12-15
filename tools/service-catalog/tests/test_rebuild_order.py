@@ -109,6 +109,23 @@ class RebuildDocTest(unittest.TestCase):
         self.assertEqual(
             rebuild_order.backup_cell({"form": "binding", "name": "BACKUPS", "every_hours": None}), "R2 `BACKUPS`"
         )
+
+        # Storage's R2 copy names the namespace its VPS backup job writes; a namespace copy is the app's own.
+        def job(name):
+            backup = {"opt_out": None, "form": "job", "name": name, "every_hours": None}
+            return {"capabilities": {"backup": backup}}
+
+        by_storage = {"opt_out": None, "namespace": None, "by": "storage"}
+        self.assertEqual(
+            rebuild_order.copy_cell(by_storage, job("kv-store-backup")), "Storage 的 R2 桶（`kv-copies/`）"
+        )
+        self.assertEqual(
+            rebuild_order.copy_cell(by_storage, job("platform-backup")), "Storage 的 R2 桶（`vps-copies/`）"
+        )
+        with self.assertRaisesRegex(catalog.CatalogError, "second_copy job copy"):
+            rebuild_order.copy_cell(by_storage, job("other-backup"))
+        own = {"opt_out": None, "namespace": "demo-copies", "by": None}
+        self.assertEqual(rebuild_order.copy_cell(own, {"capabilities": {}}), "Dropbox `demo-copies`")
         self.assertEqual(rebuild_order.drill_cell({"by": "self", "job": "drill"}), "自带（`drill`）")
         self.assertEqual(rebuild_order.drill_cell({"by": "storage", "job": None}), "Storage 每月")
         self.assertEqual(

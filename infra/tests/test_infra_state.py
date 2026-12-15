@@ -1262,6 +1262,8 @@ APPLY_CONTEXT = {
     "GITHUB_EVENT_NAME": "workflow_dispatch",
     "GITHUB_WORKFLOW": "Infra apply",
 }
+# What "Infra auto apply" runs in: the same runner, that workflow, started on main by a reconcile run.
+AUTO_CONTEXT = dict(APPLY_CONTEXT, GITHUB_EVENT_NAME="workflow_run", GITHUB_WORKFLOW="Infra auto apply")
 ENCRYPTED_STATE = json.dumps(
     {
         "serial": 7,
@@ -1276,12 +1278,15 @@ ENCRYPTED_STATE = json.dumps(
 class ApplyCommand(InfraTestCase):
     """infra_state.py apply as "Infra apply" runs it, with a fake tofu and an in-memory state bucket."""
 
-    def run_apply(self, first, *, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None):
+    def run_apply(
+        self, first, *, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None, argv=()
+    ):
         bucket = {"production/terraform.tfstate": ENCRYPTED_STATE} if bucket is None else bucket
         requests = []
         with self.fake_tofu_workspace(APPLY_CONTEXT if context is None else context) as (_, fake, parent, env):
+            if expect is not False:  # False: no expect at all, as "Infra auto apply" runs it
+                env["INFRA_APPLY_EXPECT"] = expect_for(first) if expect is None else expect
             env.update(
-                INFRA_APPLY_EXPECT=expect_for(first) if expect is None else expect,
                 FAKE_PLAN_APPLY=fake.fixture("apply", first),
                 FAKE_PLAN_VERIFY=fake.fixture("verify", verify or plan(*[(["no-op"], False)] * 2)),
                 FAKE_PLAN_EXIT_APPLY=str(first_exit),
@@ -1297,9 +1302,22 @@ class ApplyCommand(InfraTestCase):
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(err),
             ):
-                code = infra_state.main(["apply", "--work-dir", str(parent)])
+                code = infra_state.main(["apply", "--work-dir", str(parent), *argv])
             assert_parent_untouched(self, parent)
             return code, out.getvalue(), err.getvalue(), fake.calls(), bucket, requests
+
+    def run_auto(self, first, **options):
+        """`apply --auto` as "Infra auto apply" runs it; also returns what it wrote to the GitHub output."""
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            options.setdefault("context", AUTO_CONTEXT)
+            result = self.run_apply(
+                first,
+                expect=False,
+                argv=("--auto", "--github-output", str(output), *options.pop("argv", ())),
+                **options,
+            )
+            return (*result, output.read_text() if output.exists() else "")
 
     def imports(self):
         return plan(*[(["no-op"], True)] * 2, outputs={"x": {"actions": ["create"]}})
@@ -1439,6 +1457,48 @@ class ApplyCommand(InfraTestCase):
         ):
             infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
 
+    def test_a_handoff_without_an_expected_fingerprint_refuses_before_the_apply_reads_anything(self):
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_WORKFLOW": "Infra apply",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "VPS_BOOTSTRAP_CERT": "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n",
+            "VPS_BOOTSTRAP_CERT_SHA256": "",
+        }
+        with (
+            mock.patch.object(infra_state, "require_apply_context"),
+            mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
+            self.assertRaisesRegex(infra_state.Refused, "^PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED$"),
+        ):
+            infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
+
+    def test_a_handoff_asked_for_without_a_recipient_key_refuses_before_the_apply_reads_anything(self):
+        """export_handoff while the production variable is empty (infra-apply.yml then passes VPS_BOOTSTRAP_CERT
+        empty) refuses instead of applying and skipping the export."""
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_WORKFLOW": "Infra apply",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "INFRA_EXPORT_HANDOFF": "true",
+            "VPS_BOOTSTRAP_CERT": "",
+        }
+        for code, fingerprint in (
+            ("PLATFORM_EXPORT_RECIPIENT_MISSING", "0" * 64),
+            ("PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED", ""),
+        ):
+            with (
+                self.subTest(code=code),
+                mock.patch.object(infra_state, "require_apply_context"),
+                mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
+                self.assertRaisesRegex(infra_state.Refused, f"^{code}$"),
+            ):
+                infra_state.command_apply(
+                    mock.Mock(var_file=None, expect="none", work_dir=None),
+                    {**env, "VPS_BOOTSTRAP_CERT_SHA256": fingerprint},
+                )
+
     def test_export_platform_credentials_handoff_and_error_branch(self):
         session = mock.Mock()
         infra_state.export_platform_credentials(session, {})
@@ -1522,6 +1582,98 @@ class ApplyCommand(InfraTestCase):
                 self.assertEqual((calls, requests), ([], []))
                 self.assertEqual(list(bucket), ["production/terraform.tfstate"])
                 self.assertNotIn("::add-mask::", out)
+
+    def test_auto_applies_a_plan_that_removes_nothing_with_every_other_gate(self):
+        code, out, err, calls, bucket, requests, output = self.run_auto(
+            self.imports(), extra_env={"GITHUB_RUN_ID": "9"}
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual([c["args"][0] for c in calls], ["init", "plan", "show", "apply", "plan", "show"])
+        [backup] = [key for key in bucket if key.startswith("backups/")]
+        self.assertRegex(backup, r"-run9$")
+        self.assertEqual([r[:2] for r in requests][1:], [("HEAD", backup), ("PUT", backup), ("GET", backup)])
+        self.assertIn("every gate passed", out)
+        self.assertEqual(output, "state=applied\n")
+        self.assert_clean(out + err)
+        # Its own plan is its expect; the outputs check still refuses.
+        differ = plan(
+            *[(["no-op"], True)] * 2,
+            outputs={"x": {"actions": ["create"]}},
+            planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {}}),
+        )
+        code, out, err, calls, _, _, output = self.run_auto(differ)
+        self.assertEqual((code, output), (1, ""))
+        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+
+    def test_auto_holds_a_plan_that_deletes_replaces_or_forgets_without_a_backup(self):
+        for first in (plan((["delete", "create"], False)), plan((["delete"], False)), plan((["forget"], False))):
+            with self.subTest(actions=first["resource_changes"][0]["change"]["actions"]):
+                code, out, err, calls, bucket, requests, output = self.run_auto(first)
+                self.assertEqual(code, 0, err)
+                self.assertEqual([c["args"][0] for c in calls], ["init", "plan", "show"])
+                self.assertEqual(list(bucket), ["production/terraform.tfstate"])
+                self.assertFalse([r for r in requests if r[0] in ("HEAD", "PUT")])
+                self.assertIn('"status": "held_destructive"', out)
+                self.assertIn('dispatch "Infra apply"', out)
+                self.assertEqual(output, "state=held\n")
+                self.assert_clean(out + err)
+
+    def test_auto_holds_a_plan_that_creates_again_an_object_gone_outside_opentofu(self):
+        """A database or bucket deleted outside OpenTofu plans as a create: applied, it would come back empty."""
+        gone = plan((["create"], False))
+        gone["resource_drift"] = [{"address": ADDRESSES[0], "mode": "managed", "change": {"actions": ["delete"]}}]
+        code, out, err, calls, bucket, _, output = self.run_auto(gone)
+        self.assertEqual(code, 0, err)
+        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(list(bucket), ["production/terraform.tfstate"])
+        self.assertIn('"status": "held_vanished"', out)
+        self.assertEqual(output, "state=held\n")
+        # Drift that changed an object in place, or a data source, is not a vanished object.
+        for drift in (
+            [{"address": ADDRESSES[0], "mode": "managed", "change": {"actions": ["update"]}}],
+            [{"address": "data.x.y", "mode": "data", "change": {"actions": ["delete"]}}],
+            "not a list",
+        ):
+            with self.subTest(drift=drift):
+                self.assertEqual(infra_state.vanished({"resource_drift": drift}), 0)
+        self.assertEqual(infra_state.vanished(None), 0)
+
+    def test_auto_with_nothing_to_apply_writes_nothing(self):
+        code, out, err, calls, bucket, _, output = self.run_auto(plan(*[(["no-op"], False)] * 2), first_exit=0)
+        self.assertEqual(code, 0, err)
+        self.assertIn("nothing to apply", out)
+        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(list(bucket), ["production/terraform.tfstate"])
+        self.assertEqual(output, "state=in_sync\n")
+
+    def test_auto_runs_only_in_its_workflow_without_the_dispatchs_inputs(self):
+        cases = {
+            "the reviewed workflow": ({"context": APPLY_CONTEXT}, 'runs only in the "Infra auto apply" workflow'),
+            "a dispatch": (
+                {"context": dict(AUTO_CONTEXT, GITHUB_EVENT_NAME="workflow_dispatch")},
+                'runs only in the "Infra auto apply" workflow',
+            ),
+            "a branch": ({"context": dict(AUTO_CONTEXT, GITHUB_REF="refs/heads/x")}, "runs only in"),
+            "an expect": ({"extra_env": {"INFRA_APPLY_EXPECT": "none"}}, "takes no expect"),
+            "a confirmation": (
+                {"extra_env": {"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"}},
+                "takes no expect",
+            ),
+            "a handoff": ({"extra_env": {"VPS_BOOTSTRAP_CERT": "cert"}}, "takes no expect"),
+            "an expect argument": ({"argv": ("--expect", "none")}, "takes no expect"),
+        }
+        for name, (options, message) in cases.items():
+            with self.subTest(case=name):
+                code, _out, err, calls, bucket, _requests, output = self.run_auto(self.imports(), **options)
+                self.assertEqual(code, 1)
+                self.assertIn(message, err)
+                self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+                self.assertEqual(list(bucket), ["production/terraform.tfstate"])
+                self.assertEqual(output, "")
+        # The reviewed apply never runs in the automatic workflow.
+        code, _, err, calls, _, _ = self.run_apply(self.imports(), context=AUTO_CONTEXT)
+        self.assertEqual((code, calls), (1, []))
+        self.assertIn('runs only in the "Infra apply" workflow', err)
 
     def test_masks_every_value_on_a_runner(self):
         code, out, err, _, _, _ = self.run_apply(self.imports())
@@ -1613,6 +1765,15 @@ class ReconcileCommand(InfraTestCase):
         [line] = [line for line in text.splitlines() if '"Infra apply" expect for this plan: ' in line]
         return line.split(": ", 2)[2].split(";", 1)[0]
 
+    def dispatch_line(self, text):
+        """The copy-ready dispatch the summary names, or None."""
+        lines = [line for line in text.splitlines() if "gh workflow run" in line]
+        self.assertLessEqual(len(lines), 1, lines)
+        if not lines:
+            return None
+        self.assertIn("only while main is still this summary's Source", lines[0])
+        return lines[0].split("`")[1]
+
     def test_a_manual_plan_prints_the_expect_that_infra_apply_accepts(self):
         document = plan((["update"], False), (["no-op"], False))
         code, out, err, summary, output, _, _ = self.run_reconcile(document)
@@ -1633,6 +1794,9 @@ class ReconcileCommand(InfraTestCase):
         self.assertNotIn("confirm_destructive", summary)
         self.assertNotIn("plan_key", out + summary + output)
         self.assert_clean(out + err + summary)
+        # The same expect as a command to copy, and nothing else.
+        self.assertEqual(self.dispatch_line(summary), f"gh workflow run infra-apply.yml --ref main -f expect={expect}")
+        self.assertEqual(self.dispatch_line(out), self.dispatch_line(summary))
 
     def test_a_destructive_plan_names_the_confirmation_too(self):
         document = plan((["delete"], False), (["no-op"], False))
@@ -1642,6 +1806,19 @@ class ReconcileCommand(InfraTestCase):
         expect = self.expect_line(summary)
         self.assertEqual(expect, expect_for(document))
         self.assertIn(f"; confirm_destructive {infra_state.CONFIRM_PHRASE} only if", summary)
+        # The copy-ready dispatch leaves the confirmation out: dispatched as it is, Infra apply refuses the plan.
+        command = self.dispatch_line(summary)
+        self.assertEqual(command, f"gh workflow run infra-apply.yml --ref main -f expect={expect}")
+        self.assertNotIn("confirm_destructive", command)
+        self.assertNotIn(infra_state.CONFIRM_PHRASE, command)
+        with self.assertRaises(infra_state.Destructive):
+            infra_state.apply_gate(
+                infra_state.summarize(document)[0],
+                document,
+                *infra_state.parse_expect(command.split("-f expect=", 1)[1]),
+                allow_destructive=False,
+                problems=[],
+            )
         infra_state.apply_gate(
             infra_state.summarize(document)[0],
             document,
@@ -1657,12 +1834,92 @@ class ReconcileCommand(InfraTestCase):
         self.assertEqual(output, "state=needs_manual\n")
         self.assertIn('"Infra apply" would refuse this plan', summary)
         self.assertNotIn("expect for this plan", summary)
+        self.assertIsNone(self.dispatch_line(summary))
 
     def test_no_changes_print_no_expect(self):
         code, out, _, summary, output, _, _ = self.run_reconcile(plan(*[(["no-op"], False)] * 2), plan_exit=0)
         self.assertEqual(code, 0)
         self.assertEqual(output, "state=in_sync\n")
         self.assertNotIn("Infra apply", out + summary)
+        self.assertNotIn("gh workflow run", out + summary)
+
+    def test_the_copy_ready_dispatch_carries_the_expect_alone(self):
+        """Built only from the expect a plan's non-refused instruction names: never the destructive confirmation, the
+        handoff export or its recipient, whatever the plan."""
+        for rows in (
+            [(["update"], False)],
+            [(["delete"], False), (["no-op"], False)],
+            [(["delete", "create"], False)],
+            [(["forget"], False)],
+            [(["no-op"], True), (["update"], True), (["create"], False)],
+        ):
+            document = plan(*rows, outputs=CREATED_AUD)
+            summary = infra_state.summarize(document)[0]
+            command = infra_state.dispatch_command(summary)
+            with self.subTest(rows=rows):
+                self.assertEqual(
+                    command, "gh workflow run infra-apply.yml --ref main -f expect=" + expect_for(document)
+                )
+                self.assertEqual(command.count(" -f "), 1)
+                for forbidden in (
+                    "confirm_destructive",
+                    "export_handoff",
+                    "export_recipient",
+                    infra_state.CONFIRM_PHRASE,
+                ):
+                    self.assertNotIn(forbidden, command)
+                self.assertIn(infra_state.plan_expect(summary), infra_state.apply_instruction(summary, refused=False))
+                self.assertEqual(
+                    infra_state.parse_expect(command.split("-f expect=", 1)[1]),
+                    (infra_state.plan_counts(summary), infra_state.plan_fingerprint(summary)),
+                )
+
+    def test_manual_reasons_reach_the_summary_as_the_address_table_prints_them(self):
+        """Each address the routine repair leaves to a person, with its fixed reason code, in the step summary as well:
+        the address as the plan's own table shows it, a for_each key no committed file spells numbered the same."""
+        document = plan_at(
+            [
+                ('cloudflare_d1_database.app["unseen-first"]', ["no-op"], False),
+                ('cloudflare_zero_trust_access_application.owner["unseen-second"]', ["update"], False),
+                (ADDRESSES[0], ["update"], False),
+            ]
+        )
+        code, out, err, summary, output, _, _ = self.run_reconcile(document)
+        self.assertEqual(code, 2, err)
+        self.assertEqual(output, "state=needs_manual\n")
+        placeholder = 'cloudflare_zero_trust_access_application.owner["<key 2>"]'
+        # The plan's table numbered the no-op row's key first; the reasons keep its numbering.
+        self.assertIn(f"| update | `{placeholder}` |", summary)
+        rows = summary.split("Not repaired automatically, by address:\n\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(
+            rows.splitlines(),
+            [
+                "| Reason | Address |",
+                "| --- | --- |",
+                f"| SENSITIVE_OR_UNSUPPORTED_RESOURCE | `{placeholder}` |",
+                f"| SENSITIVE_OR_UNSUPPORTED_RESOURCE | `{ADDRESSES[0]}` |",
+            ],
+        )
+        event = json.loads(next(line for line in out.splitlines() if line.startswith('{"event": "infra_reconcile"')))
+        self.assertEqual(
+            event["reasons"],
+            [
+                {"address": placeholder, "reason": "SENSITIVE_OR_UNSUPPORTED_RESOURCE"},
+                {"address": ADDRESSES[0], "reason": "SENSITIVE_OR_UNSUPPORTED_RESOURCE"},
+            ],
+        )
+        # The table and its reasons come before the expect line, which still ends the comparison's part.
+        self.assertLess(summary.index("Not repaired automatically"), summary.index("expect for this plan"))
+        for text in (out, err, summary):
+            self.assertNotIn("unseen-", text)
+        self.assert_clean(out + err + summary)
+
+    def test_a_repairable_check_names_no_reasons(self):
+        code, _, err, summary, output, _, _ = self.run_reconcile(self.repairable_dns_plan())
+        self.assertEqual(code, 2, err)
+        self.assertEqual(output, "state=repairable\n")
+        self.assertNotIn("Not repaired automatically", summary)
+        self.assertIsNotNone(self.dispatch_line(summary))
 
     def test_auto_repair_backs_up_state_applies_and_verifies_or_refuses_drift(self):
         repairable = self.repairable_dns_plan()

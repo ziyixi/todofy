@@ -198,7 +198,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | --- | --- |
 | clean | 无需操作 |
 | repairable | 运行 repair，等待实际状态再次核验 |
-| Access/密钥/字段归属变化 | 核对地址表差异；按对账 Infrastructure 摘要中的 expect 在 main 上运行 Infra apply |
+| Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
 | 普通发布 held/failed | 处理错误后运行下方 CI resume，填写原发布的完整 SHA |
@@ -243,6 +243,10 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 它核对原安装身份和账本接受版本；缺失磁盘数据、错误 bundle 或未知归属会停止。
 它同时写入[固定节点地址与 DNS](#主机地址变化)，并在 K3s 重启后按需替换一次 CoreDNS、在恢复的 daemon Pod 里核对 API 与 DNS；
 原安装 bundle 早于固定地址时，只接受这一处已审核的 K3s 文件差异。
+平台 connector 按主机形态恢复（[细节](../tools/vps-bootstrap/README.md#connector-on-recovery)）：A/B 之前的主机重写并重启单一的
+`cloudflared-platform.service`；A/B 主机只重启活动槽位和升级 `.path`，从不写入或启动单一单元，遗留的会被停止并停用。
+恢复不在两种形态之间迁移。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；已安装主机只经这一步拿到新版本。
+恢复只接受当前已接受发布的 bundle，所以 profile 或 `recover.py` 的改动要等其后第一次平台发布的 bundle 才能用到主机上。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
 过期时用原接受 SHA 和账本中的两个 digest，按 [固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
@@ -280,7 +284,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `dashboard` | Cloudflare | 有 | R2 `HOME_BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
-| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
+| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`kv-copies/`） | Storage 每月 |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 | `platform` | VPS | 有；卷 `observer-state`、`platform-state` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 
@@ -333,6 +337,9 @@ workerd 证据。其余 DO 的完整历史恢复也未完成。
 （安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：
 为合成账户改写配置、用示例私有输入跑 `prepare`/`check`、从空状态离线计划 bootstrap HCL（只许 create）、导出“已应用”的结果并
-生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（重建路径变更时和每周；不连 Cloudflare 或
-GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。
+生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（main 上重建路径变更时、每周和手动触发；分支推送
+不跑，要核对分支就在该分支手动触发；不连 Cloudflare 或 GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。改写只做一次：计划 job 按 CI 的分组
+（[drill_shards.py](../tools/bazel/ci/drill_shards.py) 复用 `plan.target_groups`，workerd 与浏览器测试各分进自己的分片）把测试
+分给并行的 job，各分组的并集不等于查出的全部测试就失败；每个 job 应用计划 job 的改写补丁，核对补丁、改动清单和整份差异的摘要后
+才跑，某个目标构建失败也继续构建并测试本组其余目标（`--keep_going`；测试失败本来就不会中断本组）。没有测试读到改动的文件时算通过。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

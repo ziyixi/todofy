@@ -389,6 +389,8 @@ class Workflow(unittest.TestCase):
                     step["with"],
                     {
                         "source-root": f".lane/{side}",
+                        # One generator, this run's, for both sides: the digests differ only by the private commits.
+                        "generator-root": ".",
                         "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                         "output-file": "${{ runner.temp }}/" + catalogue,
                         "ops-policy-file": "${{ runner.temp }}/" + policy,

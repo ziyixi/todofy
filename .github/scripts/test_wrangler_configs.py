@@ -915,7 +915,7 @@ class Files(unittest.TestCase):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id
         and `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs
-        in its Python Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
+        in its core Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
         config is not in this repository; its name is generic like everything public about it."""
         app_of = {"todofy-core": "todofy"}
         bound = {}
@@ -1510,7 +1510,8 @@ class Workflow(unittest.TestCase):
             CI_VARIABLE,
             "PERSONAL_CLOUD_AUTO_REPAIR",
             "WEBSITE_BOOTSTRAP_APPROVAL",
-            # The owner's CMS recipient certificate (a public key) and the website's former repository name.
+            # The credential handoff's HPKE recipient public key (a production environment variable; public by design)
+            # and the website's former repository name.
             "VPS_BOOTSTRAP_CERT",
             "WEBSITE_LEGACY_REPOSITORY",
             # Public Ed25519 verifying key for Ops-Fix-Grant commit trailers (private/ops/fix_gate.py).
@@ -1778,6 +1779,8 @@ class Workflow(unittest.TestCase):
                 "vps-drill.yml",
                 "account-drill.yml",
                 "code-backup.yml",
+                "infra-auto-apply.yml",
+                "deploy-state.yml",
             },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
@@ -1807,6 +1810,8 @@ class Workflow(unittest.TestCase):
                 "account-drill.yml",
                 "content-config.yml",
                 "code-backup.yml",
+                "infra-auto-apply.yml",
+                "deploy-state.yml",
             },
         )
         for file in files:

@@ -2,6 +2,7 @@
 
 import ast
 import itertools
+import json
 import os
 import re
 import subprocess
@@ -13,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import private_lane
-from workflow_sources import evaluate, job_condition, workflow_data
+from workflow_sources import evaluate, job_condition, uses_status_function, workflow_data
 
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
@@ -68,6 +69,7 @@ class ReconcileWorkflow(unittest.TestCase):
             generate["with"],
             {
                 "source-root": ".",
+                "generator-root": ".",
                 "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                 "output-file": "${{ runner.temp }}/private-catalog.json",
                 "source": "released",
@@ -184,7 +186,8 @@ class ReconcileWorkflow(unittest.TestCase):
             self.assertIn("group: " + group, block)
             self.assertIn("cancel-in-progress: false", block)
             self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
-            self.assertIn('test "$EXPECTED_SOURCE" = "$(gh api', block)
+            self.assertIn('main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)', block)
+            self.assertIn('if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then', block)
             self.assertNotIn("git pull", block)
 
     def test_infrastructure_inspection_captures_drift_without_approving_it(self):
@@ -199,7 +202,11 @@ class ReconcileWorkflow(unittest.TestCase):
             'if [ "$status" != 0 ] && [ "$status" != 2 ]; then exit "$status"; fi',
             block,
         )
-        self.assertIn("    outputs:\n      state: ${{ steps.reconcile.outputs.state }}\n    steps:\n", block)
+        self.assertIn(
+            "    outputs:\n      state: ${{ steps.reconcile.outputs.state }}\n"
+            "      superseded: ${{ steps.recheck.outputs.superseded }}\n    steps:\n",
+            block,
+        )
 
     def test_infra_apply_is_the_only_approved_infrastructure_write(self):
         """A plan the routine repair does not cover is applied by "Infra apply" with the expect line the infra job
@@ -222,17 +229,24 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertEqual(self.text.count("infra/scripts/infra_state.py token-check"), 2)
 
     def test_each_cloudflare_token_is_checked_for_expiry_by_the_job_that_already_holds_it(self):
-        for name, token, run in (
-            ("infra", "CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}", "infra_state.py token-check\n"),
+        # The infrastructure job checks its token unless main moved on while it waited for the lock (it runs nothing).
+        for name, token, run, condition in (
+            (
+                "infra",
+                "CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}",
+                "infra_state.py token-check\n",
+                "if: ${{ !cancelled() && steps.recheck.outputs.superseded != 'true' }}",
+            ),
             (
                 "inventory",
                 "CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}",
                 "infra_state.py token-check --token-env CF_DEPLOY_TOKEN\n",
+                "if: ${{ !cancelled() }}",
             ),
         ):
             block = job(self.text, name)
             step = re.split(r"\n      [-#]", block.split("token's expiry\n", 1)[1], maxsplit=1)[0] + "\n"
-            self.assertIn("if: ${{ !cancelled() }}", step)
+            self.assertIn(condition, step)
             self.assertIn(token, step)
             self.assertTrue(step.endswith(run), step)
 
@@ -243,30 +257,49 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("needs.context.outputs.enabled == 'true'", block)
         self.assertIn("needs.context.outputs.operation != 'resume'", block)
         self.assertIn("INFRA_STATE: ${{ needs.infra.outputs.state }}", block)
+        self.assertIn("INFRA_SUPERSEDED: ${{ needs.infra.outputs.superseded }}", block)
+        self.assertIn("INFRA_RESULT: ${{ needs.infra.result }}", block)
         for forbidden in ("environment:", "permissions:", "uses:", "secrets.", "gh api"):
             self.assertNotIn(forbidden, block)
 
     def test_infrastructure_result_rejects_unresolved_or_unknown_states(self):
+        """A comparison main moved past under the lock compares nothing and passes, as the context job's newer main
+        does; any state the comparison reached is judged as before, so needs_manual and repairable never pass, and a
+        job that failed, or a flag without a successful job, has no verified result."""
         block = job(self.text, "infra-result")
         script = textwrap.dedent(block.split("        run: |\n", 1)[1])
         cases = (
-            ("in_sync", 0),
-            ("repaired", 0),
-            ("needs_manual", 1),
-            ("repairable", 1),
-            ("", 1),
-            ("unknown", 1),
-            ("$(printf private_marker)", 1),
+            # (state, superseded, the infra job's result, exit)
+            ("in_sync", "false", "success", 0),
+            ("repaired", "false", "success", 0),
+            ("", "true", "success", 0),
+            ("needs_manual", "false", "success", 1),
+            ("needs_manual", "true", "success", 1),
+            ("repairable", "false", "success", 1),
+            ("repairable", "true", "success", 1),
+            ("", "false", "success", 1),
+            ("", "", "failure", 1),
+            ("", "true", "failure", 1),
+            ("", "true", "cancelled", 1),
+            ("", "TRUE", "success", 1),
+            ("unknown", "true", "success", 1),
+            ("$(printf private_marker)", "", "success", 1),
+            ("", "$(printf private_marker)", "success", 1),
         )
-        for state, expected_exit in cases:
+        for state, superseded, outcome, expected_exit in cases:
             with (
-                self.subTest(state=state),
+                self.subTest(state=state, superseded=superseded, result=outcome),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 summary = Path(directory) / "summary.md"
                 result = subprocess.run(
                     ["bash", "-e", "-o", "pipefail", "-c", script],
-                    env={"INFRA_STATE": state, "GITHUB_STEP_SUMMARY": str(summary)},
+                    env={
+                        "INFRA_STATE": state,
+                        "INFRA_SUPERSEDED": superseded,
+                        "INFRA_RESULT": outcome,
+                        "GITHUB_STEP_SUMMARY": str(summary),
+                    },
                     capture_output=True,
                     text=True,
                     check=False,
@@ -275,10 +308,14 @@ class ReconcileWorkflow(unittest.TestCase):
                 message = summary.read_text()
                 self.assertTrue(message.strip())
                 self.assertNotIn("private_marker", message + result.stdout + result.stderr)
-                if expected_exit == 0:
+                if expected_exit == 0 and state:
                     self.assertIn("Infrastructure reconciliation verified", message)
+                elif expected_exit == 0:
+                    self.assertIn("A newer main revision arrived", message)
+                    self.assertNotIn("verified", message)
                 else:
                     self.assertIn("::error::", result.stdout)
+                    self.assertNotIn("A newer main revision", message)
                 if state == "needs_manual":
                     self.assertIn("有待人工处理的计划", message)
                     self.assertIn("Infra apply", message)
@@ -1187,3 +1224,268 @@ class HomeReportsReconcile(unittest.TestCase):
             "const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || failed(run.conclusion);",
             source,
         )
+
+
+RELEASE = REPO / ".github/workflows/worker-release.yml"
+REVIEWED, MOVED = "d" * 40, "e" * 40
+# control.main prepare with a GitHub that answers only main's head, and a receipt reader that names a last verified
+# release: (exit code, GITHUB_OUTPUT, what it printed). Its module names are generic, so it runs in a child process.
+PREPARE = """
+import io
+import json
+import os
+import sys
+import tempfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, "tools/cloud-release")
+import control
+
+head, reviewed, arguments = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+
+class Github:
+    def call(self, path, **options):
+        assert options.get("method", "GET") == "GET" and path == "/repos/example/cloud/git/ref/heads/main", path
+        return {"object": {"sha": head}}
+
+with tempfile.TemporaryDirectory() as directory:
+    output, environment = Path(directory) / "output", Path(directory) / "environment"
+    inputs = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": reviewed,
+              "GITHUB_OUTPUT": str(output), "GITHUB_ENV": str(environment)}
+    printed = io.StringIO()
+    with patch.dict(os.environ, inputs), patch.object(control, "Api", return_value=Github()), \\
+         patch.object(control, "last_good", return_value={"sha": "c" * 40}), \\
+         patch.object(control, "receipt", side_effect=AssertionError("no receipt is read")), \\
+         patch.object(sys, "argv", ["control.py", *arguments]), redirect_stdout(printed):
+        code = control.main()
+    print(json.dumps([code, output.read_text() if output.exists() else "", printed.getvalue()]))
+"""
+
+
+def step_runs(step, values):
+    """Whether Actions runs a step after every earlier step succeeded: its `if`, with `success() &&` in front when it
+    calls no status function."""
+    expression = step.get("if", "success()").strip()
+    if expression.startswith("${{") and expression.endswith("}}"):
+        expression = expression[3:-2].strip()
+    if not uses_status_function(expression):
+        expression = "success() && (" + expression + ")"
+    return evaluate(expression, values, needs=[], strict=True) is True
+
+
+class SupersededWhileWaiting(unittest.TestCase):
+    """Main moved on while a comparison job waited for its lock (infrastructure, the VPS, each Worker): the job records
+    superseded=true, runs nothing more and succeeds, as the context job passes over a newer main before any lock; a
+    real failure still fails, and so does a lane failure that stands, a resume or a receipt completion."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = workflow_data(WORKFLOW)["jobs"]
+        cls.release = workflow_data(RELEASE)["jobs"]
+
+    def recheck(self, name, main_sha, *, expected=REVIEWED, operation="check", gh_exit=0):
+        """The job's recheck step under bash -e (Actions' default shell) with a stub `gh` that answers main's head:
+        (exit code, outputs, summary, stdout)."""
+        step = next(step for step in self.jobs[name]["steps"] if step.get("id") == "recheck")
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            stub = folder / "bin" / "gh"
+            stub.parent.mkdir()
+            stub.write_text(f"#!/bin/sh\necho '{main_sha}'\nexit {gh_exit}\n")
+            stub.chmod(0o755)
+            output, summary = folder / "output", folder / "summary"
+            completed = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={
+                    "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                    "GITHUB_OUTPUT": str(output),
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                    "GITHUB_REPOSITORY": REPOSITORY,
+                    "EXPECTED_SOURCE": expected,
+                    "RECONCILE_OPERATION": operation,
+                },
+            )
+            outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
+            return completed.returncode, outputs, summary.read_text() if summary.exists() else "", completed.stdout
+
+    def test_the_recheck_steps_mark_a_newer_main_superseded(self):
+        lock = {"infra": "infrastructure lock", "vps": "VPS lock"}
+        for name in ("infra", "vps"):
+            step = next(step for step in self.jobs[name]["steps"] if step.get("id") == "recheck")
+            self.assertEqual(step["env"]["EXPECTED_SOURCE"], "${{ needs.context.outputs.source_sha }}")
+            self.assertEqual(self.jobs[name]["steps"].index(step), 2)
+            for operation in ("check", "repair"):
+                with self.subTest(job=name, operation=operation):
+                    # Main is still the revision the run compares: the comparison goes on.
+                    self.assertEqual(
+                        self.recheck(name, REVIEWED, operation=operation), (0, {"superseded": "false"}, "", "")
+                    )
+                    # Main moved on: superseded, said in the summary.
+                    code, outputs, summary, _ = self.recheck(name, MOVED, operation=operation)
+                    self.assertEqual((code, outputs), (0, {"superseded": "true"}))
+                    self.assertIn("A newer main revision arrived while this job waited for the " + lock[name], summary)
+            # A real failure still fails, and never as superseded: an unreadable or failed read, or no source.
+            for main_sha, expected, gh_exit in (
+                (MOVED, REVIEWED, 1),
+                (REVIEWED, REVIEWED, 1),
+                ("null", REVIEWED, 0),
+                ("", REVIEWED, 0),
+                (MOVED.upper(), REVIEWED, 0),
+                (MOVED[:39], REVIEWED, 0),
+                (MOVED, "", 0),
+                (MOVED, REVIEWED.upper(), 0),
+            ):
+                with self.subTest(job=name, main=main_sha, expected=expected, gh_exit=gh_exit):
+                    code, outputs, summary, _ = self.recheck(name, main_sha, expected=expected, gh_exit=gh_exit)
+                    self.assertNotEqual(code, 0)
+                    self.assertEqual(outputs, {})
+                    self.assertNotIn("A newer main revision", summary)
+        # A resume the owner asked for fails when main moved on, so it is dispatched again; on the same main it goes on.
+        self.assertEqual(self.recheck("vps", REVIEWED, operation="resume"), (0, {"superseded": "false"}, "", ""))
+        code, outputs, summary, stdout = self.recheck("vps", MOVED, operation="resume")
+        self.assertEqual((code, outputs, stdout), (1, {}, "::error::RECONCILE_MAIN_CHANGED\n"))
+        self.assertIn("resume", summary)
+        self.assertEqual(
+            self.jobs["vps"]["steps"][2]["env"]["RECONCILE_OPERATION"], "${{ needs.context.outputs.operation }}"
+        )
+
+    def test_a_superseded_comparison_runs_nothing_after_its_recheck(self):
+        for name, values in (
+            ("infra", {"steps.reconcile.outcome": "skipped"}),
+            ("vps", {}),
+        ):
+            steps = self.jobs[name]["steps"]
+            later = steps[steps.index(next(step for step in steps if step.get("id") == "recheck")) + 1 :]
+            with self.subTest(job=name):
+                self.assertTrue(later)
+                for step in later:
+                    self.assertFalse(step_runs(step, {**values, "steps.recheck.outputs.superseded": "true"}), step)
+                    # Main is still the run's revision: every step runs as before.
+                    current = {
+                        **values,
+                        "steps.recheck.outputs.superseded": "false",
+                        "steps.reconcile.outcome": "success",
+                    }
+                    self.assertTrue(step_runs(step, current), step)
+        # The infrastructure job hands the flag to Require resolved infrastructure drift.
+        self.assertEqual(self.jobs["infra"]["outputs"]["superseded"], "${{ steps.recheck.outputs.superseded }}")
+
+    def prepare(self, arguments, main_sha):
+        result = subprocess.run(
+            [sys.executable, "-c", PREPARE, main_sha, REVIEWED, json.dumps(arguments)],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return tuple(json.loads(result.stdout.splitlines()[-1]))
+
+    def source_arguments(self, job_name, caller):
+        """The arguments the recipe's source step gives control.py for reconcile's call (python3 here is a stub that
+        records them, never the system one)."""
+        step = next(step for step in self.release[job_name]["steps"] if step.get("id") == "source")
+        inputs = self.jobs[caller]["with"]
+        self.assertEqual(inputs["expected_main_sha"], "${{ needs.context.outputs.source_sha }}")
+        environment = {
+            "RELEASE_APP": "watch",
+            "RELEASE_SOURCE": "",
+            "RELEASE_EXPECTED_MAIN": REVIEWED,
+            "RELEASE_DEPLOYMENT_ID": "7",
+            "RELEASE_REPAIR": inputs.get("repair", "false"),
+            "RELEASE_CHECK_ONLY": "false",
+            "RELEASE_REQUIRE_CI_SUCCESS": "false",
+            "RELEASE_FORWARD_ONLY": "false",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / "bin" / "python3"
+            stub.parent.mkdir()
+            record = Path(directory) / "arguments"
+            stub.write_text('#!/bin/sh\nfor argument in "$@"; do printf \'%s\\n\' "$argument"; done > "$RECORD"\n')
+            stub.chmod(0o755)
+            completed = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "RECORD": str(record), **environment},
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            arguments = record.read_text().splitlines()
+        self.assertEqual(arguments[:2], ["tools/cloud-release/control.py", "prepare"])
+        return arguments[1:]
+
+    def test_a_worker_comparison_main_moved_past_succeeds_without_comparing(self):
+        """Reconcile's Worker comparison runs the shared recipe as a repair for the reviewed main revision; prepare,
+        under the app's lock, finds main moved on, answers superseded=true, and every step that compares, builds,
+        deploys or records skips. The release recipe's other callers never ask, so a release still never deploys a
+        superseded source."""
+        self.assertEqual(self.jobs["workers"]["with"]["repair"], "true")
+        arguments = self.source_arguments("release", "workers")
+        self.assertIn("--repair", arguments)
+        self.assertEqual(arguments[arguments.index("--expected-main-sha") + 1], REVIEWED)
+        code, outputs, printed = self.prepare(arguments, MOVED)
+        self.assertEqual((code, outputs), (0, f"source_sha={REVIEWED}\nsuperseded=true\n"))
+        self.assertEqual(printed, json.dumps({"event": "reconcile_superseded", "app": "watch"}) + "\n")
+        # Main is still the reviewed revision: the last verified source, compared as before.
+        self.assertEqual(self.prepare(arguments, REVIEWED), (0, f"source_sha={'c' * 40}\nsuperseded=false\n", ""))
+        steps = self.release["release"]["steps"]
+        later = steps[steps.index(next(step for step in steps if step.get("id") == "source")) + 1 :]
+        kept = {"Read the selected source's code tree", "Remove the generated private registration"}
+        apps = self.jobs["workers"]["strategy"]["matrix"]["app"]
+        for app in apps:
+            values = {
+                "inputs.app": app,
+                "inputs.repair": True,
+                "steps.source.outputs.superseded": "true",
+                "steps.preflight.outputs.required": "",
+            }
+            ran = [step for step in later if step_runs(step, values)]
+            with self.subTest(app=app):
+                for step in ran:
+                    self.assertTrue(
+                        step.get("name") in kept or step.get("uses", "").startswith("actions/checkout@"), step
+                    )
+                    self.assertNotIn("control.py", step.get("run", ""))
+                    self.assertNotIn("check_connections.py", step.get("run", ""))
+        # Every caller but reconcile leaves the reviewed main revision unset, so prepare never answers superseded=true
+        # for a release (a forward release's own superseded answer is the Private lane's, test_release.py).
+        for workflow in sorted((REPO / ".github/workflows").glob("*.yml")):
+            if workflow.name in (WORKFLOW.name, RELEASE.name):
+                continue
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn("expected_main_sha", workflow.read_text())
+
+    def test_a_receipt_completion_main_moved_past_still_fails(self):
+        arguments = self.source_arguments("record", "record-worker")
+        self.assertIn("--record-only", arguments)
+        self.assertNotIn("--repair", arguments)
+        code, outputs, printed = self.prepare(arguments, MOVED)
+        self.assertEqual((code, outputs), (1, ""))
+        self.assertEqual(printed, json.dumps({"error_code": "RECONCILE_MAIN_CHANGED"}) + "\n")
+
+    def test_the_lane_result_still_fails_a_run_whose_comparisons_were_superseded(self):
+        """Require the private lane result reads only the context's lane result: a superseded comparison never
+        hides a lane failure that stands."""
+        lane = self.jobs["lane-result"]
+        self.assertEqual(lane["needs"], "context")
+        self.assertNotIn("superseded", json.dumps(lane))
+        for lane_result in ("failure", "success"):
+            values = {
+                "github.event_name": "schedule",
+                "github.event.workflow_run.name": None,
+                "vars.VPS_DEPLOY_ENABLED": "true",
+                "needs.context.result": "success",
+                "needs.context.outputs.enabled": "true",
+                "needs.context.outputs.operation": "check",
+                "needs.context.outputs.lane_result": lane_result,
+                "needs.infra.result": "success",
+            }
+            with self.subTest(lane_result=lane_result):
+                self.assertTrue(job_condition(lane, values, jobs=self.jobs))
+                self.assertTrue(job_condition(self.jobs["infra-result"], values, jobs=self.jobs))

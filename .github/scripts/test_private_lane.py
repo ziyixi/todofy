@@ -936,9 +936,10 @@ def admission(**changes):
     return value
 
 
-# The job CI's Observer workload access call lists once its needs finished, and the reusable workflow's job under it.
-OBSERVER = private_lane.OBSERVER_JOB
+# The jobs CI's two private release calls list once their needs finished, and the reusable workflow's job under each.
+OBSERVER, TUNNEL = private_lane.LOCK_JOBS
 OBSERVER_RELEASE = OBSERVER + " / Release pinned private sources"
+TUNNEL_RELEASE = TUNNEL + " / Release pinned private sources"
 
 
 def running(name, status="in_progress"):
@@ -1016,6 +1017,15 @@ class Admit(unittest.TestCase):
                     ci_runs=[listed(RUN_NUMBER - 1, status, event="workflow_dispatch")],
                     jobs={9500: [job(OBSERVER, None), running(OBSERVER_RELEASE, "waiting")]},
                 ),
+                # ...or its Data-plane tunnel secret sync job, which takes the same lock after the observer finished.
+                FakeApi(
+                    ci_runs=[listed(RUN_NUMBER + 1, status)],
+                    jobs={9502: [job(OBSERVER, None), job(OBSERVER_RELEASE, "success"), running(TUNNEL, "queued")]},
+                ),
+                FakeApi(
+                    ci_runs=[listed(RUN_NUMBER + 1, status)],
+                    jobs={9502: [job(TUNNEL, None), running(TUNNEL_RELEASE, "waiting")]},
+                ),
             ):
                 with self.subTest(status=status, ci=api.ci_runs, ops=api.ops_runs):
                     self.assertEqual(self.answer(api=api), ("false", "busy"))
@@ -1033,14 +1043,18 @@ class Admit(unittest.TestCase):
                 [job("Changes"), running("Bazel (cpu)")],
                 [job("CI gate"), job(OBSERVER, "skipped")],
                 [job(OBSERVER, None), job(OBSERVER_RELEASE, "success")],
+                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, "skipped")],
+                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, None), job(TUNNEL_RELEASE, "success")],
                 [running(OBSERVER + " (copy)"), running("Observer workload")],
+                [running(TUNNEL + "s"), running("Data-plane tunnel")],
             ):
                 with self.subTest(status=status, jobs=[item["name"] for item in jobs]):
                     api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, status)], jobs={9502: jobs})
                     self.assertEqual(self.answer(api=api), ("true", "ready"))
-        # The observer job is found on any page.
-        api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: [*filler, running(OBSERVER)]})
-        self.assertEqual(self.answer(api=api), ("false", "busy"))
+        # Either lock job is found on any page.
+        for lock in (OBSERVER, TUNNEL):
+            api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: [*filler, running(lock)]})
+            self.assertEqual(self.answer(api=api), ("false", "busy"), lock)
         # Finished runs and a run the listing has not yet seen finish are not at the lock.
         for api in (
             FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "completed")], jobs={9502: [running(OBSERVER)]}),
@@ -1312,6 +1326,32 @@ class Main(unittest.TestCase):
         )
         self.assertEqual(dict(line.split("=", 1) for line in output.splitlines()), self.select_outputs())
 
+    def test_select_notes_a_newer_pin_on_main_that_waits_for_its_ci(self):
+        # main moved on to NEWER (pinning A5) while this run releases SOURCE's A4: the log names the pin that waits.
+        status, stdout, _ = self.run_main("select", workflow_run(), api=FakeApi(main=NEWER), git=FakeGit())
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            stdout.splitlines()[1:],
+            [f"::notice::PRIVATE_LANE_QUEUED revision={A5} commit={NEWER} source={SOURCE}"],
+        )
+        # A rehearsal, or a main whose pin cannot be read now: no note, and the run's outputs stand.
+        unreadable = private_source.Refused(private_source.UNAVAILABLE)
+        for name, environment, api in (
+            ("rehearsal", dispatch(GITHUB_REF="refs/heads/claude/synthetic"), FakeApi(main=NEWER)),
+            (
+                "unreadable",
+                workflow_run(),
+                FakeApi(main=NEWER, failures={BASE + f"/contents/private?ref={NEWER}": unreadable}),
+            ),
+        ):
+            with self.subTest(name):
+                status, stdout, _ = self.run_main("select", environment, api=api, git=FakeGit())
+                self.assertEqual((status, len(stdout.splitlines())), (0, 1))
+        # A newer commit that pins the same private commit queues nothing.
+        values = self.select_outputs()
+        self.assertIsNone(private_lane.queued(workflow_run(), FakeApi(main=P3), {**values, "revision": A3}))
+        self.assertIsNone(private_lane.queued(workflow_run(), FakeApi(main=NEWER), {**values, "revision": A5}))
+
     def select_outputs(self):
         return private_lane.select(workflow_run(), FakeApi(), FakeGit())
 
@@ -1337,7 +1377,15 @@ class Main(unittest.TestCase):
         status, stdout, output = self.run_main("source", environment, api=FakeApi(completed=completed), git=FakeGit())
         self.assertEqual(
             (status, stdout, output),
-            (0, f"PRIVATE_LANE_SOURCE source={P3} revision={A3}\n", f"source={P3}\nrevision={A3}\n"),
+            (
+                0,
+                # main's head (SOURCE) pins A4, whose CI failed: the note names it as the pin that waits.
+                (
+                    f"PRIVATE_LANE_SOURCE source={P3} revision={A3}\n"
+                    f"::notice::PRIVATE_LANE_QUEUED revision={A4} commit={SOURCE} source={P3}\n"
+                ),
+                f"source={P3}\nrevision={A3}\n",
+            ),
         )
         for changes, api, git, code in (
             (

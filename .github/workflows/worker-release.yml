@@ -172,7 +172,8 @@ jobs:
           tree=$(git -C .release-source rev-parse 'HEAD^{tree}')
           printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
           printf 'BUILD_SOURCE_TREE=%s\n' "$tree" >> "$GITHUB_ENV"
-      # A superseded forward release compares nothing, so every step that needs `required` skips.
+      # A superseded selection compares nothing, so every step that needs `required` skips: a forward release a newer
+      # one already replaced, or reconcile's comparison that found a newer main once it held this app's lock.
       - name: Compare actual configuration and preserve owner pauses
         id: preflight
         if: steps.source.outputs.superseded != 'true'
@@ -191,12 +192,15 @@ jobs:
           python3 tools/cloud-release/control.py preflight --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source "${args[@]}"
       # A release takes the newest released private source on the selected source's history. A repair restores the
       # private commit its receipt recorded, or the selected source's gitlink for a receipt from before that record.
+      # The generator is the selected source's, which built the Home archive that validates and serves the catalogue,
+      # never this run's: a newer one adds fields an older Home refuses (PRIVATE_CATALOG_INVALID).
       - name: Generate Home registration from the selected private source
         id: private_catalog
         if: inputs.app == 'dashboard' && steps.preflight.outputs.required == 'true'
         uses: ./.github/actions/private-catalog
         with:
           source-root: .release-source
+          generator-root: .release-source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/private-catalog.json
           ops-policy-file: ${{ runner.temp }}/ops-policy.json
@@ -411,7 +415,7 @@ jobs:
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
       # END service-catalog release-steps
       - name: Require Model Router owner connections before releasing callers
-        if: inputs.app == 'model-router'
+        if: inputs.app == 'model-router' && steps.source.outputs.superseded != 'true'
         working-directory: .release-source
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}

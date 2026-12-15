@@ -1,0 +1,110 @@
+# The production values of this repository's GitHub Actions variables: the switches every deploy reads (docs/ci-cd.md
+# "Desired and observed state"). GitHub keeps the live values; this file says what they should be. The Deploy state
+# workflow reads each live value by name and records it on the `deploy-state` branch; a value that differs from this
+# file fails that run (DEPLOY_STATE_VARIABLE_DRIFT <name>). To change a switch, change it here in the same change as on
+# GitHub (Settings > Secrets and variables > Actions), or the next run reports it.
+#
+# Each table is one variable:
+#   scope        where it lives: "repository", or "environment" (the production environment; only its jobs read it).
+#   value        the exact value; "" is unset (GitHub passes an unset variable as empty).
+#   same         other live values that mean the same (the reader treats them alike), optional.
+#   past_instant true when an RFC 3339 instant already past means the same as `value` (a window that has closed).
+#   digest       instead of value: "required" (must be set) or "optional" for a key that rotates outside this file; the
+#                record keeps only its SHA-256.
+#
+# tools/cloud-bootstrap/github_config.py writes a fresh account's safe starting values (paused, deploys off); this file
+# is the running account's. .github/scripts/test_deploy_state_workflow.py holds both to the same names and scopes, and
+# this file to every variable a workflow reads.
+
+[variables.CI_REUSE_MODE]
+scope = "repository"
+value = ""
+why = "main reuses a green branch run of the same tree; sha is the rollback (docs/ci-cd.md, Checked artifacts)"
+
+[variables.DASHBOARD_CANARY_ENABLED]
+scope = "repository"
+value = "true"
+why = "Home's synthetic mail canary runs"
+
+[variables.DASHBOARD_PASSKEY_RECOVERY]
+scope = "repository"
+value = ""
+same = ["off"]
+why = "passkey recovery stays off (dashboard/docs/setup.md)"
+
+[variables.DASHBOARD_PASSKEY_REGISTRATION_UNTIL]
+scope = "environment"
+value = "closed"
+same = [""]
+past_instant = true
+why = "the passkey registration window is closed; an instant already past is closed too (dashboard/docs/setup.md)"
+
+[variables.KV_STORE_DEPLOY_ENABLED]
+scope = "repository"
+value = "true"
+why = "main releases the KV store to the VPS"
+
+[variables.MAILSORT_MODE]
+scope = "repository"
+value = "live"
+why = "mailsort's mode ceiling: live lowers nothing; unset or anything else reads as off (mailsort/worker/src/env.ts)"
+
+[variables.MAIL_HERO_FORCE_SEND_PAUSED]
+scope = "repository"
+value = "false"
+why = "Mail Hero's forced sends run"
+
+[variables.MAIL_HERO_MAINTENANCE_MODE]
+scope = "repository"
+value = "false"
+why = "Mail Hero is not in maintenance"
+
+[variables.MAIL_HERO_NATIVE_BACKUP_ENABLED]
+scope = "repository"
+value = "true"
+why = "Mail Hero's own backup runs"
+
+[variables.MODEL_ROUTER_MAINTENANCE_MODE]
+scope = "repository"
+value = "false"
+why = "Model Router is not in maintenance"
+
+[variables.OPS_FIX_GRANT_PUBLIC_KEY]
+scope = "repository"
+digest = "required"
+why = "the fix grant's public verifying key, derived from the private bootstrap input; it changes with that input"
+
+[variables.PERSONAL_CLOUD_AUTO_REPAIR]
+scope = "repository"
+value = "true"
+why = "the reconcile repairs supported drift by itself"
+
+[variables.TODOFY_MAINTENANCE_MODE]
+scope = "repository"
+value = "false"
+why = "Todofy is not in maintenance"
+
+[variables.TODOFY_PROCESSING_PAUSED]
+scope = "repository"
+value = "false"
+why = "Todofy processes mail"
+
+[variables.VPS_BOOTSTRAP_CERT]
+scope = "environment"
+digest = "optional"
+why = "the owner's handoff recipient public key, set only while an encrypted handoff is wanted; it rotates"
+
+[variables.VPS_DEPLOY_ENABLED]
+scope = "repository"
+value = "true"
+why = "main releases to the VPS"
+
+[variables.WEBSITE_BOOTSTRAP_APPROVAL]
+scope = "repository"
+value = ""
+why = "no website bootstrap is approved"
+
+[variables.WEBSITE_LEGACY_REPOSITORY]
+scope = "repository"
+value = ""
+why = "the website's former repository is not read"

@@ -15,6 +15,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
+| 每周巡检：规则、CI 健康、分支与 PR | [规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
 | 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
@@ -111,10 +112,12 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - 机器能判断的规则都写成检查，登记在 [tools/rules/rules.toml](tools/rules/rules.toml)：每条一个编号，写明执行它的检查、
   冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
-  再登记，再在这里引用编号。
+  再登记，再在这里引用编号。每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查。
 - 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
-  两个各自改进的分支合并后 main 仍是绿的。不用 `--write-baseline`、`ESLINT_SUPPRESSIONS=all` 或 `CSS_CHECK=baseline`
-  放过新问题；`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用。
+  两个各自改进的分支合并后 main 仍是绿的。登记的台账写入命令（`--write-baseline`、`ESLINT_SUPPRESSIONS=prune`）只降低
+  计数、删去条目，从不升高或新增；`ESLINT_SUPPRESSIONS=all` 与 Ruff 的 `--write-baseline --all` 冻结全部现有问题，只在新开
+  规则或新接入包时用；`CSS_CHECK=baseline` 仍整份重写，只在修完、没有新问题时用。这些命令都不用来放过新问题；规则允许的
+  升高（私有仓库引用的 public 标签，[规则 VISIBILITY]）手改台账并在 PR 里写原因。
 - 各工具的共享配置只在 `tools/config/`。应用的 tsconfig 用 `extends` 继承基础配置、只写自己的 include/exclude，
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
@@ -131,7 +134,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
-  新工作流的权限逐项写注释说明用途（这条由评审把关）。
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
+  所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）：功能两端都有 [规则 TASKS-PARITY]，同一界面两端一起改 [规则 TASKS-UI-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
@@ -189,7 +193,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
-  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入。
+  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
+  `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
+  `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
@@ -203,7 +209,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和
   `Require resolved infrastructure drift` 均通过；本次发布的 Worker 由 CI 各自的发布 job 当场核验。
   CI 之后的对账不比对 Worker，全部 Worker 在每日定时和手动 `check`/`repair` 时比对。
-  较旧 SHA、被跳过的对账和单独的部署成功不证明当前无漂移。
+  较旧 SHA、被跳过的对账、等锁时 main 已前进而未比对的对账（基础设施与 VPS 写在摘要，Worker 写在选源日志）
+  和单独的部署成功不证明当前无漂移。
   Home 期望配置变更时，推进现有 Cloudflare 刷新直到新一轮检查完成；核对检查时间与实际差异，不能靠关闭提醒验收。
 - 发布只影响该应用及共享代码实际使用者，共享 Worker 发布配方（`//tools/cloud-release:worker_recipe`）除外：它变更时只真正发布
   金丝雀 Newsletter console，其余使用者先跑只读 check-only 预检，其他 Worker 部署等全部预检通过；提交 trailer 精确为
@@ -213,7 +220,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   [CI/CD](docs/ci-cd.md#what-runs)），必须带该 trailer，且写在落到 `main` 的提交（squash 合并即 squash 提交信息）的
   trailer 块里。更新 reachability 时同步守卫。Tasks 等待 Todofy；Watch 与 Home 等待 Tasks（Home 也等待其绑定的其他 Ops 服务）。
   Worker 配置变更前运行 hostname guard；显式、精确审核主机移除/接管，不覆盖其他 Worker 或 DNS。
-- `infra/` 管理其声明范围内的 Access 与 D1/R2 存在性，变更走 gated Infra apply，不手改 dashboard。
+- `infra/` 管理其声明范围内的 Access 与 D1/R2 存在性，不手改 dashboard。合入 main 的变更在 CI 通过、对账发现差异后由
+  Infra auto apply 自动应用；删除、替换、移除或重建已在外部消失的对象时它停下，改由带 expect 的 gated Infra apply 处理。
   新增工作流 secret/variable 或应用个人/手工 secret 须同步接入 `tools/cloud-bootstrap --mode fresh`，shell 脚本不得硬编码个人证书 SHA-1 指纹，保持 0→1 自动重建一致 [规则 REBUILD-PARITY]。
   完整配置、CI 门禁和回退见 [CI/CD](docs/ci-cd.md)、[infra README](infra/README.md)。
 

@@ -254,6 +254,7 @@ binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s Cr
 [platform.second_copy]
 namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS; or
                                # by = "storage": Storage copies the VPS backup job's backups into its R2 bucket
+                               # (platform-backup's vps-copies, kv-store-backup's kv-copies)
 
 [platform.restore_drill]
 by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
@@ -313,7 +314,9 @@ profile or state does not need):
 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
 in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
-exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds; a
+exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds, and
+one `by = "storage"` a `job` backup Storage keeps a fixed client for (`STORAGE_JOB_COPIES` in
+`tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's signals; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
 `restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher group, the app's row in that group. A `pending`
@@ -411,9 +414,10 @@ The check above proves the repository consistent, not that a declared capability
 time: [`capability-report.ts`](../dashboard/worker/src/capability-report.ts) (region `capability-reports`) lists, for
 each declared backup, second copy and restore drill, the status that reports its evidence and the counter: the app's own
 `last_backup_at` (a `binding` or `process` backup), `second_copy_at_ms` (a namespace copy) and `restore_drill_age_hours`
-(`by = "self"`; Storage's own is `drill_storage_age_hours`), or Storage's `vps_backup_age_hours` (a `job` backup),
-`vps_copy_age_hours` (`by = "storage"`) and `drill_<caller>_age_hours` (a drill `by = "storage"`, the caller being the
-copy's `BackupObjects` app, `vps` for the VPS backup's). Home's own backup, second copy and drill are its own
+(`by = "self"`; Storage's own is `drill_storage_age_hours`), or Storage's `<name>_backup_age_hours` (a `job` backup),
+`<name>_copy_age_hours` (`by = "storage"`) and `drill_<caller>_age_hours` (a drill `by = "storage"`, the caller being the
+copy's `BackupObjects` app, or `<name>` for a VPS backup's), `<name>` being the job's client in Storage: `vps` for
+`platform-backup`, `kv` for `kv-store-backup`. Home's own backup, second copy and drill are its own
 conditions, and an `archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
 can report. Home's digest raises `capability_unreported` for a source whose fresh status has not reported a declared
 capability for longer than its deadline (a backup 26 hours, a second copy 3 days, a drill 35 days;
@@ -423,7 +427,12 @@ capability for longer than its deadline (a backup 26 hours, a second copy 3 days
 is the app's directory name or starts with it and a hyphen), read from the one entry Home reads as an ops-v1 status
 (`body = "ops_v1"`): `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
 `restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
-entry no app (or two) owns fails the generation.
+entry no app (or two) owns fails the generation. The same step adds each entry's app directory as the parent sees it
+(`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home gives the ops round as the root of a code
+change's scope for that entry's items, and each such directory that a guarded path of the private ops policy touches,
+split around those paths as Home splits a public directory (`fix_splits`, `tools/service-catalog/fix_splits.py`: the
+untouched files and directories, at most 256 per directory and 384 in all), which Home serves as the paths that scope
+may name.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

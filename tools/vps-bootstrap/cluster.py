@@ -257,8 +257,9 @@ def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
     )
     write_file("/etc/cloudflared/platform-token", private["connector_token"].encode())
     _install_connector_slots(bundle, cloudflared)
+    # Only the slot units: the bundle's legacy cloudflared-platform.service is for hosts installed before the slots
+    # (recover.py), and beside a slot it would run a second connector the observer does not hash.
     for name in (
-        "cloudflared-platform.service",
         "cloudflared-platform@.service",
         "cloudflared-platform-upgrade.path",
         "cloudflared-platform-upgrade.service",
