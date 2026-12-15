@@ -246,7 +246,7 @@ message Tally {
   ];
 }
 
-// What the verdicts so far measured, when the pack was built.
+// What the verdicts so far measured, when the pack was built (or, as pack_judged, what the pack's own verdicts add).
 message ReviewMeasurement {
   // The weekly audit's verdicts (links drawn at random as they became formal).
   Tally audit = 1 [
@@ -443,6 +443,10 @@ message ReviewItem {
   ReviewVerdict review_verdict = 17 [(google.api.field_behavior) = OPTIONAL];
   // For an in_conflict item: the set of links it cannot be true together with.
   ReviewConflict conflict = 18 [(google.api.field_behavior) = OPTIONAL];
+  // The extraction that read its quote, as by_reader names it (its version, e.g. x4.3; registry for registry facts).
+  string reader = 19 [(google.api.field_behavior) = OPTIONAL];
+  // For a held item: the check that holds it, as held and held_judged name it.
+  string held_by = 20 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Formal links that cannot all be true given only what their predicates mean, proved so in Lean. At least one is
@@ -558,6 +562,9 @@ message GetReviewPackResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "PageToken"
   ];
+  // This pack's own verdicts so far, counted as measurement counts the verdicts before the pack (from each item's
+  // stratum, reader and held_by; audit and held stay empty): measurement plus this is today's.
+  ReviewMeasurement pack_judged = 13 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One verdict.
