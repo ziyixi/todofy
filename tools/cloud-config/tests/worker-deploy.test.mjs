@@ -1,6 +1,6 @@
 // The shared deploy-vars core (../worker-deploy.mjs) on its own: each app's deploy/test keeps proving its wrapper end
-// to end; these tests pin the declarations, including combinations no single app uses (every guard rule, several
-// identifiers). Synthetic values and scratch app folders only; the stub in place of wrangler only records its arguments.
+// to end (with the shared cases of deploy-vars-cases.mjs); these tests pin the declarations, including combinations no
+// single app uses (every guard rule, several identifiers). Synthetic values and scratch app folders only; the stub in place of wrangler only records its arguments.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

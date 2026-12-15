@@ -4,7 +4,7 @@
  * refuses, and each piece of configuration or the static assets missing raises its signal. Synthetic values only.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { testIssuer } from '../jwt.ts';
+import { testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { HOST, startHarness, type Harness } from './harness.ts';
 
 const started: Harness[] = [];

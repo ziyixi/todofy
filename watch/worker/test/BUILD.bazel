@@ -37,7 +37,6 @@ copied_source_files(
         "config.test.ts",
         "fake-sites.ts",
         "fetch.test.ts",
-        "jwt.ts",
         "normalize.test.ts",
         "op-runs.test.ts",
         "ops-golden.test.ts",
@@ -442,8 +441,8 @@ workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
         ":fake-sites.ts",
-        ":jwt.ts",
         ":test_support",
+        "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
