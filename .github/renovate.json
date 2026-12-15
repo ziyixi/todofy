@@ -334,9 +334,10 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The owner converge moves K3s forward one minor at a time (Kubernetes skips none), so each minor gets its own update rather than a jump to the newest.",
+      "description": "The owner converge moves K3s forward one minor at a time (Kubernetes skips none), so each minor gets its own update rather than a jump to the newest. Out of the VPS host binaries group: a group's branch is its groupSlug, which separateMultipleMinor does not split. The converge's CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED is the guard; this only keeps the proposals one minor apart.",
       "matchFileNames": ["platform/versions.json"],
       "matchDepNames": ["k3s-io/k3s"],
+      "groupName": null,
       "separateMultipleMinor": true
     },
     {
