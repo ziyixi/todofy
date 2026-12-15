@@ -34,19 +34,22 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "github.event_name": "push",
             "github.run_id": "current-run",
             "inputs.app": "all",
-            "inputs.resume_vps_release": False,
-            "vars.VPS_DEPLOY_ENABLED": "true",
             "needs.changes.result": "success",
             "needs.gate.result": "success",
-            "needs.private.result": "success",
-            "needs.private.outputs.release_required": "true",
             "needs.changes.outputs.artifact_run_id": "checked-branch-run",
-            # The pinned private commit Changes reads on main; an unset output would be null (GitHub's semantics).
-            "needs.changes.outputs.private_sha": "c" * 40,
+        }
+        # Deploy on main after a record job that selected the platform release from a green commit.
+        self.record = {
+            "github.repository": "ziyixi/todofy",
+            "github.ref": "refs/heads/main",
+            "needs.record.result": "success",
+            "needs.record.outputs.platform_deploy": "true",
+            "needs.record.outputs.platform_source": "d" * 40,
+            "needs.record.outputs.platform_gitlink": "c" * 40,
         }
 
     def condition(self, job, expression=None, *, cancelled=False):
-        """Whether Actions runs `job` (workflow_sources.job_condition), or the value of another `expression` of it
+        """Whether Actions runs CI's `job` (workflow_sources.job_condition), or the value of another `expression` of it
         (workflow_sources.evaluate), with GitHub's semantics; a result of the job's needs a test leaves unset is
         `skipped`, and any other unset value is null."""
         definition = self.jobs[job]
@@ -55,6 +58,23 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         if expression is None:
             return job_condition(definition, context, cancelled=cancelled)
         return evaluate(expression, context, needs=needs, cancelled=cancelled)
+
+    def deployed(self, job, expression=None, values=None):
+        """Whether Deploy runs its `job` (deploy.yml) after `self.record`, or the value of another `expression` of it;
+        a result of the job's needs a test leaves unset is `skipped`, and `values` override."""
+        definition = self.deploy[job]
+        context = {f"needs.{name}.result": "skipped" for name in definition["needs"]} | self.record | (values or {})
+        if expression is None:
+            return job_condition(definition, context)
+        return evaluate(expression, context, needs=definition["needs"])
+
+    def step(self, expression, *, cancelled=False):
+        """The value of a private-release.yml step's `if` for the operation in `inputs.operation`."""
+        return evaluate(expression, self.context, needs=[], cancelled=cancelled)
+
+    @staticmethod
+    def private_callers(jobs):
+        return [name for name, job in jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"]
 
     def home(self, outputs: dict[str, str], expression=None, **context):
         """Deploy's Home release (`dashboard-deploy` in deploy.yml) on main after a record job that wrote `outputs`;
@@ -67,15 +87,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             return job_condition(definition, values)
         return evaluate(expression, values, needs=definition["needs"])
 
-    def test_ci_releases_nothing_private_but_observer_access_and_home_needs_no_private_release(self):
-        """The Private lane, after this run succeeds, is the only path that releases the private application: CI's
-        private-release.yml callers are the cluster-only Observer workload access and Data-plane tunnel secret sync,
-        and Home's deploy needs no private release."""
+    def test_ci_releases_nothing_and_home_needs_no_private_release(self):
+        """CI only checks and builds: it calls no private release and no Worker release but the recipe's check-only
+        preflights. Deploy's private-release.yml callers are the cluster-only Observer workload access and Data-plane
+        tunnel secret sync before a VPS rollout; the Private lane, after a green run, is the only path that releases
+        the private application, and Home's deploy needs no private release."""
         self.assertNotIn("private-deploy", self.jobs)
-        self.assertEqual(
-            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access", "services-tunnel-secret"],
-        )
+        self.assertEqual(self.private_callers(self.jobs), [])
+        self.assertEqual(self.private_callers(self.deploy), ["observer-access", "services-tunnel-secret"])
+        self.assertEqual(self.worker_deploys(), {})
         # Deploy releases Home (deploy.yml), never CI, and its release reads no private job.
         for jobs, expected in ((self.jobs, []), (self.deploy, ["dashboard-deploy"])):
             self.assertEqual(
@@ -99,35 +119,21 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             and job["with"].get("check_only", "false") == "false"
         }
 
-    def test_a_changed_recipe_releases_its_canary_without_the_check_and_holds_the_rest_on_it(self):
-        """With a recipe check in the run, the canary (newsletter-console) releases as soon as its own predecessors
-        allow, and every other Worker deploy, Home included, releases only after every check passed; a failed,
-        cancelled or skipped check holds it. Without a recipe check (no recipe change, Release-All, a dispatch) no
-        deploy waits for it."""
-        deploys = self.worker_deploys()
-        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
-        import catalog
-        import ci_jobs
-
-        # Only the units CI still releases itself; every other Worker is Deploy's, which follows green runs only.
-        released = set(ci_jobs.released_units(catalog.load_catalog(ROOT)))
-        self.assertEqual(set(deploys.values()), released & set(ci_jobs.CI_RELEASED))
-        for job in {need for name in deploys for need in self.jobs[name]["needs"]}:
-            self.context[f"needs.{job}.result"] = "success"
-        for app in deploys.values():
-            self.context[f"needs.changes.outputs.{app.replace('-', '_')}_deploy"] = "true"
-        for recipe_check, check, released in (
-            ("true", "success", set(deploys)),
-            ("true", "failure", {"newsletter-console-deploy"}),
-            ("true", "cancelled", {"newsletter-console-deploy"}),
-            ("true", "skipped", {"newsletter-console-deploy"}),
-            ("false", "skipped", set(deploys)),
-            ("", "skipped", set(deploys)),
-        ):
-            self.context["needs.changes.outputs.recipe_check"] = recipe_check
-            self.context["needs.worker-recipe-check.result"] = check
-            with self.subTest(recipe_check=recipe_check, check=check):
-                self.assertEqual({name for name in deploys if self.condition(name)}, released)
+    def test_a_changed_recipe_only_preflights_in_ci_and_a_failed_preflight_keeps_its_run_from_deploy(self):
+        """CI releases no Worker. A changed shared recipe runs its other users' check-only preflights on main after the
+        gate; a failed one fails the run, and Deploy folds only successful runs (desired.py asks for status=success),
+        so the recipe reaches no Worker, its canary included, until every preflight passed."""
+        self.assertEqual(self.worker_deploys(), {})
+        self.assertIn(self.jobs["worker-recipe-check"]["with"]["check_only"], (True, "true"))
+        self.context["needs.changes.outputs.recipe_check"] = "true"
+        self.assertTrue(self.condition("worker-recipe-check"))
+        self.context["needs.gate.result"] = "failure"
+        self.assertFalse(self.condition("worker-recipe-check"))
+        self.context["needs.gate.result"] = "success"
+        for value in ("false", ""):
+            self.context["needs.changes.outputs.recipe_check"] = value
+            self.assertFalse(self.condition("worker-recipe-check"), value)
+        self.assertIn("&status=success", (ROOT / "tools/deploy-state/desired.py").read_text())
 
     def test_a_failed_recipe_check_holds_home(self):
         """A recipe-only change releases only the canary in CI. After a failed check the CI run fails, and Deploy
@@ -138,63 +144,46 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertNotIn("worker-recipe-check", str(job.get("needs", [])) + job.get("if", ""))
         self.assertTrue(set(self.deploy["dashboard-deploy"]["needs"]) <= set(self.deploy))
 
-    def test_only_a_job_that_waits_for_the_recipe_check_reads_a_held_deploy_as_skipped(self):
-        """A failed recipe check skips a selected Worker deploy, and through it every job that needs that deploy's
-        success when it is selected, so `result == 'skipped'` no longer means "not selected" for any of them. Only a
-        job that waits for the check itself may accept such a skip; every other job asks the selection
-        (`needs.changes.outputs.<app>_deploy != 'true'`) instead. The canary is the one deliberate exception: it
-        waits for no check result, so it also follows a VPS rollout that a held Fleet or Model Router holds."""
-        waits = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
-        selected_success = re.compile(
-            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.changes\.outputs\.[a-z_]+ != 'true'"
+    def test_a_deploy_job_reads_a_held_predecessor_by_its_selection_never_by_a_skip(self):
+        """In Deploy a selected release that failed, was cancelled or was skipped holds every job that needs it, so
+        `result == 'skipped'` never stands for "not selected": each job asks the record instead
+        (`needs.<unit>-deploy.result == 'success' || needs.record.outputs.<unit>_deploy != 'true'`)."""
+        held = re.compile(
+            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.record\.outputs\.([a-z_]+)_deploy != 'true'"
         )
-        held = set(waits)
-        while more := {
-            name
-            for name, job in self.jobs.items()
-            if name not in held and held & set(selected_success.findall(job.get("if", "")))
-        }:
-            held |= more
-        readers = {
-            (name, need)
-            for name, job in self.jobs.items()
-            if name not in waits
-            for need in re.findall(r"needs\.([a-z-]+)\.result == 'skipped'", job.get("if", ""))
-            if need in held
-        }
-        self.assertEqual(readers, {("newsletter-console-deploy", "vps-deploy")})
-        self.assertTrue({"fleet-deploy", "model-router-deploy", "vps-deploy", "codex-gateway-deploy"} <= held)
+        pairs = 0
+        for name, job in self.deploy.items():
+            condition = job.get("if", "")
+            with self.subTest(job=name):
+                self.assertNotRegex(condition, r"needs\.[a-z-]+\.result == 'skipped'")
+            for need, unit in held.findall(condition):
+                pairs += 1
+                with self.subTest(job=name, need=need):
+                    self.assertEqual(need, unit.replace("_", "-") + "-deploy")
+        self.assertGreater(pairs, 10)
 
-    def test_a_vps_rollout_does_not_pass_a_fleet_deploy_held_by_the_recipe_check(self):
-        """The VPS rollouts wait for the Fleet consumer when Fleet is selected. A Fleet deploy held by a failed recipe
-        check holds them as well, so a new observer never arrives before its receiver."""
-        self.context.update(
-            {
-                "needs.changes.outputs.platform_deploy": "true",
-                "needs.changes.outputs.codex_gateway_deploy": "true",
-                "needs.changes.outputs.fleet_deploy": "true",
-                "needs.changes.outputs.recipe_check": "true",
-                "needs.worker-recipe-check.result": "failure",
-                "needs.newsletter-deploy.result": "success",
-                "needs.platform-image.result": "success",
-                "needs.vps-bootstrap-bundle.result": "success",
-                "needs.codex-gateway-image.result": "success",
-                "needs.observer-access.result": "success",
-                "needs.services-tunnel-secret.result": "success",
-            }
-        )
-        self.assertFalse(self.condition("fleet-deploy"))
-        self.context["needs.fleet-deploy.result"] = "skipped"
-        self.assertFalse(self.condition("vps-deploy"))
-        self.assertFalse(self.condition("codex-gateway-deploy"))
-        self.context["needs.fleet-deploy.result"] = "success"
-        self.assertTrue(self.condition("vps-deploy"))
-        self.assertTrue(self.condition("codex-gateway-deploy"))
-        # Fleet not selected: its skip lets both rollouts go ahead, as before the recipe check existed.
-        self.context["needs.changes.outputs.fleet_deploy"] = "false"
-        self.context["needs.fleet-deploy.result"] = "skipped"
-        self.assertTrue(self.condition("vps-deploy"))
-        self.assertTrue(self.condition("codex-gateway-deploy"))
+    def test_a_vps_rollout_does_not_pass_a_selected_fleet_deploy_that_did_not_succeed(self):
+        """The VPS rollouts wait for the Fleet consumer when Deploy releases it in the same run: a Fleet deploy that
+        failed, was cancelled or was skipped holds them, so a new observer never arrives before its receiver; Fleet not
+        selected lets them go ahead."""
+        values = {
+            "needs.record.outputs.codex_gateway_deploy": "true",
+            "needs.record.outputs.kv_store_deploy": "true",
+            "needs.record.outputs.fleet_deploy": "true",
+            "needs.observer-access.result": "success",
+            "needs.services-tunnel-secret.result": "success",
+        }
+        rollouts = ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy")
+        for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
+            for job in rollouts:
+                with self.subTest(fleet=result, job=job):
+                    self.assertEqual(
+                        self.deployed(job, values=values | {"needs.fleet-deploy.result": result}), expected
+                    )
+        values["needs.record.outputs.fleet_deploy"] = "false"
+        for job in rollouts:
+            with self.subTest(fleet="not selected", job=job):
+                self.assertTrue(self.deployed(job, values=values))
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
         """A private release input without a Home change deploys no Home in CI and builds no private Home archive:
@@ -204,83 +193,63 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("dashboard-deploy", self.jobs)
         self.assertNotIn("release_required", self.deploy["dashboard-deploy"]["if"])
 
-    def test_the_lane_waits_for_every_ci_job_that_takes_the_private_release_lock(self):
-        """The lane's admit defers a release while a CI run on main has reached a job that holds or waits for the
-        private-production lock (private_lane.LOCK_JOBS): exactly the names of CI's private-release.yml callers, in the
-        order they run. The second needs the first, so the two never compete for the group's one pending entry."""
-        callers = [job for job in self.jobs.values() if job.get("uses") == "./.github/workflows/private-release.yml"]
+    def test_the_lane_waits_for_every_deploy_job_that_takes_the_private_release_lock(self):
+        """The lane's admit defers a release while a Deploy run on main has reached a job that holds or waits for the
+        private-production lock (private_lane.LOCK_JOBS in private_lane.LOCK_WORKFLOW): exactly the names of Deploy's
+        private-release.yml callers, in the order they run. The second needs the first, so the two never compete for
+        the group's one pending entry."""
+        self.assertEqual(private_lane.LOCK_WORKFLOW, "deploy.yml")
+        callers = [self.deploy[name] for name in self.private_callers(self.deploy)]
         self.assertEqual(tuple(job["name"] for job in callers), private_lane.LOCK_JOBS)
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(publisher["concurrency"], {"group": "private-production", "cancel-in-progress": "false"})
-        tunnel = self.jobs["services-tunnel-secret"]
-        self.assertEqual(set(tunnel["needs"]), {"changes", "gate", "private", "observer-access"})
-        self.context.update(
-            {
-                "needs.changes.outputs.platform_deploy": "true",
-                "needs.changes.result": "success",
-                "needs.gate.result": "success",
-                "needs.private.result": "success",
-            }
-        )
-        self.context["needs.observer-access.result"] = "success"
-        self.assertTrue(self.condition("services-tunnel-secret"))
+        self.assertEqual(set(self.deploy["services-tunnel-secret"]["needs"]), {"record", "observer-access"})
+        self.assertTrue(self.deployed("services-tunnel-secret", values={"needs.observer-access.result": "success"}))
         for status in ("failure", "cancelled", "skipped"):
-            self.context["needs.observer-access.result"] = status
-            self.assertFalse(self.condition("services-tunnel-secret"), status)
+            with self.subTest(observer_access=status):
+                self.assertFalse(
+                    self.deployed("services-tunnel-secret", values={"needs.observer-access.result": status})
+                )
 
     def test_observer_access_precedes_every_selected_vps_publication(self):
-        access = self.jobs["observer-access"]
-        self.assertEqual(set(access["needs"]), {"changes", "gate", "private"})
+        """Deploy applies the Observer workload access and syncs the tunnel secret from the platform release's own
+        commit and private pin before the VPS rollout; either one not succeeding holds it."""
+        access = self.deploy["observer-access"]
+        self.assertEqual(set(access["needs"]), {"record"})
         self.assertEqual(access["uses"], "./.github/workflows/private-release.yml")
         self.assertEqual(
             access["with"],
             {
-                "revision": "${{ needs.changes.outputs.private_sha }}",
+                "revision": "${{ needs.record.outputs.platform_gitlink }}",
+                "source": "${{ needs.record.outputs.platform_source }}",
                 "operation": "k3s-apply",
                 "manifests": "platform/k3s/observer-discovery",
             },
         )
+        self.assertEqual(self.deployed("observer-access", access["with"]["revision"]), "c" * 40)
+        self.assertEqual(self.deployed("observer-access", access["with"]["source"]), "d" * 40)
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(access["permissions"], publisher["permissions"])
         self.assertEqual(publisher["concurrency"]["cancel-in-progress"], "false")
-        self.assertTrue(
-            {"fleet-deploy", "observer-access", "services-tunnel-secret"} <= set(self.jobs["vps-deploy"]["needs"])
-        )
-        self.context.update(
-            {
-                "needs.changes.outputs.platform_deploy": "true",
-                "needs.newsletter-deploy.result": "success",
-                "needs.platform-image.result": "success",
-                "needs.vps-bootstrap-bundle.result": "success",
-                "needs.observer-access.result": "success",
-                "needs.services-tunnel-secret.result": "success",
-            }
-        )
-        self.assertTrue(self.condition("observer-access"))
-        self.assertTrue(self.condition("services-tunnel-secret"))
-        for status in ("failure", "cancelled", "skipped"):
-            self.context["needs.observer-access.result"] = status
-            self.assertFalse(self.condition("vps-deploy"), status)
-        self.context["needs.observer-access.result"] = "success"
-        for status in ("failure", "cancelled", "skipped"):
-            self.context["needs.services-tunnel-secret.result"] = status
-            self.assertFalse(self.condition("vps-deploy"), status)
-        self.context["needs.services-tunnel-secret.result"] = "success"
-        self.assertTrue(self.condition("vps-deploy"))
-        for prerequisite in ("changes", "gate", "private"):
-            self.context[f"needs.{prerequisite}.result"] = "failure"
-            self.assertFalse(self.condition("observer-access"), prerequisite)
-            self.context[f"needs.{prerequisite}.result"] = "success"
+        rollout = self.deploy["platform-deploy"]
+        self.assertTrue({"fleet-deploy", "observer-access", "services-tunnel-secret"} <= set(rollout["needs"]))
+        ready = {"needs.observer-access.result": "success", "needs.services-tunnel-secret.result": "success"}
+        self.assertTrue(self.deployed("observer-access"))
+        self.assertTrue(self.deployed("services-tunnel-secret", values=ready))
+        self.assertTrue(self.deployed("platform-deploy", values=ready))
+        for job in ("observer-access", "services-tunnel-secret"):
+            for status in ("failure", "cancelled", "skipped"):
+                with self.subTest(job=job, result=status):
+                    self.assertFalse(self.deployed("platform-deploy", values=ready | {f"needs.{job}.result": status}))
         for field, value in (
+            ("needs.record.result", "failure"),
             ("github.ref", "refs/heads/codex/synthetic"),
             ("github.repository", "synthetic/fork"),
-            ("vars.VPS_DEPLOY_ENABLED", "false"),
-            ("needs.changes.outputs.platform_deploy", "false"),
+            # A VPS switch that is off: the record selects no platform release (desired.py DEPLOY_VPS_DISABLED).
+            ("needs.record.outputs.platform_deploy", "false"),
         ):
-            original = self.context[field]
-            self.context[field] = value
-            self.assertFalse(self.condition("observer-access"), field)
-            self.context[field] = original
+            with self.subTest(field=field):
+                self.assertFalse(self.deployed("observer-access", values={field: value}))
 
     def test_existing_home_selection_keeps_its_checked_artifact(self):
         """Deploy releases Home from the commit and the run holding its archive that its record named, and only once
@@ -346,7 +315,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         ):
             self.context["inputs.operation"] = operation
             with self.subTest(operation=operation):
-                selected = [self.condition("observer-access", step["if"]) if step.get("if") else True for step in setup]
+                selected = [self.step(step["if"]) if step.get("if") else True for step in setup]
                 self.assertEqual(selected, [operation not in cluster_only] * 3)
         entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         self.assertNotIn("if", entry)
@@ -393,7 +362,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 with self.subTest(operation=operation, cancelled=cancelled):
                     expected = operation.startswith("private-migration-") and not cancelled
                     # A failed gate run still uploads the partial report its operation encrypted.
-                    self.assertEqual(self.condition("observer-access", upload["if"], cancelled=cancelled), expected)
+                    self.assertEqual(self.step(upload["if"], cancelled=cancelled), expected)
 
     def test_branch_and_document_only_changes_do_not_publish(self):
         outputs = {"dashboard_deploy": "true", "dashboard_private_pending": "false"}
@@ -569,18 +538,18 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 )
         passed = {name: f"${{{{ secrets.{name} }}}}" for name in transport}
         for path, job in (
-            (".github/workflows/ci.yml", "observer-access"),
-            (".github/workflows/ci.yml", "services-tunnel-secret"),
+            (".github/workflows/deploy.yml", "observer-access"),
+            (".github/workflows/deploy.yml", "services-tunnel-secret"),
             (".github/workflows/private-ops.yml", "operate"),
             (".github/workflows/private-deploy.yml", "release"),
         ):
             with self.subTest(caller=job):
                 caller = workflow_data(ROOT / path)["jobs"][job]["secrets"]
                 self.assertEqual({name: caller.get(name) for name in transport}, passed)
-        self.assertFalse(optional & set(self.jobs["observer-access"]["secrets"]))
-        self.assertEqual(self.jobs["observer-access"]["with"]["operation"], "k3s-apply")
-        self.assertEqual(optional & set(self.jobs["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
-        self.assertEqual(self.jobs["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
+        self.assertFalse(optional & set(self.deploy["observer-access"]["secrets"]))
+        self.assertEqual(self.deploy["observer-access"]["with"]["operation"], "k3s-apply")
+        self.assertEqual(optional & set(self.deploy["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
+        self.assertEqual(self.deploy["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
         settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
         infra = settings | {
             "infra-plan",
@@ -1129,7 +1098,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         """private-release.yml's source defaults to the caller's commit and require_forward to false; the Private lane's
         release passes its source and true, Private operations passes the newest green commit and requires the forward
         check exactly for the operations that write a release record (`release`, `finish-worker`), and CI's Observer
-        workload access keeps both defaults."""
+        workload access and tunnel secret sync in Deploy pass the platform release's source and no forward check."""
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         inputs = publisher["on"]["workflow_call"]["inputs"]
         self.assertNotIn("require_current_main", inputs)
@@ -1144,8 +1113,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(
             passed,
             {
-                ("ci.yml", "observer-access"): (None, None),
-                ("ci.yml", "services-tunnel-secret"): (None, None),
+                ("deploy.yml", "observer-access"): ("${{ needs.record.outputs.platform_source }}", None),
+                ("deploy.yml", "services-tunnel-secret"): ("${{ needs.record.outputs.platform_source }}", None),
                 ("private-deploy.yml", "release"): ("${{ needs.select.outputs.source }}", "true"),
                 ("private-ops.yml", "operate"): (
                     "${{ needs.context.outputs.source }}",
