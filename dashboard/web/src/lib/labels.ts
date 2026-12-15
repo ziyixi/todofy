@@ -273,6 +273,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
   actions_account_drill_failed: 'main 上的新账户重建演练失败',
   actions_code_backup_failed: 'main 上的代码仓库备份失败',
+  actions_infra_auto_apply_failed: 'main 上的基础设施自动应用失败',
+  actions_deploy_state_failed: 'main 上的线上状态记账失败',
   actions_workflow_disabled: 'main 上有必须保持开启的工作流被停用',
   actions_unavailable: 'GitHub Actions 状态读取失败',
   app_unreachable: '应用无法连接',

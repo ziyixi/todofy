@@ -12,6 +12,7 @@ import shedMailHero from '../../../../contracts/ops-v1/fixtures/GuardState/shed-
 import shedTodofy from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
 import guardNormal from '../../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import codexGatewayOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/codex-gateway-ok.json';
+import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import type { CanaryRun, CanaryView, GuardState, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts';
 import type {
   AttentionItem,
@@ -727,6 +728,8 @@ export interface Scenario {
   backup?: BackupStatus;
   /** Every backup's second copy and verification (GetBackupOverview); absent: backupOverview(); null: the read fails. */
   overview?: BackupOverview | null;
+  /** 发布's view (GetReleasesView); absent: releasesView(); null: the read fails. */
+  releases?: ReleasesView | null;
 }
 
 function scenario(

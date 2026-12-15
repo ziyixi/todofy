@@ -6,6 +6,7 @@ import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
 import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
+import { releasesView } from './releases-fixtures';
 
 export interface Call {
   method: string;
@@ -75,6 +76,7 @@ export const PATHS = {
   appRecords: '/api/v1/appRecords/',
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
+  releases: '/api/v1/releasesView',
 } as const;
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -146,6 +148,8 @@ function recordAnswer(current: Scenario, path: string): Response | null {
     return current.overview === null
       ? apiError(409, 'aborted', '读取失败')
       : json(current.overview ?? backupOverview());
+  if (path === PATHS.releases)
+    return current.releases === null ? apiError(409, 'aborted', '读取失败') : json(current.releases ?? releasesView());
   return null;
 }
 
