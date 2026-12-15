@@ -9,7 +9,9 @@
 # over it. A lane run it follows but then passes over (every `ignore` answer of private_lane.py reconcile: superseded at
 # admit, stopped by select, settled or deferred with its commit's CI no longer green, cancelled before admit, running
 # again, or a failed run a newer lane run took over from) compares nothing and concludes success, like the reconcile of
-# a CI run on main that a newer push superseded, unless a lane failure stands.
+# a CI run on main that a newer push superseded, unless a lane failure stands. So does a comparison job (infrastructure,
+# the VPS or a Worker) that finds a newer main once it holds its lock: it records superseded=true and runs nothing more.
+# An owner's resume or record still fails there, so the owner dispatches it again.
 name: Personal cloud reconcile
 
 on:
@@ -180,6 +182,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       state: ${{ steps.reconcile.outputs.state }}
+      superseded: ${{ steps.recheck.outputs.superseded }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,13 +193,28 @@ jobs:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
           github_token: ${{ github.token }}
+      # Main moved on while this job waited for the lock: superseded=true, nothing below runs and the job succeeds, as
+      # the context job passes over a newer main; Require resolved infrastructure drift then compares nothing.
       - name: Recheck main under the infrastructure lock
+        id: recheck
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SOURCE: ${{ needs.context.outputs.source_sha }}
-        run: test "$EXPECTED_SOURCE" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if ! [[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::RECONCILE_MAIN_UNVERIFIED'
+            exit 1
+          fi
+          if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then
+            echo 'superseded=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+            echo 'A newer main revision arrived while this job waited for the infrastructure lock; it compared nothing.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Classify drift without silently approving sensitive changes
         id: reconcile
+        if: steps.recheck.outputs.superseded != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
@@ -212,7 +230,7 @@ jobs:
           if [ "$status" != 0 ] && [ "$status" != 2 ]; then exit "$status"; fi
       # A token with an expiry fails here 30 days ahead with INFRA_TOKEN_EXPIRING (the variable's name, never the date).
       - name: Check the infrastructure token's expiry
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.recheck.outputs.superseded != 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: python3 infra/scripts/infra_state.py token-check
@@ -226,8 +244,10 @@ jobs:
           INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
           INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
         run: python3 tools/cloud-bootstrap/fresh_drill.py
-      # The comparison's summary above ends with the "Infra apply" expect line for a plan it does not repair.
+      # The comparison's summary above ends with the "Infra apply" expect line for a plan it does not repair, and the
+      # copy-ready dispatch of that expect alone.
       - name: Show the comparison result
+        if: steps.recheck.outputs.superseded != 'true'
         env:
           PLAN_STATE: ${{ steps.reconcile.outputs.state }}
           PLAN_SOURCE: ${{ needs.context.outputs.source_sha }}
@@ -302,12 +322,32 @@ jobs:
           ref: ${{ needs.context.outputs.source_sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-bazel
+      # Main moved on while this job waited for the lock: a comparison or repair records superseded=true and runs
+      # nothing more, like the infrastructure job; a resume the owner asked for fails, so it is dispatched again.
       - name: Recheck main under the VPS lock
+        id: recheck
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SOURCE: ${{ needs.context.outputs.source_sha }}
-        run: test "$EXPECTED_SOURCE" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          RECONCILE_OPERATION: ${{ needs.context.outputs.operation }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if ! [[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::RECONCILE_MAIN_UNVERIFIED'
+            exit 1
+          fi
+          if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then
+            echo 'superseded=false' >> "$GITHUB_OUTPUT"
+          elif [ "$RECONCILE_OPERATION" = resume ]; then
+            echo 'main 在 resume 等待 VPS 锁时已前进；请在 main 上重新派发 resume。' >> "$GITHUB_STEP_SUMMARY"
+            echo '::error::RECONCILE_MAIN_CHANGED'
+            exit 1
+          else
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+            echo 'A newer main revision arrived while this job waited for the VPS lock; it compared nothing.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Call the daemon and verify actual running identities
+        if: steps.recheck.outputs.superseded != 'true'
         env:
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
@@ -324,6 +364,7 @@ jobs:
             --operation "$operation" --request-id "$request_id" \
             --evidence-file "$RUNNER_TEMP/vps-release-evidence.json" "${args[@]}"
       - name: Record only a physically verified changed or resumed VPS release
+        if: steps.recheck.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -393,7 +434,15 @@ jobs:
       - name: Verify the comparison or repair resolved the plan
         env:
           INFRA_STATE: ${{ needs.infra.outputs.state }}
+          INFRA_SUPERSEDED: ${{ needs.infra.outputs.superseded }}
+          INFRA_RESULT: ${{ needs.infra.result }}
         run: |
+          # The comparison passed over a newer main it found under the lock, as the context job does before any lock.
+          # A state the comparison reached is never passed over, needs_manual least of all.
+          if [ "$INFRA_SUPERSEDED" = true ] && [ "$INFRA_RESULT" = success ] && [ -z "$INFRA_STATE" ]; then
+            echo 'A newer main revision arrived while the comparison waited for the infrastructure lock; nothing was compared.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           case "$INFRA_STATE" in
             in_sync|repaired)
               echo 'Infrastructure reconciliation verified.' >> "$GITHUB_STEP_SUMMARY"

@@ -8,7 +8,14 @@
 #   check   the programs that enforce it: repository files, each run by Bazel (`bazel test //...`); at least one of them
 #           names it as `rule <ID>`.
 #   ledger  the files that freeze findings older than the rule (optional; globs allowed). A frozen count may only fall:
-#           a rise fails, a fall passes and says so, and the fix command records it. Never record a rise.
+#           a rise fails, a fall passes and says so, and the fix command records it. Never record a rise: a ledger
+#           writer only lowers counts and drops entries, never raises one or adds one. Only opening a rule freezes
+#           every current finding (`ESLINT_SUPPRESSIONS=all`, PY-STYLE's `--write-baseline --all`);
+#           `CSS_CHECK=baseline` still writes today's counts whole, so run it only after a fix. A changed measuring
+#           window (SHARED-CODE) or a missing ledger (UI-KIT) counts as opening the rule. A renamed or moved file's
+#           frozen findings do not follow it: fix them in the same change, or move its entry by hand with the count
+#           unchanged and say so in the PR. The one rise a rule allows (VISIBILITY) is a hand edit with its reason in
+#           the PR.
 #   fix     what to run, or do, when the check fails.
 #
 # .github/scripts/test_rules_registry.py keeps this file true: every config and check exists, every ledger file of the
@@ -33,14 +40,14 @@ id = "SHARED-CODE"
 rule = "同一语言内第二个应用要同一段代码时移进 packages/ 或 tools/（与其他应用逐词相同的代码行不超过基线 20 行以上）；跨语言实现（wire-profile、access、jobkit）由同一份共享 JSON 合同测试向量约束。"
 check = [".github/scripts/test_shared_code.py"]
 ledger = [".github/scripts/shared_code_baseline.json"]
-fix = "Move the copy into packages/ or tools/; after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline"
+fix = "Move the copy into packages/ or tools/ (past the 20-line slack an incidental match moves too; no rise is recorded); after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline (it only lowers counts; an owner without an entry never joins and stays held at 0 + 20 lines)"
 
 [[rule]]
 id = "VISIBILITY"
 rule = "target 只对需要它的包可见；手写的 //visibility:public 按 owner 计数，不超过上限。"
 check = [".github/scripts/test_visibility.py"]
 ledger = [".github/scripts/visibility_baseline.json"]
-fix = "Grant the packages that need the target; after narrowing: python3 .github/scripts/test_visibility.py --write-baseline"
+fix = "Grant the packages that need the target; after narrowing: python3 .github/scripts/test_visibility.py --write-baseline (it only lowers ceilings). A label the private repository names may raise its owner's ceiling by hand, with the reason in the PR."
 
 [[rule]]
 id = "TS-FLOOR"
@@ -78,7 +85,7 @@ rule = "CSS 只由 Prettier 排版；颜色只用 @ziyixi/ui-tokens 的令牌，
 config = ["tools/css/check.mjs", "packages/ui-tokens/src/tokens.css"]
 check = ["tools/css/check.mjs"]
 ledger = ["tools/css/stylelint_baseline.json"]
-fix = "pnpm format (or CSS_CHECK=format bazel run //tools/css:check); use a token; after fixing old findings: CSS_CHECK=baseline bazel run //tools/css:check"
+fix = "pnpm format (or CSS_CHECK=format bazel run //tools/css:check); use a token; after fixing old findings, with nothing new found: CSS_CHECK=baseline bazel run //tools/css:check (it writes today's counts whole)"
 
 [[rule]]
 id = "PY-STYLE"
@@ -86,7 +93,7 @@ rule = "Python 风格只在 tools/config/ruff.toml（Ruff 默认规则加上它�
 config = ["tools/config/ruff.toml"]
 check = [".github/scripts/test_python_lint.py", "tools/bazel/python/check_ruff.py"]
 ledger = [".github/scripts/python_lint_baseline.json"]
-fix = "ruff format <files>; ruff check --fix <files>; after fixing old findings: python3 .github/scripts/test_python_lint.py --write-baseline"
+fix = "ruff format <files>; ruff check --fix <files>; after fixing old findings: python3 .github/scripts/test_python_lint.py --write-baseline (it only lowers counts); a rule first turned on: --write-baseline --all"
 
 [[rule]]
 id = "PY-TYPES"

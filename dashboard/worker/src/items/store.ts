@@ -1,7 +1,7 @@
 /**
  * The incident inbox in HomeState's SQLite (schema.ts): reads, the machine's transitions written with their audit row in
- * one transaction, the agent's attempts, the signals an operation is expected to cause, the retention the Alarm runs and
- * the brief's read time. The projection from the digest's conditions is project.ts. Reads go through HomeState's row
+ * one transaction, the agent's attempts, the signals an operation is expected to cause, the retention the Alarm runs,
+ * the brief's read time and the sightings of conditions not opened yet. The projection from the digest's conditions is project.ts. Reads go through HomeState's row
  * counter, and none is unbounded: the table holds at most ITEMS_MAX rows.
  *
  * Every write that changes what an item says (its state, plan, approval, note or condition signature) takes a new etag,
@@ -53,6 +53,37 @@ export type ItemTarget = Pick<Item, 'number' | 'etag'>;
 
 /** The `state` document holding the brief's last read times (the only thing a brief read writes). */
 export const BRIEF_READS_KEY = 'brief_reads';
+
+/** The `state` document holding the sightings of conditions the inbox has not opened yet (project.ts). */
+export const SIGHTINGS_KEY = 'item_sightings';
+
+/** The sightings kept at most; past it the oldest go (each is at most about 110 characters of the document). */
+export const SIGHTINGS_MAX = 256;
+
+/** A condition that ticks saw while it had no open item: the first and the last such tick, and how many saw it. */
+export interface Sighting {
+  readonly app: string;
+  readonly code: string;
+  readonly first: number;
+  readonly last: number;
+  readonly ticks: number;
+}
+
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
+
+function isSighting(value: unknown): value is Sighting {
+  if (typeof value !== 'object' || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    isSource(entry.app) &&
+    isCode(entry.code) &&
+    isTime(entry.first) &&
+    isTime(entry.last) &&
+    isTime(entry.ticks) &&
+    entry.ticks >= 1 &&
+    entry.first <= entry.last
+  );
+}
 
 /** The brief's reads before this one: the last of either mode, and the last full one (null before the first). */
 export interface BriefReads {
@@ -321,13 +352,17 @@ export class ItemStore {
     return this.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_items')[0]?.n ?? 0;
   }
 
-  /** A new item in state `new`: its number is the next one, never one handed out before. */
+  /**
+   * A new item in state `new`, opened at `now`: its number is the next one, never one handed out before; its first
+   * sighting is `firstSeen` (a tick before it opened, when the projection waited for its condition to persist).
+   */
   create(
     fields: Pick<
       Item,
       'app' | 'code' | 'object' | 'severity' | 'signature' | 'evidence' | 'linked_to' | 'linked_until'
     >,
     now: number,
+    firstSeen = now,
   ): Item {
     const row = this.readRows<ItemRow>(
       `INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
@@ -339,7 +374,7 @@ export class ItemStore {
       fields.severity,
       newEtag(),
       fields.signature,
-      now,
+      Math.min(firstSeen, now),
       now,
       fields.severity === 'critical' ? now : null,
       now,
@@ -530,6 +565,33 @@ export class ItemStore {
       now - policy.closed_item_ms,
     );
     pruneAudit(this.storage.sql, now - policy.audit_ms);
+  }
+
+  /** The stored sightings (project.ts), the well-formed ones of the document; none when it cannot be read. */
+  sightings(): Sighting[] {
+    const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', SIGHTINGS_KEY)[0];
+    if (row === undefined) return [];
+    try {
+      const stored: unknown = JSON.parse(row.doc);
+      return Array.isArray(stored) ? stored.filter(isSighting) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Replaces the stored sightings with `sightings`, the newest SIGHTINGS_MAX of them; none deletes the document. */
+  writeSightings(sightings: readonly Sighting[], now: number): void {
+    if (sightings.length === 0) {
+      this.storage.sql.exec('DELETE FROM state WHERE key = ?', SIGHTINGS_KEY);
+      return;
+    }
+    const kept = [...sightings].sort((a, b) => b.last - a.last).slice(0, SIGHTINGS_MAX);
+    this.storage.sql.exec(
+      'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+      SIGHTINGS_KEY,
+      JSON.stringify(kept),
+      now,
+    );
   }
 
   /** The last full brief read, without recording one; null before the first. */
