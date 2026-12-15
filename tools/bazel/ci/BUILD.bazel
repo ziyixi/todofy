@@ -12,6 +12,8 @@ py_library(
     ],
     data = ["test_durations.json"],
     imports = ["."],
+    # The Deploy workflow replays CI's release selection from the plans green runs uploaded.
+    visibility = ["//tools/deploy-state:__subpackages__"],
 )
 
 py_test(
