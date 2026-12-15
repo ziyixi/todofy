@@ -29,6 +29,21 @@ py_library(
     ],
 )
 
+# The VPS releases Deploy authorizes (rollout.json), signed for the release daemon: deploy.yml's vps-authorize and
+# <unit>-rollout jobs run rollout.py the same way, with tools/cloud-release and tools/vps-release on PYTHONPATH too.
+py_library(
+    name = "rollout",
+    srcs = ["rollout.py"],
+    data = ["//config:cloud.toml"],
+    imports = ["."],
+    deps = [
+        ":desired",
+        ":state",
+        "//tools/cloud-release:control",
+        "//tools/vps-release:release_identity",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = ["//tools/deploy-state/tests:check"],

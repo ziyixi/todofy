@@ -75,9 +75,13 @@ export const runUrl = (repository: string, id: string): string | null => httpsUr
 
 const FAILED: ReadonlySet<RunConclusion> = new Set<RunConclusion>(['failure', 'timed_out', 'cancelled']);
 
-/** How a unit compares with main's newest decided CI run, in one line. */
+/**
+ * How a unit compares with what it is asked to run, in one line: the desired state's commit (Deploy releases toward
+ * it), or, in a ledger without one, main's newest decided CI run.
+ */
 export function compareText(unit: UnitRelease, ci: CiRun | null): string {
   const pending = unit.unverified;
+  const desired = unit.desired ?? null;
   if (unit.state === 'stuck') {
     if (ci !== null && unit.deploy_job !== null && FAILED.has(unit.deploy_job))
       return `main ${shortSha(ci.source)} 的发布没有成功`;
@@ -85,9 +89,11 @@ export function compareText(unit: UnitRelease, ci: CiRun | null): string {
   }
   if (unit.state === 'converging') {
     if (pending?.state === 'in_progress') return `新版本 ${shortSha(pending.source)} 正在发布`;
+    if (desired !== null && desired !== unit.source) return `期望 ${shortSha(desired)}，Deploy 正在发布`;
     return ci === null ? '新版本已发布，等账本更新' : `${shortSha(ci.source)} 已发布，等账本更新`;
   }
   if (unit.state === 'unknown') return '账本里没有核验过的发布';
+  if (desired !== null) return desired === unit.source ? '和期望一样' : '比期望的提交更新';
   if (ci === null || unit.source === ci.source) return '和 main 一样';
   return 'main 后来的提交没有改到它';
 }
@@ -111,6 +117,17 @@ function testStep(view: ReleasesView): Step {
 }
 
 function releaseStep(view: ReleasesView): Step {
+  const desired = view.desired ?? null;
+  if (desired !== null) {
+    const stuck = view.units.some((unit) => unit.state === 'stuck');
+    const converged = desired.converged === desired.units;
+    return {
+      title: '发布',
+      label: `${String(desired.converged)} / ${String(desired.units)} 已收敛`,
+      detail: desired.controller ? 'Deploy 按期望状态发布，落后就重试' : 'Deploy 控制器关着，只记期望',
+      state: stuck ? 'failed' : converged ? 'done' : desired.controller ? 'running' : 'waiting',
+    };
+  }
   const ci = view.ci;
   if (view.ci_pending !== null || ci === null)
     return { title: '发布', label: '等测试', detail: '受影响的应用', state: 'waiting' };
@@ -140,11 +157,12 @@ function reconcileStep(view: ReleasesView): Step {
 /** The newest commit's way: main, CI, the releases, the reconcile, the ledger. */
 export function pipeline(view: ReleasesView): Step[] {
   const head = view.ci_pending?.source ?? view.ci?.source ?? null;
+  const desired = view.desired?.source ?? null;
   return [
     {
       title: '代码',
       label: head === null ? '还没有记录' : `main ${shortSha(head)}`,
-      detail: '期望状态',
+      detail: desired === null ? '期望状态' : `期望状态取到 ${shortSha(desired)}`,
       state: head === null ? 'waiting' : 'done',
     },
     testStep(view),

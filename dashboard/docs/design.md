@@ -220,22 +220,29 @@ code (an entry's id, say) stays with the owner; without a fresh read that is not
 The Deploy state workflow records what production runs on the repository's `deploy-state` branch
 ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state), `tools/deploy-state`): `checks.json` (main's newest decided
 CI run with each unit's deploy job, a newer run still going, the newest reconcile, Infra apply and Infra auto apply),
-`releases.json` (each unit's verified source commit and a newer receipt not verified) and `variables.json` (each Actions
-variable against `config/github-variables.toml`). A tick makes at most one more GET with the same token and repository
+`desired.json` (what Deploy releases toward: per unit the commit it asks for and Deploy's verdict, whether the
+controller is on, the green run it folds), `releases.json` (each unit's verified source commit and a newer receipt not
+verified) and `variables.json` (each Actions variable against `config/github-variables.toml`). A tick makes at most one more GET with the same token and repository
 (`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
 blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
-once its last read is twenty minutes old. A change therefore shows within one to four ticks. Of an answer, read up to
+once its last read is twenty minutes old. Ticks alone would show a change within one to five ticks (up to two hours
+behind a branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two
+minutes old (`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
+(five) GETs in that request, outside the tick's budget. Of an answer, read up to
 256 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
-from the run links (never the links), times, conclusion and state codes, unit and variable names and the declared switch
+from the run links (never the links), times, conclusion, state and verdict codes, unit and variable names and the declared switch
 values (a word, a number or an instant; a key's digest is not kept): never a URL or other text. A missing branch (404) is
 kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
 
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
 the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
-judges each unit against main's newest decided CI run: **stuck** when its deploy job there failed and it still runs
-another commit, or a newer receipt failed; **converging** while a newer receipt is in progress, or its deploy job
-succeeded and the ledger still names an older commit; **unknown** without a verified release; **in sync** otherwise (a
-unit the run did not select keeps its release). The infrastructure is in sync, drifted (the reconcile's comparison
+judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
+newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
+failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
+until it runs that commit), or its deploy job succeeded and the ledger still names an older commit; **unknown** without a
+verified release; **in sync** otherwise (a unit the run did not select keeps its release; `held` by an owner's hold
+counts as in sync). Each unit carries the commit the desired state asks of it, and the view the controller, the green
+run folded and how many units it names run what it asks. The infrastructure is in sync, drifted (the reconcile's comparison
 succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
 read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
 file is still to be read.
@@ -1158,8 +1165,9 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   app's page shows the same under 备份.
 - **发布** (`#/releases`): what production runs next to what `main` asks for (GetReleasesView, §4.4), read-only, with no
   control of any kind: the counts of units in sync, converging and stuck and the two drifts (infrastructure, switches);
-  where the newest commit on `main` is (CI running or decided, how many selected units released, the reconcile); each
-  unit with the commit it runs, when that was verified and its state, those that need a look first; the infrastructure
+  where the newest commit on `main` is (CI running or decided, how many units run what the desired state asks, the
+  reconcile); each unit with the commit it runs, when that was verified, how it compares with the desired commit and its
+  state, those that need a look first; the infrastructure
   with the newest reconcile and applies; the switches, drifted first, with the declared value; and the newest releases
   by time. Commits and runs link to GitHub; the page names when Home last read the ledger.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's

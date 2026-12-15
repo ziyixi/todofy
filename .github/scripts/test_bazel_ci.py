@@ -16,6 +16,7 @@ from pathlib import Path
 import private_lane
 from workflow_sources import evaluate, job_condition, workflow_data
 
+RELEASE = "./.github/workflows/private-release.yml"
 ROOT = Path(__file__).absolute().parents[2]
 
 
@@ -517,7 +518,7 @@ class BazelCI(unittest.TestCase):
 
     def test_a_branch_push_with_a_verified_ancestor_plans_incrementally(self):
         """The baseline step names a branch push's nearest green branch commit; plan.py then runs only the leaves
-        also affected since it. A dispatch (--app), a resumed release or a main scope never pass it."""
+        also affected since it. A dispatch (--app) or a main scope never pass it."""
         step, script = self.step_script("Select affected checks and release targets")
         self.assertEqual(step["env"]["VERIFIED_ANCESTOR"], "${{ steps.baseline.outputs.verified_ancestor }}")
         base, ancestor = "b" * 40, "a" * 40
@@ -533,15 +534,14 @@ class BazelCI(unittest.TestCase):
         common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true", "VERIFIED_ANCESTOR": ancestor}
         cases = {
             "branch push": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false"},
+                {"REUSE_SCOPE": "none", "RELEASE_APP": ""},
                 ["--verified-ancestor", ancestor],
             ),
             "no ancestor": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false", "VERIFIED_ANCESTOR": ""},
+                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "VERIFIED_ANCESTOR": ""},
                 [],
             ),
-            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}, ["--app", "tasks"]),
-            "resume": ({"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "true"}, ["--resume-vps-release"]),
+            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks"}, ["--app", "tasks"]),
         }
         for name, (environment, extra) in cases.items():
             with self.subTest(case=name):
@@ -549,7 +549,7 @@ class BazelCI(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(arguments, plain + extra)
         result, arguments, runner_temp = self.run_with_stub_python(
-            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": "", "RESUME": "false"}
+            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": ""}
         )
         self.assertEqual(
             arguments, [*plain, "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "partial"]
@@ -664,8 +664,6 @@ class BazelCI(unittest.TestCase):
                         "--plan",
                         "bazel-plan.json",
                         "--app",
-                        "",
-                        "--resume-sha",
                         "",
                         "--reuse-run",
                         run,
@@ -2891,11 +2889,14 @@ exec "$SYNTHETIC_GIT" "$@"
         }
         changed = {**dependencies, "uv.lock": b"changed dependency graph"}
 
-        def render(template, *, sha, family="", shard="0", files=dependencies, runner="Linux", week="2026-W48"):
+        def render(
+            template, *, sha, family="", group=None, shard="0", files=dependencies, runner="Linux", week="2026-W48"
+        ):
             values = {
                 "runner.os": runner,
                 "github.sha": sha,
                 "matrix.cache": family,
+                "matrix.group": family if group is None else group,
                 "matrix.shard": shard,
                 "steps.cache-bucket.outputs.week": week,
             }
@@ -2909,14 +2910,16 @@ exec "$SYNTHETIC_GIT" "$@"
 
             return re.sub(r"\$\{\{(.*?)\}\}", expression, template)
 
-        def first_match(consumer, published, *, family="", files=dependencies, runner="Linux", week="2026-W48"):
+        def first_match(
+            consumer, published, *, family="", group=None, files=dependencies, runner="Linux", week="2026-W48"
+        ):
             requested = [consumer["key"], *consumer["restore-keys"].splitlines()]
             return next(
                 (
                     index
                     for index, key in enumerate(requested)
                     if published.startswith(
-                        render(key, sha="next", family=family, files=files, runner=runner, week=week)
+                        render(key, sha="next", family=family, group=group, files=files, runner=runner, week=week)
                     )
                 ),
                 None,
@@ -2952,12 +2955,23 @@ exec "$SYNTHETIC_GIT" "$@"
         for family in ("node", "python", "workerd", "check"):
             published = render(producer["key"], sha="previous", family=family, week="2026-W47")
             with self.subTest(consumer="checks", family=family):
-                # Same week hits primary key (0); next week restores via lockfile prefix (1);
-                # changed lockfiles fall back to family prefix (2).
+                # Same week hits primary key (0); next week restores via lockfile prefix (2);
+                # changed lockfiles fall back to family prefix (3).
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W47"), 0)
-                self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
-                self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
+                self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 2)
+                self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 3)
                 self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
+        # Shards of a family run at once: each saves an entry of its own (a shared key took only the first save), and
+        # a shard without one starts from another shard's entry of the same week.
+        shards = ("workerd-1", "workerd-2", "workerd-3")
+        keys = {render(producer["key"], sha="next", family="workerd", group=shard) for shard in shards}
+        self.assertEqual(len(keys), len(shards))
+        published = render(producer["key"], sha="previous", family="workerd", group="workerd-2", week="2026-W47")
+        with self.subTest(consumer="checks", shards="workerd"):
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-2", week="2026-W47"), 0)
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-1", week="2026-W47"), 1)
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-1", week="2026-W48"), 2)
+            self.assertIsNone(first_match(producer, published, family="browser", group="browser-1", week="2026-W47"))
         # An entry's version includes its path, so a private restore names main's save path (another one never
         # matched: every private restore missed) and then moves the outputs to its ephemeral directory.
         private_jobs = {
@@ -3009,10 +3023,12 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_private_operations_remain_a_separate_recovery_entry_point(self):
         inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
         self.assertNotIn("private_operation", inputs)
-        self.assertEqual(
-            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access", "services-tunnel-secret"],
-        )
+        # CI releases nothing; Deploy applies the cluster-only operations before a VPS rollout.
+        callers = {
+            path.name: [name for name, job in workflow_data(path)["jobs"].items() if job.get("uses") == RELEASE]
+            for path in (ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/deploy.yml")
+        }
+        self.assertEqual(callers, {"ci.yml": [], "deploy.yml": ["observer-access", "services-tunnel-secret"]})
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         # Dispatch, plus one monthly schedule that runs restore-check only (asserted with the operate job below).
@@ -3221,10 +3237,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 for other in predecessors:
                     self.assertIn(f"needs.{other}-deploy.result == 'success'", job["if"])
 
-    def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
-        """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
-        preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
-        other Worker deploy CI still runs does, and neither the gate nor the private publisher waits for it."""
+    def test_a_changed_shared_recipe_reaches_no_worker_before_its_preflights_pass(self):
+        """releases.py selects a changed shared recipe's canary, named by its BUILD tag, and lists its other users for a
+        check_only preflight. CI releases no Worker: the check is post-gate and main-only, and a failed one fails the
+        run, which Deploy (desired.py, successful runs only) never folds, so the canary and every other user wait for
+        all preflights without any job reading the check."""
         canaries = sorted(
             path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
         )
@@ -3239,42 +3256,50 @@ exec "$SYNTHETIC_GIT" "$@"
             "needs.changes.outputs.recipe_check == 'true'",
         ):
             self.assertIn(clause, check["if"])
+        self.assertIn(check["with"]["check_only"], (True, "true"))
         self.assertNotIn("id-token", check["permissions"])
-        self.assertNotIn("worker-recipe-check", self.jobs["gate"]["needs"])
-        self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["needs"])
-        self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["if"])
-        wait = "&& (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')"
-        deploys = {
+        releases = [
             name
             for name, job in self.jobs.items()
             if job.get("uses") == "./.github/workflows/worker-release.yml" and name != "worker-recipe-check"
-        }
-        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
-        import catalog
-        import ci_jobs
+        ]
+        self.assertEqual(releases, [])
+        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
+        for name, job in [*self.jobs.items(), *deploy.items()]:
+            if name != "worker-recipe-check":
+                with self.subTest(job=name):
+                    self.assertNotIn("worker-recipe-check", str(job.get("needs", "")) + str(job.get("if", "")))
+        self.assertIn("&status=success", (ROOT / "tools/deploy-state/desired.py").read_text())
 
-        # CI releases only its own units; Deploy releases the rest after a green run, so a failed check (a failed run)
-        # holds them without waiting for it.
-        released = set(ci_jobs.released_units(catalog.load_catalog(ROOT)))
-        self.assertEqual({self.jobs[name]["with"]["app"] for name in deploys}, released & set(ci_jobs.CI_RELEASED))
-        waiting = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
-        self.assertEqual(waiting, deploys - {canaries[0] + "-deploy"})
-        for name in sorted(deploys):
-            with self.subTest(job=name):
-                self.assertEqual(self.jobs[name]["if"].count(wait), int(name in waiting))
-                self.assertEqual("worker-recipe-check" in self.jobs[name]["if"], name in waiting)
-
-    def test_resume_never_publishes_new_images(self):
+    def test_a_vps_rollout_never_resumes_and_ci_publishes_every_selected_image(self):
+        """CI has no resume input: it publishes each selected image on main, and Deploy rolls the recorded digests out
+        as new releases (the daemon itself continues a held one), so every caller of deploy-vps passes resume false."""
+        self.assertNotIn("resume_vps_release", str(self.workflow["on"]))
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image"):
-            self.assertIn(
-                "!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)",
-                self.jobs[name]["if"],
-            )
+            with self.subTest(job=name):
+                self.assertNotIn("resume", self.jobs[name]["if"])
+        callers = [
+            (path.name, name, step["with"])
+            for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+            for name, job in workflow_data(path).get("jobs", {}).items()
+            for step in job.get("steps", [])
+            if step.get("uses") == "./.github/actions/deploy-vps"
+        ]
+        self.assertEqual(
+            {(workflow, name) for workflow, name, _ in callers},
+            {
+                ("deploy.yml", "platform-deploy"),
+                ("deploy.yml", "codex-gateway-deploy"),
+                ("deploy.yml", "kv-store-deploy"),
+            },
+        )
+        for _workflow, name, given in callers:
+            with self.subTest(caller=name):
+                self.assertEqual(given["resume-release"], "false")
         source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
-        self.assertIn("args+=(--resume)", source)
         self.assertIn("args+=(--gateway-only)", source)
         self.assertIn("args+=(--kv-store-only)", source)
-        # Every new release names the deployed source it replaces; a resume continues its own frozen release.
+        # Every new release names the deployed source it replaces.
         self.assertEqual(source.count("--expect-current)"), 3)
         self.assertNotIn("--resume --expect-current", source)
 
@@ -3529,10 +3554,11 @@ class PrivateLaneOnly(unittest.TestCase):
         for name in BEFORE_SINGLE_PATH_NEEDS:
             self.assertNotIn(name, dashboard["needs"])
             self.assertNotIn(f"needs.{name}.", dashboard["if"])
-        # The private release left in CI: Observer workload access, the one private-release.yml caller.
+        # CI calls no private release: Deploy's Observer workload access and tunnel secret sync are the cluster-only
+        # ones.
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access", "services-tunnel-secret"],
+            [],
         )
 
     def test_the_pending_comparison_runs_for_main_pushes_and_fails_closed(self):

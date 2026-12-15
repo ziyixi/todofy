@@ -85,13 +85,25 @@ observes with it on every tick and takes the next step itself, so no release wai
   A remedy runs at most once per `drain.wait_seconds` for a release, and again after it continues.
 - **Running work is waited for.** Busy work that is not leftover is never restarted; the drain stops after
   `drain.wait_seconds` and continues after the retry time, as often as it takes.
+- **The ledger's releases arrive by themselves.** While no release is unfinished, at most every
+  `rollout.poll_seconds`, the controller reads `rollout.json` from the configured repository's `deploy-state` branch
+  (`rollout.Ledger`: no credentials, at most 64 KiB) and creates, oldest first, the first signed release its store does
+  not hold, with exactly the body a `CreateRelease` call with it makes. Deploy signs each entry with a key derived from
+  `PLATFORM_DEPLOY_TOKEN`, which this daemon already holds, so an entry any other writer of that public branch made is
+  left out ([The VPS rollout](../../../../tools/deploy-state/README.md#the-vps-rollout)); a workload set this daemon
+  does not run, or an identity already spent on other targets, is refused like the same call. The store keeps every
+  release it accepted, so an entry deployed already, sent by Deploy too or written back later, changes nothing. The
+  last read's outcome is `Controller.pull_error` (`ROLLOUT_UNAVAILABLE`, `ROLLOUT_UNSIGNED`, `ROLLOUT_REFUSED`).
 
-Actions writes the revision to converge to and observes: `tools/vps-release` keeps observing a held release within its
-budget (the daemon continues it), and a create that finds an earlier release still holding the daemon's one slot waits
-for it and asks again. Its failure is the code a release is still stopped with when the budget ends.
+Actions writes the revision to converge to and observes: Deploy puts the signed release on the ledger, then
+`tools/vps-release` asks for the same release (one identity, so the two paths meet in the store) and keeps observing a
+held release within its budget (the daemon continues it); a create that finds an earlier release still holding the
+daemon's one slot waits for it and asks again. Its failure is the code a release is still stopped with when the budget
+ends; the daemon still releases what the ledger holds once it can read it.
 
 `tests/deployment/test_convergence.py` covers the declared file, the continuation, the remedy and its limits with the
-release fixtures; it does not prove a real rollout or Newsletter's startup recovery against a live gateway.
+release fixtures, and `tests/deployment/test_rollout.py` the signature, the read and the pull; they do not prove a real
+rollout or Newsletter's startup recovery against a live gateway.
 
 Baked manifests use the `personal-cloud` server-side apply manager without forced ownership takeover.
 They exclude release ConfigMap `data.phase` and only Newsletter daily CronJob `spec.suspend`.
