@@ -3,13 +3,13 @@
   "units": {
     "codex-gateway": {
       "images": {
-        "codex-gateway": "sha256:ee789acc6f95837b37b91f0d5452a1c2ab62a48822dba5d372a766b31e3a1930"
+        "codex-gateway": "sha256:0ff12afef4b0c81526cfe1ee66735c6becc8ad20810d66af882c4f6b91a290f8"
       },
       "kind": "vps",
-      "release": "releases/ea6bdb36-87fe-45a6-b6fb-a0aeed2512f7",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49507893918",
-      "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
-      "verified_at": "2026-12-15T09:33:55Z"
+      "release": "releases/b1d5684a-e710-4883-8675-f471c46d501b",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49524350025",
+      "source": "f1891184ea988664147a41986de6f697d63c45e6",
+      "verified_at": "2026-12-15T11:01:21Z"
     },
     "dashboard": {
       "kind": "worker",
