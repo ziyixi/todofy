@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { TaskEditor } from '../src/TaskEditor';
 import { App as PlanningApp } from '../src/App';
 import type { PlanningTask, PlusActions } from '../src/model';
 import { createPrototype } from './fixture';
@@ -21,28 +20,8 @@ const task: PlanningTask = {
   mustStart: false,
   missingLead: false,
 };
-it('opens the host task editor and names no other task app', () => {
-  const open = vi.fn();
-  render(
-    <TaskEditor
-      task={task}
-      tasks={[task]}
-      dependencies={[]}
-      language="en"
-      busy={false}
-      actions={{} as PlusActions}
-      run={vi.fn()}
-      today="2026-10-17"
-      todayTaskIds={[]}
-      addFocus={vi.fn()}
-      onOpenTask={open}
-    />,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Open task' }));
-  expect(open).toHaveBeenCalledWith('synthetic-step');
-  expect(document.body.textContent).not.toContain('Todoist');
-});
-it('refreshes the mounted native Focus after its host saves a task', async () => {
+/** Focus with one queued step, as the host's PlanningApp reads it. */
+function focusData() {
   const focus = {
     date: '2026-10-17',
     taskIds: [task.id],
@@ -66,6 +45,28 @@ it('refreshes the mounted native Focus after its host saves a task', async () =>
     focus,
     days: [focus],
   };
+  return data;
+}
+
+it("opens a task in the host's own task dialog and names no other task app", async () => {
+  const open = vi.fn();
+  render(
+    <PlanningApp
+      actions={{ load: vi.fn().mockResolvedValue(focusData()) } as unknown as PlusActions}
+      view="focus"
+      language="en"
+      onOpenTask={open}
+      onSettings={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: task.title }));
+  expect(open).toHaveBeenCalledWith('synthetic-step');
+  // Plan and Focus have no task editor of their own.
+  expect(document.querySelector('dialog')).toBeNull();
+  expect(document.body.textContent).not.toContain('Todoist');
+});
+it('refreshes the mounted native Focus after its host saves a task', async () => {
+  const data = focusData();
   const load = vi.fn().mockResolvedValue(data);
   const actions = { load } as unknown as PlusActions;
   const props = {

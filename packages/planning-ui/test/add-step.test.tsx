@@ -14,8 +14,8 @@ afterEach(() => {
 });
 
 /** Plan in Week, at a commitment's Next steps; App's queue and re-reads run as on the page. */
-async function week(actions: PlusActions = createPrototype(), language: Language = 'en') {
-  render(<App actions={actions} view="plan" language={language} onOpenTask={() => {}} onSettings={() => {}} />);
+async function week(actions: PlusActions = createPrototype(), language: Language = 'en', onOpenTask = vi.fn()) {
+  render(<App actions={actions} view="plan" language={language} onOpenTask={onOpenTask} onSettings={() => {}} />);
   fireEvent.click(
     await screen.findByRole('tab', {
       name: language === 'zh' ? '一周安排' : 'Week',
@@ -271,7 +271,8 @@ it('asks under a new request once a failed title is edited', async () => {
 });
 
 it('keeps the input and its draft when the selected commitment is clicked or double-clicked', async () => {
-  await week();
+  const open = vi.fn();
+  await week(undefined, undefined, open);
   const input = openAddStep();
   type(input, 'A step for the release');
   const card = within(document.querySelector<HTMLElement>('.planning-commitment-grid')!).getByRole('button', {
@@ -279,7 +280,8 @@ it('keeps the input and its draft when the selected commitment is clicked or dou
   });
   fireEvent.click(card);
   fireEvent.doubleClick(card);
-  expect(screen.getByRole('dialog', { name: RELEASE })).toBeTruthy();
+  // The double click opens the task in the host's dialog.
+  expect(open).toHaveBeenCalledOnce();
   expect(tray().getByRole('textbox', { name: 'New step' })).toBe(input);
   expect(input.value).toBe('A step for the release');
 });

@@ -29,7 +29,8 @@ dependencies, Focus, the weekly review's two facts and the Mail categories are T
 its same-origin `/api/tasks/v1/*`: a load is one wave of GetPlan, ListTasks pages, ListFocusDays and GetFocusTimer;
 every planning write is one UpdateTask, ReorderTasks or UpdateWeeklyBet, sent under the etag Plan holds with no read
 first; the review reads GetWeeklyReview when it opens (the review task and the mail Todofy still holds). Host
-callbacks open the full task editor and Tasks' Mail and GTD pages. `snapshot`/`onSnapshot` keep confirmed content in page memory; `planView`/`onPlanView`
+callbacks open a task in Tasks' own task dialog (`onOpenTask`: Plan and Focus have no editor of their own, as on
+the Mac) and Tasks' Mail and GTD pages. `snapshot`/`onSnapshot` keep confirmed content in page memory; `planView`/`onPlanView`
 optionally remember IDs and view choices, never task text. `onSession` reports whether a Focus session exists, and
 `background` lets the host keep the app mounted behind its other pages, where it renders only the Focus mini timer
 (a Document Picture-in-Picture window) and keeps it working. `idlePause`/`onIdlePause` are the host's per-device
@@ -56,4 +57,4 @@ journeys in `tasks/web/test/browser/planning-*.spec.ts` cover the complete inter
 [Interface behavior](docs/interface.md) defines Plan/Focus layout, execution kinds, readiness and dependencies,
 weekly rollover/review, completion, timer and record editing, mini timer, idle pause and ordered writes. It is the
 shared behavior reference; [Tasks readiness](../../tasks/docs/planning-readiness.md) defines the host's readiness
-rules. The controlled `ExecutionFields` export is also used by Tasks' native task editor.
+rules.

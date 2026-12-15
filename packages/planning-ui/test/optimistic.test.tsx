@@ -5,7 +5,7 @@ import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import { predictMove, predictStage } from '../src/plan-updates';
 import type { DayPlan, PlanningTask, PlusActions, PlusData } from '../src/model';
-import { settle, shown } from './setup';
+import { settle } from './setup';
 
 // jsdom has no layout for real pointer drags (covered by the packaged browser tests), so this
 // stand-in hands each drop straight to the board's own onDragEnd.
@@ -270,34 +270,6 @@ it('removes two steps from one day in quick succession without restoring the fir
   expect(await serverDay(actions, '2026-10-13')).toEqual(['receipt']);
 });
 
-it('adds to today while a removal from today waits, keeping the removal', async () => {
-  const actions = createPrototype();
-  const removals = hold(actions, 'removeFromDay');
-  await mountPlan(actions);
-  fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
-  await settle(() => fireEvent.click(removeFrom('2026-10-13', 'Write the introduction')));
-  fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
-  fireEvent.click(
-    screen.getByRole('button', {
-      name: 'Make the home desk comfortable, 1 step, Personal, No priority',
-    }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', {
-      name: 'Add to today: Measure the desk for a new lamp',
-    }),
-  );
-  await act(() => removals[0]!.confirm());
-  await waitFor(() =>
-    expect(
-      screen.getByRole('button', {
-        name: 'In today: Measure the desk for a new lamp',
-      }),
-    ).toBeTruthy(),
-  );
-  expect(await serverDay(actions, '2026-10-13')).toEqual(['outline', 'receipt', 'measure']);
-});
-
 it('keeps a step another tab added to a shown day when a step is removed from it', async () => {
   const actions = createPrototype();
   await mountPlan(actions);
@@ -309,7 +281,7 @@ it('keeps a step another tab added to a shown day when a step is removed from it
   expect(await serverDay(actions, '2026-10-13')).toEqual(['outline', 'receipt', 'layout']);
 });
 
-it("keeps a pending card's details read-only until its drag settles, and the Bets editable", async () => {
+it("keeps the Bets editable while a card's drag waits", async () => {
   const actions = createPrototype();
   const writes = hold(actions, 'updateTask');
   await mountPlan(actions);
@@ -322,26 +294,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
       name: /^Edit work goal:/u,
     }).disabled,
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole('button', {
-      name: 'Ship the small website refresh, 2 steps · 2 planned · Deadline Oct 23, Work, No priority, Updating…',
-    }),
-  );
-  const editor = () => within(screen.getByRole('region', { name: 'Steps & timing' }));
-  const planning = () => editor().getByLabelText<HTMLButtonElement>('Planning');
-  const saves = () =>
-    editor()
-      .getAllByRole('button', { name: 'Save' })
-      .map((button) => (button as HTMLButtonElement).disabled);
-  expect(editor().getByRole('img', { name: 'Updating…' })).toBeTruthy();
-  expect(planning().disabled).toBe(true);
-  expect(saves()).toEqual([true, true]);
   await settle(() => writes[0]!.fail());
-  // The drag was not saved: the details show the stage the server kept, with nothing to save.
-  await waitFor(() => expect(planning().disabled).toBe(false));
-  expect(shown(planning())).toBe('Committed');
-  expect(editor().queryByRole('img', { name: 'Updating…' })).toBeNull();
-  expect(saves()).toEqual([true, true]);
   expect(screen.getByRole('alert').textContent).toContain('Change not saved; restored. Synthetic write failed');
 });
 
