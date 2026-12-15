@@ -95,14 +95,16 @@
     },
     "platform": {
       "images": {
+        "codex-gateway": "sha256:ee789acc6f95837b37b91f0d5452a1c2ab62a48822dba5d372a766b31e3a1930",
+        "kv-store": "sha256:42db0401df25eb34363ef70dc6d1d8079e370749d1e1833aa632e319a990b7cf",
         "newsletter": "sha256:b3eaeb056abd5f77ed13dfe35abd815a76a0ba25a408133c984a92c86469232c",
         "platform-runtime": "sha256:b3cd1a9e61e97daa0406d5a5de85985f040dc74f5bb3d5b2c490b52c1a5b9db4"
       },
       "kind": "vps",
-      "release": "releases/28fb226b-882f-49d8-961f-36c5197b9d95",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49507893918",
+      "release": "releases/3bb8dc99-ae46-4f1d-a2d5-b592e92bd7e4",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49513211016",
       "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
-      "verified_at": "2026-12-15T09:38:25Z"
+      "verified_at": "2026-12-15T09:59:06Z"
     },
     "private": {
       "kind": "private",
