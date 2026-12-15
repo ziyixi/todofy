@@ -1,0 +1,92 @@
+name: VPS host
+
+# The GitHub side of root's host converge agent (contracts/host-converge-v1), called by CI's `vps-host` job on main
+# after `VPS bundle publish`. The intent job signs this commit's intent: the trust policy names this file as the
+# token's job_workflow_ref and ci.yml as its workflow_ref, so only CI's call on main signs one a host accepts. The
+# converge job reads the intent back with the published bundle's own host agent. Nothing reaches a host from here yet.
+# For now (series PR 5) the file has no trigger of its own: a standalone dispatch would only re-send the daemon's
+# stored intent, which needs the daemon RPCs PR 6 and 7 add. When a dispatch is added, the intent job must not run on
+# it (such a token's workflow_ref is this file, which the policy refuses).
+# Until the host converge job consumes the intent (PR 7), neither job fails the run: a failed intent is a warning,
+# and the converge job reports a missing intent or token as one. Each job's timeout-minutes is its script's own bound
+# plus room for its checkout, so a slow registry or token service ends as a code, not a cancelled job; CI's run (and so
+# Deploy, which waits for it) is held back at most the two together, 19 minutes (docs/ci-cd.md).
+on:
+  workflow_call:
+    inputs:
+      bundle_sha256:
+        description: The bundle tar's SHA-256 (lowercase hex) as the bundle job packed it
+        type: string
+        required: true
+      bundle_bytes:
+        description: The bundle tar's size in bytes as the bundle job packed it
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The token is not secret: it proves only this intent, so it is a plain job output and is not masked.
+  intent:
+    name: Sign the host converge intent
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # host_intent.py's git, fetch and curl bounds come to at most 500 seconds.
+    timeout-minutes: 12
+    continue-on-error: true
+    # The token's environment claim; the trust policy requires production.
+    environment: production
+    permissions:
+      contents: read # checks out this commit and fetches main's tip
+      id-token: write # asks for the OIDC token whose audience names the intent
+    outputs:
+      intent: ${{ steps.sign.outputs.intent }}
+      token: ${{ steps.sign.outputs.token }}
+    steps:
+      # The full history: the signer counts the commit's place on main's first-parent chain itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vps-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/vps-bundle
+      # Only the bytes the bundle job packed: the artifact is taken when its digest and size are that job's outputs.
+      - name: Check the bundle and sign its intent
+        id: sign
+        env:
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          BUNDLE_BYTES: ${{ inputs.bundle_bytes }}
+        run: >-
+          python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar"
+          --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES"
+          --policy contracts/host-converge-v1/trust-policy-production.json --github-output "$GITHUB_OUTPUT"
+
+  # Read only: the bundle image pulled anonymously and the agent's `verify` against GitHub's published keys. Its answer
+  # is a notice or a warning and never fails the run.
+  converge:
+    name: Verify the signed bundle
+    needs: [intent]
+    # Also after a failed intent job, whose missing intent and token it reports as a warning.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    # host_verify.py's pull and agent end within VERIFY_DEADLINE_SECONDS (5 minutes).
+    timeout-minutes: 7
+    continue-on-error: true
+    # `deployment: false` records no deployment, so the release receipts never see this job.
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read # checks out the verify script and the committed trust policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the intent with the published bundle's host agent
+        env:
+          HOST_INTENT: ${{ needs.intent.outputs.intent }}
+          HOST_TOKEN: ${{ needs.intent.outputs.token }}
+        run: python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy contracts/host-converge-v1/trust-policy-production.json

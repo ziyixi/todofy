@@ -124,6 +124,7 @@ py_test(
         "//.github/workflows:private-check.yml",
         "//.github/workflows:private-deploy.yml",
         "//.github/workflows:private-release.yml",
+        "//.github/workflows:vps-host.yml",
         "//.github/workflows:worker-release.yml",
     ],
     legacy_create_init = False,

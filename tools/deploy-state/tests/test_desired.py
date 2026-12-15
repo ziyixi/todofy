@@ -2,6 +2,8 @@
 
 import base64
 import email.message
+import hashlib
+import http.client
 import io
 import json
 import tempfile
@@ -11,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
+import bundle_image
 import desired
 import state
 from api import ReleaseError
@@ -65,6 +68,16 @@ def chain(pairs: dict[tuple[str, str], bool]) -> desired.Ancestry:
         return older in order and newer in order and order.index(older) <= order.index(newer)
 
     return ancestor
+
+
+# A service image: its base image's layers and its own (the bundle image has one uncompressed tar layer).
+SERVICE_MANIFEST = {
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "layers": [
+        {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": "sha256:" + "1" * 64, "size": 9},
+        {"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + "2" * 64, "size": 9},
+    ],
+}
 
 
 class Config(unittest.TestCase):
@@ -762,7 +775,8 @@ class Images(unittest.TestCase):
     def test_an_image_is_its_tag_pinned_by_digest_once_its_provenance_checks_out(self):
         digest = "sha256:" + "4" * 64
         checked: list[tuple[str, str, str]] = []
-        with mock.patch.object(desired, "registry_digest", return_value=digest) as lookup:
+        answer = (digest, SERVICE_MANIFEST)
+        with mock.patch.object(desired, "registry_manifest", return_value=answer) as lookup:
             find = desired.registry_images("Owner/Cloud", lambda *args: checked.append(args) or True)
             self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
             lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
@@ -771,9 +785,51 @@ class Images(unittest.TestCase):
             with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
                 refused("platform", S2)
 
-    def test_the_registry_answers_a_digest_or_a_fixed_code(self):
-        digest = "sha256:" + "5" * 64
+    def test_the_bootstrap_bundle_s_image_behind_a_service_tag_is_unverified_whatever_its_provenance(self):
+        # The bundle image shares the platform package and main CI's provenance for the commit
+        # (tools/vps-bootstrap/host-bundle/bundle_image.py): a service-<commit> tag moved to it is refused.
+        bundle = {
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:" + "3" * 64},
+            "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + "5" * 64}],
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "schemaVersion": 2,
+        }
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_manifest", return_value=("sha256:" + "4" * 64, bundle)):
+            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
+            with self.assertRaisesRegex(desired.DesiredError, "^DEPLOY_IMAGE_UNVERIFIED$"):
+                find("platform", S2)
+        self.assertEqual(checked, [])
+        self.assertTrue(desired.bundle_shaped(bundle))
+        self.assertFalse(desired.bundle_shaped(SERVICE_MANIFEST))
+        self.assertFalse(desired.bundle_shaped({"manifests": [{"digest": "sha256:" + "6" * 64}]}))
 
+    def test_the_manifest_the_bundle_publisher_pushes_is_the_shape_refused(self):
+        # The bytes bundle_image.py really puts at vps-bundle-<commit>, so the guard cannot drift from the publisher.
+        layer = "sha256:" + "7" * 64
+        pushed = json.loads(bundle_image.manifest(bundle_image.config(layer), layer, 4096))
+        self.assertEqual(pushed["layers"][0]["mediaType"], desired.BUNDLE_LAYER)
+        self.assertTrue(desired.bundle_shaped(pushed))
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_manifest", return_value=("sha256:" + "4" * 64, pushed)):
+            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
+            with self.assertRaisesRegex(desired.DesiredError, "^DEPLOY_IMAGE_UNVERIFIED$"):
+                find("platform", S2)
+        self.assertEqual(checked, [])
+
+    def test_a_service_image_of_several_uncompressed_layers_is_not_the_bundle_s_shape(self):
+        # Only the one-layer shape is the bundle's: a service image whose layers are all uncompressed tars is pinned.
+        layers = [{"mediaType": desired.BUNDLE_LAYER, "digest": "sha256:" + digit * 64, "size": 9} for digit in "89"]
+        service = {"mediaType": "application/vnd.oci.image.manifest.v1+json", "layers": layers}
+        self.assertFalse(desired.bundle_shaped(service))
+        digest = "sha256:" + "4" * 64
+        checked: list[tuple[str, str, str]] = []
+        with mock.patch.object(desired, "registry_manifest", return_value=(digest, service)):
+            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
+            self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
+        self.assertEqual(checked, [("owner/cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+
+    def test_the_registry_answers_a_manifest_and_its_digest_or_a_fixed_code(self):
         class Answer(io.BytesIO):
             def __init__(self, body: bytes = b"", headers: dict | None = None) -> None:
                 super().__init__(body)
@@ -788,25 +844,49 @@ class Images(unittest.TestCase):
 
             return open_
 
-        token = Answer(json.dumps({"token": "t"}).encode())
-        found = desired.registry_digest(
-            "o/c-platform", "service-x", opener([token, Answer(headers={"Docker-Content-Digest": digest})])
-        )
-        self.assertEqual(found, digest)
+        def token() -> Answer:
+            return Answer(json.dumps({"token": "t"}).encode())
+
+        body = json.dumps(SERVICE_MANIFEST).encode()
+        digest = "sha256:" + hashlib.sha256(body).hexdigest()
+        for headers in ({"Docker-Content-Digest": digest}, {}):
+            with self.subTest(headers=headers):
+                found = desired.registry_manifest(
+                    "o/c-platform", "service-x", opener([token(), Answer(body, headers=headers)])
+                )
+                self.assertEqual(found, (digest, SERVICE_MANIFEST))
+        # The longest manifest taken: the body padded with JSON whitespace to exactly the cap.
+        longest = body + b" " * (desired.MAX_MANIFEST_BYTES - len(body))
+        found = desired.registry_manifest("o/c-platform", "service-x", opener([token(), Answer(longest)]))
+        self.assertEqual(found, ("sha256:" + hashlib.sha256(longest).hexdigest(), SERVICE_MANIFEST))
+
+        class Cut(Answer):
+            def read(self, size: int | None = -1) -> bytes:
+                raise http.client.IncompleteRead(b"{", 10)
+
         missing = desired.urllib.error.HTTPError("u", 404, "missing", email.message.Message(), None)
         cases: dict[str, list[Answer | Exception]] = {
-            "DEPLOY_IMAGE_MISSING": [Answer(json.dumps({"token": "t"}).encode()), missing],
+            "DEPLOY_IMAGE_MISSING": [token(), missing],
             "DEPLOY_IMAGE_UNREADABLE": [Answer(b"not json")],
         }
         for code, answers in cases.items():
             with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
-                desired.registry_digest("o/c-platform", "service-x", opener(answers))
-        bad: list[Answer | Exception] = [
-            Answer(json.dumps({"token": "t"}).encode()),
-            Answer(headers={"Docker-Content-Digest": "md5:1"}),
-        ]
-        with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"):
-            desired.registry_digest("o/c-platform", "service-x", opener(bad))
+                desired.registry_manifest("o/c-platform", "service-x", opener(answers))
+        # A digest the body is not, a body that is not a manifest object, an answer cut short (http.client's own
+        # exception, not an OSError), or one byte past the cap: still a manifest object once read, so only the length
+        # refuses it.
+        for answer in (
+            Answer(body, headers={"Docker-Content-Digest": "md5:1"}),
+            Answer(body, headers={"Docker-Content-Digest": "sha256:" + "5" * 64}),
+            Answer(b"[]"),
+            Cut(body),
+            Answer(longest + b" "),
+        ):
+            with (
+                self.subTest(answer=answer.getvalue()[:20]),
+                self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"),
+            ):
+                desired.registry_manifest("o/c-platform", "service-x", opener([token(), answer]))
 
     def test_provenance_is_main_ci_s_build_of_the_commit(self):
         with mock.patch.object(desired.subprocess, "run") as run_:

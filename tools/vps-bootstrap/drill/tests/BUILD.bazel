@@ -60,6 +60,8 @@ unittest_test(
         "//tools/vps-bootstrap:recover",
         "//tools/vps-bootstrap/drill",
         "//tools/vps-bootstrap/drill:agent_inputs_library",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+        "//tools/vps-bootstrap/host-bundle/tests:bundle_fixture",
         "@python_deps//pyyaml",
     ],
 )

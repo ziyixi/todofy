@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import http.client
 import io
 import json
 import os
@@ -85,9 +87,15 @@ MANIFESTS = (
     "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
     "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
 )
-DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE = re.compile(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}")
 REGISTRY_SECONDS = 20
+MAX_MANIFEST_BYTES = 1 << 20
+# The bootstrap bundle's image (tools/vps-bootstrap/host-bundle/bundle_image.py) is in the platform package too, and its
+# provenance is main's CI build of the same commit: one image manifest whose only layer is an uncompressed tar. No
+# service image is built that way (each carries its base image's layers), so a tag that resolves to that shape is not
+# the service's image, whatever its provenance says (DEPLOY_IMAGE_UNVERIFIED). bundle_image.LAYER_TYPE; the tests build
+# the manifest bundle_image.py pushes and check this refuses it.
+BUNDLE_LAYER = "application/vnd.oci.image.layer.v1.tar"
 ATTESTATION_SECONDS = 120
 # Home: the private lane also releases it (forward only), so a hold could not keep it in place.
 HOME = "dashboard"
@@ -410,27 +418,44 @@ def read_previous(api: Reader, repository: str) -> dict | None:
     return found
 
 
-def registry_digest(name: str, tag: str, opener: Callable[..., object] = urllib.request.urlopen) -> str:
-    """The manifest digest the registry serves for `<name>:<tag>`, read with an anonymous pull token (the packages are
-    public). DEPLOY_IMAGE_MISSING when the tag does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
+def registry_manifest(
+    name: str, tag: str, opener: Callable[..., object] = urllib.request.urlopen
+) -> tuple[str, dict[str, object]]:
+    """The manifest the registry serves for `<name>:<tag>` and its digest (the body's SHA-256, which must be the one the
+    registry names), read with an anonymous pull token (the packages are public). DEPLOY_IMAGE_MISSING when the tag
+    does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
     try:
         token_url = f"https://{REGISTRY}/token?service={REGISTRY}&scope=repository:{name}:pull"
         with opener(token_url, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
             token = json.load(answer)["token"]
         request = urllib.request.Request(
             f"https://{REGISTRY}/v2/{name}/manifests/{tag}",
-            method="HEAD",
             headers={"Authorization": f"Bearer {token}", "Accept": MANIFESTS},
         )
         with opener(request, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
-            digest = answer.headers.get("Docker-Content-Digest")
+            named = answer.headers.get("Docker-Content-Digest")
+            body = answer.read(MAX_MANIFEST_BYTES + 1)
+        manifest = json.loads(body)
     except urllib.error.HTTPError as error:
         raise DesiredError("DEPLOY_IMAGE_MISSING" if error.code == 404 else "DEPLOY_IMAGE_UNREADABLE") from None
-    except (OSError, ValueError, KeyError, TypeError):
+    # http.client.HTTPException: a cut answer (IncompleteRead) or a malformed one, which is not an OSError.
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE") from None
-    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+    digest = "sha256:" + hashlib.sha256(body).hexdigest()
+    if len(body) > MAX_MANIFEST_BYTES or not isinstance(manifest, dict) or named not in (None, digest):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE")
-    return digest
+    return digest, manifest
+
+
+def bundle_shaped(manifest: Mapping[str, object]) -> bool:
+    """Whether the manifest is the bootstrap bundle's kind: one image whose only layer is an uncompressed tar."""
+    layers = manifest.get("layers")
+    return (
+        isinstance(layers, list)
+        and len(layers) == 1
+        and isinstance(layers[0], dict)
+        and layers[0].get("mediaType") == BUNDLE_LAYER
+    )
 
 
 def attested(repository: str, image: str, source: str) -> bool:
@@ -458,12 +483,14 @@ def attested(repository: str, image: str, source: str) -> bool:
 
 def registry_images(repository: str, verify: Callable[[str, str, str], bool] = attested) -> Images:
     """The pinned image CI published for one service and commit: `ghcr.io/<repository>-<service>@<digest>` of the tag
-    `service-<commit>`, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
+    `service-<commit>`, only when it is not the bootstrap bundle's image and its provenance checks out (else
+    DEPLOY_IMAGE_UNVERIFIED)."""
 
     def find(service: str, source: str) -> str:
         name = f"{repository.lower()}-{service}"
-        image = f"{REGISTRY}/{name}@{registry_digest(name, 'service-' + source)}"
-        if not verify(repository, image, source):
+        digest, manifest = registry_manifest(name, "service-" + source)
+        image = f"{REGISTRY}/{name}@{digest}"
+        if bundle_shaped(manifest) or not verify(repository, image, source):
             raise DesiredError("DEPLOY_IMAGE_UNVERIFIED")
         return image
 

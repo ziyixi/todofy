@@ -435,6 +435,67 @@ class ReconcileWorkflow(unittest.TestCase):
             (REPO / "tools/bazel/python/bootstrap_bundle.bzl").read_text(),
         )
 
+    def test_the_recovery_bundle_is_also_packed_as_the_one_tar_ci_publishes_and_signs(self):
+        """package-vps packs the bundle it copied out of Bazel into one tar (an uploaded directory loses the files'
+        modes) and uploads it as its own artifact, which VPS bundle publish pushes and the VPS host workflow signs;
+        the 30-day directory artifact stays as it was."""
+        action = workflow_data(REPO / ".github/actions/package-vps/action.yml")
+        steps = action["runs"]["steps"]
+        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
+        pack = names.index("Pack the bundle as one tar")
+        copied = next(index for index, step in enumerate(steps) if 'cp -a "$bundle"' in step.get("run", ""))
+        self.assertGreater(pack, copied)
+        self.assertEqual(
+            steps[pack]["run"],
+            'python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" '
+            '--out "$RUNNER_TEMP/vps-bundle/bundle.tar" --github-output "$GITHUB_OUTPUT"',
+        )
+        # The tar's digest and size are the action's (so the job's) outputs: the publisher and the signer take only
+        # these bytes from the artifact, which any job of the run could replace by name.
+        self.assertEqual(steps[pack]["id"], "pack")
+        self.assertEqual(
+            action["outputs"],
+            {
+                "bundle-sha256": {
+                    "description": "the bundle tar's SHA-256, lowercase hex",
+                    "value": "${{ steps.pack.outputs.bundle_sha256 }}",
+                },
+                "bundle-bytes": {
+                    "description": "the bundle tar's size in bytes",
+                    "value": "${{ steps.pack.outputs.bundle_bytes }}",
+                },
+            },
+        )
+        uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(len({step["uses"] for step in uploads}), 1)
+        self.assertRegex(uploads[0]["uses"], r"^actions/upload-artifact@[0-9a-f]{40}$")
+        self.assertEqual(
+            [step["with"] for step in uploads],
+            [
+                {
+                    "name": "vps-bootstrap-${{ github.sha }}",
+                    "path": "${{ runner.temp }}/vps-bootstrap-bundle",
+                    "if-no-files-found": "error",
+                    "retention-days": "30",
+                },
+                {
+                    "name": "vps-bundle-${{ github.sha }}",
+                    "path": "${{ runner.temp }}/vps-bundle/bundle.tar",
+                    "if-no-files-found": "error",
+                    "retention-days": "7",
+                },
+            ],
+        )
+        self.assertGreater(steps.index(uploads[1]), pack)
+        # Nothing consumes the tar until the host converge job does (series PR 7): until then neither step fails the
+        # bundle job, and the tar is uploaded only once it was packed.
+        self.assertEqual(steps[pack]["continue-on-error"], "true")
+        self.assertEqual(uploads[1]["continue-on-error"], "true")
+        self.assertEqual(uploads[1]["if"], "steps.pack.outcome == 'success'")
+        for step in steps:
+            if step is not steps[pack] and step is not uploads[1]:
+                self.assertNotIn("continue-on-error", step)
+
     def test_inputs_never_reach_shell_code_and_actions_stay_pinned(self):
         in_run = False
         for line in self.text.splitlines():

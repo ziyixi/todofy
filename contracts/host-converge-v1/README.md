@@ -11,10 +11,14 @@ the trust policy installed on the host and its own records, then runs the bundle
 held, and writes the answer where the daemon and the observer read it.
 
 Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`), the bundle's converge
-([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), and later the intent
-script, the daemon's messenger and the `host-arm` Job. The bootstrap bundle carries the agent, and every converge
-installs its files; only an arm enables its units, so until the `host-arm` Job lands no host runs it (the clean-host
-drill arms its own disposable host).
+([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), the bundle tar
+([bundle_tar.py](../../tools/vps-bootstrap/host-bundle/bundle_tar.py)) and its image
+([bundle_image.py](../../tools/vps-bootstrap/host-bundle/bundle_image.py), published by CI's `VPS bundle publish`), the
+intent script ([host_intent.py](../../tools/vps-bootstrap/host-bundle/host_intent.py), the `intent` job of
+[vps-host.yml](../../.github/workflows/vps-host.yml), whose `converge` job only reads it back with `verify`), and later
+the daemon's messenger and the `host-arm` Job. The bootstrap bundle carries the agent, and every converge installs its
+files; only an arm enables its units, so until the `host-arm` Job lands no host runs it (the clean-host drill arms its
+own disposable host).
 
 ## Files
 

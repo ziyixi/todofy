@@ -209,6 +209,14 @@ schedule = []
 watch = "call"
 
 [[workflow]]
+file = "vps-host.yml"
+repository = "public"
+name = "vps_host"
+purpose = "Signs main's host intent and reads it back for CI; until series PR 7 a failure only warns, CI stays green."
+schedule = []
+watch = "call"
+
+[[workflow]]
 file = "branch-cleanup.yml"
 repository = "private"
 name = "private_branch_cleanup"

@@ -29,11 +29,16 @@ import hashlib
 import json
 import stat
 import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# The bundle tar and intent rendering CI shares (tools/vps-bootstrap/host-bundle): clean_host.py runs this module with
+# the host's Python from the checkout, outside Bazel.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host-bundle"))
 
 import bundle_tar
 import connector_bridge
