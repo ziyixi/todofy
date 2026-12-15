@@ -8,13 +8,13 @@
     },
     "dashboard": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "fd421bb668ccc3cb10dc054b22cb7397c9a56f7b",
-      "state": "due"
+      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "state": "converged"
     },
     "fleet": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "0c49fd084012ac95ce44ed076d5e21a0b7e4df92",
-      "state": "due"
+      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "0c49fd084012ac95ce44ed076d5e21a0b7e4df92",
@@ -53,13 +53,13 @@
     },
     "platform": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "0c49fd084012ac95ce44ed076d5e21a0b7e4df92",
-      "state": "due"
+      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "state": "converged"
     },
     "private": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "4149c3866744a0bdad155c337bd405f0b8c515ea",
-      "state": "due"
+      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "state": "converged"
     },
     "recall": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -83,8 +83,8 @@
     },
     "ui": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "4149c3866744a0bdad155c337bd405f0b8c515ea",
-      "state": "due"
+      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "state": "converged"
     },
     "watch": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -112,7 +112,6 @@
     "tree": "d9d2558ec2854e67823b310f9c423694d02c234f"
   },
   "holds": [],
-  "run": 49651365054,
   "units": {
     "codex-gateway": {
       "images": {
