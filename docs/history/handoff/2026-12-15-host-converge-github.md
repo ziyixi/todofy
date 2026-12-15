@@ -1,10 +1,10 @@
 # 由 GitHub 驱动生产主机的宿主组件收敛（后续 PR 系列）
 
 Branch: none
-Status: follow-up
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
-Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one agent-dispatched Private administration host-arm run succeeded
 
 ## 为什么还开着
 
@@ -66,9 +66,9 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
 9. **`host-arm` 操作。** Private administration 新增 `host-arm`，第一次启用主机 agent，并同步更新 `docs/rebuild.md` 与
    `tools/vps-bootstrap/README.md`。（已合入，归档 `docs/history/handoff/2026-12-15-host-arm.md`。）
 
-## 系列合入之后
+## 结案结果
 
-- 由 agent 在 GitHub 上 dispatch 一次 Private administration 的 `host-arm`。
-  接着按 `handoff/vps-host-ab-converge.md` 读结果并验收，再按 `handoff/connector-bridge-acceptance.md` 验收升级桥。
-- Renovate 的 "VPS host binaries" 组与 K3s 条目照旧暂停，直到 Fleet 报告这次收敛完成；这是先后顺序，不是时间窗口。
-- 本系列里每个 PR 把自己的进展写进自己的 handoff 文件；这份只列顺序，PR 9 合入且第一次 `host-arm` 成功后归档。
+- 系列 PR 2–9 已全部合入 `main`。
+- 由 agent 在 GitHub 上派发一次 `Private administration` `operation=host-arm`，返回 `PRIVATE_HOST_ARM=ARMED`（`mode=first`、`sequence=2309`）并自动派发 `VPS host converge`。
+- 首次生产宿主收敛返回 `HOST_CONVERGED`；第二次 `VPS host converge` 返回 `HOST_ALREADY_CONVERGED`；`Personal cloud reconcile`（`operation=check`）核对守护进程状态为 `armed=true intent=true converge=finished code=ALREADY_CONVERGED holding=false agent=already_converged agent_code=ALREADY_CONVERGED retry_streak=0`。
+- 升级桥后续验收见 `handoff/connector-bridge-acceptance.md`；Fleet 界面人工抽查与定时对账验收见 `handoff/host-converge-reporting-acceptance.md`。
