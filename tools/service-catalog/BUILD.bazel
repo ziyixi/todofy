@@ -41,6 +41,14 @@ py_library(
     deps = [":catalog"],
 )
 
+# The private app directories' splits for Home's private catalogue (.github/scripts/private_catalog.py), with Home's
+# path semantics ported from dashboard/worker/src/guardrails/rules.ts.
+py_library(
+    name = "fix_splits",
+    srcs = ["fix_splits.py"],
+    imports = ["."],
+)
+
 py_binary(
     name = "completeness_cli",
     srcs = ["completeness.py"],

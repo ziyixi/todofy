@@ -59,6 +59,8 @@ copied_source_files(
         "idl.ts",
         "index.ts",
         "infra-changes.ts",
+        "item-codes.json",
+        "item-codes.ts",
         "items/audit.ts",
         "items/brief.ts",
         "items/machine.ts",
@@ -271,6 +273,12 @@ ts_source_library(
 ts_source_library(
     name = "drift-desired_json",
     srcs = [":drift-desired.json"],
+)
+
+# The copy of HOME_ITEM_CODES the private ops policy's inventory check reads (test/item-codes.test.ts holds it).
+ts_source_library(
+    name = "item-codes_json",
+    srcs = [":item-codes.json"],
 )
 
 ts_source_library(
@@ -782,6 +790,7 @@ ts_source_library(
     deps = [
         ":capability-report",
         ":drift",
+        ":items/schema",
         ":registry",
         ":registry-check",
         ":registry-types",
@@ -799,6 +808,7 @@ ts_source_library(
         ":digest.ts",
         ":env.ts",
         ":evaluate.ts",
+        ":item-codes.ts",
         ":op-catalog-client.ts",
         ":op-queue.ts",
         ":ops-client.ts",
@@ -832,6 +842,7 @@ ts_source_library(
         ":items/project",
         ":items/schema",
         ":items/store",
+        ":limits",
         ":ops-calls",
         ":ops-home",
         ":ops-policy",
@@ -889,6 +900,11 @@ alias(
 
 alias(
     name = "digest",
+    actual = ":module_group_18",
+)
+
+alias(
+    name = "item-codes",
     actual = ":module_group_18",
 )
 

@@ -331,7 +331,9 @@ that app without a list of its own: its `app.kubernetes.io/part-of` label (on th
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
 the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
 alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
-workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)).
+workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)). An `ops_v1` VPS app lists the workload codes Fleet adds to its
+status (`workload_unready`, `workload_job_failed`, `workload_image_pull_failed`) in its `app_only_signals`, so its
+labels and the ops policy's inventory check cover them.
 
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
@@ -421,7 +423,12 @@ capability for longer than its deadline (a backup 26 hours, a second copy 3 days
 is the app's directory name or starts with it and a hyphen), read from the one entry Home reads as an ops-v1 status
 (`body = "ops_v1"`): `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
 `restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
-entry no app (or two) owns fails the generation.
+entry no app (or two) owns fails the generation. The same step adds each entry's app directory as the parent sees it
+(`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home gives the ops round as the root of a code
+change's scope for that entry's items, and each such directory that a guarded path of the private ops policy touches,
+split around those paths as Home splits a public directory (`fix_splits`, `tools/service-catalog/fix_splits.py`: the
+untouched files and directories, at most 256 per directory and 384 in all), which Home serves as the paths that scope
+may name.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

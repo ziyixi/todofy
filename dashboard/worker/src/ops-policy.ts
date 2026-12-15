@@ -3,10 +3,12 @@
  * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value; every value
  * comes from the secrets.
  *
- * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release splits the compiled text into the
- * ordered secrets OPS_POLICY_CHUNK_NAMES of at most OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them,
- * the unused ones a single space (a deploy's secrets file only adds or replaces); Home joins them again
- * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
+ * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release compresses the compiled text
+ * (gzip, then base64: encodeOpsPolicy) and splits that into the ordered secrets OPS_POLICY_CHUNK_NAMES of at most
+ * OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them, the unused ones a single space (a deploy's secrets
+ * file only adds or replaces); Home joins them again (joinOpsPolicy) and expands them (decodeOpsPolicy). A joined text
+ * that starts with `{` is the compiled text itself, as releases wrote it before they compressed it, and is read as such.
+ * The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
  * `reserved_apps`, `rules`, `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
  * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
@@ -73,8 +75,13 @@ export type OpsPolicyChunkName = (typeof OPS_POLICY_CHUNK_NAMES)[number];
 export type OpsPolicySecrets = { readonly [K in OpsPolicyChunkName]?: string };
 /** An unused part: one space, since a deploy cannot remove a secret it leaves out. */
 export const OPS_POLICY_UNUSED = ' ';
-/** Home's bound of the compiled text, all its parts together (the generator's is the same 96 KiB). */
-export const OPS_POLICY_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
+/** The bound of the deployed text, all its parts together: 96 KiB of base64, about 72 KiB of gzip. */
+export const OPS_POLICY_ENCODED_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
+/**
+ * Home's bound of the compiled text (the generator's is the same 256 KiB), which decodeOpsPolicy never expands past.
+ * The policy's JSON compresses about fourfold, so the parts are the tighter bound in practice.
+ */
+export const OPS_POLICY_MAX_BYTES = 256 * 1024;
 /** The inbox item of a missing or invalid policy (source `dashboard`). */
 export const POLICY_INVALID_CODE = 'ops_policy_invalid';
 
@@ -825,10 +832,75 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
 /** A code point's UTF-8 size. */
 const utf8Size = (point: number): number => (point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4);
 
+/** Base64 of gzip's output, padded, nothing else: the form encodeOpsPolicy writes. */
+const ENCODED = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** Bytes per String.fromCharCode call while encoding, well below any engine's argument limit. */
+const BASE64_STEP = 0x2000;
+
+/** All of a stream's bytes, refusing more than `max`. */
+async function bounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      refuse();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
 /**
- * The compiled text as the release deploys it: every name of OPS_POLICY_CHUNK_NAMES, in order, the text cut at code
- * points into parts of at most OPS_POLICY_CHUNK_BYTES, the names left over OPS_POLICY_UNUSED. Throws OPS_POLICY_INVALID
- * for an empty text or one that needs more parts.
+ * The compiled text as the release deploys it: its UTF-8 gzipped, in base64 (about a quarter of its size, the JSON's
+ * keys and words repeating). Throws OPS_POLICY_INVALID for an empty text or one over OPS_POLICY_MAX_BYTES.
+ */
+export async function encodeOpsPolicy(raw: string): Promise<string> {
+  const text = new TextEncoder().encode(raw);
+  need(text.byteLength >= 1 && text.byteLength <= OPS_POLICY_MAX_BYTES);
+  const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = await bounded(zipped, OPS_POLICY_MAX_BYTES);
+  let binary = '';
+  for (let at = 0; at < bytes.byteLength; at += BASE64_STEP)
+    binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_STEP));
+  return btoa(binary);
+}
+
+/**
+ * The compiled text from what joinOpsPolicy returns: base64 of gzip expanded, never past OPS_POLICY_MAX_BYTES, or a
+ * text that starts with `{` as it is (the form releases deployed before they compressed). Throws OPS_POLICY_INVALID
+ * for anything else; the text itself is then still parseOpsPolicy's to check.
+ */
+export async function decodeOpsPolicy(joined: string): Promise<string> {
+  if (joined.startsWith('{')) return joined;
+  need(joined.length > 0 && joined.length <= OPS_POLICY_ENCODED_MAX_BYTES && ENCODED.test(joined));
+  const binary = atob(joined);
+  const bytes = new Uint8Array(binary.length);
+  for (let at = 0; at < binary.length; at++) bytes[at] = binary.charCodeAt(at);
+  try {
+    const expanded = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      await bounded(expanded, OPS_POLICY_MAX_BYTES),
+    );
+  } catch {
+    return refuse();
+  }
+}
+
+/**
+ * The deployed text (encodeOpsPolicy's) as the release writes it: every name of OPS_POLICY_CHUNK_NAMES, in order, the
+ * text cut at code points into parts of at most OPS_POLICY_CHUNK_BYTES, the names left over OPS_POLICY_UNUSED. Throws
+ * OPS_POLICY_INVALID for an empty text or one that needs more parts.
  */
 export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> {
   const parts: string[] = [];
@@ -852,8 +924,8 @@ export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> 
 }
 
 /**
- * The compiled text from its secrets: the parts up to the first unused one (absent, empty or OPS_POLICY_UNUSED)
- * joined; undefined when there is none. Throws OPS_POLICY_INVALID for a part after an unused one or over
+ * The deployed text from its secrets (decodeOpsPolicy's input): the parts up to the first unused one (absent, empty or
+ * OPS_POLICY_UNUSED) joined; undefined when there is none. Throws OPS_POLICY_INVALID for a part after an unused one or over
  * OPS_POLICY_CHUNK_BYTES. A part missing at the end, or a stale one, fails the text's own checks.
  */
 export function joinOpsPolicy(secrets: OpsPolicySecrets): string | undefined {
@@ -871,28 +943,28 @@ export function joinOpsPolicy(secrets: OpsPolicySecrets): string | undefined {
   return parts.length === 0 ? undefined : parts.join('');
 }
 
-let cachedRaw: string | undefined;
+let cachedJoined: string | undefined;
 let cachedRegistry: RegistryDef | undefined;
 let cachedState: PolicyState | undefined;
 
 /** Home's policy state from its secrets: missing when none is set, invalid when refused (cached per value). */
 export async function loadOpsPolicy(secrets: OpsPolicySecrets, registry: RegistryDef): Promise<PolicyState> {
-  let raw: string | undefined;
+  let joined: string | undefined;
   try {
-    raw = joinOpsPolicy(secrets);
+    joined = joinOpsPolicy(secrets);
   } catch {
     return POLICY_INVALID;
   }
-  if (raw === undefined) return POLICY_MISSING;
-  if (raw === cachedRaw && registry === cachedRegistry && cachedState !== undefined) return cachedState;
+  if (joined === undefined) return POLICY_MISSING;
+  if (joined === cachedJoined && registry === cachedRegistry && cachedState !== undefined) return cachedState;
   let state: PolicyState;
   try {
-    const policy = await parseOpsPolicy(raw, registry);
+    const policy = await parseOpsPolicy(await decodeOpsPolicy(joined), registry);
     state = { status: policy.status, policy };
   } catch {
     state = POLICY_INVALID;
   }
-  cachedRaw = raw;
+  cachedJoined = joined;
   cachedRegistry = registry;
   cachedState = state;
   return state;
