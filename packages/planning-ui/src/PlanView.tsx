@@ -340,6 +340,7 @@ function PlanToolbar({
       </div>
       {children}
       <span className="planning-toolbar-hint">{hint}</span>
+      {/* ui: plan/review-button */}
       <Button
         ref={reviewButton}
         size="s"

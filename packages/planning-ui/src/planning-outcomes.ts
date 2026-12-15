@@ -102,6 +102,22 @@ export function committedOutcomes(plan: Pick<PlanState, 'tasks' | 'laneOrders'>)
   );
 }
 
+/**
+ * An outcome card's steps line, as both clients write it (tasks/parity/fixtures/ui.json planCard; the Mac app's
+ * UiSpec.planCardSteps): No steps yet (Area not set while it has no area) without open steps, else how many, and how
+ * many of them are planned on a day of this week once any are.
+ */
+export function outcomeStepsLine(steps: number, planned: number, noArea: boolean, language: Language): string {
+  const zh = language === 'zh';
+  if (steps === 0) {
+    if (noArea) return zh ? '未设范围' : 'Area not set';
+    return zh ? '还没有步骤' : 'No steps yet';
+  }
+  const count = zh ? `${String(steps)} 个步骤` : `${String(steps)} ${steps === 1 ? 'step' : 'steps'}`;
+  if (!planned) return count;
+  return zh ? `${count} · 已安排 ${String(planned)}` : `${count} · ${String(planned)} planned`;
+}
+
 export function outcomeSteps(outcome: PlanningTask, tasks: PlanningTask[]): PlanningTask[] {
   const children = childIndex(tasks);
   const leaves: PlanningTask[] = [];

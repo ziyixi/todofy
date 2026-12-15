@@ -5,6 +5,7 @@ import { api, describeError, type Task } from '../api';
 import { useLatestRead } from '../useLatestRead';
 import { todayDate } from '../dates';
 import { taskDropOrder } from '../task-order';
+import { takesSteps } from '../task-planning';
 import './task-children.css';
 import { TaskDragProvider } from './TaskDrag';
 import { TaskChildRow } from './TaskChildRow';
@@ -265,6 +266,7 @@ function ChildGroup({
   busy,
   loading,
   today,
+  canAdd,
   onAdd,
   onOpen,
   onComplete,
@@ -277,6 +279,8 @@ function ChildGroup({
   busy: boolean;
   loading: boolean;
   today: string;
+  /** False for steps of a Standalone or Quick task, which is one action of its own (takesSteps). */
+  canAdd: boolean;
   onAdd: (trigger: HTMLButtonElement) => void;
   onOpen: (child: Task) => void;
   onComplete: (child: Task) => void;
@@ -291,15 +295,18 @@ function ChildGroup({
       <h3>
         {kind === 'step' ? 'Steps' : 'Subtasks'}
         <ChildProgress loading={loading} done={done} total={rows.length} kind={kind} />
-        <button
-          type="button"
-          className="text-button task-child-add-trigger"
-          disabled={busy || loading}
-          onClick={(event) => onAdd(event.currentTarget)}
-        >
-          <Plus size={15} />
-          {kind === 'step' ? 'Add step' : 'Add subtask'}
-        </button>
+        {/* ui: task.details/children.add */}
+        {canAdd && (
+          <button
+            type="button"
+            className="text-button task-child-add-trigger"
+            disabled={busy || loading}
+            onClick={(event) => onAdd(event.currentTarget)}
+          >
+            <Plus size={15} />
+            {kind === 'step' ? 'Add step' : 'Add subtask'}
+          </button>
+        )}
       </h3>
       {rows.map((child) => (
         <TaskChildRow
@@ -362,6 +369,7 @@ export function TaskChildren(props: TaskChildrenProps) {
             busy={busy}
             loading={loading}
             today={today}
+            canAdd={kind === 'task' || takesSteps(task.planningFlags)}
             onAdd={(trigger) => {
               addTrigger.current = trigger;
               if (adding === kind) input.current?.focus();

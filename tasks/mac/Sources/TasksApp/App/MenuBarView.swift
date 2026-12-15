@@ -639,7 +639,7 @@ struct MenuAddStep: View {
         let queued = (planning.day(today)?.taskIds ?? []).compactMap { parentOf($0) }.filter { !$0.isEmpty }
         // A Standalone or Quick task is one action of its own: it takes no new steps, as on Plan.
         let index = planning.byId
-        let parents = (queued + committed.map(\.id)).filter { index[$0].map { !PlanLogic.has($0, "task") } ?? true }
+        let parents = (queued + committed.map(\.id)).filter { index[$0].map { PlanLogic.takesSteps($0) } ?? true }
         for id in parents where seen.insert(id).inserted {
             result.append(KitOption(value: id, title: parentTitle(id), icon: "circle.fill",
                                     iconColor: AreaChip.color(planning.effectiveArea(id))))

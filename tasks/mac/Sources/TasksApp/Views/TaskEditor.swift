@@ -662,16 +662,20 @@ struct TaskChildrenSection: View {
                             KitProgressBar(value: Double(done) / Double(items.count)).frame(width: 72)
                         }
                         Spacer()
-                        Button {
-                            adding = kind
-                            title = ""
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
-                                Text(kind == "step" ? "Add step" : "Add subtask")
+                        // ui: task.details/children.add
+                        // A Standalone or Quick task is one action of its own: it takes no new steps (subtasks stay).
+                        if kind == "task" || PlanLogic.takesSteps(task) {
+                            Button {
+                                adding = kind
+                                title = ""
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                                    Text(kind == "step" ? "Add step" : "Add subtask")
+                                }
                             }
+                            .buttonStyle(.kitLink)
                         }
-                        .buttonStyle(.kitLink)
                     }
                     .frame(height: 28)
                     ForEach(items, id: \.id) { child in

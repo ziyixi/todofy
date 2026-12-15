@@ -60,11 +60,12 @@ describe('stages', () => {
     expect(rolledStage(row(fields), WEEK)).toBe(stage);
   });
 
-  test("a Quick task's week or month gives no stage, its quarter and commitment do", () => {
-    for (const stage of ['weekly', 'monthly'])
-      expect(planningView(row({ stage, flags: ['quick', 'task'] }), TODAY).stage).toBe('none');
-    for (const stage of ['quarterly', 'committed'])
-      expect(planningView(row({ stage, committed_week: WEEK, flags: ['quick', 'task'] }), TODAY).stage).toBe(stage);
+  test('a Quick task has no stage: one stored by an older write reads as none', () => {
+    for (const stage of ['quarterly', 'monthly', 'weekly', 'committed'])
+      expect(planningView(row({ stage, committed_week: WEEK, flags: ['quick', 'task'] }), TODAY)).toMatchObject({
+        stage: 'none',
+        boardStage: 'none',
+      });
   });
 
   test.each([
@@ -134,6 +135,13 @@ describe('writes', () => {
     // Clearing Quick keeps the standalone action; it is cleared on its own.
     expect(flagsOf(write(row({ flags: ['quick', 'task'] }), { flags: ['task'] }))).toEqual(['task']);
     expect(flagsOf(write(row({ flags: ['quick', 'task'] }), { flags: [] }))).toEqual([]);
+    // A Quick task stores no stage, whether the write names one or the task held one before it became Quick.
+    for (const stage of ['quarterly', 'committed']) {
+      const written = write(row({ flags: ['quick', 'task'] }), { stage }, true);
+      expect([written.stage, written.committed_week]).toEqual(['none', '']);
+    }
+    const madeQuick = write(row({ stage: 'committed', committed_week: WEEK }), { flags: ['quick'] });
+    expect([madeQuick.stage, madeQuick.committed_week, flagsOf(madeQuick)]).toEqual(['none', '', ['quick', 'task']]);
   });
 
   test('parking clears the stage and in progress; a parked task keeps a stage written later', () => {

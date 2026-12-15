@@ -477,6 +477,43 @@
   font-size: 12px;
   flex-shrink: 0;
 }
+/* ui: goals/support.add-step — shown on the row's hover or focus, as on the Mac, and always where nothing hovers. */
+.goal-task-row > .goal-add-step {
+  opacity: 0;
+}
+.goal-task-row:hover > .goal-add-step,
+.goal-task-row > .goal-add-step:focus-visible,
+.goal-task-row > .goal-add-step.is-open {
+  opacity: 1;
+}
+@media (hover: none) {
+  .goal-task-row > .goal-add-step {
+    opacity: 1;
+  }
+}
+.goal-step-composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+}
+.goal-step-composer > input {
+  flex: 1;
+  min-width: 160px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--pc-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.goal-step-composer > .error-message {
+  flex-basis: 100%;
+  margin: 0;
+}
 .goal-step.is-completed > .goal-task-title,
 .goal-task.is-completed > .goal-task-row > .goal-task-title {
   color: var(--muted);
