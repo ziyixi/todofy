@@ -19,11 +19,11 @@ credentials, production locks, deployment ordering and live verification.
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace, the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), and `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent) |
-| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
+| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded), retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded) and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -62,7 +62,7 @@ drops one, so no bound is under a day.
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
-| Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the lane's daily run (15:23 UTC) or a dispatch |
+| Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
@@ -399,8 +399,9 @@ the owner deletes it once this path has merged. To see what a run did:
 
 - The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a CI
   dispatch of `all` releases nothing private and defers nothing; Deploy, after it, releases Home once Home's pinned
-  private source is released. A pinned source that is not released yet goes out with the next push, the daily run or a lane dispatch on
-  `main`; to publish the private application again, use Private operations `release`.
+  private source is released. A pinned source that is not released yet goes out with the next push, the next Deploy
+  run (which starts the lane while it is behind), the daily run or a lane dispatch on `main`; to publish the private
+  application again, use Private operations `release`.
 - On a `main` push Changes prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
   released yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes
   deploy in Deploy's `Dashboard deploy` (Deploy asks the same question for the commit it releases). When something is, `Defer Home to the private lane` runs instead and the
@@ -415,7 +416,12 @@ the owner deletes it once this path has merged. To see what a run did:
   behind this run, and the lane run after its own CI releases it.
 
 The lane starts when a `CI and deploy` push run on `main` succeeds (any other completion, including a pull request's
-or a fork's, skips every job), daily at 07:23 PST / 08:23 PDT, and on a manual dispatch. It runs even when `main` has
+or a fork's, skips every job), when Deploy starts it, daily at 07:23 PST / 08:23 PDT, and on a manual dispatch.
+Deploy holds the private application in the same desired state as every other unit: it should run `main`'s newest
+green commit and runs the one the lane last settled (`desired.json` unit `private`). While it is behind, each Deploy
+run (after every CI run on `main`, and hourly) starts the lane unless a lane run is queued or running, so a deferred
+or failed release is picked up within the hour; a failed lane run waits out the same backoff as a failed Worker release
+([Desired state](../tools/deploy-state/README.md#desired-state)). It runs even when `main` has
 moved on since that CI run started: threads merge every few minutes while CI takes 15 to 25, so `main`'s head is rarely
 the commit whose CI just went green, and a lane that needed it to be skipped every run for hours. Runs on a ref share
 one concurrency group: a running one is never cancelled, and a newer one replaces a pending one, which it covers
@@ -471,8 +477,8 @@ that every step the run needed succeeded (the plan, `admit`, the release when on
 the post-release R, Home's archive and deploy when Home was redeployed) and prints `PRIVATE_LANE_SETTLED release=<b>
 redeploy=<b> home=<reason>`; anything else, a failed or cancelled release included, fails it with
 `PRIVATE_LANE_NOT_SETTLED`. A run `admit` deferred prints `PRIVATE_LANE_DEFERRED reason=busy` from `Private lane
-deferred`, and neither a deferred nor a superseded run settles: the next CI run on `main`, the daily run or a
-dispatch on `main` picks the release up. A failed lane run fails the reconcile that follows it
+deferred`, and neither a deferred nor a superseded run settles: the next CI run on `main`, the next Deploy run, the
+daily run or a dispatch on `main` picks the release up. A failed lane run fails the reconcile that follows it
 ([Reconciliation follows the lane](#reconciliation-follows-the-lane)).
 
 A dispatch on any other ref is a rehearsal: the same logic for that ref's commit (`plan`, `admit` without the
@@ -744,8 +750,8 @@ Desired state is `main`: `infra/` for the account's resources, each Worker's `wr
 the k3s manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
 deploy reads. Observed state is the orphan branch `deploy-state`, which only
 [Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
-each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the private
-application's newest release commit, `main`'s newest CI and any newer CI still running,
+each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the commit
+the private lane last settled for the private application, `main`'s newest CI and any newer CI still running,
 reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
 tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
 ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
@@ -786,6 +792,9 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   releases nothing there. One VPS release runs at a time (`vps-production`), and the daemon itself continues a release
   it holds.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
+- The private application (`private`) should run the newest folded green commit and runs the one the
+  [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS
+  release's private lock users, unless a lane run is queued or running; the lane picks its own source.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
