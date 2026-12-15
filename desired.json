@@ -2,89 +2,89 @@
   "controller": "on",
   "convergence": {
     "codex-gateway": {
-      "desired": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "desired": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
       "observed": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "state": "converged"
+      "state": "due"
     },
     "dashboard": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "6a377fc06e202e2f9d79d27fbaa50b849d2e5a56",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "fleet": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "9f01b4e3b64c343f79c806310513a5250b969302",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "kv-store": {
-      "desired": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
+      "desired": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
       "observed": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "state": "converged"
+      "state": "due"
     },
     "links": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "model-router": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "f47df6d00d196a6224a25c1491bda895dda18351",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "f47df6d00d196a6224a25c1491bda895dda18351",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "platform": {
-      "desired": "f47df6d00d196a6224a25c1491bda895dda18351",
+      "desired": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
       "observed": "f47df6d00d196a6224a25c1491bda895dda18351",
-      "state": "converged"
+      "state": "due"
     },
     "recall": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "storage": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "tasks": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "7c16000bc6cdd1c29c777bfdfb900ae678c0d44c",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "todofy": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "ui": {
-      "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "f47df6d00d196a6224a25c1491bda895dda18351",
+      "desired": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
       "state": "due"
     },
     "watch": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     },
     "website": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
@@ -93,29 +93,29 @@
     },
     "website-relay": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "observed": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
-      "state": "due"
+      "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
+      "state": "converged"
     }
   },
   "dispatch": 49093795751,
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 49505227058,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49505227058",
-    "source": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-    "tree": "2a8c5b5e639cc91ce35a43d36f021ada38d5c309"
+    "id": 49506221932,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49506221932",
+    "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a",
+    "tree": "76846f80ea269e99e850004bb441fbbe83639565"
   },
   "holds": [],
-  "run": 49506371122,
+  "run": 49507893918,
   "units": {
     "codex-gateway": {
       "images": {
-        "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:abec0d65d28958baeab22582736c5c43f483e0303cdf5b287432f932f5df6008"
+        "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:ee789acc6f95837b37b91f0d5452a1c2ab62a48822dba5d372a766b31e3a1930"
       },
       "kind": "vps",
-      "run": null,
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49506221932",
+      "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a"
     },
     "dashboard": {
       "kind": "worker",
@@ -129,11 +129,11 @@
     },
     "kv-store": {
       "images": {
-        "kv-store": "ghcr.io/ziyixi/todofy-kv-store@sha256:fea65f2f516b2cdcae943505934d9cb3d340bf199ee37cdeda93206d78b8ab5f"
+        "kv-store": "ghcr.io/ziyixi/todofy-kv-store@sha256:42db0401df25eb34363ef70dc6d1d8079e370749d1e1833aa632e319a990b7cf"
       },
       "kind": "vps",
-      "run": null,
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49506221932",
+      "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a"
     },
     "links": {
       "kind": "worker",
@@ -167,12 +167,12 @@
     },
     "platform": {
       "images": {
-        "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:2d9a364e263255824047b008de7cbb39fa926f9a669d158e6d347d3eab1f7e28",
-        "platform": "ghcr.io/ziyixi/todofy-platform@sha256:b5df17c2f308db0c2ebc43d4464cc78267d82be6cc3f8b27812a5585febaa3b4"
+        "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:b3eaeb056abd5f77ed13dfe35abd815a76a0ba25a408133c984a92c86469232c",
+        "platform": "ghcr.io/ziyixi/todofy-platform@sha256:b3cd1a9e61e97daa0406d5a5de85985f040dc74f5bb3d5b2c490b52c1a5b9db4"
       },
       "kind": "vps",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49502854022",
-      "source": "f47df6d00d196a6224a25c1491bda895dda18351"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49506221932",
+      "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a"
     },
     "recall": {
       "kind": "worker",
@@ -196,8 +196,8 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49505227058",
-      "source": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49506221932",
+      "source": "eee1f3861488ae96a7909a3ee74d29fbeb88ca9a"
     },
     "watch": {
       "kind": "worker",
