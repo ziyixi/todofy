@@ -802,8 +802,10 @@ jobs:
   # its digest. Nothing pulls it yet besides the read-back below (contracts/host-converge-v1 "Bundle").
   vps-bundle-publish:
     name: VPS bundle publish
-    needs: [vps-bootstrap-bundle]
-    if: ${{ !cancelled() && needs.vps-bootstrap-bundle.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: [gate, vps-bootstrap-bundle]
+    if: >-
+      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bootstrap-bundle.result == 'success'
+      && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -850,8 +852,10 @@ jobs:
   # (vps-host.yml). Nothing reaches a host from this run; the converge job's answer is a notice or warning only.
   vps-host:
     name: VPS host
-    needs: [vps-bundle-publish]
-    if: ${{ !cancelled() && needs.vps-bundle-publish.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: [gate, vps-bundle-publish]
+    if: >-
+      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bundle-publish.result == 'success'
+      && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read # the called jobs check out this commit
       id-token: write # the intent job asks for the OIDC token that signs the intent

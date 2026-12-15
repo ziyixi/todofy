@@ -58,8 +58,11 @@ owner 把细节交给实现者；以下已定。
 
 - macOS、Python 3.14（`uv run --locked`）：`host-bundle/tests` 四个模块（29 个用例：真实 git 历史与裸 origin、替身 curl
   与 agent、进程内的 registry 与 CDN）与演练测试通过；同一组在 Python 3.12（runner 的 python3）上也通过。
-- ruff 0.17.7 检查与格式、mypy 2.4.1、工作流 lint（actionlint 1.7.12、ShellCheck、zizmor）、Bazel CI、reconcile、
-  工作流登记与来源、审计与可见性、CI 指标测试通过；`handoff_check`、`doc_links` 零问题；Go 部分未改。
+- ruff 0.17.7 检查与格式、mypy 2.4.1、工作流 lint（actionlint 1.7.12、ShellCheck、zizmor）、CI 指标与 Markdown 审计
+  通过；`.github/scripts` 整套 896 个用例只有 `test_private_release_workflow` 的 110 个失败，未改的 main 在本机同样失败
+  110 个（macOS 环境，与本 PR 无关）。`handoff_check`、`doc_links` 零问题；Go 未改，`gofmt`、`go vet`、`go test` 干净。
+- 本机构建的真实 agent 对这些脚本写的 tar 与意图跑 `verify`：意图被接受（audience、epoch、序号都读出），停在令牌语法，
+  输出的一行正是 `host_verify.py` 读的形状。
 - 本机没有跑 Bazel、真实 OIDC 令牌、GHCR 推送与匿名拉取、attestation 和在线 JWKS 下的 `verify`：由合入后 main 的运行证明。
 
 ## 上线后检查

@@ -3390,9 +3390,10 @@ exec "$SYNTHETIC_GIT" "$@"
         """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact, without Bazel
         or a build cache, and attests the digest it pushed before the registry logout, as publish-image does."""
         job = self.jobs["vps-bundle-publish"]
-        self.assertEqual(job["needs"], ["vps-bootstrap-bundle"])
+        self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
         for clause in (
             "!cancelled()",
+            "needs.gate.result == 'success'",
             "needs.vps-bootstrap-bundle.result == 'success'",
             "github.ref == 'refs/heads/main'",
         ):
@@ -3435,9 +3436,10 @@ exec "$SYNTHETIC_GIT" "$@"
         image = (ROOT / "tools/vps-bootstrap/host-bundle/bundle_image.py").read_text()
         self.assertIn('for key in ("name", "digest", "image")', image)
         caller = self.jobs["vps-host"]
-        self.assertEqual(caller["needs"], ["vps-bundle-publish"])
+        self.assertEqual(caller["needs"], ["gate", "vps-bundle-publish"])
         for clause in (
             "!cancelled()",
+            "needs.gate.result == 'success'",
             "needs.vps-bundle-publish.result == 'success'",
             "github.ref == 'refs/heads/main'",
         ):
