@@ -3,23 +3,23 @@
 
   "date.panel": {"web": "1d1bb634401c8d95", "mac": "2a43b71ec4db6cb7", "one_sided": "mac: The Mac's date field takes its text size from the shared type table (details-text in the details column, kit-s elsewhere), the sizes the web already draws."},
 
-  "focus": {"web": "252f8a24aac73888", "mac": "a45333aa5a116f33", "one_sided": "mac: The Mac's Focus rows show their logged time and open the time records popover from the row, as the web's do; its page-level records list is gone."},
+  "focus": {"web": "252f8a24aac73888", "mac": "bdc42d79751baba3", "one_sided": "mac: The Mac Focus page is laid out again as the web's (header, quiet toggle, adjust plan, summary, sections, cards); the web is the reference and did not change"},
 
-  "goals": {"web": "294633426dc88857", "mac": "04cd5e536ef79f72"},
+  "goals": {"web": "aad0883ef2ffc514", "mac": "602dad956337ee4b"},
 
-  "gtd": {"web": "0936b27de4940a03", "mac": "a826e6e3dfe58a5a"},
+  "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "61ae515b4545acc8", "mac": "0e4f98972baf25ce", "one_sided": "mac: The Mac kit takes its text sizes from the shared type table (the web kit's own token sizes on a 16 px root) and gains KitOptionList.replace and KitNumberField.onCommit, which the web kit has as Select and NumberField."},
+  "kit": {"web": "61ae515b4545acc8", "mac": "1bd4e263c0c8a7c9", "one_sided": "mac: KitSelect gains the small size that the web ui-kit Select already has (size s)"},
 
-  "lists": {"web": "40b22f979bb83e90", "mac": "4d592981a7813621"},
+  "lists": {"web": "75415c5c16619cc2", "mac": "25cd137180f33d7d"},
 
-  "mail": {"web": "429622b8296e8b42", "mac": "71617ac51aa8358c"},
+  "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "d2392a3fe20b26a7", "mac": "ce3652ce4502fd0f", "one_sided": "mac: The Mac's Plan cards drop their own ellipsis and right-click menus and show Complete and Start, as the web's cards do."},
+  "plan": {"web": "ddc03b6d30bf5f5b", "mac": "bb3ab0f913926612"},
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
-  "shell": {"web": "f57dc28319916acf", "mac": "3be8f790c46dc8f7"},
+  "shell": {"web": "588852173d0f12c5", "mac": "3be8f790c46dc8f7", "one_sided": "web: The web stylesheet gains the page type-role variables (the Mac's are TasksKit TypeRole, held equal by fixtures/ui.json) and the planning pages take the Mac page column's top padding"},
 
   "task.details": {"web": "8d77bf7a8a0183ce", "mac": "cf0074a7e3935616"},
 

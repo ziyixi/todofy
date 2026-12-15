@@ -3,10 +3,54 @@ import TasksKit
 
 // feature: goals.related-tasks
 // ui: goals/support
+/// This week's Bets linked to the result under the week they belong to (the web's WeekBets): each Bet's area, its text
+/// and the result it serves, or a note that none is linked.
+struct GoalWeek: View {
+    let plan: TasksApi.Plan
+    let result: TasksApi.KeyResult
+
+    private var bets: [TasksApi.WeeklyBet] {
+        plan.weeklyBets.filter {
+            $0.weekStart == plan.weekStart && $0.keyResultId == result.id && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Moving this forward this week").font(.type(.sectionTitle, weight: .semibold)).foregroundStyle(Palette.fg)
+            if !plan.weekStart.isEmpty {
+                Text("Week of \(TaskDates.monthDay(GtdLogic.planningWeekStart(plan.weekStart)))")
+                    .font(.type(.pageNote)).foregroundStyle(Palette.muted)
+                    .padding(.top, 5)
+            }
+            if bets.isEmpty {
+                Text("No weekly Bet linked to this result. Choose one in Plan.")
+                    .font(.type(.pageNote)).foregroundStyle(Palette.muted)
+                    .padding(.top, 16)
+            } else {
+                ForEach(bets, id: \.name) { bet in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Weekly Bet · \(bet.area == "work" ? "Work" : "Personal")").font(.type(.pageLabel)).foregroundStyle(Palette.fg)
+                        Text(bet.text).font(.type(.sectionTitle, weight: .semibold)).foregroundStyle(Palette.fg)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 6)
+                        Text(result.title).font(.type(.pageNote)).foregroundStyle(Palette.accent)
+                            .padding(.vertical, 4).padding(.horizontal, 9)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.accentBg))
+                            .padding(.top, 7)
+                    }
+                    .padding(.top, 18)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Goals' supporting tasks (the web's GoalRelatedTasks): the tasks linked to a key result with their count and Review
 /// lane stage, Add task for the result, each task's completion and, opened under it, its steps (complete, estimate,
 /// Add step). Any task write in the app reads them again (mutationRevision), so a task completed or linked elsewhere
-/// shows here too.
+/// shows here too. Sizes and spacing follow the web's goals.css.
 struct GoalSupport: View {
     @Environment(AppModel.self) private var app
     let result: TasksApi.KeyResult
@@ -19,9 +63,9 @@ struct GoalSupport: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 7) {
-                Text("Tasks supporting this goal").font(Theme.sectionFont).foregroundStyle(Palette.fg)
-                if !tasks.isEmpty { Text("\(tasks.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle) }
-                Spacer(minLength: 6)
+                Text("Tasks supporting this goal").font(.type(.sectionTitle, weight: .semibold)).foregroundStyle(Palette.fg)
+                if !tasks.isEmpty { Text("\(tasks.count)").font(.type(.pageCaption)).monospacedDigit().foregroundStyle(Palette.subtle) }
+                Spacer(minLength: 10)
                 // feature: goals.related-tasks.add
                 // ui: goals/support.add
                 Button {
@@ -33,36 +77,42 @@ struct GoalSupport: View {
                 .help("Add task for this goal")
                 .accessibilityLabel("Add task for this goal")
             }
-            .padding(.bottom, 4)
+            .padding(.bottom, 6)
             if !error.isEmpty {
                 HStack(spacing: 8) {
-                    Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger)
-                    Button("Retry") { Task { await load(page: "") } }.buttonStyle(.kitLink)
+                    Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger)
+                    Button("Retry") { Task { await load(page: "") } }.buttonStyle(.pageLink).font(.type(.pageNote))
                 }
             }
             if loading, tasks.isEmpty {
-                Text("Loading tasks…").font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.vertical, 6)
+                Text("Loading tasks…").font(.type(.pageNote)).foregroundStyle(Palette.muted).padding(.vertical, 6)
             } else if loaded, tasks.isEmpty, error.isEmpty {
-                Text("No linked tasks yet.").font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.vertical, 6)
+                Text("No linked tasks yet.").font(.type(.pageNote)).foregroundStyle(Palette.muted).padding(.vertical, 6)
             }
             ForEach(tasks, id: \.id) { task in GoalSupportRow(task: task) }
             if !nextPage.isEmpty {
                 Button(loading ? "Loading…" : "More tasks") { Task { await load(page: nextPage) } }
-                    .buttonStyle(.kitLink)
+                    .buttonStyle(.pageLink)
+                    .font(.type(.pageNote))
                     .disabled(loading)
                     .padding(.top, 8)
             }
             Button {
                 app.route = Route(page: .plan)
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "calendar")
-                    Text("Arrange in Plan")
+                HStack(spacing: 9) {
+                    Image(systemName: "calendar").imageScale(.medium)
+                    Text("Arrange in Plan").font(.type(.pageText))
                 }
+                .foregroundStyle(Palette.accent)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.kitLink)
-            .padding(.top, 14)
-            Text("Everyday tasks can stay unlinked.").font(.system(size: 12)).foregroundStyle(Palette.subtle).padding(.top, 4)
+            .buttonStyle(.kitBare)
+            .padding(.top, 19)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            Text("Everyday tasks can stay unlinked.").font(.type(.pageCaption)).foregroundStyle(Palette.muted).padding(.top, 17)
         }
         .task(id: result.id) { await load(page: "") }
         .onChange(of: app.mutationRevision) { _, _ in Task { await load(page: "") } }
@@ -108,14 +158,15 @@ private struct GoalSupportRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 // feature: goals.related-tasks.complete
-                CompleteButton(task: task, busy: app.busyIds.contains(task.id), size: 17) { Task { await app.complete(task) } }
+                CompleteButton(task: task, busy: app.busyIds.contains(task.id), size: 18) { Task { await app.complete(task) } }
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 Button {
                     Task { await app.openTask(task.id) }
                 } label: {
                     Text(task.title)
-                        .font(.system(size: 13.5))
+                        .font(.type(.pageText))
                         .foregroundStyle(task.completed ? Palette.muted : Palette.fg)
                         .strikethrough(task.completed, color: Palette.subtle)
                         .lineLimit(1)
@@ -136,7 +187,7 @@ private struct GoalSupportRow: View {
                     } label: {
                         Image(systemName: "text.badge.plus")
                     }
-                    .buttonStyle(.kitIcon(size: 24))
+                    .buttonStyle(.kitIcon(size: 23))
                     .opacity(hover || adding ? 1 : 0)
                     .help("Add step")
                     .accessibilityLabel("Add step to \(task.title)")
@@ -146,10 +197,9 @@ private struct GoalSupportRow: View {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
-                .buttonStyle(.kitIcon(size: 24))
+                .buttonStyle(.kitIcon(size: 23))
                 .accessibilityLabel("Open \(task.title)")
             }
-            .padding(.vertical, 6)
             // hit-area: the hover only shows the row's Add step button; the title, the completion and the buttons take
             // the clicks themselves.
             .onHover { hover = $0 }
@@ -158,18 +208,26 @@ private struct GoalSupportRow: View {
                     expanded.toggle()
                     if !expanded { adding = false }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                            .rotationEffect(.degrees(expanded ? 0 : -90))
-                        Text(expanded ? "Steps · inherit this goal" : "Steps")
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.down").imageScale(.small).rotationEffect(.degrees(expanded ? 0 : -90))
+                        Text(expanded ? "Steps · inherit this goal" : "Steps").font(.type(.pageNote))
                     }
+                    .padding(.vertical, 5)
+                    .padding(.trailing, 7)
                 }
-                .buttonStyle(.kitLink)
-                .padding(.leading, 27)
-                .padding(.bottom, 6)
+                .buttonStyle(.pageLink)
+                .padding(.leading, 30)
+                .padding(.top, 9)
             }
-            if expanded { stepList.padding(.leading, 27).padding(.bottom, 8) }
+            if expanded {
+                stepList
+                    .padding(.leading, 19)
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
+                    .padding(.leading, 11)
+                    .padding(.top, 7)
+            }
         }
+        .padding(.vertical, 15)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
         .task(id: expanded) { if expanded, steps == nil { await loadSteps(page: "") } }
         .onChange(of: app.mutationRevision) { _, _ in if expanded { Task { await loadSteps(page: "") } } }
@@ -177,16 +235,17 @@ private struct GoalSupportRow: View {
 
     private var stepList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if steps == nil, error.isEmpty { Text("Loading steps…").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-            if !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(Palette.danger) }
-            ForEach(steps ?? [], id: \.id) { step in
-                HStack(spacing: 9) {
-                    CompleteButton(task: step, busy: app.busyIds.contains(step.id), size: 15) { Task { await app.complete(step) } }
+            if steps == nil, error.isEmpty { Text("Loading steps…").font(.type(.pageNote)).foregroundStyle(Palette.muted) }
+            if !error.isEmpty { Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger) }
+            ForEach(Array((steps ?? []).enumerated()), id: \.element.id) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    CompleteButton(task: step, busy: app.busyIds.contains(step.id), size: 18) { Task { await app.complete(step) } }
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                     Button {
                         Task { await app.openTask(step.id, previous: [task.id]) }
                     } label: {
                         Text(step.title)
-                            .font(.system(size: 13))
+                            .font(.type(.pageText))
                             .foregroundStyle(step.completed ? Palette.muted : Palette.fg)
                             .strikethrough(step.completed, color: Palette.subtle)
                             .lineLimit(1)
@@ -195,15 +254,21 @@ private struct GoalSupportRow: View {
                     }
                     .buttonStyle(.kitBare)
                     Text(step.durationMinutes > 0 ? TaskDates.minutes(step.durationMinutes) : "No estimate")
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                        .font(.type(.pageCaption)).monospacedDigit().foregroundStyle(Palette.muted)
+                        .fixedSize()
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 9)
+                .frame(minHeight: 42)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(index == (steps?.count ?? 0) - 1 ? .clear : Palette.line).frame(height: 1)
+                }
             }
             if steps?.isEmpty == true, !adding {
-                Text("No Steps. Open the task to see its Subtasks.").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                Text("No Steps. Open the task to see its Subtasks.").font(.type(.pageNote)).foregroundStyle(Palette.muted)
             }
             if !nextPage.isEmpty {
-                Button("More children") { Task { await loadSteps(page: nextPage) } }.buttonStyle(.kitLink).disabled(busy)
+                Button("More children") { Task { await loadSteps(page: nextPage) } }
+                    .buttonStyle(.pageLink).font(.type(.pageNote)).disabled(busy)
             }
             if adding {
                 HStack(spacing: 6) {
@@ -215,7 +280,7 @@ private struct GoalSupportRow: View {
                         .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
                     Button("Cancel") { closeAdding() }.buttonStyle(.kit(.quiet, small: true))
                 }
-                .padding(.top, 6)
+                .padding(.vertical, 9)
                 .onExitCommand(perform: closeAdding)
             }
         }

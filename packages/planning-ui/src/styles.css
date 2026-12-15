@@ -73,10 +73,11 @@
 .plus-root svg.lucide > * {
   vector-effect: non-scaling-stroke;
 }
+/* The title sits where Tasks' list pages put theirs: the host's planning-content padding (20px) plus 22px. */
 .plus-root {
   background: var(--plus-bg);
   min-height: 100%;
-  padding: 64px 0 120px;
+  padding: 22px 0 120px;
   width: 100%;
   max-width: 800px;
   margin: auto;

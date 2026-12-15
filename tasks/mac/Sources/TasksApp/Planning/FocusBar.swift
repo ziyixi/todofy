@@ -3,8 +3,9 @@ import TasksKit
 
 // feature: focus.timer
 // ui: focus/mini-timer
-/// The running session as a glass pill at the bottom of every page but Focus: a small ring, the step and its task,
-/// the clock, Pause or Resume, Stop, and a button that opens Focus. Reads the timer the menu bar keeps fresh.
+/// The running session as a glass pill at the bottom of every page but Focus: a small ring, the step over its status
+/// and task, the clock, Pause or Resume, Stop, Complete, and a button that opens Focus. Reads the timer the menu bar
+/// keeps fresh.
 struct FocusBar: View {
     @Environment(AppModel.self) private var app
     @State private var surfaces = NativeSurfaces.shared
@@ -28,8 +29,10 @@ struct FocusBar: View {
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(timer)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg).lineLimit(1)
-                    Text(parent.isEmpty ? (running ? "In focus" : "Paused") : parent)
-                        .font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    // The status, then the step's task (the web's "In focus · Draft the review").
+                    (Text(running ? "In focus" : "Paused").foregroundStyle(running ? Palette.accent : Palette.muted)
+                        + Text(parent.isEmpty ? "" : " · \(PlanLogic.displayedTitle(parent))").foregroundStyle(Palette.muted))
+                        .font(.system(size: 11.5)).lineLimit(1)
                 }
                 .frame(maxWidth: 220, alignment: .leading)
                 Text(Clock.duration(elapsed))
@@ -59,6 +62,23 @@ struct FocusBar: View {
                 .disabled(model.busy.contains("timer"))
                 .help("Stop and save the time")
                 .accessibilityLabel("Stop")
+                if let task = model.byId[timer.taskId] {
+                    // Complete saves the session's time and completes the step, as the web bar's check.
+                    Button {
+                        if let fresh = surfaces.timer { model.timer = fresh }
+                        Task {
+                            await model.timerCommand(.stop, taskId: task.id)
+                            _ = await app.finishTask(task, requestId: TasksConnection.requestId(), focusDay: timer.day)
+                            await model.load(week: model.week)
+                        }
+                    } label: {
+                        Image(systemName: "checkmark")
+                    }
+                    .buttonStyle(.kitIcon(size: 30))
+                    .disabled(model.busy.contains("timer"))
+                    .help("Complete")
+                    .accessibilityLabel("Complete")
+                }
                 Button {
                     app.route = Route(page: .focus)
                 } label: {
@@ -74,6 +94,11 @@ struct FocusBar: View {
             .glass(radius: 18)
             .padding(.bottom, 18)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+            // On a page that has not read the plan, one read finds the step, its task and its Complete, as the web
+            // bar's one Plan read does.
+            .task(id: timer.taskId) {
+                if model.byId[timer.taskId] == nil, !model.loading { await model.load(week: model.week) }
+            }
         }
     }
 
