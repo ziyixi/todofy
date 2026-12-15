@@ -1,0 +1,351 @@
+/**
+ * src/release-ledger.ts and src/releases-view.ts with a fake fetch: what Home asks GitHub (a changed file's blob first,
+ * else the deploy-state branch's tree at most every twenty minutes), what it keeps of the ledger (SHAs, run ids, times,
+ * codes, names and declared switch values only, never a link), the backoff while reads fail, and how the view judges
+ * each unit and the infrastructure. Synthetic repository, commits and runs.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  LEDGER_MAX_RESPONSE_BYTES,
+  LEDGER_READ_INTERVAL_MS,
+  LEDGER_STALE_MS,
+  NO_LEDGER,
+  RELEASES_CALLS_PER_TICK,
+  parseChecks,
+  parseReleases,
+  parseVariables,
+  pollLedger,
+  runIdOf,
+  storedLedger,
+  type LedgerDoc,
+  type LedgerUnit,
+} from '../src/release-ledger.ts';
+import { infraState, ledgerStatus, releasesView, unitState } from '../src/releases-view.ts';
+import type { ActionsFetch } from '../src/github-actions.ts';
+
+const NOW = Date.parse('2026-12-15T12:00:00Z');
+const MIN = 60_000;
+const HOUR = 3_600_000;
+const ENV = { GITHUB_REPOSITORY: 'example-owner/example-repo', GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' };
+const RUN = 'https://github.com/example-owner/example-repo/actions/runs';
+
+const sha = (n: number): string => n.toString(16).padStart(40, '0');
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+interface Call {
+  readonly url: string;
+  readonly init: RequestInit;
+}
+
+function fake(...answers: (() => Response)[]): { fetch: ActionsFetch; calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    fetch: (url, init) => {
+      calls.push({ url, init });
+      const answer = answers[Math.min(calls.length - 1, answers.length - 1)];
+      return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
+    },
+  };
+}
+
+/** A tree answer as GitHub gives it, with fields Home must never keep. */
+const tree = (blobs: Partial<Record<string, string>>): Record<string, unknown> => ({
+  sha: sha(900),
+  url: 'https://api.github.com/x',
+  truncated: false,
+  tree: [
+    { path: 'README.md', type: 'blob', sha: sha(901), url: 'https://api.github.com/x' },
+    ...Object.entries(blobs).map(([path, blob]) => ({ path, type: 'blob', sha: blob, size: 10, url: 'https://x' })),
+  ],
+});
+
+const CHECKS = {
+  format: 'deploy-state-v1',
+  ci: {
+    source: sha(1),
+    event: 'push',
+    conclusion: 'success',
+    finished_at: '2026-12-15T10:00:00Z',
+    run: `${RUN}/4100`,
+    deploy_jobs: { links: 'success', tasks: 'failure', watch: 'skipped', 'BAD UNIT': 'success' },
+  },
+  ci_pending: { source: sha(2), started_at: '2026-12-15T11:00:00Z', run: `${RUN}/4200` },
+  reconcile: {
+    source: sha(1),
+    event: 'workflow_run',
+    conclusion: 'failure',
+    finished_at: '2026-12-15T10:30:00Z',
+    run: `${RUN}/4300`,
+    infrastructure: 'failure',
+    comparison: 'failure',
+  },
+  infra_apply: null,
+  infra_auto_apply: {
+    source: sha(1),
+    event: 'workflow_run',
+    conclusion: 'neutral',
+    finished_at: '2026-12-15T10:40:00Z',
+    run: 'https://example.com/elsewhere',
+  },
+};
+
+const RELEASES = {
+  format: 'deploy-state-v1',
+  units: {
+    links: {
+      source: sha(1),
+      verified_at: '2026-12-15T09:55:00Z',
+      run: `${RUN}/4100/job/7`,
+      kind: 'worker',
+      versions: {},
+    },
+    tasks: { source: sha(3), verified_at: '2026-12-14T09:00:00Z', run: `${RUN}/3900`, kind: 'worker' },
+    watch: { source: sha(3), verified_at: '2026-12-14T09:00:00Z', run: `${RUN}/3900`, kind: 'worker' },
+    platform: {
+      source: sha(3),
+      verified_at: '2026-12-14T08:00:00Z',
+      run: `${RUN}/3800`,
+      kind: 'vps',
+      release: 'r-1',
+      unverified: { source: sha(1), state: 'in_progress', created_at: '2026-12-15T10:01:00Z' },
+    },
+    'kv-store': { state: 'none' },
+    private: { kind: 'private', source: sha(3), verified_at: '2026-12-14T07:00:00Z' },
+    'Not A Unit': { source: sha(1) },
+  },
+};
+
+const VARIABLES = {
+  format: 'deploy-state-v1',
+  variables: {
+    VPS_DEPLOY_ENABLED: { scope: 'repository', value: 'true', state: 'match' },
+    TODOFY_PROCESSING_PAUSED: { scope: 'repository', value: 'true', state: 'drift', expected: 'false' },
+    PLATFORM_OPS_PUBLIC_KEYS: { scope: 'repository', sha256: 'ab'.repeat(32), state: 'match' },
+    ODD_VALUE: { scope: 'repository', value: 'has spaces and /slashes', state: 'match' },
+    'lower-case': { scope: 'repository', value: 'x', state: 'match' },
+  },
+};
+
+const ledger = (overrides: Partial<LedgerDoc> = {}): LedgerDoc => ({
+  ...NO_LEDGER,
+  configured: true,
+  branch: true,
+  checked_at: NOW - MIN,
+  tree_at: NOW - MIN,
+  files: {
+    'checks.json': { listed: sha(11), read: sha(11) },
+    'releases.json': { listed: sha(12), read: sha(12) },
+    'variables.json': { listed: sha(13), read: sha(13) },
+  },
+  checks: parseChecks(CHECKS),
+  units: parseReleases(RELEASES),
+  variables: parseVariables(VARIABLES),
+  ...overrides,
+});
+
+describe('reading the ledger', () => {
+  it('reads nothing without the token, and resets the document', async () => {
+    const { fetch, calls } = fake(() => json({}));
+    const poll = await pollLedger({}, ledger(), NOW, fetch);
+    expect(poll).toEqual({ doc: NO_LEDGER, calls: 0, outcome: 'not_configured' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reads the branch's tree, then each changed file's blob, checks first, one request per tick", async () => {
+    expect(RELEASES_CALLS_PER_TICK).toBe(1);
+    const { fetch, calls } = fake(
+      () => json(tree({ 'checks.json': sha(21), 'releases.json': sha(22), 'variables.json': sha(13) })),
+      () => json(CHECKS),
+      () => json(RELEASES),
+    );
+    const start = ledger({ tree_at: NOW - LEDGER_READ_INTERVAL_MS, checks: null, units: null });
+    const first = await pollLedger(ENV, start, NOW, fetch);
+    expect(first).toMatchObject({ calls: 1, outcome: 'tree' });
+    expect(calls[0]?.url).toBe('https://api.github.com/repos/example-owner/example-repo/git/trees/deploy-state');
+    expect(calls[0]?.init.redirect).toBe('manual');
+    expect(first.doc.files['checks.json']).toEqual({ listed: sha(21), read: sha(11) });
+    expect(ledgerStatus(first.doc, NOW)).toBe('reading');
+
+    const second = await pollLedger(ENV, first.doc, NOW + 30 * MIN, fetch);
+    expect(second).toMatchObject({ calls: 1, outcome: 'checks.json' });
+    expect(calls[1]?.url).toBe(`https://api.github.com/repos/example-owner/example-repo/git/blobs/${sha(21)}`);
+    expect(new Headers(calls[1]?.init.headers).get('accept')).toBe('application/vnd.github.raw+json');
+    expect(second.doc.checks?.ci?.run_id).toBe('4100');
+
+    const third = await pollLedger(ENV, second.doc, NOW + 60 * MIN, fetch);
+    expect(third).toMatchObject({ calls: 1, outcome: 'releases.json' });
+    expect(ledgerStatus(third.doc, NOW + 60 * MIN)).toBe('ok');
+    // Every listed file read: the tree is next, once its last read is twenty minutes old.
+    const fresh = { ...third.doc, tree_at: NOW + 60 * MIN };
+    expect(await pollLedger(ENV, fresh, NOW + 70 * MIN, fetch)).toMatchObject({ calls: 0, outcome: 'fresh' });
+    expect(calls).toHaveLength(3);
+    // The answers' links and other text are never kept.
+    expect(JSON.stringify(third.doc)).not.toMatch(/https?:|example-owner|neutral|r-1|versions/);
+  });
+
+  it('says the branch is missing on a 404, and reads it again later', async () => {
+    const { fetch } = fake(() => json({ message: 'Not Found' }, 404));
+    const poll = await pollLedger(ENV, { ...NO_LEDGER, configured: true }, NOW, fetch);
+    expect(poll).toMatchObject({ calls: 1, outcome: 'missing' });
+    expect(poll.doc.branch).toBe(false);
+    expect(ledgerStatus(poll.doc, NOW)).toBe('missing');
+    expect(await pollLedger(ENV, poll.doc, NOW + LEDGER_READ_INTERVAL_MS - 1, fetch)).toMatchObject({ calls: 0 });
+    expect(await pollLedger(ENV, poll.doc, NOW + LEDGER_READ_INTERVAL_MS, fetch)).toMatchObject({ calls: 1 });
+  });
+
+  it('backs off while reads fail, keeps what it read, and turns unavailable after two failures', async () => {
+    const { fetch } = fake(() => new Response('{"message":"x","documentation_url":"https://x"}', { status: 502 }));
+    const start = ledger({ tree_at: null });
+    const first = await pollLedger(ENV, start, NOW, fetch);
+    expect(first).toMatchObject({ calls: 1, outcome: 'http_502' });
+    expect(first.doc.units).toEqual(start.units);
+    expect(first.doc.next_read_at).toBe(NOW + 30 * MIN);
+    expect(await pollLedger(ENV, first.doc, NOW + 29 * MIN, fetch)).toMatchObject({ calls: 0, outcome: 'backoff' });
+    const second = await pollLedger(ENV, first.doc, NOW + 30 * MIN, fetch);
+    expect(second.doc.next_read_at).toBe(NOW + 90 * MIN);
+    expect(ledgerStatus(second.doc, NOW + 30 * MIN)).toBe('unavailable');
+  });
+
+  it('refuses an answer that is too large or not the file it should be', async () => {
+    const big = () =>
+      new Response('x', { status: 200, headers: { 'content-length': String(LEDGER_MAX_RESPONSE_BYTES + 1) } });
+    const changed = ledger({ files: { ...ledger().files, 'checks.json': { listed: sha(31), read: sha(11) } } });
+    expect(await pollLedger(ENV, changed, NOW, fake(big).fetch)).toMatchObject({ outcome: 'too_large' });
+    const wrong = await pollLedger(ENV, changed, NOW, fake(() => json({ format: 'other' })).fetch);
+    expect(wrong).toMatchObject({ outcome: 'invalid_file' });
+    expect(wrong.doc.files['checks.json'].read).toBe(sha(11));
+  });
+
+  it('reads a stored document of another version as none', () => {
+    expect(storedLedger({ version: 2 })).toEqual(NO_LEDGER);
+    expect(storedLedger(null)).toEqual(NO_LEDGER);
+    expect(storedLedger(ledger())).toEqual(ledger());
+  });
+});
+
+describe('what is kept of the files', () => {
+  it('keeps a run id from a run or job link, never the link', () => {
+    expect(runIdOf(`${RUN}/4100`)).toBe('4100');
+    expect(runIdOf(`${RUN}/4100/job/7`)).toBe('4100');
+    expect(runIdOf('https://example.com/actions/runs/4100')).toBeNull();
+    expect(runIdOf(4100)).toBeNull();
+  });
+
+  it('keeps known units and variables by their name shapes, and declared values only', () => {
+    const units = parseReleases(RELEASES);
+    expect(Object.keys(units ?? {})).toEqual(['kv-store', 'links', 'platform', 'private', 'tasks', 'watch']);
+    expect(units?.['kv-store']).toEqual({
+      kind: 'unknown',
+      source: null,
+      verified_at: null,
+      run_id: null,
+      unverified: null,
+    });
+    expect(units?.platform?.unverified).toEqual({
+      source: sha(1),
+      state: 'in_progress',
+      at: Date.parse('2026-12-15T10:01:00Z'),
+    });
+    const variables = parseVariables(VARIABLES);
+    expect(Object.keys(variables ?? {})).toEqual([
+      'ODD_VALUE',
+      'PLATFORM_OPS_PUBLIC_KEYS',
+      'TODOFY_PROCESSING_PAUSED',
+      'VPS_DEPLOY_ENABLED',
+    ]);
+    expect(variables?.ODD_VALUE?.value).toBeNull();
+    expect(variables?.PLATFORM_OPS_PUBLIC_KEYS).toEqual({
+      drift: false,
+      value: null,
+      expected: null,
+      digest_only: true,
+    });
+    expect(variables?.TODOFY_PROCESSING_PAUSED).toEqual({
+      drift: true,
+      value: 'true',
+      expected: 'false',
+      digest_only: false,
+    });
+    expect(parseChecks(CHECKS)?.ci?.deploy_jobs).toEqual({ links: 'success', tasks: 'failure', watch: 'skipped' });
+    expect(parseChecks(CHECKS)?.infra_auto_apply).toEqual({
+      source: sha(1),
+      conclusion: 'other',
+      at: Date.parse('2026-12-15T10:40:00Z'),
+      run_id: null,
+    });
+  });
+});
+
+describe('the view', () => {
+  const ci = parseChecks(CHECKS)?.ci ?? null;
+  const unit = (overrides: Partial<LedgerUnit>): LedgerUnit => ({
+    kind: 'worker',
+    source: sha(3),
+    verified_at: NOW - HOUR,
+    run_id: '1',
+    unverified: null,
+    ...overrides,
+  });
+
+  it("judges each unit against main's newest decided CI run", () => {
+    const ciAt = Date.parse('2026-12-15T10:00:00Z');
+    expect(unitState('tasks', unit({}), ci)).toEqual({ state: 'stuck', since: ciAt });
+    // A failed deploy job after a verified release of that commit: it runs what main asks.
+    expect(unitState('tasks', unit({ source: sha(1) }), ci)).toEqual({ state: 'in_sync', since: null });
+    expect(unitState('links', unit({ source: sha(1) }), ci)).toEqual({ state: 'in_sync', since: null });
+    // The deploy job succeeded, the ledger still names the older release.
+    expect(unitState('links', unit({}), ci)).toEqual({ state: 'converging', since: ciAt });
+    // Not selected by the run: it keeps its release.
+    expect(unitState('watch', unit({}), ci)).toEqual({ state: 'in_sync', since: null });
+    const receipt = { source: sha(1), at: NOW - MIN };
+    expect(unitState('platform', unit({ unverified: { ...receipt, state: 'in_progress' } }), ci)).toEqual({
+      state: 'converging',
+      since: NOW - MIN,
+    });
+    expect(unitState('platform', unit({ unverified: { ...receipt, state: 'failed' } }), ci)).toEqual({
+      state: 'stuck',
+      since: NOW - MIN,
+    });
+    expect(unitState('kv-store', unit({ source: null, verified_at: null }), ci)).toEqual({
+      state: 'unknown',
+      since: null,
+    });
+    expect(unitState('tasks', unit({}), null)).toEqual({ state: 'in_sync', since: null });
+  });
+
+  it('tells drift from a reconcile that reached no verdict', () => {
+    const doc = ledger();
+    expect(infraState(doc).state).toBe('no_verdict');
+    const judged = (infrastructure: 'success' | 'failure', comparison: 'success' | 'failure') =>
+      infraState(
+        ledger({ checks: parseChecks({ ...CHECKS, reconcile: { ...CHECKS.reconcile, infrastructure, comparison } }) }),
+      ).state;
+    expect(judged('failure', 'success')).toBe('drift');
+    expect(judged('success', 'success')).toBe('in_sync');
+    expect(infraState({ ...doc, checks: null }).state).toBe('unknown');
+  });
+
+  it('lists stuck units first and drifted switches first, with the repository for links', () => {
+    const view = releasesView(ledger(), 'example-owner/example-repo', NOW);
+    expect(view.ledger).toEqual({
+      status: 'ok',
+      checked_at: '2026-12-15T11:59:00.000Z',
+      repository_url: 'https://github.com/example-owner/example-repo',
+    });
+    expect(view.units.map((row) => `${row.unit}:${row.state}`)).toEqual([
+      'tasks:stuck',
+      'platform:converging',
+      'kv-store:unknown',
+      'links:in_sync',
+      'private:in_sync',
+      'watch:in_sync',
+    ]);
+    expect(view.ci).toMatchObject({ run_id: '4100', selected: 2, released: 1 });
+    expect(view.ci_pending).toEqual({ source: sha(2), started_at: '2026-12-15T11:00:00.000Z', run_id: '4200' });
+    expect(view.switches[0]).toMatchObject({ name: 'TODOFY_PROCESSING_PAUSED', drift: true });
+    expect(ledgerStatus(ledger(), NOW + LEDGER_STALE_MS + MIN)).toBe('unavailable');
+    expect(releasesView({ ...NO_LEDGER }, null, NOW).ledger.status).toBe('not_configured');
+  });
+});

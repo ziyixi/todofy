@@ -73,10 +73,11 @@ class DeployStateWorkflow(unittest.TestCase):
         [step] = [step for step in self.jobs[job]["steps"] if "run" in step]
         return step
 
-    def test_runs_after_main_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
+    def test_runs_after_main_releases_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
         on = self.data["on"]
         self.assertEqual(
-            on["workflow_run"]["workflows"], ["Personal cloud reconcile", "Infra apply", "Infra auto apply"]
+            on["workflow_run"]["workflows"],
+            ["CI and deploy", "Private lane", "Personal cloud reconcile", "Infra apply", "Infra auto apply"],
         )
         self.assertEqual(on["workflow_run"]["branches"], ["main"])
         self.assertIn("schedule", on)

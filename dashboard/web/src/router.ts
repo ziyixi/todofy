@@ -1,6 +1,6 @@
 /**
- * Hash routes of the six tabs (docs/design.md "Home's pages"; DESIGN 4.10): 首页、事项、应用 (and one page per app)、用量、
- * 备份、流程. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * Hash routes of the seven tabs (docs/design.md "Home's pages"; DESIGN 4.10): 首页、事项、应用 (and one page per app)、
+ * 发布、用量、备份、流程. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
@@ -11,6 +11,7 @@ export type Route =
   | { readonly view: 'home' }
   | { readonly view: 'items'; readonly item?: string; readonly state?: string }
   | { readonly view: 'apps'; readonly app?: string }
+  | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
@@ -20,13 +21,14 @@ export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age) and whose badge it carries: 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项 and the list of apps show the home view's, 备份 the
- * ops view's.
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps and 发布 show the home view's,
+ * 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   home: 'home',
   items: 'home',
   apps: 'ops',
+  releases: 'home',
   usage: 'cloudflare',
   backups: 'ops',
   flows: 'flows',
@@ -94,6 +96,7 @@ export function parseHash(hash: string): Route {
     return app === undefined ? { view: 'apps' } : { view: 'apps', app };
   }
   if (view === 'backups') return { view: 'backups' };
+  if (view === 'releases') return { view: 'releases' };
   if (view === 'items') return itemsRoute(rest);
   return { view: 'home' };
 }
@@ -112,6 +115,8 @@ export function routeHash(route: Route): string {
       return route.script === undefined ? '#/usage' : `#/usage/worker/${route.script}`;
     case 'backups':
       return '#/backups';
+    case 'releases':
+      return '#/releases';
     case 'flows':
       if (route.flow === undefined) return '#/flows';
       return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`;

@@ -5,6 +5,7 @@ import {
   House,
   Inbox,
   LayoutGrid,
+  Rocket,
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
@@ -20,13 +21,14 @@ export interface Tab {
 }
 
 /**
- * The six tabs (DESIGN 4.10; docs/design.md "Home's pages"): a row under the title from 720 px; on a phone a bottom bar
- * of 首页、事项、应用 and 更多, which opens 用量、备份、流程.
+ * The seven tabs (DESIGN 4.10; docs/design.md "Home's pages"): a row under the title from 720 px; on a phone a bottom
+ * bar of 首页、事项、应用 and 更多, which opens 发布、用量、备份、流程.
  */
 export const TABS: readonly Tab[] = [
   { view: 'home', label: '首页', icon: House, phone: 'bar' },
   { view: 'items', label: '事项', icon: Inbox, phone: 'bar' },
   { view: 'apps', label: '应用', icon: LayoutGrid, phone: 'bar' },
+  { view: 'releases', label: '发布', icon: Rocket, phone: 'more' },
   { view: 'usage', label: '用量', icon: ChartColumn, phone: 'more' },
   { view: 'backups', label: '备份', icon: DatabaseBackup, phone: 'more' },
   { view: 'flows', label: '流程', icon: Workflow, phone: 'more' },
@@ -50,7 +52,7 @@ function Badge({ count }: { count: number }) {
 const badgeText = (count: number) => (count > 0 ? `，${String(count)} 项需关注` : '');
 
 /**
- * What 更多's slot in the phone's bar shows: 更多 with the three's counts summed; on one of the three that tab itself
+ * What 更多's slot in the phone's bar shows: 更多 with the four's counts summed; on one of the four that tab itself
  * (its icon, its name and only its own count), so the slot never carries another tab's count under its name.
  */
 export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>): { tab: Tab | null; count: number } {
@@ -63,7 +65,7 @@ export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>
 
 /**
  * The views' tabs. Every tab is a link in one row; on a phone CSS keeps the bar's three and shows 更多 instead of the
- * other three, whose menu lists them (a disclosure: Escape or a choice closes it and focus returns to 更多). Opened from
+ * other four, whose menu lists them (a disclosure: Escape or a choice closes it and focus returns to 更多). Opened from
  * the keyboard, focus moves into the menu; opened by a tap or a click, it stays on 更多 (no ring on a choice not made).
  */
 export function TabBar({ current, badges }: { current: TabId; badges: Readonly<Record<TabId, number>> }) {

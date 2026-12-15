@@ -6,7 +6,7 @@ import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } fr
 const views = (paths: string[]) => paths.filter((path) => !path.startsWith(PATHS.registry));
 
 describe('page shell', () => {
-  it('starts on 首页 with six tabs, the registry, the inbox and only the visible view', async () => {
+  it('starts on 首页 with seven tabs, the registry, the inbox and only the visible view', async () => {
     freezeClock();
     const calls = serve(healthy());
     renderApp();
@@ -18,6 +18,7 @@ describe('page shell', () => {
       '#/',
       '#/items',
       '#/apps',
+      '#/releases',
       '#/usage',
       '#/backups',
       '#/flows',
@@ -26,6 +27,7 @@ describe('page shell', () => {
       '首页',
       '事项',
       '应用',
+      '发布',
       '用量',
       '备份',
       '流程',
@@ -33,7 +35,7 @@ describe('page shell', () => {
     expect(within(nav).getByRole('link', { name: '首页' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: '流程' })).not.toHaveAttribute('aria-current');
     // A phone's bottom bar: 首页、事项、应用 and 更多 (components/TabBar.test.tsx).
-    expect(within(nav).getByRole('button', { name: '更多：用量、备份、流程' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '更多：发布、用量、备份、流程' })).toBeInTheDocument();
 
     await waitFor(() =>
       expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.inbox, PATHS.registry]),
@@ -114,7 +116,7 @@ describe('page shell', () => {
     const nav = await screen.findByRole('navigation', { name: '视图' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: '流程，1 项需关注' })).toBeInTheDocument());
     // On a phone 流程 sits under 更多, which carries its count.
-    expect(within(nav).getByRole('button', { name: '更多：用量、备份、流程，1 项需关注' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '更多：发布、用量、备份、流程，1 项需关注' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: '首页' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: '用量' })).toBeInTheDocument();
   });
@@ -191,14 +193,14 @@ describe('page shell', () => {
     expect(within(apps).getByRole('link', { name: '网页监视' }).getAttribute('href')).toMatch(/^https:\/\/watch\./);
   });
 
-  it('takes the keyboard from the skip link through the app switcher, the six tabs and 更多 to 刷新, then into the page', async () => {
+  it('takes the keyboard from the skip link through the app switcher, the seven tabs and 更多 to 刷新, then into the page', async () => {
     freezeClock();
     serve(healthy());
     renderApp();
     await screen.findByRole('link', { name: /^邮件 › 收件：/ });
     const user = userEvent.setup();
     const order: string[] = [];
-    for (let n = 0; n < 10; n++) {
+    for (let n = 0; n < 11; n++) {
       await user.tab();
       const node = document.activeElement as HTMLElement;
       order.push(
@@ -214,10 +216,11 @@ describe('page shell', () => {
       '首页',
       '事项',
       '应用',
+      '发布',
       '用量',
       '备份',
       '流程',
-      '更多：用量、备份、流程',
+      '更多：发布、用量、备份、流程',
       '刷新',
     ]);
   });

@@ -20,7 +20,7 @@ locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 
 | I want to | Use |
@@ -600,8 +600,9 @@ the k3s manifests for the VPS, the app manifests, and `config/github-variables.t
 deploy reads. Observed state is the orphan branch `deploy-state`, which only
 [Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
 each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the private
-application's newest release commit, `main`'s newest CI, reconcile, Infra apply and Infra auto apply results, and each variable's live
-value (a SHA-256 for keys). A record that changes nothing commits nothing, so the branch's history is the history of what
+application's newest release commit, `main`'s newest CI (with each unit's deploy job) and any newer CI still running,
+reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
+tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
 ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
 written by a bot, since its protection needs a green `CI gate` for every commit.
 

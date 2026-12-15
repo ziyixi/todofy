@@ -21,6 +21,7 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "releases-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -33,6 +34,7 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "releases-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -45,6 +47,7 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "releases-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -141,6 +144,7 @@ js_library(
     srcs = [
         "fixtures.ts",
         "ops-fixtures.ts",
+        "releases-fixtures.ts",
     ],
 )
 

@@ -197,7 +197,34 @@ class Checks(unittest.TestCase):
     def test_main_runs_that_decided(self):
         run = {"head_sha": A, "event": "push", "updated_at": "t", "html_url": "https://run"}
         api = FakeApi(
-            self.runs("ci.yml", "completed", [run | {"conclusion": "cancelled"}, run | {"conclusion": "success"}])
+            self.runs(
+                "ci.yml",
+                "completed",
+                [run | {"conclusion": "cancelled", "id": 9}, run | {"conclusion": "success", "id": 8}],
+            )
+            | {
+                f"{BASE}/actions/runs/8/jobs?per_page=100": {
+                    "jobs": [
+                        {"name": "Changes", "conclusion": "success"},
+                        {"name": "tasks deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
+                        {"name": "tasks deploy / tasks production release", "conclusion": "success"},
+                        {"name": "Model Router deploy / model-router production release", "conclusion": "failure"},
+                        {"name": "Model Router deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
+                        {"name": "KV store deploy", "conclusion": "skipped"},
+                        {"name": "VPS deploy", "conclusion": "success"},
+                        {"name": "Dashboard deploy", "conclusion": None},
+                        {"name": "Elsewhere deploy", "conclusion": "success"},
+                        {"name": "VPS deploy bundle", "conclusion": "success"},
+                    ]
+                },
+                f"{BASE}/actions/workflows/ci.yml/runs?branch=main&per_page={state.PENDING_PAGE}": {
+                    "workflow_runs": [
+                        {"id": 11, "status": "in_progress", "head_sha": C, "run_started_at": "s", "html_url": "u"},
+                        {"id": 10, "status": "queued", "head_sha": B},
+                        {"id": 9, "status": "completed", "conclusion": "cancelled"},
+                    ]
+                },
+            }
             | self.runs(
                 "personal-cloud-reconcile.yml",
                 "completed",
@@ -227,8 +254,15 @@ class Checks(unittest.TestCase):
                 [run | {"conclusion": "cancelled", "id": 4}, run | {"conclusion": "failure", "id": 5, "head_sha": B}],
             )
         )
-        found = state.checks(api, REPO)
+        known = {"tasks", "model-router", "kv-store", "platform", "dashboard"}
+        found = state.checks(api, REPO, known)
         self.assertEqual(found["ci"]["conclusion"], "success")
+        # A unit's most telling job: a failed release beats its skipped receipt-only variant; other names are no unit.
+        self.assertEqual(
+            found["ci"]["deploy_jobs"],
+            {"kv-store": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
+        )
+        self.assertEqual(found["ci_pending"], {"source": C, "started_at": "s", "run": "u"})
         self.assertEqual(found["reconcile"]["source"], B)
         self.assertEqual(found["reconcile"]["infrastructure"], "failure")
         self.assertEqual(found["reconcile"]["comparison"], "success")

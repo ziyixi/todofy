@@ -382,6 +382,12 @@ export const CHANGES_CALLS_PER_TICK = 1;
  * (main's top level or one app directory's), and only once its last read is six hours old. Counted in outboundPerTick().
  */
 export const LAYOUT_CALLS_PER_TICK = 1;
+/**
+ * The production ledger on the deploy-state branch (release-ledger.ts): at most this many REST requests per tick, one
+ * ledger file whose blob changed, else the branch's tree once its last read is twenty minutes old. Counted in
+ * outboundPerTick().
+ */
+export const RELEASES_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

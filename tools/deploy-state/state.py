@@ -46,6 +46,12 @@ RUN_PAGE = 20  # a workflow's newest runs on main read per lookup
 RECONCILE_PAGE = 50
 JOB_READS = 8
 INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Require resolved infrastructure drift"
+PENDING_PAGE = 5  # main's newest CI runs read for one still running
+# A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
+DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
+JOB_UNITS = {"vps": "platform"}  # the job names that are not their unit's own
+# Of a unit's jobs in one run (a reusable workflow's receipt-only and release variants), the one that says most.
+JOB_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
@@ -57,7 +63,8 @@ The observed production state of this repository, written only by the Deploy sta
 runs. Each commit is one change of what runs; nothing else writes here and nothing is built from here.
 
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
-- `checks.json`: main's newest finished CI, reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
+- `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
+  and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
   `config/github-variables.toml`.
 """
@@ -265,9 +272,36 @@ def _runs(api: Reader, repository: str, workflow: str, status: str, page: int = 
     return _list(api, path, "workflow_runs")
 
 
-def checks(api: Reader, repository: str) -> dict:
-    """main's newest decided CI run, the newest reconcile that judged infrastructure drift, the newest Infra apply and
-    the newest decided Infra auto apply run."""
+def deploy_jobs(api: Reader, repository: str, run: dict, known: set[str]) -> dict[str, str]:
+    """Each release unit's deploy job conclusion in one CI run (skipped: the run did not release it)."""
+    jobs = _list(api, f"/repos/{repository}/actions/runs/{run.get('id')}/jobs?per_page=100", "jobs")
+    found: dict[str, str] = {}
+    for job in jobs:
+        match = DEPLOY_JOB.fullmatch(str(job.get("name", "")))
+        conclusion = job.get("conclusion")
+        if match is None or conclusion not in JOB_RANK:
+            continue
+        unit = match["unit"].lower().replace(" ", "-")
+        unit = JOB_UNITS.get(unit, unit)
+        current = found.get(unit)
+        if unit in known and (current is None or JOB_RANK.index(conclusion) < JOB_RANK.index(current)):
+            found[unit] = conclusion
+    return dict(sorted(found.items()))
+
+
+def pending_ci(api: Reader, repository: str, decided: dict | None) -> dict | None:
+    """main's newest CI run still running that is newer than the newest decided one: what is converging now."""
+    path = f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&per_page={PENDING_PAGE}"
+    newest = (decided or {}).get("id", 0)
+    for run in _list(api, path, "workflow_runs"):
+        if run.get("status") != "completed" and isinstance(run.get("id"), int) and run["id"] > newest:
+            return {"source": run.get("head_sha"), "started_at": run.get("run_started_at"), "run": run.get("html_url")}
+    return None
+
+
+def checks(api: Reader, repository: str, known: set[str] | None = None) -> dict:
+    """main's newest decided CI run (and each release unit's deploy job in it), a newer one still running, the newest
+    reconcile that judged infrastructure drift, the newest Infra apply and the newest decided Infra auto apply run."""
     decided = {"success", "failure"}
     ci = next((run for run in _runs(api, repository, "ci.yml", "completed") if run.get("conclusion") in decided), None)
     reconcile = None
@@ -294,7 +328,8 @@ def checks(api: Reader, repository: str) -> dict:
     automatic = next((run for run in auto if run.get("conclusion") in decided), None)
     return {
         "format": FORMAT,
-        "ci": _run(ci) if ci else None,
+        "ci": _run(ci) | {"deploy_jobs": deploy_jobs(api, repository, ci, known or set())} if ci else None,
+        "ci_pending": pending_ci(api, repository, ci),
         "reconcile": reconcile,
         "infra_apply": _run(applied) if applied else None,
         "infra_auto_apply": _run(automatic) if automatic else None,
@@ -411,8 +446,9 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
         if arguments.publish and not arguments.variables:
             raise StateError("PUBLISH_NEEDS_VARIABLES")
         api = Api("github", environ.get("GITHUB_TOKEN", ""))
-        files = {"README.md": README, "releases.json": render(releases(api, repository))}
-        files["checks.json"] = render(checks(api, repository))
+        found = releases(api, repository)
+        files = {"README.md": README, "releases.json": render(found)}
+        files["checks.json"] = render(checks(api, repository, set(found["units"])))
         drift = None
         if arguments.variables:
             records, drift = observe_variables(load_declared(), environ, datetime.now(UTC))

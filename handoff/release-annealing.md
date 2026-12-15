@@ -1,4 +1,4 @@
-# Apply a merged infrastructure change without a dispatch
+# Apply merged infrastructure changes on their own and show production beside main in Home
 
 Branch: claude/project-thread-lzewz1
 Status: in-progress
@@ -29,13 +29,29 @@ Updated: 2026-12-15
   started, so the reconcile check after an automatic apply clears `actions_reconcile_failed`. The private ops policy
   gives both codes R-home-32 (the private submodule's pin).
 
+- Home 发布 tab (`#/releases`, read-only, no buttons): `dashboard.ui.v1` `GetReleasesView`
+  (`proto/dashboard/ui/v1/releases_view.proto`). The tick reads the `deploy-state` branch with one GitHub call
+  (`RELEASES_CALLS_PER_TICK`, budget 50 + 8 private reserve of 60): the tree every 20 minutes, then each changed file's
+  blob, checks.json first (`dashboard/worker/src/release-ledger.ts`); only safe fields are kept. `releases-view.ts`
+  judges each unit 一致 / 收敛中 / 卡住 / 未核验 from its receipt against main's newest decided CI and that CI's deploy job
+  for the unit, and infrastructure from the reconcile verdict; the page shows the pipeline of the newest commit, units,
+  infrastructure, switches (drifted first) and a timeline (`dashboard/web/src/views/ReleasesView.tsx`). Design
+  `dashboard/docs/design.md` §4.4 and §19. `ui_check.json` has the page and a synthetic answer.
+- Ledger fields for it: `checks.json` `ci.deploy_jobs` (each unit's deploy job conclusion in that run) and
+  `ci_pending` (a newer CI on main still running). Deploy state now also runs after each CI and private lane run on
+  `main`, so the page follows a release within minutes instead of at the next reconcile or six-hourly run.
+
 ## Remaining
 
 - After merge: the first reconcile run that finds drift shows the selection line `INFRA_AUTO ...` and, for a plan that
   removes nothing, `apply: done` and a reconcile check that passes; Home's two new codes appear only on a failure.
+- After merge: Home reaches production through the private lane; its 发布 tab shows the ledger `ok` (not `missing`)
+  within about 20 minutes once the `deploy-state` branch exists, and each unit's state matches main's newest CI.
 
 ## Evidence
 
 - Local: the two Python test modules above and `infra/tests` (`test_platform_export` needs the Bazel HPKE tool and
   fails the same without this change); ruff, mypy (tools/config/mypy.ini), actionlint and zizmor (pedantic) clean;
-  `tools/deploy-state` tests; Home worker vitest (856 tests), web label tests, tsc and eslint.
+  `tools/deploy-state` tests; Home worker vitest (867 tests) and web vitest (330 tests), tsc and eslint for both, buf
+  lint and format for the new proto, `.github/scripts/test_ui_check_coverage.py` and `test_deploy_state_workflow.py`.
+  Bazel targets were not run locally; branch CI runs them.

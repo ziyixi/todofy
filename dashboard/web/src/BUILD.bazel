@@ -53,6 +53,7 @@ COMMON_TEST_DEPS = [
     ":src__lib__ops-labels",
     ":src__lib__passkey",
     ":src__lib__registry",
+    ":src__lib__releases",
     ":src__lib__url",
     ":src__router",
     ":src__views__AppsView",
@@ -61,6 +62,7 @@ COMMON_TEST_DEPS = [
     ":src__views__FlowsView",
     ":src__views__HomeView",
     ":src__views__ItemsView",
+    ":src__views__ReleasesView",
     "//dashboard/web:node_modules/@tanstack/react-query",
     "//dashboard/web:node_modules/@testing-library/jest-dom",
     "//dashboard/web:node_modules/@testing-library/react",
@@ -158,6 +160,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__lib__ops-labels",
     ":src__lib__passkey",
     ":src__lib__registry",
+    ":src__lib__releases",
     ":src__lib__url",
     ":src__router",
     ":src__views__AppsView",
@@ -166,6 +169,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__views__FlowsView",
     ":src__views__HomeView",
     ":src__views__ItemsView",
+    ":src__views__ReleasesView",
     "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
     "//contracts:ops-v1/fixtures/GuardState/shed-mail-hero.json_data",
     "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
@@ -258,6 +262,7 @@ copied_source_files(
         "lib/passkey.test.ts",
         "lib/passkey.ts",
         "lib/registry.ts",
+        "lib/releases.ts",
         "lib/url.ts",
         "main.tsx",
         "refresh.test.tsx",
@@ -277,6 +282,8 @@ copied_source_files(
         "views/HomeView.tsx",
         "views/ItemsView.test.tsx",
         "views/ItemsView.tsx",
+        "views/ReleasesView.test.tsx",
+        "views/ReleasesView.tsx",
     ] + ["//dashboard/web/src/test:typecheck_project_srcs"],
 )
 
@@ -805,6 +812,31 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__lib__releases",
+    srcs = [":lib/releases.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__lib__registry",
+        ":src__lib__url",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__ReleasesView",
+    srcs = [":views/ReleasesView.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__components__ui",
+        ":src__lib__format",
+        ":src__lib__registry",
+        ":src__lib__releases",
+        "//dashboard/web:node_modules/react",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__views__BackupsView",
     srcs = [":views/BackupsView.tsx"],
     deps = [
@@ -859,6 +891,7 @@ ts_source_library(
         ":src__views__FlowsView",
         ":src__views__HomeView",
         ":src__views__ItemsView",
+        ":src__views__ReleasesView",
         "//dashboard/web:node_modules/@ziyixi/ui-shell",
         "//dashboard/web:node_modules/lucide-react",
         "//dashboard/web:node_modules/react",
@@ -1084,6 +1117,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":views/BackupsView.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__views__ReleasesView_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":views/ReleasesView.test.tsx"],
     deps = COMMON_TEST_DEPS,
 )
 
