@@ -3,6 +3,7 @@ import { ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError } from '../api';
 import { dateLabel, todayDate } from '../dates';
+import { ConfirmCard } from './ConfirmCard';
 import { Dialog } from './Dialog';
 import DescriptionMarkdown from './DescriptionMarkdown';
 
@@ -143,22 +144,16 @@ export function GoalProgress({
       )}
       {deleting && (
         // surface: confirm.delete-progress
-        <Dialog title="Delete progress note?" onClose={() => setDeleting(undefined)}>
-          <p className="goal-muted">This removes the note and its evidence link.</p>
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
-          <footer className="goal-form-actions">
-            <button className="secondary-button" disabled={busy} onClick={() => setDeleting(undefined)}>
-              Cancel
-            </button>
-            <button className="danger-button" disabled={busy} onClick={() => void remove()}>
-              {busy ? 'Deleting…' : 'Delete note'}
-            </button>
-          </footer>
-        </Dialog>
+        <ConfirmCard
+          title="Delete progress note?"
+          remove={busy ? 'Deleting…' : 'Delete note'}
+          busy={busy}
+          error={error}
+          onKeep={() => setDeleting(undefined)}
+          onRemove={() => void remove()}
+        >
+          This removes the note and its evidence link.
+        </ConfirmCard>
       )}
     </section>
   );

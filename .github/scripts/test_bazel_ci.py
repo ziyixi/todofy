@@ -86,6 +86,7 @@ class BazelCI(unittest.TestCase):
                 "checks",
                 "artifacts",
                 "private",
+                "private-order",
             },
         )
         script = gate["steps"][0]["run"]
@@ -138,6 +139,33 @@ class BazelCI(unittest.TestCase):
             ).returncode,
             0,
         )
+        # The Private order run counts only when the preparation required it; then only its success passes.
+        for required, result, expected in (
+            ("true", "success", 0),
+            ("true", "failure", 1),
+            ("true", "cancelled", 1),
+            ("true", "skipped", 1),
+            ("false", "skipped", 0),
+            ("", "skipped", 0),
+        ):
+            with self.subTest(order=required, result=result):
+                environment = {
+                    **os.environ,
+                    "CHANGES": "success",
+                    "PRIVATE_PREP": "success",
+                    "CHECKS": "success",
+                    "ARTIFACTS": "success",
+                    "HAS_CHECKS": "true",
+                    "HAS_ARTIFACTS": "true",
+                    "PRIVATE": "success",
+                    "HAS_PRIVATE": "true",
+                    "PRIVATE_ORDER": result,
+                    "HAS_PRIVATE_ORDER": required,
+                    "REUSE_SCOPE": "none",
+                    "REUSE_RUN": "",
+                }
+                completed = subprocess.run(["bash", "-e", "-c", script], env=environment, check=False)
+                self.assertEqual(completed.returncode, expected)
         self.assertNotEqual(
             subprocess.run(
                 ["bash", "-e", "-c", script],
@@ -274,7 +302,7 @@ class BazelCI(unittest.TestCase):
         )
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private"},
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
         )
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
@@ -838,7 +866,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         self.assertEqual(self.jobs["gate"]["if"], "always()")
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private"},
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
         )
 
     def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
@@ -1087,7 +1115,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         private check, and so the gate, fails until the private change has landed; a main run or a dispatch never
         waits for that job."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        branch_push = "github.event_name == 'push' && github.ref != 'refs/heads/main'"
+        branch_push = "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order"
         pin = workflow["jobs"]["pin"]
         self.assertEqual(pin["if"], branch_push)
         self.assertNotIn("needs", pin)
@@ -1841,7 +1869,8 @@ exec "$SYNTHETIC_GIT" "$@"
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         sharded = "${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}"
-        artifact = "private-target-index-${{ github.sha }}"
+        # The order run (order: true) runs in the same workflow run as the branch's own, under its own name.
+        artifact = "private-target-index-${{ github.sha }}${{ inputs.order && '-order' || '' }}"
         transfers = [
             (job, step)
             for job, body in workflow["jobs"].items()
@@ -2226,7 +2255,8 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(len(matching), 1)
         index = matching[0]
         step = steps[index]
-        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
+        # The order run checks the merge base's tree, not the branch's change, so it skips the gate.
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order")
         self.assertEqual(
             step["env"],
             {
@@ -2411,75 +2441,133 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertIn("ops-policy.mjs --check", logged[3])
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 
-    def test_private_check_holds_the_pinned_policy_to_the_merge_base_home(self):
-        """Parser first, then policy: right after the policy gate, on branch pushes only, the pinned revision's own
-        check runs with the run's base and the repository cache and no other input; a revision without it is skipped,
-        and its verdict passes through."""
-        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
-        names = [step.get("name") for step in steps]
-        name = "Check the compiled ops policy with the merge base's Home"
-        self.assertEqual(names.count(name), 1)
-        index = names.index(name)
-        step = steps[index]
-        self.assertEqual(index, names.index("Check the compiled ops policy with Home's parser and registry") + 1)
+    def test_the_order_run_checks_the_pin_with_the_merge_base_public_files(self):
+        """The public half first: a branch push that moves the gitlink and changes public files also runs the private
+        check with `order: true`, which the gate requires. Each of its jobs puts the merge base's tree in place right
+        after its checkouts, the planner names the branch's commit, and the jobs that judge the branch's own change
+        skip. The ops-only order step is gone: the order run's own policy gate checks the base's Home."""
+        prep = self.jobs["private-prep"]
+        names = [step.get("name") for step in prep["steps"]]
+        decide = prep["steps"][names.index("Decide whether the pin needs the merge base's public files check")]
         self.assertEqual(
-            step["if"], "${{ !inputs.verified && github.event_name == 'push' && github.ref != 'refs/heads/main' }}"
+            prep["steps"].index(decide), names.index("Resolve cumulative base and same-SHA verification") + 1
         )
-        self.assertEqual(step["env"], {"BASE_SHA": "${{ inputs.base }}"})
-        for key in ("with", "uses", "shell", "continue-on-error"):
-            self.assertNotIn(key, step)
-        self.assertNotIn("${{", step["run"])
-        command = (
-            'python3 private/ops/check_order.py --parent . --base "$BASE_SHA" '
-            '"--bazel-arg=--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"'
+        self.assertEqual(decide["id"], "order")
+        self.assertEqual(decide["env"], {"BASE_SHA": "${{ steps.baseline.outputs.base }}"})
+        self.assertEqual(
+            decide["run"].strip(),
+            'python3 tools/bazel/ci/private_order.py required --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"',
         )
-        self.assertEqual(step["run"].count("python3 "), 1)
-        self.assertIn(command, step["run"])
-        for code in (None, 0, 1, 2):
-            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+        self.assertEqual(prep["outputs"]["order"], "${{ steps.order.outputs.order }}")
+        caller, own = self.jobs["private-order"], self.jobs["private"]
+        self.assertEqual(caller["name"], "Private order")
+        self.assertEqual(caller["needs"], "private-prep")
+        self.assertEqual(
+            caller["if"], "github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true'"
+        )
+        self.assertEqual(caller["uses"], own["uses"])
+        self.assertEqual(
+            caller["with"],
+            {
+                "revision": "${{ needs.private-prep.outputs.private_sha }}",
+                "base": "${{ needs.private-prep.outputs.base }}",
+                "order": "true",
+            },
+        )
+        self.assertEqual((caller["secrets"], caller["permissions"]), (own["secrets"], own["permissions"]))
+        gate = self.jobs["gate"]["steps"][0]
+        self.assertEqual(gate["env"]["PRIVATE_ORDER"], "${{ needs.private-order.result }}")
+        self.assertEqual(
+            gate["env"]["HAS_PRIVATE_ORDER"],
+            "${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true' }}",
+        )
+
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        self.assertEqual(
+            workflow["on"]["workflow_call"]["inputs"]["order"],
+            {"type": "boolean", "required": "false", "default": "false"},
+        )
+        command = 'python3 tools/bazel/ci/private_order.py tree --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"'
+        tree = "Put the merge base's public files in place of the branch's"
+        for job, after in (("plan", "Verify the parent submodule revision"), ("shards", None)):
+            with self.subTest(job=job):
+                steps = workflow["jobs"][job]["steps"]
+                names = [step.get("name") for step in steps]
+                self.assertEqual(names.count(tree), 1)
+                step = steps[names.index(tree)]
+                if after is None:
+                    after_index = max(index for index, entry in enumerate(steps) if "checkout" in entry.get("uses", ""))
+                else:
+                    after_index = names.index(after)
+                self.assertEqual(names.index(tree), after_index + 1)
+                # Every step that reads public files or Bazel comes after it.
+                for index, entry in enumerate(steps[: names.index(tree)]):
+                    self.assertNotIn("setup-bazel", entry.get("uses", ""), index)
+                    self.assertNotIn("bazel ", entry.get("run", ""), index)
+                self.assertEqual(step["if"], "inputs.order")
+                self.assertEqual(step["env"], {"BASE_SHA": "${{ inputs.base }}"})
+                self.assertEqual(step["run"].strip(), command)
+        shard_checkout = next(
+            step for step in workflow["jobs"]["shards"]["steps"] if step.get("uses", "").startswith("actions/checkout@")
+        )
+        self.assertEqual(shard_checkout["with"]["fetch-depth"], "${{ inputs.order && '0' || '1' }}")
+        plan = workflow["jobs"]["plan"]["steps"]
+        self.assertEqual(next(step for step in plan if step.get("name") == tree)["id"], "order")
+        # The jobs and steps that judge the branch's own change skip in the order run.
+        skipped = {
+            ("plan", "Check a fix run's change against the guarded paths and its size bounds"),
+            ("plan", "Run the pinned rollback drill"),
+            ("shards", "Run the pinned rollback drill"),
+        }
+        for job, name in skipped:
+            step = next(step for step in workflow["jobs"][job]["steps"] if step.get("name") == name)
+            self.assertTrue(step["if"].rstrip("} ").endswith("&& !inputs.order"), (job, name))
+        self.assertTrue(workflow["jobs"]["pin"]["if"].endswith("&& !inputs.order"))
+        text = (ROOT / ".github/workflows/private-check.yml").read_text()
+        self.assertNotIn("check_order", text)
+        self.assertNotIn("merge base's Home", text)
+        # The planner gets the branch's commit only in the order run.
+        step = next(step for step in plan if step.get("name") == "Select the pinned private checks and release inputs")
+        self.assertEqual(step["env"]["ORDER_HEAD"], "${{ steps.order.outputs.head }}")
+        for head in ("", "c" * 40):
+            with self.subTest(head=head), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
-                work = temporary / "work"
-                work.mkdir()
                 tools = temporary / "bin"
                 tools.mkdir()
                 calls = temporary / "calls.log"
                 stub = tools / "python3"
-                stub.write_text(
-                    f'#!/bin/sh\necho "python3 $*" >> "{calls}"\necho \'synthetic order verdict\'\nexit {code or 0}\n'
-                )
+                stub.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\n')
                 stub.chmod(0o755)
-                if code is not None:
-                    (work / "private/ops").mkdir(parents=True)
-                    (work / "private/ops/check_order.py").write_text("")
+                output = temporary / "output"
+                output.write_text("run_mode=skip\n")
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
-                    cwd=work,
                     env={
                         **os.environ,
                         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-                        "BASE_SHA": "f" * 40,
-                        "HOME": str(temporary),
+                        "BASE_SHA": "b" * 40,
+                        "VERIFIED": "false",
+                        "ORDER_HEAD": head,
+                        "GITHUB_OUTPUT": str(output),
+                        "RUNNER_TEMP": str(temporary),
                     },
                     capture_output=True,
                     text=True,
                     check=False,
                 )
-                logged = calls.read_text().splitlines() if calls.exists() else []
-                if code is None:
-                    expected = (0, "The pinned private revision has no parser-first check.\n", "", [])
-                else:
-                    arguments = f"--parent . --base {'f' * 40} --bazel-arg=--repository_cache={temporary}"
-                    expected = (
-                        code,
-                        "synthetic order verdict\n",
-                        "",
-                        [f"python3 private/ops/check_order.py {arguments}/.cache/personal-cloud-bazel/repository"],
-                    )
-                self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = (
+                    f"private/ci/plan.py --base {'b' * 40} --github-output {output} --plan-checks "
+                    f"--targets-output {temporary}/private-targets.txt"
+                )
+                if head:
+                    expected += f" --changed-from {head}"
+                self.assertEqual(calls.read_text().splitlines(), [expected])
 
     def test_private_check_holds_the_guarded_public_paths(self):
-        """The pinned private revision's guarded-path check runs right after the submodule revision is verified, with a
-        pinned GUARD_SINCE and the run's base only: required from GUARD_SINCE on (missing -> a fixed error), skipped
+        """The pinned private revision's guarded-path check runs right after the submodule revision is verified (and
+        the order run's tree is in place), with a pinned GUARD_SINCE and the run's base only: required from
+        GUARD_SINCE on (missing -> a fixed error), skipped
         for an older revision, refused when the revision carries the check without GUARD_SINCE in its history (a stale
         GUARD_SINCE), and the check's verdict and output pass through with the shared cases file."""
         name = "Check the guarded public paths"
@@ -2497,7 +2585,9 @@ exec "$SYNTHETIC_GIT" "$@"
             self.assertNotIn(key, step)
         self.assertNotIn("${{", step["run"])
         self.assertEqual(step["run"].count("python3 private/ops/check_paths.py"), 1)
-        self.assertEqual(index, names.index("Verify the parent submodule revision") + 1)
+        # Only the order run's tree step (which puts the base's public files in place) comes between.
+        self.assertEqual(index, names.index("Put the merge base's public files in place of the branch's") + 1)
+        self.assertEqual(index, names.index("Verify the parent submodule revision") + 2)
         self.assertLess(index, names.index("Check the public handoff files against the private deny-list"))
         setup = next(
             position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
@@ -2736,8 +2826,8 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(
                     upload["with"],
                     {
-                        "name": "private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-"
-                        "${{ github.run_attempt }}",
+                        "name": "private-failure-logs-${{ github.job }}${{ inputs.order && '-order' || '' }}-"
+                        "${{ strategy.job-index }}-${{ github.run_attempt }}",
                         "path": "${{ runner.temp }}/private-failure-logs.bin",
                         "retention-days": "3",
                         "if-no-files-found": "ignore",
@@ -2840,6 +2930,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 "checks",
                 "artifacts",
                 "private",
+                "private-order",
             },
         )
 
@@ -3604,7 +3695,10 @@ class PrivateLaneOnly(unittest.TestCase):
                 self.assertNotIn(text, source)
         self.assertNotIn("private_lane", self.jobs["changes"]["outputs"])
         self.assertFalse(any(step.get("id") == "lane" for step in self.jobs["changes"]["steps"]))
-        self.assertEqual(set(self.jobs["gate"]["needs"]), {"changes", "checks", "artifacts", "private-prep", "private"})
+        self.assertEqual(
+            set(self.jobs["gate"]["needs"]),
+            {"changes", "checks", "artifacts", "private-prep", "private", "private-order"},
+        )
         self.assertEqual(
             set(self.jobs["gate"]["steps"][0]["env"]),
             {
@@ -3616,6 +3710,8 @@ class PrivateLaneOnly(unittest.TestCase):
                 "PRIVATE_PREP",
                 "PRIVATE",
                 "HAS_PRIVATE",
+                "PRIVATE_ORDER",
+                "HAS_PRIVATE_ORDER",
                 "REUSE_SCOPE",
                 "REUSE_RUN",
             },

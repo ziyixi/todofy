@@ -19,7 +19,6 @@ struct MailPage: View {
     @State private var busy = ""
     @State private var error = ""
     @State private var fileRequests: [String: TasksApi.ConvertMailItemRequest] = [:]
-    @State private var settingsAnchor = KitAnchorBox()
 
     var body: some View {
         ScrollView {
@@ -74,10 +73,11 @@ struct MailPage: View {
                 .buttonStyle(.kit(.quiet, small: true))
                 .disabled(items.isEmpty || !busy.isEmpty)
                 Button { openCategories() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.kitIcon(on: Overlays.shared.isShowing("mail-categories")))
-                    .kitAnchor(settingsAnchor)
+                    .buttonStyle(.kitIcon())
                     .help("Mail categories")
                     .accessibilityLabel("Mail categories")
+                    .opensSurface("mail.categories", openCategories)
+                    .opensSurface("confirm.delete-mail") { if let first = items.first { confirmDelete([first.id]) } }
                     .disabled(!busy.isEmpty)
                 Button { Task { await read() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.kitIcon())
@@ -281,14 +281,14 @@ struct MailPage: View {
     // MARK: Actions
 
     private func openCategories() {
-        let overlays = Overlays.shared
         // surface: mail.categories
-        overlays.show("mail-categories", at: overlays.rect(of: settingsAnchor.view)) {
+        Overlays.shared.present("mail-categories") {
             MailCategoriesPanel(categories: categories) { saved in
                 categories = saved
                 app.notice = "Mail categories saved"
             }
             .environment(app)
+            .auditSurface("mail.categories")
         }
     }
 
@@ -297,7 +297,7 @@ struct MailPage: View {
         // surface: confirm.delete-mail
         Overlays.shared.confirm(ids.count == 1 ? "Delete email?" : "Delete \(ids.count) emails?",
                                 message: "This removes the mail and its summary. Existing tasks stay.",
-                                action: "Delete") {
+                                action: "Delete mail") {
             Task { await remove(ids) }
         }
     }
@@ -405,8 +405,8 @@ private struct FlowChoices: View {
 
 // feature: mail.categories
 // ui: mail/categories
-/// Mail categories (MailCategoriesDialog) as a glass panel under the gear: at most four, each one existing label and a
-/// priority.
+/// Mail categories (MailCategoriesDialog) as the web's dialog over the window: the title and Close, what a category
+/// is, at most four rows of one existing label and a priority, Add a category, and Save under a rule.
 struct MailCategoriesPanel: View {
     @Environment(AppModel.self) private var app
     let categories: TasksApi.MailCategories
@@ -431,55 +431,67 @@ struct MailCategoriesPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Mail categories").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.fg)
-                Text("Each category files a mail as an Inbox task with one label and a priority.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
-            if drafts.isEmpty {
-                Text("No categories yet.").font(.system(size: 13)).foregroundStyle(Palette.subtle)
-            }
-            ForEach($drafts) { $draft in
-                HStack(spacing: 6) {
-                    KitSelect(selection: $draft.labelId, options: labelOptions, placeholder: "Choose a label", width: 240)
-                    KitSelect(selection: $draft.priority, options: (1...4).map { value in
-                        KitOption(value: value, title: "P\(value)", icon: value < 4 ? "flag.fill" : "flag", iconColor: Theme.priority(value))
-                    }, width: 140)
-                    .frame(width: 84)
-                    Button {
-                        drafts.removeAll { $0.id == draft.id }
-                    } label: {
-                        Image(systemName: "minus.circle")
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Mail categories").font(.system(size: 19, weight: .semibold)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 8)
+                Button { Overlays.shared.dismissSheet() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.kitIcon(size: 26))
-                    .help("Remove category")
-                    .accessibilityLabel("Remove category")
-                }
+                    .help("Close")
+                    .accessibilityLabel("Close")
             }
-            if drafts.count < 4 {
-                Button {
-                    drafts.append(Draft(id: (drafts.map(\.id).max() ?? 0) + 1, labelId: "", priority: 4))
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus").font(.system(size: 10.5, weight: .semibold))
-                        Text("Add category")
+            Text("Each category is one existing Tasks label and a priority. Filing adds them and moves the task to the Tasks Inbox.")
+                .font(.system(size: 13)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach($drafts) { $draft in
+                    HStack(spacing: 8) {
+                        KitSelect(selection: $draft.labelId, options: labelOptions, placeholder: "Choose a label")
+                            .frame(maxWidth: .infinity)
+                        KitSelect(selection: $draft.priority, options: (1...4).map { value in
+                            KitOption(value: value, title: "P\(value)", icon: value < 4 ? "flag.fill" : "flag", iconColor: Theme.priority(value))
+                        }, width: 140)
+                        .frame(width: 65)
+                        Button {
+                            drafts.removeAll { $0.id == draft.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.kitIcon(size: 25))
+                        .help("Remove category")
+                        .accessibilityLabel("Remove category")
                     }
                 }
-                .buttonStyle(.kitLink)
             }
-            HStack(spacing: 6) {
+            // The web's list keeps its margins when it is empty: 64 pt from the words to Add a category either way.
+            .padding(.top, drafts.isEmpty ? 0 : 38)
+            Button {
+                drafts.append(Draft(id: (drafts.map(\.id).max() ?? 0) + 1, labelId: "", priority: 4))
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus").font(.system(size: 10.5, weight: .semibold))
+                    Text("Add a category")
+                }
+                .font(.system(size: 12))
+                .padding(.vertical, 5)
+            }
+            .buttonStyle(.kitLink)
+            .disabled(busy || drafts.count >= 4)
+            .help(drafts.count >= 4 ? "Up to 4" : "")
+            .padding(.top, drafts.isEmpty ? 64 : 22)
+            if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger).padding(.top, 10) }
+            Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 31)
+            HStack {
                 Spacer()
-                Button("Cancel") { Overlays.shared.close() }.buttonStyle(.kit(.quiet, small: true))
                 Button(busy ? "Saving…" : "Save") { Task { await save() } }
-                    .buttonStyle(.kit(.primary, small: true))
+                    .buttonStyle(.kit(.primary))
                     .disabled(busy)
             }
+            .padding(.top, 15)
         }
-        .padding(16)
-        .frame(width: 380)
-        .glass()
+        .padding(.horizontal, 51)
+        .padding(.vertical, 47)
+        .frame(width: 520)
     }
 
     private var labelOptions: [KitOption<String>] {
@@ -491,7 +503,7 @@ struct MailCategoriesPanel: View {
 
     private func save() async {
         if drafts.contains(where: { $0.labelId.isEmpty }) { error = "Choose a label for each category."; return }
-        if Set(drafts.map { "\($0.labelId):\($0.priority)" }).count != drafts.count { error = "Each category must be different."; return }
+        if Set(drafts.map { "\($0.labelId):\($0.priority)" }).count != drafts.count { error = "That category already exists."; return }
         busy = true
         defer { busy = false }
         do {
@@ -504,7 +516,7 @@ struct MailCategoriesPanel: View {
                 $0.etag = categories.etag
             })
             saved(result)
-            Overlays.shared.close()
+            Overlays.shared.dismissSheet()
         } catch {
             self.error = describeError(error)
         }

@@ -35,6 +35,7 @@ web_package(
     npm = [
         "@tanstack/react-query",
         "@vitejs/plugin-react",
+        "@ziyixi/query-kit",
         "@ziyixi/ui-kit",
         "lucide-react",
         "react",

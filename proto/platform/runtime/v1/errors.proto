@@ -24,7 +24,8 @@ enum ErrorReason {
   ERROR_REASON_RESUME_CONFLICT = 5;
   // ABORTED (409): a resume's etag is stale; read the current persisted operation before deciding again.
   ERROR_REASON_ETAG_MISMATCH = 6;
-  // FAILED_PRECONDITION (400): explicit resume is allowed only for the documented held/failed phases.
+  // FAILED_PRECONDITION (400): explicit resume is allowed only for the documented held/failed phases; a rollback also
+  // needs a release that never went back, is no repair, and whose workloads all deploy one earlier source.
   ERROR_REASON_RELEASE_NOT_HELD = 7;
   // ABORTED (409): the current release or bounded live comparison changed since planning.
   ERROR_REASON_RECONCILE_PLAN_CHANGED = 8;

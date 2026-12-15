@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Re
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { CalendarDays, Check, ChevronRight, Circle, GripVertical, MoreHorizontal } from 'lucide-react';
-import { Checkbox, Dialog as KitDialog } from '@ziyixi/ui-kit';
+import { Checkbox } from '@ziyixi/ui-kit';
 import { type Catalog, type Task, describeError } from '../api';
 import { TaskMetadata } from './TaskMetadata';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
-import { DeleteChoice } from './DeleteChoice';
+import { ConfirmCard } from './ConfirmCard';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRowSwipe } from '../useRowSwipe';
@@ -223,38 +223,21 @@ function RowMenu({
  */
 function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType<typeof useTaskDeletion> }) {
   const { deleting, deleteError, confirmButton, onKeyDown, cancel, remove } = deletion;
+  const step = task.kind === 'step';
   return (
     // ui: task.menu/delete
     // surface: confirm.delete-task
-    <KitDialog
-      open
-      variant="confirm"
-      hideClose
-      title={task.kind === 'step' ? 'Delete step?' : 'Delete task?'}
-      onClose={cancel}
-      footer={
-        <DeleteChoice
-          keep="Cancel"
-          remove={task.kind === 'step' ? 'Delete step' : 'Delete task'}
-          keepClass="secondary-button"
-          removeClass="danger-button"
-          disabled={deleting}
-          confirmButton={confirmButton}
-          onKeyDown={onKeyDown}
-          onKeep={cancel}
-          onRemove={() => void remove()}
-        />
-      }
+    <ConfirmCard
+      title={step ? 'Delete step?' : 'Delete task?'}
+      remove={step ? 'Delete step' : 'Delete task'}
+      busy={deleting}
+      error={deleteError}
+      keys={{ confirmButton, onKeyDown }}
+      onKeep={cancel}
+      onRemove={() => void remove()}
     >
-      <p className="task-delete-copy">
-        “{task.title}”{task.kind === 'step' ? ' will be deleted.' : ' and its subtasks will be deleted.'}
-      </p>
-      {deleteError && (
-        <p role="alert" className="error-message">
-          {deleteError}
-        </p>
-      )}
-    </KitDialog>
+      “{task.title}”{step ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+    </ConfirmCard>
   );
 }
 

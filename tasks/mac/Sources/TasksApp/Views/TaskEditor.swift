@@ -250,6 +250,7 @@ struct TaskEditorSheet: View {
                 .buttonStyle(.kitIcon(size: 30))
                 .kitAnchor(moreAnchor)
                 .auditControl("menu", label: "More actions")
+                .opensSurface("details.more") { openMore(current) }
                 .accessibilityLabel("More actions")
             }
             Button {
@@ -273,7 +274,8 @@ struct TaskEditorSheet: View {
         let model = model
         // surface: details.more
         overlays.show("details-more", at: overlays.rect(of: moreAnchor.view)) {
-            KitMenuPanel(width: 220) {
+            // The web's kit menu: 200 inside its 6 pt frame.
+            KitMenuPanel(width: 214) {
                 KitMenuRow(title: "Duplicate", icon: "plus.square.on.square") {
                     overlays.close()
                     Task { await model.duplicateTask(task) }
@@ -288,6 +290,7 @@ struct TaskEditorSheet: View {
                     confirmDelete()
                 }
             }
+            .auditSurface("details.more")
         }
     }
 

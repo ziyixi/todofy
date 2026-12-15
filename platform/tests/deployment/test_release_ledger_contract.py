@@ -1,8 +1,8 @@
-"""The release ledger (deployment/store.py) against contracts/release-ledger-v1: Lean exports traces of calls (create,
-the controller's checkpoints and holds, resume, reconcile), each with the answer and the ledger expected after it. Each
-trace replays on a fresh Store, calling it the way the controller and the release client do, and the answer, every
-release, the active and newest release and each workload's deployed source must match after every call. Synthetic
-identities only."""
+"""The release ledger (deployment/store.py) against contracts/release-ledger-v2: Lean exports traces of calls (create,
+the controller's checkpoints, holds and rollbacks, resume, reconcile), each with the answer and the ledger expected
+after it. Each trace replays on a fresh Store, calling it the way the controller and the release client do, and the
+answer, every release (with the source it deploys and, once it went back, the one it was created with), the active and
+newest release and each workload's deployed source must match after every call. Synthetic identities only."""
 
 import json
 import tempfile
@@ -18,9 +18,9 @@ def contract() -> Path:
     """The contract's directory: in the runfiles (the test's cwd), where Bazel builds cases.json, or in a checkout.
     Never through the resolved source file: the cases are built, not committed."""
     for root in (Path.cwd(), Path(__file__).parents[3]):
-        if (root / "contracts/release-ledger-v1/cases.json").is_file():
-            return root / "contracts/release-ledger-v1"
-    raise FileNotFoundError("contracts/release-ledger-v1/cases.json: build //contracts/release-ledger-v1:cases")
+        if (root / "contracts/release-ledger-v2/cases.json").is_file():
+            return root / "contracts/release-ledger-v2"
+    raise FileNotFoundError("contracts/release-ledger-v2/cases.json: build //contracts/release-ledger-v2:cases")
 
 
 CASES = json.loads((contract() / "cases.json").read_text())
@@ -64,6 +64,10 @@ def call(store: Store, step: dict) -> Record:
             return record
         case "resume":
             return store.resume(uuid(step["release"]), etag(step["release"], step["revision"]), uuid(step["request"]))
+        case "roll_back":
+            # Controller._roll_back: the admission key is the controller's, not the ledger's.
+            release = uuid(step["release"])
+            return store.roll_back(release, etag(step["release"], step["revision"]), "", step["checkpoint"])
         case "reconcile":
             request = {
                 "request_id": uuid(step["request"]),
@@ -79,12 +83,29 @@ def call(store: Store, step: dict) -> Record:
     raise ValueError(step["call"])
 
 
+def source(body: dict) -> int:
+    """The one source a body's targets deploy."""
+    [sha] = {target["source_sha"] for target in body["targets"]}
+    return int(sha, 16)
+
+
 def ledger(store: Store, step: dict, named: set[int]) -> dict:
     releases = []
     for release, *_ in step["releases"]:
         record = store.get(uuid(release))
         base = int(record.source_release.removeprefix("releases/").rsplit("-", 1)[1]) if record.source_release else None
-        releases.append([release, record.phase, record.checkpoint, record.revision, base])
+        created = record.body.get("rolled_back_from")
+        releases.append(
+            [
+                release,
+                record.phase,
+                record.checkpoint,
+                record.revision,
+                base,
+                source(record.body),
+                created and source(created),
+            ]
+        )
     missing = []
     for release in sorted(named - {release for release, *_ in step["releases"]}):
         try:
@@ -112,8 +133,13 @@ class ReleaseLedgerContract(unittest.TestCase):
         self.addCleanup(clock.stop)
 
     def test_cases_have_every_answer(self) -> None:
-        self.assertEqual(CASES["contract"], "release-ledger-v1")
+        self.assertEqual(CASES["contract"], "release-ledger-v2")
+        self.assertEqual(CASES["release"], ["id", "phase", "checkpoint", "revision", "base", "source", "from"])
         answers = {step["answer"].get("error", "ok") for case in CASES["cases"] for step in case["steps"]}
+        calls = {(step["call"], step["answer"].get("error", "ok")) for case in CASES["cases"] for step in case["steps"]}
+        self.assertLessEqual(
+            {("roll_back", "ok"), ("roll_back", "RELEASE_NOT_HELD"), ("roll_back", "ETAG_MISMATCH")}, calls
+        )
         self.assertLessEqual(
             {
                 "ok",

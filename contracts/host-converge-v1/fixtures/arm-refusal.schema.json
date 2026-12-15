@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "host-converge-v1/arm-refusal.schema.json",
+  "title": "host-converge-v1 status/arm-refusal.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "protocol",
+    "refused",
+    "sequence",
+    "source_sha",
+    "updated"
+  ],
+  "properties": {
+    "code": {
+      "enum": [
+        "ARM_BASELINE_UNKNOWN",
+        "ARM_BOOTSTRAP_STATE_INVALID",
+        "ARM_COMPLETION_MARKER_INVALID",
+        "ARM_CONFIG_MISMATCH",
+        "ARM_CONVERGE_STATE_PRESENT",
+        "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
+        "ARM_NODE_MISMATCH",
+        "ARM_OS_UNSUPPORTED"
+      ]
+    },
+    "protocol": {
+      "const": "host-converge-v1"
+    },
+    "refused": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "sha256"
+        ],
+        "properties": {
+          "category": {
+            "enum": [
+              "agent_binary",
+              "connector_copy",
+              "k3s_binary",
+              "k3s_config",
+              "k3s_unit",
+              "legacy_unit",
+              "observer_profile",
+              "slot_unit",
+              "upgrade_path_unit",
+              "upgrade_service_unit"
+            ]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^(?:|[0-9a-f]{64})$"
+          }
+        }
+      }
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "updated": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

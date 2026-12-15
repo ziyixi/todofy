@@ -536,6 +536,7 @@ jobs:
       private_sha: ${{ steps.private.outputs.sha }}
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
+      order: ${{ steps.order.outputs.order }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -553,6 +554,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
         run: python3 tools/bazel/ci/releases.py baseline
+      # A branch push that moves the gitlink and changes public files (outside the handoff files) also gets the
+      # Private order run: the pinned commit checked with the merge base's public files (docs/ci-cd.md "Public half
+      # first"). The log gets one line with the decision and its reason.
+      - name: Decide whether the pin needs the merge base's public files check
+        id: order
+        env:
+          BASE_SHA: ${{ steps.baseline.outputs.base }}
+        run: python3 tools/bazel/ci/private_order.py required --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
 
   private:
     name: Private Bazel
@@ -571,9 +580,26 @@ jobs:
       contents: read
       packages: read # the storage rollback drill pulls a pinned private image
 
+  # The public half first: the pinned private commit must pass with the merge base's public files before its private
+  # pull request merges, since from then on every other branch checks it with main's (docs/ci-cd.md).
+  private-order:
+    name: Private order
+    needs: private-prep
+    if: github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true'
+    uses: ./.github/workflows/private-check.yml
+    with:
+      revision: ${{ needs.private-prep.outputs.private_sha }}
+      base: ${{ needs.private-prep.outputs.base }}
+      order: true
+    secrets:
+      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+    permissions:
+      contents: read
+      packages: read # private-check.yml's jobs declare it for the rollback drill, which the order run skips
+
   gate:
     name: CI gate
-    needs: [changes, checks, artifacts, private-prep, private]
+    needs: [changes, checks, artifacts, private-prep, private, private-order]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -588,6 +614,8 @@ jobs:
           PRIVATE_PREP: ${{ needs.private-prep.result }}
           PRIVATE: ${{ needs.private.result }}
           HAS_PRIVATE: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.private_sha != '' }}
+          PRIVATE_ORDER: ${{ needs.private-order.result }}
+          HAS_PRIVATE_ORDER: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true' }}
           REUSE_SCOPE: ${{ needs.changes.outputs.reuse_scope }}
           REUSE_RUN: ${{ needs.changes.outputs.reuse_run_id }}
         run: |
@@ -596,6 +624,7 @@ jobs:
           if [ "$HAS_CHECKS" = true ]; then test "$CHECKS" = success; fi
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
+          if [ "$HAS_PRIVATE_ORDER" = true ]; then test "$PRIVATE_ORDER" = success; fi
           # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
           # green run.
           case "$REUSE_SCOPE" in

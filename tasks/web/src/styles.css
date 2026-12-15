@@ -44,6 +44,9 @@
   --plus-muted: var(--pc-muted);
   --plus-line: var(--pc-line);
   --plus-accent: var(--pc-accent);
+  /* The Mail categories dialog's Save (planning-ui) sits outside `.planning-ui` as well. */
+  --plus-accent-fill: var(--pc-accent);
+  --plus-on-accent: var(--pc-on-accent);
   --plus-selected: var(--pc-accent-bg);
   --plus-selected-text: var(--pc-accent-fg);
   /* Todoist's priority and date colours, as Todoist draws them by day; the shared tokens hold them (--pc-todo-*) and

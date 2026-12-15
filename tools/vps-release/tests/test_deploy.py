@@ -317,6 +317,27 @@ class ActionDeployment(unittest.TestCase):
         self.assertEqual(self.client(handler).execute(SHA, DIGESTS), release())
         self.assertTrue(all(not request.url.path.endswith(":resume") for request in requests))
 
+    def test_a_release_the_daemon_sent_back_fails_at_once_and_is_never_resumed(self):
+        request = resume_id(NAME, "previous")
+        previous = tuple(replace(target, source_sha="d" * 40, request_id=request) for target in TARGETS)
+        back = replace(release("applying"), targets=previous, error_code="RELEASE_ROLLED_BACK")
+        for digests in (DIGESTS, None):
+            requests = []
+
+            def handler(request, requests=requests):
+                requests.append(request)
+                if request.url.path.endswith("nodeStatus"):
+                    return httpx.Response(200, json=to_wire(node()))
+                return httpx.Response(200, json=to_wire(back))
+
+            with (
+                self.subTest(create=digests is not None),
+                self.assertRaisesRegex(ReleaseFailure, "^RELEASE_ROLLED_BACK$"),
+            ):
+                self.client(handler).execute(SHA, digests, resume=digests is None)
+            self.assertTrue(all(not request.url.path.endswith(":resume") for request in requests))
+            self.assertLessEqual(len([request for request in requests if request.method == "POST"]), 1)
+
     def test_a_create_waits_while_an_earlier_release_holds_the_slot(self):
         requests = []
 

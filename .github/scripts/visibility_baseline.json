@@ -27,6 +27,7 @@
     "packages/planning-ui": 4,
     "packages/py-access": 8,
     "packages/py-jobkit": 7,
+    "packages/query-kit": 2,
     "packages/research-datasets": 10,
     "packages/task-dates": 5,
     "packages/ui-dom": 5,

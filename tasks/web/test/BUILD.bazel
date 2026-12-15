@@ -304,7 +304,9 @@ tasks_browser_test(
     name = "browser_surfaces_test",
     config = "//tasks/web:browser_test_config",
     data = [
+        ":browser/planning-stub.ts",
         ":browser/surfaces.ts",
+        ":browser/surfaces-seed.ts",
         "//tasks/parity:fixtures_js",
         "//tasks/web:package_json",
     ] + _BROWSER_RUNTIME_DATA,

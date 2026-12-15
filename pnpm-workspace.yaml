@@ -6,6 +6,7 @@ packages:
   - "packages/ops-kit"
   - "packages/owner-client"
   - "packages/planning-ui"
+  - "packages/query-kit"
   - "packages/task-dates"
   - "packages/ui-dom"
   - "packages/ui-kit"

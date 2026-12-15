@@ -6,16 +6,23 @@ The release daemon (`platform/src/personal_cloud/deployment`) keeps every releas
 checkpoint at a time; Actions creates and resumes releases; reconciliation repairs from the newest ready one. This
 file states, once, what that ledger must do, and proves what it buys:
 
-1. **The interface** (`step`): for each call (create, a controller checkpoint, hold, resume, reconcile) the answer
-   and the ledger after it. Implementations replay the exported traces (`cases.json`, written by `main` below) and
-   must give the same answer and the same ledger after every call.
+1. **The interface** (`step`): for each call (create, a controller checkpoint, hold, resume, roll back, reconcile)
+   the answer and the ledger after it. Implementations replay the exported traces (`cases.json`, written by `main`
+   below) and must give the same answer and the same ledger after every call.
 2. **The guarantees**, for every sequence of calls from an empty ledger: every release but the newest is ready
-   (`run_settled`), so at most one is ever unfinished (`run_one_outstanding`); a ready release stays ready with the
-   body it was created with (`ready_stays`, `bodies_frozen`); the release a workload counts as deployed changes only
-   when a release finishes (`accepted_stable`), and the release that finishes is the newest one (`finish_newest`),
-   so the deployed release never moves back to an older one; a retried creation changes nothing (`create_replay`).
-3. **Teeth**: `main` refuses to write the cases unless each broken ledger in `flaws` answers differently on one of
-   them.
+   (`run_settled`), so at most one is ever unfinished (`run_one_outstanding`); a ready release stays ready
+   (`ready_stays`); no release loses the body it was created with, and only a rollback changes the one it deploys,
+   once (`bodies_frozen`, `created_frozen`), to the source all of its workloads deploy when it goes back
+   (`rollBack_deployed`); the release a workload counts as deployed changes only when a release finishes
+   (`accepted_stable`), and the release that finishes is the newest one (`finish_newest`), so the deployed release
+   never moves back to an older one (a rollback finishes a newer release on the earlier source); a retried creation
+   changes nothing (`create_replay`).
+3. **Teeth**: `main` refuses to write the cases unless each broken ledger in `broken` answers differently on one
+   of them.
+
+Version 2 adds the rollback (`Store.roll_back`): the controller sends a stopped release back to what its workloads
+deploy instead of continuing it. Version 1 promised that no body ever changes; that rule is now the body it was
+created with.
 
 The premise the ledger cannot check itself: only the controller writes checkpoints, and only to `Store.active()`'s
 release (`Controller.step`). Core library only.
@@ -66,7 +73,18 @@ structure Release where
   revision : Nat
   /-- The ready release a repair was planned from (`source_release`). -/
   base : Option Nat
+  /-- The body it was created with, once it went back (`rolled_back_from`); then `body` deploys the earlier source. -/
+  back : Option Body
   deriving DecidableEq, Repr
+
+/-- The body a release was created with, which a retried creation must name. -/
+def Release.created (r : Release) : Body := r.back.getD r.body
+
+/-- `Store.roll_back`'s update: the earlier source `s` (for a release that never went back), the body it was created
+with kept, and the controller carrying it on from checkpoint `cp`. -/
+def Release.wentBack (s : Nat) (cp : String) (r : Release) : Release :=
+  { r with body := if r.back.isNone then { r.body with source := s } else r.body, back := some r.created,
+           phase := .applying, checkpoint := cp, revision := r.revision + 1 }
 
 /-- The ledger: releases in insertion order and the receipts that make each call safe to retry. -/
 structure Ledger where
@@ -89,6 +107,9 @@ inductive Event where
   | hold (failed : Bool)
   /-- Actions continues a stopped release, naming the revision it read (its etag). -/
   | resume (id revision req : Nat)
+  /-- The controller sends a stopped release back to what its workloads deploy, naming the revision it read and the
+  checkpoint it carries it on from. -/
+  | rollBack (id revision : Nat) (checkpoint : String)
   /-- A reconciliation naming the newest release and its revision; `repair` is the plan's new targets, if any. -/
   | reconcile (req name revision : Nat) (repair : Option (List Nat × Nat))
 
@@ -119,16 +140,18 @@ def deployedBy (done : Release → Bool) (l : Ledger) (w : Nat) : Option Nat :=
 
 def accepted (l : Ledger) (w : Nat) : Option Nat := l.deployedBy (·.phase == .ready) w
 
-/-- `Store.create`: a retry with the same body answers the same release; a different body, or a creation identity
-already used, is a conflict; a new release waits until none is outstanding. -/
+/-- `Store.create`: a retry with the body it was created with answers the same release (also once it went back);
+a different body, or a creation identity already used, is a conflict; a new release waits until none is
+outstanding. -/
 def create (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat) : Outcome × Ledger :=
   match l.find id with
-  | some r => if r.body = ⟨req, ws, src⟩ then (.ok id, l) else (.error "RELEASE_CONFLICT", l)
+  | some r => if r.created = ⟨req, ws, src⟩ then (.ok id, l) else (.error "RELEASE_CONFLICT", l)
   | none =>
     if l.creates.any (·.1 == req) then (.error "RELEASE_CONFLICT", l)
     else if l.outstanding then (.error "RELEASE_HELD", l)
-    else (.ok id, { l with releases := l.releases ++ [⟨id, ⟨req, ws, src⟩, .accepted, "suspend", 1, none⟩],
-                           creates := l.creates ++ [(req, id)] })
+    else (.ok id, { l with
+      releases := l.releases ++ [⟨id, ⟨req, ws, src⟩, .accepted, "suspend", 1, none, none⟩],
+      creates := l.creates ++ [(req, id)] })
 
 /-- `Store.checkpoint` on `Store.active()`'s release, as `Controller.step` calls it: a new phase, and a new
 checkpoint unless it stops (`_hold` keeps the checkpoint it stopped at). -/
@@ -152,6 +175,37 @@ def resume (l : Ledger) (id rev req : Nat) : Outcome × Ledger :=
       else (.ok id, { l.change id Phase.stopped (fun r => { r with phase := .accepted, revision := r.revision + 1 })
                       with resumes := l.resumes ++ [(req, id, rev)] })
 
+/-- The one source every workload in `ws` deploys now, when they all deploy one. -/
+def previous (l : Ledger) (ws : List Nat) : Option Nat :=
+  match ws with
+  | [] => none
+  | w :: rest =>
+    match l.accepted w with
+    | some s => if rest.all (l.accepted · == some s) then some s else none
+    | none => none
+
+/-- Where a release goes back to: a stopped release that never went back and is no repair goes to the one source its
+workloads deploy now, when that is not its own. -/
+def backTo (l : Ledger) (r : Release) : Option Nat :=
+  if r.phase.stopped && r.back.isNone && r.base.isNone then
+    match l.previous r.body.workloads with
+    | some s => if s != r.body.source then some s else none
+    | none => none
+  else none
+
+/-- `Store.roll_back`: only a stopped release, at the revision the caller read, with somewhere to go back to (`backTo`)
+goes back, once, keeping its identity, creation identity and workloads and the body it was created with, and is
+carried on (`applying`) from checkpoint `cp`. Which stopped releases the controller sends back, and from where, is
+its own choice (`Controller._roll_back`). -/
+def rollBack (l : Ledger) (id rev : Nat) (cp : String) : Outcome × Ledger :=
+  match l.find id with
+  | none => (.error "RELEASE_NOT_FOUND", l)
+  | some r =>
+    if r.revision != rev then (.error "ETAG_MISMATCH", l)
+    else match l.backTo r with
+      | none => (.error "RELEASE_NOT_HELD", l)
+      | some s => (.ok id, l.change id Phase.stopped (Release.wentBack s cp))
+
 /-- `Store.reconcile`: a retried reconciliation answers the same; otherwise it must name the newest release at its
 current revision, that release must be ready and none outstanding (`held` says so; a broken ledger skips it), and a
 repair appends a new release planned from it. -/
@@ -171,7 +225,7 @@ def reconcile (l : Ledger) (held : Bool) (req name rev : Nat) (repair : Option (
         | some (ws, src) =>
           if (l.find req).isSome || l.creates.any (·.1 == req) then (.error "RECONCILE_CONFLICT", l)
           else (.ok req, { l with
-            releases := l.releases ++ [⟨req, ⟨req, ws, src⟩, .accepted, "suspend", 1, some s.id⟩],
+            releases := l.releases ++ [⟨req, ⟨req, ws, src⟩, .accepted, "suspend", 1, some s.id, none⟩],
             creates := l.creates ++ [(req, req)],
             repairs := l.repairs ++ [(req, (name, rev), req)] })
 
@@ -184,6 +238,7 @@ def step (l : Ledger) : Event → Outcome × Ledger
   | .finish => l.checkpointed .ready (some "done")
   | .hold failed => l.checkpointed (if failed then .failed else .held) none
   | .resume id rev req => l.resume id rev req
+  | .rollBack id rev cp => l.rollBack id rev cp
   | .reconcile req name rev repair => l.reconcile true req name rev repair
 
 def run (es : List Event) : Ledger := es.foldl (fun l e => (step l e).2) {}
@@ -193,22 +248,46 @@ def run (es : List Event) : Ledger := es.foldl (fun l e => (step l e).2) {}
 /-- Every release but the newest is ready. -/
 def Settled (rs : List Release) : Prop := ∀ r ∈ rs.dropLast, r.phase = .ready
 
+/-- What a changed release `r'` keeps of `r`: its identity, and its body and the body it was created with; or, only
+on a rollback (`back`), a release that never went back keeps its old body as the one it was created with. -/
+def Keeps (back : Bool) (r r' : Release) : Prop :=
+  r'.id = r.id ∧
+    ((r'.body = r.body ∧ r'.back = r.back) ∨ (back = true ∧ r.back = none ∧ r'.back = some r.body))
+
+theorem keeps_created (back : Bool) (r r' : Release) (h : Keeps back r r') : r'.created = r.created := by
+  obtain ⟨_, ⟨hb, hk⟩ | ⟨_, hn, hk⟩⟩ := h
+  · simp [Release.created, hb, hk]
+  · simp [Release.created, hn, hk]
+
 /-- How one call may change the releases: not at all; by changing releases of one identity whose phase `ok` admits
-(never a ready one), keeping identity and body, into `ready` only when `fin`; or by appending a new accepted release
-while none is outstanding. -/
-inductive Moves (l : Ledger) (fin : Bool) : List Release → Prop
-  | same : Moves l fin l.releases
+(never a ready one), as `Keeps` allows, into `ready` only when `fin`; or by appending a new accepted release while
+none is outstanding. -/
+inductive Moves (l : Ledger) (fin back : Bool) : List Release → Prop
+  | same : Moves l fin back l.releases
   | change (id : Nat) (ok : Phase → Bool) (f : Release → Release) :
-      ok .ready = false → (∀ r, (f r).id = r.id ∧ (f r).body = r.body) →
-      (∀ r, (f r).phase = .ready → fin = true) → Moves l fin (l.change id ok f).releases
-  | append (x : Release) : l.outstanding = false → x.phase = .accepted → Moves l fin (l.releases ++ [x])
+      ok .ready = false → (∀ r, Keeps back r (f r)) →
+      (∀ r, (f r).phase = .ready → fin = true) → Moves l fin back (l.change id ok f).releases
+  | append (x : Release) : l.outstanding = false → x.phase = .accepted → Moves l fin back (l.releases ++ [x])
 
 def Event.isFinish : Event → Bool
   | .finish => true
   | _ => false
 
-theorem create_moves (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat) (fin : Bool) :
-    Moves l fin (l.create id req ws src).2.releases := by
+def Event.isRollBack : Event → Bool
+  | .rollBack .. => true
+  | _ => false
+
+theorem same_keeps (back : Bool) (r : Release) (r' : Release) (hi : r'.id = r.id) (hb : r'.body = r.body)
+    (hk : r'.back = r.back) : Keeps back r r' := ⟨hi, .inl ⟨hb, hk⟩⟩
+
+theorem wentBack_keeps (s : Nat) (cp : String) (r : Release) : Keeps true r (r.wentBack s cp) := by
+  cases hb : r.back with
+  | none => exact ⟨rfl, .inr ⟨rfl, hb, by simp [Release.wentBack, Release.created, hb]⟩⟩
+  | some b =>
+    exact ⟨rfl, .inl ⟨by simp [Release.wentBack, hb], by simp [Release.wentBack, Release.created, hb]⟩⟩
+
+theorem create_moves (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat) (fin back : Bool) :
+    Moves l fin back (l.create id req ws src).2.releases := by
   unfold Ledger.create
   split
   · split <;> exact .same
@@ -219,14 +298,15 @@ theorem create_moves (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat) (fi
       · rename_i h
         exact .append _ (by simpa using h) rfl
 
-theorem checkpointed_moves (l : Ledger) (phase : Phase) (cp : Option String) (fin : Bool)
-    (h : phase = .ready → fin = true) : Moves l fin (l.checkpointed phase cp).2.releases := by
+theorem checkpointed_moves (l : Ledger) (phase : Phase) (cp : Option String) (fin back : Bool)
+    (h : phase = .ready → fin = true) : Moves l fin back (l.checkpointed phase cp).2.releases := by
   unfold Ledger.checkpointed
   split
-  · exact .change _ _ _ rfl (fun _ => ⟨rfl, rfl⟩) (fun _ hr => h hr)
+  · exact .change _ _ _ rfl (fun r => same_keeps _ r _ rfl rfl rfl) (fun _ hr => h hr)
   · exact .same
 
-theorem resume_moves (l : Ledger) (id rev req : Nat) (fin : Bool) : Moves l fin (l.resume id rev req).2.releases := by
+theorem resume_moves (l : Ledger) (id rev req : Nat) (fin back : Bool) :
+    Moves l fin back (l.resume id rev req).2.releases := by
   unfold Ledger.resume
   split
   · split <;> exact .same
@@ -236,10 +316,21 @@ theorem resume_moves (l : Ledger) (id rev req : Nat) (fin : Bool) : Moves l fin 
       · exact .same
       · split
         · exact .same
-        · exact .change _ _ _ rfl (fun _ => ⟨rfl, rfl⟩) (fun _ h => by simp at h)
+        · exact .change _ _ _ rfl (fun r => same_keeps _ r _ rfl rfl rfl) (fun _ h => by simp at h)
 
-theorem reconcile_moves (l : Ledger) (req name rev : Nat) (repair : Option (List Nat × Nat)) (fin : Bool) :
-    Moves l fin (l.reconcile true req name rev repair).2.releases := by
+theorem rollBack_moves (l : Ledger) (id rev : Nat) (cp : String) (fin : Bool) :
+    Moves l fin true (l.rollBack id rev cp).2.releases := by
+  unfold Ledger.rollBack
+  split
+  · exact .same
+  · split
+    · exact .same
+    · split
+      · exact .same
+      · exact .change _ _ _ rfl (fun r => wentBack_keeps _ _ r) (fun _ h => by simp [Release.wentBack] at h)
+
+theorem reconcile_moves (l : Ledger) (req name rev : Nat) (repair : Option (List Nat × Nat)) (fin back : Bool) :
+    Moves l fin back (l.reconcile true req name rev repair).2.releases := by
   unfold Ledger.reconcile
   split
   · split <;> exact .same
@@ -257,22 +348,23 @@ theorem reconcile_moves (l : Ledger) (req name rev : Nat) (repair : Option (List
             · simp only [Bool.true_and, Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at h
               exact .append _ (by simpa using h.2) rfl
 
-theorem step_moves (l : Ledger) (e : Event) : Moves l e.isFinish (step l e).2.releases := by
+theorem step_moves (l : Ledger) (e : Event) : Moves l e.isFinish e.isRollBack (step l e).2.releases := by
   cases e with
-  | create id req ws src => exact create_moves l id req ws src _
-  | advance w cp => exact checkpointed_moves _ _ _ _ (by cases w <;> simp [Work.phase])
-  | finish => exact checkpointed_moves _ _ _ _ (fun _ => rfl)
-  | hold failed => exact checkpointed_moves _ _ _ _ (by cases failed <;> simp)
-  | resume id rev req => exact resume_moves l id rev req _
-  | reconcile req name rev repair => exact reconcile_moves l req name rev repair _
+  | create id req ws src => exact create_moves l id req ws src _ _
+  | advance w cp => exact checkpointed_moves _ _ _ _ _ (by cases w <;> simp [Work.phase])
+  | finish => exact checkpointed_moves _ _ _ _ _ (fun _ => rfl)
+  | hold failed => exact checkpointed_moves _ _ _ _ _ (by cases failed <;> simp)
+  | resume id rev req => exact resume_moves l id rev req _ _
+  | rollBack id rev cp => exact rollBack_moves l id rev cp _
+  | reconcile req name rev repair => exact reconcile_moves l req name rev repair _ _
 
 theorem change_fixes_ready (id : Nat) (ok : Phase → Bool) (f : Release → Release)
     (hok : ok .ready = false) (r : Release) (hr : r.phase = .ready) :
     (if r.id == id && ok r.phase then f r else r) = r := by
   simp [hr, hok]
 
-theorem settled_moves (l : Ledger) (fin : Bool) (rs : List Release) (hs : Settled l.releases)
-    (hm : Moves l fin rs) : Settled rs := by
+theorem settled_moves (l : Ledger) (fin back : Bool) (rs : List Release) (hs : Settled l.releases)
+    (hm : Moves l fin back rs) : Settled rs := by
   cases hm with
   | same => exact hs
   | change id ok f hok _ _ =>
@@ -289,7 +381,7 @@ theorem settled_moves (l : Ledger) (fin : Bool) (rs : List Release) (hs : Settle
 
 /-- Every call keeps every release but the newest ready. -/
 theorem step_settled (l : Ledger) (e : Event) (h : Settled l.releases) : Settled (step l e).2.releases :=
-  settled_moves l _ _ h (step_moves l e)
+  settled_moves l _ _ _ h (step_moves l e)
 
 theorem foldl_settled (es : List Event) (l : Ledger) (h : Settled l.releases) :
     Settled (es.foldl (fun l e => (step l e).2) l).releases := by
@@ -331,19 +423,26 @@ theorem ready_stays (l : Ledger) (e : Event) (r : Release) (hr : r ∈ l.release
     exact ⟨r, hr, change_fixes_ready id ok f hok r hready⟩
   | append x _ _ => exact List.mem_append_left _ hr
 
-/-- No call removes a release or changes the identity or body it was created with. -/
+/-- No call removes a release; only a rollback changes the body a release deploys, and only of a release that never
+went back, which keeps its old body as the one it was created with: a release goes back at most once. -/
 theorem bodies_frozen (l : Ledger) (e : Event) (r : Release) (hr : r ∈ l.releases) :
-    ∃ r' ∈ (step l e).2.releases, r'.id = r.id ∧ r'.body = r.body := by
+    ∃ r' ∈ (step l e).2.releases, Keeps e.isRollBack r r' := by
   have hm := step_moves l e
   generalize (step l e).2.releases = rs at hm ⊢
   cases hm with
-  | same => exact ⟨r, hr, rfl, rfl⟩
+  | same => exact ⟨r, hr, same_keeps _ r r rfl rfl rfl⟩
   | change id ok f _ hf _ =>
     refine ⟨_, List.mem_map_of_mem hr, ?_⟩
     by_cases h : (r.id == id && ok r.phase) = true
     · simp only [h, ite_true]; exact hf r
-    · simp only [h]; exact ⟨rfl, rfl⟩
-  | append x _ _ => exact ⟨r, List.mem_append_left _ hr, rfl, rfl⟩
+    · simp only [h]; exact same_keeps _ r r rfl rfl rfl
+  | append x _ _ => exact ⟨r, List.mem_append_left _ hr, same_keeps _ r r rfl rfl rfl⟩
+
+/-- No call removes a release or changes its identity or the body it was created with. -/
+theorem created_frozen (l : Ledger) (e : Event) (r : Release) (hr : r ∈ l.releases) :
+    ∃ r' ∈ (step l e).2.releases, r'.id = r.id ∧ r'.created = r.created := by
+  obtain ⟨r', hr', hk⟩ := bodies_frozen l e r hr
+  exact ⟨r', hr', hk.1, keeps_created _ r r' hk⟩
 
 theorem filter_map_same (p : Release → Bool) (g : Release → Release) (rs : List Release)
     (hfix : ∀ r, p r = true → g r = r) (hnew : ∀ r, p (g r) = true → p r = true) :
@@ -416,7 +515,7 @@ theorem create_replay (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat)
     (l.create id req ws src).2.create id req ws src = (.ok id, (l.create id req ws src).2) := by
   cases hf : l.find id with
   | some r =>
-    by_cases hb : r.body = ⟨req, ws, src⟩
+    by_cases hb : r.created = ⟨req, ws, src⟩
     · simp [Ledger.create, hf, hb]
     · simp [Ledger.create, hf, hb] at h
   | none =>
@@ -425,7 +524,67 @@ theorem create_replay (l : Ledger) (id req : Nat) (ws : List Nat) (src : Nat)
     · by_cases ho : l.outstanding = true
       · simp [Ledger.create, hf, hc, ho] at h
       · simp only [Ledger.find] at hf
-        simp [Ledger.create, Ledger.find, hf, hc, ho, List.find?_append]
+        simp [Ledger.create, Ledger.find, hf, hc, ho, List.find?_append, Release.created]
+
+theorem previous_deployed (l : Ledger) (ws : List Nat) (s : Nat) (h : l.previous ws = some s) :
+    ∀ w ∈ ws, l.accepted w = some s := by
+  intro w hw
+  unfold Ledger.previous at h
+  split at h
+  · simp at h
+  · rename_i v rest
+    split at h
+    · rename_i s' hs
+      split at h
+      · rename_i hall
+        simp only [Option.some.injEq] at h
+        subst h
+        simp only [List.mem_cons] at hw
+        rcases hw with rfl | hw
+        · exact hs
+        · simpa using (List.all_eq_true.mp hall) w hw
+      · simp at h
+    · simp at h
+
+theorem backTo_deployed (l : Ledger) (r : Release) (s : Nat) (h : l.backTo r = some s) :
+    r.phase.stopped = true ∧ r.back = none ∧ ∀ w ∈ r.body.workloads, l.accepted w = some s := by
+  unfold Ledger.backTo at h
+  split at h
+  · rename_i hc
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+    refine ⟨hc.1.1, hc.1.2, ?_⟩
+    split at h
+    · rename_i s' hs
+      split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact previous_deployed l _ _ hs
+      · simp at h
+    · simp at h
+  · simp at h
+
+/-- A release goes back only from a stopped one, and only to the source every one of its workloads deploys when it
+goes back; it then carries on (`applying`), its body it was created with kept. -/
+theorem rollBack_deployed (l : Ledger) (id rev : Nat) (cp : String) (h : (l.rollBack id rev cp).1 = .ok id) :
+    ∃ r ∈ l.releases, r.id = id ∧ r.phase.stopped = true ∧ r.back = none ∧
+      ∃ r' ∈ (l.rollBack id rev cp).2.releases, r'.id = id ∧ r'.phase = .applying ∧ r'.created = r.body ∧
+        r'.body.workloads = r.body.workloads ∧ ∀ w ∈ r'.body.workloads, l.accepted w = some r'.body.source := by
+  cases hf : l.find id with
+  | none => simp [Ledger.rollBack, hf] at h
+  | some r =>
+    have hmem : r ∈ l.releases := List.mem_of_find?_eq_some hf
+    have hid : r.id = id := by simpa using List.find?_some hf
+    by_cases hrev : (r.revision != rev) = true
+    · simp [Ledger.rollBack, hf, hrev] at h
+    · cases hb : l.backTo r with
+      | none => simp [Ledger.rollBack, hf, hrev, hb] at h
+      | some s =>
+        obtain ⟨hstop, hback, hdep⟩ := backTo_deployed l r s hb
+        refine ⟨r, hmem, hid, hstop, hback, r.wentBack s cp, ?_, by simp [Release.wentBack, hid], rfl,
+          by simp [Release.wentBack, Release.created, hback], by simp [Release.wentBack, hback], ?_⟩
+        · simp only [Ledger.rollBack, hf, hrev, hb, Bool.false_eq_true, ite_false, Ledger.change]
+          exact List.mem_map.mpr ⟨r, hmem, by simp [hid, hstop]⟩
+        · simpa [Release.wentBack, hback] using hdep
 
 /-! ## 3. The cases -/
 
@@ -458,10 +617,14 @@ def nextCall (r : Release) : Event :=
   | (w, cp) :: _ => .advance w cp
   | [] => .finish
 
+/-- Where the controller carries a release it sends back on from (`Controller._roll_back`): the daemon's own install
+on the paired path, the apply on the Codex gateway's. -/
+def backCheckpoint (r : Release) : String := if r.body.workloads == [2] then "apply" else "install_self"
+
 def lcg (s : Nat) : Nat := (s * 1103515245 + 12345) % 2147483648
 
-/-- A trace generator: `seed` picks each call from what the ledger holds, so retries, stale etags, reused identities
-and stopped releases all come up. -/
+/-- A trace generator: `seed` picks each call from what the ledger holds, so retries, stale etags, reused identities,
+stopped releases and rollbacks all come up. -/
 structure Gen where
   seed : Nat
   fresh : Nat
@@ -477,10 +640,10 @@ def Gen.new (g : Gen) : Nat × Gen := (g.fresh, { g with fresh := g.fresh + 1 })
 def pick (rs : List Release) (i : Nat) : Option Release := rs[i % (max rs.length 1)]?
 
 def Gen.call (g : Gen) (steady : Bool) : Event × Gen := Id.run do
-  let (kind, g) := g.roll 12
-  -- A steady trace mostly lets the controller work, so releases finish one after another.
-  let (calm, g) := g.roll 5
-  let kind := if steady && calm != 0 then 11 else kind
+  let (kind, g) := g.roll 13
+  -- A steady trace mostly lets the controller work, so releases finish one after another; now and then it stops one.
+  let (calm, g) := g.roll 10
+  let kind := if steady && calm == 1 then 7 else if steady && calm >= 2 then 11 else kind
   let (r, g) := g.roll 1000
   let (bit, g) := g.roll 2
   let l := g.ledger
@@ -489,11 +652,14 @@ def Gen.call (g : Gen) (steady : Bool) : Event × Gen := Id.run do
     let (id, g) := g.new
     let (req, g) := g.new
     let (src, g) := g.new
+    -- Now and then the commit the workloads already deploy, released again.
+    let src := if r % 7 == 0 then (l.latest.map (·.body.source)).getD src else src
     return (.create id req (if bit == 0 then [0, 1] else [2]) src, g)
   | 3, _ =>
     match pick l.releases r with
     | some x =>
-      return (.create x.id x.body.req x.body.workloads (if bit == 0 then x.body.source else x.body.source + 1), g)
+      let b := x.created
+      return (.create x.id b.req b.workloads (if bit == 0 then b.source else b.source + 1), g)
     | none => return (.create 7 8 [0, 1] 9, g)
   | 4, _ =>
     let (id, g) := g.new
@@ -520,10 +686,25 @@ def Gen.call (g : Gen) (steady : Bool) : Event × Gen := Id.run do
       let rev := if r % 4 == 3 then s.revision + 1 else s.revision
       return (.reconcile req s.id rev (if bit == 0 then none else some ([0, 1], src)), g)
     | none => return (.reconcile req 1 1 none, g)
+  | 12, _ =>
+    -- The controller sends a release back: mostly the newest, sometimes from a stale revision.
+    match (if bit == 0 then l.latest else pick l.releases r) with
+    | some x => return (.rollBack x.id (if r % 5 == 0 then x.revision + 1 else x.revision) (backCheckpoint x), g)
+    | none => return (.rollBack 3 1 "apply", g)
   | _, some a => return (nextCall a, g)
   | _, none =>
     let (id, g) := g.new
     let (req, g) := g.new
+    -- A stopped release goes back or continues; the release client retries creating one that went back.
+    match l.latest with
+    | some s =>
+      if s.phase.stopped then
+        if r % 2 == 0 then return (.rollBack s.id s.revision (backCheckpoint s), g)
+        else return (.resume s.id s.revision req, g)
+      match s.back with
+      | some b => if r % 2 == 0 then return (.create s.id b.req b.workloads b.source, g)
+      | none => pure ()
+    | none => pure ()
     -- Between releases: a reconciliation (a confirmation, a repair, or a retry of an earlier one) or a new release.
     match l.latest, r % 3 with
     | some s, 0 => return (.reconcile req s.id s.revision (if bit == 0 then none else some ([0, 1], id)), g)
@@ -531,6 +712,10 @@ def Gen.call (g : Gen) (steady : Bool) : Event × Gen := Id.run do
       match l.repairs.getLast? with
       | some (q, (n, v), _) => return (.reconcile q n (if bit == 0 then v else s.revision) none, g)
       | none => return (.reconcile req s.id s.revision (some ([0, 1], id)), g)
+    | some s, 2 =>
+      -- Sometimes the commit the newest release deploys, released again.
+      if r % 9 == 2 then return (.create id req s.body.workloads s.body.source, g)
+      else return (.create id req (if bit == 0 then [0, 1] else [2]) id, g)
     | _, _ => return (.create id req (if bit == 0 then [0, 1] else [2]) id, g)
 
 def Gen.trace (seed len : Nat) (steady : Bool) : List Event := Id.run do
@@ -541,14 +726,26 @@ def Gen.trace (seed len : Nat) (steady : Bool) : List Event := Id.run do
   return g.events
 
 /-- 300 traces: three in four of 6–29 calls with every kind of call, one in four of 30–59 calls that let releases
-finish. -/
+finish (and stopped ones go back or continue). -/
 def traces : List (List Event) := (List.range 300).map fun i =>
   if i % 4 == 0 then Gen.trace (i * 7919 + 17) (30 + i % 30) true else Gen.trace (i * 7919 + 17) (6 + i % 24) false
+
+/-- One release as the implementation reports it: `source` is what it deploys, `back` the source it was created
+with once it went back. -/
+structure Row where
+  id : Nat
+  phase : Phase
+  checkpoint : String
+  revision : Nat
+  base : Option Nat
+  source : Nat
+  back : Option Nat
+  deriving DecidableEq
 
 /-- What the implementation must report after one call. -/
 structure After where
   outcome : Outcome
-  releases : List (Nat × Phase × String × Nat × Option Nat)
+  releases : List Row
   active : Option Nat
   latest : Option Nat
   accepted : List (Nat × Nat)
@@ -566,7 +763,8 @@ def Ledgers.deployed (b : Ledgers) (l : Ledger) (w : Nat) : Option Nat :=
 
 def observe (b : Ledgers) (o : Outcome) (l : Ledger) : After :=
   { outcome := o,
-    releases := l.releases.map fun r => (r.id, r.phase, r.checkpoint, r.revision, r.base),
+    releases := l.releases.map fun r =>
+      ⟨r.id, r.phase, r.checkpoint, r.revision, r.base, r.body.source, r.back.map (·.source)⟩,
     active := l.active.map (·.id),
     latest := l.latest.map (·.id),
     accepted := [0, 1, 2].filterMap fun w => (b.deployed l w).map (w, ·) }
@@ -580,12 +778,30 @@ def replay (b : Ledgers) (es : List Event) : List After := Id.run do
     out := out ++ [observe b o l]
   return out
 
+/-- `Ledger.rollBack` with another choice of which releases change (`ok`) and where one goes back to (`to`). -/
+def rollBackTo (ok : Phase → Bool) (to : Ledger → Release → Option Nat) (l : Ledger) (id rev : Nat)
+    (cp : String) : Outcome × Ledger :=
+  match l.find id with
+  | none => (.error "RELEASE_NOT_FOUND", l)
+  | some r =>
+    if r.revision != rev then (.error "ETAG_MISMATCH", l)
+    else match to l r with
+      | none => (.error "RELEASE_NOT_HELD", l)
+      | some s => (.ok id, l.change id ok (Release.wentBack s cp))
+
+/-- A broken ledger that sends releases back with `rollBackTo ok to`. -/
+def backs (ok : Phase → Bool) (to : Ledger → Release → Option Nat) : Ledgers :=
+  { call := fun l e => match e with
+      | .rollBack id rev cp => rollBackTo ok to l id rev cp
+      | e => step l e }
+
 def broken : List (String × Ledgers) :=
   [("lets two releases run", { call := fun l e => match e with
       | .create id req ws src =>
         if (l.find id).isNone && !(l.creates.any (·.1 == req)) then
-          (.ok id, { l with releases := l.releases ++ [⟨id, ⟨req, ws, src⟩, .accepted, "suspend", 1, none⟩],
-                            creates := l.creates ++ [(req, id)] })
+          (.ok id, { l with
+            releases := l.releases ++ [⟨id, ⟨req, ws, src⟩, .accepted, "suspend", 1, none, none⟩],
+            creates := l.creates ++ [(req, id)] })
         else step l e
       | e => step l e }),
    ("lets a retried identity replace its body", { call := fun l e => match e with
@@ -624,7 +840,32 @@ def broken : List (String × Ledgers) :=
       | .reconcile req name rev repair => l.reconcile false req name rev repair
       | e => step l e }),
    ("counts a stopped release as deployed", { done := fun r => r.phase == .ready || r.phase.stopped }),
-   ("deploys the oldest ready release", { older := true })]
+   ("deploys the oldest ready release", { older := true }),
+   ("sends back a release that is not stopped",
+    backs (· != .ready) fun l r => l.backTo { r with phase := if r.phase == .ready then .ready else .held }),
+   ("sends a release back from a stale etag", { call := fun l e => match e with
+      | .rollBack id _ cp => match l.find id with
+        | some r => l.rollBack id r.revision cp
+        | none => step l e
+      | e => step l e }),
+   ("sends a repair back", backs Phase.stopped fun l r => l.backTo { r with base := none }),
+   ("sends a release back to its own source", backs Phase.stopped fun l r =>
+      if r.phase.stopped && r.back.isNone && r.base.isNone then l.previous r.body.workloads else none),
+   ("sends a release back to the oldest ready source", backs Phase.stopped fun l r =>
+      let oldest := r.body.workloads.head?.bind fun w =>
+        (l.releases.find? fun x => x.phase == .ready && x.body.workloads.contains w).map (·.body.source)
+      if (l.backTo r).isSome then oldest else none),
+   ("keeps the release's own source when it goes back", { call := fun l e => match e with
+      | .rollBack id rev cp =>
+        match l.rollBack id rev cp with
+        | (.ok _, _) => (.ok id, l.change id Phase.stopped fun r => { r.wentBack 0 cp with body := r.body })
+        | answer => answer
+      | e => step l e }),
+   ("refuses a retried creation of a release that went back", { call := fun l e => match e with
+      | .create id req ws src => match l.find id with
+        | some r => if r.body = ⟨req, ws, src⟩ then (.ok id, l) else (.error "RELEASE_CONFLICT", l)
+        | none => step l e
+      | e => step l e })]
 
 /-- Problems with the cases themselves: empty when they have teeth. -/
 def problems : List String := Id.run do
@@ -648,6 +889,7 @@ def eventJson : Event → String
   | .finish => "\"call\":\"checkpoint\",\"phase\":\"ready\",\"checkpoint\":\"done\""
   | .hold failed => s!"\"call\":\"hold\",\"phase\":\"{if failed then "failed" else "held"}\""
   | .resume id rev req => s!"\"call\":\"resume\",\"release\":{id},\"revision\":{rev},\"request\":{req}"
+  | .rollBack id rev cp => s!"\"call\":\"roll_back\",\"release\":{id},\"revision\":{rev},\"checkpoint\":\"{cp}\""
   | .reconcile req name rev repair =>
     let r := match repair with
       | some (ws, src) => s!"\{\"workloads\":{nats ws},\"source\":{src}}"
@@ -658,8 +900,8 @@ def afterJson (a : After) : String :=
   let outcome := match a.outcome with
     | .ok id => s!"\{\"ok\":{id}}"
     | .error reason => s!"\{\"error\":\"{reason}\"}"
-  let rs := ",".intercalate (a.releases.map fun (id, p, cp, rev, base) =>
-    s!"[{id},\"{p.name}\",\"{cp}\",{rev},{opt base}]")
+  let rs := ",".intercalate (a.releases.map fun r =>
+    s!"[{r.id},\"{r.phase.name}\",\"{r.checkpoint}\",{r.revision},{opt r.base},{r.source},{opt r.back}]")
   let acc := ",".intercalate (a.accepted.map fun (w, s) => s!"[{w},{s}]")
   s!"\"answer\":{outcome},\"releases\":[{rs}],\"active\":{opt a.active},\"latest\":{opt a.latest},\"accepted\":[{acc}]"
 
@@ -670,8 +912,8 @@ def caseJson (i : Nat) (t : List Event) : String :=
 
 def json : String :=
   let names := ",".intercalate (workloadNames.map (s!"\"{·}\""))
-  "{\"contract\":\"release-ledger-v1\",\"workloads\":[" ++ names ++
-    "],\"release\":[\"id\",\"phase\",\"checkpoint\",\"revision\",\"base\"],\"cases\":[\n" ++
+  "{\"contract\":\"release-ledger-v2\",\"workloads\":[" ++ names ++
+    "],\"release\":[\"id\",\"phase\",\"checkpoint\",\"revision\",\"base\",\"source\",\"from\"],\"cases\":[\n" ++
     ",\n".intercalate ((List.range traces.length).zip traces |>.map fun (i, t) => caseJson i t) ++ "\n]}\n"
 
 end Cases
@@ -687,7 +929,7 @@ def main (args : List String) : IO UInt32 := do
     | IO.eprintln "usage: ReleaseLedger.lean <out.json>"; return 2
   let found := problems
   if !found.isEmpty then
-    for p in found do IO.eprintln s!"release-ledger-v1 cases: {p}"
+    for p in found do IO.eprintln s!"release-ledger-v2 cases: {p}"
     return 1
   IO.FS.writeFile out json
   return 0
