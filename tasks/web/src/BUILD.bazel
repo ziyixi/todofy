@@ -83,6 +83,7 @@ js_library(
         ":src__useDeleteConfirmation",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
