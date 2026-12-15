@@ -12,6 +12,11 @@ py_library(
     name = "bundle_tar",
     srcs = ["bundle_tar.py"],
     imports = ["."],
+    # Deploy's host converge job renders the canonical intent with it to check the one CI signed.
+    visibility = [
+        "//tools/deploy-state:__subpackages__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
 )
 
 py_library(

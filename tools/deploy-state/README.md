@@ -181,3 +181,17 @@ converges to the ledger even when Deploy's own call cannot reach it.
 
 Output: `ROLLOUT_AUTHORIZED <unit> source=… release=…`, `ROLLOUT_SUPERSEDED <unit> source=…`, `ROLLOUT_PUBLISHED
 <commit>` or `ROLLOUT_UNCHANGED`, and `ROLLOUT_ERROR <code>` (exit 2, nothing signed or written).
+
+## The host intent
+
+Deploy's `VPS host converge` job (deploy.yml `host-converge`, after the VPS releases of a run that released the
+platform unit) starts with `host_input.py --source <platform_source>`: it finds the `vps-host-intent-<commit>` artifact
+that main's CI signed for the released commit (vps-host.yml's intent job; the newest green push or dispatch run at that
+commit that still holds it, 30 days) and checks it again before the daemon gets it. The intent must be canonical
+(`bundle_tar.intent` renders the same bytes), name that commit and this repository's ID, and the token's audience must
+be the intent's; the tag `vps-bundle-<commit>` of the public platform package, read anonymously, must be the bundle's
+shape with exactly the intent's layer digest and size, and that manifest digest must carry main's CI build provenance
+for the commit (`gh attestation verify`, as for the service images). It writes `intent.json` and `token` and
+`found=true`, or `found=false` with one code: a notice `HOST_INTENT_NOT_FOUND` (the commit's CI signed nothing), a
+warning for every other. It always exits 0; the rest of the job is
+[tools/vps-release](../vps-release/README.md#host-converge).
