@@ -183,8 +183,9 @@ function homeCandidates(input: DigestInput, out: Candidate[]): void {
   // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
   for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
 
-  // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
-  if (input.actions !== undefined) out.push(...actionsConditions(input.actions));
+  // A workflow on main whose latest decisive run failed, scheduled ones that stopped running, and reads of them that keep
+  // failing (warnings).
+  if (input.actions !== undefined) out.push(...actionsConditions(input.actions, now));
 
   if (input.desired.level === 'shed') {
     out.push({

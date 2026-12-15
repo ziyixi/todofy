@@ -1213,9 +1213,10 @@ class HomeReportsReconcile(unittest.TestCase):
         """A failed lane run reaches the owner through Home's reconcile item, not a watch of the lane itself: Home
         watches this workflow, counts runs another workflow's completion started, and passes over skipped runs."""
         source = (REPO / "dashboard/worker/src/github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        self.assertIn("{ file: '" + WORKFLOW.name + "', code: 'actions_reconcile_failed' }", table)
-        self.assertNotIn(LANE.name, table)
+        copy = json.loads((REPO / "dashboard/worker/src/actions-workflows.json").read_text())
+        codes = {entry["file"]: entry["code"] for entry in copy["workflows"]}
+        self.assertEqual(codes.get(WORKFLOW.name), "actions_reconcile_failed")
+        self.assertNotIn(LANE.name, codes)
         events = re.search(r"const SELF_EVENTS: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)", source).group(1)
         self.assertIn("'workflow_run'", events)
         failed = re.search(r"export const ACTIONS_FAILED_CONCLUSIONS = \[([^\]]*)\]", source).group(1)

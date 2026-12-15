@@ -326,7 +326,7 @@ export abstract class HomeViews extends HomeStore {
       return usage.consecutive_failures === 0 && usageFresh(usage, now);
     }
     if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code))
-      return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code);
+      return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code, now);
     if (condition.source === 'dashboard') return tickAt !== null && now - tickAt <= 75 * MINUTE_MS;
     return probe?.ok === true && now - probe.checked_at <= 60 * MINUTE_MS;
   }

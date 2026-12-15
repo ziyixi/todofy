@@ -46,7 +46,7 @@ import {
 } from '../items/schema.ts';
 import type { ItemOutcome } from '../items/store.ts';
 import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
-import { fixScopeOf, privateFixScope, scopeKnown, storedLayout } from '../repo-layout.ts';
+import { actionsFixScope, fixScopeOf, privateFixScope, scopeKnown, storedLayout } from '../repo-layout.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
@@ -938,15 +938,18 @@ export abstract class GuardRound extends GuardBase {
       verify: this.verdict(policy, run, item),
     }));
     const root = this.fixRoots[item.app];
+    // Home's own Actions items name the workflow: their cause is wherever the failed run's log points.
+    const actions = item.app === HOME_SOURCE ? actionsFixScope(item.code) : null;
     return {
       item,
       rule,
       attempts_left: policy === null || rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
       runs,
       fix_scope:
-        root === undefined
+        actions ??
+        (root === undefined
           ? fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now)
-          : privateFixScope(policy, root, this.fixSplits[root]),
+          : privateFixScope(policy, root, this.fixSplits[root])),
     };
   }
 }

@@ -126,11 +126,11 @@ fix = "Split the function or file; never silence the rule with a disable comment
 
 [[rule]]
 id = "WORKFLOW"
-rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。"
-config = [".github/actionlint.yaml", ".github/zizmor.yml"]
-check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_bazel_ci.py"]
+rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。"
+config = [".github/actionlint.yaml", ".github/zizmor.yml", "config/github-workflows.toml"]
+check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_bazel_ci.py", ".github/scripts/test_github_workflows.py"]
 ledger = [".github/scripts/workflow_lint_baseline.json"]
-fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum."
+fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. A new, removed or rescheduled workflow: edit its entry in config/github-workflows.toml, then python3 .github/scripts/github_workflows.py. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum."
 
 [[rule]]
 id = "DEPENDENCIES"

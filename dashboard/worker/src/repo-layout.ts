@@ -22,6 +22,9 @@ import { LAYOUT_CALLS_PER_TICK } from './api-types.ts';
 import {
   ACTIONS_TIMEOUT_MS,
   actionsConfig,
+  ACTIONS_DISABLED_CODE,
+  ACTIONS_OVERDUE_CODE,
+  ACTIONS_WORKFLOWS,
   askedWaitMs,
   backoffMs,
   boundedText,
@@ -379,6 +382,25 @@ export function privateFixScope(policy: OpsPolicy | null, root: string, split?: 
     paths: (split?.paths ?? []).filter((path) => !touchesGuarded(policy, [path])),
     truncated: split?.truncated ?? false,
   };
+}
+
+/** Where the workflows are, under the repository's root. */
+const WORKFLOWS_DIR = '.github/workflows';
+
+/**
+ * The fix scope of one of Home's own GitHub Actions items (github-actions.ts): the failing workflow's file, or the
+ * workflows' directory for the overdue and disabled warnings, each with no path Home approves itself. A failed run's
+ * cause can lie anywhere in the repository and only its log tells where, which the ops round cannot read; so the plan
+ * names the workflow, the approval stays the owner's (the directory is guarded), and the fix run reads the run's failed
+ * job, explains it when work in progress already fixes it, and otherwise hands it to a project thread with the cause.
+ * Null for any other code.
+ */
+export function actionsFixScope(code: string): FixScope | null {
+  const workflow = ACTIONS_WORKFLOWS.find((entry) => entry.code === code);
+  if (workflow !== undefined) return { root: `${WORKFLOWS_DIR}/${workflow.file}`, paths: [], truncated: false };
+  if (code === ACTIONS_OVERDUE_CODE || code === ACTIONS_DISABLED_CODE)
+    return { root: WORKFLOWS_DIR, paths: [], truncated: false };
+  return null;
 }
 
 /**

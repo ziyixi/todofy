@@ -13,7 +13,7 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
 import { agentPolicyBindings, fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
-import { ACTIONS_ENABLED_WORKFLOWS } from '../../src/github-actions.ts';
+import { ACTIONS_ENABLED_WORKFLOWS, ACTIONS_WORKFLOWS, runsUrl } from '../../src/github-actions.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -207,8 +207,11 @@ describe('app health', () => {
 
 describe('GitHub Actions on main', () => {
   const REPOSITORY = 'example-owner/example-repo';
-  const url = (file: string): string =>
-    `https://api.github.com/repos/${REPOSITORY}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10`;
+  const url = (file: string): string => runsUrl(REPOSITORY, file);
+  /** The workflows Home reads, in turn (config/github-workflows.toml): CI first. */
+  const files = ACTIONS_WORKFLOWS.map(({ file }) => file);
+  const at = (halfHours: number): string =>
+    new Date(Date.parse('2026-09-29T12:00:00Z') + halfHours * 1_800_000).toISOString();
   /** One completed run a push started on main, as GitHub lists it (synthetic ids and times). */
   const listing = (conclusion: string, id: number, at: string) => () =>
     Response.json({
@@ -244,20 +247,12 @@ describe('GitHub Actions on main', () => {
         GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
       },
     });
-    h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
-    for (const file of [
-      'personal-cloud-reconcile.yml',
-      'content-config.yml',
-      'vps-drill.yml',
-      'account-drill.yml',
-      'code-backup.yml',
-      'infra-auto-apply.yml',
-      'deploy-state.yml',
-      'secrets-sync.yml',
-    ])
-      h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
+    const [ci = '', second = '', third = '', fourth = ''] = files;
+    expect(ci).toBe('ci.yml');
+    h.routes.set(url(ci), listing('failure', 101, '2026-09-29T09:40:00Z'));
+    for (const file of files.slice(1)) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
-    expect(github(h)).toEqual([url('ci.yml')]);
+    expect(github(h)).toEqual([url(ci)]);
     expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
       source: 'dashboard',
       code: 'actions_ci_failed',
@@ -268,44 +263,26 @@ describe('GitHub Actions on main', () => {
     // While it fails, ci.yml is read on every tick beside the workflow in turn.
     await h.tick('2026-09-29T10:30:00Z');
     await h.tick('2026-09-29T11:00:00Z');
-    expect(github(h)).toEqual([
-      url('ci.yml'),
-      url('personal-cloud-reconcile.yml'),
-      url('ci.yml'),
-      url('content-config.yml'),
-      url('ci.yml'),
-    ]);
+    expect(github(h)).toEqual([url(ci), url(second), url(ci), url(third), url(ci)]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([
       'dashboard:actions_ci_failed:warning',
     ]);
     // A later push fixed it: the very next tick sees the success, not only once ci.yml's turn comes round again.
-    h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
+    h.routes.set(url(ci), listing('success', 103, '2026-09-29T11:10:00Z'));
     await h.tick('2026-09-29T11:30:00Z');
-    expect(github(h).slice(5)).toEqual([url('vps-drill.yml'), url('ci.yml')]);
+    expect(github(h).slice(5)).toEqual([url(fourth), url(ci)]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
     // Recovered, it waits for its turn; once every workflow's runs were read, one tick lists the workflows' states.
-    h.routes.set(`https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`, () =>
+    const states = `https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`;
+    h.routes.set(states, () =>
       Response.json({
         total_count: ACTIONS_ENABLED_WORKFLOWS.length,
         workflows: ACTIONS_ENABLED_WORKFLOWS.map((file) => ({ path: `.github/workflows/${file}`, state: 'active' })),
       }),
     );
-    await h.tick('2026-09-29T12:00:00Z');
-    await h.tick('2026-09-29T12:30:00Z');
-    await h.tick('2026-09-29T13:00:00Z');
-    await h.tick('2026-09-29T13:30:00Z');
-    await h.tick('2026-09-29T14:00:00Z');
-    await h.tick('2026-09-29T14:30:00Z');
-    await h.tick('2026-09-29T15:00:00Z');
-    expect(github(h).slice(7)).toEqual([
-      url('account-drill.yml'),
-      url('code-backup.yml'),
-      url('infra-auto-apply.yml'),
-      url('deploy-state.yml'),
-      url('secrets-sync.yml'),
-      `https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`,
-      url('personal-cloud-reconcile.yml'),
-    ]);
+    const rest = files.slice(4);
+    for (let tick = 0; tick < rest.length + 2; tick++) await h.tick(at(tick));
+    expect(github(h).slice(7)).toEqual([...rest.map(url), states, url(second)]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
   });
 
