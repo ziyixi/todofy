@@ -171,8 +171,14 @@ if __name__ == "__main__":
             command(args.bazel, args.group, str(patterns), cache, args.bazel_startup_option, events=str(events)),
             check=False,
         ).returncode
-        for line in bound_report(read_events(events)):
-            print(line)
+        report = bound_report(read_events(events))
+        # Every measured number folds away in the log; the ones near a limit stay visible below it.
+        measured = [line for line in report if line.startswith("TEST_BOUND ")]
+        if measured:
+            print("::group::Measured bounds", *measured, "::endgroup::", sep="\n")
+        for line in report:
+            if not line.startswith("TEST_BOUND "):
+                print(line)
     if status != 0:
         raise SystemExit(status)
     # Bazel's own GC runs only once its server is idle and shutdown interrupts it, so the

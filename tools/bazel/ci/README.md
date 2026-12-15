@@ -70,8 +70,8 @@ step; owner browser profiles are never used.
 After the group's tests, `run.py` reads their build events and prints, for tests that executed in this run (not
 cached), each bound a test recorded with `tools/workerd-cpu`'s `assertBelow` (`TEST_BOUND`, or `TEST_BOUND_NEAR` from
 90% of the bound) and each test attempt that took 90% of its Bazel timeout (`TEST_NEAR_TIMEOUT`). The lines are the
-weekly [CI health](../../../docs/ci-health.md) run's evidence of a test near its limit; they never fail the job, which
-exits with Bazel's status.
+weekly [CI health](../../../docs/ci-health.md) run's evidence of a test near its limit (the `TEST_BOUND` lines fold
+into a `Measured bounds` log group); they never fail the job, which exits with Bazel's status.
 
 Caches are written only by `main` pushes. Planning analyzes the whole graph, so it alone saves the downloaded
 repositories that every job restores. That entry (about 2.4 GB) is keyed by the lockfiles alone, so `main` uploads it
