@@ -217,12 +217,18 @@ class Checks(unittest.TestCase):
                 }
             }
             | self.runs("infra-apply.yml", "success", [])
+            | self.runs(
+                "infra-auto-apply.yml",
+                "completed",
+                [run | {"conclusion": "cancelled", "id": 4}, run | {"conclusion": "failure", "id": 5, "head_sha": B}],
+            )
         )
         found = state.checks(api, REPO)
         self.assertEqual(found["ci"]["conclusion"], "success")
         self.assertEqual(found["reconcile"]["source"], B)
         self.assertEqual(found["reconcile"]["infrastructure"], "failure")
         self.assertIsNone(found["infra_apply"])
+        self.assertEqual((found["infra_auto_apply"]["conclusion"], found["infra_auto_apply"]["source"]), ("failure", B))
         self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
 
 

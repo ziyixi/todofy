@@ -6,15 +6,15 @@ observed state into the orphan branch `deploy-state` of this repository, so both
 can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state)).
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
-- `.github/workflows/deploy-state.yml`: runs it on `main` after each reconcile and Infra apply run, every six hours and
-  on demand; on any other branch it only reads and prints.
+- `.github/workflows/deploy-state.yml`: runs it on `main` after each reconcile, Infra apply and Infra auto apply run,
+  every six hours and on demand; on any other branch it only reads and prints.
 
 ## What the branch holds
 
 | File | What |
 | --- | --- |
 | `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the private application's newest successful release commit, nothing more |
-| `checks.json` | `main`'s newest CI run that succeeded or failed, the newest reconcile whose `Require resolved infrastructure drift` job decided (its `infrastructure` result), and the newest successful Infra apply |
+| `checks.json` | `main`'s newest CI run that succeeded or failed, the newest reconcile whose `Require resolved infrastructure drift` job decided (its `infrastructure` result), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
 

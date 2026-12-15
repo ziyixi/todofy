@@ -16,8 +16,8 @@
  *   ACTIONS_DISABLED_CODE warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled (the tick's one read
  *   lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were read); and one
  *   ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or reported.
- * - Which runs count: only those GitHub starts by itself (SELF_EVENTS); a run someone dispatches is neither a failure
- *   nor a recovery.
+ * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and the reconcile check that Infra auto apply
+ *   dispatches with its job token (selfStarted); a run someone dispatches is neither a failure nor a recovery.
  *
  * Pure functions and one fetch: HomeState's tick runs pollActions (state.ts) and the digest reads actionsConditions.
  */
@@ -50,13 +50,19 @@ export const ACTIONS_WORKFLOWS = [
   // The code repositories' daily backup into Dropbox and its restore drill (tools/code-backup); Storage also reports a
   // missing one (code_backup_stale), which needs nothing from GitHub.
   { file: 'code-backup.yml', code: 'actions_code_backup_failed' },
+  // The automatic apply of infrastructure drift that removes nothing, after a reconcile run on main that found it
+  // (infra/README.md "Apply"). A plan it holds is no failure: the reconcile keeps failing for it.
+  { file: 'infra-auto-apply.yml', code: 'actions_infra_auto_apply_failed' },
+  // The record of what production runs (tools/deploy-state), every six hours and after the reconcile and both Infra
+  // apply workflows; it also fails on an Actions variable that differs from config/github-variables.toml.
+  { file: 'deploy-state.yml', code: 'actions_deploy_state_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 
 /**
  * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the two drills,
- * the content release and the code backup. One that is disabled (by hand or for inactivity), or missing from the
- * listing, is reported.
+ * the content release, the code backup, the automatic infrastructure apply and the record of what production runs.
+ * One that is disabled (by hand or for inactivity), or missing from the listing, is reported.
  */
 export const ACTIONS_ENABLED_WORKFLOWS = [
   'ci.yml',
@@ -67,6 +73,8 @@ export const ACTIONS_ENABLED_WORKFLOWS = [
   'account-drill.yml',
   'content-config.yml',
   'code-backup.yml',
+  'infra-auto-apply.yml',
+  'deploy-state.yml',
 ] as const;
 /** The warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled. */
 export const ACTIONS_DISABLED_CODE = 'actions_workflow_disabled';
@@ -119,6 +127,21 @@ const CONCLUSIONS: ReadonlySet<string> = new Set([
  * the push or the schedule ran recovered. A re-run keeps its run's event.
  */
 const SELF_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_run']);
+/**
+ * The account a workflow's own job token acts as. Infra auto apply dispatches the reconcile as a check after an apply
+ * that changed something (.github/workflows/infra-auto-apply.yml); no person starts that run, and its result is the
+ * evidence that the account converged, so it counts like a run GitHub started.
+ */
+const JOB_TOKEN_ACTOR = 'github-actions[bot]';
+
+/** Whether no person started the run: one of SELF_EVENTS, or a dispatch by a workflow's job token. */
+function selfStarted(run: Readonly<Record<string, unknown>>): boolean {
+  if (typeof run.event !== 'string') return false;
+  if (SELF_EVENTS.has(run.event)) return true;
+  const actor = run.triggering_actor;
+  const login = typeof actor === 'object' && actor !== null ? (actor as { login?: unknown }).login : undefined;
+  return run.event === 'workflow_dispatch' && login === JOB_TOKEN_ACTOR;
+}
 
 /** The latest decisive completed run on `main` that a read found. */
 export interface ActionsRun {
@@ -261,9 +284,9 @@ interface ListedRun {
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 /**
- * The runs of an answer that GitHub started by itself (SELF_EVENTS) and that are completed runs on `main` with a known
- * conclusion, newest first (by id), keeping only their ids, conclusion and time (the event is read, never kept); null
- * when the answer is not a listing of at most ACTIONS_RUNS_PER_PAGE runs.
+ * The runs of an answer that no person started (selfStarted) and that are completed runs on `main` with a known
+ * conclusion, newest first (by id), keeping only their ids, conclusion and time (the event and the actor are read,
+ * never kept); null when the answer is not a listing of at most ACTIONS_RUNS_PER_PAGE runs.
  */
 export function listedRuns(answer: unknown): ListedRun[] | null {
   if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return null;
@@ -282,8 +305,7 @@ export function listedRuns(answer: unknown): ListedRun[] | null {
       typeof run.conclusion !== 'string' ||
       !CONCLUSIONS.has(run.conclusion) ||
       completed === null ||
-      typeof run.event !== 'string' ||
-      !SELF_EVENTS.has(run.event)
+      !selfStarted(run)
     )
       continue;
     runs.push({ id: run.id, workflow_id: run.workflow_id, conclusion: run.conclusion, completed_at: completed });

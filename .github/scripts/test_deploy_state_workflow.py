@@ -75,7 +75,9 @@ class DeployStateWorkflow(unittest.TestCase):
 
     def test_runs_after_main_reconcile_and_infra_apply_on_a_schedule_and_on_demand(self):
         on = self.data["on"]
-        self.assertEqual(on["workflow_run"]["workflows"], ["Personal cloud reconcile", "Infra apply"])
+        self.assertEqual(
+            on["workflow_run"]["workflows"], ["Personal cloud reconcile", "Infra apply", "Infra auto apply"]
+        )
         self.assertEqual(on["workflow_run"]["branches"], ["main"])
         self.assertIn("schedule", on)
         self.assertIn("workflow_dispatch", on)

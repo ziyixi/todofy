@@ -74,8 +74,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_vps_drill_failed: ACTIONS_RUN_FAILED,
   actions_account_drill_failed: ACTIONS_RUN_FAILED,
   actions_code_backup_failed: ACTIONS_RUN_FAILED,
+  actions_infra_auto_apply_failed: ACTIONS_RUN_FAILED,
+  actions_deploy_state_failed: ACTIONS_RUN_FAILED,
   actions_workflow_disabled: guide(
-    'CI、每日核对、私有发布与运维、干净 VPS 演练或内容配置中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
+    'CI、每日核对、私有发布与运维、干净 VPS 演练、内容配置、代码备份、基础设施自动应用或线上状态记账中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
     '在 GitHub Actions 的工作流列表里找到它并重新启用；Home 下一次读取工作流状态时自动恢复。',
   ),
   actions_unavailable: guide(

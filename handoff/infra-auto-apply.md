@@ -20,18 +20,20 @@ Updated: 2026-12-15
   repository), `infra/tests/test_infra_state.py` (`ApplyCommand` auto cases), `test_infra_workflow.py` callers.
 - Docs: `infra/README.md` "Apply (P4)", `docs/ci-cd.md` (workflow table, two "I want to" rows), `docs/rebuild.md`,
   `tools/cloud-bootstrap/README.md`, `AGENTS.md`.
+- Observed-state ledger: Deploy state also follows Infra auto apply and records its newest decided run
+  (`checks.json` `infra_auto_apply`).
+- Home watches Infra auto apply (`actions_infra_auto_apply_failed`) and Deploy state (`actions_deploy_state_failed`)
+  and keeps both enabled; it counts a dispatch by a workflow's job token (`github-actions[bot]`) as a run no person
+  started, so the reconcile check after an automatic apply clears `actions_reconcile_failed`. The private ops policy
+  gives both codes R-home-32 (the private submodule's pin).
 
 ## Remaining
 
-- After the observed-state ledger merges: add "Infra auto apply" to Deploy state's `workflow_run` list and its Infra
-  apply result in `checks.json`.
-- Home watches Infra auto apply and Deploy state (with the private ops rule). Home passes over dispatched runs, so
-  the reconcile check this workflow dispatches does not yet clear `actions_reconcile_failed`: count a dispatch by the
-  job token (`github-actions[bot]`) as a run GitHub started by itself.
 - After merge: the first reconcile run that finds drift shows the selection line `INFRA_AUTO ...` and, for a plan that
-  removes nothing, `apply: done` and a reconcile check that passes.
+  removes nothing, `apply: done` and a reconcile check that passes; Home's two new codes appear only on a failure.
 
 ## Evidence
 
 - Local: the two Python test modules above and `infra/tests` (`test_platform_export` needs the Bazel HPKE tool and
-  fails the same without this change); ruff, mypy (tools/config/mypy.ini), actionlint and zizmor (pedantic) clean.
+  fails the same without this change); ruff, mypy (tools/config/mypy.ini), actionlint and zizmor (pedantic) clean;
+  `tools/deploy-state` tests; Home worker vitest (856 tests), web label tests, tsc and eslint.

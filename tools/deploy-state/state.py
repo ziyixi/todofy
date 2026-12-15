@@ -2,9 +2,9 @@
 
 Desired state is `main`. Observed state is what GitHub's own records say runs now: each release unit's newest verified
 receipt (task `deploy:<unit>` in the production environment, the receipts tools/cloud-release/deployments.py writes),
-the private application's newest release (environment `private`), main's newest finished CI, reconcile and Infra apply
-runs, and the live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and this job compares
-with config/github-variables.toml.
+the private application's newest release (environment `private`), main's newest finished CI, reconcile, Infra apply and
+Infra auto apply runs, and the live Actions variables, which the workflow passes by name (DEPLOY_STATE_VAR_<NAME>) and
+this job compares with config/github-variables.toml.
 
 `--publish` commits the record to the orphan branch `deploy-state` through the Git Data API, only when a file changed.
 The workflow's own token makes that commit, and its pushes start no workflow, so recording never loops. Without it the
@@ -54,7 +54,7 @@ The observed production state of this repository, written only by the Deploy sta
 runs. Each commit is one change of what runs; nothing else writes here and nothing is built from here.
 
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
-- `checks.json`: main's newest finished CI, reconcile (infrastructure drift) and Infra apply runs.
+- `checks.json`: main's newest finished CI, reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
   `config/github-variables.toml`.
 """
@@ -263,7 +263,8 @@ def _runs(api: Reader, repository: str, workflow: str, status: str) -> list[dict
 
 
 def checks(api: Reader, repository: str) -> dict:
-    """main's newest decided CI run, the newest reconcile that judged infrastructure drift, the newest Infra apply."""
+    """main's newest decided CI run, the newest reconcile that judged infrastructure drift, the newest Infra apply and
+    the newest decided Infra auto apply run."""
     decided = {"success", "failure"}
     ci = next((run for run in _runs(api, repository, "ci.yml", "completed") if run.get("conclusion") in decided), None)
     reconcile = None
@@ -279,11 +280,14 @@ def checks(api: Reader, repository: str) -> dict:
             reconcile = _run(run) | {"infrastructure": result.get("conclusion")}
             break
     applied = next(iter(_runs(api, repository, "infra-apply.yml", "success")), None)
+    auto = _runs(api, repository, "infra-auto-apply.yml", "completed")
+    automatic = next((run for run in auto if run.get("conclusion") in decided), None)
     return {
         "format": FORMAT,
         "ci": _run(ci) if ci else None,
         "reconcile": reconcile,
         "infra_apply": _run(applied) if applied else None,
+        "infra_auto_apply": _run(automatic) if automatic else None,
     }
 
 
