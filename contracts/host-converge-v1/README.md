@@ -80,9 +80,9 @@ The daemon writes `bundle.tar` first, then `request.json`:
 - **Request** (`request.json`, at most 16 KiB): `intent` (the intent bytes as a JSON string, at most 1 KiB),
   `protocol` (`host-converge-v1`), `request_id` (a lowercase UUID version 4, new for every attempt) and `token` (the
   compact token, at most 8 KiB, only `A–Z a–z 0–9 - _ .`). No other key. Otherwise `REQUEST_INVALID`.
-- **Bundle** (`bundle.tar`): exactly `bundle_bytes` long. Missing or shorter is `BUNDLE_INCOMPLETE` (the daemon may
-  still be writing it); longer is `BUNDLE_INVALID` (`bundle_size`), another SHA-256 `BUNDLE_INVALID`
-  (`bundle_digest`).
+- **Bundle** (`bundle.tar`): exactly `bundle_bytes` long. Missing or shorter is `BUNDLE_INCOMPLETE` (`bundle_size`;
+  the daemon may still be writing it); longer is `BUNDLE_INVALID` (`bundle_size`), another SHA-256 `BUNDLE_INVALID`
+  (`bundle_digest`). `verify` answers a short, long or changed bundle the same way.
 - **Echo** (`echo.json`, at most 512 bytes): `nonce` (32 lowercase hex digits), `protocol`, `request_id`. The daemon
   writes it only after an authenticated machine request reached it through the connector after it saw a status with
   that `root_nonce` ([Run](#run) step 11, and [Converge](#converge)).
@@ -211,22 +211,30 @@ Order is `(epoch, sequence)`, compared as a pair (`fixtures/floor-cases.json`):
 3. If STATE is there, finish it first ([Interruptions](#interruptions)).
 4. Read `request.json` and decode the intent strictly; the audience follows from its bytes.
 5. **Replay**: an answer stored for this `(request_id, audience)` is published again and nothing runs.
-6. **Lockout**: a locked host answers `HOST_REVIEW_REQUIRED`, naming the lockout.
+6. **Lockout**: a locked host answers `HOST_REVIEW_REQUIRED`, naming the lockout. An agent already asked to stop
+   (a SIGTERM that reached it at any point of the run, step 3's rollback included) answers `TRANSPORT_UNCONFIRMED`
+   (`interrupted`) and starts nothing. A `request_id` that names a stage root keeps (the last converged one or a
+   pending run's) is `REQUEST_INVALID` (`request_id`): a kept stage is never refilled.
 7. Verify the token ([Token](#token)) with the installed policy (unreadable: `HOST_STATE_INVALID`).
 8. Copy `bundle.tar` into a new root-only stage while hashing it, check its size and SHA-256, and extract it
    ([Bundle](#bundle)).
 9. Check the manifest, `sequence.json` and the bundle's policy against the intent, then the [order](#order).
 10. Compute T and check its [budget](#budgets).
-11. **Pre-change echo**: publish `echoing` with a fresh 32-hex `root_nonce` and wait (120 s by default) for
-    `echo.json` to name this request and that nonce. Without it, `TRANSPORT_UNCONFIRMED` (retryable): nothing changed.
+11. **Pre-change echo**: publish `echoing` with a fresh 32-hex `root_nonce` and wait (120 s by default, [Units](#units))
+    for `echo.json` to name this request and that nonce. Without it, `TRANSPORT_UNCONFIRMED` (retryable): nothing
+    changed.
 12. Record the pending run in `state/agent.json`, publish `converging`, and run the stage's converge
-    ([Converge](#converge)).
+    ([Converge](#converge)). A converge that cannot start (its interpreter or its pipe) ran nothing: the answer is
+    `HOST_STATE_INVALID` (`converge_start`), the pending run is cleared and no budget is spent.
 13. A SIGTERM to the agent (the unit's `TimeoutStartSec` or a stop) is forwarded to converge once; the agent keeps
     waiting for converge's final line, which a rollback still prints.
 14. Map converge's final line to an answer ([Answers](#answers)); update the floor, the budgets, `seen`, the stages, the
-    replay record and the retry streak; clear the pending run; publish the answer.
-15. **Connector fallback**: if the active slot's connector unit does not run and the other slot's binary is a build
-    the bridge's committed history names, start the other slot, once.
+    replay record and the retry streak; end the pending run; publish the answer. Only the answer that finishes a
+    pending run ends it: one that ends `CONVERGE_ROLLBACK_INCOMPLETE` with STATE still there stays recorded for the
+    arm, and no other request's answer touches it.
+15. **Connector fallback**: if the active slot's connector unit does not run (`inactive`, `failed`, or `activating`
+    between automatic restarts: SubState `auto-restart` or `auto-restart-queued`) and the other slot's binary is a
+    build the bridge's committed history names, start the other slot, once.
 
 Steps 4 to 10 change nothing on the host but the stage. Status and state files are written to a temporary file in the
 same directory, synced and renamed. The stage keeps only `bundle/` once extracted; only the current stage, the last
@@ -240,8 +248,10 @@ runs its converge with `--rollback` once (`rollback_tried`). That answers the pe
 `ROLLED_BACK_INTERRUPTED`, `converged` (the run had converged and only its record was left) is `CONVERGED`, and
 anything else, or STATE still there, is `CONVERGE_ROLLBACK_INCOMPLETE` (`fixtures/converge-results.json`, mode
 `recover`); so is a pending run whose rollback was already tried. A stage that is gone or changed, and STATE without
-a pending run of the agent's, are `STAGE_MISSING`. The same happens at boot: `host-converge-recover.service` runs
-`host-agent recover` when STATE is there, after K3s, and then the connector fallback.
+a pending run of the agent's, are `STAGE_MISSING`. A stop that reaches the agent during this rollback is forwarded to
+it and still stops the run (step 6). STATE gone with a pending run still recorded leaves nothing to finish: the record
+is dropped. The same happens at boot: `host-converge-recover.service` runs `host-agent recover` when STATE is there,
+after K3s, and then the connector fallback.
 
 ## Converge
 
@@ -265,6 +275,8 @@ The agent runs, with exactly the environment `PATH=/usr/sbin:/usr/bin:/sbin:/bin
 - Converge prints progress lines and, last, one result line (at most 4 KiB): `{"event":"vps_host_converge","status":
   ...}` with `status` one of `converged`, `already_converged`, `rolled_back`, `refused`, `failed`, and `error_code` for
   the last three. Every converge of this contract writes and reads its STATE snapshot as `schema_version` 1.
+- Converge on this path never opens the release daemon's ledger, and writes only the paths the service unit leaves
+  writable ([Units](#units)).
 
 ## Answers
 
@@ -296,11 +308,12 @@ Converge's result maps to an answer (`fixtures/converge-results.json`, mode `run
 `already_converged` to their codes; `rolled_back` with `CONVERGE_UNCONFIRMED` to `ROLLED_BACK_UNCONFIRMED`, with
 `CONVERGE_INTERRUPTED` to `ROLLED_BACK_INTERRUPTED`, with any other code to `ROLLED_BACK_HEALTH`; `refused` with a
 code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with any other to `CONVERGE_REFUSED`.
-When STATE is still there after `converged` (its record was left), after `failed`, or after a run without a valid
-result line, the agent runs one retained-stage `--rollback`: if it prints `rolled_back` or `converged` and STATE is
-gone, the answer is `CONVERGED` for a forward `converged`, `ROLLED_BACK_HEALTH` for `failed` and
-`ROLLED_BACK_INTERRUPTED` without a result line; otherwise `CONVERGE_ROLLBACK_INCOMPLETE`. For a forward `converged`,
-a rollback that prints no result line but leaves STATE gone is `CONVERGED` too; one that prints `failed` is not.
+When STATE is still there after the forward run, whatever its result line (or with none), the agent runs one
+retained-stage `--rollback` in the same run: if it prints `rolled_back` or `converged` and STATE is gone, the answer
+is the forward line's own (`CONVERGED`, `ALREADY_CONVERGED`, the `rolled_back` or `refused` mapping above),
+`ROLLED_BACK_HEALTH` for `failed` and `ROLLED_BACK_INTERRUPTED` without a result line; otherwise
+`CONVERGE_ROLLBACK_INCOMPLETE`. For a forward `converged` or `already_converged` (only its record was left), a
+rollback that prints no result line but leaves STATE gone keeps that success; one that prints `failed` does not.
 `failed` with STATE gone is `CONVERGE_ROLLBACK_INCOMPLETE` too (nothing is left to roll back with), and no result
 line with STATE gone is `ROLLED_BACK_INTERRUPTED` (nothing was left half-done). Converge's code is the `detail`
 (`CONVERGE_RESULT_MISSING` without a result line).
@@ -336,20 +349,27 @@ or audience starts again at 1. At three, reports show the host blocked on that c
   `unverified`); each host file the converge may replace is absent where allowed or has a digest the bundle's
   `arm-baseline.json` accepts for its category (`ARM_BASELINE_UNKNOWN`, every unknown file listed); `k3s.service` and
   the K3s configuration are an accepted rendering, the bundle's or its form before the fixed node address
-  (`ARM_NODE_ADDRESS_REVIEW_REQUIRED`); an agent already in place is the image's bytes or recorded at a lower
-  `(epoch, sequence)` (`ARM_BASELINE_UNKNOWN`, `agent_binary`).
+  (`ARM_NODE_ADDRESS_REVIEW_REQUIRED`); an agent already in place is the image's bytes or the agent
+  `installed.json` records (`ARM_BASELINE_UNKNOWN`, `agent_binary`); one recorded at a higher `(epoch, sequence)` is
+  kept.
 - **Armed host** (marker present): no rendering checks; root's records are the baseline. A marker that is not exactly
   the protocol line, or records that do not parse, are `ARM_HOST_STATE_INVALID`; an image whose own bundle fails the
   [bundle rules](#bundle) is `ARM_BUNDLE_INVALID`; a failed write `ARM_WRITE_FAILED`; systemd unreachable
   `ARM_SYSTEMD_UNAVAILABLE`.
+- **Trust policy** (both modes, before any write): with a policy installed, the image's must be of its kind and not of
+  a lower epoch (`ARM_BUNDLE_INVALID`, `policy_kind` or `policy_epoch`), so no arm turns a production host into one
+  that trusts drill tokens, or the reverse; an installed policy that does not read as root's valid policy is
+  `ARM_HOST_STATE_INVALID` (`policy`). Neither refusal writes anything.
 - **Writes**, in order, each idempotent: the three directories; the lock file; the agent and its policy (temporary
   file and rename); the three units; `state/installed.json`; `state/armed.json` (floor as in [Order](#order)); on an
   armed host, `state/agent.json` with budgets reset and these lockouts cleared: `CONVERGE_ROLLBACK_INCOMPLETE` (one
   more retained-stage rollback), `STAGE_MISSING` (the image's bundle staged for one rollback, its converge reading
   snapshot schema 1), `HOST_STATE_INVALID` (state rebuilt, its floor from the converge marker: a JSON object whose
   `epoch` and `sequence` are positive integers, with an optional `source_sha`; a marker without them names no floor);
-  then systemd's `Reload`, `EnableUnitFiles` and `StartUnit` (`host-converge.path`, and on an armed host with STATE
-  `host-converge-recover.service`); `status/arm.json`; and last `status/protocol`.
+  with STATE there and no pending run of the agent's to roll it back (a rebuilt state included), the image's bundle
+  staged for the recovery's one rollback; then systemd's `Reload`, `EnableUnitFiles` and `StartUnit`
+  (`host-converge.path`, and on an armed host with STATE `host-converge-recover.service`); `status/arm.json`; and last
+  `status/protocol`.
 - It never replaces an agent, policy or unit recorded at a higher `(epoch, sequence)`, never lowers the floor and never
   clears `CONVERGE_K3S_BINARY_REVIEW_REQUIRED`.
 - A refused arm writes only `status/arm-refusal.json` (`fixtures/arm-refusal.json`): its code and, for files rendered
@@ -370,9 +390,22 @@ the host root name for the platform runtime; it reads those directories' names o
 
 The templates are in [host-agent/units](../../tools/vps-bootstrap/host-agent/units): the path unit
 (`PathChanged=` the request, `TriggerLimitIntervalSec=0`), the oneshot service (`StartLimitIntervalSec=0`,
-`TimeoutStartSec=1800`, `KillMode=mixed`, `TimeoutStopSec=900`, the fixed `PATH`, and a sandbox that leaves converge
-the paths and capabilities it changes) and the boot recovery oneshot (`ConditionPathExists=` STATE,
-`After=k3s.service`).
+`TimeoutStartSec=1800`, `KillMode=mixed`, `TimeoutStopSec=900`, the fixed `PATH`, and a sandbox) and the boot
+recovery oneshot (`ConditionPathExists=` STATE, `After=k3s.service`), which runs under the same sandbox.
+
+- **Sandbox.** `ProtectSystem=strict` with exactly these writable: `/usr/local/bin`, `/var/lib/rancher/k3s` and
+  `/etc/rancher/k3s` (K3s's binary, data and configuration), `/etc/systemd/system`, `/usr/local/libexec/personal-cloud`
+  (the connector slots, the bridge's helper and the agent), `/etc/apparmor.d` (the observer's profile),
+  `/var/lib/personal-cloud` (root's records, STATE and the lock) and `-/sys/kernel/security` (loading the profile; a
+  host without it still starts). The daemon's state root stays read-only.
+- **One request at a time.** While the agent runs, systemd does not watch the request and does not look again when
+  the run ends, so a request renamed in meanwhile starts nothing and gets no status. The daemon sends one request at a
+  time and sends again, with a new `request_id`, after a final status or once its own deadline for `received` passed.
+  `HOST_BUSY` answers a lock held by something else (the bridge's helper, a converge run by hand).
+- **Tunables.** A root-only drop-in may set them (the drill shortens the echo wait), as decimal seconds within
+  bounds: `HOST_AGENT_ECHO_TIMEOUT` (step 11's wait, 5 to 300, default 120), `HOST_AGENT_POLL_INTERVAL` (how often the
+  agent reads `echo.json`, 0.1 to 10, default 1) and `HOST_AGENT_JWKS_TIMEOUT` (the key set fetch, 1 to 60, default
+  20). Any other value is `AGENT_CONFIG_INVALID`, and nothing runs.
 
 ## Other subcommands
 
@@ -394,8 +427,8 @@ The contract's guarantees rest on these:
 - Only the `intent` job of `vps-host.yml` on `main` in `production` matches the production policy; the workflow's
   shape is held by its own tests.
 - The host's clock is within the policy's `iat` allowance of GitHub's.
-- `status/`, `arm.json` and `arm-refusal.json` are hints for reports: no decision of root depends on anything the
-  daemon or the observer reads or writes.
+- `status/`, `arm.json` and `arm-refusal.json` are hints for reports: root never reads them back. Its decisions use
+  `state/` and the request files, each checked as [Requests](#requests) and [Token](#token) describe.
 
 ## Fixtures
 

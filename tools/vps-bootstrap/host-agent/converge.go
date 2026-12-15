@@ -95,13 +95,11 @@ func lineString(fields map[string]json.RawMessage, key string) (string, bool) {
 	return value, true
 }
 
-// NeedsRollback reports whether a forward run's end calls for the one retained-stage --rollback: STATE still there
-// after converged, failed, or no result line.
-func NeedsRollback(forward *ConvergeResult, stateAfter bool) bool {
-	if !stateAfter {
-		return false
-	}
-	return forward == nil || forward.Status == ResultConverged || forward.Status == ResultFailed
+// NeedsRollback reports whether a forward run's end calls for the one retained-stage --rollback: STATE still there,
+// whatever converge printed (or no result line at all). A STATE left behind stops every later converge until a
+// --rollback, so the run that left it finishes it while its stage is at hand.
+func NeedsRollback(_ *ConvergeResult, stateAfter bool) bool {
+	return stateAfter
 }
 
 // MapRun is a forward run's answer (mode run): forward is its last result line (nil: none), rollback the rollback's
@@ -126,35 +124,45 @@ func MapRun(forward *ConvergeResult, stateAfter bool, rollback *ConvergeResult, 
 	if forward == nil {
 		return CodeRolledBackInterrupted, detail // no result line and STATE gone: nothing was left half-done
 	}
+	if forward.Status == ResultFailed {
+		return CodeRollbackIncomplete, detail // failed with STATE gone: nothing is left to roll back with
+	}
+	return resultCode(forward), detail
+}
+
+// resultCode is the answer for converge's own result once nothing is left half-done.
+func resultCode(forward *ConvergeResult) string {
 	switch forward.Status {
 	case ResultConverged:
-		return CodeConverged, detail
+		return CodeConverged
 	case ResultAlreadyConverged:
-		return CodeAlreadyConverged, detail
+		return CodeAlreadyConverged
 	case ResultRolledBack:
-		return rolledBackCode(forward.ErrorCode), detail
+		return rolledBackCode(forward.ErrorCode)
 	case ResultRefused:
-		return refusedCode(forward.ErrorCode), detail
+		return refusedCode(forward.ErrorCode)
 	}
-	return CodeRollbackIncomplete, detail // failed with STATE gone: nothing is left to roll back with
+	return CodeRolledBackHealth // failed, then rolled back from the retained stage
 }
 
 // retainedRollback is the answer after the retained-stage rollback: it finished when it printed rolled_back or
-// converged and STATE is gone. A forward converged had only its record left, so a rollback that clears STATE without
-// reporting a failure keeps it converged (fixtures/converge-results.json converged_finish_incomplete).
+// converged and STATE is gone. Then the forward line's own answer stands (failed: ROLLED_BACK_HEALTH; none:
+// ROLLED_BACK_INTERRUPTED). A forward converged or already_converged had only its record left, so a rollback that
+// clears STATE without reporting a failure keeps it a success (fixtures/converge-results.json
+// converged_finish_incomplete). Anything else is CONVERGE_ROLLBACK_INCOMPLETE.
 func retainedRollback(forward, rollback *ConvergeResult, rollbackStateAfter bool) string {
 	finished := !rollbackStateAfter && rollback != nil &&
 		(rollback.Status == ResultRolledBack || rollback.Status == ResultConverged)
 	switch {
-	case forward != nil && forward.Status == ResultConverged:
-		if finished || (!rollbackStateAfter && rollback == nil) {
-			return CodeConverged
-		}
-	case !finished:
-	case forward == nil:
+	case forward == nil && finished:
 		return CodeRolledBackInterrupted
-	default:
-		return CodeRolledBackHealth // failed, then rolled back from the retained stage
+	case forward == nil:
+	case forward.Status == ResultConverged || forward.Status == ResultAlreadyConverged:
+		if finished || (!rollbackStateAfter && rollback == nil) {
+			return resultCode(forward)
+		}
+	case finished:
+		return resultCode(forward)
 	}
 	return CodeRollbackIncomplete
 }
@@ -272,6 +280,7 @@ func (a Agent) follow(child Child, echo *os.File, confirm func(echo *os.File) er
 				}()
 			}
 		case sig := <-signals:
+			a.stop.mark()
 			if !forwarded {
 				forwarded = true
 				_ = child.Signal(sig)

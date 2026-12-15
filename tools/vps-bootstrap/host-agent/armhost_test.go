@@ -30,14 +30,16 @@ type armCategoryRow struct {
 }
 
 type armCase struct {
-	Name string          `json:"name"`
-	Host json.RawMessage `json:"host"`
-	Runs int             `json:"runs"`
-	Want armWant         `json:"want"`
+	Name      string          `json:"name"`
+	ImageKind string          `json:"image_kind"`
+	Host      json.RawMessage `json:"host"`
+	Runs      int             `json:"runs"`
+	Want      armWant         `json:"want"`
 }
 
 type armWant struct {
 	Code    string        `json:"code"`
+	Detail  string        `json:"detail"`
 	Mode    string        `json:"mode"`
 	Writes  []string      `json:"writes"`
 	Floor   *Point        `json:"floor"`
@@ -60,6 +62,7 @@ type armHostSpec struct {
 	AgentState       string            `json:"agent_state"`
 	Lockout          string            `json:"lockout"`
 	BudgetsSpent     bool              `json:"budgets_spent"`
+	Policy           string            `json:"policy"`
 	Floors           struct {
 		Agent          *Point `json:"agent"`
 		Armed          *Point `json:"armed"`
@@ -267,6 +270,7 @@ func writeTestHost(t *testing.T, spec armHostSpec, contents map[string][]byte, i
 	}
 	host.writeSystem(t, spec, image)
 	host.writeAgent(t, spec, image)
+	host.writePolicy(t, spec.Policy, image)
 	host.writeRecords(t, spec, image)
 	host.writeLock(t, spec.Lock)
 	return host
@@ -343,6 +347,37 @@ func (h *testHost) writeAgent(t *testing.T, spec armHostSpec, image testImage) {
 	h.Installed = &installed
 	h.mkdirLayout(t)
 	writeArmFile(t, h.Paths.Installed, Encode(installed), 0o600)
+}
+
+// writePolicy installs the trust policy the spec names, relative to the image's: absent, the image's bytes, a valid
+// policy of the other kind, the image's kind at a higher epoch, or one that does not parse.
+func (h *testHost) writePolicy(t *testing.T, kind string, image testImage) {
+	t.Helper()
+	own := image.Bodies[imagePolicy]
+	var body []byte
+	switch kind {
+	case "", "absent":
+		return
+	case "image":
+		body = own
+	case "other_kind":
+		body = fixtureBytes(t, "policy-drill-test.json")
+		if policy, err := ParsePolicy(own); err != nil || policy.Kind == "drill" {
+			body = fixtureBytes(t, "policy-production-test.json")
+		}
+	case "higher_epoch":
+		var fields map[string]any
+		if err := json.Unmarshal(own, &fields); err != nil {
+			t.Fatal(err)
+		}
+		fields["epoch"] = 2
+		body, _ = json.Marshal(fields)
+	case "invalid":
+		body = []byte("{}")
+	default:
+		t.Fatalf("policy %s", kind)
+	}
+	writeArmFile(t, h.Paths.AgentPolicy, body, 0o644)
 }
 
 // mkdirLayout creates the host-converge directories as an armed host has them (owners aside).

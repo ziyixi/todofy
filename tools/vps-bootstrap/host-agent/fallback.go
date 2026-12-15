@@ -58,12 +58,9 @@ func (a Agent) ConnectorFallback(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer systemd.Close()
-	state, err := systemd.ActiveState(ctx, SlotUnit(active))
-	if err != nil {
+	down, err := unitDown(ctx, systemd, SlotUnit(active))
+	if err != nil || !down {
 		return false, err
-	}
-	if state != "inactive" && state != "failed" { // running, starting, stopping or restarting: leave it
-		return false, nil
 	}
 	digest, err := FileSHA256(filepath.Join(a.Paths.ConnectorBase, "slots", other, "cloudflared"))
 	if err != nil || !slices.Contains(committedBuilds(a.Paths, a.IDs), digest) {
@@ -73,6 +70,28 @@ func (a Agent) ConnectorFallback(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// unitDown reports whether a unit does not run: inactive, failed, or waiting between automatic restarts (activating
+// with SubState auto-restart or auto-restart-queued). A connector that exits during its start is restarted every few
+// seconds by Restart=on-failure and so never reaches failed; anything else (running, starting, stopping, reloading)
+// is left alone.
+func unitDown(ctx context.Context, systemd Systemd, unit string) (bool, error) {
+	state, err := systemd.ActiveState(ctx, unit)
+	if err != nil {
+		return false, err
+	}
+	switch state {
+	case "inactive", "failed":
+		return true, nil
+	case "activating":
+		sub, err := systemd.SubState(ctx, unit)
+		if err != nil {
+			return false, err
+		}
+		return sub == "auto-restart" || sub == "auto-restart-queued", nil
+	}
+	return false, nil
 }
 
 // committedBuilds reads the bridge's committed history (connector-upgrade-v1) and gives the SHA-256 of every build it

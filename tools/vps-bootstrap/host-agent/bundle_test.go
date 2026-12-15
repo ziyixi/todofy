@@ -421,7 +421,7 @@ func TestStageBundleCleansUp(t *testing.T) {
 	}{
 		"digest":   {other, stubBundlePolicyCheck, want{CodeBundleInvalid, DetailBundleDigest}},
 		"longer":   {longer, stubBundlePolicyCheck, want{CodeBundleInvalid, DetailBundleSize}},
-		"shorter":  {shorter, stubBundlePolicyCheck, want{CodeBundleIncomplete, ""}},
+		"shorter":  {shorter, stubBundlePolicyCheck, want{CodeBundleIncomplete, DetailBundleSize}},
 		"no_check": {intent, nil, want{CodeHostStateInvalid, bundleDetailPolicyCheck}},
 		"other_kind": {intent, func(raw []byte, intent Intent, installed Policy) (Policy, error) {
 			return Policy{}, refuse(CodeBundleInvalid, DetailPolicyKind)

@@ -37,6 +37,12 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
     JWKS 由本地 TLS 服务以 GitHub 的主机名、只有测试信任的证书提供；收敛是遵守 SIGTERM 的 shell 脚本；systemd 在 D-Bus
     客户端之下伪造。`arm_e2e_test.go` 走 arm 的生命周期：首次 arm 的写入与 D-Bus 调用、selftest 通过、收敛、锁死、修复 arm
     清除锁死并排队恢复、`recover` 回滚、再次收敛、重复修复不降下限也不改文件。
+- 评审修正（合同各节已同步）：恢复里收到的 SIGTERM 仍停止本次运行；收敛启动失败答 `HOST_STATE_INVALID`
+  （`converge_start`）且不计预算；`request_id` 指向保留的暂存区答 `REQUEST_INVALID`；锁死主机上答复别的请求不再清掉
+  arm 需要的待处理运行；正向运行后只要 STATE 还在就用保留的暂存区回滚一次，答复取正向行的映射；arm 两种模式都核对已
+  安装信任策略的种类与 epoch，STATE 在而没有待处理运行（含重建的状态）时暂存镜像的 bundle；connector 回退把自动重启
+  之间的 `activating` 算作没在运行；主机上较短的 bundle 带 `bundle_size`；单元沙箱的可写集合按合同 Units 一节逐项固定，
+  合同写明运行期间的请求不会补触发、三个环境变量的范围，以及 `status/` 只是提示。
 - 依赖：根 `go.mod` 新增直接依赖 `github.com/coreos/go-systemd/v22` 与 `github.com/godbus/dbus/v5`，`MODULE.bazel` 的
   `use_repo` 同步；不新增 Python 依赖。
 - 单元模板 `host-agent/units/`：`.path`、oneshot 服务与开机恢复 oneshot。
@@ -48,7 +54,8 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
 1. 推送分支、开 PR、过 `CI gate`（Bazel 只在 CI 跑：`//tools/vps-bootstrap/host-agent:check` 与审计、可见性、Go lint）。
 2. 合入前最后一个提交把本文件移到 `docs/history/handoff/`（`Status: merged`），并把系列 handoff 的 PR 3 改为已合入。
 3. 交给 PR 4（收敛 v2）：收敛按合同接受 `--lock-fd 3`、`--echo-fd 4`、`--intent`、`--arm`，打印最终结果行，并在收敛标记里
-   写 `epoch`、`sequence`（可选 `source_sha`），arm 重建状态时才能据此定下限。
+   写 `epoch`、`sequence`（可选 `source_sha`），arm 重建状态时才能据此定下限。经 agent 运行的收敛只写单元沙箱列出的路径，
+   从不打开守护进程的发布账本；需要别的路径时同一 PR 改单元模板与 `units_test.go` 的 `sandboxWriteSet`。
 
 ## 合并顺序
 
@@ -61,6 +68,9 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
   端到端测试连跑 8 次通过，`-race` 下通过；仓库根 `goclean -mode=all` 对本包通过。
 - fuzz 各 20 秒：`FuzzParseIntent`、`FuzzParseJWT`、`FuzzParsePolicy`、`FuzzParseJWKS`、`FuzzReadTar` 均无失败。
 - 端到端测试抓得到回归：去掉修复 arm 对 `rollback_tried` 的重置、或去掉第 15 步的 connector 回退，相应测试失败。
+- 评审修正的测试抓得到原问题：把 run、converge、recover、deps、fallback 换回修正前的版本（`go test -overlay`），
+  `run_edge_test.go` 的 5 个测试、`converge-results.json` 的 7 个新用例与两个 auto-restart 回退用例失败；换回修正前的
+  arm.go，7 个新 arm 用例与 `TestE2EArmRebuild` 失败；`settle` 照旧清待处理运行时 `TestE2EArm` 失败。
 - BUILD 的 `_FIXTURES` 与 fixtures 目录逐项一致，`go_library`/`go_test` 的源文件与目录一致。
 - 没有跑 Bazel（本机磁盘紧张）：BUILD 按已有写法手写，留给分支 CI 核对。
 

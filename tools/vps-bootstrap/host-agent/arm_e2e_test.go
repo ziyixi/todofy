@@ -11,8 +11,9 @@ import (
 )
 
 // The arm end to end, both modes, on the host newE2EHost armed (run_e2e_test.go): the first arm's writes and systemd
-// calls, a converge on the host it armed, a lockout, the repair arm that clears it and queues the recovery, the
-// recovery, another converge, and repair arms that never lower the floor and change nothing when repeated.
+// calls, a converge on the host it armed, a lockout and a request answered on the locked host, the repair arm that
+// clears it and queues the recovery, the recovery, another converge, and repair arms that never lower the floor and
+// change nothing when repeated.
 
 // e2eVersions2 is versions.json for a second T.
 const e2eVersions2 = "synthetic versions.json v2\n"
@@ -50,6 +51,12 @@ func TestE2EArm(t *testing.T) {
 		want: want{Code: CodeRollbackIncomplete, Detail: "CONVERGE_SLOT_READY_NOT_200"}, exit: exitRefused,
 		calls: []string{"forward stuck lock echo", "rollback stuck lock"}, check: checkE2ELockedOut})
 	pending := *h.state().Pending
+	// the workflow's retry reaches the locked host before the arm: its answer leaves the pending run alone
+	h.run(e2eStep{name: "locked", sequence: 4244, versions: e2eVersions2, mode: "already",
+		want: want{Code: CodeHostReviewRequired}, exit: exitRefused})
+	if kept := h.state().Pending; kept == nil || *kept != pending {
+		t.Fatalf("the locked answer changed the pending run: %+v", kept)
+	}
 
 	outcome, calls := h.arm()
 	checkE2ERepair(h, outcome, calls, e2eRepair{
@@ -171,5 +178,36 @@ func checkE2ERecover(h *e2eHost, pending PendingRun) {
 	}
 	if _, err := os.Lstat(h.paths.ConvergeState); !os.IsNotExist(err) {
 		h.t.Fatalf("STATE after recover: %v", err)
+	}
+}
+
+// TestE2EArmRebuild: a repair arm on a host whose agent.json does not parse while STATE is there rebuilds the state
+// and stages the image's bundle, so the recovery it queues rolls STATE back once instead of locking the host again.
+func TestE2EArmRebuild(t *testing.T) {
+	h := newE2EHost(t)
+	mkdirArm(t, h.paths.ConvergeState)
+	writeArmFile(t, h.paths.AgentState, []byte("{"), 0o600)
+	outcome, calls := h.arm()
+	steps := repairSteps(true)
+	steps = slices.Insert(steps, slices.Index(steps, StepAgentState)+1, StepStage)
+	if outcome.Code != CodeRearmed || !slices.Equal(outcome.Steps, steps) ||
+		!slices.Equal(outcome.Report.Cleared, []string{CodeHostStateInvalid}) || !slices.Equal(calls, e2eRecoverCalls) {
+		t.Fatalf("repair %s/%s %q %+v %q", outcome.Code, outcome.Detail, outcome.Steps, outcome.Report, calls)
+	}
+	h.setMode("converged") // its --rollback clears STATE and prints rolled_back
+	if exit := cmdRecover(context.Background(), h.agent()); exit != exitOK {
+		t.Fatalf("recover exit %d", exit)
+	}
+	if status, raw := h.status(); status.Code != CodeRolledBackInterrupted || status.Lockout != "" {
+		t.Fatalf("recover published %s", raw)
+	}
+	if calls := h.newCalls(); !slices.Equal(calls, []string{"rollback converged lock"}) {
+		t.Fatalf("recover ran %q", calls)
+	}
+	if state := h.state(); state.Pending != nil || state.Lockout != "" {
+		t.Fatalf("state after recover %+v", state)
+	}
+	if _, err := os.Lstat(h.paths.ConvergeState); !os.IsNotExist(err) {
+		t.Fatalf("STATE after recover: %v", err)
 	}
 }

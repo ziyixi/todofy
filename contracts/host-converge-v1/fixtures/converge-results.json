@@ -1,5 +1,5 @@
 {
-  "description": "mode run: converge's standard output lines in a forward run and whether STATE is there once it exited; mode recover: STATE was there when the agent started, with the agent's pending run (lines is empty). rollback is the last line of the one retained-stage --rollback the agent then runs (null: none runs; a line that is not a result counts as none) and rollback_state_after whether STATE is there after it. want is the answer. A result line is a JSON object of at most 4096 bytes with event vps_host_converge, a status of converged, already_converged, rolled_back, refused or failed, no phase, and error_code (when present) matching ^[A-Z][A-Z0-9_]{0,63}$; the last result line counts.",
+  "description": "mode run: converge's standard output lines in a forward run and whether STATE is there once it exited; mode recover: STATE was there when the agent started, with the agent's pending run (lines is empty). rollback is the last line of the one retained-stage --rollback the agent then runs whenever STATE is there after the forward run, whatever it printed (null: none runs; a line that is not a result counts as none) and rollback_state_after whether STATE is there after it. want is the answer. A result line is a JSON object of at most 4096 bytes with event vps_host_converge, a status of converged, already_converged, rolled_back, refused or failed, no phase, and error_code (when present) matching ^[A-Z][A-Z0-9_]{0,63}$; the last result line counts.",
   "cases": [
     {
       "name": "converged",
@@ -459,6 +459,104 @@
       "want": {
         "code": "CONVERGE_ROLLBACK_INCOMPLETE",
         "detail": "CONVERGE_SLOT_READY_NOT_200"
+      }
+    },
+    {
+      "name": "rolled_back_state_left",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\", \"error_code\": \"CONVERGE_SLOT_READY_NOT_200\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "ROLLED_BACK_HEALTH",
+        "detail": "CONVERGE_SLOT_READY_NOT_200"
+      }
+    },
+    {
+      "name": "rolled_back_unconfirmed_state_left",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\", \"error_code\": \"CONVERGE_UNCONFIRMED\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "ROLLED_BACK_UNCONFIRMED",
+        "detail": "CONVERGE_UNCONFIRMED"
+      }
+    },
+    {
+      "name": "rolled_back_state_left_rollback_incomplete",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\", \"error_code\": \"CONVERGE_SLOT_READY_NOT_200\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"failed\", \"error_code\": \"CONVERGE_ROLLBACK_INCOMPLETE\"}",
+      "rollback_state_after": true,
+      "want": {
+        "code": "CONVERGE_ROLLBACK_INCOMPLETE",
+        "detail": "CONVERGE_SLOT_READY_NOT_200"
+      }
+    },
+    {
+      "name": "refused_state_left",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_PROFILE_CHANGED\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "CONVERGE_REFUSED",
+        "detail": "CONVERGE_PROFILE_CHANGED"
+      }
+    },
+    {
+      "name": "refused_retryable_state_left",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_UPGRADE_HELPER_RUNNING\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "CONVERGE_UPGRADE_HELPER_RUNNING",
+        "detail": "CONVERGE_UPGRADE_HELPER_RUNNING"
+      }
+    },
+    {
+      "name": "refused_state_left_rollback_incomplete",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_PROFILE_CHANGED\"}"
+      ],
+      "state_after": true,
+      "rollback": null,
+      "rollback_state_after": true,
+      "want": {
+        "code": "CONVERGE_ROLLBACK_INCOMPLETE",
+        "detail": "CONVERGE_PROFILE_CHANGED"
+      }
+    },
+    {
+      "name": "already_converged_state_left",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"already_converged\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "ALREADY_CONVERGED",
+        "detail": ""
       }
     },
     {

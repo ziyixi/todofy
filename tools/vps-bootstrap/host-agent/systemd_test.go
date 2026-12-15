@@ -126,6 +126,11 @@ func TestDbusSystemd(t *testing.T) {
 		{"active state fails", fakeSystemdConn{fail: "property " + PathUnit + " ActiveState"}, sdActiveState,
 			[]string{"property " + PathUnit + " ActiveState"},
 			outcome{code: want{Code: CodeArmSystemd, Detail: "active_state"}}, false},
+		{"sub state", fakeSystemdConn{state: "auto-restart"}, sdSubState,
+			[]string{"property " + PathUnit + " SubState"}, outcome{state: "auto-restart"}, false},
+		{"sub state fails", fakeSystemdConn{fail: "property " + PathUnit + " SubState"}, sdSubState,
+			[]string{"property " + PathUnit + " SubState"}, outcome{code: want{Code: CodeArmSystemd, Detail: "sub_state"}},
+			false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -165,4 +170,8 @@ func sdQueue(ctx context.Context, s dbusSystemd) (string, error) {
 
 func sdActiveState(ctx context.Context, s dbusSystemd) (string, error) {
 	return s.ActiveState(ctx, PathUnit)
+}
+
+func sdSubState(ctx context.Context, s dbusSystemd) (string, error) {
+	return s.SubState(ctx, PathUnit)
 }

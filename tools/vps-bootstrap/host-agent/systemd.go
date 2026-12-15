@@ -106,15 +106,25 @@ func (s dbusSystemd) Queue(ctx context.Context, unit string) error {
 
 // ActiveState is the unit's ActiveState property.
 func (s dbusSystemd) ActiveState(ctx context.Context, unit string) (string, error) {
-	property, err := s.conn.GetUnitPropertyContext(ctx, unit, "ActiveState")
+	return s.stringProperty(ctx, unit, "ActiveState", "active_state")
+}
+
+// SubState is the unit's SubState property.
+func (s dbusSystemd) SubState(ctx context.Context, unit string) (string, error) {
+	return s.stringProperty(ctx, unit, "SubState", "sub_state")
+}
+
+// stringProperty reads one string property of a unit; any failure is ARM_SYSTEMD_UNAVAILABLE with detail.
+func (s dbusSystemd) stringProperty(ctx context.Context, unit, name, detail string) (string, error) {
+	property, err := s.conn.GetUnitPropertyContext(ctx, unit, name)
 	if err != nil || property == nil {
-		return "", refuse(CodeArmSystemd, "active_state")
+		return "", refuse(CodeArmSystemd, detail)
 	}
-	state, ok := property.Value.Value().(string)
+	value, ok := property.Value.Value().(string)
 	if !ok {
-		return "", refuse(CodeArmSystemd, "active_state")
+		return "", refuse(CodeArmSystemd, detail)
 	}
-	return state, nil
+	return value, nil
 }
 
 // Close closes the connection.

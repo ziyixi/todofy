@@ -81,8 +81,17 @@ func TestUnitKeyLines(t *testing.T) {
 	}
 }
 
-// TestUnitSandboxesMatch: the run and the recovery run the same agent under the same sandbox and limits, and the
-// paths a host may lack never fail the start.
+// sandboxWriteSet is everything the converge units leave writable: what converge changes (K3s's binary, data and
+// configuration, the units, the connector slots, helper and agent, the observer's AppArmor profile, root's records)
+// and the kernel's security file system to load the profile, which a host may lack ("-"). Nothing else: not the
+// daemon's state root, nor files converge never manages.
+var sandboxWriteSet = []string{
+	"-/sys/kernel/security", "/etc/apparmor.d", "/etc/rancher/k3s", "/etc/systemd/system", "/usr/local/bin",
+	"/usr/local/libexec/personal-cloud", "/var/lib/personal-cloud", "/var/lib/rancher/k3s",
+}
+
+// TestUnitSandboxesMatch: the run and the recovery run the same agent under the same sandbox and limits, and that
+// sandbox's write set is exactly sandboxWriteSet.
 func TestUnitSandboxesMatch(t *testing.T) {
 	run, recovery := unitLines(t, ServiceUnit)["[Service]"], unitLines(t, RecoverUnit)["[Service]"]
 	strip := func(lines []string) []string {
@@ -91,16 +100,14 @@ func TestUnitSandboxesMatch(t *testing.T) {
 	if !slices.Equal(strip(run), strip(recovery)) {
 		t.Errorf("the service sections differ beyond ExecStart:\n%q\n%q", run, recovery)
 	}
+	var writable []string
 	for _, line := range run {
-		if !strings.HasPrefix(line, "ReadWritePaths=") {
-			continue
+		if path, ok := strings.CutPrefix(line, "ReadWritePaths="); ok {
+			writable = append(writable, strings.Fields(path)...)
 		}
-		for _, path := range strings.Fields(strings.TrimPrefix(line, "ReadWritePaths=")) {
-			optional := strings.HasPrefix(path, "-")
-			want := path == "-/etc/NetworkManager/conf.d" || path == "-/sys/kernel/security"
-			if optional != want {
-				t.Errorf("ReadWritePaths %q: optional %v, want %v", path, optional, want)
-			}
-		}
+	}
+	slices.Sort(writable)
+	if !slices.Equal(writable, sandboxWriteSet) {
+		t.Errorf("ReadWritePaths %q, want %q", writable, sandboxWriteSet)
 	}
 }

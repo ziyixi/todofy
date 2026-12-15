@@ -191,7 +191,27 @@ func (a Armer) read() (ArmImage, HostFacts, error) {
 	case facts.Marker == MarkerPresent && facts.Armed == nil:
 		return image, facts, refuse(CodeArmHostStateInvalid, "armed")
 	}
-	return image, facts, nil
+	return image, facts, checkInstalledPolicy(a.Host, a.IDs, image.Policy)
+}
+
+// checkInstalledPolicy keeps a host's trust policy kind and epoch: with a policy installed, the image's must be of
+// its kind (else ARM_BUNDLE_INVALID, policy_kind) and not of a lower epoch (policy_epoch), so no arm turns a production
+// host into one that trusts drill tokens, or the reverse. An installed policy that does not read as root's valid
+// policy is ARM_HOST_STATE_INVALID (policy): the arm never guesses which kind a host trusts.
+func checkInstalledPolicy(host Paths, ids IDs, image Policy) error {
+	if !armExists(host.AgentPolicy) {
+		return nil
+	}
+	installed, err := ReadInstalledPolicy(host, ids)
+	switch {
+	case err != nil:
+		return refuse(CodeArmHostStateInvalid, DetailPolicy)
+	case installed.Kind != image.Kind:
+		return refuse(CodeArmBundleInvalid, DetailPolicyKind)
+	case image.Epoch < installed.Epoch:
+		return refuse(CodeArmBundleInvalid, DetailPolicyEpoch)
+	}
+	return nil
 }
 
 // armLock is the host lock while the arm holds it.
@@ -292,8 +312,8 @@ func refusedFile(category, digest string) RefusedFile {
 var nodeAddressCategories = map[string]bool{CategoryK3sConfig: true, CategoryK3sUnit: true}
 
 // baselineRefused are the files no baseline accepts: a required file that is missing, one the baseline does not
-// list, no connector unit in either form, and an agent that is neither the image's nor one recorded at another
-// (epoch, sequence).
+// list, no connector unit in either form, and an agent that is neither the image's bytes nor those installed.json
+// records.
 func baselineRefused(facts HostFacts, image ArmImage) []RefusedFile {
 	var refused []RefusedFile
 	for category, spec := range armCategories {
@@ -461,8 +481,9 @@ func armMarker(mode string, facts HostFacts, image ArmImage, floor Point) ArmMar
 
 // repairState is an armed host's agent.json after the arm: rebuilt when it did not parse (its floor from the
 // converge marker), budgets reset, and the lockouts an arm clears cleared, with what each needs to go on: one more
-// retained-stage rollback, or the image's bundle staged for one rollback. It gives the lockouts cleared and whether
-// the image is staged.
+// retained-stage rollback, or the image's bundle staged for one rollback. STATE that no pending run of the agent's is
+// left to roll back (a rebuilt state, or STATE a converge outside the agent left) has the image's bundle staged for
+// the recovery's one rollback too. It gives the lockouts cleared and whether the image is staged.
 func repairState(facts HostFacts, image ArmImage, now time.Time) (AgentState, []string, bool) {
 	cleared, state := []string{}, NewAgentState()
 	switch {
@@ -487,6 +508,9 @@ func repairState(facts HostFacts, image ArmImage, now time.Time) (AgentState, []
 			state.Pending, stage = armPending(state.Pending, image, now), true
 		}
 		state.Lockout = ""
+	}
+	if state.Lockout == "" && facts.ConvergeState && state.Pending == nil {
+		state.Pending, stage = armPending(nil, image, now), true
 	}
 	sort.Strings(cleared)
 	return state, cleared, stage

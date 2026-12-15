@@ -287,7 +287,7 @@ func TestOpenBundle(t *testing.T) {
 			t.Errorf("size %d: %v", size, err)
 		}
 	}
-	if _, err := OpenBundle(paths, testIDs(), 11); errorCode(err).Code != CodeBundleIncomplete {
+	if _, err := OpenBundle(paths, testIDs(), 11); errorCode(err) != (want{CodeBundleIncomplete, DetailBundleSize}) {
 		t.Errorf("short: %v", err)
 	}
 }

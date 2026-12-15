@@ -68,6 +68,8 @@ type Systemd interface {
 	Queue(ctx context.Context, unit string) error
 	// ActiveState is the unit's ActiveState property ("active", "inactive", "failed", ...).
 	ActiveState(ctx context.Context, unit string) (string, error)
+	// SubState is the unit's SubState property ("running", "start", "auto-restart", ...).
+	SubState(ctx context.Context, unit string) (string, error)
 	Close()
 }
 
@@ -126,6 +128,8 @@ type Agent struct {
 	Signals     Signals
 	Dial        SystemdDialer // the connector fallback's systemd (the host's private socket)
 	Stdout      io.Writer     // one JSON line per run, for the journal
+
+	stop *stopFlag // a stop any wait of this run received; Run sets it
 }
 
 // SystemdSocket is the manager's private socket: root reaches it without a system bus.

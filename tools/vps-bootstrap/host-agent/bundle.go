@@ -652,19 +652,19 @@ func copyBundleFile(source *os.File, path string, intent Intent) error {
 }
 
 // copyBundle copies at most bundle_bytes+1 bytes of source to out while hashing them: fewer than bundle_bytes is
-// BUNDLE_INCOMPLETE, more BUNDLE_INVALID (bundle_size), another SHA-256 BUNDLE_INVALID (bundle_digest). Everything
-// after this reads root's copy, never the daemon's file again.
+// BUNDLE_INCOMPLETE and more BUNDLE_INVALID (both bundle_size, as verify answers them), another SHA-256 BUNDLE_INVALID
+// (bundle_digest). Everything after this reads root's copy, never the daemon's file again.
 func copyBundle(source io.Reader, out io.Writer, intent Intent) error {
 	tracked := &tarSource{r: io.LimitReader(source, intent.BundleBytes+1)}
 	digest := sha256.New()
 	copied, err := io.Copy(io.MultiWriter(out, digest), tracked)
 	switch {
 	case tracked.err != nil:
-		return refuse(CodeBundleIncomplete, "")
+		return refuse(CodeBundleIncomplete, DetailBundleSize)
 	case err != nil:
 		return refuse(CodeBundleIncomplete, bundleDetailStageWrite)
 	case copied < intent.BundleBytes:
-		return refuse(CodeBundleIncomplete, "")
+		return refuse(CodeBundleIncomplete, DetailBundleSize)
 	case copied > intent.BundleBytes:
 		return refuse(CodeBundleInvalid, DetailBundleSize)
 	case hex.EncodeToString(digest.Sum(nil)) != intent.BundleSHA256:

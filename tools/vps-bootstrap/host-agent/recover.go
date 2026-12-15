@@ -74,8 +74,9 @@ func (a Agent) recover(ctx context.Context, lock *os.File) (Status, bool) {
 
 // finishInterrupted is step 3: with STATE present, a pending run of the agent's whose stage re-hashes is rolled back
 // once (rollback_tried is saved before the child starts) and its request answered (MapRecover); a pending run
-// already tried is CONVERGE_ROLLBACK_INCOMPLETE; anything else is STAGE_MISSING. It saves the state and publishes the
-// answer for the pending run's request. ok is false when the host is now locked out.
+// already tried is CONVERGE_ROLLBACK_INCOMPLETE; anything else is STAGE_MISSING. The answer ends the pending run
+// (endPending); it saves the state and publishes the answer for the pending run's request. ok is false when the host
+// is now locked out.
 func (a Agent) finishInterrupted(ctx context.Context, lock *os.File, state *AgentState) (Answer, bool) {
 	pending := state.Pending
 	if pending == nil {
@@ -101,6 +102,7 @@ func (a Agent) finishInterrupted(ctx context.Context, lock *os.File, state *Agen
 	} else {
 		answer.Code, answer.Detail = MapRecover(rollback, left)
 	}
+	a.endPending(state, answer.Code)
 	a.settle(state, answer, staged)
 	return answer, state.Lockout == ""
 }

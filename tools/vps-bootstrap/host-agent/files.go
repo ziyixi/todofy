@@ -261,7 +261,7 @@ func openBundleIn(dir *os.File, ids IDs, want int64) (*os.File, error) {
 	if err != nil {
 		switch code, _ := codeOf(err); code {
 		case CodeRequestMissing:
-			return nil, refuse(CodeBundleIncomplete, "")
+			return nil, refuse(CodeBundleIncomplete, DetailBundleSize)
 		case CodeRequestTooLarge:
 			return nil, refuse(CodeBundleInvalid, DetailBundleSize)
 		}
@@ -269,7 +269,7 @@ func openBundleIn(dir *os.File, ids IDs, want int64) (*os.File, error) {
 	}
 	if size < want {
 		file.Close()
-		return nil, refuse(CodeBundleIncomplete, "")
+		return nil, refuse(CodeBundleIncomplete, DetailBundleSize)
 	}
 	return file, nil
 }

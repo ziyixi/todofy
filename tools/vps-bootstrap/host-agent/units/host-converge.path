@@ -1,6 +1,7 @@
 # host-converge-v1: start the host agent whenever the release daemon renames a new request into place.
-# TriggerLimitIntervalSec=0: a burst of requests is never refused by the trigger limit; the agent answers HOST_BUSY
-# while one runs, and the daemon sends again.
+# TriggerLimitIntervalSec=0: the trigger limit never refuses a request. While the agent runs, systemd does not watch
+# the path and does not look again when the run ends, so a request renamed in meanwhile starts nothing: the daemon
+# sends one request at a time and sends again, with a new request_id, after a final status or its received deadline.
 [Unit]
 Description=Watch the personal cloud host converge request
 [Path]

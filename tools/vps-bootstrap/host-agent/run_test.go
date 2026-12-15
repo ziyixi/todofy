@@ -110,13 +110,30 @@ func (s *fallbackSystemd) Start(_ context.Context, unit string) error {
 	return nil
 }
 
+// ActiveState and SubState read the unit's "active/sub" state (a bare state has SubState running); an absent unit
+// is active.
 func (s *fallbackSystemd) ActiveState(_ context.Context, unit string) (string, error) {
+	active, _ := s.unitState(unit)
+	return active, nil
+}
+
+func (s *fallbackSystemd) SubState(_ context.Context, unit string) (string, error) {
+	_, sub := s.unitState(unit)
+	return sub, nil
+}
+
+func (s *fallbackSystemd) unitState(unit string) (string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if state, ok := s.states[unit]; ok {
-		return state, nil
+	state, ok := s.states[unit]
+	if !ok {
+		return "active", "running"
 	}
-	return "active", nil
+	active, sub, found := strings.Cut(state, "/")
+	if !found {
+		sub = "running"
+	}
+	return active, sub
 }
 
 func (s *fallbackSystemd) units() []string {
@@ -594,7 +611,8 @@ func refusalCases(t *testing.T) []refusalCase {
 			want{Code: CodeKeysUnavailable}},
 		{"key_unknown", func(h *runHost) { h.keys.body = []byte(`{"keys":[]}`) },
 			want{Code: CodeIntentKeyUnknown, Detail: DetailKid}},
-		{"bundle_missing", func(h *runHost) { _ = os.Remove(bundlePath(h)) }, want{Code: CodeBundleIncomplete}},
+		{"bundle_missing", func(h *runHost) { _ = os.Remove(bundlePath(h)) },
+			want{Code: CodeBundleIncomplete, Detail: DetailBundleSize}},
 		{"bundle_digest", func(h *runHost) {
 			changed := bytes.Clone(h.tar)
 			changed[len(changed)-1] ^= 1

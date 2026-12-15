@@ -284,7 +284,9 @@ through the agent (a whole run fails if a fixture goes unread), and fuzz the int
 readers. Two end-to-end tests run the agent under a temporary root: one arms it with the real arm, then answers
 requests through `run` with a converge script that honours SIGTERM, the key set served over TLS under GitHub's name
 with a certificate only the test trusts, and systemd's D-Bus faked below the client; the other repairs a locked-out
-host, recovers it at boot and converges again. The [clean-host drill](drill/README.md) runs the converge
+host (a request answered while it is locked keeps the pending run the repair needs), recovers it at boot and
+converges again; a third repairs a host whose records do not parse while STATE is there and recovers it from the
+image's bundle. The [clean-host drill](drill/README.md) runs the converge
 on a real host reshaped to the layout before the slots, failing it before and after the single unit stopped and killing
 one run for `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs
 (kept by a `daemon-reload`, new after a restart).

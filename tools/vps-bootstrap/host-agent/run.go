@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 )
 
 // host-agent run: one request from start to answer (contract "Run" steps 1 to 15).
@@ -59,6 +60,9 @@ func (a Agent) journal(event string, st Status) {
 
 // Run is steps 1 to 15. Every answer is published before Run returns, and every return path releases the lock.
 func (a Agent) Run(ctx context.Context) Status {
+	if a.stop == nil {
+		a.stop = &stopFlag{}
+	}
 	lock, err := LockHost(a.Paths.HostLock, a.IDs)
 	if err != nil {
 		code, detail := codeOf(err) // HOST_BUSY or HOST_LOCK_INVALID: root's records are not touched
@@ -84,6 +88,8 @@ func (a Agent) answerRequest(ctx context.Context, lock *os.File) Status {
 		}
 		if present {
 			a.finishInterrupted(ctx, lock, &state)
+		} else {
+			state.Pending = nil // STATE is gone: the run a pending record names left nothing to finish
 		}
 	}
 	answer := a.handle(ctx, lock, &state)
@@ -103,7 +109,8 @@ func (a Agent) answerRequest(ctx context.Context, lock *os.File) Status {
 //
 // It stores and publishes no answer (answerRequest settles it): an answer whose (request_id, audience) is already
 // stored is the replay. Before converge starts, a SIGTERM or SIGINT ends the wait it interrupts and, unless a check
-// already refused the request, answers TRANSPORT_UNCONFIRMED (interrupted): nothing changed.
+// already refused the request, answers TRANSPORT_UNCONFIRMED (interrupted): nothing changed. A stop the start-of-run
+// recovery received counts too, so a stopped agent never starts a new converge.
 func (a Agent) handle(ctx context.Context, lock *os.File, state *AgentState) Answer {
 	request, intentRaw, err := ReadRequest(a.Paths, a.IDs)
 	if err != nil {
@@ -120,6 +127,12 @@ func (a Agent) handle(ctx context.Context, lock *os.File, state *AgentState) Ans
 	if state.Lockout != "" {
 		answer.Code, answer.Lockout = CodeHostReviewRequired, state.Lockout
 		return answer
+	}
+	if a.stopRequested() {
+		return failed(answer, refuse(CodeTransportUnconfirmed, DetailInterrupted))
+	}
+	if keepsStage(*state, request.RequestID) { // a kept stage is never refilled for another intent
+		return failed(answer, refuse(CodeRequestInvalid, requestDetailID))
 	}
 	answer.Intent = &intent
 	watched, stopWatch := a.watchSignals(ctx)
@@ -192,8 +205,12 @@ func (a Agent) bundlePolicyCheck() BundlePolicyCheck {
 }
 
 // runConverge is steps 12 and 13: record the pending run, publish converging, run the stage's converge and, when its
-// end calls for it, the one retained-stage rollback; the answer is MapRun's.
+// end calls for it, the one retained-stage rollback; the answer is MapRun's. A converge that cannot start ran
+// nothing: its own answer, not counted. The pending run ends here (endPending).
 func (a Agent) runConverge(ctx context.Context, lock *os.File, state *AgentState, answer Answer, bundle Bundle) Answer {
+	if a.stopRequested() { // a stop that came after the checks and before the child starts
+		return failed(answer, refuse(CodeTransportUnconfirmed, DetailInterrupted))
+	}
 	intent := *answer.Intent
 	state.Pending = &PendingRun{
 		Audience: answer.Audience, BundleSHA256: intent.BundleSHA256, Epoch: intent.Epoch,
@@ -208,19 +225,40 @@ func (a Agent) runConverge(ctx context.Context, lock *os.File, state *AgentState
 	}
 	a.publishBestEffort(Progress(StateConverging, answer, ""))
 	confirmCtx, stopConfirm := context.WithCancel(ctx)
-	forward, _ := a.converge(ctx, lock, answer.RequestID, false, a.confirmer(confirmCtx, answer))
+	forward, err := a.converge(ctx, lock, answer.RequestID, false, a.confirmer(confirmCtx, answer))
 	stopConfirm()
+	if err != nil { // the pipe or the child could not be made: nothing ran
+		state.Pending = nil
+		return failed(answer, err)
+	}
 	stateAfter := a.convergeStateLeft()
 	var rollback *ConvergeResult
 	rollbackAfter := stateAfter
 	if NeedsRollback(forward, stateAfter) {
-		var err error
 		if rollback, rollbackAfter, err = a.rollbackRetained(ctx, lock, state); err != nil {
-			return failed(answer, err)
+			answer = failed(answer, err)
+			a.endPending(state, answer.Code)
+			return answer
 		}
 	}
 	answer.Code, answer.Detail = MapRun(forward, stateAfter, rollback, rollbackAfter)
+	a.endPending(state, answer.Code)
 	return answer
+}
+
+// endPending ends the pending run once its answer is known. A run that ends CONVERGE_ROLLBACK_INCOMPLETE with STATE
+// still there stays recorded, with rollback_tried, for the arm's one more retained-stage rollback; no later answer
+// touches it (settle never does).
+func (a Agent) endPending(state *AgentState, code string) {
+	if code == CodeRollbackIncomplete && state.Pending != nil && a.convergeStateLeft() {
+		return
+	}
+	state.Pending = nil
+}
+
+// keepsStage reports whether name is a stage root keeps for later: the last converged one or a pending run's.
+func keepsStage(state AgentState, name string) bool {
+	return name == state.Stages.Converged || (state.Pending != nil && name == state.Pending.Stage)
 }
 
 // rollbackRetained is the pending run's one retained-stage --rollback: the stage re-hashed (else STAGE_MISSING),
@@ -240,12 +278,12 @@ func (a Agent) rollbackRetained(ctx context.Context, lock *os.File, state *Agent
 	return rollback, a.convergeStateLeft(), nil
 }
 
-// settle is step 14: the floor, budgets, stages, replay record, retry streak and lockout follow from the answer;
-// the pending run is cleared; the state is saved before the answer is published.
+// settle is step 14: the floor, budgets, stages, replay record, retry streak and lockout follow from the answer; the
+// state is saved before the answer is published.
 //
-// bundle is the staged bundle the answer came from (Dir empty: none); its stage becomes the current one. A pending run
-// that ends CONVERGE_ROLLBACK_INCOMPLETE with STATE still there is kept, with rollback_tried, for the arm's one more
-// retained-stage rollback.
+// bundle is the staged bundle the answer came from (Dir empty: none); its stage becomes the current one. settle leaves
+// the pending run alone: only the answer that finishes it ends it (runConverge, finishInterrupted), so an answer to
+// another request on a locked host never drops the run an arm still has to roll back.
 func (a Agent) settle(state *AgentState, answer Answer, bundle Bundle) Status {
 	stage := ""
 	if bundle.Dir != "" {
@@ -262,9 +300,6 @@ func (a Agent) settle(state *AgentState, answer Answer, bundle Bundle) Status {
 	status := a.finalStatus(StatusFor(answer, streak))
 	if answer.RequestID != "" {
 		state.Store(answer.RequestID, answer.Audience, status)
-	}
-	if !(answer.Code == CodeRollbackIncomplete && state.Pending != nil && a.convergeStateLeft()) {
-		state.Pending = nil
 	}
 	if err := SaveState(a.Paths, a.IDs, *state); err != nil {
 		unsaved := Answer{Code: CodeHostStateInvalid, Detail: DetailStateWrite, RequestID: answer.RequestID,
@@ -366,6 +401,7 @@ func (a Agent) watchSignals(ctx context.Context) (context.Context, func() bool) 
 		select {
 		case <-signals:
 			interrupted = true
+			a.stop.mark()
 			cancel()
 		case <-quit:
 		}
@@ -379,4 +415,29 @@ func (a Agent) watchSignals(ctx context.Context) (context.Context, func() bool) 
 		})
 		return interrupted
 	}
+}
+
+// stopFlag records that the agent was asked to stop, whichever wait read the signal: systemd sends one SIGTERM, so a
+// stop the start-of-run recovery forwarded to its rollback still holds for the request that follows.
+type stopFlag struct{ set atomic.Bool }
+
+// mark records the stop; a nil flag records nothing.
+func (f *stopFlag) mark() {
+	if f != nil {
+		f.set.Store(true)
+	}
+}
+
+func (f *stopFlag) requested() bool { return f != nil && f.set.Load() }
+
+// stopRequested reports whether the agent was asked to stop: a signal one of its waits already read, or one waiting
+// to be read now (which it takes).
+func (a Agent) stopRequested() bool {
+	select {
+	case <-a.signalChannel():
+		a.stop.mark()
+		return true
+	default:
+	}
+	return a.stop.requested()
 }

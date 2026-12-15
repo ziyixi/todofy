@@ -225,15 +225,16 @@ type e2eHost struct {
 	calls    int // converge runs already read from <root>/e2e/calls
 }
 
-// newE2EHost writes arm-cases.json's base host, arms it from an image built from tar-cases.json's base entries, lays
-// out the upgrade bridge's slots (slot a active, slot b a committed build) and starts the daemon's echo.
+// newE2EHost writes arm-cases.json's base host, arms it from an image built from tar-cases.json's base entries (with
+// the fake converge), lays out the upgrade bridge's slots (slot a active, slot b a committed build) and starts the daemon's echo.
 func newE2EHost(t *testing.T) *e2eHost {
 	t.Helper()
 	var fixture armFixture
 	fixtureJSON(t, "arm-cases.json", &fixture)
 	spec := armHostSpecOf(t, fixture, nil)
 	contents, accepted, _ := hostFiles(spec, armMarkerFixture(t).Config)
-	image := buildTestImage(t, accepted, imageEdit{})
+	// the image carries the fake converge too, for a recovery from the image's bundle the arm stages
+	image := buildTestImage(t, accepted, imageEdit{files: map[string][]byte{"installer/converge.py": []byte(e2eConverge)}})
 	host := writeTestHost(t, spec, contents, image)
 	h := &e2eHost{
 		runHost: runHostOn(t, host.Paths), keys: newE2EKeyServer(t), child: &e2eRunner{},

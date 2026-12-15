@@ -61,6 +61,8 @@ func (s *armSystemd) Queue(_ context.Context, unit string) error {
 
 func (s *armSystemd) ActiveState(context.Context, string) (string, error) { return "active", nil }
 
+func (s *armSystemd) SubState(context.Context, string) (string, error) { return "running", nil }
+
 func (s *armSystemd) Close() { s.closed++ }
 
 // armSystemdCalls are the calls the systemd steps make.
@@ -169,7 +171,15 @@ func TestArmCases(t *testing.T) {
 func runArmCase(t *testing.T, fixture armFixture, tc armCase) {
 	spec := armHostSpecOf(t, fixture, tc.Host)
 	contents, accepted, translate := hostFiles(spec, armMarkerFixture(t).Config)
-	image := buildTestImage(t, accepted, imageEdit{})
+	edit := imageEdit{}
+	switch tc.ImageKind {
+	case "", "production":
+	case "drill":
+		edit.files = map[string][]byte{imagePolicy: fixtureBytes(t, "policy-drill-test.json")}
+	default:
+		t.Fatalf("image_kind %s", tc.ImageKind)
+	}
+	image := buildTestImage(t, accepted, edit)
 	if sequence := image.Sequence; sequence.Epoch != fixture.Image.Epoch ||
 		sequence.Sequence != fixture.Image.Sequence || sequence.SourceSHA != fixture.Image.SourceSHA {
 		t.Fatalf("the image is %+v, the fixture's %+v", sequence, fixture.Image)
@@ -220,9 +230,10 @@ func translated(refused []RefusedFile, translate map[string]string) []RefusedFil
 // checkArmOutcome compares the outcome's code, mode, steps, floor, refused and cleared with the case's.
 func checkArmOutcome(t *testing.T, want armWant, outcome ArmOutcome, host *testHost) {
 	t.Helper()
-	if outcome.Code != want.Code || outcome.Mode != want.Mode || !slices.Equal(outcome.Steps, want.Writes) {
-		t.Fatalf("got %s (%s) %s %q, want %s %s %q", outcome.Code, outcome.Detail, outcome.Mode, outcome.Steps,
-			want.Code, want.Mode, want.Writes)
+	if outcome.Code != want.Code || outcome.Mode != want.Mode || !slices.Equal(outcome.Steps, want.Writes) ||
+		(want.Detail != "" && outcome.Detail != want.Detail) {
+		t.Fatalf("got %s (%s) %s %q, want %s (%s) %s %q", outcome.Code, outcome.Detail, outcome.Mode, outcome.Steps,
+			want.Code, want.Detail, want.Mode, want.Writes)
 	}
 	refused, cleared := []RefusedFile{}, []string{}
 	if outcome.Refusal != nil {
@@ -404,7 +415,8 @@ func checkInstalled(t *testing.T, c armedCheck) {
 }
 
 // checkRepairedState: agent.json after a repair has no budgets, keeps its floor (or takes the converge marker's when
-// rebuilt), and has the lockouts an arm clears cleared, with what each needs to go on.
+// rebuilt), and has the lockouts an arm clears cleared, with what each needs to go on: with STATE, a pending run the
+// recovery can roll back once.
 func checkRepairedState(t *testing.T, c armedCheck) {
 	t.Helper()
 	state, err := LoadState(c.host.Paths, c.host.IDs)
@@ -426,10 +438,10 @@ func checkRepairedState(t *testing.T, c armedCheck) {
 		t.Errorf("agent floor %+v, want %+v", state.Floor, wantFloor)
 	}
 	switch {
-	case lockout != "" || c.spec.Lockout == "" || c.spec.Lockout == CodeHostStateInvalid:
+	case lockout != "" || !c.spec.ConvergeState: // nothing for the recovery to roll back
 	case state.Pending == nil || state.Pending.RollbackTried:
 		t.Errorf("pending %+v: no rollback left", state.Pending)
-	case c.spec.Lockout == CodeStageMissing:
+	case c.spec.Lockout != CodeRollbackIncomplete: // no retained stage of the agent's: the image's bundle is staged
 		if state.Pending.Stage != "arm-4242" || RehashStage(c.host.Paths, state.Pending.Stage,
 			state.Pending.ManifestSHA256) != nil {
 			t.Errorf("pending %+v: the image is not staged", state.Pending)

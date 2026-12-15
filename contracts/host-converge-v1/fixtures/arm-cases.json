@@ -1,5 +1,5 @@
 {
-  "description": "The arm matrix. Each case's host overrides 'host' (files override per category). files: absent, accepted (a digest arm-baseline.json accepts) or the 64-hex digest of an unknown file. agent: absent, same (the image's bytes), lower or higher (installed.json at a lower or higher (epoch, sequence) than the image), or unknown:<digest> (other bytes, no record). lock: free, held, absent, invalid. marker: absent (first arm), present (armed), invalid. floors: the agent's, the armed marker's and the converge marker's (epoch, sequence), null when absent. runs: how often the arm runs (default 1; want is the last run's). want.writes: the steps that run, in order ('refusal' writes only status/arm-refusal.json; [] writes nothing). want.floor: the floor armed.json records. refused: sorted by category. A first arm needs one connector form: legacy_unit or slot_unit.",
+  "description": "The arm matrix. Each case's host overrides 'host' (files override per category). files: absent, accepted (a digest arm-baseline.json accepts) or the 64-hex digest of an unknown file. agent: absent, same (the image's bytes), lower or higher (installed.json at a lower or higher (epoch, sequence) than the image), or unknown:<digest> (other bytes, no record). lock: free, held, absent, invalid. policy: the trust policy installed on the host: absent, image (the image's own bytes), other_kind (a valid policy of the other kind), higher_epoch (the image's kind at a higher epoch) or invalid. image_kind: the image's policy kind (default production; drill uses policy-drill-test.json). want.detail, when present, is the outcome's detail. marker: absent (first arm), present (armed), invalid. floors: the agent's, the armed marker's and the converge marker's (epoch, sequence), null when absent. runs: how often the arm runs (default 1; want is the last run's). want.writes: the steps that run, in order ('refusal' writes only status/arm-refusal.json; [] writes nothing). want.floor: the floor armed.json records. refused: sorted by category. A first arm needs one connector form: legacy_unit or slot_unit.",
   "image": {
     "epoch": 1,
     "sequence": 4242,
@@ -85,7 +85,8 @@
       "agent": null,
       "armed": null,
       "converge_marker": null
-    }
+    },
+    "policy": "absent"
   },
   "cases": [
     {
@@ -744,7 +745,8 @@
           "slot_unit": "accepted",
           "upgrade_path_unit": "accepted",
           "upgrade_service_unit": "accepted"
-        }
+        },
+        "policy": "image"
       },
       "want": {
         "code": "REARMED",
@@ -1286,6 +1288,67 @@
       }
     },
     {
+      "name": "repair_clears_host_state_invalid_with_state",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "invalid",
+        "floors": {
+          "agent": null,
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": {
+            "epoch": 1,
+            "sequence": 4260
+          }
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lockout": "HOST_STATE_INVALID",
+        "converge_state": true
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "stage",
+          "reload",
+          "enable",
+          "start_path",
+          "start_recover",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4260
+        },
+        "refused": [],
+        "cleared": [
+          "HOST_STATE_INVALID"
+        ]
+      }
+    },
+    {
       "name": "repair_keeps_k3s_binary_lockout",
       "host": {
         "marker": "present",
@@ -1383,6 +1446,7 @@
           "installed",
           "armed",
           "agent_state",
+          "stage",
           "reload",
           "enable",
           "start_path",
@@ -1394,6 +1458,183 @@
           "epoch": 1,
           "sequence": 4242
         },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_refuses_drill_image_on_production_host",
+      "image_kind": "drill",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "policy": "other_kind"
+      },
+      "want": {
+        "code": "ARM_BUNDLE_INVALID",
+        "detail": "policy_kind",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_refuses_production_image_on_drill_host",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "policy": "other_kind"
+      },
+      "want": {
+        "code": "ARM_BUNDLE_INVALID",
+        "detail": "policy_kind",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_refuses_lower_policy_epoch",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "policy": "higher_epoch"
+      },
+      "want": {
+        "code": "ARM_BUNDLE_INVALID",
+        "detail": "policy_epoch",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_refuses_unreadable_policy",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "policy": "invalid"
+      },
+      "want": {
+        "code": "ARM_HOST_STATE_INVALID",
+        "detail": "policy",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_refuses_other_policy_kind",
+      "host": {
+        "agent": "lower",
+        "policy": "other_kind"
+      },
+      "want": {
+        "code": "ARM_BUNDLE_INVALID",
+        "detail": "policy_kind",
+        "mode": "first",
+        "writes": [],
+        "floor": null,
         "refused": [],
         "cleared": []
       }

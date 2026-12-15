@@ -121,6 +121,7 @@ go_test(
         "policy_test.go",
         "recover_test.go",
         "run_e2e_test.go",
+        "run_edge_test.go",
         "run_test.go",
         "schema_test.go",
         "selftest_test.go",
