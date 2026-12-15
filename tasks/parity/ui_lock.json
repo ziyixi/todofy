@@ -17,7 +17,7 @@
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
-  "task.details": {"web": "4746c5e74776118b", "mac": "022f10d6758a7a6b"},
+  "task.details": {"web": "d065530ca06c6674", "mac": "022f10d6758a7a6b", "one_sided": "web: web Execution chips keep the kit default 24px height (touch/WCAG target size); the Mac draws them small"},
 
   "task.menu": {"web": "66ab06bbb17d3e96", "mac": "010389f09ed5ba46"}
 }

@@ -84,14 +84,18 @@ test('quick add, edit, complete and reopen persist through page reload', async (
   await dialog
     .getByRole('textbox', { name: 'Description', exact: true })
     .fill('Check the saved fields after a reload.');
-  await dialog.getByRole('combobox', { name: 'Priority', exact: true }).click();
-  await dialog.getByRole('option', { name: 'Priority 1', exact: true }).click();
+  await dialog
+    .getByRole('group', { name: 'Priority', exact: true })
+    .getByRole('button', { name: 'Priority 1', exact: true })
+    .click();
   await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await page.reload();
   await page.getByRole('button').filter({ hasText: 'Synthetic task for the weekly review' }).first().click();
   const details = page.getByRole('dialog', { name: 'Task details' });
-  await expect(details.getByRole('combobox', { name: 'Priority', exact: true })).toHaveText('Priority 1');
+  await expect(
+    details.getByRole('group', { name: 'Priority', exact: true }).getByRole('button', { pressed: true }),
+  ).toHaveAccessibleName('Priority 1');
   await details.getByRole('textbox', { name: 'Task name', exact: true }).fill('Synthetic edited review task');
   await details.getByRole('button', { name: 'Save changes' }).click();
   await expect(details).not.toBeVisible();
@@ -113,7 +117,7 @@ test('quick add, edit, complete and reopen persist through page reload', async (
   await expect(page.getByText('Synthetic edited review task', { exact: true })).toBeVisible();
 });
 
-test('steps remain attached and date preview keeps deadline independent', async ({ page, request }) => {
+test('steps remain attached and keep their repeat and time without a deadline', async ({ page, request }) => {
   const parent = await createTask(request, 'Synthetic parent commitment');
   await page.goto(`/?task=${parent.id}#/inbox`);
   const dialog = page.locator('dialog.task-dialog');
@@ -133,13 +137,8 @@ test('steps remain attached and date preview keeps deadline independent', async 
   await expect(dialog.getByRole('status').filter({ hasText: /^Next:/ })).toHaveText(/Next:/);
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
   await fillTime(dialog, '14:15');
-  await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
-  await dialog.getByLabel('Deadline text', { exact: true }).fill('2026-12-31');
-  await dialog
-    .getByRole('dialog', { name: 'Deadline picker', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true })
-    .click();
-  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveText('Dec 31');
+  // Step details have no Deadline; a step follows its parent's.
+  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(parent.title);
 
@@ -149,7 +148,6 @@ test('steps remain attached and date preview keeps deadline independent', async 
       exact: true,
     })
     .click();
-  await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveText('Dec 31');
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
   await expectTime(dialog, '14:15');
@@ -218,10 +216,11 @@ test('property menus search colored project sections, support keyboard choices a
   await expect(dialog.getByRole('combobox', { name: 'Project', exact: true })).toHaveText(
     'Synthetic menu studio / Synthetic next steps',
   );
-  await dialog.getByRole('combobox', { name: 'Priority', exact: true }).click();
-  const redFlag = dialog.getByRole('option', { name: 'Priority 1', exact: true }).locator('svg').first();
+  const priority = dialog.getByRole('group', { name: 'Priority', exact: true });
+  await priority.getByRole('button', { name: 'Priority 1', exact: true }).click();
+  const redFlag = priority.getByRole('button', { name: 'Priority 1', exact: true }).locator('svg').first();
   await expect(redFlag).toHaveCSS('fill', 'rgb(209, 69, 59)');
-  await dialog.getByRole('option', { name: 'Priority 2', exact: true }).click();
+  await priority.getByRole('button', { name: 'Priority 2', exact: true }).click();
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
   await expect(dialog.getByRole('dialog', { name: 'Date picker', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -448,7 +447,7 @@ test.describe('account calendar', () => {
     releaseCatalog();
     const dialog = page.getByRole('dialog', { name: 'Add task', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(page.locator('.view-subtitle')).toHaveText('Saturday, October 17');
+    await expect(page.locator('.view-subtitle')).toHaveText(/^Saturday, October 17 · \d+ tasks?$/u);
     await dialog.getByLabel('Task name', { exact: true }).fill('Synthetic account calendar task');
     const saved = page.waitForResponse(
       (response) =>

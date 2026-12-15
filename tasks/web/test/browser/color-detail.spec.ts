@@ -150,7 +150,7 @@ test('subtasks complete and reopen inside their parent editor, with dates and a 
     .click();
   await expect(dialog).toBeVisible();
   await expect(childRow).toHaveClass(/is-completed/);
-  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('1/1');
+  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('1 of 1');
   await childRow
     .getByRole('button', {
       name: 'Reopen Synthetic dated priority step',
@@ -158,7 +158,7 @@ test('subtasks complete and reopen inside their parent editor, with dates and a 
     })
     .click();
   await expect(childRow).not.toHaveClass(/is-completed/);
-  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('0/1');
+  await expect(dialog.getByRole('heading', { name: /Subtasks/ })).toContainText('0 of 1');
   await childRow.getByRole('button', { name: 'Synthetic dated priority step', exact: true }).click();
   const parentLink = dialog.getByRole('button', {
     name: 'Open parent task',

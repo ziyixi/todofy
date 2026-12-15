@@ -243,7 +243,6 @@ export function TaskPlanningFields({
           >
             <Segmented
               label="Execution"
-              size="s"
               options={MODES}
               value={mode}
               disabled={disabled}

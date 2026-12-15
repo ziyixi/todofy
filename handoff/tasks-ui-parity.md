@@ -31,6 +31,11 @@ Area: tasks
   there are any (the Mac lists them too now); a new task in the same two-column dialog. The kit gained a plain
   `Select` and a plain, coloured `Segmented` (packages/ui-kit). `TaskDialog.test.tsx` checks the side column and
   planning rows against `fixtures/ui.json`.
+- Browser specs for the second batch: the whole suite (176) was run locally against the built app; the assertions
+  that described the old details (child counts `0/0`, Priority select, Start ahead always shown, Dependents always
+  shown, compact quick add, Routine beside Execution) now describe the new ones. Two more failures came from PR 706
+  (Stage off while Quick; no Deadline in step details); their fix is the same commit on both branches. Web Execution
+  chips keep the kit's 24px height (the Mac draws them small), recorded as one-sided in `ui_lock.json`.
 
 ## To do
 
@@ -39,6 +44,10 @@ Area: tasks
   card (task.menu); Plan and Focus, the small timer (plan, focus); Goals, Mail, GTD.
 
 ## Checks before merge
+
+- Browser specs run locally without Bazel: `cd tasks/web && npx vite build && npx playwright test <spec> --trace off`
+  (port 8798 free). One shared server serves the whole run, so tasks pile up in the Inbox; `task-touch.spec.ts` then
+  misses its rows below the fold. Run it alone (CI gives each group its own server).
 
 - `python3 tasks/parity/check_ui.py`, `python3 tasks/parity/check_ui_test.py`, `python3 tasks/parity/check_features.py --root .`
 - Web unit tests (vitest) and the browser specs in CI; Mac TasksKitTests (UiSpecTests) on the macOS runner.

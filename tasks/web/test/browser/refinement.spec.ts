@@ -47,7 +47,11 @@ async function openTask(page: Page, id: string, kind = 'task') {
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  if (kind !== 'step') await expect(kitSelect(dialog, 'Planning stage')).toBeEnabled();
+  // Wait for the loaded editor; Stage itself stays off while the task is Quick.
+  if (kind !== 'step')
+    await expect(
+      dialog.getByRole('group', { name: 'Execution', exact: true }).getByRole('button').first(),
+    ).toBeEnabled();
   return dialog;
 }
 
@@ -121,8 +125,8 @@ test('parent editors keep subtasks and executable steps separate and can delete 
   expect((await request.get(`/api/tasks/v1/tasks/${step.id}`)).status()).toBe(404);
   expect((await savedTask(request, parent.id)).title).toBe(parent.title);
   await page.reload();
-  await expect(subtasks.locator('h3 > span')).toHaveText('0/0');
-  await expect(steps.locator('h3 > span')).toHaveText('0/0');
+  await expect(subtasks.locator('h3 > span')).toHaveText('None');
+  await expect(steps.locator('h3 > span')).toHaveText('None');
   await expect(subtasks.getByRole('button', { name: subtaskTitle, exact: true })).toHaveCount(0);
   await expect(steps.getByRole('button', { name: stepTitle, exact: true })).toHaveCount(0);
 });
@@ -487,12 +491,8 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await choose(page, stage, 'Committed');
   await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
   await dialog.getByRole('button', { name: 'No deadline', exact: true }).click();
-  const amount = dialog.getByRole('spinbutton', {
-    name: 'Start ahead amount',
-    exact: true,
-  });
-  await expect(amount).toBeDisabled();
-  await expect(amount).toHaveValue('');
+  // Start ahead only shows while there is a deadline, as on the Mac.
+  await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   const cleared = await savedTask(request, task.id);
@@ -508,8 +508,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await expect(dialog).not.toBeVisible();
   await openTask(page, task.id);
   await expect(stage.locator('.pc-select-value')).toHaveText('Committed');
-  await expect(amount).toBeDisabled();
-  await expect(amount).toHaveValue('');
+  await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
 });
