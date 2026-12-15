@@ -1017,7 +1017,7 @@ class ReferenceTest(unittest.TestCase):
                 actual = features[list(expected.columns)].copy()
                 for name in actual:
                     if isinstance(actual[name].dtype, pd.CategoricalDtype):
-                        actual[name] = actual[name].astype(str).astype(object)
+                        actual[name] = actual[name].astype(str)
                 assert_frame_equal(actual, expected)
                 self.assertEqual(record["skipped_sources"], summary["skipped_sources"])
                 self.assertEqual(record["undatable_events"], summary["undatable_events"])

@@ -10,6 +10,7 @@ import pandas as pd
 
 from . import candidates as _candidates
 from . import clocks
+from .cells import object_cells
 from .constants import KEYS
 from .fundamentals_derived import cik_at
 
@@ -229,10 +230,10 @@ def industry(
     decision_ns = np.full(n, clocks.NAT, dtype=np.int64)
     if time_policy == "observed_content":
         if "decision_at" in samples.columns:
-            decision_ns = clocks.instants(samples["decision_at"].to_numpy(dtype=object))
+            decision_ns = clocks.instants(object_cells(samples["decision_at"]))
         elif not isinstance(version_or_material, Mapping) and hasattr(version_or_material, "calendar"):
             ensured = _candidates.ensure_samples(version_or_material, samples)
-            decision_ns = clocks.instants(ensured["decision_at"].to_numpy(dtype=object))
+            decision_ns = clocks.instants(object_cells(ensured["decision_at"]))
         else:
             raise ValueError("observed_content industry lookup requires decision_at in samples")
 
@@ -248,7 +249,7 @@ def industry(
     by_cik: dict[str, list[tuple[int, int, str, str, str]]] = {}
     if not prof_df.empty and "cik" in prof_df.columns:
         obs_ns_arr = (
-            clocks.instants(prof_df["observed_at"].to_numpy(dtype=object))
+            clocks.instants(object_cells(prof_df["observed_at"]))
             if "observed_at" in prof_df.columns
             else np.zeros(len(prof_df), dtype=np.int64)
         )

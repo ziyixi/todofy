@@ -322,7 +322,7 @@ class DerivedFundamentalsTest(unittest.TestCase):
         for name in ("gross_margin", "revenue_yoy"):
             self.assertIsInstance(lean[f"{name}_status"].dtype, pd.CategoricalDtype)
             assert_frame_equal(
-                lean[[f"{name}_value", f"{name}_status"]].astype({f"{name}_status": object}),
+                lean[[f"{name}_value", f"{name}_status"]].astype({f"{name}_status": "str"}),
                 full[[f"{name}_value", f"{name}_status"]],
             )
 

@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from . import clocks
+from .cells import object_cells
 from .constants import (
     CANDIDATE_SECURITY_TYPES,
     DEFAULT_UNIVERSE_RULE,
@@ -322,7 +323,7 @@ def build_candidates(
             read_membership(version, asset_ids),
             membership_months(version),
         )
-        entries = frame["entry_session"].to_numpy(dtype=object)
+        entries = object_cells(frame["entry_session"])
         known = known_months(latest_membership(membership, rule, rule_info), rule_info)
         live = cal.next_session
         live_rows = entries == live if live is not None else np.zeros(total, bool)
