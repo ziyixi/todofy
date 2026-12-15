@@ -1,8 +1,9 @@
 # GitHub secrets from 1Password
 
 Branch: claude/project-thread-7x7qei
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done on this branch
 
@@ -27,16 +28,6 @@ Updated: 2026-12-15
 - Docs: `docs/ci-cd.md` (workflow row, "I want to" row, section "Secrets from 1Password"), `docs/rebuild.md`,
   `tools/cloud-bootstrap/README.md`, `dashboard/docs/setup.md`.
 
-## Remaining (in order)
+## Remaining
 
-1. Merge after `CI gate`. The hourly sync then fails with `SECRETS_SYNC_MISSING_ITEM` until step 2: it changes nothing
-   on GitHub while items are missing.
-2. On the owner's machine: store the sync's GitHub token (`put.py token`), `put.py root --write`, `put.py sync --mode
-   adopt`, then `put.py root` (read-only again), then `put.py sync --mode check` and `put.py sync`.
-3. Watch the next CI and deploy runs on `main` stay green with the synced copies.
-4. Follow-up: Home watches `secrets-sync.yml` failures (ACTIONS_WORKFLOWS and its private ops policy rule).
-
-## Checks after merge
-
-- A Secrets sync run on `main` with `mode=check` lists no write and no failing finding.
-- A later scheduled run reads only the token item (no secret changed) and succeeds.
+- [handoff/github-secrets-sync-acceptance.md](../../../handoff/github-secrets-sync-acceptance.md).
