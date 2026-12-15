@@ -55,7 +55,10 @@ ruff_test(
     ],
     paths = [
         "platform/apparmor",
-        "platform/checks",
+        # Files, not the directory: the directory also holds this test's own generated bootstrap.
+        "platform/checks/admission.py",
+        "platform/checks/admission_cases.py",
+        "platform/checks/admission_history.py",
         "platform/src",
         "platform/tests",
         "tools/platform-build",
@@ -77,7 +80,10 @@ ruff_test(
     ],
     paths = [
         "platform/apparmor",
-        "platform/checks",
+        # Files, not the directory: the directory also holds this test's own generated bootstrap.
+        "platform/checks/admission.py",
+        "platform/checks/admission_cases.py",
+        "platform/checks/admission_history.py",
         "platform/src",
         "platform/tests",
         "tools/platform-build",
