@@ -53,6 +53,8 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
 - Use synthetic tasks for tests/screenshots. The local preview has ephemeral D1; do not use `--remote` for development.
 - Dialog/popover changes need browser checks for first open, cached reopen and asynchronous data arrival.
   Check internal control positions, parent geometry and scroll position, not only the outer dialog height.
+  The browser tests run with reduced motion; a popup's box is read with `settledBox` (`web/test/browser/kit.ts`),
+  never one `boundingBox()` right after it shows, because Base UI places a popup after it appears.
   User-requested expansion is intentional; loading and closing transitions must not cause a second layout jump.
 - Follow the existing independent Actions release. Branch checks do not deploy. Record actual evidence and
   remaining cutover work in the branch's handoff file (see root HANDOFF).
