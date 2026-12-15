@@ -218,7 +218,7 @@ async function referencedKeys(deps: RetentionDeps, namespace: string, prefixes: 
     try {
       download = await deps.dropbox.download(providerPath(namespace, prefix + MANIFEST), null);
     } catch (error) {
-      if (notFound(error)) throw new Error('MANIFEST_UNREADABLE');
+      if (notFound(error)) throw new Error('MANIFEST_UNREADABLE', { cause: error });
       throw error;
     }
     if (!download.response.ok || download.response.body === null) {

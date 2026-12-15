@@ -49,7 +49,7 @@ export function workerSecretSpec(worker) {
     try {
       text = readFileSync(new URL(`./secrets/${worker}.json`, import.meta.url), 'utf8');
     } catch (error) {
-      if (error?.code === 'ENOENT') throw new Error('Unknown Worker secret declaration');
+      if (error?.code === 'ENOENT') throw new Error('Unknown Worker secret declaration', { cause: error });
       throw error;
     }
     specs.set(worker, JSON.parse(text));

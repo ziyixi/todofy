@@ -781,9 +781,9 @@ export class TodofyCore extends DurableObject<Env> {
       utcDay(now),
       reserved,
     );
-    let running: ledger.EventRow | null = null;
-    let started = nowMs();
-    let result: model.ModelResult | null = null;
+    let running: ledger.EventRow | null;
+    let started: number;
+    let result: model.ModelResult;
     try {
       running = await ledger.transition(this.env.DB, row, EventState.SUMMARIZING, { actor: ledger.WORKER, now });
       if (running === null) {
