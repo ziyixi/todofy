@@ -235,14 +235,17 @@ struct OutcomeCard: View {
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(task.id) } }
         .onRightClick { open(at: Overlays.shared.mouse()) }
-        .draggable(task.id) {
-            Text(PlanLogic.displayedTitle(task.title))
-                .font(.system(size: 13.5, weight: .medium))
-                .lineLimit(2)
-                .frame(width: 220, alignment: .leading)
-                .padding(12)
-                .glass(radius: 10)
-                .rotationEffect(.degrees(-1.5))
+        .kitDraggableRow(task.id, radius: 9) {
+            HStack(alignment: .top, spacing: 9) {
+                Capsule().fill(AreaChip.color(area)).frame(width: 3).padding(.vertical, 2)
+                Text(PlanLogic.displayedTitle(task.title))
+                    .font(.system(size: 13.5, weight: .medium)).foregroundStyle(Palette.fg)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 6)
+            .padding(.vertical, 9)
         }
         // feature: plan.board.lane-order
         // A card of this lane dropped on another takes its place; one from another lane moves here.
@@ -551,7 +554,6 @@ private struct StepCard: View {
     let step: TaskItem
     let plannedDay: String?
     @State private var hover = false
-    @State private var width: CGFloat = 0
 
     var body: some View {
         let planned = plannedDay != nil
@@ -578,13 +580,12 @@ private struct StepCard: View {
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
         .contentShape(Rectangle())
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(step.id) } }
         .onRightClick { StepMenu.open(step.id, app: app) }
         .help(planned ? "Already planned this week" : "Drag onto a day, or onto another step to move it there")
         // Steps already arranged this week are greyed and stay put.
-        .kitDraggableRow(step.id, width: width, enabled: !planned && !busy) {
+        .kitDraggableRow(step.id, enabled: !planned && !busy) {
             face(planned: false).padding(.horizontal, 9).padding(.vertical, 7)
         }
         // feature: plan.steps.reorder
@@ -745,26 +746,14 @@ struct QuickTray: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line))
         .help(timing ? "Stop the current session before moving this step" : "Drag onto a day")
-        .modifier(DraggableUnlessPlanned(id: task.id, title: task.title, planned: timing))
-    }
-}
-
-struct DraggableUnlessPlanned: ViewModifier {
-    let id: String
-    var title = ""
-    let planned: Bool
-    func body(content: Content) -> some View {
-        if planned {
-            content
-        } else {
-            content.draggable(id) {
-                Text(title.isEmpty ? "Step" : title)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .glass(radius: 9)
+        // Its session is running or paused, so it stays put.
+        .kitDraggableRow(task.id, radius: 9, enabled: !timing) {
+            HStack(spacing: 8) {
+                Capsule().fill(AreaChip.color(area)).frame(width: 3, height: 18)
+                Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 9)
         }
     }
 }
@@ -861,13 +850,10 @@ private struct DayItem: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(id) } }
-        .draggable(id) {
-            Text(model.title(id))
-                .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .glass(radius: 8)
+        .kitDraggableRow(id, radius: 7) {
+            Text(model.title(id)).font(.system(size: 12)).foregroundStyle(Palette.fg).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 7)
         }
     }
 }

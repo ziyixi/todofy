@@ -27,6 +27,10 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
   web asks once more over the card). Features `plan.steps.reorder`, `plan.steps.delete`.
 - Mac task details: Steps and Subtasks drag into another order among their own kind (UpdateTask `sort_order`,
   `TaskOrder.dropOrder`), as the web already did. Feature `task.children.reorder`.
+- Every Mac drag (Plan steps, Quick, day and Review cards, Focus queue, menu bar, details children) lifts a copy at the
+  row's full measured size. SwiftUI centres a drag preview on the source view's centre, so a smaller preview sat
+  mirrored around the cursor (grab left, card shows right); a same-size copy keeps the grab point under the cursor.
+  Only list rows (`TaskRows`) keep the default preview.
 
 ## Remaining
 

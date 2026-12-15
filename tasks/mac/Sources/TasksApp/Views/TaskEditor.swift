@@ -805,7 +805,6 @@ private struct ChildRow: View {
     let open: () -> Void
     let remove: () -> Void
     @State private var hover = false
-    @State private var width: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 10) {
@@ -838,8 +837,7 @@ private struct ChildRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .onHover { hover = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .kitDraggableRow(child.id, width: width, radius: 6, enabled: !busy) {
+        .kitDraggableRow(child.id, radius: 6, enabled: !busy) {
             HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
                 Text(child.title).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)

@@ -36,11 +36,13 @@ final class KitDrag {
 enum KitDropSide { case above, below }
 
 extension View {
-    /// Drags this row as a lifted copy of `face` at the row's own width, leaving a dashed origin behind (KitDrag).
-    func kitDraggableRow<Face: View>(_ id: String, width: CGFloat, radius: CGFloat = 8, enabled: Bool = true,
+    /// Drags this row as a lifted copy of `face` drawn at the row's own size, so the point the pointer took stays under
+    /// it (SwiftUI centres a preview where the row's centre was: a smaller one would sit off to the side), and leaves
+    /// a dashed origin behind (KitDrag).
+    func kitDraggableRow<Face: View>(_ id: String, radius: CGFloat = 8, enabled: Bool = true,
                                      @ViewBuilder face: () -> Face) -> some View
     {
-        modifier(KitDraggableRow(id: id, width: width, radius: radius, enabled: enabled, face: face()))
+        modifier(KitDraggableRow(id: id, radius: radius, enabled: enabled, face: face()))
     }
 
     /// Takes a dragged sibling before or after this row: while the pointer is over the row's upper or lower half a line
@@ -55,15 +57,16 @@ extension View {
 
 private struct KitDraggableRow<Face: View>: ViewModifier {
     let id: String
-    let width: CGFloat
     let radius: CGFloat
     let enabled: Bool
     let face: Face
+    @State private var size = CGSize(width: 160, height: 32)
 
     func body(content: Content) -> some View {
         let origin = KitDrag.shared.id == id
         if enabled {
             content
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                 .opacity(origin ? 0.35 : 1)
                 .overlay {
                     if origin {
@@ -72,11 +75,10 @@ private struct KitDraggableRow<Face: View>: ViewModifier {
                 }
                 .draggable(KitDrag.shared.begin(id)) {
                     face
-                        .frame(width: max(width, 160), alignment: .leading)
+                        .frame(width: size.width, height: size.height, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: radius).fill(Palette.surface))
                         .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.border))
                         .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
-                        .rotationEffect(.degrees(-1))
                 }
         } else {
             content

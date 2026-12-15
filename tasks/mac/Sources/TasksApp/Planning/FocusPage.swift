@@ -422,12 +422,10 @@ struct FocusRow: View {
         .contentShape(Rectangle())
         .onTapGesture { Task { await app.openTask(id) } }
         .onHover { hover = $0 }
-        .draggable(id) {
-            Text(model.title(id))
-                .font(.system(size: 13, weight: .medium))
+        .kitDraggableRow(id, radius: 9) {
+            Text(model.title(id)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.fg).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .glass(radius: 9)
         }
     }
 }

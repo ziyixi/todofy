@@ -550,12 +550,10 @@ struct MenuStepRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .onHover { hover = $0 }
-        .draggable(id) {
-            Text(planning.title(id))
-                .font(.system(size: 13, weight: .medium))
+        .kitDraggableRow(id) {
+            Text(planning.title(id)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.fg).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .glass(radius: 9)
         }
         .dropDestination(for: String.self) { ids, _ in
             guard !done, let moving = ids.first, moving != id else { return false }
