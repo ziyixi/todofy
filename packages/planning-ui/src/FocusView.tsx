@@ -9,6 +9,7 @@ import { addDays, displayedTitle, effectiveArea, formattedMinutes, taskIndex } f
 import { unplannedDue, unplannedText } from './deadlines';
 import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
 import { FocusBlock, focusTitle, type FocusBlockProps } from './FocusBlock';
+import { FocusHero } from './FocusHero';
 import type { RecordWrite } from './FocusEntries';
 import { areaColor, outcomeForTask } from './planning-outcomes';
 import { moved, pendingStep, predictMove, withRecord } from './plan-updates';
@@ -327,7 +328,8 @@ function FocusDay(props: DayProps) {
       {language === 'zh' ? '调整计划' : 'Adjust plan'}
     </button>
   );
-  const block = blockProps(props, facts, targetSeconds);
+  const hero = heroStep(props, facts);
+  const block = blockProps(props, facts, targetSeconds, hero);
   const steps = (
     <ol
       ref={list}
@@ -345,6 +347,7 @@ function FocusDay(props: DayProps) {
   );
   return (
     <>
+      <DayHero {...props} facts={facts} hero={hero} targetSeconds={targetSeconds} block={block} />
       <FocusSummary
         {...props}
         facts={facts}
@@ -416,8 +419,51 @@ function stepsLabel(date: string, isToday: boolean, language: Language) {
   return `${language === 'zh' ? '步骤' : 'Steps'}: ${readableDate(date, language)}`;
 }
 
-/** The card props of one step on the day, in the given mode. */
-function blockProps(props: DayProps, facts: DayFacts, targetSeconds: number) {
+/** The session card of today's session, or of the day's first step before one starts. */
+function DayHero(
+  props: DayProps & {
+    facts: DayFacts;
+    hero: HeroStep | undefined;
+    targetSeconds: number;
+    block: ReturnType<typeof blockProps>;
+  },
+) {
+  const { plan, focus, language, facts, hero, targetSeconds, block } = props;
+  if (!hero) return null;
+  return (
+    <FocusHero
+      plan={plan}
+      focus={focus}
+      taskId={hero.taskId}
+      title={focusTitle(facts.byId.get(hero.taskId), props.tasks[hero.taskId], language)}
+      minutes={facts.minutesOf(hero.taskId)}
+      idleStart={hero.idle}
+      targetSeconds={targetSeconds}
+      language={language}
+      busy={props.busy || Boolean(props.completing?.has(hero.taskId))}
+      away={props.away}
+      onTimer={block(hero.taskId, 0, 'today').onTimer}
+      complete={props.complete}
+    />
+  );
+}
+
+/**
+ * The step the session card shows today: the session's, running or paused, else the day's first open step, offered
+ * with Start. None on another day.
+ */
+type HeroStep = { taskId: string; idle: boolean };
+
+function heroStep(props: DayProps, facts: DayFacts): HeroStep | undefined {
+  if (!facts.isToday) return undefined;
+  const timer = props.focus.timer;
+  if (timer?.taskId && timer.day === props.day.date) return { taskId: timer.taskId, idle: false };
+  const first = facts.queue[0];
+  return first ? { taskId: first, idle: true } : undefined;
+}
+
+/** The card props of one step on the day, in the given mode; the session card's step leaves its controls there. */
+function blockProps(props: DayProps, facts: DayFacts, targetSeconds: number, hero?: HeroStep) {
   const { plan, focus, day, tasks, language, busy, pending, completing, actions, writeRecord, onTimer } = props;
   const { byId, future, minutesOf } = facts;
   return (id: string, index: number, mode: 'today' | 'readonly' | 'done'): FocusBlockProps => ({
@@ -447,6 +493,7 @@ function blockProps(props: DayProps, facts: DayFacts, targetSeconds: number) {
     onOpenTask: props.onOpenTask,
     index,
     minutes: minutesOf(id),
+    heroed: mode === 'today' && id === hero?.taskId,
   });
 }
 

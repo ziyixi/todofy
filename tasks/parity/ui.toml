@@ -361,6 +361,7 @@ id = "focus"
 title = "Focus: the timer, the day's queue, time records, and the small timer shown on every page"
 web = [
   "packages/planning-ui/src/FocusView.tsx",
+  "packages/planning-ui/src/FocusHero.tsx",
   "packages/planning-ui/src/FocusBlock.tsx",
   "packages/planning-ui/src/FocusEntries.tsx",
   "packages/planning-ui/src/MiniTimer.tsx",
@@ -374,9 +375,7 @@ mac = [
 
 [[screen.element]]
 id = "hero"
-title = "The running task in a large card: timer ring, In focus, Pause and Stop"
-todo = "web"
-why = "the web shows the timer on the step's own card"
+title = "The running step in a large card above the day: timer ring and clock, In focus or Paused, the step's task, Pause, Done and Stop; before a session, the day's first step with Start"
 
 [[screen.element]]
 id = "settings"
@@ -392,9 +391,7 @@ title = "Time records, and Add record"
 
 [[screen.element]]
 id = "mini-timer"
-title = "The small timer on other pages: a glass bar at the bottom centre with ring, title, time, Pause, Stop and Open"
-todo = "web"
-why = "the web small timer is a card in the bottom right corner"
+title = "The small timer on other pages: a glass bar at the bottom centre with ring, title, time, Pause, Stop and Open Focus (the web keeps it on Focus too, for its mini timer window toggle)"
 
 [[screen]]
 id = "mail"

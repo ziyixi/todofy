@@ -384,7 +384,7 @@ it("ticks on the mini timer's own timers, at the session's next whole second", a
   expect(pip.setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 600);
 });
 
-it('keeps the mini timer and nothing else in the background, and reports the session', async () => {
+it('keeps the mini timer and the bar in the background, and reports the session', async () => {
   const stub = stubPictureInPicture();
   const onSession = vi.fn();
   const page = mount(data());
@@ -393,8 +393,11 @@ it('keeps the mini timer and nothing else in the background, and reports the ses
   await waitFor(() => expect(onSession).toHaveBeenLastCalledWith(true));
   const { pip, mini } = await open(stub);
   page.rerender({ onSession, background: true });
-  expect(document.querySelector('.plus-root')).toBeNull();
-  expect(screen.queryByRole('complementary')).toBeNull();
+  // Only the session's bar shows behind the page, with Open Focus.
+  expect(document.querySelector('.plus-root')?.className).toBe('plus-root plus-root-background');
+  expect(screen.queryByRole('heading')).toBeNull();
+  const bar = screen.getByRole('complementary', { name: 'Focus' });
+  expect(within(bar).getByRole('button', { name: 'Open Focus' })).toBeTruthy();
   // The same window and nodes, still working.
   expect(pip.closed).toBe(false);
   expect(pip.document.querySelectorAll('.mini')).toHaveLength(1);
@@ -503,7 +506,9 @@ it('mounted behind another page with nothing read, it reads once to learn the se
   expect(actions.load).toHaveBeenCalledTimes(1);
   expect(actions.readTimer).not.toHaveBeenCalled();
   expect(onSession).toHaveBeenLastCalledWith(true);
-  expect(document.querySelector('.plus-root')).toBeNull();
+  // Behind the page only the session's bar shows.
+  expect(document.querySelector('.plus-root')?.className).toBe('plus-root plus-root-background');
+  expect(screen.getByRole('complementary', { name: 'Focus' })).toBeTruthy();
 });
 
 it("measures the rule as Focus's card does", () => {

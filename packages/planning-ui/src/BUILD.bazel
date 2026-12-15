@@ -500,12 +500,30 @@ js_library(
 )
 
 js_library(
+    name = "FocusHero",
+    srcs = [":FocusHero.tsx"],
+    types = [":FocusHero.tsx"],
+    deps = [
+        ":domain",
+        ":i18n",
+        ":model",
+        ":planning-outcomes",
+        ":StatusMarks",
+        ":useIdlePause",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
+        "//packages/planning-ui:node_modules/lucide-react",
+        "//packages/planning-ui:node_modules/react",
+    ],
+)
+
+js_library(
     name = "FocusView",
     srcs = [":FocusView.tsx"],
     types = [":FocusView.tsx"],
     deps = [
         ":FocusBlock",
         ":FocusEntries",
+        ":FocusHero",
         ":PlanningCalendar",
         ":StatusMarks",
         ":dependency_rules",
@@ -780,6 +798,7 @@ copied_source_files(
         "ExecutionFields.tsx",
         "FocusBlock.tsx",
         "FocusEntries.tsx",
+        "FocusHero.tsx",
         "FocusView.tsx",
         "FullTitle.tsx",
         "MailCategories.tsx",

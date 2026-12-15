@@ -149,6 +149,11 @@ kbd {
   min-width: 0;
   padding: 34px 44px;
 }
+/* ui: focus/mini-timer — a session's bar floats over the foot of every page, as the Mac's, so the page keeps room
+   below its last row. */
+.main-content:has(.plus-root-background .plus-timer-bar) {
+  padding-bottom: 96px;
+}
 .list-view,
 .catalog-view {
   width: min(100%, 880px);

@@ -3,7 +3,7 @@
 
   "date.panel": {"web": "21f1fbcd4a31bc2f", "mac": "c80b10c555553ec9"},
 
-  "focus": {"web": "8b4bb64f938ae540", "mac": "49255c83449f880b"},
+  "focus": {"web": "68af3788c8eec7c0", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: the session card above the day (ring, clock, In focus, the step's task, Pause, Done, Stop) and the glass timer bar on every page with Open Focus; the web keeps the bar on Focus for its mini timer window toggle"},
 
   "goals": {"web": "21a79c6befe343cd", "mac": "0c70e9420f33ed2a", "one_sided": "web: web catches up with the Mac: the year beside the title, key result cards with rings, Edit key result beside the title and in the menu, stage chips and a count on supporting tasks"},
 
@@ -13,7 +13,7 @@
 
   "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
 
-  "plan": {"web": "218c2ac40553b152", "mac": "4232a2264d6a6535"},
+  "plan": {"web": "fa6a5e3b7cdb0baf", "mac": "4232a2264d6a6535", "one_sided": "web: StatusMarks now also holds the timer ring and the once-a-second tick that the Focus card and the timer bar share; Plan itself does not change"},
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
