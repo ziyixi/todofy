@@ -162,7 +162,6 @@ proto_vitest_test(
         "//packages/planning-ui/src:App",
         "//packages/planning-ui/src:FocusView",
         "//packages/planning-ui/src:PlanView",
-        "//packages/planning-ui/src:TaskEditor",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",
@@ -182,24 +181,6 @@ proto_vitest_test(
         "//packages/planning-ui/src:dependency_rules",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",
-    ],
-)
-
-proto_vitest_test(
-    name = "dependencies-ui_test",
-    config = "//packages/planning-ui:vitest_config",
-    data = _TEST_DATA + [":fixture.ts"],
-    project = "packages/planning-ui",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":dependencies-ui.test.tsx"],
-    deps = [
-        "//packages/planning-ui/src:App",
-        "//packages/planning-ui/src:TaskDependencies",
-        "//packages/planning-ui/src:bets",
-        "//packages/planning-ui/src:domain",
-        "//packages/planning-ui/src:model",
-        "//packages/planning-ui/src:plan-updates",
     ],
 )
 
@@ -308,7 +289,6 @@ proto_vitest_test(
     tests = [":host.test.tsx"],
     deps = [
         "//packages/planning-ui/src:App",
-        "//packages/planning-ui/src:TaskEditor",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",
@@ -396,7 +376,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":native-planning.test.tsx"],
     deps = [
-        "//packages/planning-ui/src:TaskEditor",
+        "//packages/planning-ui/src:LeadSelect",
         "//packages/planning-ui/src:WeeklyReview",
         "//packages/planning-ui/src:api",
         "//packages/planning-ui/src:dependency_rules",
@@ -501,7 +481,6 @@ proto_vitest_test(
     tests = [":planner.test.tsx"],
     deps = [
         "//packages/planning-ui/src:PlanView",
-        "//packages/planning-ui/src:TaskBreadcrumb",
         "//packages/planning-ui/src:WeeklyGoals",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
@@ -556,7 +535,6 @@ proto_vitest_test(
     deps = [
         "//packages/planning-ui/src:FocusView",
         "//packages/planning-ui/src:PlanView",
-        "//packages/planning-ui/src:TaskEditor",
         "//packages/planning-ui/src:bets",
         "//packages/planning-ui/src:domain",
         "//packages/planning-ui/src:model",
@@ -620,23 +598,6 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
-    name = "step-editor_test",
-    config = "//packages/planning-ui:vitest_config",
-    data = _TEST_DATA + [":fixture.ts"],
-    project = "packages/planning-ui",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":step-editor.test.tsx"],
-    deps = [
-        "//packages/planning-ui/src:App",
-        "//packages/planning-ui/src:bets",
-        "//packages/planning-ui/src:domain",
-        "//packages/planning-ui/src:model",
-        "//packages/planning-ui/src:plan-updates",
-    ],
-)
-
-proto_vitest_test(
     name = "weekly-goals_test",
     config = "//packages/planning-ui:vitest_config",
     data = _TEST_DATA + [":fixture.ts"],
@@ -692,7 +653,6 @@ test_suite(
         ":components_test",
         ":deadlines-ui_test",
         ":deadlines_test",
-        ":dependencies-ui_test",
         ":dependencies_test",
         ":domain_test",
         ":drag-announcements_test",
@@ -718,7 +678,6 @@ test_suite(
         ":render-cost_test",
         ":review-lanes_test",
         ":row-drag_test",
-        ":step-editor_test",
         ":weekly-goals_test",
         ":weekly-review_test",
     ],
@@ -754,7 +713,6 @@ copied_source_files(
         ":deadlines.test.ts",
         ":deadlines-ui.test.tsx",
         ":dependencies.test.ts",
-        ":dependencies-ui.test.tsx",
         ":domain.test.ts",
         ":drag-announcements.test.ts",
         ":fixture.ts",
@@ -781,7 +739,6 @@ copied_source_files(
         ":review-lanes.test.ts",
         ":row-drag.test.ts",
         ":setup.ts",
-        ":step-editor.test.tsx",
         ":transport.ts",
         ":weekly-goals.test.tsx",
         ":weekly-review.test.tsx",

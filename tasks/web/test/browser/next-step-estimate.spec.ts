@@ -5,7 +5,7 @@ import { readTask } from './seed';
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
 for (const execution of ['step', 'standalone', 'quick'] as const) {
-  test(`${execution} shares the Next Step estimate panel and persists edits in Focus, Plan and task details`, async ({
+  test(`${execution} opens the task details from Focus and Plan, which persist its estimate`, async ({
     page,
     request,
   }) => {
@@ -47,28 +47,28 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
         exact: true,
       }),
     ).toBeVisible();
+    // Focus and Plan open Tasks' own details, as the Mac app does: there is no second editor.
+    const details = page.getByRole('dialog', {
+      name: execution === 'step' ? 'Step details' : 'Task details',
+      exact: true,
+    });
+    const duration = details.getByRole('spinbutton', {
+      name: 'Duration (minutes)',
+      exact: true,
+    });
+    /** Writes an estimate in the open details and waits for them to close. */
+    const save = async (minutes: string) => {
+      await duration.fill(minutes);
+      await details.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect(details).toHaveCount(0);
+    };
     await card.getByRole('button', { name: title, exact: true }).click();
-    const panel = page.getByRole('dialog', { name: title, exact: true });
-    const preset = panel.getByRole('button', { name: '60 min', exact: true });
-    await expect(preset).toBeVisible();
-    await expect(panel.getByRole('combobox')).toHaveCount(0);
-    if (execution === 'step') await expect(panel.getByLabel('Parent task')).toHaveText('Synthetic estimate outcome');
-    const first = (await preset.boundingBox())!;
-    await preset.click();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    await expect(preset).not.toHaveAttribute('aria-disabled', 'true');
-    expect(writes).toEqual([{ mask: 'duration_minutes', body: { duration_minutes: 60 } }]);
-    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.locator('dialog.plus-dialog')).toHaveCount(0);
+    await save('60');
+    expect(writes.map((write) => write.body)).toContainEqual(expect.objectContaining({ duration_minutes: 60 }));
     await card.getByRole('button', { name: title, exact: true }).click();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    const reopened = (await preset.boundingBox())!;
-    expect(Math.abs(first.y - reopened.y)).toBeLessThan(1);
-    expect(Math.abs(first.x - reopened.x)).toBeLessThan(1);
-    await panel.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.reload();
-    await card.getByRole('button', { name: title, exact: true }).click();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(duration).toHaveValue('60');
+    await details.getByRole('button', { name: 'Close dialog', exact: true }).click();
 
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await page.getByRole('tab', { name: 'Week', exact: true }).click();
@@ -77,39 +77,12 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
     );
     await expect(scheduled.locator('.planning-calendar-step-meta strong')).toHaveText('13:25');
     await scheduled.getByRole('button', { name: title, exact: true }).click();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    await panel.getByRole('spinbutton', { name: 'Estimate', exact: true }).fill('47');
-    await panel.getByRole('spinbutton', { name: 'Estimate', exact: true }).press('Enter');
-    await expect(panel.getByRole('spinbutton', { name: 'Estimate', exact: true })).not.toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await panel.getByRole('button', { name: 'Close', exact: true }).click();
-    await scheduled.getByRole('button', { name: title, exact: true }).click();
-    await expect(panel.getByRole('spinbutton', { name: 'Estimate', exact: true })).toHaveValue('47');
-    expect(writes).toEqual([
-      { mask: 'duration_minutes', body: { duration_minutes: 60 } },
-      { mask: 'duration_minutes', body: { duration_minutes: 47 } },
-    ]);
-    await panel.getByRole('button', { name: 'Open task', exact: true }).click();
-    const native = page.getByRole('dialog', {
-      name: execution === 'step' ? 'Step details' : 'Task details',
-      exact: true,
-    });
-    const duration = native.getByRole('spinbutton', {
-      name: 'Duration (minutes)',
-      exact: true,
-    });
-    await expect(duration).toHaveValue('47');
+    await expect(duration).toHaveValue('60');
     expect(await duration.evaluate((field: HTMLInputElement) => field.checkValidity())).toBe(true);
-    await duration.fill('90');
-    await native.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(native).toHaveCount(0);
-    await expect(panel.getByRole('button', { name: '90 min', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await save('47');
     await expect(scheduled.locator('.planning-calendar-step-meta strong')).toHaveText('13:25');
     const after = await readTask(request, id);
-    expect(after.duration_minutes).toBe(90);
+    expect(after.duration_minutes).toBe(47);
     for (const field of ['kind', 'parent_id', 'planning_flags', 'due_date', 'due_datetime', 'due_timezone'] as const)
       expect(after[field]).toEqual(before[field]);
     const days = (await readFocus(today, today)).days as {
