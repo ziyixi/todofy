@@ -232,7 +232,7 @@ class HostBridge(unittest.TestCase):
         return write.call_count
 
     def test_a_request_is_written_again_at_most_twice_and_never_after_an_unreadable_answer(self):
-        # Each write starts the helper; its unit allows six starts in ten minutes before its watch stops.
+        # Each write an idle helper hears starts it; its unit allows six starts in ten minutes before its watch stops.
         self.assertLessEqual(1 + connector.MAX_NUDGES, 3)
         self.bridge.step(IDENTITY)
         self.helper("committed", request_id=str(uuid.uuid4()))
@@ -250,6 +250,52 @@ class HostBridge(unittest.TestCase):
         bridge = self.make()
         self.helper("rolled_back", request_id=str(uuid.uuid4()))
         self.assertEqual(self.written(bridge, 4), 0)
+
+    def test_a_helper_that_never_answers_lets_the_release_move_on_early(self):
+        # The watch hit its start limit: nothing answers the request, the first write's or a nudge's.
+        self.helper("committed", request_id=str(uuid.uuid4()))
+        with patch.object(self.bridge, "_write", wraps=self.bridge._write) as write:
+            self.assertFalse(self.bridge.step(IDENTITY))
+            for _ in range(connector.MAX_NUDGES):
+                self.clock.now += connector.NUDGE_SECONDS
+                self.assertFalse(self.bridge.step(IDENTITY))
+            self.clock.now += connector.NUDGE_SECONDS - 1
+            self.assertFalse(self.bridge.step(IDENTITY))
+            self.clock.now += 1
+            self.assertTrue(self.bridge.step(IDENTITY))
+        self.assertEqual(write.call_count, 1 + connector.MAX_NUDGES)
+        # About 90 s after the first write, far inside the checkpoint's own wait.
+        self.assertLess((1 + connector.MAX_NUDGES) * connector.NUDGE_SECONDS, connector.WAIT_SECONDS)
+        # An answer that it could not read the file moves the release on without another write.
+        (self.requests / "request.json").unlink()
+        bridge = self.make()
+        self.assertFalse(bridge.step(IDENTITY))
+        self.helper("refused", request_id="")
+        self.clock.now += connector.NUDGE_SECONDS
+        self.assertTrue(bridge.step(IDENTITY))
+        # Never while the helper runs, and never from a restarted daemon, which cannot know when the request was
+        # written: both wait for the answer or the checkpoint's wait.
+        self.helper("pending", phase="staging", request_id=str(uuid.uuid4()))
+        self.clock.now += 300
+        self.assertFalse(bridge.step(IDENTITY))
+        self.helper("committed", request_id=str(uuid.uuid4()))
+        self.assertFalse(self.make().step(IDENTITY))
+
+    def test_the_confirmation_echo_is_no_nudge_and_a_republished_answer_moves_on(self):
+        with patch.object(self.bridge, "_write", wraps=self.bridge._write) as write:
+            self.bridge.step(IDENTITY)
+            self.helper("pending", phase="confirming")
+            self.bridge.step(IDENTITY)
+            self.clock.now += 1
+            self.bridge.authenticated()
+            self.assertFalse(self.bridge.step(IDENTITY))
+            self.assertEqual(self.request()["confirm"], ROOT_NONCE)
+            # The helper's confirmation wait ended just before the echo: the echo starts it again, and that run only
+            # republishes its answer for the request (contract rule 5), which moves the release on.
+            self.clock.now += connector.NUDGE_SECONDS
+            self.helper("rolled_back")
+            self.assertTrue(self.bridge.step(IDENTITY))
+        self.assertEqual((write.call_count, self.bridge.nudged), (2, {}))
 
     def test_a_request_of_another_release_is_replaced_and_unsafe_files_are_not_read(self):
         (self.requests / "request.json").write_bytes(fixture("request.json"))

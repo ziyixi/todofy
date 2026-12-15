@@ -84,10 +84,15 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
 6. **Interruptions.** A run cut off while pending is finished by the next run before it reads a request: forward when it
    was `committing`, otherwise back to the previous slot (`INTERRUPTED`).
 7. **Bounds.** The helper's unit has `TimeoutStartSec=480`, a start limit (six starts in ten minutes), and a sandbox
-   that may write only the connector directory and `status/` and `state/`; the helper's own deadline is 420 s. The
-   daemon waits at most 540 s and writes one release's request at most three times (once, then again only while no
-   status stands or the idle helper's answer names another request it read), so two releases in a row stay within the
-   limit. A start past it fails the watch until the owner's converge or `systemctl reset-failed` on both units.
+   that may write only the connector directory and `status/` and `state/`; the helper's own deadline is 420 s. One
+   release's request starts the helper at most three times: its first write and at most two nudges, 30 s apart and
+   only while no status stands or the idle helper's answer names another request it read. The confirmation echo is
+   written while the helper runs and starts it only if the helper already ended (its confirmation wait just ran out),
+   a run that only republishes its answer; such a request started it once before. So two releases in a row stay
+   within the limit; a start past it fails the watch until the owner's converge or `systemctl reset-failed` on both
+   units. The daemon waits at most 540 s, and moves on 30 s after its last nudge while the idle helper still has not
+   answered (a watch the limit stopped hears nothing), or 30 s after its write when the helper answered that it could
+   not read a file.
 
 ## Fixtures
 

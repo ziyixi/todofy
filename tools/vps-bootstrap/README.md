@@ -188,12 +188,18 @@ The helper's unit is bounded (`TimeoutStartSec=480`, a start limit, and a sandbo
 directory and the bridge's `status/` and `state/`); the daemon never holds a release on it and moves on after at most
 540 s. The daemon writes a release's request once and writes it again at most twice, 30 s apart and only while no status
 stands or the idle helper's answer names another request (a path event its watch missed), never after the helper refused
-a file it could not read: two releases in a row stay within the unit's start limit (six starts in ten minutes). A helper
-started more often than that is refused (`start-limit-hit`) and stops its `.path` watch (`failed`), so later releases go
-ready with their connector unchanged; Fleet's `host_component_outdated` names the host at its next report, since the
-active slot then runs another build than the release's image pins. The owner brings the watch back with a converge (it
-lifts the limit and starts the watch) or on the host with `systemctl reset-failed cloudflared-platform-upgrade.service
-cloudflared-platform-upgrade.path` and `systemctl start cloudflared-platform-upgrade.path`; the next release asks again.
+a file it could not read; its confirmation echo is written while the helper waits for it and starts the helper again
+only when that wait just ended, a run that only republishes its answer. So one request starts the helper at most three
+times, and two releases in a row stay within the unit's start limit (six starts in ten minutes). A helper started more
+often than that is refused (`start-limit-hit`) and stops its `.path` watch (`failed`): later releases go ready with their
+connector unchanged, each after about 90 s at the checkpoint (the daemon moves on 30 s after its last nudge went
+unanswered). Nothing reports the failed watch itself (the observer reads the slot units, not the watch): Fleet's
+`host_component_outdated` names the host only once a release pins another build than the active slot runs; while the
+pin stays the same only the host shows it (the helper's status still names an earlier release's request, and
+`systemctl is-failed cloudflared-platform-upgrade.path` answers `failed`). The owner brings the watch back with a
+converge (it lifts the limit and starts the watch) or on the host with `systemctl reset-failed
+cloudflared-platform-upgrade.service cloudflared-platform-upgrade.path` and `systemctl start
+cloudflared-platform-upgrade.path`; the next release asks again.
 The daemon leaves a host without the protocol marker alone, so until the owner's converge, a host installed before the
 bridge changes its connector only through the converge. K3s always changes only through the converge.
 

@@ -6,7 +6,9 @@ directory it owns and reads the helper's `status.json`. When the helper waits fo
 `confirming`: the new connector alone runs), the daemon echoes the helper's root nonce, and only after an authenticated
 machine request reached it after that: the deploy client's polls, which come through the connector. Without that echo
 the helper rolls back by itself. The daemon never holds a release on the bridge: it moves on once the helper answers
-this release's request, or after WAIT_SECONDS. A host without the protocol marker (a host the owner's converge has not
+this release's request, once the idle helper still has not answered it NUDGE_SECONDS after the daemon's last write and
+no write would change that (its nudges spent, which a watch its start limit stopped never hears, or an answer that it
+could not read the file), or after WAIT_SECONDS. A host without the protocol marker (a host the owner's converge has not
 moved to the bridge) is left alone.
 
 The pins are the image's own (`personal_cloud/versions.json`, the observer's too); the host mounts only the request
@@ -34,9 +36,12 @@ REQUESTS = uuid.UUID("7d3c1f0a-6b2e-4f59-8a1d-2c9e5b7f4a63")
 # The longest the release waits at the checkpoint: the helper's own deadline (420 s) and a margin.
 WAIT_SECONDS = 540
 # How long a written request may go unanswered while the helper is idle before it is written again (a path event the
-# watch missed while the helper ran an earlier request), and how many times: each write starts the helper, whose unit
-# allows six starts in ten minutes (StartLimitBurst) before its watch stops, so one request never spends more than
-# three (two releases in a row stay within the limit).
+# watch missed while the helper ran an earlier request), and how many times. The helper's unit allows six starts in ten
+# minutes (StartLimitBurst) before its watch stops, so one request starts it at most three times: its first write and
+# the nudges, each heard only by an idle helper. The confirmation echo is written while the helper waits for it, and
+# starts it again only when that wait just ended, a run that only republishes its answer; such a request had one start
+# before. Two releases in a row stay within the limit. NUDGE_SECONDS after the last nudge an idle helper that still has
+# not answered never will (its watch stopped), and the release moves on: about 90 s after the first write.
 NUDGE_SECONDS = 30
 MAX_NUDGES = 2
 FILE_LIMIT = 4096
@@ -132,6 +137,12 @@ def parse_status(raw: bytes | None) -> dict[str, object] | None:
     return value
 
 
+def _unreadable(status: dict[str, object] | None) -> bool:
+    """The helper refused a request file it could not read, or failed on its own state: an answer that names no
+    request, which the same bytes again would not change."""
+    return status is not None and status["request_id"] == "" and status["state"] in {"refused", "failed"}
+
+
 class Bridge:
     """One daemon's requests to the host's upgrade helper. `authenticated` records each authenticated machine
     request; `step` is the release's checkpoint (True once the release may move on)."""
@@ -191,6 +202,9 @@ class Bridge:
         if encode(desired) != raw:
             self._write(request_id, encode(desired))
         elif self._unanswered(request_id, status):
+            if self.nudged.get(request_id, 0) >= MAX_NUDGES or _unreadable(status):
+                # The same bytes again would only spend the helper's start limit, or go unheard: it will not answer.
+                return True
             self.nudged[request_id] = self.nudged.get(request_id, 0) + 1
             self._write(request_id, encode(desired))
         return False
@@ -214,16 +228,13 @@ class Bridge:
         return str(status["root_nonce"]) if self.last_request is not None and self.last_request > seen else ""
 
     def _unanswered(self, request_id: str, status: dict[str, object] | None) -> bool:
-        """Whether the helper is idle on another request while this one has waited NUDGE_SECONDS since written, at most
-        MAX_NUDGES times. Never after the helper refused a request it could not read, or failed on its own state (an
-        answer that names no request): the same bytes again would only spend its start limit."""
+        """Whether the helper is idle without an answer to this request NUDGE_SECONDS after this daemon last wrote it:
+        no status, or a final one that names another request or none. A restarted daemon, which never wrote it, waits
+        for the answer or WAIT_SECONDS."""
         written = self.written.get(request_id)
-        if written is None or self.clock() - written < NUDGE_SECONDS or self.nudged.get(request_id, 0) >= MAX_NUDGES:
+        if written is None or self.clock() - written < NUDGE_SECONDS:
             return False
-        if status is None:
-            return True
-        unreadable = status["request_id"] == "" and status["state"] in {"refused", "failed"}
-        return status["request_id"] != request_id and status["state"] in TERMINAL and not unreadable
+        return status is None or (status["request_id"] != request_id and status["state"] in TERMINAL)
 
     def _write(self, request_id: str, data: bytes) -> None:
         """Replace request.json in one rename (the helper refuses a file with another link)."""

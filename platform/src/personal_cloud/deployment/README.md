@@ -55,7 +55,9 @@ The durable checkpoints are:
    machine request reached the daemon after the helper started waiting, which is the deploy client's poll through the
    new connector. The checkpoint never holds the release: it moves on once the helper answered this request, after at
    most 540 s, at once on a host without the protocol marker (one the owner's converge has not moved to the bridge),
-   and when the bridge's directories fail.
+   about 90 s after its first write when the idle helper answered neither it nor its two nudges (a watch its start
+   limit stopped) or 30 s after it answered that it could not read the file; a failure in the bridge's directories
+   never holds it either, it only waits out the 540 s.
 7. Verify a fresh accepting runtime receipt.
 
 Active checkpoints recover after process replacement. Each effect is either idempotent or checked

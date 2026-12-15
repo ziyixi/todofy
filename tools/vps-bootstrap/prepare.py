@@ -188,8 +188,9 @@ WantedBy=multi-user.target
         # The upgrade bridge (contracts/connector-upgrade-v1): the release daemon's request starts root's helper,
         # which may run for its health gates and the daemon's confirmation, never past TimeoutStartSec. A helper
         # started more than StartLimitBurst times in StartLimitIntervalSec is refused and fails its watch until the
-        # owner's converge or `systemctl reset-failed` on both units (README "Connector upgrade bridge"); the daemon
-        # writes a release's request at most three times, so two releases in a row stay within the limit.
+        # owner's converge or `systemctl reset-failed` on both units (README "Connector upgrade bridge"); one release's
+        # request starts the helper at most three times (contracts/connector-upgrade-v1 rule 7), so two releases in a
+        # row stay within the limit.
         "cloudflared-platform-upgrade.path": """[Unit]
 Description=Watch the personal cloud connector upgrade request
 [Path]
