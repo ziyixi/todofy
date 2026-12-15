@@ -8,7 +8,10 @@ tunnel). Then:
 1. the install must restore Newsletter's database from the newest complete backup (`restored`), and finish held;
 2. the restored file must hold exactly the expected backup's drill rows, and Newsletter must have opened it;
 3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
-4. installing again must change nothing (`already_initialized`).
+4. installing again must change nothing (`already_initialized`);
+5. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back a
+   failed attempt and then change nothing (pre_ab_host.py);
+6. the connector's A/B upgrade must switch slots on a good build and roll back a failing one.
 
 Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
 that one route (fake_router.py) over HTTPS on the node address the synthetic settings name.
@@ -46,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fake_router
 import fake_storage
+import pre_ab_host
 import registry
 import rows
 
@@ -369,6 +373,21 @@ def _wait_upgrade_idle(*, timeout: float = 15.0) -> None:
     fail("CONNECTOR_UPGRADE_SERVICE_STUCK")
 
 
+def converge_drill(bundle: Path) -> dict:
+    """The owner converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
+    placeholder again, as the A/B upgrade drill expects."""
+    scripts = {
+        "healthy": _mock_connector_script(ready_status=200, ha_connections=4),
+        "unhealthy": _mock_connector_script(ready_status=503, ha_connections=0),
+    }
+    result = pre_ab_host.converge_drill(bundle, DROP_IN, scripts)
+    DROP_IN.write_text(DROP_IN_TEXT)
+    subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
+    subprocess.run(["systemctl", "restart", CONNECTOR_UNIT], check=True, timeout=60)
+    require(_unit_active(CONNECTOR_UNIT), "CONNECTOR_SLOT_A_NOT_ACTIVE")
+    return result
+
+
 def connector_ab_upgrade_drill() -> dict:
     """Exercise host connector A/B upgrade via systemd .path: good rollout (a->b) and bad-binary rollback (b->a)."""
     good_bin = _mock_connector_script(ready_status=200, ha_connections=4)
@@ -478,6 +497,7 @@ def diagnostics(namespace: str) -> None:
             "systemctl",
             "status",
             "--no-pager",
+            "cloudflared-platform.service",
             "cloudflared-platform@a.service",
             "cloudflared-platform@b.service",
             "cloudflared-platform-upgrade.path",
@@ -542,6 +562,7 @@ def drill(work: Path, source_bundle: Path) -> dict:
         log({"phase": "backup_round_trip", **round_trip})
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
+        log({"phase": "pre_ab_converge", **converge_drill(bundle)})
         connector_drill = connector_ab_upgrade_drill()
         log({"phase": "connector_ab_upgrade", **connector_drill})
     except BaseException:
@@ -568,7 +589,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         log(drill(args.work, args.bundle))
-    except DrillError as error:
+    except (DrillError, pre_ab_host.ConvergeDrillError) as error:
         log({"status": "failed", "code": str(error)})
         return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

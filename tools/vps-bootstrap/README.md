@@ -57,13 +57,53 @@ helper switches and the observer reads. On a host without it, recovery rewrites,
 as before. On an A/B host it never writes, enables or starts the single unit: it enables and restarts the active slot,
 enables and starts the upgrade watch, and then stops and disables a single unit an earlier install or recovery left
 behind, so no second connector runs the compatibility copy the observer does not hash. An unreadable marker stops
-recovery before any host change. Recovery does not move a host from one layout to the other.
+recovery before any host change. Recovery does not move a host from one layout to the other; the
+[converge](#converge) does.
 
 Recovery also loads the bundle's [observer AppArmor profile](../../platform/apparmor/README.md): it replaces a release
 that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
-owner-run recovery (or `observer_policy.py`) with a bundle that carries it. Recovery takes only the bundle of the
-currently accepted platform release, so a change to the profile or to `recover.py` reaches a host with the first
-platform release after it.
+owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery takes only the bundle
+of the currently accepted platform release, so a change to the profile or to `recover.py` reaches a host with the first
+platform release after it. Recovery never installs a pin: it takes a bundle whose `versions.json` differs from the
+install's only when the host already runs that bundle's K3s and connector builds, as after a converge.
+
+<a id="converge"></a>
+
+## Converge an installed host
+
+`install.py` refuses a second bundle on an installed host and recovery keeps the host's layout and binaries, so a host
+installed before the A/B slots, or one whose K3s or connector is older than
+[versions.json](../../platform/versions.json), changes only through the owner-run converge (`converge.py`), in the owner
+VPS bootstrap session, with the bundle of the currently accepted platform release:
+
+```sh
+/usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
+```
+
+Before it changes anything it checks the install's completion marker, the unchanged profile, its own place in the
+bundle and the release ledger (before any release, only the install's own bundle), and that each binary and unit file
+it would replace is the install's, the last converge's or the bundle's own; anything else stops for review. A host
+already on the bundle's layout and pins answers `already_converged` and changes nothing. Otherwise it:
+
+1. downloads the pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a
+   mismatch stops it with the host unchanged), and keeps there a copy of every file it may change and the connector
+   units' states;
+2. loads the bundle's observer AppArmor profile when the host has an older release;
+3. lays down the A/B layout with a fresh install's own steps (`cluster.py`) and moves the connector new connection
+   first: the target slot (`a` on a host installed before the slots, the other slot on an A/B host with an older
+   connector) starts the pinned build and passes the upgrade helper's health check (`/ready` and at least two tunnel
+   connections) before the `active-slot` marker names it and the old unit stops; the slot must stay healthy alone,
+   and the single unit's file then goes;
+4. replaces K3s last: the build's SHA-256 is checked again before use, K3s restarts on its one node (containers keep
+   running) and the run waits for the API and the Node Ready on the pinned kubelet version. The host's kubectl is
+   `k3s kubectl`, so it moves with K3s;
+5. checks that the host is converged, records the pins it now runs beside the completion marker (a later converge
+   replaces those too) and drops the kept copies.
+
+A failure or an interrupt, a closed session included, puts every kept file and unit state back, connector first (the
+original unit starts before the new slot stops), restarts K3s on its original build and waits for its Node, then
+answers `rolled_back` with the failure's code. A rollback that cannot finish answers `failed` with what is left and
+keeps the copies; the next converge refuses until `converge.py --rollback` puts them back.
 
 <a id="initial-client-repair"></a>
 
@@ -78,3 +118,8 @@ bazel test //tools/vps-bootstrap:check //platform/tests:tests
 ```
 
 Synthetic tests cover ownership refusal, partial copies, stable release identities, drain handoff, retry checkpoints and recovery. They do not establish live Tunnel connectivity, provider authentication, restored data completeness or successful delivery. The Linux image job additionally exercises isolated K3s SSA; the AppArmor parser check compiles the policy without loading it.
+
+`tests/test_converge.py` runs the converge on a synthetic host with a simulated systemd and K3s: a host before the
+slots, an A/B host with an older connector, the no-op, a checksum mismatch, the order (the single unit stops only
+after slot `a` is healthy) and a rollback at each step. The [clean-host drill](drill/README.md) runs it on a real
+host reshaped to the layout before the slots.

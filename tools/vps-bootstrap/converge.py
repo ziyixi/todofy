@@ -1,0 +1,631 @@
+"""Owner-run converge of an installed host to its bundle's A/B connector slots and pinned host binaries.
+
+A host installed before the A/B slots runs one connector unit, `cloudflared-platform.service`, and install.py refuses a
+second bundle on an installed host, so only a new disk gets the slots. This moves such a host to them, and on any
+installed host puts the bundle's pinned connector and K3s (platform/versions.json) in place. The host's kubectl is K3s's
+own `k3s kubectl`, so it comes with K3s. Run it in the owner VPS bootstrap session with the bundle of the currently
+accepted platform release:
+
+  /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
+
+1. Checks that change nothing: root, the install's completion marker, the same profile, this bundle's own script, the
+   accepted release's bundle (before any release, the install's own), and that each binary and unit file it would
+   replace is the install's, the last converge's (MARKER) or this bundle's; anything else stops for review. A host
+   already on the bundle's layout and pins answers `already_converged` and changes nothing.
+2. Downloads the pinned builds the host lacks into a root-only directory, checking each SHA-256, and keeps there a copy
+   of every file it may change and the connector units' states: the host's original state, kept to the end.
+3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), lays down the slot layout as a
+   fresh install does (cluster.py) and moves the connector, new connection first: the target slot starts with the
+   pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot marker
+   names it and the old unit stops.
+4. Replaces K3s last, on its one node: restart, then the API and the Node Ready on the pinned kubelet version.
+5. Checks the host is converged, records the pins it now runs (MARKER), then drops the kept copies.
+
+A failure or an interrupt puts every kept file and unit state back, connector first (the original unit starts before
+the new slot stops), and restarts K3s on its original binary. A run cut off before that keeps its copies and stops the
+next run until `--rollback` puts them back.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import signal
+import sqlite3
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from types import FrameType
+
+import binaries
+import cluster
+import connector_upgrade
+import host
+import node_address
+import observer_policy
+import recover
+from runner import command
+
+from config import BootstrapError, checksum, load_bundle, read_json, require
+
+EVENT = "vps_host_converge"
+# Root-only: the downloads, and the host's original files and unit states until the run ends.
+STATE = Path("/var/lib/personal-cloud/converge")
+CONNECTOR_UNITS = (
+    recover.LEGACY_CONNECTOR,
+    "cloudflared-platform@a.service",
+    "cloudflared-platform@b.service",
+    recover.UPGRADE_WATCH,
+)
+RUNNING = frozenset({"active", "activating", "reloading"})
+SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+PINNED = ("k3s", "cloudflared")
+# The builds the last converge put in place, beside the install's completion marker (host.py).
+MARKER = host.COMPLETION_MARKER.parent / "personal-cloud-converge.json"
+
+
+class Undone(BootstrapError):
+    """A run that failed after changing the host: its rollback finished, or left `remaining` for review."""
+
+    def __init__(self, code: str, remaining: list[str]) -> None:
+        super().__init__(code)
+        self.remaining = remaining
+
+
+@dataclass(frozen=True)
+class Run:
+    installed: Path
+    bundle: Path
+    earlier: dict[str, frozenset[str]]  # by name, the builds the host may run and the run replaces
+    versions: dict  # the bundle's pins
+    node: str
+    timeout: float  # each slot health check
+
+
+@dataclass(frozen=True)
+class Host:
+    """What a converge would change: each flag is true where the host already is the bundle's."""
+
+    slot: str | None  # the active connector slot; None on a host installed before the slots
+    k3s: bool  # K3s is the pinned build
+    connector: bool  # the connector that runs (the single unit's, or the active slot's) is the pinned build
+    compat: bool  # the compatibility copy beside the slots is the pinned build
+    layout: bool  # the slots' env files, the upgrade helper and the slot units are the bundle's
+    units: bool  # the active slot and the upgrade watch are enabled and running, and no single unit file is left
+    policy: bool  # the observer AppArmor profile is this release's
+
+    def converged(self) -> bool:
+        flags = (self.k3s, self.connector, self.compat, self.layout, self.units, self.policy)
+        return self.slot is not None and all(flags)
+
+
+def event(phase: str, status: str) -> None:
+    """A progress line; a closed terminal never stops the run or its rollback."""
+    with contextlib.suppress(OSError):
+        print(json.dumps({"event": EVENT, "phase": phase, "status": status}), flush=True)
+
+
+def base() -> Path:
+    """The connector directory: the compatibility copy, the slots, the marker and the upgrade helper."""
+    return binaries.CONNECTOR.parent
+
+
+def single_unit_path() -> Path:
+    return cluster.SYSTEMD / recover.LEGACY_CONNECTOR
+
+
+def slot_unit(slot: str) -> str:
+    return "cloudflared-platform@" + slot + ".service"
+
+
+def pin(versions: dict, name: str) -> str:
+    return versions[name]["linux_amd64_sha256"]
+
+
+def answer(verb: str, unit: str) -> str:
+    return command(["systemctl", verb, unit], timeout=30, check=False).stdout.decode(errors="replace").strip()
+
+
+def running(unit: str) -> bool:
+    return answer("is-active", unit) in RUNNING
+
+
+def unit_state(unit: str) -> dict[str, bool]:
+    return {"enabled": answer("is-enabled", unit) == "enabled", "active": running(unit)}
+
+
+def same(path: Path, content: bytes) -> bool:
+    found = host.real_path(path)
+    return found.is_file() and found.read_bytes() == content
+
+
+def pinned(path: Path, expected: str) -> bytes:
+    """A build's bytes, used only while they still have the pinned SHA-256."""
+    content = host.real_path(path).read_bytes()
+    require(hashlib.sha256(content).hexdigest() == expected, "BINARY_CHECKSUM_MISMATCH")
+    return content
+
+
+# Checks ---------------------------------------------------------------------------------------------------------------
+
+
+def current_release(installed: Path, bundle: Path, public: dict) -> None:
+    """The bundle of the currently accepted platform release, or the install's own on a host not released since."""
+    own = checksum(installed / "manifest.json") == checksum(bundle / "manifest.json")
+    try:
+        recover.accepted_release(public["profile"], public)
+    except BootstrapError as error:
+        require(own and str(error) in {"RECOVERY_LEDGER_MISSING", "RECOVERY_RELEASE_MISSING"}, str(error))
+    except sqlite3.OperationalError as error:
+        # A ledger the release API never opened has no releases table: no release either.
+        require(own and str(error).startswith("no such table"), "RECOVERY_LEDGER_INVALID")
+
+
+def earlier_pins(installed: Path) -> dict[str, frozenset[str]]:
+    """The builds a run may replace: the install's pins and those the last converge put in place (MARKER)."""
+    versions = read_json(installed / "versions.json")
+    pins = {name: {pin(versions, name)} for name in PINNED}
+    if host.real_path(MARKER).exists():
+        recorded = read_json(MARKER, private=True)
+        require(
+            set(recorded) == {"schema_version", "bundle_sha256", *PINNED} and recorded["schema_version"] == 1,
+            "CONVERGE_MARKER_INVALID",
+        )
+        for name in PINNED:
+            pins[name].add(recorded[name])
+    return {name: frozenset(found) for name, found in pins.items()}
+
+
+def prepared(installed: Path, bundle: Path, timeout: float) -> Run:
+    """Every refusal that needs no survey of the connector, before any host change."""
+    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    node_address.supported()
+    original, public = load_bundle(installed), load_bundle(bundle)
+    require(host.bootstrap_completed(checksum(installed / "manifest.json")), "CONVERGE_BOOTSTRAP_MARKER_MISSING")
+    require(
+        all(original["profile"][key] == public["profile"][key] for key in recover.PROFILE_FIELDS),
+        "CONVERGE_PROFILE_CHANGED",
+    )
+    require(Path(__file__).resolve() == (bundle / "installer/converge.py").resolve(), "CONVERGE_SCRIPT_NOT_IN_BUNDLE")
+    current_release(installed, bundle, public)
+    require(not host.real_path(STATE).exists(), "CONVERGE_PREVIOUS_RUN_INCOMPLETE")
+    recover.transport_credential()
+    return Run(
+        installed=installed,
+        bundle=bundle,
+        earlier=earlier_pins(installed),
+        versions=read_json(bundle / "versions.json"),
+        node=public["profile"]["observer_node_key"],
+        timeout=timeout,
+    )
+
+
+def k3s_current(run: Run) -> bool:
+    """K3s is the bundle's pin (True) or an earlier one (False); any other build stops for review."""
+    binary = host.real_path(cluster.BINARY)
+    found = checksum(binary) if binary.is_file() else None
+    require(found in {*run.earlier["k3s"], pin(run.versions, "k3s")}, "CONVERGE_K3S_BINARY_REVIEW_REQUIRED")
+    return found == pin(run.versions, "k3s")
+
+
+def connector_current(run: Run, slot: str | None) -> tuple[bool, bool]:
+    """(the running connector is the pin, the compatibility copy is). Before the slots the single unit runs the copy,
+    which must be an earlier pin or the bundle's; a slot runs whatever build the upgrade helper installed."""
+    wanted = pin(run.versions, "cloudflared")
+    accepted = set(run.earlier["cloudflared"])
+    active = ""
+    if slot is not None:
+        binary = host.real_path(base() / "slots" / slot / "cloudflared")
+        active = checksum(binary) if binary.is_file() else ""
+        accepted |= {active} - {""}
+    binaries.connector_preflight(run.versions, accepted)
+    copy = host.real_path(binaries.CONNECTOR)
+    compat = copy.is_file() and checksum(copy) == wanted
+    if slot is None:
+        require(copy.is_file(), "CONVERGE_CONNECTOR_BINARY_MISSING")
+        return compat, compat
+    return active == wanted, compat
+
+
+def single_unit(run: Run) -> bool:
+    """Whether the single connector unit's file is there; only the install's or the bundle's rendering is accepted."""
+    path = host.real_path(single_unit_path())
+    if not path.exists():
+        return False
+    rendered = {
+        cluster.unit_text(source, recover.LEGACY_CONNECTOR, str(binaries.CONNECTOR))
+        for source in (run.installed, run.bundle)
+    }
+    require(path.is_file() and path.read_bytes() in rendered, "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED")
+    return True
+
+
+def layout_current(bundle: Path) -> bool:
+    """Whether the slots' files and units are the bundle's; a slot unit that differs stops for review."""
+    units = {
+        cluster.SYSTEMD / name: cluster.unit_text(bundle, name, str(binaries.CONNECTOR)) for name in cluster.SLOT_UNITS
+    }
+    for path, content in units.items():
+        found = host.real_path(path)
+        require(not found.exists() or same(path, content), "CONVERGE_HOST_CONFIGURATION_REVIEW_REQUIRED")
+    expected = {**units, **cluster.slot_files(bundle, base())}
+    return all(same(path, content) for path, content in expected.items())
+
+
+def units_current(slot: str | None, single: bool) -> bool:
+    if slot is None or single:
+        return False
+    wanted = {"enabled": True, "active": True}
+    return all(unit_state(unit) == wanted for unit in (slot_unit(slot), recover.UPGRADE_WATCH))
+
+
+def policy_current() -> bool:
+    path = host.real_path(observer_policy.DESTINATION)
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == observer_policy.PROFILE_SHA256
+
+
+def survey(run: Run) -> Host:
+    """The host against the bundle, read only."""
+    slot = recover.active_slot()
+    single = single_unit(run)
+    require(slot is not None or single, "CONVERGE_CONNECTOR_UNIT_MISSING")
+    connector, compat = connector_current(run, slot)
+    return Host(
+        slot=slot,
+        k3s=k3s_current(run),
+        connector=connector,
+        compat=compat,
+        layout=layout_current(run.bundle),
+        units=units_current(slot, single),
+        policy=policy_current(),
+    )
+
+
+# What the host had --------------------------------------------------------------------------------------------------
+
+
+def changed_files(bundle: Path, before: Host) -> list[Path]:
+    """Every file the run may write or remove; K3s and the observer profile only when they change."""
+    root = base()
+    paths = [
+        binaries.CONNECTOR,
+        single_unit_path(),
+        root / "active-slot",
+        *(root / "slots" / slot / "cloudflared" for slot, _ in cluster.SLOT_PORTS),
+        *cluster.slot_files(bundle, root),
+        *(cluster.SYSTEMD / name for name in cluster.SLOT_UNITS),
+        MARKER,
+    ]
+    if not before.k3s:
+        paths.append(cluster.BINARY)
+    if not before.policy:
+        paths.append(observer_policy.DESTINATION)
+    return paths
+
+
+def directories() -> list[Path]:
+    """The directories the run may create, parents first."""
+    root = base()
+    return [STATE.parent, cluster.UPGRADE_CONTROL, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
+
+
+def record(snapshot: dict) -> None:
+    host.write_file(STATE / "snapshot.json", json.dumps(snapshot, sort_keys=True).encode(), replace=True)
+
+
+def keep(paths: list[Path], snapshot: dict) -> dict:
+    """A root-only copy of each file the run may change (or a note that it was absent) and the units' states."""
+    kept = STATE / "original"
+    kept.mkdir(mode=0o700)
+    files: list[dict] = []
+    for number, path in enumerate(paths):
+        found = host.real_path(path)
+        if not found.exists():
+            files.append({"path": str(path), "copy": None})
+            continue
+        require(found.is_file(), "HOST_FILE_INVALID")
+        attributes = found.stat()
+        shutil.copyfile(found, kept / str(number))
+        mode, uid, gid = stat.S_IMODE(attributes.st_mode), attributes.st_uid, attributes.st_gid
+        files.append({"path": str(path), "copy": str(number), "mode": mode, "uid": uid, "gid": gid})
+    snapshot = {**snapshot, "files": files, "units": {unit: unit_state(unit) for unit in CONNECTOR_UNITS}}
+    record(snapshot)
+    return snapshot
+
+
+def stage(versions: dict, before: Host) -> dict[str, Path]:
+    """The pinned builds the host lacks, downloaded beside the kept copies; pinned_binary checks each SHA-256."""
+    urls = {"cloudflared": binaries.connector_url, "k3s": cluster.k3s_url}
+    staged = {}
+    for name, current in (("cloudflared", before.connector), ("k3s", before.k3s)):
+        if not current:
+            staged[name] = STATE / name
+            binaries.pinned_binary(staged[name], urls[name](versions), pin(versions, name), "CONVERGE_STAGE_CONFLICT")
+            event(name, "downloaded")
+    return staged
+
+
+def discard(created: list[str]) -> None:
+    """The kept copies go, and their parent directory when the run created it and nothing else is left in it."""
+    shutil.rmtree(host.real_path(STATE))
+    parent = host.real_path(STATE.parent)
+    if str(STATE.parent) in created and parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
+
+
+# The change ---------------------------------------------------------------------------------------------------------
+
+
+def healthy(slot: str, timeout: float) -> None:
+    ok, reason = connector_upgrade.wait_slot_healthy(slot, timeout=timeout, is_active_fn=running)
+    require(ok, "CONVERGE_SLOT_" + reason)
+
+
+def switch(old: str, slot: str, content: bytes, timeout: float) -> None:
+    """New connection first: `slot` runs `content` and passes the upgrade helper's health check before the marker
+    names it and `old` stops; then it must stay healthy on its own."""
+    root = base()
+    cluster.slot_binary(root, slot, content)
+    command(["systemctl", "start", slot_unit(slot)], timeout=45, check=False)
+    healthy(slot, timeout)
+    event("connector", "slot_" + slot + "_healthy")
+    cluster.activate_slot(root, slot)
+    # The compatibility copy follows the active slot, as the upgrade helper keeps it.
+    host.write_file(binaries.CONNECTOR, content, mode=0o755, replace=True)
+    command(["systemctl", "enable", slot_unit(slot)], timeout=30)
+    command(["systemctl", "disable", "--now", old], timeout=45)
+    healthy(slot, timeout)
+    event("connector", "slot_" + slot + "_alone")
+
+
+def retire_single_unit() -> None:
+    """A single unit's file goes once a slot runs alone; a fresh install never writes one."""
+    path = host.real_path(single_unit_path())
+    if path.exists():
+        command(["systemctl", "disable", "--now", recover.LEGACY_CONNECTOR], timeout=45)
+        path.unlink()
+        command(["systemctl", "daemon-reload"])
+
+
+def connector(run: Run, before: Host, source: Path) -> str:
+    """The slot layout as a fresh install lays it, then the pinned build running alone in the active slot, which it
+    answers."""
+    cluster.slot_layout(run.bundle, base())
+    cluster.slot_units(run.bundle, str(binaries.CONNECTOR))
+    command(["systemctl", "daemon-reload"])
+    content = pinned(source, pin(run.versions, "cloudflared"))
+    if before.slot is None:
+        slot = "a"
+        switch(recover.LEGACY_CONNECTOR, slot, content, run.timeout)
+    elif not before.connector:
+        slot = "b" if before.slot == "a" else "a"
+        switch(slot_unit(before.slot), slot, content, run.timeout)
+    else:
+        slot = before.slot
+        command(["systemctl", "enable", "--now", slot_unit(slot)], timeout=45)
+        healthy(slot, run.timeout)
+        if not before.compat:
+            host.write_file(binaries.CONNECTOR, content, mode=0o755, replace=True)
+    command(["systemctl", "enable", "--now", recover.UPGRADE_WATCH], timeout=30)
+    retire_single_unit()
+    return slot
+
+
+def node_ready(node: str, version: str | None) -> bool:
+    status = (node_address.node_object(node) or {}).get("status", {})
+    conditions = status.get("conditions", [])
+    ready = any(item.get("type") == "Ready" and item.get("status") == "True" for item in conditions)
+    return ready and (version is None or status.get("nodeInfo", {}).get("kubeletVersion") == version)
+
+
+def restart_k3s(node: str, version: str) -> None:
+    """One node: K3s restarts (its containers keep running, KillMode=process), and the run goes on only once the API
+    answers and the Node is Ready on the pinned kubelet."""
+    command(["systemctl", "restart", "k3s.service"], timeout=120)
+    node_address.until(node_address.api_ready, "CONVERGE_CLUSTER_UNAVAILABLE")
+    node_address.until(lambda: node_ready(node, version), "CONVERGE_NODE_NOT_READY")
+
+
+def apply(run: Run, before: Host, staged: dict[str, Path]) -> dict[str, object]:
+    if not before.policy:
+        observer_policy.install(run.bundle)
+        event("observer_policy", "enforcing")
+    default = binaries.CONNECTOR if before.slot is None else base() / "slots" / before.slot / "cloudflared"
+    slot = connector(run, before, staged.get("cloudflared", default))
+    event("connector", "slot_" + slot)
+    if not before.k3s:
+        host.write_file(cluster.BINARY, pinned(staged["k3s"], pin(run.versions, "k3s")), mode=0o755, replace=True)
+        restart_k3s(run.node, run.versions["k3s"]["version"])
+        event("k3s", "ready")
+    require(survey(run).converged(), "CONVERGE_INCOMPLETE")
+    marker = {"schema_version": 1, "bundle_sha256": checksum(run.bundle / "manifest.json")}
+    host.write_file(
+        MARKER, json.dumps({**marker, **{name: pin(run.versions, name) for name in PINNED}}).encode(), replace=True
+    )
+    return {
+        "slot": slot,
+        "layout": "migrated" if before.slot is None else "kept",
+        "connector": "current" if before.connector else "replaced",
+        "k3s": "current" if before.k3s else "replaced",
+        "observer_policy": "current" if before.policy else "replaced",
+    }
+
+
+# Rollback -----------------------------------------------------------------------------------------------------------
+
+
+def attempt(step: Callable[[], object], name: str, remaining: list[str]) -> object:
+    """One rollback step; a failure is noted and the rollback goes on to the next."""
+    try:
+        return step()
+    except (BootstrapError, OSError, ValueError, KeyError, TypeError):
+        remaining.append(name)
+        return False
+
+
+def put_back(item: dict) -> bool:
+    """The kept original at its path again; answers whether that changed the file."""
+    content = (STATE / "original" / item["copy"]).read_bytes()
+    if same(Path(item["path"]), content):
+        return False
+    host.write_file(item["path"], content, mode=item["mode"], uid=item["uid"], gid=item["gid"], replace=True)
+    return True
+
+
+def remove(path: Path) -> None:
+    """A file the run created; the observer profile leaves the kernel first."""
+    if path == observer_policy.DESTINATION and host.real_path(path).exists():
+        observer_policy.unload()
+    host.real_path(path).unlink(missing_ok=True)
+
+
+def units_back(states: dict[str, dict[str, bool]], remaining: list[str]) -> None:
+    """Units that ran start first, then the ones the run started stop, then each unit's enablement as it was."""
+    for unit, state in states.items():
+        if state["active"]:
+            attempt(partial(command, ["systemctl", "start", unit], timeout=45), unit, remaining)
+    for unit, state in states.items():
+        if not state["active"]:
+            attempt(partial(command, ["systemctl", "stop", unit], timeout=45, check=False), unit, remaining)
+    for unit, state in states.items():
+        verb = "enable" if state["enabled"] else "disable"
+        attempt(partial(command, ["systemctl", verb, unit], timeout=30, check=False), unit, remaining)
+
+
+def k3s_back(node: str, restart: bool) -> None:
+    if restart:
+        command(["systemctl", "restart", "k3s.service"], timeout=120)
+    node_address.until(node_address.api_ready, "CONVERGE_CLUSTER_UNAVAILABLE")
+    node_address.until(lambda: node_ready(node, None), "CONVERGE_NODE_NOT_READY")
+
+
+def restore(snapshot: dict) -> list[str]:
+    """The host's original files and unit states, connector first; answers what did not come back (nothing: all
+    did)."""
+    remaining: list[str] = []
+    kept = [item for item in snapshot["files"] if item["copy"] is not None]
+    changed = {item["path"] for item in kept if attempt(partial(put_back, item), item["path"], remaining)}
+    attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
+    units_back(snapshot["units"], remaining)
+    for item in snapshot["files"]:
+        if item["copy"] is None:
+            attempt(partial(remove, Path(item["path"])), item["path"], remaining)
+    for directory in reversed(snapshot["directories"]):
+        if Path(directory) != STATE.parent:
+            shutil.rmtree(directory, ignore_errors=True)
+    attempt(partial(command, ["systemctl", "daemon-reload"]), "daemon-reload", remaining)
+    if any(item["path"] == str(cluster.BINARY) for item in kept):
+        # A run that was to replace K3s ends with the Node Ready on the original build (a rerun just waits).
+        attempt(partial(k3s_back, snapshot["node"], str(cluster.BINARY) in changed), "k3s.service", remaining)
+    if str(observer_policy.DESTINATION) in changed:
+        attempt(observer_policy.load, "observer_policy", remaining)
+    for unit, state in snapshot["units"].items():
+        if attempt(partial(unit_state, unit), unit, remaining) != state:
+            remaining.append(unit)
+    return sorted(set(remaining))
+
+
+def failure(error: BaseException) -> str:
+    if isinstance(error, BootstrapError):
+        return str(error)
+    return "CONVERGE_INTERRUPTED" if isinstance(error, KeyboardInterrupt) else "CONVERGE_HOST_ERROR"
+
+
+def converge(
+    installed: str | Path, bundle: str | Path, *, timeout: float = connector_upgrade.DEFAULT_READY_TIMEOUT
+) -> dict[str, object]:
+    run = prepared(Path(installed), Path(bundle), timeout)
+    before = survey(run)
+    if before.converged():
+        return {"event": EVENT, "status": "already_converged", "slot": before.slot}
+    if not before.policy:
+        observer_policy.preflight(run.bundle)
+    created = [str(path) for path in directories() if not host.real_path(path).exists()]
+    if str(STATE.parent) in created:
+        host.directory(STATE.parent, mode=0o755)
+    host.directory(STATE, mode=0o700)
+    snapshot = {"schema_version": 1, "node": run.node, "directories": created, "files": [], "units": {}}
+    try:
+        record(snapshot)
+        staged = stage(run.versions, before)
+        snapshot = keep(changed_files(run.bundle, before), snapshot)
+    except BaseException:
+        quiet()
+        discard(created)
+        raise
+    event("originals", "kept")
+    try:
+        result = apply(run, before, staged)
+    except BaseException as error:
+        quiet()
+        remaining = restore(snapshot)
+        if not remaining:
+            discard(created)
+        raise Undone(failure(error), remaining) from error
+    discard(created)
+    return {"event": EVENT, "status": "converged", **result}
+
+
+def rollback() -> dict[str, object]:
+    """`--rollback`: an interrupted run's kept copies and unit states back in place."""
+    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    require(host.real_path(STATE).is_dir(), "CONVERGE_NOTHING_TO_ROLL_BACK")
+    path = STATE / "snapshot.json"
+    # Without a snapshot the run stopped before it changed anything but this directory.
+    snapshot = read_json(path, private=True) if path.exists() else {"directories": [], "files": [], "units": {}}
+    quiet()
+    remaining = restore(snapshot)
+    if remaining:
+        raise Undone("CONVERGE_ROLLBACK_INCOMPLETE", remaining)
+    discard(snapshot["directories"])
+    return {"event": EVENT, "status": "rolled_back"}
+
+
+def quiet() -> None:
+    """A rollback runs to its end: the signals that would interrupt the run are ignored from here."""
+    for number in SIGNALS:
+        if signal.getsignal(number) is interrupted:
+            signal.signal(number, signal.SIG_IGN)
+
+
+def interrupted(signum: int, frame: FrameType | None) -> None:
+    """The first hangup, interrupt or terminate fails the run into its rollback; later ones wait for it to finish."""
+    quiet()
+    raise BootstrapError("CONVERGE_INTERRUPTED")
+
+
+def outcome(args: argparse.Namespace) -> dict[str, object]:
+    try:
+        return rollback() if args.rollback else converge(args.installed_bundle, args.bundle)
+    except Undone as error:
+        if not error.remaining:
+            return {"event": EVENT, "status": "rolled_back", "error_code": str(error)}
+        incomplete = {"rollback": "incomplete", "remaining": error.remaining}
+        return {"event": EVENT, "status": "failed", "error_code": str(error), **incomplete}
+    except BootstrapError as error:
+        return {"event": EVENT, "status": "refused", "error_code": str(error)}
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        return {"event": EVENT, "status": "refused", "error_code": "CONVERGE_INPUT_OR_STATE_INVALID"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--installed-bundle", type=Path)
+    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--rollback", action="store_true", help="put back what an interrupted run kept")
+    args = parser.parse_args()
+    if not args.rollback and (args.installed_bundle is None or args.bundle is None):
+        parser.error("--installed-bundle and --bundle are required")
+    for number in SIGNALS:
+        signal.signal(number, interrupted)
+    result = outcome(args)
+    print(json.dumps(result), flush=True)
+    return 1 if "error_code" in result else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

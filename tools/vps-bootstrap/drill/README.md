@@ -15,8 +15,15 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    opens that file (its own tables appear beside the drill table).
 3. A backup Job made from the `platform-backup` CronJob writes one new complete backup whose drill rows match.
 4. A second install changes nothing (`already_initialized`).
-5. The host connector's A/B slots: slot `a` and the upgrade `.path` run and no single `cloudflared-platform.service` is
-   written; a good upgrade switches to slot `b`, and a failing one rolls back and leaves `b` active.
+5. The owner [converge](../README.md#converge) from a host installed before the A/B slots
+   ([pre_ab_host.py](pre_ab_host.py)): the installed host is reshaped to run the single `cloudflared-platform.service`
+   with no slots, and slot `a` runs a mock connector (a drill drop-in). With a mock that never reports ready the
+   converge answers `rolled_back` and every file and connector unit state it may change is as before; with a healthy
+   one it answers `converged` (slot `a` and the upgrade `.path` run, the single unit is gone); a second run answers
+   `already_converged` and changes nothing. K3s and the connector already run the bundle's pins here, so the drill
+   moves the layout only; the unit tests cover replacing them.
+6. The host connector's A/B slots: slot `a` and the upgrade `.path` run and no single `cloudflared-platform.service` is
+   left; a good upgrade switches to slot `b`, and a failing one rolls back and leaves `b` active.
 
 ## Stand-ins
 
@@ -32,7 +39,8 @@ Everything is synthetic and nothing reaches production:
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
   lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
   made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.
-- The connector unit runs a placeholder (a synthetic token opens no tunnel).
+- The connector unit runs a placeholder (a synthetic token opens no tunnel), and the converge's slot `a` a mock that
+  answers the slot health check.
 
 The drill's copy of the bundle differs in `runtime.json` only: every CronJob is suspended (nothing reports to Fleet or
 backs up on a schedule), the backup pod uses the host network, so its Storage origin can be the fake on 127.0.0.1,

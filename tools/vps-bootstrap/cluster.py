@@ -38,12 +38,14 @@ def kubectl(
     )
 
 
+def k3s_url(versions: dict) -> str:
+    return "https://github.com/k3s-io/k3s/releases/download/" + versions["k3s"]["version"].replace("+", "%2B") + "/k3s"
+
+
 def pinned_binary(versions: dict) -> None:
-    version = versions["k3s"]["version"].replace("+", "%2B")
-    url = "https://github.com/k3s-io/k3s/releases/download/" + version + "/k3s"
     binaries.pinned_binary(
         BINARY,
-        url,
+        k3s_url(versions),
         versions["k3s"]["linux_amd64_sha256"],
         "FOREIGN_K3S_INSTALLATION",
     )
@@ -227,23 +229,69 @@ def held_runtime(bundle: str | Path, namespace: str, *, services_tunnel_enabled:
         )
 
 
-def _install_connector_slots(bundle: Path, cloudflared: str) -> None:
-    """Initialize A/B connector slot directories, env files, active-slot marker, and upgrade helper."""
-    base = Path(cloudflared).parent
-    slots = base / "slots"
-    directory(slots, mode=0o755)
-    for slot, port in (("a", 2001), ("b", 2002)):
-        slot_dir = slots / slot
-        directory(slot_dir, mode=0o755)
-        write_file(slot_dir / "slot.env", f"METRICS_ADDR=127.0.0.1:{port}\n".encode(), mode=0o644, replace=True)
-    source_binary = Path(cloudflared)
-    if source_binary.is_file():
-        write_file(slots / "a" / "cloudflared", source_binary.read_bytes(), mode=0o755, replace=True)
-    write_file(base / "active-slot", b"a\n", mode=0o644, replace=True)
+# The connector's A/B layout (connector_upgrade.py), which a fresh install lays down and converge.py adds to a host
+# installed before the slots: the slot template, the upgrade watch and its oneshot helper unit.
+SYSTEMD = Path("/etc/systemd/system")
+SLOT_UNITS = (
+    "cloudflared-platform@.service",
+    "cloudflared-platform-upgrade.path",
+    "cloudflared-platform-upgrade.service",
+)
+SLOT_PORTS = (("a", 2001), ("b", 2002))
+# The upgrade helper's request and status directory (connector_upgrade.CONTROL_DIR).
+UPGRADE_CONTROL = Path("/var/lib/personal-cloud/connector-upgrade")
+
+
+def unit_text(bundle: Path, name: str, cloudflared: str) -> bytes:
+    """A bundle unit as the host gets it: the connector binary's path in place of @CLOUDFLARED@."""
+    return (bundle / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared).encode()
+
+
+def slot_files(bundle: Path, base: Path) -> dict[Path, bytes]:
+    """The layout's own files beside the connector binary: each slot's env file and the upgrade helper."""
+    files = {
+        base / "slots" / slot / "slot.env": f"METRICS_ADDR=127.0.0.1:{port}\n".encode() for slot, port in SLOT_PORTS
+    }
     helper = bundle / "installer" / "connector_upgrade.py"
     if helper.is_file():
-        write_file(base / "upgrade-connector.py", helper.read_bytes(), mode=0o755, replace=True)
-    directory(Path("/var/lib/personal-cloud/connector-upgrade"), mode=0o755)
+        files[base / "upgrade-connector.py"] = helper.read_bytes()
+    return files
+
+
+def slot_layout(bundle: Path, base: Path) -> None:
+    """The slot directories with their env files, the upgrade helper and its control directory; neither a slot's
+    binary nor the active-slot marker, which say which connector runs."""
+    directory(base / "slots", mode=0o755)
+    for slot, _ in SLOT_PORTS:
+        directory(base / "slots" / slot, mode=0o755)
+    for path, content in slot_files(bundle, base).items():
+        write_file(path, content, mode=0o755 if path.suffix == ".py" else 0o644, replace=True)
+    directory(UPGRADE_CONTROL, mode=0o755)
+
+
+def slot_binary(base: Path, slot: str, content: bytes) -> None:
+    write_file(base / "slots" / slot / "cloudflared", content, mode=0o755, replace=True)
+
+
+def activate_slot(base: Path, slot: str) -> None:
+    """The marker the upgrade helper switches and the observer and recovery read."""
+    write_file(base / "active-slot", (slot + "\n").encode(), mode=0o644, replace=True)
+
+
+def slot_units(bundle: Path, cloudflared: str) -> None:
+    """The slot units; a different file already in their place is refused (MANAGED_FILE_CONFLICT)."""
+    for name in SLOT_UNITS:
+        if (bundle / "units" / name).is_file():
+            write_file(SYSTEMD / name, unit_text(bundle, name, cloudflared), mode=0o644)
+
+
+def _install_connector_slots(bundle: Path, cloudflared: str) -> None:
+    """A fresh host's A/B layout with the installed connector in slot a, the active one."""
+    base = Path(cloudflared).parent
+    slot_layout(bundle, base)
+    if Path(cloudflared).is_file():
+        slot_binary(base, "a", Path(cloudflared).read_bytes())
+    activate_slot(base, "a")
 
 
 def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
@@ -259,16 +307,7 @@ def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
     _install_connector_slots(bundle, cloudflared)
     # Only the slot units: the bundle's legacy cloudflared-platform.service is for hosts installed before the slots
     # (recover.py), and beside a slot it would run a second connector the observer does not hash.
-    for name in (
-        "cloudflared-platform@.service",
-        "cloudflared-platform-upgrade.path",
-        "cloudflared-platform-upgrade.service",
-    ):
-        unit_file = bundle / "units" / name
-        if not unit_file.is_file():
-            continue
-        text = unit_file.read_text().replace("@CLOUDFLARED@", cloudflared)
-        write_file(Path("/etc/systemd/system") / name, text.encode(), mode=0o644)
+    slot_units(bundle, cloudflared)
     command(["systemctl", "daemon-reload"])
     command(
         [

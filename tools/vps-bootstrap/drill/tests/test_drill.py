@@ -7,10 +7,14 @@ import datetime as dt
 import gzip
 import hashlib
 import json
+import os
+import socket
 import sqlite3
 import ssl
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -21,12 +25,16 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstr
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/src"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobkit/src"))
 
+import binaries
 import clean_host
 import cluster
+import connector_upgrade
+import converge
 import fake_router
 import fake_storage
 import model_router_client as models
 import node_address
+import pre_ab_host
 import prepare
 import prepare_drill
 import registry
@@ -294,6 +302,97 @@ class DrillTests(unittest.TestCase):
             json.loads(clean_host.mirrors(list(IMAGES.values()), 5055)),
             {"mirrors": {"ghcr.io": {"endpoint": ["http://127.0.0.1:5055"]}}},
         )
+
+    def test_the_converge_case_watches_every_path_converge_may_change(self):
+        bundle = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, bundle)
+        flags = dict.fromkeys(("k3s", "connector", "compat", "layout", "units", "policy"), False)
+        changed = converge.changed_files(bundle, converge.Host(slot=None, **flags))
+        # The drill's host keeps the parent of converge's directories (the upgrade control directory's).
+        created = [path for path in converge.directories() if path != converge.STATE.parent]
+        watched = pre_ab_host.watched()
+        for path in (*changed, *created, converge.MARKER, converge.STATE):
+            with self.subTest(path=str(path)):
+                self.assertTrue(any(path == item or item in path.parents for item in watched))
+        self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
+        self.assertEqual(pre_ab_host.SLOT_UNITS, cluster.SLOT_UNITS)
+        self.assertEqual((pre_ab_host.SYSTEMD, pre_ab_host.CONTROL), (cluster.SYSTEMD, cluster.UPGRADE_CONTROL))
+        # The drill's single unit is the one converge.py accepts: as an install before the slots wrote it.
+        self.assertEqual(pre_ab_host.COMPAT, binaries.CONNECTOR)
+        self.assertEqual(
+            pre_ab_host.legacy_unit(bundle),
+            cluster.unit_text(bundle, pre_ab_host.LEGACY, str(binaries.CONNECTOR)),
+        )
+
+    def test_the_converge_case_fingerprint_sees_each_kind_of_change(self):
+        directory = self.base / "host"
+        directory.mkdir()
+        (directory / "file").write_bytes(b"original")
+        states = {"cloudflared-platform.service": "enabled/active"}
+        paths = [directory, self.base / "absent"]
+
+        def fingerprint():
+            return pre_ab_host.fingerprint(paths, lambda unit: states.get(unit, "disabled/inactive"))
+
+        original = fingerprint()
+        self.assertEqual(fingerprint(), original)
+        self.assertIsNone(original["paths"][str(self.base / "absent")])
+        changes = (
+            lambda: (directory / "file").write_bytes(b"changed"),
+            lambda: (directory / "file").chmod(0o600),
+            lambda: (directory / "slots").mkdir(),
+            lambda: (self.base / "absent").write_bytes(b""),
+            lambda: states.update({"cloudflared-platform@a.service": "enabled/active"}),
+        )
+        for change in changes:
+            before = fingerprint()
+            change()
+            self.assertNotEqual(fingerprint(), before)
+
+    def test_the_converge_case_reads_converge_s_result_and_its_mocks_answer_the_slot_health_check(self):
+        lines = [
+            '{"event": "vps_host_converge", "phase": "originals", "status": "kept"}',
+            "not json",
+            '{"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"}',
+        ]
+        self.assertEqual(
+            pre_ab_host.final(lines),
+            {"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"},
+        )
+        self.assertEqual(pre_ab_host.final(lines[:2]), {})
+        script = Path("/var/lib/clean-host-drill-converge/healthy.py")
+        self.assertTrue(
+            pre_ab_host.slot_drop_in(script).endswith(
+                "ExecStart=\nExecStart=/usr/bin/python3 -E -s " + str(script) + "\n"
+            )
+        )
+        for ready, connections, expected in ((200, 4, (True, "OK")), (503, 0, (False, "READY_NOT_200"))):
+            with self.subTest(ready=ready):
+                self.assertEqual(self.mock_slot_health(ready, connections), expected)
+
+    def mock_slot_health(self, ready: int, connections: int) -> tuple[bool, str]:
+        """The drill's mock connector, run as slot `a` would run it, against the upgrade helper's health check."""
+        script = self.base / ("mock-" + str(ready) + ".py")
+        script.write_bytes(clean_host._mock_connector_script(ready_status=ready, ha_connections=connections))
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        environment = {**os.environ, "METRICS_ADDR": "127.0.0.1:" + str(port)}
+        process = subprocess.Popen([sys.executable, "-E", "-s", str(script)], env=environment)
+        self.addCleanup(process.wait, timeout=10)
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with socket.socket() as client:
+                if client.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.05)
+
+        def http_get(url):
+            status, _, body = get(url.replace(":2001/", ":" + str(port) + "/"))
+            return status, body.decode()
+
+        return connector_upgrade.wait_slot_healthy("a", timeout=2, poll_interval=0.1, http_get_fn=http_get)
 
     def test_prepared_inputs_are_private_synthetic_and_accepted_by_the_installer(self):
         layouts = {}

@@ -1,0 +1,685 @@
+"""The owner converge on a synthetic host: temporary files, a simulated systemd and K3s, no system operations."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+from collections.abc import Iterator
+from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
+import binaries
+import cluster
+import connector_upgrade
+import converge
+import node_address
+import observer_policy
+import prepare
+import recover
+
+import config
+
+ROOT = Path(__file__).absolute().parents[3]
+SHA = "a" * 40
+IMAGES = {
+    "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:" + "b" * 64,
+    "platform": "ghcr.io/ziyixi/todofy-platform@sha256:" + "c" * 64,
+}
+LEGACY = "cloudflared-platform.service"
+SLOT_A, SLOT_B = "cloudflared-platform@a.service", "cloudflared-platform@b.service"
+WATCH = "cloudflared-platform-upgrade.path"
+OLD_K3S, NEW_K3S, LATER_K3S = b"synthetic k3s v1.36.2", b"synthetic k3s v1.37.1", b"synthetic k3s v1.38.0"
+OLD_CONNECTOR, NEW_CONNECTOR = b"synthetic cloudflared 2026.8.2", b"synthetic cloudflared 2026.9.1"
+LATER_CONNECTOR = b"synthetic cloudflared 2026.10.1"
+KUBELET = {OLD_K3S: "v1.36.2+k3s1", NEW_K3S: "v1.37.1+k3s1", LATER_K3S: "v1.38.0+k3s1"}
+CONNECTOR_VERSION = {OLD_CONNECTOR: "2026.8.2", NEW_CONNECTOR: "2026.9.1", LATER_CONNECTOR: "2026.10.1"}
+MUTATING = {"start", "stop", "restart", "enable", "disable", "daemon-reload"}
+
+
+def sha(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def pinned_bundle(path: Path, k3s: bytes, connector: bytes) -> Path:
+    """A prepared bundle whose versions.json pins these synthetic builds, with its manifest checksum updated."""
+    prepare.prepare(ROOT, SHA, IMAGES, path)
+    versions = json.loads((path / "versions.json").read_text())
+    versions["k3s"] = {"version": KUBELET[k3s], "linux_amd64_sha256": sha(k3s)}
+    versions["cloudflared"] = {"version": CONNECTOR_VERSION[connector], "linux_amd64_sha256": sha(connector)}
+    (path / "versions.json").write_text(json.dumps(versions))
+    manifest = json.loads((path / "manifest.json").read_text())
+    manifest["files"]["versions.json"] = sha((path / "versions.json").read_bytes())
+    (path / "manifest.json").write_text(json.dumps(manifest))
+    return path
+
+
+class Response(io.BytesIO):
+    def geturl(self):
+        return "https://release-assets.githubusercontent.com/synthetic-public-asset"
+
+
+class Systemd:
+    """Unit states, the unit files each unit needs, and every call in order (with the host's state at the time)."""
+
+    def __init__(self, units: dict[str, dict[str, bool]]):
+        self.units = units
+        self.calls: list[tuple[str, ...]] = []
+        self.failing: set[tuple[str, str]] = set()
+        self.stays_inactive: set[str] = set()
+        self.restarted: list[bytes] = []
+
+    def unit_file(self, unit: str) -> Path | None:
+        if unit == "k3s.service":
+            return None
+        name = "cloudflared-platform@.service" if "@" in unit else unit
+        return cluster.SYSTEMD / name
+
+    def known(self, unit: str) -> bool:
+        path = self.unit_file(unit)
+        return path is None or path.exists()
+
+    def state(self, unit: str) -> dict[str, bool]:
+        return self.units.setdefault(unit, {"enabled": False, "active": False})
+
+    def query(self, verb: str, unit: str) -> CompletedProcess:
+        state = self.state(unit)
+        if verb == "is-enabled":
+            answer = ("enabled" if state["enabled"] else "disabled") if self.known(unit) else ""
+        else:
+            answer = "active" if state["active"] else "inactive"
+        return CompletedProcess([], 0 if answer in {"enabled", "active"} else 3, answer.encode() + b"\n", b"")
+
+    def change(self, verb: str, now: bool, unit: str) -> None:
+        state = self.state(unit)
+        if verb in {"enable", "disable"}:
+            state["enabled"] = verb == "enable"
+            if now:
+                state["active"] = verb == "enable"
+        else:
+            state["active"] = verb != "stop"
+        if unit in self.stays_inactive:
+            state["active"] = False
+        if verb == "restart" and unit == "k3s.service":
+            self.restarted.append(cluster.BINARY.read_bytes())
+
+    def __call__(self, argv, *, data=None, timeout=60, check=True):
+        verb, *rest = argv[1:]
+        if verb in {"is-active", "is-enabled"}:
+            return self.query(verb, rest[-1])
+        unit = rest[-1] if rest else ""
+        self.calls.append((verb, *rest, "legacy-active" if self.state(LEGACY)["active"] else "legacy-inactive"))
+        # A listed failure happens once; starting or enabling a unit without its file always fails.
+        failed = (verb, unit) in self.failing
+        self.failing.discard((verb, unit))
+        if verb in {"start", "restart", "enable"} and not self.known(unit):
+            failed = True
+        if not failed and verb != "daemon-reload":
+            self.change(verb, "--now" in rest, unit)
+        if failed and check:
+            raise config.BootstrapError("SYSTEM_COMMAND_FAILED")
+        return CompletedProcess(argv, 1 if failed else 0, b"", b"")
+
+    def mutations(self) -> list[tuple[str, ...]]:
+        return [call for call in self.calls if call[0] in MUTATING]
+
+
+class Converge(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        # Resolved: host.real_path refuses a temporary directory reached through a symlink.
+        self.base = Path(temporary.name).resolve()
+        self.root = self.base / "host"
+        self.installed = pinned_bundle(self.base / "installed", OLD_K3S, OLD_CONNECTOR)
+        self.bundle = pinned_bundle(self.base / "bundle", NEW_K3S, NEW_CONNECTOR)
+        self.downloads = {"cloudflared": NEW_CONNECTOR, "k3s": NEW_K3S}
+        self.opened: list[str] = []
+        self.health: dict[str, list[object]] = {}
+        self.checks: list[tuple[str, bool, str]] = []
+        self.node_ready = True
+        self.profile = (self.bundle / "units" / observer_policy.PROFILE).read_bytes()
+        self.policy_loads: list[bytes] = []
+        self.policy_failures = 0
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        self.paths()
+
+    def paths(self) -> None:
+        self.connector = self.root / "usr/local/libexec/personal-cloud/cloudflared"
+        self.var = self.root / "var/lib"
+        for target, name, value in (
+            (binaries, "CONNECTOR", self.connector),
+            (connector_upgrade, "ACTIVE_SLOT_FILE", self.connector.parent / "active-slot"),
+            (cluster, "SYSTEMD", self.root / "etc/systemd/system"),
+            (recover, "SYSTEMD", self.root / "etc/systemd/system"),
+            (cluster, "BINARY", self.root / "usr/local/bin/k3s"),
+            (cluster, "UPGRADE_CONTROL", self.root / "var/lib/personal-cloud/connector-upgrade"),
+            (observer_policy, "DESTINATION", self.root / "etc/apparmor.d" / observer_policy.PROFILE),
+            (converge, "STATE", self.root / "var/lib/personal-cloud/converge"),
+            (recover, "TOKEN", self.root / "etc/cloudflared/platform-token"),
+            (converge, "MARKER", self.root / "etc/rancher/k3s/personal-cloud-converge.json"),
+        ):
+            self.stack.enter_context(patch.object(target, name, value))
+
+    # Hosts -------------------------------------------------------------------------------------------------------
+
+    def write(self, path: Path, content: bytes, mode: int = 0o644) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        path.chmod(mode)
+
+    def common_host(self, k3s: bytes) -> None:
+        self.root.mkdir(mode=0o755)
+        directories = (cluster.SYSTEMD, self.connector.parent, cluster.BINARY.parent, recover.TOKEN.parent)
+        for path in (*directories, converge.MARKER.parent, self.var):
+            path.mkdir(parents=True, exist_ok=True, mode=0o755)
+        self.write(cluster.BINARY, k3s, 0o755)
+        self.write(recover.TOKEN, b"synthetic connector token", 0o600)
+        self.write(observer_policy.DESTINATION, self.profile)
+
+    def pre_ab_host(self, *, k3s: bytes = OLD_K3S, connector: bytes = OLD_CONNECTOR) -> Systemd:
+        """A host installed before the slots: one connector unit running the compatibility copy."""
+        self.common_host(k3s)
+        self.write(self.connector, connector, 0o755)
+        legacy = cluster.unit_text(self.installed, LEGACY, str(self.connector))
+        self.write(cluster.SYSTEMD / LEGACY, legacy)
+        return self.systemd({LEGACY: {"enabled": True, "active": True}})
+
+    def ab_host(self, *, k3s: bytes = NEW_K3S, connector: bytes = NEW_CONNECTOR, slot: str = "a") -> Systemd:
+        """A host a fresh install laid out (cluster.py), with `connector` in the active slot."""
+        self.common_host(k3s)
+        self.write(self.connector, connector, 0o755)
+        root = self.connector.parent
+        with self.privileged():
+            cluster.slot_layout(self.bundle, root)
+            cluster.slot_binary(root, slot, connector)
+            cluster.activate_slot(root, slot)
+            cluster.slot_units(self.bundle, str(self.connector))
+        unit = SLOT_A if slot == "a" else SLOT_B
+        return self.systemd({unit: {"enabled": True, "active": True}, WATCH: {"enabled": True, "active": True}})
+
+    def systemd(self, units: dict[str, dict[str, bool]]) -> Systemd:
+        self.fake = Systemd(units)
+        return self.fake
+
+    def fingerprint(self) -> tuple[dict[str, object], dict[str, dict[str, bool]]]:
+        """Every path under the host with its bytes and mode, and the units' states."""
+        files: dict[str, object] = {}
+        for path in sorted(self.root.rglob("*")):
+            mode = path.lstat().st_mode & 0o7777
+            files[str(path.relative_to(self.root))] = (path.read_bytes() if path.is_file() else None, mode)
+        units = {
+            unit: self.fake.query("is-enabled", unit).stdout + self.fake.query("is-active", unit).stdout
+            for unit in (LEGACY, SLOT_A, SLOT_B, WATCH)
+        }
+        return files, units
+
+    # Fakes -------------------------------------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def privileged(self) -> Iterator[None]:
+        """Root's view: every path is root's, and paths above the host are not group or world writable."""
+        original = Path.stat
+
+        def stat(path, *, follow_symlinks=True):
+            values = list(original(path, follow_symlinks=follow_symlinks))
+            values[4] = 0
+            if path != self.root and self.root not in path.parents:
+                values[0] = (values[0] & ~0o022) | 0o001
+            return os.stat_result(values)
+
+        with patch.object(Path, "stat", stat), patch.object(os, "chown"), patch.object(os, "fchown"):
+            yield
+
+    def opener(self) -> Mock:
+        def open_url(url, timeout):
+            name = "k3s" if "k3s-io" in url else "cloudflared"
+            self.opened.append(url)
+            return Response(self.downloads[name])
+
+        opener = Mock()
+        opener.open.side_effect = open_url
+        return opener
+
+    def healthy(self, slot, *, timeout, is_active_fn):
+        unit = "cloudflared-platform@" + slot + ".service"
+        answers = self.health.get(slot, [])
+        answer = answers.pop(0) if answers else True
+        if isinstance(answer, BaseException):
+            raise answer
+        if callable(answer):
+            answer = answer()
+        ok = bool(is_active_fn(unit)) and answer
+        self.checks.append((slot, ok, "legacy-active" if self.fake.state(LEGACY)["active"] else "legacy-inactive"))
+        self.fake.calls.append(("health", slot, "ok" if ok else "failed"))
+        return (True, "OK") if ok else (False, "UNIT_NOT_ACTIVE" if not is_active_fn(unit) else "READY_NOT_200")
+
+    def node_object(self, node):
+        ready = "True" if self.node_ready else "False"
+        kubelet = KUBELET.get(cluster.BINARY.read_bytes(), "unknown")
+        return {"status": {"conditions": [{"type": "Ready", "status": ready}], "nodeInfo": {"kubeletVersion": kubelet}}}
+
+    def until(self, check, code):
+        value = node_address.succeeds(check)
+        if not value:
+            raise config.BootstrapError(code)
+        return value
+
+    def load_policy(self):
+        if self.policy_failures:
+            self.policy_failures -= 1
+            raise config.BootstrapError("OBSERVER_POLICY_NOT_ENFORCING")
+        self.policy_loads.append(observer_policy.DESTINATION.read_bytes())
+
+    @contextlib.contextmanager
+    def environment(self) -> Iterator[None]:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self.privileged())
+            for target, name, value in (
+                (converge.os, "geteuid", lambda: 0),
+                (converge, "__file__", str(self.bundle / "installer/converge.py")),
+                (converge.host, "bootstrap_completed", lambda sha256: True),
+                (converge.node_address, "supported", lambda: None),
+                (converge.recover, "accepted_release", lambda profile, public: {}),
+                (converge, "command", self.fake),
+                (binaries.urllib.request, "build_opener", lambda *handlers: self.opener()),
+                (connector_upgrade, "wait_slot_healthy", self.healthy),
+                (node_address, "api_ready", lambda: True),
+                (node_address, "node_object", self.node_object),
+                (node_address, "until", self.until),
+                (observer_policy, "preflight", lambda bundle: self.profile),
+                (observer_policy, "load", self.load_policy),
+                (observer_policy, "unload", lambda: self.policy_loads.append(b"")),
+                (converge, "event", lambda phase, status: None),
+            ):
+                stack.enter_context(patch.object(target, name, value))
+            yield
+
+    def run_converge(self) -> dict[str, object]:
+        with self.environment():
+            return converge.converge(self.installed, self.bundle)
+
+    # Tests -------------------------------------------------------------------------------------------------------
+
+    def test_pre_ab_host_moves_to_slot_a_new_connection_first_and_then_replaces_k3s(self):
+        self.pre_ab_host()
+        result = self.run_converge()
+        self.assertEqual(
+            result,
+            {
+                "event": "vps_host_converge",
+                "status": "converged",
+                "slot": "a",
+                "layout": "migrated",
+                "connector": "replaced",
+                "k3s": "replaced",
+                "observer_policy": "current",
+            },
+        )
+        root = self.connector.parent
+        self.assertEqual((root / "active-slot").read_text(), "a\n")
+        self.assertEqual((root / "slots/a/cloudflared").read_bytes(), NEW_CONNECTOR)
+        self.assertEqual(self.connector.read_bytes(), NEW_CONNECTOR)
+        self.assertEqual(cluster.BINARY.read_bytes(), NEW_K3S)
+        self.assertFalse((cluster.SYSTEMD / LEGACY).exists())
+        self.assertFalse(converge.STATE.exists())
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": True, "active": True})
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
+        self.assertEqual(self.fake.units[LEGACY], {"enabled": False, "active": False})
+        # Each pinned build came from its official URL; the kubectl the host uses is K3s's own.
+        self.assertEqual(self.opened, [binaries.connector_url(self.versions()), cluster.k3s_url(self.versions())])
+        # New connection first: slot a passed the health check while the single unit still ran, and the single
+        # unit stopped only after that; K3s restarted on the pinned build only after the connector moved.
+        self.assertEqual(self.checks[0], ("a", True, "legacy-active"))
+        calls = self.fake.calls
+        healthy = calls.index(("health", "a", "ok"))
+        stopped = calls.index(("disable", "--now", LEGACY, "legacy-active"))
+        restarted = next(index for index, call in enumerate(calls) if call[:2] == ("restart", "k3s.service"))
+        self.assertLess(calls.index(("start", SLOT_A, "legacy-active")), healthy)
+        self.assertLess(healthy, stopped)
+        self.assertLess(stopped, restarted)
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
+
+    def test_converged_layout_is_the_one_a_fresh_install_lays_down(self):
+        self.pre_ab_host(k3s=NEW_K3S)
+        self.run_converge()
+        converged = self.layout()
+        # The same host paths under another root, laid out by a fresh install's own steps (cluster.services).
+        self.root = self.base / "fresh"
+        self.paths()
+        self.common_host(NEW_K3S)
+        self.write(self.connector, NEW_CONNECTOR, 0o755)
+        with self.privileged():
+            cluster._install_connector_slots(self.bundle, str(self.connector))
+            cluster.slot_units(self.bundle, str(self.connector))
+        self.assertEqual(converged, self.layout())
+
+    def layout(self) -> dict[str, object]:
+        """The connector directory, the slot units and the upgrade control directory, by path under the host."""
+        paths = [
+            *self.connector.parent.rglob("*"),
+            *(cluster.SYSTEMD / name for name in cluster.SLOT_UNITS),
+            cluster.UPGRADE_CONTROL,
+        ]
+        return {
+            str(path.relative_to(self.root)): (
+                path.read_bytes() if path.is_file() else None,
+                path.stat().st_mode & 0o7777,
+            )
+            for path in paths
+        }
+
+    def versions(self) -> dict:
+        return json.loads((self.bundle / "versions.json").read_text())
+
+    def test_converged_host_answers_already_converged_and_changes_nothing(self):
+        for host_kind in ("converged", "fresh"):
+            with self.subTest(host=host_kind):
+                self.reset_host()
+                if host_kind == "converged":
+                    self.pre_ab_host()
+                    self.run_converge()
+                    self.fake.calls.clear()
+                else:
+                    self.ab_host()
+                before = self.fingerprint()
+                self.opened = []
+                result = self.run_converge()
+                self.assertEqual(result, {"event": "vps_host_converge", "status": "already_converged", "slot": "a"})
+                self.assertEqual(self.fingerprint(), before)
+                self.assertEqual(self.fake.mutations(), [])
+                self.assertEqual(self.opened, [])
+
+    def reset_host(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_ab_host_on_an_older_connector_switches_through_the_other_slot(self):
+        self.ab_host(connector=OLD_CONNECTOR)
+        result = self.run_converge()
+        self.assertEqual((result["slot"], result["layout"], result["k3s"]), ("b", "kept", "current"))
+        root = self.connector.parent
+        self.assertEqual((root / "active-slot").read_text(), "b\n")
+        self.assertEqual((root / "slots/b/cloudflared").read_bytes(), NEW_CONNECTOR)
+        self.assertEqual(self.connector.read_bytes(), NEW_CONNECTOR)
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": False, "active": False})
+        self.assertEqual(self.fake.units[SLOT_B], {"enabled": True, "active": True})
+        calls = self.fake.calls
+        self.assertLess(
+            calls.index(("health", "b", "ok")), calls.index(("disable", "--now", SLOT_A, "legacy-inactive"))
+        )
+        self.assertEqual(self.fake.restarted, [])
+
+    def test_a_failure_at_each_risky_step_puts_the_original_host_back(self):
+        def tamper():
+            (converge.STATE / "k3s").write_bytes(b"replaced after download")
+            return True
+
+        cases = {
+            "slot_never_healthy": ({"a": [False]}, set(), "CONVERGE_SLOT_READY_NOT_200"),
+            "slot_does_not_start": ({}, {("start", SLOT_A)}, "CONVERGE_SLOT_UNIT_NOT_ACTIVE"),
+            "slot_fails_alone": ({"a": [True, False]}, set(), "CONVERGE_SLOT_READY_NOT_200"),
+            "single_unit_does_not_stop": ({}, {("disable", LEGACY)}, "SYSTEM_COMMAND_FAILED"),
+            "watch_does_not_start": ({}, {("enable", WATCH)}, "SYSTEM_COMMAND_FAILED"),
+            "k3s_build_changed_after_download": ({"a": [tamper]}, set(), "BINARY_CHECKSUM_MISMATCH"),
+            "k3s_does_not_restart": ({}, {("restart", "k3s.service")}, "SYSTEM_COMMAND_FAILED"),
+            "interrupted": ({"a": [KeyboardInterrupt()]}, set(), "CONVERGE_INTERRUPTED"),
+        }
+        for name, (health, failing, code) in cases.items():
+            with self.subTest(step=name):
+                self.reset_host()
+                self.pre_ab_host()
+                self.health, self.fake.failing = health, set(failing)
+                self.assert_rolled_back(code)
+
+    def test_k3s_not_ready_on_the_pinned_build_restarts_it_on_the_original(self):
+        self.pre_ab_host()
+        self.node_ready = False
+        original = self.fingerprint()
+        with self.environment(), self.assertRaises(converge.Undone) as raised:
+            converge.converge(self.installed, self.bundle)
+        # The rollback's own wait for the Node fails too here; everything else came back.
+        self.assertEqual(str(raised.exception), "CONVERGE_NODE_NOT_READY")
+        self.assertEqual(raised.exception.remaining, ["k3s.service"])
+        self.assertEqual(self.fake.restarted, [NEW_K3S, OLD_K3S])
+        self.assertTrue(converge.STATE.exists())
+        self.assertEqual(self.fingerprint()[1], original[1])
+        self.assertEqual(cluster.BINARY.read_bytes(), OLD_K3S)
+        # Once the Node is Ready again, --rollback finds every file in place, waits for the Node and clears up.
+        self.node_ready = True
+        with self.environment():
+            self.assertEqual(converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back"})
+        self.assertEqual(self.fake.restarted, [NEW_K3S, OLD_K3S])
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_observer_profile_and_final_check_failures_are_rolled_back(self):
+        for name in ("profile", "final_check"):
+            with self.subTest(step=name):
+                self.reset_host()
+                self.pre_ab_host()
+                self.policy_loads = []
+                if name == "profile":
+                    superseded = b"# a superseded observer profile\n"
+                    observer_policy.DESTINATION.write_bytes(superseded)
+                    self.policy_failures = 1
+                    self.assert_rolled_back("OBSERVER_POLICY_NOT_ENFORCING")
+                    self.assertEqual(self.policy_loads, [superseded])
+                else:
+                    self.fake.stays_inactive = {WATCH}
+                    self.assert_rolled_back("CONVERGE_INCOMPLETE")
+
+    def assert_rolled_back(self, code: str) -> None:
+        original = self.fingerprint()
+        with self.environment(), self.assertRaises(converge.Undone) as raised:
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual((str(raised.exception), raised.exception.remaining), (code, []))
+        self.fake.stays_inactive = set()
+        self.assertEqual(self.fingerprint(), original)
+        if cluster.BINARY.read_bytes() != OLD_K3S or self.fake.restarted:
+            self.assertEqual(self.fake.restarted[-1:], [OLD_K3S])
+
+    def test_checksum_mismatch_refuses_before_any_host_change(self):
+        for name in ("cloudflared", "k3s"):
+            with self.subTest(download=name):
+                self.reset_host()
+                self.pre_ab_host()
+                self.downloads = {"cloudflared": NEW_CONNECTOR, "k3s": NEW_K3S, name: b"tampered build"}
+                original = self.fingerprint()
+                with self.environment(), self.assertRaisesRegex(config.BootstrapError, "BINARY_CHECKSUM_MISMATCH"):
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual(self.fingerprint(), original)
+                self.assertEqual(self.fake.mutations(), [])
+
+    def test_foreign_binaries_units_and_leftovers_stop_for_review_without_changes(self):
+        def foreign_k3s():
+            cluster.BINARY.write_bytes(b"another k3s build")
+
+        def foreign_connector():
+            self.connector.write_bytes(b"another connector build")
+
+        def edited_unit():
+            (cluster.SYSTEMD / LEGACY).write_bytes(b"[Service]\nExecStart=/bin/true\n")
+
+        def no_unit():
+            (cluster.SYSTEMD / LEGACY).unlink()
+
+        def leftover():
+            converge.STATE.mkdir(parents=True)
+
+        def changed_slot_unit():
+            (cluster.SYSTEMD / "cloudflared-platform@.service").write_bytes(b"[Service]\n")
+
+        cases = (
+            (foreign_k3s, "CONVERGE_K3S_BINARY_REVIEW_REQUIRED"),
+            (foreign_connector, "FOREIGN_PLATFORM_CONNECTOR"),
+            (edited_unit, "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED"),
+            (no_unit, "CONVERGE_CONNECTOR_UNIT_MISSING"),
+            (leftover, "CONVERGE_PREVIOUS_RUN_INCOMPLETE"),
+            (changed_slot_unit, "CONVERGE_HOST_CONFIGURATION_REVIEW_REQUIRED"),
+        )
+        for change, code in cases:
+            with self.subTest(code=code):
+                self.reset_host()
+                self.pre_ab_host()
+                if change is changed_slot_unit:
+                    self.write(cluster.SYSTEMD / "cloudflared-platform@.service", b"")
+                change()
+                original = self.fingerprint()
+                with self.environment(), self.assertRaisesRegex(config.BootstrapError, code):
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual(self.fingerprint(), original)
+                self.assertEqual(self.fake.mutations(), [])
+
+    def test_only_the_current_release_bundle_or_an_unreleased_install_s_own_is_accepted(self):
+        self.pre_ab_host()
+
+        def refuse(error):
+            def accepted_release(profile, public):
+                raise error
+
+            return accepted_release
+
+        unopened = sqlite3.OperationalError("no such table: releases")
+        for error, bundle, refusal in (
+            (config.BootstrapError("RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED"), self.bundle, "NOT_CURRENT_ACCEPTED"),
+            (config.BootstrapError("RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED"), self.installed, "NOT_CURRENT_ACCEPTED"),
+            (config.BootstrapError("RECOVERY_LEDGER_MISSING"), self.bundle, "RECOVERY_LEDGER_MISSING"),
+            (unopened, self.bundle, "RECOVERY_LEDGER_INVALID"),
+            (sqlite3.OperationalError("database is locked"), self.installed, "RECOVERY_LEDGER_INVALID"),
+            (config.BootstrapError("RECOVERY_LEDGER_MISSING"), self.installed, None),
+            (config.BootstrapError("RECOVERY_RELEASE_MISSING"), self.installed, None),
+            (unopened, self.installed, None),
+        ):
+            with self.subTest(error=str(error), own=bundle == self.installed):
+                public = config.load_bundle(bundle)
+                with patch.object(converge.recover, "accepted_release", refuse(error)):
+                    if refusal is None:
+                        converge.current_release(self.installed, bundle, public)
+                    else:
+                        with self.assertRaisesRegex(config.BootstrapError, refusal):
+                            converge.current_release(self.installed, bundle, public)
+
+    def test_a_later_converge_replaces_the_builds_the_last_one_put_in_place(self):
+        self.pre_ab_host()
+        self.run_converge()
+        recorded = json.loads(converge.MARKER.read_text())
+        self.assertEqual(
+            recorded,
+            {
+                "schema_version": 1,
+                "bundle_sha256": config.checksum(self.bundle / "manifest.json"),
+                "k3s": sha(NEW_K3S),
+                "cloudflared": sha(NEW_CONNECTOR),
+            },
+        )
+        self.assertEqual(converge.MARKER.stat().st_mode & 0o777, 0o600)
+        # The install's bundle still pins the old builds; the host runs the ones the marker names.
+        self.bundle = pinned_bundle(self.base / "later", LATER_K3S, LATER_CONNECTOR)
+        self.downloads = {"cloudflared": LATER_CONNECTOR, "k3s": LATER_K3S}
+        result = self.run_converge()
+        self.assertEqual((result["slot"], result["connector"], result["k3s"]), ("b", "replaced", "replaced"))
+        self.assertEqual(cluster.BINARY.read_bytes(), LATER_K3S)
+        self.assertEqual(json.loads(converge.MARKER.read_text())["k3s"], sha(LATER_K3S))
+        converge.MARKER.unlink()
+        self.bundle = pinned_bundle(self.base / "latest", NEW_K3S, NEW_CONNECTOR)
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_K3S_BINARY_REVIEW_REQUIRED"):
+            converge.converge(self.installed, self.bundle)
+
+    def test_preparation_refusals_change_nothing(self):
+        self.pre_ab_host()
+        original = self.fingerprint()
+        cases = (
+            ((converge.os, "geteuid", lambda: 1000), "ROOT_REQUIRED_FOR_OWNER_CONVERGE"),
+            ((converge.host, "bootstrap_completed", lambda sha256: False), "CONVERGE_BOOTSTRAP_MARKER_MISSING"),
+            ((converge, "__file__", str(ROOT / "tools/vps-bootstrap/converge.py")), "CONVERGE_SCRIPT_NOT_IN_BUNDLE"),
+        )
+        for (target, name, value), code in cases:
+            with (
+                self.subTest(code=code),
+                self.environment(),
+                patch.object(target, name, value),
+                self.assertRaisesRegex(config.BootstrapError, code),
+            ):
+                converge.converge(self.installed, self.bundle)
+        recover.TOKEN.chmod(0o644)
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "RECOVERY_TRANSPORT_CREDENTIAL_MISSING"):
+            converge.converge(self.installed, self.bundle)
+        recover.TOKEN.chmod(0o600)
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_a_cut_off_rollback_keeps_the_originals_until_rollback_puts_them_back(self):
+        self.pre_ab_host()
+        original = self.fingerprint()
+        self.health = {"a": [True, False]}
+        with (
+            self.environment(),
+            patch.object(converge, "restore", return_value=["cloudflared-platform.service"]),
+            self.assertRaises(converge.Undone),
+        ):
+            converge.converge(self.installed, self.bundle)
+        self.assertTrue((converge.STATE / "snapshot.json").exists())
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_PREVIOUS_RUN_INCOMPLETE"):
+            converge.converge(self.installed, self.bundle)
+        with self.environment():
+            self.assertEqual(converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back"})
+            with self.assertRaisesRegex(config.BootstrapError, "CONVERGE_NOTHING_TO_ROLL_BACK"):
+                converge.rollback()
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_outcomes_name_what_happened_to_the_host(self):
+        args = Mock(rollback=False, installed_bundle=self.installed, bundle=self.bundle)
+        for error, expected in (
+            (converge.Undone("CONVERGE_SLOT_READY_NOT_200", []), {"status": "rolled_back"}),
+            (
+                converge.Undone("CONVERGE_NODE_NOT_READY", ["k3s.service"]),
+                {"status": "failed", "rollback": "incomplete", "remaining": ["k3s.service"]},
+            ),
+            (config.BootstrapError("CONVERGE_PROFILE_CHANGED"), {"status": "refused"}),
+        ):
+            with self.subTest(code=str(error)), patch.object(converge, "converge", side_effect=error):
+                result = converge.outcome(args)
+            self.assertEqual(result, {"event": "vps_host_converge", "error_code": str(error), **expected})
+
+
+class RecoveryAfterConverge(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.installed = pinned_bundle(self.base / "installed", OLD_K3S, OLD_CONNECTOR)
+        self.bundle = pinned_bundle(self.base / "bundle", NEW_K3S, NEW_CONNECTOR)
+        self.k3s, self.connector = self.base / "k3s", self.base / "cloudflared"
+
+    def test_recovery_accepts_later_pins_only_once_the_host_runs_them(self):
+        with patch.object(cluster, "BINARY", self.k3s), patch.object(binaries, "CONNECTOR", self.connector):
+            for k3s, connector, accepted in (
+                (None, None, False),
+                (OLD_K3S, OLD_CONNECTOR, False),
+                (NEW_K3S, OLD_CONNECTOR, False),
+                (OLD_K3S, NEW_CONNECTOR, False),
+                (NEW_K3S, NEW_CONNECTOR, True),
+            ):
+                for path, content in ((self.k3s, k3s), (self.connector, connector)):
+                    path.unlink(missing_ok=True)
+                    if content is not None:
+                        path.write_bytes(content)
+                with self.subTest(k3s=k3s, connector=connector):
+                    self.assertEqual(recover.at_pins(config.read_json(self.bundle / "versions.json")), accepted)
+                    # The install's own pins never need the host check.
+                    recover.pinned_versions(self.installed, self.installed)
+                    if accepted:
+                        recover.pinned_versions(self.installed, self.bundle)
+                    else:
+                        with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                            recover.pinned_versions(self.installed, self.bundle)
+
+
+if __name__ == "__main__":
+    unittest.main()

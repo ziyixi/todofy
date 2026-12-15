@@ -245,11 +245,29 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 原安装 bundle 早于固定地址时，只接受这一处已审核的 K3s 文件差异。
 平台 connector 按主机形态恢复（[细节](../tools/vps-bootstrap/README.md#connector-on-recovery)）：A/B 之前的主机重写并重启单一的
 `cloudflared-platform.service`；A/B 主机只重启活动槽位和升级 `.path`，从不写入或启动单一单元，遗留的会被停止并停用。
-恢复不在两种形态之间迁移。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；已安装主机只经这一步拿到新版本。
+恢复不在两种形态之间迁移，迁移用下面的[收敛](#宿主组件收敛)。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；
+已安装主机只经这一步或收敛拿到新版本。
 恢复只接受当前已接受发布的 bundle，所以 profile 或 `recover.py` 的改动要等其后第一次平台发布的 bundle 才能用到主机上。
+恢复从不安装固定版本：bundle 的 `versions.json` 与原安装不同时，只有主机已经在用它的 K3s 和 connector（如收敛之后）才接受。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
 过期时用原接受 SHA 和账本中的两个 digest，按 [固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
+
+### 宿主组件收敛
+
+已安装主机的 connector 形态、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
+`host_component_outdated`，从不升级。用与恢复相同的当前接受发布 bundle 执行：
+
+```sh
+/usr/bin/python3 -E -s <新 bundle>/installer/converge.py \
+  --installed-bundle <原安装 bundle> --bundle <新 bundle>
+```
+
+成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
+通过升级助手同样的健康检查后才停旧单元；再把 connector 与 K3s 换成 `platform/versions.json` 的固定版本，每个下载都先核对
+SHA-256，K3s 最后换并等 API 与节点 Ready。主机的 kubectl 是 `k3s kubectl`，随 K3s 一起更新。任一步失败或会话中断都会把原文件和
+单元状态放回并回答 `rolled_back`；回滚本身没完成时回答 `failed` 并保留原件，下次收敛会拒绝，直到 `converge.py --rollback` 放回。
+细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)。
 
 ## Rebuild plan
 
