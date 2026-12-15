@@ -113,7 +113,10 @@ py_library(
     name = "github_secrets",
     srcs = ["github_secrets.py"],
     imports = ["."],
-    deps = [":private_input"],
+    deps = [
+        ":private_input",
+        "//tools/github-secrets:secrets_store",
+    ],
 )
 
 py_library(
