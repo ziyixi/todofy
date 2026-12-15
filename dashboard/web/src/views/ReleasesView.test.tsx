@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { healthy } from '../test/fixtures';
 import { freezeClock, renderApp, serve, PATHS } from '../test/harness';
-import { MAIN, releasesView, sha } from '../test/releases-fixtures';
+import { MAIN, desiredView, releasesView, sha } from '../test/releases-fixtures';
 import { changes, compareText, pipeline } from '../lib/releases';
 
 describe('发布', () => {
@@ -90,6 +90,42 @@ describe("发布's words", () => {
     expect(converging && compareText(converging, view.ci)).toBe('新版本 8e438df 正在发布');
     expect(same && compareText(same, view.ci)).toBe('和 main 一样');
     expect(skipped && compareText(skipped, view.ci)).toBe('main 后来的提交没有改到它');
+  });
+
+  it('compares a unit with the desired state Deploy releases toward', () => {
+    const view = desiredView();
+    const text = Object.fromEntries(view.units.map((unit) => [unit.unit, compareText(unit, view.ci)]));
+    expect(text).toEqual({
+      watch: '新版本 8e438df 核验失败',
+      platform: '新版本 8e438df 正在发布',
+      links: '期望 8e438df，Deploy 正在发布',
+      'mail-hero': '和期望一样',
+      private: '和 main 一样',
+      tasks: '和期望一样',
+    });
+    expect(pipeline(view).map((step) => `${step.title}:${step.state}:${step.label}`)).toEqual([
+      '代码:done:main 8e438df',
+      '测试:done:CI 通过',
+      '发布:failed:2 / 5 已收敛',
+      '对账:failed:和代码不一致',
+      '记账:done:deploy-state',
+    ]);
+    expect(pipeline(view)[0]?.detail).toBe('期望状态取到 8e438df');
+    const calm = desiredView({
+      units: [],
+      desired: { controller: true, source: MAIN, run_id: '4100', converged: 5, units: 5 },
+    });
+    expect(pipeline(calm)[2]).toMatchObject({ state: 'done', label: '5 / 5 已收敛' });
+    const due = desiredView({
+      units: [],
+      desired: { controller: true, source: MAIN, run_id: '4100', converged: 4, units: 5 },
+    });
+    expect(pipeline(due)[2]?.state).toBe('running');
+    const off = desiredView({
+      units: [],
+      desired: { controller: false, source: MAIN, run_id: '4100', converged: 4, units: 5 },
+    });
+    expect(pipeline(off)[2]).toMatchObject({ state: 'waiting', detail: 'Deploy 控制器关着，只记期望' });
   });
 
   it("lists the newest changes by time, a run's units together", () => {

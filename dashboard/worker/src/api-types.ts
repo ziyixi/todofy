@@ -388,6 +388,12 @@ export const LAYOUT_CALLS_PER_TICK = 1;
  * outboundPerTick().
  */
 export const RELEASES_CALLS_PER_TICK = 1;
+/**
+ * The same read when the owner opens 发布 and the tree was last read over LEDGER_VIEW_FRESH_MS ago: at most this many
+ * requests, the tree and then each of the four ledger files whose blob changed (LEDGER_FILES; a test holds the two
+ * together). One request a tick alone kept the page up to two hours behind a branch that changes every few minutes.
+ */
+export const RELEASES_CALLS_PER_VIEW = 5;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

@@ -96,6 +96,35 @@ message ReleasesView {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 64
   ];
+  // What Deploy releases toward (the ledger's desired.json); null before the ledger has one.
+  DesiredState desired = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// What Deploy releases toward: the fold of main's green CI runs (tools/deploy-state/desired.py), which Deploy releases
+// unit by unit until each runs it.
+message DesiredState {
+  // Whether Deploy releases what is due (`controller = "on"` in config/deploy.toml).
+  bool controller = 1 [(google.api.field_behavior) = REQUIRED];
+  // The commit of the newest green CI run on main that the state folds in; null before one.
+  optional string source = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CommitSha"
+  ];
+  // That run.
+  optional string run_id = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "RunId"
+  ];
+  // Units the state names that run what it asks (or a newer commit).
+  int32 converged = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Units it names.
+  int32 units = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
 }
 
 // Home's read of the `deploy-state` branch.
@@ -159,7 +188,8 @@ message CiRun {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "RunId"
   ];
-  // Units it released (a success or failed deploy job); those it skipped are not counted.
+  // Units it released (a success or failed deploy job); those it skipped are not counted. 0 since CI stopped
+  // deploying: see ReleasesView.desired.
   int32 selected = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
@@ -251,10 +281,17 @@ message UnitRelease {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "RunId"
   ];
-  // Its deploy job in main's newest decided CI run; null when that run has none (the private lane, the website).
+  // Its deploy job in main's newest decided CI run; null when that run has none. CI no longer deploys (Deploy releases
+  // toward `desired`), so this is null except in a ledger written before that.
   RunConclusion deploy_job = 8 [(google.api.field_behavior) = REQUIRED];
   // A newer release not verified: in progress, or failed.
   PendingRelease unverified = 9 [(google.api.field_behavior) = REQUIRED];
+  // The commit Deploy releases it toward (the desired state's, or an owner's hold); null when the desired state does
+  // not name it (the private lane, or a ledger without one).
+  optional string desired = 10 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "CommitSha"
+  ];
 
   // What a unit releases.
   enum Kind {
@@ -278,9 +315,10 @@ message UnitRelease {
 
     // Never sent.
     STATE_UNSPECIFIED = 0;
-    // It runs what main's newest decided CI run asks of it.
+    // It runs what the desired state asks of it (or, in a ledger without one, main's newest decided CI run).
     STATE_IN_SYNC = 1;
-    // A newer release is on its way (a receipt in progress, or a deploy job that succeeded after the ledger's read).
+    // A newer release is on its way: a receipt in progress, a desired commit Deploy has yet to release, or (in a ledger
+    // without a desired state) a deploy job that succeeded after the ledger's read.
     STATE_CONVERGING = 2;
     // Its newest release failed (a failed deploy job, or a failed receipt) and it still runs an older commit.
     STATE_STUCK = 3;

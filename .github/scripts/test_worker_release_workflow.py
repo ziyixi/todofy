@@ -129,10 +129,17 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         }
         self.assertEqual(callers, {"home-deploy": {**callers.get("home-deploy", {}), "require_ci_success": "true"}})
         self.assertEqual((ROOT / ".github/workflows/private-deploy.yml").read_text().count("require_ci_success"), 1)
-        # Every Deploy release asks too, and moves only forward.
+        # Every Deploy release through the recipe asks too, and moves only forward (the website and the VPS units
+        # have no Worker archive; the cluster operations call the private publisher).
         deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
-        releases = {name: job["with"] for name, job in deploy.items() if "uses" in job}
-        self.assertEqual(set(releases), {unit + "-deploy" for unit in ci_jobs.controlled_units(CATALOG)})
+        releases = {
+            name: job["with"]
+            for name, job in deploy.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml"
+        }
+        self.assertEqual(
+            set(releases), {unit + "-deploy" for unit in ci_jobs.controlled_units(CATALOG) if unit != ci_jobs.WEBSITE}
+        )
         for name, inputs in releases.items():
             with self.subTest(job=name):
                 self.assertEqual((inputs["require_ci_success"], inputs["forward_only"]), ("true", "true"))
@@ -271,22 +278,16 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn("github.ref == 'refs/heads/main'", caller["if"])
                 self.assertIn("!cancelled()", caller["if"])
                 self.assertEqual(caller["with"]["app"], app)
-                if app in ci_jobs.CI_RELEASED:
-                    # CI releases its own checked commit, after its gate.
-                    self.assertNotIn(app + "-deploy", self.deploy_data)
-                    self.assertIn("needs.gate.result == 'success'", caller["if"])
-                    self.assertIn("needs.changes.result == 'success'", caller["if"])
-                    self.assertIn("gate", caller["needs"])
-                    self.assertEqual(caller["with"]["source_sha"], "${{ github.sha }}")
-                else:
-                    # Deploy releases the commit and archive its record names, forward only, after a green CI there.
-                    key = app.replace("-", "_")
-                    self.assertIn(app + "-deploy", self.deploy_data)
-                    self.assertIn("needs.record.result == 'success'", caller["if"])
-                    self.assertIn(f"needs.record.outputs.{key}_deploy == 'true'", caller["if"])
-                    self.assertEqual(caller["needs"][0], "record")
-                    self.assertEqual(caller["with"]["source_sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
-                    self.assertEqual(caller["with"]["artifact_run_id"], f"${{{{ needs.record.outputs.{key}_run }}}}")
+                # Deploy releases the commit and archive its record names, forward only, after a green CI there.
+                key = app.replace("-", "_")
+                self.assertIn(app + "-deploy", self.deploy_data)
+                self.assertIn("needs.record.result == 'success'", caller["if"])
+                self.assertIn(f"needs.record.outputs.{key}_deploy == 'true'", caller["if"])
+                self.assertEqual(caller["needs"][0], "record")
+                self.assertEqual(caller["with"]["source_sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
+                self.assertEqual(caller["with"]["artifact_run_id"], f"${{{{ needs.record.outputs.{key}_run }}}}")
+                self.assertIn(caller["with"]["forward_only"], (True, "true"))
+                self.assertIn(caller["with"]["require_ci_success"], (True, "true"))
                 # Only its unit's secrets, each under its own name (ci_jobs.release_secrets), never `inherit`.
                 self.assertEqual(
                     caller["secrets"],
