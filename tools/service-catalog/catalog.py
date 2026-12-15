@@ -1701,7 +1701,15 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     ci = replace_region(ci, "worker-artifact-uploads", ci_jobs.artifact_uploads_region(catalog), "      #")
     ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
-    ci = replace_region(ci, "home-deploy", ci_jobs.home_region(catalog), "  #")
+    deploy_path = ".github/workflows/deploy.yml"
+    deploy = replace_region(
+        (catalog.root / deploy_path).read_text(),
+        "controlled-outputs",
+        ci_jobs.controlled_outputs_region(catalog),
+        "      #",
+    )
+    deploy = replace_region(deploy, "controlled-deploys", ci_jobs.controlled_jobs_region(catalog), "  #")
+    deploy = replace_region(deploy, "home-deploy", ci_jobs.home_region(catalog), "  #")
     lane_path = ".github/workflows/private-deploy.yml"
     lane = replace_region(
         (catalog.root / lane_path).read_text(),
@@ -1730,6 +1738,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         fleet_path: fleet,
         status_apps_path: status_apps,
         ci_path: ci,
+        deploy_path: deploy,
         lane_path: lane,
         reconcile_path: reconcile,
         recipe_path: recipe,

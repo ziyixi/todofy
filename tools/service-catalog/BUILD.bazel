@@ -3,8 +3,8 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
-# catalog.py generates CI's per-Worker release jobs with ci_jobs.py, which orders them by rebuild_order.py's bindings:
-# the three import each other, so they are one library.
+# catalog.py generates the per-Worker release jobs (CI's own in ci.yml, the controlled ones in deploy.yml) with
+# ci_jobs.py, which orders them by rebuild_order.py's bindings: the three import each other, so they are one library.
 py_library(
     name = "catalog",
     srcs = [

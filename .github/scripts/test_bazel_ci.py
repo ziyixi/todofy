@@ -2964,13 +2964,23 @@ exec "$SYNTHETIC_GIT" "$@"
         import catalog
         import ci_jobs
 
-        derived = ci_jobs.predecessors(catalog.load_catalog(ROOT))
+        loaded = catalog.load_catalog(ROOT)
+        derived = ci_jobs.predecessors(loaded)
+        controlled = set(ci_jobs.controlled_units(loaded))
+        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
         self.assertEqual(set(derived["ui"]), set())
         self.assertEqual(set(derived["storage"]), {"ui"})
         self.assertIn("storage", derived["todofy"])
         self.assertIn("personal-mcp", derived["dashboard"])
         for unit, predecessors in derived.items():
-            job = self.jobs[f"{unit}-deploy"]
+            # A controlled unit (Deploy's) waits for the controlled units it binds; the ones CI releases finished
+            # before the CI run that Deploy follows turned green.
+            if unit in controlled:
+                job, predecessors = deploy[f"{unit}-deploy"], [other for other in predecessors if other in controlled]
+                self.assertNotIn(f"{unit}-deploy", self.jobs)
+            else:
+                job = self.jobs[f"{unit}-deploy"]
+                self.assertFalse(set(predecessors) & controlled, unit)
             with self.subTest(unit=unit):
                 self.assertLessEqual({f"{other}-deploy" for other in predecessors}, set(job["needs"]))
                 self.assertIn("!cancelled()", job["if"])
@@ -2981,8 +2991,7 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
         """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
         preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
-        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher
-        waits for it."""
+        other Worker deploy CI still runs does, and neither the gate nor the private publisher waits for it."""
         canaries = sorted(
             path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
         )
@@ -3011,7 +3020,10 @@ exec "$SYNTHETIC_GIT" "$@"
         import catalog
         import ci_jobs
 
-        self.assertEqual(len(deploys), len(ci_jobs.released_units(catalog.load_catalog(ROOT))))
+        # CI releases only its own units; Deploy releases the rest after a green run, so a failed check (a failed run)
+        # holds them without waiting for it.
+        released = set(ci_jobs.released_units(catalog.load_catalog(ROOT)))
+        self.assertEqual({self.jobs[name]["with"]["app"] for name in deploys}, released & set(ci_jobs.CI_RELEASED))
         waiting = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
         self.assertEqual(waiting, deploys - {canaries[0] + "-deploy"})
         for name in sorted(deploys):
@@ -3048,42 +3060,11 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertNotIn("deployments", job.get("permissions", {}))
 
 
-# The two conditions that decided Home's deploy around the private release, exactly as they read on main while CI's own
+# The condition that decided CI's Home marker around the private release, exactly as it read on main while CI's own
 # private release was still kept behind the PRIVATE_LANE switch (the private lane mode `new`). With the old path
-# removed, the current conditions must decide every row as these did in that mode.
+# removed, the current condition must decide every row as this one did in that mode. Home itself is released by Deploy
+# (deploy.yml) since the controller took the Workers over.
 BEFORE_SINGLE_PATH = {
-    "dashboard-deploy": """
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.todofy-deploy.result == 'skipped')
-      && (needs.mail-hero-deploy.result == 'success' || needs.mail-hero-deploy.result == 'skipped')
-      && (needs.links-deploy.result == 'success' || needs.links-deploy.result == 'skipped')
-      && (needs.watch-deploy.result == 'success' || needs.watch-deploy.result == 'skipped')
-      && (needs.fleet-deploy.result == 'success' || needs.fleet-deploy.result == 'skipped')
-      && (needs.mailsort-deploy.result == 'success' || needs.mailsort-deploy.result == 'skipped')
-      && (needs.recall-deploy.result == 'success' || needs.recall-deploy.result == 'skipped')
-      && (needs.tasks-deploy.result == 'success' || needs.tasks-deploy.result == 'skipped')
-      && (needs.personal-mcp-deploy.result == 'success' || needs.personal-mcp-deploy.result == 'skipped')
-      && (needs.website-relay-deploy.result == 'success' || needs.website-relay-deploy.result == 'skipped')
-      && (needs.storage-deploy.result == 'success' || needs.storage-deploy.result == 'skipped')
-      && (needs.newsletter-console-deploy.result == 'success' || needs.newsletter-console-deploy.result == 'skipped')
-      && (needs.changes.outputs.private_lane == 'new'
-        || (needs.private-deploy.result == 'success'
-        || !(needs.private.outputs.release_required == 'true'
-          && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
-      && github.ref == 'refs/heads/main'
-      && ((needs.changes.outputs.private_lane == 'old'
-        && (needs.changes.outputs.dashboard_deploy == 'true'
-        || (needs.private.outputs.release_required == 'true'
-          && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
-        || (needs.changes.outputs.private_lane == 'new'
-          && needs.changes.outputs.dashboard_deploy == 'true'
-          && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push'))) }}""",
     "home-lane-marker": """
       ${{ needs.changes.result == 'success'
       && github.repository == 'ziyixi/todofy'
@@ -3093,7 +3074,8 @@ BEFORE_SINGLE_PATH = {
       && needs.changes.outputs.private_pending == 'true'
       && github.event_name == 'push' }}""",
 }
-# What dashboard-deploy needed then, beyond what it needs now: Private Bazel's plan and CI's own private release.
+# What Home's deploy needed then, beyond what Deploy's Home release needs now: Private Bazel's plan and CI's own
+# private release.
 BEFORE_SINGLE_PATH_NEEDS = ("private", "private-deploy")
 
 # What each CI event sets: event name, ref, inputs.app and inputs.resume_vps_release (a push has no inputs).
@@ -3107,45 +3089,45 @@ CI_EVENTS = {
 }
 
 # event (push and `all`/`dashboard` dispatches on main, a branch push), private_pending, dashboard_deploy,
-# release_required | whether Dashboard deploy and `Defer Home to the private lane` run. The Private lane is the only
-# path that releases the private application, so the private plan decides nothing here. The lane follows CI push runs
-# only, so a dispatch defers no Home deploy (Changes computes private_pending only for a push; a dispatch row's value
-# stands for a stale or forged output and changes nothing).
+# release_required | whether `Defer Home to the private lane` runs. The Private lane is the only path that releases the
+# private application, so the private plan decides nothing here. The lane follows CI push runs only, so a dispatch
+# defers no Home deploy (Changes computes private_pending only for a push; a dispatch row's value stands for a stale or
+# forged output and changes nothing).
 HOME_TABLE = """
-push   true  true  true  | 0 1
-push   true  true  false | 0 1
-push   true  false true  | 0 0
-push   true  false false | 0 0
-push   false true  true  | 1 0
-push   false true  false | 1 0
-push   false false true  | 0 0
-push   false false false | 0 0
-all    true  true  true  | 1 0
-all    true  true  false | 1 0
-all    true  false true  | 0 0
-all    true  false false | 0 0
-all    false true  true  | 1 0
-all    false true  false | 1 0
-all    false false true  | 0 0
-all    false false false | 0 0
-app    true  true  true  | 1 0
-app    true  true  false | 1 0
-app    true  false true  | 0 0
-app    true  false false | 0 0
-app    false true  true  | 1 0
-app    false true  false | 1 0
-app    false false true  | 0 0
-app    false false false | 0 0
-branch true  true  true  | 0 0
-branch true  true  false | 0 0
-branch true  false true  | 0 0
-branch true  false false | 0 0
-branch false true  true  | 0 0
-branch false true  false | 0 0
-branch false false true  | 0 0
-branch false false false | 0 0
+push   true  true  true  | 1
+push   true  true  false | 1
+push   true  false true  | 0
+push   true  false false | 0
+push   false true  true  | 0
+push   false true  false | 0
+push   false false true  | 0
+push   false false false | 0
+all    true  true  true  | 0
+all    true  true  false | 0
+all    true  false true  | 0
+all    true  false false | 0
+all    false true  true  | 0
+all    false true  false | 0
+all    false false true  | 0
+all    false false false | 0
+app    true  true  true  | 0
+app    true  true  false | 0
+app    true  false true  | 0
+app    true  false false | 0
+app    false true  true  | 0
+app    false true  false | 0
+app    false false true  | 0
+app    false false false | 0
+branch true  true  true  | 0
+branch true  true  false | 0
+branch true  false true  | 0
+branch true  false false | 0
+branch false true  true  | 0
+branch false true  false | 0
+branch false false true  | 0
+branch false false false | 0
 """
-HOME_JOBS = ("dashboard-deploy", "home-lane-marker")
+HOME_JOBS = ("home-lane-marker",)
 # The jobs and outputs of CI's own private release, removed when the Private lane became the only path.
 REMOVED_JOBS = ("private-deploy", "private-home-artifact", "private-lane-marker")
 REMOVED_TEXT = (
@@ -3162,8 +3144,9 @@ REMOVED_TEXT = (
 
 
 class PrivateLaneOnly(unittest.TestCase):
-    """The Private lane is the only path that releases the private application: CI releases nothing private itself,
-    and deploys Home here unless the pinned private source is not released yet. Conditions are evaluated with
+    """The Private lane is the only path that releases the private application: CI releases nothing private itself
+    and no Home; Deploy releases Home unless the pinned private source is not released yet, which CI's marker hands to
+    the lane. Conditions are evaluated with
     workflow_sources (GitHub's semantics, implied success() included, over the whole needs chain), strictly: every
     context value a condition reads is set."""
 
@@ -3200,8 +3183,8 @@ class PrivateLaneOnly(unittest.TestCase):
         return value
 
     def decide(self, context, *, cancelled=False, before=False):
-        """Whether Dashboard deploy and the Home marker run; with `before`, as their conditions decided in the
-        private lane mode `new`, when CI's own private release was skipped."""
+        """Whether the Home marker runs; with `before`, as its condition decided in the private lane mode `new`, when
+        CI's own private release was skipped."""
         jobs = self.jobs
         if before:
             context = {**context, "needs.changes.outputs.private_lane": "new", "needs.private-deploy.result": "skipped"}
@@ -3210,10 +3193,7 @@ class PrivateLaneOnly(unittest.TestCase):
         for name in HOME_JOBS:
             job = self.jobs[name]
             if before:
-                needs = list(job["needs"])
-                if name == "dashboard-deploy":
-                    needs[3:3] = BEFORE_SINGLE_PATH_NEEDS
-                job = {**job, "needs": needs, "if": BEFORE_SINGLE_PATH[name]}
+                job = {**job, "if": BEFORE_SINGLE_PATH[name]}
             decision[name] = job_condition(job, context, cancelled=cancelled, strict=True, jobs=jobs)
         return decision
 
@@ -3229,19 +3209,18 @@ class PrivateLaneOnly(unittest.TestCase):
 
     def test_home_redeploys_here_when_the_pinned_private_source_is_already_released(self):
         # The #200 shape: Home and a private release input changed while the gitlink did not, so the released
-        # private source is the pinned one and Home deploys in this run, before the lane's private release.
-        decision = self.decide(self.context("push", "false", "true", "true"))
-        self.assertEqual(decision, {"dashboard-deploy": True, "home-lane-marker": False})
+        # private source is the pinned one: no marker, and Deploy releases Home before the lane's private release.
+        self.assertEqual(self.decide(self.context("push", "false", "true", "true")), {"home-lane-marker": False})
         # Pinned but not released: Home waits for the lane, and the marker says so.
-        decision = self.decide(self.context("push", "true", "true", "true"))
-        self.assertEqual(decision, {"dashboard-deploy": False, "home-lane-marker": True})
-        # A private release input alone no longer deploys Home here: the lane compares Home's private inputs.
+        self.assertEqual(self.decide(self.context("push", "true", "true", "true")), {"home-lane-marker": True})
+        # A private release input alone marks nothing: the lane compares Home's private inputs.
         for event in ("push", "all"):
             with self.subTest(event=event):
                 self.assertEqual(
-                    self.decide(self.context(event, "false", "false", "true")),
-                    {"dashboard-deploy": False, "home-lane-marker": False},
+                    self.decide(self.context(event, "false", "false", "true")), {"home-lane-marker": False}
                 )
+        home = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]["dashboard-deploy"]
+        self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", home["if"])
 
     def test_every_row_decides_as_the_new_mode_conditions_did(self):
         """Removing the old path changed nothing the new mode decided: every combination of event, pending output,
@@ -3312,7 +3291,8 @@ class PrivateLaneOnly(unittest.TestCase):
                 "REUSE_RUN",
             },
         )
-        dashboard = self.jobs["dashboard-deploy"]
+        self.assertNotIn("dashboard-deploy", self.jobs)
+        dashboard = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]["dashboard-deploy"]
         for name in BEFORE_SINGLE_PATH_NEEDS:
             self.assertNotIn(name, dashboard["needs"])
             self.assertNotIn(f"needs.{name}.", dashboard["if"])

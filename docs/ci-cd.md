@@ -1,15 +1,17 @@
 # CI and deployment
 
 [Bazel](bazel.md) owns code generation, builds, tests and release artifacts. [CI and deploy](../.github/workflows/ci.yml)
-selects affected targets, checks them, then publishes their artifacts on `main`. Actions owns credentials, production
-locks, deployment ordering and live verification.
+selects affected targets, checks them and builds their artifacts; on `main` it still publishes the VPS chain and the
+Workers it waits on, and [Deploy](../.github/workflows/deploy.yml) releases every other Worker and Home from the desired
+state that main's green runs fold into ([Desired and observed state](#desired-and-observed-state)). Actions owns
+credentials, production locks, deployment ordering and live verification.
 
 ## Workflows at a glance
 
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
-| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications and Home |
-| [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
+| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected VPS releases, images, the website and the Workers CI still releases (`ui`, Fleet, Model Router, Newsletter console) |
+| [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by Deploy, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
@@ -20,19 +22,20 @@ locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller, in shadow: folds `main`'s green CI plans and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts and records both on `deploy-state` as `desired.json`; CI's own deploy jobs still release ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each controlled Worker and Home that lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
 | I want to | Use |
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
-| Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
+| Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero): CI checks and builds it and publishes what it still releases itself; Deploy, after that run, releases the controlled Workers it built again |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
 | See what production should run, and what lags | `desired.json` on `deploy-state`: each release unit's desired commit and `converged`, `due`, `held`, `unknown` or `untracked` |
-| Keep a release unit where it runs, or roll it back | A `[[hold]]` in `config/deploy.toml` (unit, `until` at most 30 days ahead, `why`, optional `source`); remove it once it expires. Recorded now; the controller acts on it once it releases |
+| Keep a release unit where it runs | A `[[hold]]` in `config/deploy.toml` (a controlled unit other than Home, `until` at most 30 days ahead, `why`); remove it once it expires. Rolling back (`source`) is refused while the controller is on |
+| Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
@@ -52,7 +55,7 @@ locks, deployment ordering and live verification.
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 06:00 America/Los_Angeles |
-| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
+| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
 Beyond the reconcile's routine repair, Infra auto apply and Infra apply are the only writes of `infra/` resources; see
 the [infra README](../infra/README.md#apply-p4).
@@ -97,16 +100,18 @@ The shared Worker release recipe is a facade of its own, `//tools/cloud-release:
 secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
 push changes it, only its canary, Newsletter console (`recipe-canary:worker`), really releases for it. Every other
 user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
-`Recipe check (<app>)` after the gate, and every other Worker deploy of that run, Home included, waits for all of
-those checks. A commit in the cumulative range whose trailer block holds exactly `Release-All: true` releases all 14
-Workers instead and runs no check. A dispatch releases what it names and ignores both.
+`Recipe check (<app>)` after the gate; every other Worker deploy CI still runs waits for all of those checks, and Deploy
+releases the controlled Workers (Home included) only from a successful run. A commit in the cumulative range whose
+trailer block holds exactly `Release-All: true` releases all 14 Workers instead (CI its own, Deploy the rest) and runs
+no check. A dispatch releases what it names and ignores both.
 
-A failed or cancelled check holds those 13 deploys, and with them the VPS rollout when a selected Fleet or Model Router
-deploy is held and the Codex gateway rollout when a selected Fleet deploy is held, and it fails the run, so the next
-`main` push still has the recipe change in its cumulative diff and repeats the canary and the checks. The canary and
-the gate do not need the check to pass (the canary still starts only after it finishes, through the VPS rollout it
-follows), while Home waits for it. The private release runs only in the [Private lane](#private-lane), which follows a
-successful CI run, so a failed check holds it until a later run on `main` succeeds.
+A failed or cancelled check holds CI's waiting deploys (`ui`, Fleet, Model Router), and with them the VPS rollout when a
+selected Fleet or Model Router deploy is held and the Codex gateway rollout when a selected Fleet deploy is held, and it
+fails the run, so Deploy folds nothing from it and the next `main` push still has the recipe change in its cumulative
+diff and repeats the canary and the checks. The canary and the gate do not need the check to pass (the canary still
+starts only after it finishes, through the VPS rollout it follows). The private release runs only in the
+[Private lane](#private-lane), which follows a successful CI run, so a failed check holds it until a later run on
+`main` succeeds.
 
 The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
@@ -329,12 +334,12 @@ The repository variable `PRIVATE_LANE`, which once chose between this lane and a
 the owner deletes it once this path has merged. To see what a run did:
 
 - The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a CI
-  dispatch of `all` releases nothing private and defers nothing: its `Dashboard deploy` reads the released private
-  source. A pinned source that is not released yet goes out with the next push, the daily run or a lane dispatch on
+  dispatch of `all` releases nothing private and defers nothing; Deploy, after it, releases Home once Home's pinned
+  private source is released. A pinned source that is not released yet goes out with the next push, the daily run or a lane dispatch on
   `main`; to publish the private application again, use Private operations `release`.
 - On a `main` push Changes prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
   released yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes
-  still deploy in CI's `Dashboard deploy`. When something is, `Defer Home to the private lane` runs instead and the
+  deploy in Deploy's `Dashboard deploy` (Deploy asks the same question for the commit it releases). When something is, `Defer Home to the private lane` runs instead and the
   lane redeploys Home after the private release, so Home's registration and compiled ops policy change together with
   the private release.
 - `select` prints `PRIVATE_LANE_SELECT proceed=<b> reason=<reason> source=<sha> revision=<sha> shadow_base=<sha>`;
@@ -387,7 +392,7 @@ the next lane run releases from its own newest green source. `home` then compare
 gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
 then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
 The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
-release is from a newer commit (CI's own `Dashboard deploy` of a later push), the deploy is superseded
+release is from a newer commit (Deploy's `Dashboard deploy` of a later commit), the deploy is superseded
 (`release_superseded`) and changes nothing, and the next lane run compares Home's private inputs again:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the source (of the 30 newest, by the
@@ -627,10 +632,20 @@ Desired state per release unit is a fold, recorded on the same branch as `desire
 CI push run on `main` uploads its plan (`bazel-plan-<tree>`), whose base is the previous green run's commit; replaying
 the plan's release selection names the units it changed, and each of them should then run that run's commit. Folding
 the green runs in order gives the newest commit that changed each unit, and a unit is `converged` when its receipt's
-commit is that one or newer. `config/deploy.toml` on `main` is the hand-written half: `controller` (now `shadow`: CI's
-deploy jobs release and Deploy only records `DEPLOY_DESIRED_DUE <unit>` for a unit that lags) and the holds, each of
-which keeps one unit where it runs, or rolls it to a named green commit, until a time at most 30 days ahead. The two
-writers own separate files and carry the other's over, so neither erases the other.
+commit is that one or newer. A green CI dispatch on `main` asks again for the Workers it built: each should run from a
+release verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half: `controller` (`on`) and the
+holds, each of which keeps one controlled unit where it runs until a time at most 30 days ahead. The two writers own
+separate files and carry the other's over, so neither erases the other.
+
+With the controller on, Deploy then releases each controlled unit that is `due` or `unknown`: every Worker but the ones
+CI still releases (`ui`, which every Worker waits for; Fleet and Model Router, which the VPS release waits for; the
+Newsletter console, which waits for it) and Home. Each release runs the shared Worker recipe forward only, from the
+desired commit and the archive CI built for that commit's tree, after the controlled units it binds (the CI units
+finished before the run Deploy follows turned green), and a failed one stays `due` for the next run. CI's Changes and
+artifacts are unchanged: it still builds each selected Worker's archive, and a failed recipe check fails the run, so
+Deploy folds none of it. Home waits while its pinned private source is not released yet; the private lane then
+releases the private application and Home. Until the VPS step moves them too, CI keeps the VPS chain: a CI run whose
+own releases fail is not green, so Deploy releases nothing from it until a later run is.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
@@ -656,10 +671,12 @@ release waits for the release of every other unit one of its Workers binds (a se
 another script hosts), so a callee's new entrypoint is live first: Model Router precedes its callers, Todofy precedes
 Tasks, Tasks precedes Watch, Storage precedes the apps that bind its `BackupObjects`, and Home waits for every app it
 binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-catalog/rebuild_order.py) would deploy as
-a placeholder) does not order. The plain Worker release jobs and their Changes outputs are generated from the bindings
-([ci_jobs.py](../tools/service-catalog/ci_jobs.py), `ci.yml` regions `worker-deploys` and `worker-deploy-outputs`):
-a new app's job appears when `catalog.py` runs. Home's job is generated too (region `home-deploy`): it waits for every
-unit it binds, each that releases in the run having to succeed first, and still holds for a pending private release.
+a placeholder) does not order. The plain Worker release jobs are generated from the bindings
+([ci_jobs.py](../tools/service-catalog/ci_jobs.py)): CI's units in `ci.yml` (regions `worker-deploys` and
+`worker-deploy-outputs`), the controlled units in `deploy.yml` (regions `controlled-deploys` and `controlled-outputs`),
+and `ci_jobs.split` refuses a CI unit that would wait for a controlled one. A new app's job appears when `catalog.py`
+runs, in Deploy. Home's job is generated too (`deploy.yml` region `home-deploy`): it waits for every controlled unit it
+binds, each that releases in the run having to succeed first, and holds for a pending private release.
 Model Router, the Newsletter console and the website keep hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The
 recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
 `release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
@@ -667,24 +684,24 @@ standard one, which `catalog.py` writes from the app's files
 ([service catalog](service-catalog.md#generated-outputs-and-consumers)). Every release unit, as generated:
 
 <!-- BEGIN service-catalog release-table -->
-| Release unit | CI job | Waits for | Release action |
+| Release unit | Job | Waits for | Release action |
 | --- | --- | --- | --- |
-| `mail-hero` | `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
-| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; held while a private release is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
-| `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
-| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
-| `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
-| `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
-| `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
-| `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
-| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
-| `model-router` | hand-written: waits for the Codex gateway's VPS release, which no binding names | `ui` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
-| `newsletter-console` | hand-written: waits for the VPS release (its engine), which no binding names | `ui` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
-| `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
-| `ui` | `ui-deploy`, generated | — | standard, generated |
+| `mail-hero` | Deploy `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
+| `todofy` | Deploy `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
+| `dashboard` | Deploy `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `links` | Deploy `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
+| `watch` | Deploy `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
+| `website-relay` | Deploy `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
+| `website` | CI, hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
+| `fleet` | CI `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
+| `mailsort` | Deploy `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
+| `recall` | Deploy `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
+| `tasks` | Deploy `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
+| `personal-mcp` | Deploy `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
+| `model-router` | CI, hand-written: waits for the Codex gateway's VPS release, which no binding names | `ui` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
+| `newsletter-console` | CI, hand-written: waits for the VPS release (its engine), which no binding names | `ui` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
+| `storage` | Deploy `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
+| `ui` | CI `ui-deploy`, generated | — | standard, generated |
 <!-- END service-catalog release-table -->
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway and the
 KV store each release independently; the KV store's release also needs the repository variable
