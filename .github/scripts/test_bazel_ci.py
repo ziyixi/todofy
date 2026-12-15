@@ -1261,12 +1261,17 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertEqual(sorted(kept), ["bazel.log"])
                     self.assertIn("synthetic private test log", kept["bazel.log"], "failing output is missing")
                     continue
-                self.assertEqual(kept, {}, "a passing step kept output")
+                # The flaky test's failed attempt left its log, which a passing step never prints but keeps, alone,
+                # for the sealed output, so the flake can be found.
+                self.assertEqual(len(list((temporary / "bazel-out").rglob("test_attempts/attempt_1.log"))), 1)
+                self.assertEqual(sorted(kept), ["attempts.log"], "a passing step kept more than retried attempts")
+                self.assertIn("test_attempts/attempt_1.log <==", kept["attempts.log"])
+                self.assertIn("synthetic earlier attempt log", kept["attempts.log"])
+                self.assertNotIn("synthetic final test log", kept["attempts.log"], "a passing test's log was kept")
+                self.assertIn("::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT\n", result.stdout)
                 self.assertNotIn("synthetic/shard", combined, "a private label reached a passing log")
                 self.assertNotIn("private//", combined, "a private label reached a passing log")
                 self.assertEqual([call[0] for call in calls], ["info", "test"])
-                # The flaky test's failed attempt left its log, which a passing step never prints.
-                self.assertEqual(len(list((temporary / "bazel-out").rglob("test_attempts/attempt_1.log"))), 1)
                 self.assertIn(
                     "PRIVATE_TEST_COUNTS targets=2 passed=1 flaky=1 failed=0 timeout=0 other=0 retried=1\n",
                     result.stdout,
@@ -1298,7 +1303,7 @@ exec "$SYNTHETIC_GIT" "$@"
             ]
             self.assertEqual(len(definitions[0]), 1, prefix)
             self.assertEqual(definitions[0], definitions[1], prefix)
-        for function in ("left", "attempt_logs", "failed"):
+        for function in ("left", "attempt_logs", "failed", "retried"):
             self.assertEqual(self.shell_function(scripts[0], function), self.shell_function(scripts[1], function))
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         self.assertNotIn('cat "$RUNNER_TEMP/private', text)
@@ -2431,7 +2436,9 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_failing_private_jobs_upload_only_their_sealed_output(self):
         """A failing plan or shard job seals what its steps kept, after every step that keeps output, with keys from
         the private checkout's tree id, and uploads only the sealed file, kept 3 days, under a name unique to the job,
-        shard and attempt. The kept directory never outlives the step, and the log shows only a fixed line or code."""
+        shard and attempt. So does a passing one whose test step kept a retried test's failed attempts (the seal does
+        nothing when nothing was kept, and a cancelled job seals nothing). The kept directory never outlives the step,
+        and the log shows only a fixed line or code."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         revision = hashlib.sha1(b"synthetic private commit").hexdigest()
         for job in ("plan", "shards"):
@@ -2441,11 +2448,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 seal = names.index(self.SEAL_STEP)
                 keeping = [index for index, step in enumerate(steps) if "private-failure-logs" in step.get("run", "")]
                 self.assertEqual(max(keeping), seal, "a step keeps output after the seal")
-                self.assertEqual(steps[seal]["if"], "failure()")
+                self.assertEqual(steps[seal]["if"], "success() || failure()")
                 self.assertEqual(steps[seal]["env"], {"PRIVATE_REVISION": "${{ inputs.revision }}"})
                 upload = steps[seal + 1]
                 self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
-                self.assertEqual(upload["if"], "failure()")
+                self.assertEqual(upload["if"], "success() || failure()")
                 self.assertEqual(
                     upload["with"],
                     {

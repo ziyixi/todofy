@@ -1,0 +1,37 @@
+# CI flake and slow test fixes from the weekly CI health suggestions
+
+Branch: claude/project-thread-9jpxbr
+Status: in-progress
+Updated: 2026-12-15
+
+## Done
+
+- Browser host preparation: on a GitHub-hosted runner, `//tools/bazel/browser:install_dependencies` and
+  `:install_chromium_dependencies` (now a small Python wrapper around the locked Playwright CLI) remove the apt source
+  files that name `packages.microsoft.com` before `playwright install-deps`. That host answered 403 on 2026-12-12 (a
+  private plan job on `main`) and 12-14 (a `browser-1` shard), and the apt refresh exited 100. Elsewhere it changes
+  no source. Covers every caller (CI, the private check, the website release, the account drill) without editing
+  their workflows.
+- Release read-back: `production.sh`, `worker_release.READ_BACK_WAITS` and `cloudflare.READBACK_WAITS` read again after
+  5, 10, 15, 30 and 30 s (was 5, 10, 15). On 12-11 two Worker releases read the old and the new version in turn for
+  the whole 30 s and failed although their deploy had succeeded. Image pushes already retry (#683).
+- Mail Hero's Ops runtime test (8 workerd cases, 85 s locally, one after another) is three targets sharing
+  `test/native-ops-runtime-harness.mjs`: the Ops calls (36 s), the shed guard (21 s) and the renewed shed guard
+  (33 s); they ran side by side in 37 s locally.
+- Private check: a test step that passes keeps the failed attempts' logs of a test that passed only on a retry, and
+  the job seals and uploads them like a failure's (`::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), so a private
+  flake's first failure can be read.
+
+## Remaining
+
+- Merge once `CI gate` is green.
+
+## Evidence
+
+- Local: the wrapper ran through `bazel run` in dry-run mode and, with `RUNNER_ENVIRONMENT=github-hosted`, removed a
+  synthetic `microsoft-prod.list`; its unit test, the cloud-release tests, the release probe tests and the Bazel CI
+  tests pass; the three Mail Hero targets and its lint pass.
+
+## After release
+
+- Nothing to accept by hand: the weekly CI health run reads the next browser preparation and release read-back runs.

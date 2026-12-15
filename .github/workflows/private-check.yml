@@ -387,6 +387,16 @@ jobs:
               echo "::error::PRIVATE_COMMAND_KILLED"
             fi
           }
+          # A test that passed only on a retry: the logs of its failed attempts (Bazel keeps them beside its passing log)
+          # go to the sealed output too, though the step passes, so the flake can be found from its first failure.
+          retried() {
+            local logs
+            logs=$(attempt_logs)
+            [ -n "$logs" ] || return 0
+            mkdir -p "$kept"
+            printf '%s\n' "$logs" > "$kept/attempts.log"
+            echo "::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT"
+          }
           if [ "$BUILD_REQUIRED" = true ]; then
             t0=$(date +%s)
             status=0
@@ -400,7 +410,7 @@ jobs:
             t1=$(date +%s)
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
-            if [ "$status" != 0 ]; then failed "$status"; fi
+            if [ "$status" != 0 ]; then failed "$status"; else retried; fi
             python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
             rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_TEST_SECONDS=$(($(date +%s) - t1))"
@@ -435,11 +445,12 @@ jobs:
           fi
           exit "$status"
       # A failing step above kept Bazel's, the query's or the drill's output in a runner directory instead of printing
-      # it, since it names private targets and quotes private test output. Only its ciphertext leaves the runner:
+      # it, since it names private targets and quotes private test output; a passing test step keeps the failed
+      # attempts of a test that passed only on a retry the same way. Only its ciphertext leaves the runner:
       # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
       # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
       - name: Seal the kept private failure output
-        if: failure()
+        if: success() || failure()
         env:
           PRIVATE_REVISION: ${{ inputs.revision }}
         run: |
@@ -457,7 +468,7 @@ jobs:
           PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
             python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: success() || failure()
         with:
           name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/private-failure-logs.bin
@@ -573,6 +584,16 @@ jobs:
               echo "::error::PRIVATE_COMMAND_KILLED"
             fi
           }
+          # A test that passed only on a retry: the logs of its failed attempts (Bazel keeps them beside its passing log)
+          # go to the sealed output too, though the step passes, so the flake can be found from its first failure.
+          retried() {
+            local logs
+            logs=$(attempt_logs)
+            [ -n "$logs" ] || return 0
+            mkdir -p "$kept"
+            printf '%s\n' "$logs" > "$kept/attempts.log"
+            echo "::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT"
+          }
           # Python computes the digest, as the step needs it anyway: a Mac keeps its coreutils-style checksum command
           # outside the PATH Bazel gives this step's tests.
           echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])' < "$RUNNER_TEMP/private-shard-targets.txt")"
@@ -599,7 +620,7 @@ jobs:
             t1=$(date +%s)
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-shard-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
-            if [ "$status" != 0 ]; then failed "$status"; fi
+            if [ "$status" != 0 ]; then failed "$status"; else retried; fi
             python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-shard-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
             rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_SHARD_${SHARD_INDEX}_TEST_SECONDS=$(($(date +%s) - t1))"
@@ -634,11 +655,12 @@ jobs:
           fi
           exit "$status"
       # A failing step above kept Bazel's, the query's or the drill's output in a runner directory instead of printing
-      # it, since it names private targets and quotes private test output. Only its ciphertext leaves the runner:
+      # it, since it names private targets and quotes private test output; a passing test step keeps the failed
+      # attempts of a test that passed only on a retry the same way. Only its ciphertext leaves the runner:
       # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
       # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
       - name: Seal the kept private failure output
-        if: failure()
+        if: success() || failure()
         env:
           PRIVATE_REVISION: ${{ inputs.revision }}
         run: |
@@ -656,7 +678,7 @@ jobs:
           PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
             python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: success() || failure()
         with:
           name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/private-failure-logs.bin

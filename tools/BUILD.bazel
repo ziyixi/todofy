@@ -38,6 +38,7 @@ test_suite(
     name = "check",
     tests = [
         "//tools/backup-contract:check",
+        "//tools/bazel/browser:install_dependencies_test",
         "//tools/bazel/go:check",
         "//tools/bazel/lean:test_lean_tools",
         "//tools/branch-cleanup:check",

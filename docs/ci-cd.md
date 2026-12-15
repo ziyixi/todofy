@@ -220,7 +220,9 @@ later). The step then keeps the captured output and, because Bazel prints a test
 the logs of the test attempts that failed during the step (`test_attempts/attempt_<N>.log`), then
 `PRIVATE_DEADLINE_REACHED` and the summary, and fails; every test the interrupt stopped is listed as
 `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
-`PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
+`PRIVATE_COMMAND_KILLED`, no attempt logs. A test step that passes keeps the failed attempts' logs of every test
+that passed only on a retry (`attempts.log`, `::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), and the job seals and
+uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
 prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
 <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
 "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written

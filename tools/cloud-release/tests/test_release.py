@@ -989,7 +989,7 @@ class ReleaseTests(unittest.TestCase):
         )
 
     def test_absent_database_or_bucket_stops_before_any_write(self):
-        api = FakeApi([ReleaseError("PROVIDER_HTTP_404")] * 4)
+        api = FakeApi([ReleaseError("PROVIDER_HTTP_404")] * 6)
         with (
             patch.object(cloudflare.time, "sleep") as sleep,
             self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"),
@@ -1001,8 +1001,8 @@ class ReleaseTests(unittest.TestCase):
             )
         # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only
         # read.
-        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,)])
-        self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 4)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,), (30,), (30,)])
+        self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 6)
 
     def test_service_target_checks_source_props_and_environment_without_logging_values(
         self,
