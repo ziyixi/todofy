@@ -73,6 +73,7 @@
     "actions_ci_failed",
     "actions_code_backup_failed",
     "actions_content_config_failed",
+    "actions_deploy_failed",
     "actions_deploy_state_failed",
     "actions_infra_auto_apply_failed",
     "actions_reconcile_failed",

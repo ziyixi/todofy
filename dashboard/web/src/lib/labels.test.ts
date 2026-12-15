@@ -90,6 +90,7 @@ describe('labels', () => {
       'ui_unavailable',
       'upstream_not_configured',
       'actions_ci_failed',
+      'actions_deploy_failed',
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',

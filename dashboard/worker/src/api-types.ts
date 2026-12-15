@@ -368,10 +368,10 @@ export const DRIFT_CALLS_PER_TICK = 12;
 /**
  * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick: the read in turn (one
  * workflow's runs or the workflows' states) and the runs of every other watched workflow whose kept run failed, so one
- * more than the nine watched workflows (tested against ACTIONS_WORKFLOWS). Counted in outboundPerTick() within
+ * more than the ten watched workflows (tested against ACTIONS_WORKFLOWS). Counted in outboundPerTick() within
  * MAX_OUTBOUND_PER_TICK.
  */
-export const ACTIONS_CALLS_PER_TICK = 10;
+export const ACTIONS_CALLS_PER_TICK = 11;
 /**
  * CI and infrastructure merges on main (infra-changes.ts): at most this many REST requests per tick, one watched path's
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
