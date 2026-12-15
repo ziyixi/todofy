@@ -18,6 +18,7 @@ tsx.tsx_test(
         "//recall:config",
         "//recall/worker:package_metadata",
         "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/tests:app_cases",
     ],
 )
 
@@ -52,6 +53,7 @@ tsx.tsx_test(
         "//recall/worker/src:entry_metadata",
         "//recall/worker/test:runtime_metadata",
         "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/tests:app_cases",
     ],
 )
 

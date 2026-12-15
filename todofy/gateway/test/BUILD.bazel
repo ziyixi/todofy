@@ -347,7 +347,6 @@ js_library(
     srcs = [
         ":runtime/fixtures.ts",
         ":runtime/harness.ts",
-        ":runtime/jwt.ts",
         ":runtime/tsconfig.json",
     ],
     types = glob(
@@ -357,6 +356,8 @@ js_library(
             "BUILD.bazel",
         ],
     ),
+    # The synthetic Access issuer (jwt.mts) the CPU test signs its owner's requests with.
+    deps = ["//tools/worker-test:lib"],
 )
 
 workerd_vitest_test(

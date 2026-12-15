@@ -1,10 +1,17 @@
-// Read the sole production config with the same pinned Wrangler that CI deploys.
+// Read the sole production config with the same pinned Wrangler that CI deploys; the cases every app checks the same
+// way are tools/cloud-config/tests/wrangler-config-cases.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { parseToml } from '../../../tools/cf-guard/toml.mjs';
+import {
+  committedConfig,
+  compatibilityDateCase,
+  devSettingsCase,
+  entryCase,
+  observabilityCase,
+  productionWorkerCase,
+} from '../../../tools/cloud-config/tests/wrangler-config-cases.mjs';
 import { CONFIG, INJECTED, generateSecrets } from '../deploy-vars.mjs';
 import {
   homeURLFromConfig,
@@ -13,54 +20,38 @@ import {
   validateNavigationURL,
 } from '../public-navigation.mjs';
 
-const APP = new URL('../../', import.meta.url);
-const require = createRequire(new URL('worker/package.json', APP));
-const wrangler = await import(pathToFileURL(require.resolve('wrangler')).href);
-const config = JSON.parse(JSON.stringify(wrangler.experimental_readRawConfig({ config: CONFIG }).rawConfig));
+const { APP, config, values } = await committedConfig(import.meta.url, CONFIG);
 const profile = parseToml(readFileSync(new URL('../config/cloud.toml', APP), 'utf8'));
 const resources = parseToml(readFileSync(new URL('../config/resources.toml', APP), 'utf8'));
-const values = readFileSync(CONFIG, 'utf8')
-  .split('\n')
-  .filter((line) => !line.trimStart().startsWith('#'))
-  .join('\n');
 
-test('the sole production Worker has one exact public host and sends all assets through authentication', () => {
-  const keys = [
-    'name',
-    'account_id',
-    'main',
-    'compatibility_date',
-    'compatibility_flags',
-    'workers_dev',
-    'preview_urls',
-    'routes',
-    'assets',
-    'observability',
-    'services',
-    'vars',
-  ];
-  assert.deepEqual(Object.keys(config).sort(), keys.sort());
-  assert.equal(config.name, 'newsletter-console');
-  assert.equal(config.account_id, resources.account_id);
-  assert.equal(config.workers_dev, false);
-  assert.equal(config.preview_urls, false);
-  assert.deepEqual(config.routes, [{ pattern: `news.${profile.zone}`, custom_domain: true }]);
-  assert.equal(config.main, 'worker/src/index.ts');
-  // node:buffer's isUtf8 (worker/src/upstream.ts) and nothing else of Node's.
+// The sole production Worker has one exact public host and sends all assets through authentication.
+const KEYS = [
+  'name',
+  'account_id',
+  'main',
+  'compatibility_date',
+  'compatibility_flags',
+  'workers_dev',
+  'preview_urls',
+  'routes',
+  'assets',
+  'observability',
+  'services',
+  'vars',
+];
+productionWorkerCase({
+  config,
+  keys: KEYS,
+  name: 'newsletter-console',
+  host: `news.${profile.zone}`,
+  account: resources.account_id,
+});
+entryCase({ APP, config });
+// Explicit log lines only: an invocation log would record every request's URL.
+observabilityCase(config);
+
+test("node:buffer's isUtf8 (worker/src/upstream.ts) is the one thing of Node's the Worker needs", () => {
   assert.deepEqual(config.compatibility_flags, ['nodejs_compat']);
-  assert.ok(existsSync(new URL(config.main, APP)));
-  assert.deepEqual(config.assets, {
-    directory: 'web/dist',
-    binding: 'ASSETS',
-    run_worker_first: true,
-    not_found_handling: 'single-page-application',
-  });
-  // Explicit log lines only: an invocation log would record every request's URL.
-  assert.deepEqual(config.observability, {
-    enabled: true,
-    logs: { enabled: true, invocation_logs: false },
-    traces: { enabled: false },
-  });
 });
 
 test("the console stores nothing: Newsletter's SQLite database is the record", () => {
@@ -120,30 +111,22 @@ test('the navigation links are declared HTTPS origins, not UI source', () => {
   }
 });
 
-test('private inputs, source identity and every declared development bypass stay out of production vars', () => {
-  const declared = [
-    ...readFileSync(new URL('worker/src/env.ts', APP), 'utf8').matchAll(/readonly (DEV_[A-Z0-9_]+)\?:/g),
-  ].map(([, name]) => name);
-  assert.deepEqual(declared.sort(), ['DEV_AUTH_BYPASS']);
-  const secrets = generateSecrets({
-    NEWSLETTER_CONSOLE_ACCESS_OWNER: 'owner@example.com',
-    NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES: '',
-    DEV_AUTH_BYPASS: 'true',
-  });
-  assert.deepEqual(Object.keys(secrets).sort(), ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']);
-  for (const name of [...Object.keys(secrets), ...INJECTED.map(({ name }) => name), ...declared]) {
-    assert.ok(!Object.hasOwn(config.vars, name), name);
-  }
-  assert.ok(!/\bDEV_[A-Z0-9_]+/.test(values));
-  assert.ok(!values.includes('@'), 'no personal address in committed values');
+const secrets = generateSecrets({
+  NEWSLETTER_CONSOLE_ACCESS_OWNER: 'owner@example.com',
+  NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES: '',
+  DEV_AUTH_BYPASS: 'true',
 });
 
-test('real workerd fixtures exercise the production compatibility date', () => {
+test('the secrets file holds the owner values only, and no development setting', () => {
+  assert.deepEqual(Object.keys(secrets).sort(), ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']);
+});
+
+devSettingsCase({ APP, config, values, INJECTED, secrets, declared: ['DEV_AUTH_BYPASS'] });
+
+compatibilityDateCase({ APP, config });
+
+test("the console's own workerd Worker runs with the production flags; the fixture beside it needs none", () => {
   const harness = readFileSync(new URL('worker/test/runtime/harness.ts', APP), 'utf8');
-  const dates = [...harness.matchAll(/compatibilityDate:\s*'([^']+)'/g)].map(([, date]) => date);
-  assert.ok(dates.length > 0);
-  for (const date of dates) assert.equal(date, config.compatibility_date);
-  // The console's own Worker runs with the production flags; the fixture beside it needs none.
   const flags = [...harness.matchAll(/compatibilityFlags:\s*(\[[^\]]*\])/g)].map(([, list]) => list);
   assert.deepEqual(flags, [JSON.stringify(config.compatibility_flags).replaceAll('"', "'")]);
 });

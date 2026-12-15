@@ -7,7 +7,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { readDetail } from '@ziyixi/proto/rpc-status';
 import { SettingsSchema } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { DAILY_READ_BUDGET, FEED_READ_LIMIT } from '../../src/limits.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { batch, document, page, uuid, visit } from './data.ts';
 import {
   DAY,
