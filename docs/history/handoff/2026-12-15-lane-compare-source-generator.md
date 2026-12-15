@@ -1,8 +1,9 @@
 # Compare Home's private inputs with the generator of the source Home is deployed from
 
 Branch: claude/project-thread-enshmg
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -18,10 +19,6 @@ Updated: 2026-12-15
   catalogue steps, under `.lane/` and only when comparing; the checkout inventory now lists the home job's second
   checkout.
 - Docs: `docs/ci-cd.md` (private catalogue paragraph and the `digest` reason).
-
-## Remaining
-
-- Merge once `CI gate` is green.
 
 ## Evidence
 
