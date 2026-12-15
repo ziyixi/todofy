@@ -74,6 +74,42 @@
               }
             ]
           },
+          "workload_inventory": {
+            "state": "observed",
+            "workloads": [
+              {
+                "workload_key": "newsletter",
+                "state": "ready",
+                "desired_count": 1,
+                "ready_count": 1,
+                "restart_count": 0,
+                "readiness_probe": true,
+                "app": "newsletter"
+              }
+            ],
+            "jobs": [
+              {
+                "workload_key": "newsletter-backup",
+                "state": "degraded",
+                "readiness_probe": false,
+                "app": "newsletter",
+                "suspended": false,
+                "last_schedule_time": "2026-10-02T11:20:00Z",
+                "last_success_time": "2026-10-01T11:23:41Z",
+                "active_count": 0,
+                "last_failure": "oom_killed",
+                "last_exit_code": 137
+              },
+              {
+                "workload_key": "newsletter-restore",
+                "state": "stopped",
+                "readiness_probe": false,
+                "app": "newsletter",
+                "suspended": true,
+                "active_count": 0
+              }
+            ]
+          },
           "observer_source_sha": "1111111111111111111111111111111111111111"
         },
         "receive_time": "2026-10-03T00:05:00Z"
