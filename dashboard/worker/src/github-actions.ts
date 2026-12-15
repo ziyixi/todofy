@@ -101,7 +101,8 @@ export const ACTIONS_REREADS_MAX = 5;
 /** Reads failed this many times in a row before the warning. */
 export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
-/** Runs asked for per read: enough to find the newest decisive one past cancelled, skipped and dispatched runs. */
+/** Runs asked for per read: enough to find the newest decisive one past cancelled, skipped, dispatched and unfinished
+ * runs (the listing is not filtered by status, and few of a workflow's runs are unfinished at once). */
 export const ACTIONS_RUNS_PER_PAGE = 10;
 /** A larger answer is a failed read (a run is about 15 KiB of JSON, so a full page measured about 150 KiB). */
 export const ACTIONS_MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -286,13 +287,15 @@ export function disabledWorkflows(answer: unknown): string[] | null {
 }
 
 /**
- * The read's URL: the workflow's completed runs on `main`, newest first, without pull requests; only its list entry's
- * one event's when it names one.
+ * The read's URL: the workflow's runs on `main`, newest first, without pull requests; only its list entry's one
+ * event's when it names one. The listing is not filtered by status: GitHub's status-filtered listing lags the runs
+ * (main's newest green CI run was still missing from it 25 minutes after it succeeded, 2026-12-15), which would keep
+ * a recovered failure on Home. listedRuns keeps the completed runs by their own status.
  */
 export function runsUrl(repository: string, file: ActionsWorkflowFile): string {
   const event = ACTIONS_WORKFLOWS.find((workflow) => workflow.file === file)?.event ?? '';
   const only = event === '' ? '' : `&event=${encodeURIComponent(event)}`;
-  return `https://api.github.com/repos/${repository}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true${only}&per_page=${String(ACTIONS_RUNS_PER_PAGE)}`;
+  return `https://api.github.com/repos/${repository}/actions/workflows/${file}/runs?branch=main&exclude_pull_requests=true${only}&per_page=${String(ACTIONS_RUNS_PER_PAGE)}`;
 }
 
 interface ListedRun {

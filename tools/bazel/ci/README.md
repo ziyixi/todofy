@@ -145,7 +145,9 @@ gitlink; either prints one line, or a fixed code when it fails.
 test step: the failed attempts of a test that passed only on a retry) into one
 file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes
 the directory and prints only a fixed line or code; the job uploads that file. The private repository's
-`ci/failure_logs.py` opens it.
+`ci/failure_logs.py` opens it. Its `keep` command is how a failed private release operation (`private-release.yml`)
+fills such a directory: it writes the tail of the operation's runner log without the step's secrets (mask command
+values and secret variables become `***`) and prints nothing, or one fixed code.
 
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
