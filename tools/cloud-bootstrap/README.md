@@ -93,7 +93,7 @@ python3 tools/cloud-bootstrap/bootstrap.py secrets --mode fresh \
 
 `secrets` 把 GitHub secrets 经 `op` 的 stdin 写进各自的 1Password 条目（`config/github-secrets.toml` 未列的名字只留在私有文件），GitHub 还没有同步用的服务账号令牌时新建一个，再启动 Secrets sync 复制到 GitHub（[tools/github-secrets](../github-secrets/README.md)）；它输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables：Mail Hero 投递暂停、Todofy 处理暂停、Model Router 不维护；VPS 自动发布、自动修复、网站定时更新初始关闭。已有暂停/维护值不覆盖。缺失的 `production` 限定 main；已有环境保护不修改。
 
-随后按主手册提交公开配置，分支通过 `CI gate` 后合入 main（main 代码树与之相同），Actions 构建镜像和固定 bundle。
+随后按主手册提交公开配置，分支通过 `CI gate` 后合入 main（[合并绿色分支](../../docs/ci-cd.md#merging-a-green-branch)），Actions 构建镜像和固定 bundle。
 将新镜像设为公开，再下载该 bundle 执行一次 VPS bootstrap，最后启动首次 VPS 发布。
 首次发布后，DO namespace ID 和准确邮件 rule 才能完成；无需临时业务 Worker：
 

@@ -4,13 +4,12 @@ import { Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
-import { OP_CATALOG_ERROR_CODES, opsCall, withSecretFingerprints } from '@ziyixi/ops-kit';
+import { answerGetOpRun, answerRunOp, OP_CATALOG_ERROR_CODES, opsCall, withSecretFingerprints } from '@ziyixi/ops-kit';
 import { backupOps, restoreDrillOps } from './backup.ts';
 import { verifyOps } from './backup-verify.ts';
 import { secondCopyOps } from './second-copy.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { guardOps, readGuardInput } from './guard.ts';
-import { parseRunId, parseRunOpInput } from './op-runs.ts';
 import type { SubscriptionStore } from './store.ts';
 
 /** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
@@ -158,17 +157,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
   }
 
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
-      return await store(this.env).runOp(input);
-    });
+    return answerRunOp(input, async () => await store(this.env).runOp(input));
   }
 
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const run = await store(this.env).getOpRun(parseRunId(runId));
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+    return answerGetOpRun(runId, async (id) => await store(this.env).getOpRun(id));
   }
 }

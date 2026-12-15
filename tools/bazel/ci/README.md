@@ -243,6 +243,17 @@ mode) the exact-SHA rule decides, and every earlier output keeps its value and o
 pointing at the same run). The `CI gate` additionally requires
 `reuse_run_id` whenever `reuse_scope` is `full` or `partial`.
 
+## Merge readiness
+
+`merge_ready.py <head> [--main origin/main]` is the agents' check before squash-merging a green branch onto a `main`
+that moved ([Merging a green branch](../../../docs/ci-cd.md#merging-a-green-branch)). It reads only local Git: whether
+`main` is already in the head (`UP_TO_DATE`), whether `git merge-tree --write-tree` merges the two cleanly
+(`CONFLICT` otherwise) and whether the branch and `main` changed a path in common since their merge base
+(`SHARED_FILES`, renames counted under both paths, at most 20 listed). It prints one `MERGE_READY` or
+`MERGE_MAIN_FIRST` line with both commits and how many commits `main` moved, and exits 0, 1, or 2 with a
+`MERGE_READY_ERROR <code>` line for an unknown revision or a Git failure. No workflow runs it; `:merge_ready_test`
+checks it on a synthetic repository.
+
 ## Metrics
 
 `metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched

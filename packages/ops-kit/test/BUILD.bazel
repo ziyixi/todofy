@@ -37,9 +37,12 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":answers_test",
         ":credentials_test",
+        ":jobs_test",
         ":ledger_test",
         ":operations_test",
+        ":status_test",
     ],
 )
 
