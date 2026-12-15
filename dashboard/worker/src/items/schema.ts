@@ -227,9 +227,10 @@ export interface Item {
 export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {} };
 
 /**
- * What the inbox reads of the ops policy (OPS_POLICY, ../ops-policy.ts inboxPolicy): its time bounds and its rules'
- * harmless validity. The public code holds none of these values. Without a valid policy the store has none (null): it
- * then deletes no row, records no attempt or expectation, and decides no harmless verdict, shelving or approval.
+ * What the inbox reads of the ops policy (OPS_POLICY, ../ops-policy.ts inboxPolicy): its time bounds, its rules'
+ * harmless validity and when a condition opens its item. The public code holds none of these values. Without a valid
+ * policy the store has none (null): it then deletes no row, records no attempt or expectation, decides no harmless
+ * verdict, shelving or approval, and opens every item at its condition's first sighting.
  */
 export interface InboxPolicy {
   /** `draft` until the owner approved the policy: approvals are then decided only on Home's self-test items (isSelftest). */
@@ -253,6 +254,13 @@ export interface InboxPolicy {
     item: Pick<Item, 'app' | 'code' | 'evidence'>,
     open: ReadonlySet<string>,
   ): number | null;
+  /**
+   * How many ticks after the first must see a condition of `source` and `code` again before the projection opens its
+   * item, or opens again a closed item whose condition had recovered (0: at its first sighting; project.ts).
+   */
+  openAfter(source: string, code: string): number;
+  /** A condition's sightings at ticks add up while each comes within this of the one before (project.ts). */
+  readonly sighting_window_ms: number;
 }
 
 /** Whether `item` is one of Home's own self-test items: its code on Home's own source, never an app's signal of that code. */

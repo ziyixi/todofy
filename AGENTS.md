@@ -114,8 +114,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
   再登记，再在这里引用编号。每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查。
 - 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
-  两个各自改进的分支合并后 main 仍是绿的。不用 `--write-baseline`、`ESLINT_SUPPRESSIONS=all` 或 `CSS_CHECK=baseline`
-  放过新问题；`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用。
+  两个各自改进的分支合并后 main 仍是绿的。登记的台账写入命令（`--write-baseline`、`ESLINT_SUPPRESSIONS=prune`）只降低
+  计数、删去条目，从不升高或新增；`ESLINT_SUPPRESSIONS=all` 与 Ruff 的 `--write-baseline --all` 冻结全部现有问题，只在新开
+  规则或新接入包时用；`CSS_CHECK=baseline` 仍整份重写，只在修完、没有新问题时用。这些命令都不用来放过新问题；规则允许的
+  升高（私有仓库引用的 public 标签，[规则 VISIBILITY]）手改台账并在 PR 里写原因。
 - 各工具的共享配置只在 `tools/config/`。应用的 tsconfig 用 `extends` 继承基础配置、只写自己的 include/exclude，
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`

@@ -11,7 +11,8 @@
 //
 //   bazel test //tools/css:check
 //   CSS_CHECK=format bazel run //tools/css:check     format every CSS file in the source tree (pnpm format does too)
-//   CSS_CHECK=baseline bazel run //tools/css:check   record the current counts (after a fix, or a newly added rule)
+//   CSS_CHECK=baseline bazel run //tools/css:check   rewrite the counts whole with today's (only after a fix with
+//                                                    nothing new found, or when a rule is first added)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import recommended from 'stylelint-config-recommended';

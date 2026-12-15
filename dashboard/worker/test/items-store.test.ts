@@ -23,6 +23,7 @@ import {
   projectItems,
   RECOVERED_CLOSE_MS,
   SEEN_STEP_MS,
+  type Projection,
 } from '../src/items/project.ts';
 import { BRIEF_READS_KEY } from '../src/items/store.ts';
 import { ITEMS_MAX, NO_EVIDENCE, type InboxPolicy, type Item } from '../src/items/schema.ts';
@@ -70,6 +71,16 @@ function condition(code: string, overrides: Partial<OpsReportItem> = {}): OpsRep
     ...overrides,
   };
 }
+
+/** A projection's counts: `some` and zero for the rest. */
+const counts = (some: Partial<Projection>): Projection => ({
+  created: 0,
+  reopened: 0,
+  unavailable: 0,
+  recovered: 0,
+  held: 0,
+  ...some,
+});
 
 function created(items: ItemStore, code: string, at = NOW): Item {
   const result = projectItems(items, [condition(code)], at, () => false);
@@ -265,12 +276,7 @@ describe('attempts', () => {
     // Closed, its condition recovered, then back: the same item, opened again, with its attempts.
     items.update(before, { state: 'closed', state_at: NOW - DAY });
     projectItems(items, [], NOW - DAY, () => true);
-    expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual({
-      created: 0,
-      reopened: 1,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual(counts({ reopened: 1 }));
     const after = items.get(1);
     expect(after).toMatchObject({
       number: 1,
@@ -296,12 +302,7 @@ describe('projection from the digest', () => {
       NOW,
     );
     expect(digest.map((entry) => entry.code)).toEqual(['endpoint_blocked', 'capacity_70']);
-    expect(projectItems(items, digest, NOW, () => false)).toEqual({
-      created: 2,
-      reopened: 0,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, digest, NOW, () => false)).toEqual(counts({ created: 2 }));
     const open = items.open();
     expect(
       open.map((item) => [item.id, item.app, item.code, item.object, item.severity, item.critical_at, item.state]),
@@ -321,12 +322,7 @@ describe('projection from the digest', () => {
     const later = digest.map((entry) =>
       entry.code === 'capacity_70' ? { ...entry, metrics: { ...entry.metrics, percent: 74 } } : entry,
     );
-    expect(projectItems(items, later, NOW + 1, () => false)).toEqual({
-      created: 0,
-      reopened: 0,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, later, NOW + 1, () => false)).toEqual(counts({}));
     const again = items.open();
     expect(again.map((item) => item.etag)).toEqual(open.map((item) => item.etag));
     expect(again.map((item) => item.last_seen)).toEqual([NOW, NOW + 1]);
@@ -406,14 +402,14 @@ describe('projection from the digest', () => {
     const closable = (item: Item) => item.code !== 'endpoint_paused';
     // Seen recovering only now, long after its last sighting: the recovery is recorded and nothing closes yet.
     const recovery = NOW + 10 * RECOVERED_CLOSE_MS;
-    expect(projectItems(items, [], recovery, () => true, closable).recovered).toBe(0);
+    expect(projectItems(items, [], recovery, () => true, { closable }).recovered).toBe(0);
     expect(items.get(stale.number)?.evidence.times).toEqual({
       since: '2026-11-27T00:00:00.000Z',
       recovered: new Date(recovery).toISOString(),
     });
-    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS - 1, () => true, closable).recovered).toBe(0);
+    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS - 1, () => true, { closable }).recovered).toBe(0);
     // Stayed away: the closable ones close as recovered, whoever held them; the one `closable` keeps stays open.
-    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS, () => true, closable).recovered).toBe(2);
+    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS, () => true, { closable }).recovered).toBe(2);
     expect(items.get(stale.number)).toMatchObject({ state: 'closed', reason: 'recovered', active: false });
     expect(items.get(lag.number)).toMatchObject({ state: 'closed', reason: 'recovered', plan: plan() });
     expect(items.get(held.number)).toMatchObject({ state: 'new', active: false });
@@ -447,34 +443,14 @@ describe('projection from the digest', () => {
       NOW,
     );
     items.update(question, { active: false });
-    expect(
-      projectItems(
-        items,
-        [],
-        NOW + RECOVERED_CLOSE_MS - 1,
-        () => true,
-        () => true,
-      ).recovered,
-    ).toBe(0);
-    expect(
-      projectItems(
-        items,
-        [],
-        NOW + RECOVERED_CLOSE_MS,
-        () => true,
-        () => true,
-      ).recovered,
-    ).toBe(1);
+    expect(projectItems(items, [], NOW + RECOVERED_CLOSE_MS - 1, () => true, { closable: () => true }).recovered).toBe(
+      0,
+    );
+    expect(projectItems(items, [], NOW + RECOVERED_CLOSE_MS, () => true, { closable: () => true }).recovered).toBe(1);
     expect(items.get(old.number)).toMatchObject({ state: 'closed', reason: 'recovered' });
-    expect(
-      projectItems(
-        items,
-        [],
-        NOW + 10 * RECOVERED_CLOSE_MS,
-        () => true,
-        () => true,
-      ).recovered,
-    ).toBe(0);
+    expect(projectItems(items, [], NOW + 10 * RECOVERED_CLOSE_MS, () => true, { closable: () => true }).recovered).toBe(
+      0,
+    );
     expect(items.get(question.number)).toMatchObject({ state: 'new', active: false });
   });
 
@@ -579,30 +555,15 @@ describe('projection from the digest', () => {
     // Closed within the attempt window: its attempts would be lost, so it stays.
     insert.run('closed_recently', 'closed', 0, NOW - 9 * DAY + 1);
     for (let n = 3; n < ITEMS_MAX; n++) insert.run(`open_${String(n)}`, 'new', 1, 3);
-    expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual({
-      created: 1,
-      reopened: 0,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual(counts({ created: 1 }));
     expect(items.find('watch', 'closed_recovered')).toBeNull();
     expect(items.find('watch', 'closed_present')).not.toBeNull();
     expect(items.count()).toBe(ITEMS_MAX);
-    expect(projectItems(items, [condition('second_new')], NOW, () => false)).toEqual({
-      created: 0,
-      reopened: 0,
-      unavailable: 1,
-      recovered: 0,
-    });
+    expect(projectItems(items, [condition('second_new')], NOW, () => false)).toEqual(counts({ unavailable: 1 }));
     expect(items.find('mail-hero', 'second_new')).toBeNull();
     expect(items.find('watch', 'closed_recently')).not.toBeNull();
     // Once it closed a full window ago, it makes room.
-    expect(projectItems(items, [condition('second_new')], NOW + 1, () => false)).toEqual({
-      created: 1,
-      reopened: 0,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, [condition('second_new')], NOW + 1, () => false)).toEqual(counts({ created: 1 }));
     expect(items.find('watch', 'closed_recently')).toBeNull();
   });
 });
@@ -831,12 +792,7 @@ describe('HomeState', () => {
       },
     ]);
     const { items } = inbox();
-    expect(projectItems(items, conditions, NOW, () => false)).toEqual({
-      created: 1,
-      reopened: 0,
-      unavailable: 0,
-      recovered: 0,
-    });
+    expect(projectItems(items, conditions, NOW, () => false)).toEqual(counts({ created: 1 }));
     expect(items.find('cloudflare', 'error_rate')).toMatchObject({
       severity: 'critical',
       evidence: { codes: [], metrics: {}, times: {}, ids: {} },

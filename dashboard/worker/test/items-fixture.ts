@@ -29,6 +29,8 @@ export function bounds(overrides: Partial<InboxPolicy> = {}): InboxPolicy {
     shelve_max_ms: 6 * DAY,
     harmlessMs: (ruleId, target) =>
       ruleId === HARMLESS_RULE && target.app === 'mail-hero' ? HARMLESS_DAYS * DAY : null,
+    openAfter: () => 0,
+    sighting_window_ms: 0,
     ...overrides,
   };
 }

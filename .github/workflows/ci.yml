@@ -754,9 +754,11 @@ jobs:
       K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
+  # After Observer workload access: CI's two callers of the private release lock queue one at a time, so while a
+  # release or Private operations run holds the lock neither replaces the other as the group's one pending entry.
   services-tunnel-secret:
     name: Data-plane tunnel secret sync
-    needs: [changes, gate, private]
+    needs: [changes, gate, private, observer-access]
     if: >-
       ${{ !cancelled()
       && github.repository == 'ziyixi/todofy'
@@ -764,6 +766,7 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && needs.private.result == 'success'
+      && needs.observer-access.result == 'success'
       && needs.changes.outputs.platform_deploy == 'true'
       && vars.VPS_DEPLOY_ENABLED == 'true' }}
     permissions:
