@@ -19,7 +19,7 @@
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
-  "shell": {"web": "588852173d0f12c5", "mac": "3be8f790c46dc8f7", "one_sided": "web: The web stylesheet gains the page type-role variables (the Mac's are TasksKit TypeRole, held equal by fixtures/ui.json) and the planning pages take the Mac page column's top padding"},
+  "shell": {"web": "37a354bb55925519", "mac": "3be8f790c46dc8f7", "one_sided": "web: Only a ui marker comment for the web-only mini timer window toggle (focus/mini-timer.window); nothing drawn changed"},
 
   "task.details": {"web": "8d77bf7a8a0183ce", "mac": "cf0074a7e3935616"},
 

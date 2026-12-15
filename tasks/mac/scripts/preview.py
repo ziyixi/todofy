@@ -576,13 +576,13 @@ def every_task() -> dict[str, Task]:
 
 
 def list_answer(query: dict[str, list[str]]) -> dict[str, Any]:
-    """ListTasks by view, a task's children, or a key result's supporting tasks."""
+    """ListTasks by view, a task's children, or a key result's supporting tasks. As the Worker does, a list leaves
+    completed tasks out unless the read asks for them (include_completed), so both clients count the same open tasks."""
+    view = query.get("view", [""])[0]
+    if view == "completed":
+        return {"tasks": [{**item, "completed": True} for item in inbox_tasks()]}
     parent = query.get("parent_id", [""])[0]
-    if parent:
-        return {"tasks": [item for item in steps() if item["parent_id"] == parent]}
     result = query.get("key_result_id", [""])[0]
-    if result:
-        return {"tasks": [item for item in plan_tasks() if item.get("key_result_id") == result]}
     views = {
         "today": today_tasks,
         "inbox": inbox_tasks,
@@ -590,10 +590,16 @@ def list_answer(query: dict[str, list[str]]) -> dict[str, Any]:
         "all": plan_tasks,
         "project": project_tasks,
     }
-    view = query.get("view", [""])[0]
-    if view == "completed":
-        return {"tasks": [{**item, "completed": True} for item in inbox_tasks()]}
-    return {"tasks": views[view]() if view in views else []}
+    if parent:
+        found = [item for item in steps() if item["parent_id"] == parent]
+    elif result:
+        found = [item for item in plan_tasks() if item.get("key_result_id") == result]
+    else:
+        found = views[view]() if view in views else []
+    flag = (query.get("include_completed") or query.get("includeCompleted") or [""])[0]
+    if flag.lower() not in ("true", "1"):
+        found = [item for item in found if not item.get("completed")]
+    return {"tasks": found}
 
 
 def answer(path: str, query: dict[str, list[str]]) -> dict[str, Any]:

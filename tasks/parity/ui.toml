@@ -398,6 +398,12 @@ title = "Time records, and Add record"
 id = "mini-timer"
 title = "The small timer on other pages: a glass bar at the bottom centre with ring, title, time, Pause, Stop and Open Focus (the web keeps it on Focus too, for its mini timer window toggle)"
 
+[[screen.element]]
+id = "mini-timer.window"
+title = "The timer bar's mini timer window toggle: the session in a small always-on-top window"
+only = "web"
+why = "A browser tab has no menu bar item, so the web opens a picture-in-picture window; the Mac keeps the running session in its menu bar instead"
+
 [[screen]]
 id = "mail"
 title = "Mail: summaries, the opened mail, Create task, Delete, and the mail categories"
