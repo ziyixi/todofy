@@ -199,8 +199,11 @@ GitHub 经主机 agent 驱动，见 `handoff/host-converge-github.md`）。升�
 
 ## 上线后检查
 
-- **还缺的证据：** 在真实 systemd 上重跑 `Clean VPS drill`，看升级桥一项的第 7、8 项（主机锁、持锁时收敛被拒
-  `converge_busy`、收敛拒绝更旧的 pin），以及主机上的 Python 3.12 与子进程的固定 `PATH` 下收敛照常跑完。
+- **补强后的演练（2026-12-15，提交 bf4dbd08e）：** 真实 systemd 上的 `Clean VPS drill` 通过。升级桥一项的摘要行在原有结果
+  （`switched b`、`unconfirmed rolled_back`、`health rolled_back_3_then_refused`、`newer a`、七种拒绝、`history 3`、启动上限
+  `start-limit-hit` 后 `reset-failed` 恢复）之外新增 `host_busy {lock HOST_BUSY, converge_state HOST_BUSY, free ALREADY_ACTIVE}`、
+  `converge_busy CONVERGE_HOST_BUSY`、`converge_older_pin CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`；其余收敛用例在
+  主机的 Python 与子进程的固定 `PATH` 下照常跑完。
 - 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项，含第 9 项启动上限：确认 Ubuntu 24.04 的
   systemd 对已过上限的 `.path` 报 `failed`、服务的 `Result` 为 `start-limit-hit`）和 `Personal cloud reconcile` 通过。
 - 生产要等收敛：先完成 `handoff/host-converge-github.md` 与 `handoff/vps-host-ab-converge.md`，再按
