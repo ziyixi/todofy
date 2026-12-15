@@ -82,7 +82,8 @@ never content.
   - Personal MCP: its tables and its KV keys.
   - Tasks: its `tasks` section's tables.
 
-  `manifestParts` does the same for a manifest's text that the app has already read, such as its second copy.
+  `manifestParts` does the same for a manifest's text that the app has already read, such as its second copy
+  (whose objects `@ziyixi/backup-copy`'s `partObjects` takes from these parts).
 - `verifyStep(bucket, parts, progress)` checks the next parts: up to `PARTS_PER_STEP` (20) of them or `STEP_BYTES`
   (16 MiB), and always at least one. A part must exist, have the manifest's size and SHA-256, and gunzip to the
   manifest's number of rows, one line each. A part of another size is not read. Every part is checked even after a

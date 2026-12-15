@@ -564,7 +564,9 @@ binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the fi
 copy job's first step found gone from the namespace or changed in size, until a later check finds none). Mail Hero has
 one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
-state) for 60 days before retiring them. Without the binding nothing is reported. Each reads only its object's copy
+state) for 60 days before retiring them. Without the binding nothing is reported. Every app builds the two counters and
+`second_copy_failed`, `second_copy_missing` and `second_copy_stale` with the package's `copyOps` (`copySignals` gives
+them as ops-v1 signals of the app's own WARNING); only the stale bound is the app's. Each reads only its object's copy
 state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`; Todofy's
 the SQLite row `second_copy_state`) and the backup
 state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,

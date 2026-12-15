@@ -11,7 +11,9 @@
 import {
   copyDue,
   copyFacts,
-  copyOps,
+  copySignals,
+  newestOf,
+  partObjects,
   runCopy,
   type BackupObjects,
   type CopyDeps,
@@ -31,22 +33,15 @@ export interface CopyEnv {
 
 /** A complete backup's objects before its manifest, from the manifest's text, or what is wrong with it. */
 export function copyObjects(manifest: string, prefix: string): SourceObject[] | string {
-  const parts = manifestParts(manifest, prefix);
-  if (typeof parts === 'string') return parts === 'too_many_parts' ? 'too_many_objects' : parts;
-  return parts.map((part) => ({ key: part.key, bytes: part.bytes }));
+  return partObjects(manifestParts(manifest, prefix));
 }
 
 function deps(env: CopyEnv, kv: CopyKv): CopyDeps {
-  const backup = kv.get<BackupState>(STATE_KEY);
-  const newest =
-    backup?.last_key && backup.last_backup_at !== null
-      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
-      : null;
   return {
     kv,
     copies: env.BACKUP_COPIES,
     source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
-    newest,
+    newest: newestOf(kv.get<BackupState>(STATE_KEY)),
   };
 }
 
@@ -70,10 +65,5 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv): CopyFacts {
  * and second_copy_stale (the copied backup older than backup_stale's three days). Nothing when not configured.
  */
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
-  if (facts === null) return { counters: {}, signals: [] };
-  const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return {
-    counters,
-    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
-  };
+  return copySignals(facts, now, BACKUP_STALE_MS, Severity.WARNING);
 }

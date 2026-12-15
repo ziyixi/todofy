@@ -21,6 +21,8 @@ import {
   copyDue,
   copyFacts,
   copyOps,
+  isCount,
+  isRecord,
   manifestJson,
   runCopy,
   type BackupObjects,
@@ -47,9 +49,6 @@ export interface CopyEnv {
   readonly BACKUP_STORE?: R2Bucket;
   readonly BACKUP_COPIES?: BackupObjects;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** A manifest's files (native-backup-format.ts NativeBackupFile), or null when it is not a v2 manifest. */
 function files(manifest: string): Record<string, unknown>[] | null {
@@ -139,7 +138,6 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv): CopyFacts {
  * configured, or when the coordinator did not answer the facts.
  */
 export function secondCopyOps(facts: CopyFacts | null | undefined, now: number) {
-  if (facts === null || facts === undefined) return { counters: {}, warnings: [] };
   return copyOps(facts, now, SECOND_COPY_STALE_MS);
 }
 
