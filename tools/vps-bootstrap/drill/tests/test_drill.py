@@ -307,7 +307,8 @@ class DrillTests(unittest.TestCase):
         bundle = self.base / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, bundle)
         flags = dict.fromkeys(("k3s", "connector", "compat", "layout", "units", "policy"), False)
-        changed = converge.changed_files(bundle, converge.Host(slot=None, **flags))
+        before = converge.Host(slot=None, outdated_units=frozenset(cluster.SLOT_UNITS), **flags)
+        changed = converge.changed_files(bundle, before)
         # The drill's host keeps the parent of converge's directories (the upgrade control directory's).
         created = [path for path in converge.directories() if path != converge.STATE.parent]
         watched = pre_ab_host.watched()

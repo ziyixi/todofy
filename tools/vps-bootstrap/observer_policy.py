@@ -103,7 +103,10 @@ def load() -> None:
 
 
 def unload() -> None:
-    """The profile out of the kernel: a converge's rollback on a host that had no profile file."""
+    """The profile out of the kernel: a converge's rollback on a host that had no profile file. A profile that never
+    loaded (its load failed) needs nothing, and the parser would refuse to remove it."""
+    if loaded() is None:
+        return
     command([str(PARSER), "--remove", "--quiet", str(DESTINATION)])
     require(loaded() is None, "OBSERVER_POLICY_STILL_LOADED")
 

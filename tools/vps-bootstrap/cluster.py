@@ -278,11 +278,12 @@ def activate_slot(base: Path, slot: str) -> None:
     write_file(base / "active-slot", (slot + "\n").encode(), mode=0o644, replace=True)
 
 
-def slot_units(bundle: Path, cloudflared: str) -> None:
-    """The slot units; a different file already in their place is refused (MANAGED_FILE_CONFLICT)."""
+def slot_units(bundle: Path, cloudflared: str, *, replace: bool = False) -> None:
+    """The slot units; a different file already in their place is refused (MANAGED_FILE_CONFLICT) unless the caller
+    reviewed it and replaces it (converge.py)."""
     for name in SLOT_UNITS:
         if (bundle / "units" / name).is_file():
-            write_file(SYSTEMD / name, unit_text(bundle, name, cloudflared), mode=0o644)
+            write_file(SYSTEMD / name, unit_text(bundle, name, cloudflared), mode=0o644, replace=replace)
 
 
 def _install_connector_slots(bundle: Path, cloudflared: str) -> None:

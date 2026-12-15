@@ -255,7 +255,7 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 
 ### 宿主组件收敛
 
-已安装主机的 connector 形态、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
+已安装主机的 connector 形态与槽位单元、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
 `host_component_outdated`，从不升级。用与恢复相同的当前接受发布 bundle 执行：
 
 ```sh
@@ -264,10 +264,17 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 ```
 
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
-通过升级助手同样的健康检查后才停旧单元；再把 connector 与 K3s 换成 `platform/versions.json` 的固定版本，每个下载都先核对
-SHA-256，K3s 最后换并等 API 与节点 Ready。主机的 kubectl 是 `k3s kubectl`，随 K3s 一起更新。任一步失败或会话中断都会把原文件和
-单元状态放回并回答 `rolled_back`；回滚本身没完成时回答 `failed` 并保留原件，下次收敛会拒绝，直到 `converge.py --rollback` 放回。
-细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)。
+通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元。再把 connector 与 K3s 换成
+`platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
+一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），
+要分几次发布一级一级升。主机的 kubectl 就是 K3s 自带的 `k3s kubectl`，随 K3s 一起更新；`versions.json` 里的 `kubectl` 不装到任何地方，
+改它不会改变主机。
+
+任一步失败或会话中断都会把原文件和单元状态放回（connector 先回）并回答 `rolled_back`。唯一的例外是 K3s：新版本一旦放到位就可能
+已经启动，而 Kubernetes 不支持降级，所以回滚从不换回原来的 K3s，而是等节点在固定版本上 Ready，结果带 `"k3s": "kept_pinned"`；
+之后用同一个 bundle 再跑一次收敛即可。节点一直不 Ready 时回答 `failed` 且 `remaining` 里有 `k3s.service`：K3s 要 owner 在 owner VPS
+bootstrap 会话里查看，节点在固定版本上 Ready 后 `converge.py --rollback` 才能完成。其他回滚没完成时同样回答 `failed` 并保留原件，
+下次收敛会拒绝，直到 `converge.py --rollback` 放回。细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)。
 
 ## Rebuild plan
 
