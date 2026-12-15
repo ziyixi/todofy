@@ -72,13 +72,13 @@ it('draws each shared text role at its size, and the kit at its own', () => {
   expect(root).not.toMatch(/^\s*font(-size)?:/mu);
   expect(/^body \{[^}]*?font-size: ([\d.]+)px;/mu.exec(styles)?.[1]).toBe(String(body));
   const declared = Object.fromEntries(
-    [...root.matchAll(/--type-([\w-]+): ([\d.]+)px;/gu)].map(([, role, px]) => [role, Number(px)]),
+    [...root.matchAll(/--type-([\w-]+): ([\d.]+)px;/gu)].map(([, role, px]): [string, number] => [role, Number(px)]),
   );
   const require = createRequire(import.meta.url);
   const tokens = readFileSync(require.resolve('@ziyixi/ui-tokens/tokens.css'), 'utf8');
   const tokenRoot = /^:root \{([^}]*)\}/mu.exec(tokens)?.[1] ?? '';
   const kit = Object.fromEntries(
-    [...tokenRoot.matchAll(/--pc-text-(2xs|xs|s|m): ([\d.]+)rem;/gu)].map(([, size, rem]) => [
+    [...tokenRoot.matchAll(/--pc-text-(2xs|xs|s|m): ([\d.]+)rem;/gu)].map(([, size, rem]): [string, number] => [
       `kit-${size}`,
       Number(rem) * rootPx,
     ]),
