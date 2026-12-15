@@ -293,7 +293,8 @@ def cut_off(bundle: Path) -> list[str]:
                 line = lines.get(timeout=max(deadline - time.monotonic(), 0))
             except queue.Empty:
                 line = None
-            require(line is not None, "CONVERGE_DRILL_NOT_CUT_OFF")
+            if line is None:
+                raise ConvergeDrillError("CONVERGE_DRILL_NOT_CUT_OFF")
             output.append(line)
         deadline = time.monotonic() + 60
         while unit_state(LEGACY) != "disabled/inactive":
