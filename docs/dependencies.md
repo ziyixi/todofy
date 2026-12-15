@@ -19,6 +19,10 @@ the website's own check. `typescript` is an npm alias to `@typescript/typescript
 TypeScript 7.0 ships no compiler API and typescript-eslint's typed rules and Next.js load one. Once TypeScript 7.1's
 API is supported there, drop the alias and the `peerDependencyRules` entry in `pnpm-workspace.yaml`.
 
+`peerDependencyRules` in `pnpm-workspace.yaml` is the only place a locked package may sit outside a peer range, each
+line with its reason: the TypeScript 7 entry above and the ESLint plugins whose releases still stop at ESLint 9. An
+upgrade that makes a line unnecessary removes it.
+
 The installable `packages/research-datasets` library supports notebook consumers on Python 3.11 and later.
 Its package metadata declares minimum compatible dependency versions; repository builds and tests still use
 Python 3.14 and the root constraints/lock. Other workspace members retain their Python 3.14 requirement.
