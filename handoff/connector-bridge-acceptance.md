@@ -25,6 +25,7 @@ Check: owner: after the host converge, let the first natural Renovate cloudflare
    `journalctl -u cloudflared-platform-upgrade.service` 的 `connector_upgrade` 行）为 `committed`、`SWITCHED`。
 4. 状态是 `rolled_back`（`HEALTH_*`、`UNCONFIRMED`、`INTERRUPTED`）或 `refused`、`failed` 时，主机仍在上一个构建上：
    带着状态和代码回来修，不要手改主机；需要时可以用当前接受发布的 bundle 再跑一次收敛把 connector 带到 pin。
+   `cloudflared-platform-upgrade.path` 为 `failed`（助手撞了启动上限）时同样：收敛会解开上限并重启 `.path`。
 
 ## 私有侧要做的事（只在私有仓库里做）
 

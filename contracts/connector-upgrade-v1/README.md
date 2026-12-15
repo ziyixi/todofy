@@ -82,8 +82,11 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
 5. **Replays.** A request whose `request_id` the helper already answered republishes that answer and runs nothing.
 6. **Interruptions.** A run cut off while pending is finished by the next run before it reads a request: forward when it
    was `committing`, otherwise back to the previous slot (`INTERRUPTED`).
-7. **Bounds.** The helper's unit has `TimeoutStartSec=480`, a start limit, and a sandbox that may write only the
-   connector directory and `status/` and `state/`; the helper's own deadline is 420 s. The daemon waits at most 540 s.
+7. **Bounds.** The helper's unit has `TimeoutStartSec=480`, a start limit (six starts in ten minutes), and a sandbox
+   that may write only the connector directory and `status/` and `state/`; the helper's own deadline is 420 s. The
+   daemon waits at most 540 s and writes one release's request at most three times (once, then again only while no
+   status stands or the idle helper's answer names another request it read), so two releases in a row stay within the
+   limit. A start past it fails the watch until the owner's converge or `systemctl reset-failed` on both units.
 
 ## Fixtures
 

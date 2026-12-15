@@ -34,8 +34,11 @@ REQUESTS = uuid.UUID("7d3c1f0a-6b2e-4f59-8a1d-2c9e5b7f4a63")
 # The longest the release waits at the checkpoint: the helper's own deadline (420 s) and a margin.
 WAIT_SECONDS = 540
 # How long a written request may go unanswered while the helper is idle before it is written again (a path event the
-# watch missed while the helper ran an earlier request).
+# watch missed while the helper ran an earlier request), and how many times: each write starts the helper, whose unit
+# allows six starts in ten minutes (StartLimitBurst) before its watch stops, so one request never spends more than
+# three (two releases in a row stay within the limit).
 NUDGE_SECONDS = 30
+MAX_NUDGES = 2
 FILE_LIMIT = 4096
 TERMINAL = frozenset({"committed", "rolled_back", "refused", "failed"})
 VERSION = re.compile(r"20\d{2}\.\d{1,2}\.\d{1,2}")
@@ -146,9 +149,11 @@ class Bridge:
         self.status_directory = status_directory
         self.pins, self.clock, self.nonce = pins, clock, nonce
         self.last_request: float | None = None
-        # Per request: when this daemon first saw the helper wait for confirmation, and when it last wrote the request.
+        # Per request: when this daemon first saw the helper wait for confirmation, when it last wrote the request and
+        # how many times it wrote it again (a restarted daemon never writes the same request again).
         self.confirming: dict[str, float] = {}
         self.written: dict[str, float] = {}
+        self.nudged: dict[str, int] = {}
 
     def authenticated(self) -> None:
         self.last_request = self.clock()
@@ -183,7 +188,10 @@ class Bridge:
             "sha256": sha,
             "version": version,
         }
-        if encode(desired) != raw or self._unanswered(request_id, status):
+        if encode(desired) != raw:
+            self._write(request_id, encode(desired))
+        elif self._unanswered(request_id, status):
+            self.nudged[request_id] = self.nudged.get(request_id, 0) + 1
             self._write(request_id, encode(desired))
         return False
 
@@ -206,10 +214,16 @@ class Bridge:
         return str(status["root_nonce"]) if self.last_request is not None and self.last_request > seen else ""
 
     def _unanswered(self, request_id: str, status: dict[str, object] | None) -> bool:
-        """Whether the helper is idle on another request while this one has waited NUDGE_SECONDS since written."""
+        """Whether the helper is idle on another request while this one has waited NUDGE_SECONDS since written, at most
+        MAX_NUDGES times. Never after the helper refused a request it could not read, or failed on its own state (an
+        answer that names no request): the same bytes again would only spend its start limit."""
         written = self.written.get(request_id)
-        idle = status is None or (status["request_id"] != request_id and status["state"] in TERMINAL)
-        return idle and written is not None and self.clock() - written >= NUDGE_SECONDS
+        if written is None or self.clock() - written < NUDGE_SECONDS or self.nudged.get(request_id, 0) >= MAX_NUDGES:
+            return False
+        if status is None:
+            return True
+        unreadable = status["request_id"] == "" and status["state"] in {"refused", "failed"}
+        return status["request_id"] != request_id and status["state"] in TERMINAL and not unreadable
 
     def _write(self, request_id: str, data: bytes) -> None:
         """Replace request.json in one rename (the helper refuses a file with another link)."""

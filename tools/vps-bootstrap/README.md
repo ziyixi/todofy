@@ -183,8 +183,16 @@ owns; the `.path` watch starts root's helper (`connector-upgrade`, a static Go b
 
 The helper's unit is bounded (`TimeoutStartSec=480`, a start limit, and a sandbox that writes only the connector
 directory and the bridge's `status/` and `state/`); the daemon never holds a release on it and moves on after at most
-540 s. The daemon leaves a host without the protocol marker alone, so until the owner's converge, a host installed
-before the bridge changes its connector only through the converge. K3s always changes only through the converge.
+540 s. The daemon writes a release's request once and writes it again at most twice, 30 s apart and only while no status
+stands or the idle helper's answer names another request (a path event its watch missed), never after the helper refused
+a file it could not read: two releases in a row stay within the unit's start limit (six starts in ten minutes). A helper
+started more often than that is refused (`start-limit-hit`) and stops its `.path` watch (`failed`), so later releases go
+ready with their connector unchanged; Fleet's `host_component_outdated` names the host at its next report, since the
+active slot then runs another build than the release's image pins. The owner brings the watch back with a converge (it
+lifts the limit and starts the watch) or on the host with `systemctl reset-failed cloudflared-platform-upgrade.service
+cloudflared-platform-upgrade.path` and `systemctl start cloudflared-platform-upgrade.path`; the next release asks again.
+The daemon leaves a host without the protocol marker alone, so until the owner's converge, a host installed before the
+bridge changes its connector only through the converge. K3s always changes only through the converge.
 
 <a id="initial-client-repair"></a>
 

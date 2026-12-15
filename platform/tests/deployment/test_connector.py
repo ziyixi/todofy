@@ -223,6 +223,31 @@ class HostBridge(unittest.TestCase):
         self.bridge.step(IDENTITY)
         self.assertEqual((self.requests / "request.json").stat().st_ino, second)
 
+    def written(self, bridge: Bridge, rounds: int) -> int:
+        """How many times `bridge` writes the request over `rounds` steps NUDGE_SECONDS apart."""
+        with patch.object(bridge, "_write", wraps=bridge._write) as write:
+            for _ in range(rounds):
+                self.clock.now += connector.NUDGE_SECONDS
+                bridge.step(IDENTITY)
+        return write.call_count
+
+    def test_a_request_is_written_again_at_most_twice_and_never_after_an_unreadable_answer(self):
+        # Each write starts the helper; its unit allows six starts in ten minutes before its watch stops.
+        self.assertLessEqual(1 + connector.MAX_NUDGES, 3)
+        self.bridge.step(IDENTITY)
+        self.helper("committed", request_id=str(uuid.uuid4()))
+        self.assertEqual(self.written(self.bridge, 6), connector.MAX_NUDGES)
+        # The helper could not read the daemon's file, or its own state: the same bytes again change nothing.
+        for state in ("refused", "failed"):
+            with self.subTest(state=state):
+                bridge = self.make()
+                self.helper(state, request_id="")
+                self.assertEqual(self.written(bridge, 4), 0)
+        # A restarted daemon never writes the same request again: it cannot know how often it was written before.
+        bridge = self.make()
+        self.helper("rolled_back", request_id=str(uuid.uuid4()))
+        self.assertEqual(self.written(bridge, 4), 0)
+
     def test_a_request_of_another_release_is_replaced_and_unsafe_files_are_not_read(self):
         (self.requests / "request.json").write_bytes(fixture("request.json"))
         self.bridge.step(IDENTITY)
