@@ -94,9 +94,10 @@ Recovery also loads the bundle's [observer AppArmor profile](../../platform/appa
 that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
 owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery and the converge take
 only the bundle of the currently accepted platform release, and only a Newsletter and platform release on `main` builds
-one (the `vps-bootstrap-<sha>` artifact of the `VPS bootstrap bundle` job, kept 30 days); a change to the installer or
-the profile alone selects no release, so it reaches a host with the next such release, or with the one the owner
-dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Recovery never installs a pin: it takes a bundle
+one (the `vps-bootstrap-<sha>` artifact of the `VPS bootstrap bundle` job, kept 30 days; the same job also uploads it
+as one tar, `vps-bundle-<sha>`, which CI publishes as the tag of that name in the platform package); a change to the
+installer or the profile alone selects no release, so it reaches a host with the next such release, or with the one
+the owner dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Recovery never installs a pin: it takes a bundle
 whose `versions.json` differs from the install's only when each binary on the host is one the host may run: that
 bundle's, the build the last converge recorded (a converge, or a rollback that kept K3s on its pin), or the install's,
 which for K3s only while no converge recorded a K3s build (Kubernetes supports no downgrade), unless the install's K3s
@@ -295,10 +296,17 @@ records before it runs the bundle's [converge](#converge) under the [shared host
 The bootstrap bundle carries the agent, its units (`host-agent/units/`), the production trust policy and the bundle's
 sequence ([Build](#prepare-locally)), and every converge installs the agent's files from it. Nothing enables them yet:
 only `host-agent arm`, which the `host-arm` Job will run, enables the watch and the boot recovery and writes the
-protocol marker, and no workflow signs an intent yet, so on a host the agent stays installed and idle. The
+protocol marker, so on a host the agent stays installed and idle. The
 [clean-host drill](drill/README.md) arms a disposable runner with a drill trust policy and drives the agent through
-real requests signed by its own job's OIDC tokens. Later changes add the intent script, the daemon's messenger, the
-arm Job and the workflows.
+real requests signed by its own job's OIDC tokens.
+
+On `main`, CI already does the GitHub side ([host-bundle/](host-bundle/), [CI/CD](../../docs/ci-cd.md#checked-artifacts)):
+package-vps packs the bundle into one tar ([bundle_tar.py](host-bundle/bundle_tar.py)), `VPS bundle publish` pushes it
+as the tag `vps-bundle-<sha>` of the platform package ([bundle_image.py](host-bundle/bundle_image.py)), and
+[vps-host.yml](../../.github/workflows/vps-host.yml) signs the commit's intent
+([host_intent.py](host-bundle/host_intent.py)) and reads it back with the published bundle's own `host-agent verify`
+([host_verify.py](host-bundle/host_verify.py)). Nothing carries that intent to a host yet: later changes add the
+daemon's messenger, the arm Job and the converge step of the release.
 
 ## Checks
 

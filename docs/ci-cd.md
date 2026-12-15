@@ -11,6 +11,7 @@ credentials, production locks, deployment ordering and live verification.
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
 | [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected VPS images, the recipe's check-only preflights and the Recall extension. It releases no Worker, website or VPS service |
+| [VPS host](../.github/workflows/vps-host.yml) | Called by CI on `main` after VPS bundle publish | Signs the commit's host converge intent with the job's OIDC token and reads it back with the published bundle's own host agent (`verify`, a notice or warning that never fails the run). Nothing reaches a host yet ([Checked artifacts](#checked-artifacts)) |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by Deploy, by CI (check-only preflights), by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
@@ -727,7 +728,23 @@ Each image publisher loads and verifies the exact tested archive before pushing 
 A Docker image ID is not a pullable registry digest. VPS releases receive the pullable digest. The publisher then
 attests that digest's build provenance (`actions/attest-build-provenance`, signed with the job's OIDC token and pushed
 beside the image), so `gh attestation verify oci://<image>@<digest> --repo <owner>/<repo>` names the run and commit
-that published it; the cluster's identity rules never accept these jobs' tokens. Recall publishes its
+that published it; the cluster's identity rules never accept these jobs' tokens.
+
+The VPS bootstrap bundle job's package-vps also packs the bundle into one uncompressed tar
+([bundle_tar.py](../tools/vps-bootstrap/host-bundle/bundle_tar.py), the `vps-bundle-<sha>` artifact, kept 7 days).
+**VPS bundle publish** pushes exactly that tar, without Bazel or Docker, as the only layer of the tag `vps-bundle-<sha>`
+in the public platform package, entrypoint `/bundle/installer/host-agent`
+([bundle_image.py](../tools/vps-bootstrap/host-bundle/bundle_image.py); a config and manifest without times, so the same
+tar gives the same digest), and attests that digest as the image publishers do. CI then calls
+[VPS host](../.github/workflows/vps-host.yml): its intent job
+([host_intent.py](../tools/vps-bootstrap/host-bundle/host_intent.py)) checks the run is on `main`, the commit is on the
+first-parent chain of `main`'s live tip and the tar's manifest, `sequence.json` and trust policy are this commit's, its
+place and the committed policy, then asks for the job's OIDC token with the intent's audience
+([contracts/host-converge-v1](../contracts/host-converge-v1/README.md#intent)); its converge job pulls the tag
+anonymously and runs the bundle's own `host-agent verify` against GitHub's published keys
+([host_verify.py](../tools/vps-bootstrap/host-bundle/host_verify.py)), printing its answer as a notice or warning. A
+failed publish or signing fails the run like a failed image publisher; the read-back never does. Deploy does not
+consume the image or the intent yet. Recall publishes its
 already-built ZIP bytes after checking the Chrome/Orion manifests and source identity, unless only the stamped version
 differs from the latest release.
 
