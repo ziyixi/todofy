@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The bootstrap bundle as root's host agent reads it (contracts/host-converge-v1): its tar and intent, shared by the
+# clean-host drill and CI's publish, sign and verify steps (README in ../README.md, "Host converge agent"). Its own
+# package: the bundle ships //tools/vps-bootstrap's top-level files only, never these. CI runs the scripts with the
+# runner's python3 from the checkout (each imports its siblings from its own directory), so they use the standard
+# library only.
+package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
+
+py_library(
+    name = "bundle_tar",
+    srcs = ["bundle_tar.py"],
+    imports = ["."],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        "//tools/vps-bootstrap/host-bundle/tests:test_bundle_tar",
+    ],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/vps-bootstrap/host-bundle/tests:source_audit_files"],
+)

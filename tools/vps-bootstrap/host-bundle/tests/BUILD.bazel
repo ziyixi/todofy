@@ -1,0 +1,35 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
+
+# The contract's base bundle as a directory, for these tests and the drill's.
+py_library(
+    name = "bundle_fixture",
+    srcs = ["bundle_fixture.py"],
+    data = ["//contracts:host-converge-v1/fixtures/tar-cases.json"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "test_bundle_tar",
+    srcs = ["test_bundle_tar.py"],
+    data = [
+        "//contracts:host-converge-v1/fixtures/intent.json",
+        "//contracts:host-converge-v1/fixtures/intent-cases.json",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_bundle_tar"],
+    deps = [
+        ":bundle_fixture",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

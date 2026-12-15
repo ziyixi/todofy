@@ -114,11 +114,12 @@ Everything is synthetic and nothing reaches production:
   for the release daemon, which runs no release here.
 - [agent_inputs.py](agent_inputs.py) runs before the root step without root: it swaps the bundle's production trust
   policy for a drill policy of this repository, branch and event (no production policy is ever installed on the
-  runner), and writes the two bundle tars ([bundle_tar.py](bundle_tar.py)) the host agent phase sends and their
-  canonical intents. The bundle's sequence is the workflow's constant 100 (any positive point does on a new host); a
-  build without the define carries the sentinel 0, which the drill refuses (`DRILL_BUNDLE_UNSEQUENCED`) as the agent
-  does. When this repository is the one the bundle's production policy names, its numeric ID must be that policy's,
-  so every drill run checks the committed policy's ID. The tokens are real GitHub OIDC tokens; the agent checks them
+  runner), and writes the two bundle tars the host agent phase sends and their canonical intents with
+  [bundle_tar.py](../host-bundle/bundle_tar.py), which CI's publish and sign steps on main share. The bundle's
+  sequence is the workflow's constant 100 (any positive point does on a new host); a build without the define carries
+  the sentinel 0, which the drill refuses (`DRILL_BUNDLE_UNSEQUENCED`) as the agent does. When this repository is the
+  one the bundle's production policy names, its numeric ID must be that policy's, so every drill run checks the
+  committed policy's ID. The tokens are real GitHub OIDC tokens; the agent checks them
   against GitHub's published keys.
 
 Beside the drill trust policy, the drill's copy of the bundle differs in `runtime.json` and `foundation.json` only:
