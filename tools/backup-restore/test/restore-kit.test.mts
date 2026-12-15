@@ -1,8 +1,8 @@
 // node --test tools/backup-restore/test/*.test.mts. The kit's own checks over a temporary directory: options, keys,
 // bucket names, SQL literals, a download's parts against their manifest entries, the backup a download chooses, the
 // owner-only outputs outside the repository, the restore target's config, wrangler through a stand-in, and the D1
-// apps' download and config commands. The apps' tool tests (<app>/tools/test/backup-restore.test.mjs) run each tool's
-// commands end to end. Synthetic rows only.
+// apps' download and config commands with an app's own backup prefixes. The apps' tool tests
+// (<app>/tools/test/backup-restore.test.mjs) run each tool's commands end to end. Synthetic rows only.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -340,28 +340,47 @@ test("the end of a failed command's standard error, without terminal colours", (
   assert.equal(stderrTail(null), '');
 });
 
+// A D1 app's bucket as a directory beside a wrangler.toml: a stand-in for `wrangler r2 object get <bucket>/<key>
+// --file <path>` copies the key from `store/parts` and logs it. Gives the store, the wrangler options and the keys
+// fetched so far.
+function d1Store(app: string): { store: string; wrangler: string[]; fetched: () => string[] } {
+  writeFileSync(
+    join(app, 'wrangler.toml'),
+    `account_id = "${'a'.repeat(32)}"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "app-db"\ndatabase_id = "live"\n`,
+  );
+  const store = join(app, 'store');
+  const fake = join(app, 'wrangler.mjs');
+  const log = join(app, 'calls.log');
+  writeFileSync(
+    fake,
+    [
+      "import { appendFileSync, copyFileSync } from 'node:fs';",
+      'const args = process.argv.slice(2);',
+      'appendFileSync(process.env.KIT_LOG, `${args[3]}\\n`);',
+      "copyFileSync(`${process.env.KIT_STORE}/parts/${args[3].split('/').slice(1).join('/')}`, args[args.indexOf('--file') + 1]);",
+    ].join('\n'),
+  );
+  process.env.KIT_STORE = store;
+  process.env.KIT_LOG = log;
+  return {
+    store,
+    wrangler: ['--local', '--wrangler', `${process.execPath} ${fake}`],
+    fetched: () => readFileSync(log, 'utf8').split('\n').filter(Boolean),
+  };
+}
+
+/** What a D1 tool's `read` does, for a manifest whose `app` section holds one-column tables. */
+function readApp(directory: string): { section: D1Section } {
+  const { app: section } = readManifestFile(directory) as { app: D1Section };
+  for (const table of section.tables) familyRows(directory, { ...table, width: 1 });
+  return { section };
+}
+
 test("a D1 app's download and config commands take its bucket, prefixes and manifest section", async () => {
   const { root, app, cleanup } = scratch();
   try {
     assert.equal(appDirectory(pathToFileURL(join(app, 'tools', 'backup-restore.ts')).href), app);
-    writeFileSync(
-      join(app, 'wrangler.toml'),
-      `account_id = "${'a'.repeat(32)}"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "app-db"\ndatabase_id = "live"\n`,
-    );
-    // The bucket is a directory: a stand-in for `wrangler r2 object get <bucket>/<key> --file <path>` copies the key.
-    const store = join(app, 'store');
-    const fake = join(app, 'wrangler.mjs');
-    writeFileSync(
-      fake,
-      [
-        "import { appendFileSync, copyFileSync } from 'node:fs';",
-        'const args = process.argv.slice(2);',
-        'appendFileSync(process.env.KIT_LOG, `${args[3]}\\n`);',
-        "copyFileSync(`${process.env.KIT_STORE}/parts/${args[3].split('/').slice(1).join('/')}`, args[args.indexOf('--file') + 1]);",
-      ].join('\n'),
-    );
-    process.env.KIT_STORE = store;
-    process.env.KIT_LOG = join(app, 'calls.log');
+    const { store, wrangler, fetched } = d1Store(app);
     const entry = part(store, `${PREFIX}t/00001.ndjson.gz`, [[1], [2]]);
     // Another section's parts (an older layout's, say) are not this app's: download never fetches them.
     const other = { key: `${PREFIX}u/00001.ndjson.gz`, rows: 0, sha256: '' };
@@ -372,19 +391,13 @@ test("a D1 app's download and config commands take its bucket, prefixes and mani
     });
     writeFileSync(join(store, 'parts', 'latest.json'), JSON.stringify({ key: PREFIX }));
     writeFileSync(join(store, 'parts', `${PREFIX}manifest.json`), JSON.stringify(manifest([entry])));
-    const read = (directory: string) => {
-      const { app: section } = readManifestFile(directory) as { app: D1Section };
-      for (const table of section.tables) familyRows(directory, { ...table, width: 1 });
-      return { section };
-    };
-    const commands = d1Commands({ app, bucket: 'app-backups', section: 'app', example: PREFIX, read });
+    const commands = d1Commands({ app, bucket: 'app-backups', section: 'app', example: PREFIX, read: readApp });
     assert.deepEqual(Object.keys(commands), ['download', 'config']);
-    const wrangler = ['--local', '--wrangler', `${process.execPath} ${fake}`];
     assert.deepEqual(await commands.download(['--out', root, ...wrangler]), [
       `backup ${PREFIX}`,
       'PASS t rows=2 parts=1',
     ]);
-    assert.deepEqual(readFileSync(process.env.KIT_LOG, 'utf8').split('\n').filter(Boolean), [
+    assert.deepEqual(fetched(), [
       'app-backups/latest.json',
       `app-backups/${PREFIX}manifest.json`,
       `app-backups/${PREFIX}t/00001.ndjson.gz`,
@@ -409,6 +422,42 @@ test("a D1 app's download and config commands take its bucket, prefixes and mani
     assert.deepEqual(await commands.config(config), [`wrote ${join(root, 'restore.toml')}`]);
     assert.equal(readFileSync(join(root, 'restore.toml'), 'utf8'), restoreConfig(app, 'app-restore', id));
     assert.equal(statSync(join(root, 'restore.toml')).mode & 0o777, 0o600);
+  } finally {
+    delete process.env.KIT_STORE;
+    delete process.env.KIT_LOG;
+    rmSync(root, { recursive: true, force: true });
+    cleanup();
+  }
+});
+
+test("a D1 app's own backup prefixes: download takes a manual/ backup and refuses one outside them", async () => {
+  const { root, app, cleanup } = scratch();
+  try {
+    const { store, wrangler, fetched } = d1Store(app);
+    // A tool's pattern (Tasks' daily or manual backups) replaces BACKUP_PREFIX, and its example shows in a refusal.
+    const manual = 'manual/2026-10-28T052300Z/';
+    const entry = part(store, `${manual}t/00001.ndjson.gz`, [[1]]);
+    const manifest = { format: 'app-v1', app: { tables: [{ name: 't', rows: 1, parts: [entry] }] } };
+    writeFileSync(join(store, 'parts', `${manual}manifest.json`), JSON.stringify(manifest));
+    const commands = d1Commands({
+      app,
+      bucket: 'app-backups',
+      section: 'app',
+      pattern: /^(?:backups|manual)\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/,
+      example: 'backups/2026-10-25T100000Z/',
+      read: readApp,
+    });
+    assert.deepEqual(await commands.download(['--out', root, '--backup', 'manual/2026-10-28T052300Z', ...wrangler]), [
+      `backup ${manual}`,
+      'PASS t rows=1 parts=1',
+    ]);
+    assert.deepEqual(fetched(), [`app-backups/${manual}manifest.json`, `app-backups/${manual}t/00001.ndjson.gz`]);
+    await assert.rejects(
+      async () => commands.download(['--out', root, '--backup', 'weekly/2026-10-28T052300Z', ...wrangler]),
+      refused(/^the backup is not a prefix like backups\/2026-10-25T100000Z\/$/),
+    );
+    // The refusal comes before anything is fetched.
+    assert.equal(fetched().length, 2);
   } finally {
     delete process.env.KIT_STORE;
     delete process.env.KIT_LOG;

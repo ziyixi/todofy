@@ -382,8 +382,9 @@ export interface D1Tool {
   bucket: string;
   /** The manifest's key that holds the app's tables. */
   section: string;
-  /** The app's backup prefixes (BACKUP_PREFIX when not given), and one that a refusal shows. */
+  /** The app's backup prefixes that `--backup` and latest.json may name: BACKUP_PREFIX when not given. */
   pattern?: RegExp;
+  /** One of those prefixes, which a refusal shows. */
   example: string;
   /** The download's section with every part checked against the manifest: the tool's own reading. */
   read(root: string): { section: D1Section };
