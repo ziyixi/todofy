@@ -339,7 +339,9 @@ writes its last 4 MiB without them (the values of the runner's mask commands and
 line, as JSON string values and as `name = "value"` settings, become `***`; the workflow test checks that each secret
 of the step has a name the tool treats as secret). The job's last steps seal it under the same key and upload only the
 ciphertext as the artifact `private-failure-logs-<operation>-<attempt>`, kept 3 days; the private repository's
-`ci/failure_logs.py` opens it. A run that times out or is cancelled keeps nothing.
+`ci/failure_logs.py` opens it. A run that times out or is cancelled keeps nothing. The same holds for every caller of
+the private release (the Private lane, Private operations and Deploy's cluster-only steps) and for Private
+administration, whose job does the same in its own steps.
 
 Home's release and resource reconciliation generate their private catalogue (Home also its compiled ops policy) from
 the newest released private source on the selected source's history: the private commit of the newest successful
