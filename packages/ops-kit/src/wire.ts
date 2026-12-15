@@ -12,6 +12,7 @@ import {
   type RunOpInput,
 } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { formatMatches, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
 
@@ -41,7 +42,7 @@ export class LedgerFull extends Error {
 }
 
 /** Rejects with an ops-v1 code: the message crosses RPC intact. */
-export function opsError(code: 'invalid_input' | 'busy' | 'unavailable'): never {
+export function opsError(code: ops.ErrorCode): never {
   throw new Error(code);
 }
 
