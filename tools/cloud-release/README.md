@@ -41,7 +41,10 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 
 1. `prepare` accepts the full source SHA from the successful CI caller. For repair, it selects
    the app's latest verified GitHub Deployment; a supplied SHA must equal that record's SHA.
-   `--expected-main-sha` additionally checks that the reviewed main revision has not changed.
+   `--expected-main-sha` (reconcile only) additionally checks that the reviewed main revision has not changed. When
+   it has, a repair or check compares nothing: `prepare` answers `superseded=true` (`reconcile_superseded`) and every
+   step that compares, builds, deploys or records skips (the source checkout and its tree read still run). A `--record-only` receipt completion, or a `main` answer that is not a full commit SHA, still
+   fails with `RECONCILE_MAIN_CHANGED`.
    `--require-ci-success` (the workflow's `require_ci_success`, off by default and not set by CI or reconcile)
    additionally requires the newest completed `main` push or dispatch run of CI at the source to have succeeded
    (`RELEASE_CI_NOT_GREEN`).

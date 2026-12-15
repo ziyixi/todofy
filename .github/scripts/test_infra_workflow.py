@@ -164,6 +164,9 @@ class InfraApplyWorkflow(unittest.TestCase):
     def test_the_script_recognises_this_workflow_by_its_name(self):
         """infra_state.py apply refuses unless GITHUB_WORKFLOW is this workflow's name (and main, workflow_dispatch)."""
         self.assertEqual(re.findall(r"(?m)^name: (.+)$", self.code), [infra_state.APPLY_WORKFLOW])
+        # The reconcile's copy-ready dispatch names this file; its one input there is `expect`.
+        self.assertEqual(APPLY.name, infra_state.APPLY_WORKFLOW_FILE)
+        self.assertIn("      expect:\n", self.code)
         self.assertEqual(infra_state.APPLY_EVENT, "workflow_dispatch")
         self.assertEqual(infra_state.APPLY_REF, "refs/heads/main")
         self.assertNotRegex(

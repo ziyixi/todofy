@@ -6,7 +6,8 @@
  *
  * The private ops policy's inventory must name every one, so that each item has its rule: its inventory check (private
  * ops/check_inventory.py) reads the copy item-codes.json, which test/item-codes.test.ts holds equal to HOME_ITEM_CODES,
- * and test/digest.test.ts holds every code the digest raised in its cases to this list.
+ * and test/digest.test.ts holds every code the digest raised in its cases to this list. The same check reads
+ * stage-codes.json, STAGE_CODES below: the codes an app's status carries that its app.toml leaves to the flow stages.
  */
 import { CANARY_DISABLED_ITEM, HISTORY_LINES } from './api-types.ts';
 import type { BackupCondition } from './backup.ts';
@@ -16,7 +17,7 @@ import { GUARD_CODES } from './guardrails/conditions.ts';
 import { ALLOWANCES, PAID_ALLOWANCES, type Allowance } from './limits.ts';
 import { POLICY_INVALID_CODE } from './ops-policy.ts';
 import { PROBE_ERRORS } from './probe.ts';
-import { REGISTRY } from './registry.ts';
+import { PLATFORM_SIGNALS, REGISTRY } from './registry.ts';
 import { RENEWAL_CODE } from './connection-renewal.ts';
 import type { SecondCopyCondition } from './second-copy.ts';
 import type { VaultCopyCondition } from './vault-copy.ts';
@@ -128,3 +129,21 @@ export const HOME_ITEM_CODES: Readonly<Record<string, readonly string[]>> = Obje
     ] satisfies [string, string[]][]
   ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 );
+
+/**
+ * The codes an app's status may carry that no app.toml declares, by the entry Home files their items under: each flow
+ * stage's signals (registry.ts FLOWS) under the stage's entry, and the platform's (PLATFORM_SIGNALS) under `*`, since
+ * every ops_v1 entry may send them. Sorted, each list without duplicates.
+ */
+export const STAGE_CODES: Readonly<Record<string, readonly string[]>> = (() => {
+  const byEntry = new Map<string, string[]>([['*', [...PLATFORM_SIGNALS]]]);
+  for (const flow of REGISTRY.flows)
+    for (const stage of flow.stages)
+      if (stage.entry !== null) byEntry.set(stage.entry, [...(byEntry.get(stage.entry) ?? []), ...stage.signals]);
+  return Object.fromEntries(
+    [...byEntry]
+      .filter(([, codes]) => codes.length > 0)
+      .map(([entry, codes]): [string, string[]] => [entry, sorted(codes)])
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+})();

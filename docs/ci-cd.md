@@ -19,6 +19,7 @@ locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 
 | I want to | Use |
@@ -26,13 +27,15 @@ locks, deployment ordering and live verification.
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
+| See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`); its history is the history of what ran |
+| Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); then resume the held release as above |
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
-| See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table and the Infra apply `expect` |
-| Apply an infrastructure change | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile; `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
+| See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table, the reason for each address it does not repair, and the Infra apply `expect` |
+| Apply an infrastructure change | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
@@ -42,7 +45,7 @@ locks, deployment ordering and live verification.
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 06:00 America/Los_Angeles |
-| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
+| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
 Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the
 [infra README](../infra/README.md#apply-p4).
@@ -449,7 +452,8 @@ result=<success|failure|ignore> reason=<reason>`:
   no failure stands, a run superseded at `admit` (`superseded`), one `select` stopped (`stopped`), one cancelled
   before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred one whose commit's newest
   CI run is no longer green (`ci_not_green`). Such a run compares nothing, and its reconcile concludes `success` (not
-  `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer main revision exists`);
+  `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer main revision exists`)
+  and a comparison that finds a newer `main` once it holds its lock ([below](#a-newer-main-under-the-lock));
   Home counts it as a successful reconcile. While a lane failure stands, the answer is `failure` (`standing`) instead.
 
 The daily run and a run after a CI completion run `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING
@@ -589,6 +593,23 @@ that snapshot explicitly; an unconfigured build cannot silently produce an empty
 skip publication. Artifact verification, live route/identity verification, release records and rollback remain in
 that workflow. Its component code SHA follows the source/build closure declared by Bazel.
 
+## Desired and observed state
+
+Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, `platform/intent.toml` and
+the k3s manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
+deploy reads. Observed state is the orphan branch `deploy-state`, which only
+[Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
+each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the private
+application's newest release commit, `main`'s newest CI, reconcile and Infra apply results, and each variable's live
+value (a SHA-256 for keys). A record that changes nothing commits nothing, so the branch's history is the history of what
+ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
+written by a bot, since its protection needs a green `CI gate` for every commit.
+
+A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
+recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
+to the scopes a fresh account's bootstrap creates; the bootstrap keeps its own safe starting values (paused, deploys
+off), and the file holds the running account's.
+
 ## Production ordering and recovery
 
 Publishing is restricted to `main`, after the gate, under each application's existing production lock. A Worker
@@ -661,7 +682,37 @@ Workers: CI's release jobs verify the Workers it publishes, and every Worker is 
 the lane's own daily run when that run settled or deferred and `main` has not moved on (so it fails on the Worker
 drift the daily run found instead of clearing that run's failure), or in a manual `check`. A daily lane run
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
-nothing and its reconcile still concludes success.
+nothing and its reconcile still concludes success, as does a comparison that finds a newer `main` once it holds its
+lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
+
+### A newer main under the lock
+
+A comparison job (infrastructure, the VPS, each Worker) that reaches its production lock, which it may wait for behind
+a release or another reconcile, checks that `main` is still the revision the run compares. When `main` has moved on,
+the run compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure and
+VPS jobs record `superseded=true`, say so in the run summary (`A newer main revision arrived while this job waited for
+the ... lock`) and skip every later step, and a Worker comparison's `prepare` answers `superseded=true`, so every step
+that compares, builds, deploys or records skips (the source checkout and its tree read still run; only the
+selection step's log says so, with `reconcile_superseded`; the run summary has no
+line for it). Each concludes `success`, and Require resolved infrastructure drift passes only for that flag with no
+state at all. A plan the comparison reached is judged as before: `needs_manual` and `repairable` still fail it, and so
+does any failure of the job. The infrastructure and VPS rechecks fail with `RECONCILE_MAIN_UNVERIFIED` when either
+revision is not a full commit SHA, and a failed `gh api` read of `main` fails them before that with gh's own error.
+Require the private lane result still fails for a lane failure that stands.
+
+What a run passed over is compared again later, but not equally soon. The newer `main`'s own reconcile, after its CI
+or the lane run that follows it succeeds, compares infrastructure and the VPS. A Worker is compared only by the daily
+run, the reconcile after the lane's own daily run and a manual `check` or `repair`, as the paragraph before this
+section says, so a Worker comparison passed over in one of them waits for the next. Home counts a passed-over run
+that GitHub started (daily, or after CI or the lane) as a successful reconcile, so it clears a standing
+`actions_reconcile_failed`, including one for Worker drift the previous daily run found, which the reconcile after the
+lane's daily run would otherwise keep failing on. A green run is evidence of no drift only for the comparisons that
+ran: check the summary for the line above and each Worker job for a skipped comparison.
+
+An owner's VPS `resume` and Worker `record` still fail with `RECONCILE_MAIN_CHANGED` there: they finish one held
+release or receipt, which the owner dispatches again on `main`. A release never takes this path: CI, the lane and the
+recipe check do not pass `expected_main_sha`, and a forward release whose source is no longer the newest is the
+Private lane's own `release_superseded`.
 
 ## Local use
 

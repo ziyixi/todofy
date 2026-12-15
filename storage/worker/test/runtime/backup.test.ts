@@ -214,7 +214,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   await expectRestoreRunning(
     await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', {
       label: 'Synthetic',
-      namespace: 'quant',
+      namespace: 'sample',
       access: 'read_write',
     }),
   );
@@ -267,7 +267,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
 
   // The owner connects Dropbox again and scans while the restored store backs itself up: one Alarm runs both.
   for (let index = 0; index < 1200; index++)
-    current.provider.files.set(`/namespaces/quant/blocks/${String(index).padStart(5, '0')}`, {
+    current.provider.files.set(`/namespaces/sample/blocks/${String(index).padStart(5, '0')}`, {
       bytes: new Uint8Array(5),
       revision: 'rev' + String(index),
     });
@@ -280,9 +280,9 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   expect(overview.object_scan).toMatchObject({ state: 'succeeded', total_bytes: 6000 });
-  // The scan set the quant total; home's, which it did not list, holds only what was written since it started.
+  // The scan set the sample total; home's, which it did not list, holds only what was written since it started.
   expect(overview.quota?.namespaces).toEqual(
-    expect.arrayContaining([expect.objectContaining({ name: 'namespaces/quant', tier: 'a', used_bytes: 6000 })]),
+    expect.arrayContaining([expect.objectContaining({ name: 'namespaces/sample', tier: 'a', used_bytes: 6000 })]),
   );
   expect(overview.quota?.used_bytes).toBe(6000);
   // The restored store's own backup: the source's rows, the namespace totals and the newest scan as they are now.
@@ -307,7 +307,7 @@ it('keeps an object the Worker does not route to quiet', async () => {
   const created = await retired.fetch('http://storage.internal/api/v1/clients?request_id=' + crypto.randomUUID(), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ label: 'Synthetic', namespace: 'quant', access: 'read_write' }),
+    body: JSON.stringify({ label: 'Synthetic', namespace: 'sample', access: 'read_write' }),
   });
   expect(created.status).toBe(200);
   for (let attempt = 0; attempt < 10; attempt++) {
