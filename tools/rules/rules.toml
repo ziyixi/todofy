@@ -11,8 +11,11 @@
 #           a rise fails, a fall passes and says so, and the fix command records it. Never record a rise: a ledger
 #           writer only lowers counts and drops entries, never raises one or adds one. Only opening a rule freezes
 #           every current finding (`ESLINT_SUPPRESSIONS=all`, PY-STYLE's `--write-baseline --all`);
-#           `CSS_CHECK=baseline` still writes today's counts whole, so run it only after a fix. The one rise a rule
-#           allows (VISIBILITY) is a hand edit with its reason in the PR.
+#           `CSS_CHECK=baseline` still writes today's counts whole, so run it only after a fix. A changed measuring
+#           window (SHARED-CODE) or a missing ledger (UI-KIT) counts as opening the rule. A renamed or moved file's
+#           frozen findings do not follow it: fix them in the same change, or move its entry by hand with the count
+#           unchanged and say so in the PR. The one rise a rule allows (VISIBILITY) is a hand edit with its reason in
+#           the PR.
 #   fix     what to run, or do, when the check fails.
 #
 # .github/scripts/test_rules_registry.py keeps this file true: every config and check exists, every ledger file of the
