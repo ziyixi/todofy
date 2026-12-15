@@ -73,6 +73,12 @@ The Changes job discovers public `:check` facades and tagged release inputs. Fix
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
 browser (two shards), workerd (three shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
 entire app because one test file changed.
+A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
+green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
+green. Releases, recipes and `main_always` leaves stay whole, so main's tree reuse below reads the same plan shape.
+Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
+catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
+`INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared

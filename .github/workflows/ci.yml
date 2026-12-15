@@ -231,11 +231,15 @@ jobs:
       # it below, plans full as partial: Target Determinator fetches every repository, and the same leaves drop out.
       # That fallback reads the real restore, which the fast lane skips: the fast lane writes the same full-scope
       # plan without any Bazel command (plan.py --fast-lane) and refuses one with anything to run or release.
+      # A branch push whose recent branch commit already has a green run (the baseline step's verified_ancestor)
+      # runs only the leaves also affected since that commit; releases, recipes and main_always stay whole, so main's
+      # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
       - name: Select affected checks and release targets
         id: plan
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
+          VERIFIED_ANCESTOR: ${{ steps.baseline.outputs.verified_ancestor }}
           REPOSITORY_CACHE_HIT: ${{ steps.repository-cache.outputs.cache-hit }}
           FAST_LANE: ${{ steps.baseline.outputs.fast_lane }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
@@ -257,7 +261,9 @@ jobs:
             scope=partial
           fi
           case "$scope" in
-            none) ;;
+            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ] && [ "$RESUME" != true ]; then
+                    args+=(--verified-ancestor "$VERIFIED_ANCESTOR")
+                  fi ;;
             full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
             *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
           esac

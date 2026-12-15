@@ -1943,12 +1943,14 @@ class FastLaneTests(unittest.TestCase):
                     self.assertIsNone(verified)
                 else:
                     # The released outputs keep their values and order whatever the fast lane decides.
-                    self.assertEqual(written[:-1], previous)
+                    self.assertEqual(written[:-2], previous)
                     self.assertEqual(verified, EMPTY_FULL_PLAN)
-                self.assertEqual(written[-1], "fast_lane=" + fast)
+                self.assertEqual(written[-2:], ["fast_lane=" + fast, "verified_ancestor="])
                 self.assertEqual(
-                    [line.split("=", 1)[0] for line in written], [*BaselineCommandTests.EXPECTED_KEYS, "fast_lane"]
+                    [line.split("=", 1)[0] for line in written],
+                    [*BaselineCommandTests.EXPECTED_KEYS, "fast_lane", "verified_ancestor"],
                 )
+                self.assertIn("INCREMENTAL none reason=NOT_BRANCH_PUSH", stdout.splitlines())
                 lines = [line for line in stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")]
                 self.assertEqual(len(lines), 1)
                 self.assertRegex(lines[0], r"^REUSE_FAST_LANE=(true|false reason=[A-Z_]+)$")
@@ -2014,12 +2016,101 @@ class FastLaneTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with open(output, encoding="utf-8") as handle:
                 written = handle.read().splitlines()
-        self.assertEqual(written[-1], "fast_lane=false")
+        self.assertEqual(written[-2:], ["fast_lane=false", "verified_ancestor="])
         self.assertIn("reuse_scope=none", written)
         self.assertEqual(
             [line for line in result.stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")],
             ["REUSE_FAST_LANE=false reason=NOT_MAIN_PUSH"],
         )
+        # Outside a Git checkout the ancestry cannot be read: a full plan, never a failed step.
+        self.assertIn("INCREMENTAL none reason=LOOKUP_FAILED", result.stdout.splitlines())
+
+
+class VerifiedAncestorTests(unittest.TestCase):
+    """A branch push names the nearest first-parent ancestor, off main, whose tree has a green run with a push plan."""
+
+    COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40, "3" * 40, "4" * 40, "5" * 40]
+
+    def find(self, env=BRANCH_PUSH, *, green=None, documents=None, commits=None, runs_error=None):
+        green = green or {}
+        documents = documents or {}
+        listed = "\n".join(self.COMMITS if commits is None else commits) + "\n"
+
+        def git(command, **kwargs):
+            self.assertEqual(
+                command,
+                [
+                    "git",
+                    "rev-list",
+                    "--first-parent",
+                    "--max-count=20",
+                    env["GITHUB_SHA"] + "^",
+                    "--not",
+                    "origin/main",
+                ],
+            )
+            return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
+
+        def runs(repository, run_id, tree, get):
+            self.assertEqual((repository, run_id, get), (REPOSITORY, CURRENT, "get"))
+            if runs_error is not None:
+                raise runs_error
+            return [{"id": tree[:2], "plan_artifact": "artifact-" + tree[:2]}] if tree in green else []
+
+        with (
+            mock.patch.object(releases.subprocess, "run", side_effect=git),
+            mock.patch.object(releases, "source_tree", side_effect=lambda commit: "c" + commit[1:]),
+            mock.patch.object(releases, "green_branch_runs", side_effect=runs) as listed_runs,
+            mock.patch.object(
+                releases, "branch_plan", side_effect=lambda repository, artifact, download: documents[artifact]
+            ),
+        ):
+            found = releases.verified_ancestor(
+                {**env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT}, "get", "download"
+            )
+        return found, listed_runs
+
+    def test_the_nearest_green_ancestor_with_a_push_plan(self):
+        second = "c" + "2" * 39
+        third = "c" + "3" * 39
+        (commit, reason), listed = self.find(
+            green={second, third},
+            documents={
+                "artifact-c2": {"not": "a plan"},
+                "artifact-c3": plan(tree=third, check_roots=[], release_catalog=[], recipes=[]),
+            },
+        )
+        self.assertEqual((commit, reason), ("3" * 40, "run=c3"))
+        self.assertEqual([call.args[2] for call in listed.call_args_list], ["c" + "1" * 39, second, third])
+
+    def test_no_ancestor_means_a_full_plan(self):
+        third = "c" + "3" * 39
+        cases = {
+            "main push": ({"env": MAIN_PUSH}, ("", "NOT_BRANCH_PUSH")),
+            "dispatch": ({"env": {**BRANCH_PUSH, "GITHUB_EVENT_NAME": "workflow_dispatch"}}, ("", "NOT_BRANCH_PUSH")),
+            "first push": ({"commits": []}, ("", "NO_BRANCH_ANCESTOR")),
+            "none green": ({}, ("", "NO_GREEN_ANCESTOR")),
+            "another tree's plan": (
+                {
+                    "green": {third},
+                    "documents": {"artifact-c3": plan(tree="e" * 40, check_roots=[], release_catalog=[], recipes=[])},
+                },
+                ("", "NO_GREEN_ANCESTOR"),
+            ),
+            "lookup failed": ({"runs_error": urllib.error.URLError("down")}, ("", "LOOKUP_FAILED")),
+        }
+        for name, (arguments, expected) in cases.items():
+            with self.subTest(case=name):
+                found, _ = self.find(**arguments)
+                self.assertEqual(found, expected)
+
+    def test_only_the_nearest_four_ancestors_are_read(self):
+        fifth = "c" + "5" * 39
+        found, listed = self.find(
+            green={fifth}, documents={"artifact-c5": plan(tree=fifth, check_roots=[], release_catalog=[], recipes=[])}
+        )
+        self.assertEqual(found, ("", "NO_GREEN_ANCESTOR"))
+        self.assertEqual(listed.call_count, releases.INCREMENTAL_COMMITS)
 
 
 if __name__ == "__main__":

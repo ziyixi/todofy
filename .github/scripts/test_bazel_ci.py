@@ -515,6 +515,46 @@ class BazelCI(unittest.TestCase):
                 self.assertIsNone(arguments)
                 self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
 
+    def test_a_branch_push_with_a_verified_ancestor_plans_incrementally(self):
+        """The baseline step names a branch push's nearest green branch commit; plan.py then runs only the leaves
+        also affected since it. A dispatch (--app), a resumed release or a main scope never pass it."""
+        step, script = self.step_script("Select affected checks and release targets")
+        self.assertEqual(step["env"]["VERIFIED_ANCESTOR"], "${{ steps.baseline.outputs.verified_ancestor }}")
+        base, ancestor = "b" * 40, "a" * 40
+        plain = [
+            "tools/bazel/ci/plan.py",
+            "--base",
+            base,
+            "--output",
+            "bazel-plan.json",
+            "--release-input-query",
+            'attr(tags, "release:", //...)',
+        ]
+        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true", "VERIFIED_ANCESTOR": ancestor}
+        cases = {
+            "branch push": (
+                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false"},
+                ["--verified-ancestor", ancestor],
+            ),
+            "no ancestor": (
+                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false", "VERIFIED_ANCESTOR": ""},
+                [],
+            ),
+            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}, ["--app", "tasks"]),
+            "resume": ({"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "true"}, ["--resume-vps-release"]),
+        }
+        for name, (environment, extra) in cases.items():
+            with self.subTest(case=name):
+                result, arguments, _ = self.run_with_stub_python(script, {**common, **environment})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(arguments, plain + extra)
+        result, arguments, runner_temp = self.run_with_stub_python(
+            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": "", "RESUME": "false"}
+        )
+        self.assertEqual(
+            arguments, [*plain, "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "partial"]
+        )
+
     def test_a_repository_cache_miss_plans_a_full_decision_as_partial_so_the_saved_cache_is_complete(self):
         """Main saves the shared repository cache only when its exact (lockfile) key missed, and full scope analyzes
         nothing, so on that push the plan step hands plan.py partial scope: Target Determinator fetches every

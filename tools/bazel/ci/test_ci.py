@@ -1741,5 +1741,105 @@ class RepositoryCacheTest(unittest.TestCase):
             self.assertEqual(repository_cache.entries(Path(directory) / "absent"), [])
 
 
+class IncrementalPlanTest(unittest.TestCase):
+    """A branch push with a verified ancestor runs only the leaves affected both since its base and since that
+    ancestor; releases, recipes and main_always keep the full selection, so main may still reuse the plan."""
+
+    ANCESTOR = "a" * 40
+    BASE = VerifiedPlanTest.BASE
+    TREE = VerifiedPlanTest.TREE
+    CATALOG = VerifiedPlanTest.CATALOG
+    RECIPES = VerifiedPlanTest.RECIPES
+
+    def run_plan(self, *extra, since=None, raised=None):
+        selected = {
+            "//tasks:unit_test",
+            "//tasks:clock_test",
+            "//tasks:bound_test",
+            "//tasks:runtime_test",
+            "//platform:image_test",
+            "//tasks:release",
+            "//platform:release",
+        }
+
+        def affected(base, *args, **kwargs):
+            if base == self.BASE:
+                return set(selected), "native TD"
+            if raised is not None:
+                raise raised
+            return set(since), "native TD"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output), *extra]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(
+                    plan,
+                    "check_scope",
+                    return_value=(["//platform:check", "//tasks:check"], "q", VerifiedPlanTest.xml()),
+                ),
+                patch.object(plan, "release_scope", return_value=self.CATALOG),
+                patch.object(plan, "recipe_scope", return_value=self.RECIPES),
+                patch.object(plan, "release_all", return_value=False),
+                patch.object(plan, "baseline_targets", return_value={"//tasks:unit_test"}) as before,
+                patch.object(plan, "affected_targets", side_effect=affected) as compared,
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                plan.main()
+            return json.loads(output.read_text()), compared, before, stdout.getvalue()
+
+    def test_only_leaves_affected_since_the_ancestor_run_and_the_full_releases(self):
+        full, _, _, _ = self.run_plan()
+        # Main's merge touched the clock test and the platform image; the branch's own changes touched the rest.
+        result, compared, before, _ = self.run_plan(
+            "--verified-ancestor", self.ANCESTOR, since={"//tasks:clock_test", "//platform:image_test"}
+        )
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.ANCESTOR])
+        # The ancestor comparison covers the test leaves only (releases keep the full selection) at that commit.
+        self.assertEqual(
+            compared.call_args_list[1].kwargs["candidates"], {label for label, _, _ in VerifiedPlanTest.LEAVES}
+        )
+        self.assertEqual(before.call_args_list[1].args[0], self.ANCESTOR)
+        self.assertIs(before.call_args_list[1].args[3], False)
+        self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node": ["//tasks:clock_test"]})
+        self.assertEqual(
+            {key: result[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
+            {key: full[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
+        )
+        self.assertEqual(result["selector"], "native TD; " + plan.INCREMENTAL_NOTE.format(ancestor=self.ANCESTOR))
+        # Nothing affected since the ancestor: no check group, the releases unchanged.
+        empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
+        self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
+
+    def test_a_failed_ancestor_comparison_runs_every_affected_leaf(self):
+        full, _, _, _ = self.run_plan()
+        result, _, _, stdout = self.run_plan(
+            "--verified-ancestor", self.ANCESTOR, raised=subprocess.CalledProcessError(1, "target-determinator")
+        )
+        self.assertEqual(result["groups"], full["groups"])
+        self.assertEqual(result["selector"], "native TD")
+        self.assertIn(plan.INCREMENTAL_FALLBACK, stdout)
+
+    def test_the_ancestor_takes_a_commit_for_a_branch_push_plan_only(self):
+        for extra in (
+            ["--base", self.BASE, "--release-input-query", "--verified-ancestor", "HEAD~1"],
+            ["--release-input-query", "--verified-ancestor", self.ANCESTOR],
+            ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-ancestor", self.ANCESTOR],
+        ):
+            with (
+                self.subTest(extra=extra),
+                patch.object(sys, "argv", ["plan.py", "--output", "/dev/null", *extra]),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                plan.main()
+            self.assertEqual(stopped.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

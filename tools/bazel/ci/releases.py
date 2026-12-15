@@ -57,6 +57,11 @@ REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # The one machine-readable log line per baseline step (`metrics.py reuse` aggregates it from public logs): public
 # commit and tree IDs, a run ID, the scope and a reason code; never a branch name, URL or token.
 SHADOW_PREFIX = "REUSE_SHADOW "
+# Incremental branch plans: a branch push's nearest first-parent ancestors (not on main) whose code tree has a green
+# branch run; plan.py then checks only the leaves affected both since the base and since that commit.
+INCREMENTAL_DEPTH = 20
+INCREMENTAL_COMMITS = 4
+INCREMENTAL_PREFIX = "INCREMENTAL "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 # The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
 ARTIFACT_KINDS = ("worker", "image", "extension")
@@ -646,6 +651,59 @@ def source_tree(head: str) -> str:
     return tree if result.returncode == 0 and OBJECT_ID.fullmatch(tree) else ""
 
 
+def verified_ancestor(
+    env: Mapping[str, str], get: Callable[[str], dict], download: Callable[[str], bytes]
+) -> tuple[str, str]:
+    """A branch push's verified ancestor for an incremental plan, or ("", reason) for a full one.
+
+    The candidates are the push's first-parent ancestors that are not on main, nearest first (after `git merge
+    origin/main` the first parent is the branch's previous head), at most INCREMENTAL_COMMITS of them. The first
+    whose code tree has a green branch run (green_branch_runs: this workflow, a push, success, its `CI gate` passed)
+    with a readable push plan of that tree is returned. That run proved every leaf its own base affected, so a leaf
+    whose inputs are the same here as at that commit needs no new run, and one whose inputs are the same here as at
+    this push's base is main's to check, as for any branch run. Any failed lookup means a full plan.
+    """
+    if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
+        return "", "NOT_BRANCH_PUSH"
+    try:
+        commits = subprocess.run(
+            [
+                "git",
+                "rev-list",
+                "--first-parent",
+                f"--max-count={INCREMENTAL_DEPTH}",
+                env["GITHUB_SHA"] + "^",
+                "--not",
+                "origin/main",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        for commit in commits[:INCREMENTAL_COMMITS]:
+            tree = source_tree(commit)
+            if not tree:
+                continue
+            for run in green_branch_runs(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, get):
+                try:
+                    document = plan.verified_document(
+                        branch_plan(env["GITHUB_REPOSITORY"], run["plan_artifact"], download)
+                    )
+                except (ValueError, KeyError, zipfile.BadZipFile):
+                    continue
+                if document["tree"] == tree:
+                    return commit, f"run={run['id']}"
+    except Exception:  # noqa: BLE001 - a failed lookup only means a full plan, never a failed run.
+        return "", "LOOKUP_FAILED"
+    return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
+
+
+def incremental_line(ancestor: str, reason: str) -> str:
+    if ancestor:
+        return f"{INCREMENTAL_PREFIX}ancestor={ancestor} {reason}"
+    return f"{INCREMENTAL_PREFIX}none reason={reason}"
+
+
 def baseline_outputs(
     env: dict[str, str], *, shadow: bool = False, documents: dict[str, dict] | None = None
 ) -> tuple[dict[str, str], dict]:
@@ -941,7 +999,10 @@ def main(argv: list[str] | None = None) -> None:
             # Only the Changes baseline decides the fast lane; its other outputs keep their values and order.
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
             print(fast_lane_line(reason), flush=True)
-            values = {**values, "fast_lane": str(not reason).lower()}
+            # A branch push also names its verified ancestor, for an incremental plan (empty: a full plan).
+            ancestor, why = verified_ancestor(os.environ, *bounded_reads())
+            print(incremental_line(ancestor, why), flush=True)
+            values = {**values, "fast_lane": str(not reason).lower(), "verified_ancestor": ancestor}
         write_outputs(values)
     else:
         if args.plan is None:

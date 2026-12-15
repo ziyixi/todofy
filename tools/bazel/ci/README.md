@@ -216,6 +216,18 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   passes `plan.py --fast-lane`: the same full-scope document, written without any Bazel command and refused unless
   empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
   an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
+- Incremental branch plans. On a branch push the same baseline step outputs `verified_ancestor`: the nearest of the
+  push's first `INCREMENTAL_COMMITS` (4) first-parent ancestors that are not on `origin/main` whose code tree has a
+  green branch run (`green_branch_runs`) with a push plan of that tree. It logs one line, `INCREMENTAL ancestor=<sha>
+  run=<id>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`, `NO_GREEN_ANCESTOR`,
+  `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app` or
+  resumed release): Target Determinator compares that commit with this one too, and only the leaves affected since
+  both the base and that commit run; the selector names the commit. A leaf unchanged since that commit was checked
+  green by its run, or by the run that run built on; one unchanged since the base is main's to check, as on any branch
+  run. Releases, recipes and `main_always` leaves keep the full selection, so main's `full` and `partial` reuse of
+  this run stay sound (`partial` drops only the leaves this run checked). A failed comparison prints
+  `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
+  reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every
