@@ -11,8 +11,12 @@ const parameter = (call, name) => {
   return value;
 };
 
-const catalogTypescript = /^\s{2}"typescript":\s*"([^"]+)"/m.exec(read('pnpm-workspace.yaml'))?.[1];
-assert.ok(catalogTypescript, 'pnpm catalog must explicitly pin TypeScript');
+// TypeScript 7 (`tsc`) is the catalog's `@typescript/native` alias; `typescript` is the 6.0 API that typescript-eslint
+// and Next.js load, which TypeScript 7.0 does not ship.
+const catalogTypescript = /^\s{2}"@typescript\/native":\s*"npm:typescript@([^"]+)"/m.exec(
+  read('pnpm-workspace.yaml'),
+)?.[1];
+assert.ok(catalogTypescript, 'pnpm catalog must explicitly pin TypeScript 7 as @typescript/native');
 assert.equal(parameter('typescript.deps', 'version'), catalogTypescript, 'Bazel and pnpm must use the same TypeScript');
 
 const engine = JSON.parse(read('package.json')).engines.node;
