@@ -15,7 +15,9 @@ lost and nobody is working on it:
 - a pull request from it merged at least a day ago with the branch's current commit;
 - `main` already holds every commit of it, and its newest commit is at least two days old;
 - it is a `claude/` or `renovate/` branch whose pull request closed unmerged at least a week ago with the branch's
-  current commit (the pull request page can restore it).
+  current commit (the pull request page can restore it);
+- another branch's pull request merged at least a day ago with every commit of it (its current commit is an ancestor
+  of that pull request's head), as when the work moved to a new branch and was squash-merged from there.
 
 It never deletes `main`, `published` (the Newsletter's published configuration), `deploy-state` (the observed
 deployment state), a protected branch, a branch with an open pull request, or any other branch with commits of its own;
