@@ -13,7 +13,15 @@ from plan import GROUPS, cache_family
 DISK_CACHE_LIMIT = 1536 * 1024 * 1024
 
 
-def command(bazel: str, group: str, patterns: str, cache: Path, startup: Sequence[str] = ()) -> list[str]:
+def command(
+    bazel: str,
+    group: str,
+    patterns: str,
+    cache: Path,
+    startup: Sequence[str] = (),
+    *,
+    keep_going: bool = False,
+) -> list[str]:
     args = [
         bazel,
         *startup,
@@ -28,6 +36,9 @@ def command(bazel: str, group: str, patterns: str, cache: Path, startup: Sequenc
     )
     if group == "cpu":
         args.append("--nocache_test_results")
+    # The new-account drill runs every planned test and reports each failure, not only the first.
+    if keep_going:
+        args.append("--keep_going")
     return args
 
 
@@ -46,13 +57,18 @@ def collect_garbage(directory: Path, limit: int = DISK_CACHE_LIMIT) -> None:
         total -= size
 
 
-if __name__ == "__main__":
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bazel", default="bazel")
     parser.add_argument("--bazel-startup-option", action="append", default=[])
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--group", choices=GROUPS, required=True)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--keep-going",
+        action="store_true",
+        help="run every target of the group even after one fails (the new-account drill's groups)",
+    )
+    args = parser.parse_args(argv)
     targets = json.loads(args.plan.read_text())["groups"].get(args.group, [])
     if not targets:
         raise SystemExit("The selected group has no targets")
@@ -61,10 +77,21 @@ if __name__ == "__main__":
         patterns = Path(temporary) / "targets.txt"
         patterns.write_text("\n".join(targets) + "\n", encoding="utf-8")
         subprocess.run(
-            command(args.bazel, args.group, str(patterns), cache, args.bazel_startup_option),
+            command(
+                args.bazel,
+                args.group,
+                str(patterns),
+                cache,
+                args.bazel_startup_option,
+                keep_going=args.keep_going,
+            ),
             check=True,
         )
     # Bazel's own GC runs only once its server is idle and shutdown interrupts it, so the
     # stopped server leaves the cache to this deterministic pass before Actions saves it.
     subprocess.run([args.bazel, *args.bazel_startup_option, "shutdown"], check=True)
     collect_garbage(cache / "actions")
+
+
+if __name__ == "__main__":
+    main()

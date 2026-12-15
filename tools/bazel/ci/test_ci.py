@@ -219,6 +219,34 @@ class GroupsTest(unittest.TestCase):
             parallel = group in ("node", "python", "check")
             self.assertIn("--local_test_jobs=" + ("4" if parallel else "1"), command)
             self.assertIn("--target_pattern_file=/tmp/targets.txt", command)
+            self.assertNotIn("--keep_going", command)
+            self.assertIn("--keep_going", runner.command("bazel", group, "/t", Path("/c"), keep_going=True))
+
+    def test_only_the_keep_going_flag_runs_past_a_failing_target(self):
+        """CI stops a group at its first failure; the new-account drill passes --keep-going to see every one."""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            path.write_text(json.dumps({"groups": {"workerd-2": ["//a:one", "//a:two"]}}))
+            for flags, expected in (([], False), (["--keep-going"], True)):
+                with (
+                    self.subTest(flags=flags),
+                    patch.object(runner.subprocess, "run") as run,
+                    patch.object(runner, "collect_garbage"),
+                    patch.object(runner.Path, "home", return_value=Path(temporary)),
+                ):
+                    runner.main(["--plan", str(path), "--group", "workerd-2", *flags])
+                test, shutdown = (call.args[0] for call in run.call_args_list)
+                self.assertEqual(test[:2], ["bazel", "test"])
+                self.assertEqual("--keep_going" in test, expected)
+                self.assertIn("--local_test_jobs=1", test)
+                self.assertEqual(shutdown, ["bazel", "shutdown"])
+            with (
+                patch.object(runner.subprocess, "run") as run,
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                runner.main(["--plan", str(path), "--group", "node", "--keep-going"])
+            run.assert_not_called()
 
 
 class MainAlwaysTest(unittest.TestCase):
