@@ -37,7 +37,10 @@ export async function readSurface(surface: Locator): Promise<SurfaceReport> {
     const ROWS = '.task-property, .task-planning-row, .label-property, .pc-form-row';
     const HEADINGS = '.property-heading, .task-planning-row-label, .pc-label';
     const text = (element: Element | null | undefined) => (element?.textContent ?? '').replace(/\s+/gu, ' ').trim();
-    const shown = (element: Element) => {
+    const shown = (element: Element): boolean => {
+      // The kit's check box draws its own box over an invisible input.
+      const check = element.matches('.pc-check > input') ? element.parentElement : null;
+      if (check) return shown(check);
       const style = getComputedStyle(element);
       if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
       const box = element.getBoundingClientRect();
@@ -67,17 +70,33 @@ export async function readSurface(surface: Locator): Promise<SurfaceReport> {
             .trim()
         : '';
     };
+    // The words of the <label> a field sits in, before the field (a form's "Title"); none when words follow it as
+    // well ("Every [2] months" is a sentence around the field, named by its aria-label).
+    const caption = (element: Element) => {
+      const holder = element.closest('label:not(.pc-check)');
+      if (!holder?.firstChild || !holder.lastChild) return '';
+      const after = document.createRange();
+      after.setStartAfter(element);
+      after.setEndAfter(holder.lastChild);
+      if (after.toString().trim()) return '';
+      const before = document.createRange();
+      before.setStartBefore(holder.firstChild);
+      before.setEndBefore(element);
+      return before.toString().replace(/\s+/gu, ' ').trim();
+    };
     const label = (element: Element): string => {
-      // A text field is named by the words it shows when empty, as the Mac's prompt.
+      // A choice row: its data-item, else (a date choice) its title without the weekday beside it.
+      const item = element.getAttribute('data-item');
+      if (item !== null) return item;
+      if (element.matches('.property-option')) return text(element.querySelector('span'));
+      // A field is named by the label above it (a form's), else by the words it shows when empty (the Mac's prompt).
+      const heading = element.closest(ROWS)?.querySelector(HEADINGS);
+      const fromRow = (heading && !heading.contains(element) ? text(heading) : '') || caption(element);
+      if (fromRow) return fromRow;
       const placeholder = element.getAttribute('placeholder') ?? element.getAttribute('data-placeholder');
       if (placeholder && kind(element) === 'text') return placeholder;
-      // A date choice row: its title, without the weekday beside it.
-      if (element.matches('.property-option')) return text(element.querySelector('span'));
-      const heading = element.closest(ROWS)?.querySelector(HEADINGS);
-      const fromRow = heading && !heading.contains(element) ? text(heading) : '';
-      if (fromRow) return fromRow;
-      const toggle = element.closest('.pc-toggle, .pc-check')?.querySelector('.pc-toggle-text, .pc-check-label');
-      if (toggle) return text(toggle);
+      const toggle = element.closest('.pc-toggle, .pc-check');
+      if (toggle) return text(toggle.querySelector('.pc-toggle-text, .pc-check-label') ?? toggle);
       const own = named(element);
       if (own) return own;
       return placeholder ?? (text(element) || element.getAttribute('title') || '');
@@ -86,7 +105,9 @@ export async function readSurface(surface: Locator): Promise<SurfaceReport> {
       const kind = element.getAttribute('data-kind');
       const classes = element.classList;
       if (classes.contains('pc-icon-btn') || classes.contains('icon-button') || !text(element)) return 'button.icon';
-      if (classes.contains('primary-button') || kind === 'primary') return 'button.primary';
+      if (classes.contains('primary-button') || classes.contains('plus-primary') || kind === 'primary') {
+        return 'button.primary';
+      }
       if (classes.contains('danger-button') || kind === 'danger') return 'button.danger';
       if (classes.contains('secondary-button') || (classes.contains('pc-btn') && !kind)) return 'button.secondary';
       // A text button with no fill: its colour says what it is, as the Mac's kit styles do (link, quiet, danger).
@@ -111,7 +132,7 @@ export async function readSurface(surface: Locator): Promise<SurfaceReport> {
     const kind = (element: Element): string => {
       const role = element.getAttribute('role');
       const tag = element.tagName.toLowerCase();
-      if (role?.startsWith('menuitem') || element.matches('.property-option')) return 'item';
+      if (role?.startsWith('menuitem') || element.matches('.property-option, [data-item]')) return 'item';
       if (role === 'tab') return 'tab';
       if (role === 'switch') return 'switch';
       if (role === 'checkbox' || (tag === 'input' && element.getAttribute('type') === 'checkbox')) return 'checkbox';
@@ -129,7 +150,8 @@ export async function readSurface(surface: Locator): Promise<SurfaceReport> {
       if (element.matches('input[type="hidden"], input[type="file"]')) continue;
       controls.push({ kind: kind(element), label: label(element) });
     }
-    const box = root.getBoundingClientRect();
+    // A kit menu's list sits in its popup's frame (padding and border), which is what a person sees, as on the Mac.
+    const box = (root.matches('[role="menu"]') ? (root.closest('.pc-pop') ?? root) : root).getBoundingClientRect();
     const by = root.getAttribute('aria-labelledby');
     const title = root.getAttribute('aria-label') ?? (by ? text(document.getElementById(by)) : '');
     return { width: Math.round(box.width), height: Math.round(box.height), title, controls };

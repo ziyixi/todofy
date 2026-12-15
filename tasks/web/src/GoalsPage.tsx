@@ -206,7 +206,7 @@ function GoalsHeader({
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner side="bottom" align="end" sideOffset={4}>
-              <Menu.Popup className="task-menu">
+              <Menu.Popup className="task-menu-popup">
                 <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'objective' })}>
                   <Plus size={15} />
                   Add objective

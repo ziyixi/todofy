@@ -70,6 +70,12 @@ enum PreviewSnapshots {
                 await pause(2)
                 capture(prefix + "today-details", in: directory)
                 audit.write("task.details", in: directory, prefix: prefix)
+                // Its More menu and the Labels and Goal lists of its right column, as a click opens each.
+                for id in ["details.more", "label.picker", "goal.picker"] {
+                    await open(id, picture: prefix + id, in: directory, prefix: prefix)
+                    Overlays.shared.close()
+                    await pause(0.5)
+                }
                 // One of its steps: a narrow dialog with only the date and the estimate.
                 let children = try? await model.api.listTasks(.with { $0.parentId = first.id; $0.pageSize = 20 })
                 if let step = children?.tasks.first(where: { $0.kind == "step" && !$0.completed }) {
@@ -107,13 +113,24 @@ enum PreviewSnapshots {
             await pause(2.5)
             capture(prefix + "mail-open", in: directory)
             MailPage.snapshotOpen = false
-            GoalsPage.snapshotEdit = true
+            // Mail's categories and deleting a mail.
+            model.route = Route(page: .mail)
+            await pause(1.5)
+            await open("mail.categories", picture: prefix + "mail-categories", in: directory, prefix: prefix)
+            Overlays.shared.dismissSheet()
+            await open("confirm.delete-mail", picture: prefix + "confirm-mail", in: directory, prefix: prefix)
+            Overlays.shared.dismissDialog()
+            // Goals: its More menu, the key result editor, its focus and deleting a progress note.
             model.route = Route(page: .goals)
             await pause(3)
-            capture(prefix + "goal-editor", in: directory)
-            audit.write("goal.editor", in: directory, prefix: prefix)
-            GoalsPage.snapshotEdit = false
+            await open("goals.menu", picture: prefix + "goals-menu", in: directory, prefix: prefix)
             Overlays.shared.close()
+            await open("goal.editor", picture: prefix + "goal-editor", in: directory, prefix: prefix)
+            Overlays.shared.dismissSheet()
+            await open("goal.focus", picture: prefix + "goal-focus", in: directory, prefix: prefix)
+            Overlays.shared.dismissSheet()
+            await open("confirm.delete-progress", picture: prefix + "confirm-progress", in: directory, prefix: prefix)
+            Overlays.shared.dismissDialog()
             model.route = Route(page: .today)
             await pause(1)
             model.addTask()
@@ -135,12 +152,36 @@ enum PreviewSnapshots {
                 audit.write("confirm", as: "confirm.delete-task", in: directory, prefix: prefix)
                 Overlays.shared.dismissDialog()
             }
+            // A project's list: its Display menu and deleting two selected tasks.
+            if let work = model.catalog.projects.first(where: { !$0.inbox }), let root = Overlays.shared.root {
+                model.route = Route(page: .project, id: work.id)
+                await pause(2)
+                await open("view.display", picture: prefix + "view-display", in: directory, prefix: prefix)
+                Overlays.shared.close()
+                model.selected = Set(model.tasks.prefix(2).map(\.id))
+                await pause(1)
+                await open("confirm.delete-tasks", picture: prefix + "confirm-tasks", in: directory, prefix: prefix)
+                Overlays.shared.dismissDialog()
+                model.selected = []
+                // The project's menu in the sidebar (as right-click opens it), its editor and deleting it.
+                CatalogMenu.open(kind: .project, id: work.id, at: CGRect(x: 150, y: min(root.bounds.height - 160, 520), width: 0, height: 0))
+                await pause(1.5)
+                capture(prefix + "catalog-menu", in: directory)
+                audit.write("catalog.menu", in: directory, prefix: prefix)
+                Overlays.shared.close()
+                model.editCatalog(.project, id: work.id)
+                await pause(1.5)
+                capture(prefix + "catalog-editor", in: directory)
+                audit.write("catalog.editor", in: directory, prefix: prefix)
+                await open("confirm.delete-catalog", picture: prefix + "confirm-catalog", in: directory, prefix: prefix)
+                Overlays.shared.dismissDialog()
+                model.catalogEditor = nil
+            }
             // The label editor over Labels & filters.
             model.route = Route(page: .catalog)
             model.catalogEditor = CatalogEditorRequest(kind: .label, label: model.catalog.labels.first)
             await pause(1.5)
             capture(prefix + "label-editor", in: directory)
-            audit.write("catalog.editor", in: directory, prefix: prefix)
             model.catalogEditor = nil
         }
         defaults.set(layout, forKey: "tasks.upcoming-layout")
@@ -152,6 +193,19 @@ enum PreviewSnapshots {
 
     private static func pause(_ seconds: Double) async {
         try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// Asks the view that opens surface `id` to open it (SurfaceRequest, as a click there would), then pictures the
+    /// window and writes the surface's report; a confirmation reports as "confirm" and is written under `id`.
+    private static func open(_ id: String, picture: String, in directory: URL, prefix: String) async {
+        SurfaceRequest.shared.ask(id)
+        await pause(id == "goal.picker" ? 2.5 : 1.5)
+        capture(picture, in: directory)
+        if id.hasPrefix("confirm.") {
+            SurfaceAudit.shared.write("confirm", as: id, in: directory, prefix: prefix)
+        } else {
+            SurfaceAudit.shared.write(id, in: directory, prefix: prefix)
+        }
     }
 
     /// The menu bar window's content, hosted in a plain window of its own (the status item cannot be opened here):

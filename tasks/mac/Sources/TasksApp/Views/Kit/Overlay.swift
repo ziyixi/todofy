@@ -27,8 +27,17 @@ final class Overlays {
         var other: (title: String, action: () -> Void)?
     }
 
+    struct Sheet: Identifiable {
+        let id = UUID()
+        var key: String
+        var content: AnyView
+    }
+
     private(set) var popups: [Popup] = []
     private(set) var dialog: Dialog?
+    /// A dialog with its own fields (the web's Dialog): a centred glass panel over the window. Its selects and pickers
+    /// open as popups above it.
+    private(set) var sheet: Sheet?
     /// The window whose layer draws the popups and the dialog: each window (the main one, Settings, the menu bar
     /// window) has its own layer, and popups open in the window the user works in.
     private(set) var window: ObjectIdentifier?
@@ -62,7 +71,7 @@ final class Overlays {
         if isPrimary || primary == nil { primary = id }
     }
 
-    var isOpen: Bool { !popups.isEmpty || dialog != nil }
+    var isOpen: Bool { !popups.isEmpty || dialog != nil || sheet != nil }
 
     func isShowing(_ key: String) -> Bool { popups.contains { $0.key == key } }
 
@@ -112,7 +121,21 @@ final class Overlays {
 
     func close() {
         popups = []
-        if dialog == nil { stopKeys() }
+        if dialog == nil, sheet == nil { stopKeys() }
+    }
+
+    /// Opens a dialog over the window (`sheet`), closing any popup.
+    func present(_ key: String, @ViewBuilder content: () -> some View) {
+        popups = []
+        window = anchorWindow ?? current
+        anchorWindow = nil
+        sheet = Sheet(key: key, content: AnyView(content()))
+        watchKeys()
+    }
+
+    func dismissSheet() {
+        sheet = nil
+        if popups.isEmpty, dialog == nil { stopKeys() }
     }
 
     // ui: task.menu/confirm
@@ -128,7 +151,7 @@ final class Overlays {
 
     func dismissDialog() {
         dialog = nil
-        if popups.isEmpty { stopKeys() }
+        if popups.isEmpty, sheet == nil { stopKeys() }
     }
 
     // MARK: Anchors
@@ -159,7 +182,11 @@ final class Overlays {
                     overlays.dismissDialog()
                     return true
                 }
-                guard !overlays.popups.isEmpty else { return false }
+                if overlays.popups.isEmpty {
+                    guard overlays.sheet != nil else { return false }
+                    overlays.dismissSheet()
+                    return true
+                }
                 if overlays.popups.count > 1 { overlays.closeAbove(overlays.popups.count - 2) } else { overlays.close() }
                 return true
             }
@@ -196,6 +223,9 @@ struct OverlayLayer: View {
         let mine = window != nil && overlays.window == window
         ZStack(alignment: .topLeading) {
             RootSpace(overlays: overlays, primary: primary) { window = $0 }.allowsHitTesting(false)
+            if mine, let sheet = overlays.sheet {
+                KitModal(close: { overlays.dismissSheet() }) { sheet.content }
+            }
             if mine, !overlays.popups.isEmpty {
                 // A click outside closes every popup, as a menu does.
                 Color.black.opacity(0.001)
@@ -217,6 +247,7 @@ struct OverlayLayer: View {
         }
         .animation(.easeOut(duration: 0.12), value: overlays.popups.map(\.id))
         .animation(.easeOut(duration: 0.14), value: overlays.dialog?.id)
+        .animation(.easeOut(duration: 0.14), value: overlays.sheet?.id)
     }
 }
 

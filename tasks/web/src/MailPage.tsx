@@ -7,6 +7,7 @@ import { MailCategoriesDialog } from '@ziyixi/planning-ui/MailCategories';
 import { api, type Catalog, describeError } from './api';
 import { categoryActions, mailApi } from './mail-api';
 import { removeQueryParameter } from './routes';
+import { ConfirmCard } from './components/ConfirmCard';
 import { Dialog } from './components/Dialog';
 import { MailRow, type MailSummary } from './components/MailRow';
 import './mail.css';
@@ -269,27 +270,16 @@ function DeleteMailDialog({
 }) {
   return (
     // surface: confirm.delete-mail
-    <Dialog
+    <ConfirmCard
       title={`Delete ${count === 1 ? 'email' : `${count} emails`}?`}
-      onClose={onCancel}
-      className="native-mail-confirm"
+      remove={deleting ? 'Deleting…' : 'Delete mail'}
+      busy={busy}
+      error={error}
+      onKeep={onCancel}
+      onRemove={onDelete}
     >
-      <p>This removes the mail and its summary. Existing tasks stay.</p>
-      {error && (
-        <p className="error-message" role="alert">
-          {error}
-        </p>
-      )}
-      <footer className="dialog-footer">
-        <span className="spacer" />
-        <button className="secondary-button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="danger-button" disabled={busy} onClick={onDelete}>
-          {deleting ? 'Deleting…' : 'Delete mail'}
-        </button>
-      </footer>
-    </Dialog>
+      This removes the mail and its summary. Existing tasks stay.
+    </ConfirmCard>
   );
 }
 
