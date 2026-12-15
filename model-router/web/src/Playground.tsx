@@ -1,5 +1,5 @@
 import { Play, Plus, Trash2 } from 'lucide-react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation } from '@ziyixi/query-kit';
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type {
   GenerateRequest,

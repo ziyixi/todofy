@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@ziyixi/query-kit';
 import { Newspaper, RefreshCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { RecommendationReportSchema, SummaryReportSchema } from '@ziyixi/proto/todofy/report/v1/report_pb';
