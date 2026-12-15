@@ -13,7 +13,8 @@ workflow releases every unit that lags `desired.json` and green CI dispatches on
 `docs/history/handoff/2026-12-15-deploy-releases-everything.md`: CI releases nothing; Deploy also releases `ui`, Fleet,
 Model Router, the Newsletter console, the website and the VPS services, the latter from image digests it pins and
 checks. `docs/history/handoff/2026-12-15-vps-pull-rollout.md`: Deploy signs each VPS release onto `rollout.json` and the
-daemon pulls it from there.
+daemon pulls it from there. `docs/history/handoff/2026-12-15-releases-desired-view.md`: Home's 发布 tab judges each unit
+against `desired.json`.
 
 ## Remaining
 
@@ -26,5 +27,4 @@ daemon pulls it from there.
   holds that release. Once the platform release runs the pulling daemon, a release Deploy could not reach still lands
   by itself within `[rollout] poll_seconds` plus the raw file's cache time. The probe archives this file after three
   successful Deploy runs on `main` that followed a CI run.
-- Next steps (each its own branch): Home's 发布 tab reads `desired.json` and `rollout.json`; the private repository's
-  own ledger branch; drop the unused CI resume options.
+- Next steps (each its own branch): the private repository's own ledger branch; drop the unused CI resume options.

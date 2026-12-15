@@ -11,8 +11,10 @@
  *   failed read waits as github-actions.ts's do (backoffMs). An answer is read up to LEDGER_MAX_RESPONSE_BYTES; a
  *   larger one is a failed read.
  * - What is kept: per file its blob SHA, and of its content only commit SHAs, run ids (from the run links, which are
- *   never followed), times, conclusion and state codes, unit and variable names and the variables' declared values
- *   (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
+ *   never followed), times, conclusion, state and verdict codes, unit and variable names and the variables' declared
+ *   values (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
+ * - desired.json is what Deploy releases toward (tools/deploy-state/desired.py): per unit the commit it asks for and
+ *   the verdict Deploy's last record gave (`convergence`), whether the controller is on, and the green run it folded.
  *
  * Pure functions and one fetch: HomeState's tick runs pollLedger (state-tick.ts) and GetReleasesView reads the document.
  */
@@ -32,7 +34,7 @@ export { RELEASES_CALLS_PER_TICK };
 /** The branch the Deploy state workflow writes (tools/deploy-state/state.py BRANCH). */
 export const LEDGER_BRANCH = 'deploy-state';
 /** The files read, in the order a change is read: what CI and the reconcile say first, the variables last. */
-export const LEDGER_FILES = ['checks.json', 'releases.json', 'variables.json'] as const;
+export const LEDGER_FILES = ['checks.json', 'desired.json', 'releases.json', 'variables.json'] as const;
 export type LedgerFile = (typeof LEDGER_FILES)[number];
 /** The tree is read again once its last read is this old (a tick is 30 minutes). */
 export const LEDGER_READ_INTERVAL_MS = 20 * MINUTE_MS;
@@ -101,6 +103,25 @@ export interface LedgerVariable {
   readonly digest_only: boolean;
 }
 
+/** desired.py's verdict on a unit; any other is `other`. */
+export type Verdict = 'converged' | 'due' | 'held' | 'unknown' | 'untracked' | 'other';
+const VERDICTS: readonly Verdict[] = ['converged', 'due', 'held', 'unknown', 'untracked'];
+
+export interface LedgerDesiredUnit {
+  /** The commit Deploy releases it toward (an owner's hold's, if one is active); null when the record names none. */
+  readonly source: string | null;
+  readonly verdict: Verdict;
+}
+
+export interface LedgerDesired {
+  /** `controller = "on"`: Deploy releases what is due. */
+  readonly controller: boolean;
+  /** The newest green CI run on main the state folds in. */
+  readonly source: string | null;
+  readonly run_id: string | null;
+  readonly units: Readonly<Record<string, LedgerDesiredUnit>>;
+}
+
 export interface LedgerFileDoc {
   /** The blob the branch's last tree read lists for it; null when it lists none. */
   readonly listed: string | null;
@@ -120,6 +141,8 @@ export interface LedgerDoc {
   readonly tree_at: number | null;
   readonly files: Readonly<Record<LedgerFile, LedgerFileDoc>>;
   readonly checks: LedgerChecks | null;
+  /** desired.json as kept; null before it was read (or when the branch has none). */
+  readonly desired: LedgerDesired | null;
   readonly units: Readonly<Record<string, LedgerUnit>> | null;
   readonly variables: Readonly<Record<string, LedgerVariable>> | null;
   /** No read before this (the backoff), epoch ms; 0: the next due tick reads. */
@@ -135,8 +158,9 @@ export const NO_LEDGER: LedgerDoc = {
   branch: null,
   checked_at: null,
   tree_at: null,
-  files: { 'checks.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
+  files: { 'checks.json': NO_FILE, 'desired.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
   checks: null,
+  desired: null,
   units: null,
   variables: null,
   next_read_at: 0,
@@ -208,6 +232,25 @@ export function parseChecks(value: unknown): LedgerChecks | null {
   };
 }
 
+/** desired.json as kept (tools/deploy-state/desired.py `record`); null when it is not one. */
+export function parseDesired(value: unknown): LedgerDesired | null {
+  const doc = record(value);
+  const convergence = record(doc?.convergence);
+  if (doc?.format !== 'deploy-desired-v1' || convergence === null) return null;
+  const green = record(doc.green);
+  const units: Record<string, LedgerDesiredUnit> = {};
+  for (const name of Object.keys(convergence).sort()) {
+    const row = record(convergence[name]);
+    if (row === null || !UNIT.test(name) || Object.keys(units).length >= LEDGER_UNITS_MAX) continue;
+    const verdict = typeof row.state === 'string' ? row.state : '';
+    units[name] = {
+      source: sha(row.desired),
+      verdict: (VERDICTS as readonly string[]).includes(verdict) ? (verdict as Verdict) : 'other',
+    };
+  }
+  return { controller: doc.controller === 'on', source: sha(green?.source), run_id: runIdOf(green?.run), units };
+}
+
 const KINDS = new Set(['worker', 'vps', 'website', 'private']);
 const IN_PROGRESS = new Set(['pending', 'queued', 'in_progress']);
 const FAILED = new Set(['failure', 'error']);
@@ -275,11 +318,7 @@ export function parseVariables(raw: unknown): Record<string, LedgerVariable> | n
 export function listedBlobs(answer: unknown): Record<LedgerFile, string | null> | null {
   const tree = record(answer)?.tree;
   if (!Array.isArray(tree)) return null;
-  const listed: Record<LedgerFile, string | null> = {
-    'checks.json': null,
-    'releases.json': null,
-    'variables.json': null,
-  };
+  const listed = Object.fromEntries(LEDGER_FILES.map((file) => [file, null])) as Record<LedgerFile, string | null>;
   for (const entry of tree as unknown[]) {
     const row = record(entry);
     const path = row?.path;
@@ -357,6 +396,10 @@ function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | 
   if (file === 'checks.json') {
     const checks = parseChecks(body);
     return checks === null ? null : { ...doc, checks };
+  }
+  if (file === 'desired.json') {
+    const desired = parseDesired(body);
+    return desired === null ? null : { ...doc, desired };
   }
   if (file === 'releases.json') {
     const units = parseReleases(body);
