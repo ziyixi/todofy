@@ -1,8 +1,9 @@
 # Observed production state on its own branch, and the Actions variables declared in code
 
 Branch: claude/project-thread-lzewz1
-Status: in-progress
-Updated: 2026-12-14
+Status: merged
+Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -17,13 +18,12 @@ Updated: 2026-12-14
 - Docs: `docs/ci-cd.md` ("Desired and observed state", the workflow table, two "I want to" rows), `AGENTS.md`,
   `docs/README.md`, `tools/deploy-state/README.md`.
 
-## Remaining
+## After merge
 
-- Merge, then read the first `main` run of Deploy state: `DEPLOY_STATE_PUBLISHED`, the branch `deploy-state` exists and
-  `variables.json` shows no drift. A drift there means the file or the live value is wrong: fix the file, or report
-  the live value.
-- Next on the same thread: Home watches Deploy state (`actions_deploy_state_failed`, with the private ops rule), and a
-  Home page that shows desired (`main`) against observed (this branch) per release unit.
+- The first `main` run of Deploy state (its push run of this merge): `DEPLOY_STATE_PUBLISHED`, the branch
+  `deploy-state` exists and `variables.json` shows no drift; a drift means the file or the live value is wrong.
+- Home's watch of Deploy state, the automatic infrastructure apply and the 发布 page follow on the same branch name
+  (`handoff/infra-auto-apply.md`).
 
 ## Evidence
 
