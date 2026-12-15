@@ -118,10 +118,11 @@ GitHub 经主机 agent 驱动，见 `handoff/host-converge-github.md`）。升�
 20. **收敛不越过已提交历史。** 收敛在改动之前用 helper 的同一规则核对自己的 connector pin：低于历史里最新的构建
     `CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`，同版本不同摘要 `CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`；没有历史
     不受限，不是 root 的 0600 普通文件、超过 64 KiB 或不合合同形状时 `CONVERGE_CONNECTOR_HISTORY_INVALID`。共享向量
-    `fixtures/history-cases.json`（44 例）由 Go 的 `ParseHistory`/`Monotonic` 与 Python 的 `parse_history`/`history_order`
-    各自回放。
+    `fixtures/history-cases.json`（46 例，见第 24 项）由 Go 的 `ParseHistory`/`Monotonic` 与 Python 的
+    `parse_history`/`history_order` 各自回放。
 21. **固定环境。** 助手只按绝对路径跑 `/usr/bin/systemctl`，环境只有 `PATH=/usr/sbin:/usr/bin:/sbin:/bin`；单元模板设同一
-    `PATH`；`converge.py` 的 `main()` 先设这个 `PATH`，所有 `systemctl` 都用绝对路径。合同规则 9。
+    `PATH`；`converge.py` 的 `main()` 先设这个 `PATH`，它自己的 `systemctl` 调用都用绝对路径（它经过的 observer profile 检查与
+    子进程环境见第 25 项）。合同规则 9。
 22. **演练。** `connector_bridge.py` 新增第 7、8 项：演练持锁时、以及收敛工作目录存在时请求答 `HOST_BUSY`，历史、运行状态、
     两个槽位不变，释放后同一请求照常答复；助手提交了更高的构建后，bundle 的收敛拒绝自己的 pin
     （`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`），收敛可能改的路径与单元状态都不变。阶段摘要行加 `host_busy` 与
@@ -129,6 +130,36 @@ GitHub 经主机 agent 驱动，见 `handoff/host-converge-github.md`）。升�
 23. **文档与交接。** 合同 README（新代码、规则 8 与 9、fixture）、`tools/vps-bootstrap/README.md`、`platform/systemd/README.md`、
     演练 README；`handoff/vps-host-ab-converge.md` 与 `handoff/connector-bridge-acceptance.md` 改写为由 GitHub 操作 VPS，
     新增 `handoff/host-converge-github.md`。
+
+### 冻结前补充的评审
+
+24. **版本按数字比较（should）。** `history_order` 判 `SHA_CONFLICT` 原来比较版本字符串，Go 的 `Monotonic` 按数字比较；
+    两边的版本格式都允许补零，`2026.9.1` 与 `2026.9.01` 在 Go 是同一版本、在 Python 不是，收敛会放过助手会拒绝的 pin。
+    改为比较 `version_key`。`history-cases.json` 加两例（补零的同版本另一摘要 `SHA_CONFLICT`，补零的同一构建放行），
+    Go 与 Python 都回放；test_converge 加补零冲突的拒绝。
+25. **收敛的子进程也用固定环境（should）。** 收敛自己设了 `PATH`，但子进程都经 `runner.command`，它另给
+    `PATH=/usr/local/sbin:/usr/local/bin:...`；收敛在改动前（`reviewed`）和就地都会经过 `observer_policy` 按名字跑
+    `systemctl`。现在 `runner.command` 给每个子进程的环境就是固定 `PATH` 加 `LANG`（安装与恢复共用它，它们按名字调用的
+    `systemctl`、`ip`、`iptables`、`docker` 都不在 `/usr/local`；K3s 按绝对路径），`observer_policy` 按绝对路径跑
+    `systemctl`。测试核对 `runner.command` 的环境、observer profile 检查的 argv，并扫描 `converge.py` 与 `observer_policy.py`
+    里没有按名字的 `systemctl`。安装、恢复、`node_address`、`cluster` 等其余模块仍按名字调用 `systemctl`，经同一固定 `PATH`
+    解析。
+26. **历史缺失按助手的方式判断（nit）。** `committed_order` 原用 `Path.exists()`，任何 stat 错误都当作“没有历史”：`state`
+    是普通文件或悬空链接时收敛放行，助手却答 `HISTORY_INVALID`。现在像助手的 `readSmall` 一样先 `O_DIRECTORY|O_NOFOLLOW`
+    打开目录、再 `O_NOFOLLOW|O_NONBLOCK` 打开文件，只有 `ENOENT` 算没有历史，其余都是 `HISTORY_INVALID`；属主、模式、大小经
+    同一描述符的 `fstat` 核对（`cluster.HISTORY_UID`，测试换成测试用户）。`parse_history` 也接住 `RecursionError`（主机的
+    Python 3.12 在嵌套过深时抛它，Go 的解码器在 10000 层停下答 `HISTORY_INVALID`）。
+27. **安装持锁的测试（should）。** 新测试用真实锁文件：安装建锁、从第一处改动到完成标记持锁、之后释放；锁被别人持有时
+    在输入核对之后、第一处改动之前答 `BOOTSTRAP_HOST_BUSY`。反证：把 `install_host` 挪到 `with` 之外让它失败。
+28. **`HOST_LOCK_INVALID` 不可重试（nit）。** 合同规则 7、8 与状态表写明：锁文件缺失或不是 root 的普通文件时助手答
+    `failed`/`HOST_LOCK_INVALID`，daemon 当作读不了的答复，写入 30 s 后放行；锁由下一次安装、收敛或恢复重建，助手的沙箱
+    写不了那里。daemon 测试核对不催促。
+29. **演练（nit）。** 升级桥一项第 8 项先在演练持锁时跑一次 bundle 的收敛，要求 `CONVERGE_HOST_BUSY` 且主机不变，再跑旧
+    pin 一例；阶段摘要行加 `converge_busy`。`HOST_BUSY` 的两次答复都要求助手单元的 `Result` 为 `success`（安静的拒绝，
+    不留 failed 单元）。多一次被拒的收敛只需几秒，仍在演练的 90 分钟内。
+30. **文档。** `docs/rebuild.md` 的收敛一节改为主机锁的行为（`CONVERGE_HOST_BUSY`、15 s 等待后的
+    `CONVERGE_UPGRADE_HELPER_RUNNING`、三个历史拒绝码与 `HOST_LOCK_INVALID`，恢复与收敛建锁）；`handoff/host-converge-github.md`
+    加设计要点（主机 agent 怎样第一次到位、意图怎样传到 root、`epoch` 与 `sequence` 防什么）。
 
 ## 实测证据
 
@@ -168,7 +199,8 @@ GitHub 经主机 agent 驱动，见 `handoff/host-converge-github.md`）。升�
 
 ## 上线后检查
 
-- **还缺的证据：** 在真实 systemd 上重跑 `Clean VPS drill`，看升级桥一项的第 7、8 项（主机锁与收敛拒绝更旧的 pin）。
+- **还缺的证据：** 在真实 systemd 上重跑 `Clean VPS drill`，看升级桥一项的第 7、8 项（主机锁、持锁时收敛被拒
+  `converge_busy`、收敛拒绝更旧的 pin），以及主机上的 Python 3.12 与子进程的固定 `PATH` 下收敛照常跑完。
 - 同 SHA 的 `CI gate`、`Clean VPS drill`（真实 systemd 上的升级桥一项，含第 9 项启动上限：确认 Ubuntu 24.04 的
   systemd 对已过上限的 `.path` 报 `failed`、服务的 `Result` 为 `start-limit-hit`）和 `Personal cloud reconcile` 通过。
 - 生产要等收敛：先完成 `handoff/host-converge-github.md` 与 `handoff/vps-host-ab-converge.md`，再按

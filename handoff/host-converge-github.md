@@ -14,6 +14,28 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
 驱动，结果从 Fleet、部署守护进程的节点状态和 GitHub job 日志读。下面的 PR 依次合入，每个都过 `CI gate`；任何一步都不要
 求谁在 VPS 上运行什么或在 VPS 会话里查看什么。
 
+## 设计要点
+
+方向与约束写在这里，细节（路径、字段、代码）由各 PR 的合同写死；任何一处都不要求谁登录 VPS。
+
+- **意图。** `intent` job 算出规范意图的字节与它的 SHA-256，只为这个 audience 签一个 GitHub OIDC 令牌：令牌只证明这一份
+  意图。`repository_id` 只认本仓库（改名或 fork 的不算），`source_sha` 是 main 上的提交，`bundle_sha256` 与
+  `bundle_bytes` 是 agent 要取并核对的 bundle（PR 5 发布、带 attestation 的那份），`schema_version` 是 `host-converge-v1`
+  的版本。
+- **意图怎样到 root。** 仿 `connector-upgrade-v1` 的请求目录与 `.path` 单元：收敛 job（PR 7）经 VPS 发布用的同一条已鉴权
+  路径调用守护进程的 `SetHostIntent`（规范意图与令牌）和 `StartHostConverge`（PR 6）；守护进程不解释令牌，只把它们一次
+  rename 写进自己拥有的主机请求目录，root 的 `.path` 单元启动 agent。agent 核对令牌与意图、取 bundle 核对摘要与
+  attestation、持共享主机锁（`connector-upgrade-v1` 规则 8）跑收敛或 `--rollback`，把结果写进 root 的状态目录；守护进程
+  只读挂载它，经 `GetNodeStatus.host` 报告，Fleet 与 Home 从那里显示（PR 8）。
+- **`sequence`。** 防重放：agent 在只有 root 可写的状态里记下已接受的最大序号，只接受更大的，所以旧意图（连同它的旧
+  bundle）再交一次也不会让主机回退或重跑。
+- **`epoch`。** 标识一次启用：`host-arm` 写下当前 epoch，agent 只接受等于它的意图，所以重新启用（例如重建主机）之前签出的
+  意图全部作废，新 epoch 里的序号从头计。
+- **第一次到位（PR 9 的待定决定）。** 没有 agent 的主机上谁都不登录，所以 agent 第一次到位只能由一次 GitHub dispatch
+  （Private administration 的 `host-arm`，owner 只在 GitHub 上批准 production 环境）发起。PR 9 定具体机制，约束是：只放
+  PR 5 发布、带 attestation 的 bundle 里的 agent，并按摘要核对；同时写下第一个 epoch 并启用 `.path` 单元；幂等，已启用的
+  主机不重复启用；结果同样只从 Fleet、节点状态与 job 日志读。
+
 ## 剩下的 PR
 
 2. **platform 命名空间的 admission policy。** 加固 platform 命名空间。

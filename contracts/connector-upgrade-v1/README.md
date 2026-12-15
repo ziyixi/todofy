@@ -67,7 +67,7 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
 | `committed` | | `SWITCHED`, or `ALREADY_ACTIVE` when the active slot already runs the build |
 | `rolled_back` | | back on the previous slot: `HEALTH_<reason>`, `UNCONFIRMED`, `UNCONFIRMED_PREVIOUS_UNHEALTHY`, `INTERRUPTED` |
 | `refused` | | nothing ran: `DOWNGRADE`, `SHA_CONFLICT`, `ATTEMPTS_EXHAUSTED`, a request or history problem, or `HOST_BUSY`: another party holds the host (rule 8), nothing read, retryable |
-| `failed` | | the helper could not finish (download, checksum, staging, its own state), `HOST_LOCK_INVALID` (the lock file is missing or not root's regular file), or `TARGET_SLOT_RUNNING`: the inactive slot's unit runs while the active slot fails one look of the health gate (stopped, or restarting in a crash loop) |
+| `failed` | | the helper could not finish (download, checksum, staging, its own state), `HOST_LOCK_INVALID` (the lock file is missing or not root's regular file; not retryable, rule 8), or `TARGET_SLOT_RUNNING`: the inactive slot's unit runs while the active slot fails one look of the health gate (stopped, or restarting in a crash loop) |
 
 ## Rules
 
@@ -78,12 +78,14 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
    it after it saw that status: a request through the new connector. Without the echo within the confirmation window
    the helper puts the previous slot back (`UNCONFIRMED`). The daemon never holds a release on the bridge.
 2. **Monotonic builds.** A request below the last committed version is `DOWNGRADE`; the last committed version with
-   another digest is `SHA_CONFLICT`. Only root writes the history. Converge holds its own connector pin to the same
+   another digest is `SHA_CONFLICT`. Versions compare by their numbers, part by part, so `2026.9.01` is `2026.9.1`.
+   Only root writes the history. Converge holds its own connector pin to the same
    rule before it changes anything: a pin below the history's newest build is
    `CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`, its version with another digest
-   `CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED` (a later bundle, or a review, decides). No history is no
-   constraint; one that is not root's 0600 regular file within 64 KiB, or not this contract's form, is
-   `CONVERGE_CONNECTOR_HISTORY_INVALID`. Both sides answer `fixtures/history-cases.json` alike.
+   `CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED` (a later bundle, or a review, decides). No history (the file or
+   `state/` missing) is no constraint; any other path the helper would not read (`state/` or the file a link, not a
+   directory or not a regular file), a file that is not root's 0600 regular file within 64 KiB, or one not in this
+   contract's form is `CONVERGE_CONNECTOR_HISTORY_INVALID`. Both sides answer `fixtures/history-cases.json` alike.
 3. **Attempt budget.** Only health-gate rollbacks count against a build: after three, its requests are
    `ATTEMPTS_EXHAUSTED`. An unconfirmed rollback does not count; a newer build has its own budget.
 4. **Previous good binary.** Staging renames the slot's binary to `cloudflared.previous` before the new one takes its
@@ -102,9 +104,10 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
    written while the helper runs and starts it only if the helper already ended (its confirmation wait just ran out),
    a run that only republishes its answer; such a request started it once before. So two releases in a row stay
    within the limit; a start past it fails the watch until the converge or `systemctl reset-failed` on both units.
-   A `HOST_BUSY` answer names no request, so the daemon writes its request again within the same nudges. The daemon waits at most 540 s, and moves on 30 s after its last nudge while the idle helper still has not
-   answered (a watch the limit stopped hears nothing), or 30 s after its write when the helper answered that it could
-   not read a file.
+   A `HOST_BUSY` answer names no request, so the daemon writes its request again within the same nudges. The daemon
+   waits at most 540 s, and moves on 30 s after its last nudge while the idle helper still has not answered (a watch
+   the limit stopped hears nothing), or 30 s after its write when the helper answered that it could not read a file or
+   failed without reading it (`HOST_LOCK_INVALID` among them, rule 8).
 8. **Shared host lock.** The helper, converge, the installer and recovery each hold `/var/lib/personal-cloud/host.lock`
    while they change the host, so none moves the connector or K3s under another. The installer, converge and recovery
    create it when missing (root, 0644, empty). Every party opens it read-only (`O_RDONLY`, `O_NOFOLLOW`, `O_CLOEXEC`,
@@ -115,22 +118,27 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
    unreadable request. Converge holds it for a run and a `--rollback` alike, and is refused before any change while it
    is taken (`CONVERGE_HOST_BUSY`); it then waits at most 15 s for a helper that started meanwhile, which finds the
    lock taken and exits at once, so neither waits on the other. The installer and recovery are refused the same way
-   (`BOOTSTRAP_HOST_BUSY`, `RECOVERY_HOST_BUSY`). Handing a held lock to a child (a `--lock-fd` option) is not part of
-   v1.
+   (`BOOTSTRAP_HOST_BUSY`, `RECOVERY_HOST_BUSY`). A lock file that is missing or not root's regular file makes the
+   helper answer `failed`/`HOST_LOCK_INVALID`, which is not retryable: the daemon treats it like an unreadable request
+   and moves on 30 s after its write (rule 7). Only a deletion or tampering leaves the lock missing; the next install,
+   converge or recovery makes it again, never the helper, whose sandbox cannot write there. Handing a held lock to a
+   child (a `--lock-fd` option) is not part of v1.
 9. **Fixed environment.** The helper runs only `/usr/bin/systemctl`, by that path, with `PATH=/usr/sbin:/usr/bin:/sbin:
-   /bin` as its whole environment; its unit sets the same `PATH`. Converge sets that `PATH` before anything else and
-   runs `/usr/bin/systemctl` by path too.
+   /bin` as its whole environment; its unit sets the same `PATH`. Converge sets that `PATH` before anything else, every
+   program it runs gets that `PATH` (with `LANG`) as its whole environment, and it runs `/usr/bin/systemctl` by path,
+   the observer profile's checks included. The installer and recovery start their programs with the same environment.
 
 ## Fixtures
 
 `fixtures/` holds the canonical bytes: two requests (`request.json`, and `request-confirm.json` with the echo), one
-status per kind (`status-*.json`, `status-busy.json` the busy answer), a history (`committed.json`), run states (`run-pending.json` while confirming, and
-`run-settled.json`, the same after the converge dropped the pending run), the marker (`protocol`) and the health gate's
-vectors (`health-cases.json`: how tunnel connections are counted, and what one look at a slot answers). The history
-cases (`history-cases.json`) give a history's raw text (or `null`: none on the host) and a build, and the answer: `""`
-(admitted), `DOWNGRADE`, `SHA_CONFLICT` or `HISTORY_INVALID`; the helper's `ParseHistory` and monotonic check and
-converge's parser answer every one alike. The digests are of synthetic strings, never a real build's. The helper's Go tests compare the bytes it writes with these; the
-daemon's tests (`//platform/tests/deployment:deployment_test_connector`) and the installer's
+status per kind (`status-*.json`, `status-busy.json` the busy answer), a history (`committed.json`), run states
+(`run-pending.json` while confirming, and `run-settled.json`, the same after the converge dropped the pending run), the
+marker (`protocol`) and the health gate's vectors (`health-cases.json`: how tunnel connections are counted, and what
+one look at a slot answers). The history cases (`history-cases.json`) give a history's raw text (or `null`: none on
+the host) and a build, and the answer: `""` (admitted), `DOWNGRADE`, `SHA_CONFLICT` or `HISTORY_INVALID`; the
+helper's `ParseHistory` and monotonic check and converge's parser and check answer every one alike, zero-padded
+versions included. The digests are of synthetic strings, never a real build's. The helper's Go tests compare the bytes
+it writes with these; the daemon's tests (`//platform/tests/deployment:deployment_test_connector`) and the installer's
 (`//tools/vps-bootstrap/tests:test_connector_health`) read and write them back byte for byte.
 
 Changing a field, a state or a rule is a new `connector-upgrade-v2` beside this one.

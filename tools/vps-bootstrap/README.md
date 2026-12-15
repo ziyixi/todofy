@@ -102,7 +102,9 @@ or connector is older than [versions.json](../../platform/versions.json), change
 /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
 ```
 
-It sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before anything else and runs `/usr/bin/systemctl` by path, and holds
+It sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before anything else, and every program it runs gets that `PATH` (with
+`LANG`) as its whole environment (`runner.py`, which the install and recovery share); `systemctl` runs by path, its own
+calls and the observer profile's checks alike. It holds
 the [shared host lock](#host-lock) for the whole run (a `--rollback` too): while the upgrade helper, the install or
 recovery holds it, it answers `refused`/`CONVERGE_HOST_BUSY` with the host unchanged; run it again once they ended.
 Before it changes anything it checks the install's completion marker, the unchanged profile, its own place in the
@@ -111,7 +113,8 @@ it would replace is the install's, the last converge's or the bundle's own; anyt
 connector pin must not go back on the [upgrade bridge](#connector-upgrade-bridge)'s committed history: a pin below the
 newest build root committed stops for review (`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`), as does the newest
 version with another digest (`CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`) and a history that is not root's 0600
-file in the contract's form (`CONVERGE_CONNECTOR_HISTORY_INVALID`); a host without a history has no such limit. When K3s
+file in the contract's form (`CONVERGE_CONNECTOR_HISTORY_INVALID`); it reads the history as the helper does (its
+directory, then the file, neither through a link), so only a missing one is no history and puts no limit. When K3s
 changes it also reads the Node's kubelet version: a pin older than it, or more than one minor ahead of it, stops for
 review (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), because Kubernetes supports neither a downgrade nor a skipped
 minor; such a pin needs a release in between, one minor at a time. The new K3s restarts on the host's own
@@ -208,10 +211,12 @@ owns; the `.path` watch starts root's helper (`connector-upgrade`, a static Go b
 
 The helper's unit is bounded (`TimeoutStartSec=480`, a start limit, a fixed `PATH=/usr/sbin:/usr/bin:/sbin:/bin`,
 and a sandbox that writes only the connector directory and the bridge's `status/` and `state/`, and reads the host
-lock); the helper runs only `/usr/bin/systemctl`, by path, with that `PATH` as its whole environment; the daemon never holds a release on it and moves on after at most
-540 s. The daemon writes a release's request once and writes it again at most twice, 30 s apart and only while no status
-stands or the idle helper's answer names another request (a path event its watch missed) or none (`HOST_BUSY`), never
-after the helper refused a file it could not read; its confirmation echo is written while the helper waits for it and starts the helper again
+lock); the helper runs only `/usr/bin/systemctl`, by path, with that `PATH` as its whole environment; the daemon never
+holds a release on it and moves on after at most 540 s. The daemon writes a release's request once and writes it again
+at most twice, 30 s apart and only while no status stands or the idle helper's answer names another request (a path
+event its watch missed) or none (`HOST_BUSY`), never after the helper refused a file it could not read or failed
+without reading it (a lock file that is missing or not root's, `HOST_LOCK_INVALID`, which the next install, converge
+or recovery puts right); its confirmation echo is written while the helper waits for it and starts the helper again
 only when that wait just ended, a run that only republishes its answer. So one request starts the helper at most three
 times, and two releases in a row stay within the unit's start limit (six starts in ten minutes). A helper started more
 often than that is refused (`start-limit-hit`) and stops its `.path` watch (`failed`): later releases go ready with their
@@ -257,8 +262,8 @@ helper back), and the helper kept out of the run's way (a helper running at the 
 staged a build and its pending run, which stay as it left them, one that answers busy and exits within the wait, and a
 run cut off during its downloads, whose `--rollback` starts the watch again), the host lock (created, held for the
 whole run and let go; held elsewhere, a run and a rollback refused with nothing touched), a connector pin below the
-bridge's history, a conflicting one and an unreadable history refused before any change, and `systemctl` run by path
-under the fixed `PATH`. `tests/test_connector_health.py` replays the contract's history cases through converge's
+bridge's history, a conflicting one (a zero-padded version too) and an unreadable history refused before any change,
+and `systemctl` run by path under the fixed `PATH`; `tests/test_bootstrap.py` holds the install to the same lock. `tests/test_connector_health.py` replays the contract's history cases through converge's
 parser, as the helper's Go tests do through its own. `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the
 confirmed switch, each rollback and its previous binary, the attempt budget, replays, unsafe request files, each
 interrupted phase, a busy host and a lock file that is not root's) and compare its files with the contract's

@@ -297,9 +297,16 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
 通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
 只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
-运行之后写下 root 的已提交历史（钉住的构建）和协议标记。升级助手正在跑时收敛在改动前停下（`CONVERGE_UPGRADE_HELPER_RUNNING`，
-等它跑完再跑）；勘察要改什么、下载和保留原件之前先停 `.path` 并解开两个升级单元的启动上限，换好 connector 才再启动它（这之间
-才起来的助手让收敛在保留任何东西之前停下，只照原样启动 `.path`，不在助手底下放回文件）；丢掉助手被打断时留下的 pending 运行
+运行之后写下 root 的已提交历史（钉住的构建）和协议标记。收敛整个运行（`--rollback` 也是）持有
+[共享主机锁](../tools/vps-bootstrap/README.md#host-lock) `/var/lib/personal-cloud/host.lock`（没有就先建：root、0644、空文件；
+恢复同样会建并持有它），升级助手和安装也各自持有它：
+锁被别人持有时（例如升级助手正在跑）收敛在改动前停下（`CONVERGE_HOST_BUSY`，等对方跑完再跑），锁文件不是 root 的普通文件时
+停下（`HOST_LOCK_INVALID`）。root 的已提交历史里有比 bundle 的 connector 固定版本更新的构建时在改动前停下待审
+（`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`），同一版本另一个摘要也一样（`CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`）；
+没有历史不受限，历史读不了、不是 root 的 0600 文件或不合合同格式时停下（`CONVERGE_CONNECTOR_HISTORY_INVALID`）。
+勘察要改什么、下载和保留原件之前先停 `.path` 并解开两个升级单元的启动上限，换好 connector 才再启动它；这之间才起来的助手看到
+锁被占，回答 `HOST_BUSY` 后退出，收敛最多等它 15 秒，过后仍在跑就在保留任何东西之前停下（`CONVERGE_UPGRADE_HELPER_RUNNING`），
+只照原样启动 `.path`，不在助手底下放回文件；丢掉助手被打断时留下的 pending 运行
 （保留尝试次数）和槽位里的 `cloudflared.previous`、`.cloudflared.download`，另一个槽位留着在跑的候选也停掉。再把 connector 与 K3s 换成
 `platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
 一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），

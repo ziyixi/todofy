@@ -44,7 +44,8 @@ Check: owner: once handoff/host-converge-github.md is done, approve in GitHub th
    - 改动之前就拒绝（主机没变）：`CONVERGE_HOST_BUSY`（升级助手、安装或恢复正持有主机锁：之后再跑）、
      `CONVERGE_UPGRADE_HELPER_RUNNING`（助手 15 s 后仍在跑）、`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED` 与
      `CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`（pin 越过升级桥的已提交历史：要更新的 bundle 或评审）、
-     `CONVERGE_CONNECTOR_HISTORY_INVALID`、`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`、
+     `CONVERGE_CONNECTOR_HISTORY_INVALID`、`HOST_LOCK_INVALID`（锁文件不是 root 的普通文件）、
+     `CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`、
      `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`、`CONVERGE_CLUSTER_UNAVAILABLE`、其他 `CONVERGE_*_REVIEW_REQUIRED`、
      `CONVERGE_MARKER_INVALID`、`RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`。都不手改主机，带着错误码回来修。
 4. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
