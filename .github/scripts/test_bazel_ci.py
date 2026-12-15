@@ -2226,10 +2226,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 calls = temporary / "calls.log"
                 stub = tools / "python3"
                 stub.write_text(
-                    "#!/bin/sh\n"
-                    f'echo "python3 $*" >> "{calls}"\n'
-                    "echo 'synthetic order verdict'\n"
-                    f"exit {code or 0}\n"
+                    f'#!/bin/sh\necho "python3 $*" >> "{calls}"\necho \'synthetic order verdict\'\nexit {code or 0}\n'
                 )
                 stub.chmod(0o755)
                 if code is not None:
