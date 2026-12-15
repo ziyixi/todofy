@@ -7,7 +7,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FREE_QUOTA_RESOURCES } from '../../src/limits.ts';
 import { type HomeView, type OpsView } from '../../src/api-types.ts';
-import { accessClaims, testIssuer, type TestIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { expectValid, NOW, PATHS, startFlows, SYNTHETIC_BINDINGS, type FlowHarness } from './flows.ts';
 
 const ISSUER = SYNTHETIC_BINDINGS.ACCESS_ISSUER ?? '';

@@ -1,18 +1,19 @@
 // The committed production config ../../wrangler.toml, read with the pinned wrangler's own raw-config
 // reader (worker/node_modules). These are the static checks the retired CI config generator made on GitHub
-// variables and on the shape it copied.
+// variables and on the shape it copied; the cases every app checks the same way are
+// tools/cloud-config/tests/wrangler-config-cases.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { CONFIG, INJECTED, generateSecrets } from '../deploy-vars.mjs';
+import {
+  committedConfig,
+  compatibilityDateCase,
+  devSettingsCase,
+  entryCase,
+  productionWorkerCase,
+} from '../../../tools/cloud-config/tests/wrangler-config-cases.mjs';
 
-const APP = new URL('../../', import.meta.url);
-const require = createRequire(new URL('worker/package.json', APP));
-const wrangler = await import(pathToFileURL(require.resolve('wrangler')).href);
-// Plain JSON values (the TOML parser returns null-prototype objects).
-const config = JSON.parse(JSON.stringify(wrangler.experimental_readRawConfig({ config: CONFIG }).rawConfig));
+const { APP, config, values } = await committedConfig(import.meta.url, CONFIG);
 
 const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 // Every key the Worker "home" uses; a new one must be added here on purpose (and checked below).
@@ -34,24 +35,13 @@ const KEYS = [
   'vars',
 ];
 
-test('the top level is the production Worker, with only known keys', () => {
-  assert.deepEqual(Object.keys(config).sort(), [...KEYS].sort());
-  assert.equal(config.name, 'home');
-  assert.equal(config.workers_dev, false);
-  assert.equal(config.preview_urls, false);
+productionWorkerCase({ config, keys: KEYS, name: 'home' });
+
+test('observability is on, with its default logs', () => {
   assert.deepEqual(config.observability, { enabled: true });
 });
 
-test('entry and assets resolve from the dashboard root', () => {
-  assert.equal(config.main, 'worker/src/index.ts');
-  assert.ok(existsSync(new URL(config.main, APP)));
-  assert.deepEqual(config.assets, {
-    directory: 'web/dist',
-    binding: 'ASSETS',
-    run_worker_first: true,
-    not_found_handling: 'single-page-application',
-  });
-});
+entryCase({ APP, config });
 
 test('the Durable Object, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'HOME', class_name: 'HomeState' }] });
@@ -128,49 +118,23 @@ test('injected values, secrets and dev switches are never committed', () => {
     names.filter((name) => name.startsWith('DEV_')),
     [],
   );
-  assert.ok(
-    !readFileSync(CONFIG, 'utf8')
-      .split('\n')
-      .filter((line) => !line.startsWith('#'))
-      .join('\n')
-      .includes('@'),
-  );
+  assert.ok(!values.includes('@'));
 });
 
-test('the dev-only settings (the loopback login bypass, the pinned request clock) can never be deployed', () => {
-  // Every DEV_* setting the Worker reads (worker/src/env.ts): the runtime tests pin time with DEV_NOW.
-  const declared = [
-    ...readFileSync(new URL('worker/src/env.ts', APP), 'utf8').matchAll(/readonly (DEV_[A-Z0-9_]+)\?:/g),
-  ].map(([, name]) => name);
-  assert.deepEqual(declared.sort(), ['DEV_AUTH_BYPASS', 'DEV_NOW']);
-  // Not committed, not added with --var, not uploaded as a secret by deploy/deploy-vars.mjs.
-  const secrets = generateSecrets({
+// The dev-only settings (the loopback login bypass, the pinned request clock) can never be deployed: not committed, not
+// added with --var, not uploaded as a secret by deploy/deploy-vars.mjs.
+devSettingsCase({
+  APP,
+  config,
+  values,
+  INJECTED,
+  secrets: generateSecrets({
     DASHBOARD_ACCESS_OWNER: 'owner@example.com',
     DASHBOARD_ACCESS_OWNER_ALIASES: '',
     DASHBOARD_CSRF_SIGNING_KEY: '0'.repeat(64),
     DASHBOARD_CF_ANALYTICS_TOKEN: 'placeholder-analytics-token-0000000000',
-  });
-  const deployed = [...Object.keys(config.vars), ...INJECTED.map(({ name }) => name), ...Object.keys(secrets)];
-  for (const name of declared) assert.ok(!deployed.includes(name), name);
-  assert.ok(
-    !/\bDEV_[A-Z0-9_]+/.test(
-      readFileSync(CONFIG, 'utf8')
-        .split('\n')
-        .filter((line) => !line.startsWith('#'))
-        .join('\n'),
-    ),
-  );
+  }),
+  declared: ['DEV_AUTH_BYPASS', 'DEV_NOW'],
 });
 
-test('the workerd runtime tests run the committed compatibility date', () => {
-  const harness = readFileSync(new URL('worker/test/runtime/harness.ts', APP), 'utf8');
-  // The harness's Workers run tools/worker-test's shared date unless they name their own.
-  const shared = readFileSync(new URL('../tools/worker-test/worker-test.mts', APP), 'utf8').match(
-    /COMPATIBILITY_DATE = '([^']+)'/,
-  )?.[1];
-  const dates = [...harness.matchAll(/compatibilityDate:\s*(?:'([^']+)'|COMPATIBILITY_DATE\b)/g)].map(
-    ([, date]) => date ?? shared,
-  );
-  assert.ok(dates.length >= 3);
-  for (const date of dates) assert.equal(date, config.compatibility_date);
-});
+compatibilityDateCase({ APP, config, minimum: 3 });

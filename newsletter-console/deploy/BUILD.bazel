@@ -51,6 +51,7 @@ tsx.tsx_test(
         "//newsletter-console/worker/test:runtime_metadata",
         "//tools/cf-guard:toml",
         "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/tests:app_cases",
     ],
 )
 
