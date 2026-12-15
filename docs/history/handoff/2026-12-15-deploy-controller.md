@@ -1,8 +1,9 @@
 # Release from one desired state: the Deploy controller
 
 Branch: claude/project-thread-lzewz1
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: ci, deploy-state
 
 ## Goal
@@ -25,7 +26,7 @@ live: (1) the format and the public Workers, (2) the VPS, (3) the private lane.
   A local read-only fold from 81f5018b over ccdf07ca and e5cc0718 gave 20 units, `due=0` (receipts at or after the
   desired commit), the extension `untracked`.
 
-## Remaining
+## Remaining (carried by the step 1 switch branch)
 
 - After merge: the first `Deploy` run on `main` logs `DEPLOY_DESIRED_INITIALIZED` and publishes `desired.json`; the next
   ones fold one run each, and right after a green CI run `due` should be 0. A `due` there means the fold and CI disagree:
