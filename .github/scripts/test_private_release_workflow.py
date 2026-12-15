@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import private_lane
 from test_private_checkout import run_checkout
 from workflow_sources import evaluate, job_condition, truthy, workflow_data
 
@@ -56,7 +57,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_ci_releases_nothing_private_but_observer_access_and_home_needs_no_private_release(self):
         """The Private lane, after this run succeeds, is the only path that releases the private application: CI's
-        one private-release.yml caller is Observer workload access, and Home's deploy needs no private release."""
+        private-release.yml callers are the cluster-only Observer workload access and Data-plane tunnel secret sync,
+        and Home's deploy needs no private release."""
         self.assertNotIn("private-deploy", self.jobs)
         self.assertEqual(
             [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
@@ -198,6 +200,30 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 with self.subTest(release_required=release, private_pending=pending):
                     self.assertFalse(self.condition("dashboard-deploy"))
 
+    def test_the_lane_waits_for_every_ci_job_that_takes_the_private_release_lock(self):
+        """The lane's admit defers a release while a CI run on main has reached a job that holds or waits for the
+        private-production lock (private_lane.LOCK_JOBS): exactly the names of CI's private-release.yml callers, in the
+        order they run. The second needs the first, so the two never compete for the group's one pending entry."""
+        callers = [job for job in self.jobs.values() if job.get("uses") == "./.github/workflows/private-release.yml"]
+        self.assertEqual(tuple(job["name"] for job in callers), private_lane.LOCK_JOBS)
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        self.assertEqual(publisher["concurrency"], {"group": "private-production", "cancel-in-progress": "false"})
+        tunnel = self.jobs["services-tunnel-secret"]
+        self.assertEqual(set(tunnel["needs"]), {"changes", "gate", "private", "observer-access"})
+        self.context.update(
+            {
+                "needs.changes.outputs.platform_deploy": "true",
+                "needs.changes.result": "success",
+                "needs.gate.result": "success",
+                "needs.private.result": "success",
+            }
+        )
+        self.context["needs.observer-access.result"] = "success"
+        self.assertTrue(self.condition("services-tunnel-secret"))
+        for status in ("failure", "cancelled", "skipped"):
+            self.context["needs.observer-access.result"] = status
+            self.assertFalse(self.condition("services-tunnel-secret"), status)
+
     def test_observer_access_precedes_every_selected_vps_publication(self):
         access = self.jobs["observer-access"]
         self.assertEqual(set(access["needs"]), {"changes", "gate", "private"})
@@ -222,6 +248,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "needs.newsletter-deploy.result": "success",
                 "needs.platform-image.result": "success",
                 "needs.vps-bootstrap-bundle.result": "success",
+                "needs.observer-access.result": "success",
                 "needs.services-tunnel-secret.result": "success",
             }
         )

@@ -20,7 +20,7 @@ locks, deployment ordering and live verification.
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason ([Branch hygiene](branch-hygiene.md#finished-branches)) |
+| [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 
 | I want to | Use |
 | --- | --- |
@@ -241,7 +241,9 @@ Scheduled Personal cloud reconcile runs (and the one after each settled or defer
 private sources with the pinned gitlink (or its newest settled release).
 
 For each selected VPS publication, the observer access job first checks and applies the canonical read-only
-discovery grants through native Actions. The VPS rollout waits for both that job and the Fleet consumer, so a new
+discovery grants through native Actions; then the data-plane tunnel secret sync writes the tunnel's token. Both run
+through Private release, one after the other, so that while a release holds the `private-production` lock neither
+replaces the other as its one pending entry. The VPS rollout waits for both and for the Fleet consumer, so a new
 observer does not arrive before its receiver or access is ready. A refused access plan preserves the running version.
 
 The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
@@ -360,8 +362,8 @@ release_required=<b> attempt=<n>`:
 - `ci_not_green`: the newest completed CI run at the source did not succeed.
 - `busy`: a release is needed while something holds or waits for the private release lock: a Private operations run
   is queued, waiting, pending, requested or in progress, or a CI run in flight on `main` has reached its `Observer
-  workload access` job (listed and not completed). A CI run that has not reached that job does not hold the lane back.
-  It is the only deferral.
+  workload access` or `Data-plane tunnel secret sync` job (listed and not completed; `private_lane.LOCK_JOBS`). A CI
+  run that has not reached those jobs does not hold the lane back. It is the only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
@@ -411,12 +413,11 @@ running, and its deferred deploy stays owed. Once the cause is fixed, a fresh di
 redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 
-**Residual overlap.** `admit` defers only while a CI run on `main` has reached `Observer workload access` (one of the two
-CI jobs that take the private release lock; it does not wait for the other, `Data-plane tunnel secret sync`, which writes
-only the data-plane tunnel's token before a VPS deploy) or a Private operations run is in flight. Any other CI job, a VPS deploy
-included, can run while the lane's private release rolls out; the two are not serialized. A Private operations release
-that lands between `admit` and the lane's release can make the in-lock forward check refuse the lane's older source;
-that run fails `Private lane settled` and the next run settles.
+**Residual overlap.** `admit` defers only while a CI run on `main` has reached one of the two CI jobs that take the
+private release lock (`Observer workload access`, then `Data-plane tunnel secret sync`) or a Private operations run is
+in flight. Any other CI job, a VPS deploy included, can run while the lane's private release rolls out; the two are not
+serialized. A Private operations release that lands between `admit` and the lane's release can make the in-lock
+forward check refuse the lane's older source; that run fails `Private lane settled` and the next run settles.
 
 **Rolling back.** Revert the squash commit that made the lane the only path. The revert brings back CI's own private
 release behind the `PRIVATE_LANE` switch, which keeps the release in the lane while the variable is unset; the

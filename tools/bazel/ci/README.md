@@ -65,7 +65,22 @@ separate runners and share one cache key: heaviest first, each leaf goes to the 
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
 then the lower shard). `metrics.py durations` records both families. Only the first shard to finish saves the cache,
 and the other shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
-step; owner browser profiles are never used.
+step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
+to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
+CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
+by default).
+
+The [new-account drill](../../../.github/workflows/account-drill.yml) runs the tests a synthetic account's rebuild changes
+in these same groups. Its plan job rebuilds the checkout once (`tools/cloud-bootstrap/account_drill.py`), queries the
+affected tests and runs `drill_shards.py plan`: `target_groups` over every queried test, refused (exit 1 with a fixed
+code, the missing labels on stderr) unless the groups hold each queried test exactly once and only groups `run.py`
+knows; then it writes the rebuild as a binary patch (new files included) and `plan.json` with the commit's code tree and
+the digests of the patch and of `changed.txt`, and outputs the matrix, `has_work` and the plan's digest. Each matrix
+job restores its family's action cache from main (never saves one), downloads the plan, and `drill_shards.py apply`
+refuses a plan whose digest is not the plan job's output, another code tree or an unclean checkout, applies the patch
+and requires the checkout's changed list and whole diff to have the plan's digests before `run.py --group <group>
+--keep-going`. An empty plan is `has_work=false`: the matrix jobs are skipped and the drill's gate passes, so Home does
+not report a failure for a rebuild no test reads.
 
 After the group's tests, `run.py` reads their build events and prints, for tests that executed in this run (not
 cached), each bound a test recorded with `tools/workerd-cpu`'s `assertBelow` (`TEST_BOUND`, or `TEST_BOUND_NEAR` from
@@ -127,8 +142,9 @@ the directory and prints only a fixed line or code; the job uploads that file. T
 `ci/failure_logs.py` opens it.
 
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
-retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
-or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,
+retry, paired images, resume and artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
+`graph_test.py` is a separate manual fixture, not part of any check or CI run. It builds a synthetic repository and
+runs real Git, Bazel and Target Determinator over source-only,
 unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation, resume source checks
 and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). Its image
 actions deliberately fail if built, so the resume case also proves that no image action ran. It also covers a

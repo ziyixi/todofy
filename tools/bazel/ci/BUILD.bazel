@@ -26,6 +26,7 @@ py_test(
 test_suite(
     name = "check",
     tests = [
+        ":drill_shards_test",
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
@@ -35,6 +36,23 @@ test_suite(
         ":tests",
     ],
     visibility = ["//visibility:public"],
+)
+
+# The new-account drill's test jobs (`python3 tools/bazel/ci/drill_shards.py`, run by account-drill.yml): the planner's
+# groups over the tests a rebuilt checkout changed, each job proven to test the tree the plan job rebuilt.
+py_library(
+    name = "drill_shards",
+    srcs = ["drill_shards.py"],
+    imports = ["."],
+    deps = [":planner"],
+)
+
+py_test(
+    name = "drill_shards_test",
+    srcs = ["test_drill_shards.py"],
+    legacy_create_init = False,
+    main = "test_drill_shards.py",
+    deps = [":drill_shards"],
 )
 
 # Operator tool (`python3 tools/bazel/ci/metrics.py`); no workflow runs it. It reads only, except that its

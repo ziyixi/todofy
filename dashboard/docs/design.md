@@ -257,8 +257,9 @@ only (worker/src/vault-copy.ts). `capability_unreported` (warning, one per sourc
 `[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
 copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,
 region `capability-reports` of tools/service-catalog/catalog.py): the app's `last_backup_at`, `second_copy_at_ms` and
-`restore_drill_age_hours`, or Storage's counters for what it runs for the app (`vps_backup_age_hours`,
-`vps_copy_age_hours`, `drill_<caller>_age_hours`); a private catalogue adds its apps' rows (`capabilities`, each from
+`restore_drill_age_hours`, or Storage's counters for what it runs for the app (a VPS backup job's
+`vps_backup_age_hours` and `vps_copy_age_hours`, or `kv_backup_age_hours` and `kv_copy_age_hours` for the KV store's,
+and `drill_<caller>_age_hours`); a private catalogue adds its apps' rows (`capabilities`, each from
 one of its own entries whose probe Home reads as an ops-v1 status). Each digest run keeps a clock per declared capability in `state`
 (`capability_watch`): it starts when a fresh status first lacks the evidence and stops when one reports it, and a status
 older than an hour neither starts nor stops it, so a new declaration or a Home release waits a whole deadline before its
@@ -410,6 +411,11 @@ etag without changing sequence. Cursor zero establishes a baseline/head. Later r
 occurrences above the saved sequence, at most 256 in sequence order; a cursor ahead of the head is invalid. This is
 not an event history: a short-lived condition recovered between reads is not replayed. Missing control capacity and
 stale evidence remain explicit.
+
+`HomeApi.readAppStatus({entry})` answers one entry's card of the ops view (`AppDetail`): its last status attempt and
+last successful ops-v1 answer with every counter, mode, signal and guard, which readHome's entries reduce to a level
+and one metric. `app` is null for an id Home reads no status for, and `entries` lists the ids it does. It reads the
+stored statuses only and calls no app.
 
 ## 10. Checks and release
 

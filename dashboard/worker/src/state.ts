@@ -73,13 +73,21 @@ import { pruneGuardrails } from './guardrails/conditions.ts';
 import { OpsCalls, type OpsMethod, type OpsRole } from './ops-calls.ts';
 import type { HomeAnswer, HomeDecision } from './ops-home.ts';
 import { POLICY_MISSING } from './ops-policy.ts';
-import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import type {
+  ReadAppStatusResponse,
+  ReadHomeResponse,
+  ReadUsageResponse,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import {
   AddUsageWindowResponseSchema,
   EndUsageWindowResponseSchema,
   UsageHistorySchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
+import {
+  ReadAppStatusResponseSchema,
+  ReadHomeResponseSchema,
+  ReadUsageResponseSchema,
+} from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { AttentionItem } from './api-types.ts';
@@ -88,7 +96,7 @@ import { viewBodyBudget } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull, utcDay } from './time.ts';
 import { forecastsView, windowValid, windowView, type QuotaLine, type WindowAsk } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
-import { serializeView } from './views.ts';
+import { appDetails, serializeView } from './views.ts';
 
 export {
   GUARD_APPS,
@@ -185,6 +193,21 @@ export class HomeState extends HomeTick {
         control_unavailable_count: home.attention.control_unavailable_count ?? 0,
       };
       return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
+    });
+  }
+
+  /** Private MCP read: one entry's last stored status, as the ops view shows it (no app call); app null if none. */
+  readAppStatus(entry: string, at: number | null = null): Promise<ReadAppStatusResponse> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      const apps = appDetails(this.statusDocs(), this.registry);
+      const response: ReadAppStatusResponse = {
+        generated_at: iso(at ?? Date.now()),
+        build: buildSha(this.env),
+        app: apps.find((app) => app.entry === entry) ?? null,
+        entries: apps.map((app) => app.entry),
+      };
+      return toWire(ReadAppStatusResponseSchema, fromWire(ReadAppStatusResponseSchema, response).message);
     });
   }
 
