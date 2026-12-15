@@ -36,6 +36,7 @@ class CollectorInventoryTests(unittest.TestCase):
                     **{
                         "kube": lambda env, kubelet_versions=None: {"state": "unknown"},
                         "host_components": lambda versions, connector: None,
+                        "host_converge_status": lambda: None,
                         **overrides,
                     },
                     resource_percentages=lambda: (None, None),
@@ -110,6 +111,29 @@ class CollectorInventoryTests(unittest.TestCase):
             raise OSError("synthetic")
 
         self.assertNotIn("host_components", self.observe(host_components=failing))
+
+    def test_host_converge_reaches_the_report_and_failures_leave_heartbeat_intact(self):
+        observation = {
+            "armed": True,
+            "agent": {
+                "state": "converged",
+                "code": "CONVERGED",
+                "request_id": "11111111-1111-4111-8111-111111111111",
+                "source_sha": "a" * 40,
+                "epoch": 1,
+                "sequence": 42,
+                "retry_streak": 0,
+                "update_time": "2026-12-15T00:00:00Z",
+            },
+        }
+        report = self.observe(host_converge_status=lambda: observation)
+        self.assertEqual(report["host_converge"], observation)
+        self.assertNotIn("host_converge", self.observe())
+
+        def failing():
+            raise OSError("synthetic")
+
+        self.assertNotIn("host_converge", self.observe(host_converge_status=failing))
 
     def test_legacy_report_without_inventory_still_decodes(self):
         path = Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/healthy.json"

@@ -1,6 +1,7 @@
 import { HostReportSchema } from '@ziyixi/proto/fleet/telemetry/v1/host_report_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HostReport, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
+import { hostConvergeCodes } from './host-converge.ts';
 import { validMetrics } from './metrics.ts';
 import { releaseReady, validRuntime } from './runtime.ts';
 
@@ -112,6 +113,7 @@ export function reportCodes(report: Report): string[] {
     ...resourceCodes(report),
     ...runtimeCodes(report),
     ...workloadCodes(report),
+    ...hostConvergeCodes(report.host_converge),
   ].sort();
 }
 

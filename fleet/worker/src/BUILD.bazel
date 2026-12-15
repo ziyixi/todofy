@@ -24,6 +24,7 @@ copied_source_files(
     srcs = [
         "env.ts",
         "health.ts",
+        "host-converge.ts",
         "http.ts",
         "index.ts",
         "metrics.ts",
@@ -74,9 +75,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "host-converge",
+    srcs = [":host-converge.ts"],
+    deps = ["//proto/fleet/telemetry/v1:ts"],
+)
+
+ts_source_library(
     name = "report",
     srcs = [":report.ts"],
     deps = [
+        ":host-converge",
         ":metrics",
         ":runtime",
         "//proto/fleet/telemetry/v1:ts",
@@ -100,6 +108,7 @@ ts_source_library(
     name = "health",
     srcs = [":health.ts"],
     deps = [
+        ":host-converge",
         ":newsletter-config",
         ":report",
         ":runtime",
@@ -186,6 +195,7 @@ js_library(
     name = "lib",
     deps = [
         ":health",
+        ":host-converge",
         ":http",
         ":index",
         ":metrics",

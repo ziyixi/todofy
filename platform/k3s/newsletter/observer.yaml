@@ -135,6 +135,9 @@ spec:
                 - name: connector
                   mountPath: /host-connector
                   readOnly: true
+                - name: host-converge
+                  mountPath: /host-converge
+                  readOnly: true
           volumes:
             - name: state
               persistentVolumeClaim:
@@ -168,6 +171,11 @@ spec:
               hostPath:
                 path: /usr/local/libexec/personal-cloud
                 type: Directory
+            # Host converge's parent directory (contracts/host-converge-v1), read-only; observer reads status/ only.
+            - name: host-converge
+              hostPath:
+                path: /var/lib/personal-cloud/host-converge
+                type: DirectoryOrCreate
             - name: systemd-snapshot
               emptyDir:
                 medium: Memory

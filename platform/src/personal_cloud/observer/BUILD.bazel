@@ -33,6 +33,7 @@ py_library(
     deps = [
         ":discovery",
         ":host_components",
+        ":host_converge",
         ":metrics",
         ":newsletter_outcomes",
         ":package",
@@ -64,6 +65,17 @@ py_library(
     srcs = ["host_components.py"],
     imports = ["../.."],
     deps = [":package"],
+)
+
+py_library(
+    name = "host_converge",
+    srcs = ["host_converge.py"],
+    imports = ["../.."],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/deployment:host_files",
+        "//platform/src/personal_cloud/deployment:host_protocol",
+    ],
 )
 
 py_library(
@@ -154,6 +166,7 @@ py_library(
         ":collector",
         ":discovery",
         ":host_components",
+        ":host_converge",
         ":metrics",
         ":newsletter_outcomes",
         ":package",

@@ -1404,6 +1404,244 @@
         },
         "additionalProperties": false
       }
+    },
+    "host_converge": {
+      "description": "Host converge agent status read from root's status directory; absent from older observers or when unmounted.",
+      "type": "object",
+      "required": [
+        "armed"
+      ],
+      "properties": {
+        "armed": {
+          "description": "Whether root's marker `status/protocol` (`host-converge-v1\\n`) is present.",
+          "type": "boolean"
+        },
+        "agent": {
+          "description": "Root's latest converge answer (`status/status.json`), without its echo nonce; absent before the first run.",
+          "type": "object",
+          "required": [
+            "state",
+            "retry_streak",
+            "update_time"
+          ],
+          "properties": {
+            "state": {
+              "description": "Root's state for the request it names.",
+              "enum": [
+                "received",
+                "echoing",
+                "converging",
+                "confirming",
+                "converged",
+                "already_converged",
+                "rolled_back",
+                "refused",
+                "failed"
+              ]
+            },
+            "code": {
+              "description": "The answer's code, absent in the intermediate states.",
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63})$(?!\\n)"
+            },
+            "detail": {
+              "description": "A fixed check name or converge's code.",
+              "type": "string",
+              "pattern": "^(?:[A-Za-z0-9_]{1,64})$(?!\\n)"
+            },
+            "lockout": {
+              "description": "The lockout that makes root answer HOST_REVIEW_REQUIRED until an arm.",
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63})$(?!\\n)"
+            },
+            "request_id": {
+              "description": "The request the answer is for; absent when root answered before it read one (received, HOST_BUSY, a request it could not read).",
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$(?!\\n)"
+            },
+            "target": {
+              "description": "The target T the request asked for.",
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
+            },
+            "source_sha": {
+              "description": "The intent's source commit.",
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40})$(?!\\n)"
+            },
+            "epoch": {
+              "description": "The intent's epoch, absent when root names none. A value above 2^31 - 1, which no host reaches, makes the whole status unreadable here.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "sequence": {
+              "description": "The intent's sequence on main's first-parent chain, absent when root names none.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "retry_streak": {
+              "description": "How often in a row the same retryable code answered this intent.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "update_time": {
+              "description": "When root wrote the answer (a replay keeps the stored answer's time).",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "arm": {
+          "description": "Root's latest arm report (`status/arm.json`); absent before the first arm.",
+          "type": "object",
+          "required": [
+            "mode",
+            "epoch",
+            "sequence",
+            "source_sha",
+            "floor_epoch",
+            "floor_sequence",
+            "update_time"
+          ],
+          "properties": {
+            "mode": {
+              "description": "Whether this was the host's first arm or a repair arm.",
+              "enum": [
+                "first",
+                "repair"
+              ]
+            },
+            "epoch": {
+              "description": "Bundle trust policy epoch.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "sequence": {
+              "description": "Bundle sequence on main's first-parent chain.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "source_sha": {
+              "description": "Bundle source commit.",
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40})$(?!\\n)"
+            },
+            "floor_epoch": {
+              "description": "Effective floor epoch after arming.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "floor_sequence": {
+              "description": "Effective floor sequence after arming.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "cleared": {
+              "description": "Lockout codes cleared by this arm, if any.",
+              "type": "array",
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "CONVERGE_ROLLBACK_INCOMPLETE",
+                  "HOST_STATE_INVALID",
+                  "STAGE_MISSING"
+                ]
+              }
+            },
+            "unverified": {
+              "description": "Configuration fields that could not be verified on the host.",
+              "type": "array",
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[a-z_]{1,32})$(?!\\n)"
+              }
+            },
+            "update_time": {
+              "description": "When root wrote the arm report.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "arm_refusal": {
+          "description": "Root's latest refused arm report (`status/arm-refusal.json`); absent when no arm refusal is recorded.",
+          "type": "object",
+          "required": [
+            "code",
+            "sequence",
+            "source_sha",
+            "update_time"
+          ],
+          "properties": {
+            "code": {
+              "description": "Fixed arm refusal code.",
+              "enum": [
+                "ARM_BASELINE_UNKNOWN",
+                "ARM_BOOTSTRAP_STATE_INVALID",
+                "ARM_COMPLETION_MARKER_INVALID",
+                "ARM_CONFIG_MISMATCH",
+                "ARM_CONVERGE_STATE_PRESENT",
+                "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
+                "ARM_NODE_MISMATCH",
+                "ARM_OS_UNSUPPORTED"
+              ]
+            },
+            "sequence": {
+              "description": "Bundle sequence that was refused.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "source_sha": {
+              "description": "Bundle source commit that was refused.",
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40})$(?!\\n)"
+            },
+            "refused": {
+              "description": "Refused host files (categories and public digests only).",
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "category"
+                ],
+                "properties": {
+                  "category": {
+                    "description": "Fixed host file category.",
+                    "enum": [
+                      "agent_binary",
+                      "connector_copy",
+                      "k3s_binary",
+                      "k3s_config",
+                      "k3s_unit",
+                      "legacy_unit",
+                      "observer_profile",
+                      "slot_unit",
+                      "upgrade_path_unit",
+                      "upgrade_service_unit"
+                    ]
+                  },
+                  "sha256": {
+                    "description": "SHA-256 for public rendered/pinned files; omitted when private or unreadable.",
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "update_time": {
+              "description": "When root wrote the refusal report.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

@@ -7,6 +7,7 @@ package(default_visibility = ["//fleet:__subpackages__"])
 
 COMMON_TEST_DEPS = [
     "//fleet/worker/src:health",
+    "//fleet/worker/src:host-converge",
     "//fleet/worker/src:report",
     "//contracts:fleet-report-v1/fixtures/healthy.json_data",
 ]
@@ -29,6 +30,7 @@ copied_source_files(
     srcs = [
         "cloudflare-workers.ts",
         "failed-jobs.test.ts",
+        "host-converge.test.ts",
         "metrics.test.ts",
         "report.test.ts",
         "state-http.test.ts",
@@ -70,9 +72,34 @@ proto_vitest_test(
     deps = [
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
         "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
+        "//fleet/worker/src:host-converge",
         "//fleet/worker/src:metrics",
         "//fleet/worker/src:report",
         "//proto/fleet/telemetry/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "host_converge_test",
+    config = "//fleet/worker:test_config",
+    data = [
+        "//fleet/worker:node_modules/vitest",
+        "//fleet/worker:package_json",
+    ],
+    project = "fleet/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":host-converge.test.ts"],
+    deps = COMMON_TEST_DEPS + [
+        "//contracts:fleet-report-v1/fixtures/host_converge.json_data",
+        "//fleet/worker/src:metrics",
+        "//fleet/worker/src:newsletter-config",
+        "//fleet/worker/src:runtime",
+        "//fleet/worker/src:status-apps",
+        "//proto/fleet/telemetry/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/platform/runtime/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 

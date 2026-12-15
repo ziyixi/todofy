@@ -145,6 +145,22 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
     'k3s 落后时，在 owner 的 VPS bootstrap 会话里用当前接受发布的 bundle 运行一次收敛（tools/vps-bootstrap 的 converge.py）；connector 落后时，已收敛到升级桥的主机由下一次 VPS 发布换上，没换上（被拒或回滚）或还没收敛到升级桥时同样运行收敛。Fleet 不自动升级；观察器下一轮报告会清掉这条提示。',
   ),
+  host_converge_locked: guide(
+    'VPS 主机收敛代理进入锁定或宿主配置无效状态，后续收敛请求都会被拒绝。',
+    '打开服务器页面查看宿主组件与收敛区域的锁定码，核查后再通过 Private administration 的 host-arm 恢复；无需登录 VPS。',
+  ),
+  host_converge_failed: guide(
+    'VPS 主机收敛最近一次执行回滚或被拒绝，主机组件未收敛到目标状态。',
+    '打开服务器页面查看宿主组件与收敛区域的状态码与详情，并检查 GitHub Actions 的 VPS host converge 日志。',
+  ),
+  host_converge_blocked: guide(
+    'VPS 主机收敛因可重试原因连续受阻至少 3 次。',
+    '打开服务器页面查看宿主组件与收敛区域的状态码与连续重试次数，并检查 GitHub Actions 的 VPS host converge 日志。',
+  ),
+  host_arm_refused: guide(
+    'Private administration 的 host-arm 启用检查被拒绝，主机收敛代理尚未到位。',
+    '打开服务器页面查看启用被拒的代码与文件类别，核查后修正基线或配置再重新派发 host-arm。',
+  ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
     '打开服务器的工作负载表，按应用找到等待镜像的那一行，再按该应用的恢复手册重新发布一次。',
