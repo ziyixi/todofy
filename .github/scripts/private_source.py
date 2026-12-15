@@ -36,6 +36,10 @@ ATTEMPTS = 3
 RETRY_SECONDS = (2, 5)
 TIMEOUT_SECONDS = 20
 MAX_BYTES = 4_000_000
+# A comparison's second page of one commit keeps `status` without the changed files: GitHub lists up to 300 of them,
+# with their patches, only on the first page, which grows with every busy commit (1.09 MB for 11 on 2026-12-15, when
+# the private release's 1 MB reader failed on it). tools/cloud-release and tools/deploy-state read the same page.
+COMPARE_STATUS_PAGE = "?per_page=1&page=2"
 
 UNRELEASED = "PRIVATE_SOURCE_UNRELEASED"
 UNAVAILABLE = "PRIVATE_SOURCE_UNAVAILABLE"
@@ -151,7 +155,7 @@ def _succeeded(api: Api, base: str, identifier: int) -> bool:
 
 def _contains(api: Api, base: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
-    comparison = api(f"{base}/compare/{older}...{newer}?per_page=1")
+    comparison = api(f"{base}/compare/{older}...{newer}" + COMPARE_STATUS_PAGE)
     status = comparison.get("status") if isinstance(comparison, dict) else None
     if status not in ("ahead", "identical", "behind", "diverged"):
         raise Refused(UNAVAILABLE)
