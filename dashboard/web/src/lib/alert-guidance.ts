@@ -75,7 +75,6 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_account_drill_failed: ACTIONS_RUN_FAILED,
   actions_code_backup_failed: ACTIONS_RUN_FAILED,
   actions_infra_auto_apply_failed: ACTIONS_RUN_FAILED,
-  actions_deploy_failed: ACTIONS_RUN_FAILED,
   actions_deploy_state_failed: ACTIONS_RUN_FAILED,
   actions_secrets_sync_failed: ACTIONS_RUN_FAILED,
   actions_workflow_disabled: guide(

@@ -3,8 +3,8 @@
  * this repository's `deploy-state` branch (tools/deploy-state; docs/ci-cd.md "Desired and observed state"), read
  * through GitHub's REST API with the same optional read-only GITHUB_ACTIONS_TOKEN as github-actions.ts (the repository is
  * public, so reading its trees and blobs needs no further permission). Information only: the 发布 page shows it
- * (releases-view.ts); nothing is reported from it, since a failed release already fails its Deploy run
- * (actions_deploy_failed) and the ledger's own failures are actions_deploy_state_failed.
+ * (releases-view.ts); nothing is reported from it, since a failed release already fails its CI run (actions_ci_failed)
+ * and the ledger's own failures are actions_deploy_state_failed.
  *
  * - Cost: at most RELEASES_CALLS_PER_TICK (one) request per tick: a ledger file the branch's tree lists under a blob
  *   not read yet (checks.json first), else the branch's tree once its last read is LEDGER_READ_INTERVAL_MS old. A

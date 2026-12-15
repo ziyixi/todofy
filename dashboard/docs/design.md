@@ -138,7 +138,7 @@ cancelled, skipped or other undecided run is passed over, and so is a page whose
 one kept: that run is being re-run, which keeps its id but leaves the completed runs until it ends.
 
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
-(`actions_ci_failed`, `actions_deploy_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
+(`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
 `actions_account_drill_failed`, `actions_code_backup_failed`, `actions_infra_auto_apply_failed`,
 `actions_deploy_state_failed`, `actions_secrets_sync_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
@@ -218,8 +218,8 @@ from the run links (never the links), times, conclusion, state and verdict codes
 values (a word, a number or an instant; a key's digest is not kept): never a URL or other text. A missing branch (404) is
 kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
 
-It is information, never a warning: no item comes from it (a failed release fails its Deploy run, `actions_deploy_failed`,
-and the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
+It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
+the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
 newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
 failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it

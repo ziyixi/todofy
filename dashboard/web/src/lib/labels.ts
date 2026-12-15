@@ -267,8 +267,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // Page only (info): CANARY_ENABLED=false.
   canary_disabled: '金丝雀已关闭',
   tick_stale: '定时检查已停止',
-  actions_ci_failed: 'main 上的 CI 失败',
-  actions_deploy_failed: 'main 上的发布（Deploy）失败',
+  actions_ci_failed: 'main 上的 CI 与发布失败',
   actions_reconcile_failed: 'main 上的每日核对失败',
   actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
   actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
