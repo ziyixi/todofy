@@ -133,6 +133,16 @@ cache and part keys (`_sec_clock` joins each group's operator hash), so nothing 
 `clocks.sec_public_instants(accepted, filing_dates=None)` is the vectorized public instant; any other value is
 `RECIPE_INVALID_SEC_CLOCK`.
 
+### 2.11.0 pandas 3
+
+The SDK requires pandas 3.1 or later. pandas 3 stores text in a `str` column whose missing value is NaN, where pandas 2
+kept objects holding None: family reads and feature frames now return text columns as `str`, and a fundamental
+feature's text columns (status, raw value, provenance) are `str` even when every row is missing, so their dtype no
+longer depends on the data. Datetime columns stay in nanoseconds (pandas 3 would infer seconds or microseconds from
+the values). Cached anchors keep `asset_id` as objects, as materialization builds them. Values, recipes and operator
+hashes are unchanged. Code that walks cells (`value is None`, `isinstance(value, str)`) should test
+`pd.isna(value)`; `research_datasets.cells.object_cells(column)` gives a missing text cell back as None.
+
 ### 2.9.0 return panels, residual labels and causal splits
 
 Everything below is opt-in. The default recipe, its SHA-256, prebuilt bundle files, the server bundle's column sets,

@@ -2,7 +2,6 @@
 @import './focus.css';
 @import './planning-board.css';
 @import './weekly-goals.css';
-@import './dependencies.css';
 @import './mail-categories.css';
 
 .plus-root.plus-root-plan {
@@ -158,22 +157,12 @@
   color: var(--plus-muted);
   font-size: 12px;
 }
-.plus-section-title {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 27px 0 7px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--plus-line);
-}
-.plus-section-title > span,
 .plus-disclosure > span {
   color: var(--plus-muted);
   font-size: 12px;
   font-weight: 400;
 }
-.plus-task-list,
-.plus-steps {
+.plus-task-list {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -249,37 +238,6 @@
   color: var(--plus-text);
   text-decoration: underline;
 }
-.plus-dialog {
-  border: 1px solid var(--plus-line);
-  border-radius: 10px;
-  background: var(--plus-bg);
-  color: var(--plus-text);
-  padding: 0;
-  width: min(650px, calc(100vw - 40px));
-  max-height: 85vh;
-  box-shadow: var(--plus-shadow-3);
-}
-.plus-dialog::backdrop {
-  background: var(--plus-overlay, var(--pc-shade-55));
-}
-.plus-task-editor {
-  padding: 25px 28px;
-}
-.plus-editor-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  justify-content: space-between;
-}
-.plus-editor-header h2 {
-  font-size: 20px;
-  line-height: 1.4;
-  letter-spacing: -0.2px;
-}
-.plus-native-note {
-  margin: 12px 0 21px;
-  line-height: 1.8;
-}
 .plus-text-button {
   display: inline-flex;
   gap: 5px;
@@ -294,21 +252,6 @@
 .plus-text-button:hover {
   text-decoration: underline;
 }
-.plus-editor-planning,
-.plus-deadline-fields {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-/* In a narrow editor the buttons keep one line and move under the fields instead. */
-.plus-deadline-fields {
-  flex-wrap: wrap;
-}
-.plus-editor-planning > .pc-form-row,
-.plus-deadline-fields > .pc-form-row {
-  flex: 1;
-  min-width: 0;
-}
 .plus-button {
   height: var(--td-ui-button-normal-height, 32px);
   border-radius: 5px;
@@ -316,17 +259,6 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-}
-.plus-deadline-fields .plus-button {
-  white-space: nowrap;
-}
-.plus-task-editor label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--plus-muted);
-  font-size: 12px;
-  flex: 1;
 }
 .plus-root input,
 .plus-root textarea {
@@ -342,12 +274,6 @@
   height: var(--td-ui-button-normal-height, 32px);
   padding-block: 0;
 }
-.plus-task-editor textarea {
-  width: 100%;
-  resize: vertical;
-  margin-top: 12px;
-  font-size: 13px;
-}
 .plus-root .plus-button,
 .plus-mail-categories .plus-button {
   padding: 0 11px;
@@ -361,43 +287,6 @@
   color: var(--plus-on-accent);
   border-color: var(--plus-accent-fill);
 }
-.plus-steps li {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--plus-line);
-}
-.plus-child-title {
-  flex: 1;
-  text-align: left;
-  padding: 0;
-}
-.plus-root .plus-child-title {
-  font-size: 13px;
-}
-.plus-steps .plus-muted {
-  font-size: 12px;
-}
-.plus-estimate-presets {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  margin: 8px 0;
-  color: var(--plus-muted);
-  flex-wrap: wrap;
-  font-size: 12px;
-}
-.plus-estimate-presets button {
-  border: 1px solid var(--plus-line);
-  border-radius: 5px;
-  padding: 3px 6px;
-  font-size: 12px;
-}
-.plus-estimate-presets button.selected {
-  border-color: var(--plus-accent);
-  color: var(--plus-accent);
-}
 .plus-custom-minutes {
   width: 62px;
 }
@@ -408,37 +297,8 @@
 .plus-custom-minutes[aria-invalid='true'] {
   border-color: var(--plus-danger);
 }
-/* A Step's panel (StepEditor): the note line, its parents, then the one row of time choices. While
-   a choice saves, the presets only stop answering; the pressed one already shows it. */
-.plus-step-editor .plus-native-note {
-  margin-bottom: 10px;
-}
-.plus-step-editor .plus-task-breadcrumb {
-  margin-bottom: 14px;
-}
-.plus-step-delete-actions {
-  margin-top: 20px;
-}
-.plus-step-delete-confirm {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.plus-step-delete-confirm > span {
-  flex: 1 1 auto;
-  font-size: 13px;
-}
 .plus-root .plus-step-delete {
   color: var(--plus-danger);
-}
-.plus-estimate-presets button[aria-disabled='true'] {
-  cursor: default;
-}
-.plus-editor-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin: 12px 0;
 }
 /* Todoist's checkbox: the priority's ring with a light tint, plain grey for P4. */
 .plus-checkbox {
@@ -607,10 +467,6 @@
   flex: none;
   color: var(--plus-muted);
 }
-.plus-editor-header h2 .plus-pending-mark {
-  margin-left: 8px;
-  vertical-align: middle;
-}
 /* The dimmed card still shows that it waits. */
 @media (prefers-reduced-motion: reduce) {
   .plus-pending-mark {
@@ -681,9 +537,6 @@
   }
   .plus-subtitle > span {
     display: none;
-  }
-  .plus-task-editor {
-    padding: 20px;
   }
 }
 

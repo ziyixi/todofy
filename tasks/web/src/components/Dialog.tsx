@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { X } from 'lucide-react';
 import { isPhone } from '../phone';
 
 /** How far a sheet's header must be pulled down before a release closes it. */
 export const SHEET_DISMISS = 110;
+/** How long after opening a press that continues a double click still belongs to the click that opened it. */
+const DOUBLE_CLICK_MS = 600;
 
 // feature: phone.details-sheet
 /**
@@ -64,10 +66,22 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const drag = useSheetDrag(onClose);
+  const openedAt = useRef(0);
+  /**
+   * A double click whose first click opened the dialog (a Plan or Focus title) lands its second press and click on
+   * the dialog: on the backdrop it would close it, on a control it would write. Those are swallowed.
+   */
+  const swallowSecondClick = (event: MouseEvent) => {
+    if (event.detail > 1 && performance.now() - openedAt.current < DOUBLE_CLICK_MS) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
   useEffect(() => {
     // Closing returns focus to whatever opened the dialog, so the keyboard keeps its place.
     const opener = document.activeElement;
     ref.current?.showModal();
+    openedAt.current = performance.now();
     const dialog = ref.current;
     dialog?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
@@ -82,6 +96,8 @@ export function Dialog({
       className={`dialog ${className}`}
       aria-label={title}
       onCancel={onClose}
+      onClickCapture={swallowSecondClick}
+      onMouseDownCapture={swallowSecondClick}
       onKeyDownCapture={(event) => {
         // Escape dismisses the popup first, without cancelling its native parent dialog.
         if (

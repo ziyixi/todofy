@@ -3,7 +3,7 @@
 
   "date.panel": {"web": "21f1fbcd4a31bc2f", "mac": "c80b10c555553ec9"},
 
-  "focus": {"web": "68af3788c8eec7c0", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: the session card above the day (ring, clock, In focus, the step's task, Pause, Done, Stop) and the glass timer bar on every page with Open Focus; the web keeps the bar on Focus for its mini timer window toggle"},
+  "focus": {"web": "0f07e9ec1beff8f3", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
   "goals": {"web": "6c0a2ed6febd3f7b", "mac": "5afd6d80bd21a4ea"},
 
@@ -15,13 +15,13 @@
 
   "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
 
-  "plan": {"web": "4fe8406f0185ab2a", "mac": "18f66c30fe0cd3df"},
+  "plan": {"web": "d2392a3fe20b26a7", "mac": "33dbb1f7cdd67bf3"},
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
-  "shell": {"web": "13611ce3dc7a8147", "mac": "406e5acc24a90865"},
+  "shell": {"web": "e0e4942ac1d5b268", "mac": "406e5acc24a90865", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
-  "task.details": {"web": "9a5b6c529a87293f", "mac": "f306292e1beab494"},
+  "task.details": {"web": "e8eed6f267c854a5", "mac": "f306292e1beab494", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
   "task.menu": {"web": "ec891a00242df8da", "mac": "010389f09ed5ba46", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"}
 }

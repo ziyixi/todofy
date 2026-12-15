@@ -122,8 +122,6 @@ web = [
   "tasks/web/src/components/property-pickers.css",
   "tasks/web/src/components/label-picker.css",
   "tasks/web/src/components/goal-picker.css",
-  "packages/planning-ui/src/ExecutionFields.tsx",
-  "packages/planning-ui/src/execution-fields.css",
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Views/TaskEditor.swift",
@@ -291,10 +289,7 @@ web = [
   "packages/planning-ui/src/QuickTasks.tsx",
   "packages/planning-ui/src/AddStep.tsx",
   "packages/planning-ui/src/WeeklyReview.tsx",
-  "packages/planning-ui/src/TaskEditor.tsx",
-  "packages/planning-ui/src/StepEditor.tsx",
-  "packages/planning-ui/src/TaskBreadcrumb.tsx",
-  "packages/planning-ui/src/TaskDependencies.tsx",
+  "packages/planning-ui/src/LeadSelect.tsx",
   "packages/planning-ui/src/CompleteTaskButton.tsx",
   "packages/planning-ui/src/FullTitle.tsx",
   "packages/planning-ui/src/StatusMarks.tsx",
@@ -304,7 +299,6 @@ web = [
   "packages/planning-ui/src/review-board.css",
   "packages/planning-ui/src/weekly-goals.css",
   "packages/planning-ui/src/weekly-review.css",
-  "packages/planning-ui/src/dependencies.css",
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Planning/PlanPage.swift",

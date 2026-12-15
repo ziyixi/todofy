@@ -72,16 +72,17 @@ export interface CopyWarning {
  * second_copy_failed (its code counted) while the last job failed and none completed since; the warning
  * second_copy_missing (`copy_missing`) while the last check of a complete copy found files gone; and the warning
  * second_copy_stale when the backup the newest complete copy holds completed more than `staleMs` ago (`age_seconds`),
- * or there is none `staleMs` after the copy found its binding (`has_copy` 0). Nothing when not configured.
+ * or there is none `staleMs` after the copy found its binding (`has_copy` 0). Nothing when not configured, nor without
+ * facts (null or undefined: the app read none).
  */
 export function copyOps(
-  facts: CopyFacts,
+  facts: CopyFacts | null | undefined,
   now: number,
   staleMs: number,
 ): { counters: Record<string, number>; warnings: CopyWarning[] } {
   const counters: Record<string, number> = {};
   const warnings: CopyWarning[] = [];
-  if (facts.status === 'not_configured') return { counters, warnings };
+  if (facts === null || facts === undefined || facts.status === 'not_configured') return { counters, warnings };
   if (facts.copied_at !== null && facts.backup_at !== null) {
     counters.second_copy_at_ms = facts.copied_at;
     counters.second_copy_backup_at_ms = facts.backup_at;
@@ -100,4 +101,30 @@ export function copyOps(
     });
   }
   return { counters, warnings };
+}
+
+/** One of copyOps' warnings as an ops-v1 signal, with the app's own `severity` (its ops-v1 WARNING). */
+export interface CopySignal<S> {
+  readonly code: CopyWarning['code'];
+  readonly severity: S;
+  readonly metrics: Record<string, number>;
+}
+
+/**
+ * copyOps for an app's ops-v1 status: its counters, and each warning as a signal of `severity` (the app passes its
+ * proto's WARNING, so this package needs no proto). Nothing without facts or when not configured.
+ */
+export function copySignals<S>(
+  facts: CopyFacts | null | undefined,
+  now: number,
+  staleMs: number,
+  severity: S,
+): { counters: Record<string, number>; signals: CopySignal<S>[] } {
+  const { counters, warnings } = copyOps(facts, now, staleMs);
+  return { counters, signals: warnings.map((warning) => ({ code: warning.code, severity, metrics: warning.metrics })) };
+}
+
+/** Whether copyOps warns second_copy_stale at `now`: what an app's backup status says of its copy. */
+export function copyStale(facts: CopyFacts, now: number, staleMs: number): boolean {
+  return copyOps(facts, now, staleMs).warnings.some((warning) => warning.code === 'second_copy_stale');
 }

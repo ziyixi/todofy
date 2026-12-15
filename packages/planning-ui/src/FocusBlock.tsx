@@ -149,7 +149,7 @@ function CardTop(props: CardProps) {
   const { status } = cardStatus(props);
   let heading = <span className="plus-focus-title">{title}</span>;
   if (mode === 'done')
-    // The planning panel needs an open task; Tasks' own dialog can reopen this one.
+    // A done step Plan no longer lists still opens in Tasks' details, by its ID.
     heading = (
       <button className="plus-focus-title" onClick={() => onOpenTask?.(taskId)}>
         {title}

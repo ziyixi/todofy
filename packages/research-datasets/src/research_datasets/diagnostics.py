@@ -101,8 +101,8 @@ def _mean_cross_sectional_rank_ic(
             continue
         rx = pd.Series(xv).rank(method="average").to_numpy(dtype=np.float64)
         ry = pd.Series(yv).rank(method="average").to_numpy(dtype=np.float64)
-        rx -= rx.mean()
-        ry -= ry.mean()
+        rx = rx - rx.mean()
+        ry = ry - ry.mean()
         denom = math.sqrt(float(np.dot(rx, rx) * np.dot(ry, ry)))
         if denom > 1e-12:
             ics.append(float(np.dot(rx, ry)) / denom)

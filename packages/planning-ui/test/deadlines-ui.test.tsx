@@ -1,27 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { FocusView } from '../src/FocusView';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
-import { TaskEditor } from '../src/TaskEditor';
 import { addDays } from '../src/domain';
 import { createPrototype } from './fixture';
 import type { PlanningTask, PlusActions, PlusData, View } from '../src/model';
-import { dayLabel } from '@ziyixi/ui-kit';
-import { choose, optionsOf, pickDay, shown } from './setup';
 
 // The fixture's today is Tuesday 2026-10-13.
 const TODAY = '2026-10-13';
 const on = (days: number) => addDays(TODAY, days);
-/** The editor's Planning options by stage. */
-const STAGE_LABELS: Record<string, string> = {
-  none: 'No plan',
-  quarterly: 'This quarter',
-  monthly: 'This month',
-  weekly: 'If there’s room this week',
-  committed: 'Committed',
-};
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse(`${TODAY}T12:00:00Z`), toFake: ['Date'] });
 });
@@ -481,113 +470,6 @@ it('takes the line to Parked when only staged tasks are ready', async () => {
   expect(cards('Committed')).toContain('Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority');
 });
 
-it('says where a deadline stands in task details without manual progress controls', async () => {
-  const actions = createPrototype();
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation((task) => Promise.resolve(task));
-  const { data } = await setup(undefined, actions);
-  const visa = data.plan.tasks.find((task) => task.id === 'visa')!;
-  const run = vi.fn(async (operation: () => Promise<unknown>) => {
-    await operation();
-    return true;
-  });
-  const editor = (task: PlanningTask) => (
-    <TaskEditor
-      key={task.planningFlags?.join()}
-      task={task}
-      tasks={data.plan.tasks}
-      dependencies={data.plan.dependencies}
-      language="en"
-      busy={false}
-      run={run}
-      actions={actions}
-      todayTaskIds={[]}
-      today={TODAY}
-      addFocus={vi.fn()}
-      onOpenTask={vi.fn()}
-    />
-  );
-  const { rerender } = render(editor(visa));
-  expect(screen.getByText('Start window open · 5 days left')).toBeTruthy();
-  // "1 day", not "1 days".
-  expect(optionsOf(screen.getByLabelText('Start ahead'))).toEqual([
-    'Not set',
-    '1 day',
-    '3 days',
-    '7 days',
-    '14 days',
-    '30 days',
-  ]);
-  // A date being chosen already says where it stands.
-  await pickDay(screen.getByLabelText('Deadline'), on(20));
-  expect(screen.getByText('Start window: Tue, Oct 27')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /in progress/iu })).toBeNull();
-  rerender(editor({ ...visa, planningFlags: ['active'] }));
-  expect(screen.getByText('In progress · 5 days left')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /in progress/iu })).toBeNull();
-  rerender(editor({ ...visa, deadline: '', planningFlags: [] }));
-  expect(screen.queryByRole('button', { name: /in progress/iu })).toBeNull();
-  expect(update).not.toHaveBeenCalled();
-  await act(async () => {});
-});
-
-it('takes a parked task out of Parked when its details save a stage', async () => {
-  const actions = createPrototype();
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation((task) => Promise.resolve(task));
-  const { data } = await setup(undefined, actions);
-  const garden = data.plan.tasks.find((task) => task.id === 'garden')!;
-  const visa = data.plan.tasks.find((task) => task.id === 'visa')!;
-  const run = vi.fn(async (operation: () => Promise<unknown>) => {
-    await operation();
-    return true;
-  });
-  const editor = (task: PlanningTask) => (
-    <TaskEditor
-      key={task.id}
-      task={task}
-      tasks={data.plan.tasks}
-      dependencies={data.plan.dependencies}
-      language="en"
-      busy={false}
-      run={run}
-      actions={actions}
-      todayTaskIds={[]}
-      today={TODAY}
-      addFocus={vi.fn()}
-      onOpenTask={vi.fn()}
-    />
-  );
-  // The planning row's Save, not the deadline's.
-  const saveButton = () =>
-    within(document.querySelector<HTMLElement>('.plus-editor-planning')!).getByRole('button', { name: 'Save' });
-  const save = async (stage: string) => {
-    await choose(screen.getByLabelText('Planning'), STAGE_LABELS[stage]!);
-    fireEvent.click(saveButton());
-  };
-  const { rerender } = render(editor(garden));
-  await save('committed');
-  await waitFor(() => expect(update).toHaveBeenCalledOnce());
-  expect(update.mock.calls[0]![1]).toEqual({
-    stage: 'committed',
-    parked: false,
-  });
-  // An area alone leaves it where it is.
-  await choose(screen.getByLabelText('Planning'), 'No plan');
-  await choose(screen.getByLabelText('Work / Personal'), 'Work');
-  fireEvent.click(saveButton());
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-  expect(update.mock.calls[1]![1]).toEqual({ area: 'work' });
-  // A task not set aside sends no `parked`.
-  rerender(editor(visa));
-  await save('monthly');
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(3));
-  expect(update.mock.calls[2]![1]).toEqual({ stage: 'monthly' });
-  // A deadline keeps the same stage behavior without a manual progress control.
-  rerender(editor({ ...garden, deadline: on(9), leadDays: 7 }));
-  expect(screen.queryByRole('button', { name: /in progress/iu })).toBeNull();
-  expect(update).toHaveBeenCalledTimes(3);
-  await act(async () => {});
-});
-
 it("tells screen readers how to drag in the page's language, on Review and on Week", async () => {
   const { props } = await setup();
   const view = render(<PlanView {...props} language="zh" />);
@@ -621,145 +503,4 @@ it("tells screen readers how to drag in the page's language, on Review and on We
   expect(described('.planning-week .planning-drag-handle')).toEqual([en, new Set(['draggable'])]);
   await waitFor(() => expect(instructions()).toContain(en));
   expect(instructions()).not.toContain(zh);
-});
-
-/** The same open editor receiving a refreshed task, as App and the native task tools do. */
-async function refreshedEditor() {
-  const actions = createPrototype();
-  const data = await actions.load();
-  const task: PlanningTask = {
-    ...data.plan.tasks[0]!,
-    stage: 'monthly',
-    explicitStage: 'monthly',
-    area: 'work',
-    deadline: on(10),
-    leadDays: 7,
-    etag: 'before-refresh',
-  };
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation((value) => Promise.resolve(value));
-  const lead = vi.spyOn(actions, 'updateLead').mockImplementation((value) => Promise.resolve(value));
-  const run = async (operation: () => Promise<unknown>) => {
-    await operation();
-    return true;
-  };
-  const editor = (value: PlanningTask) => (
-    <TaskEditor
-      task={value}
-      tasks={data.plan.tasks}
-      dependencies={[]}
-      language="en"
-      busy={false}
-      run={run}
-      actions={actions}
-      todayTaskIds={[]}
-      today={TODAY}
-      addFocus={vi.fn()}
-      onOpenTask={vi.fn()}
-    />
-  );
-  const view = render(editor(task));
-  const refresh = (value: PlanningTask) => view.rerender(editor(value));
-  return { task, update, lead, refresh };
-}
-
-it('refreshes untouched editor fields without creating edits or dropping new-step drafts', async () => {
-  const { task, update, lead, refresh } = await refreshedEditor();
-  const draft = screen.getByRole('textbox', { name: 'Add steps' });
-  fireEvent.change(draft, { target: { value: 'A synthetic new step' } });
-  const latest = {
-    ...task,
-    stage: 'committed' as const,
-    explicitStage: 'committed' as const,
-    area: 'personal' as const,
-    deadline: on(20),
-    leadDays: 3,
-    etag: 'after-refresh',
-  };
-  refresh(latest);
-  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
-  expect(shown(screen.getByLabelText('Work / Personal'))).toBe('Personal');
-  expect(shown(screen.getByLabelText('Deadline'))).toBe(dayLabel(on(20), undefined, 'en'));
-  expect(shown(screen.getByLabelText('Start ahead'))).toBe('3 days');
-  expect((draft as HTMLTextAreaElement).value).toBe('A synthetic new step');
-  for (const button of screen.getAllByRole('button', { name: 'Save' })) {
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-  }
-  expect(update).not.toHaveBeenCalled();
-  expect(lead).not.toHaveBeenCalled();
-});
-
-it('keeps local edits on refresh and requires a choice before saving over changed fields', async () => {
-  const { task, update, lead, refresh } = await refreshedEditor();
-  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
-  await pickDay(screen.getByLabelText('Deadline'), on(20));
-  const latest = {
-    ...task,
-    stage: 'committed' as const,
-    explicitStage: 'committed' as const,
-    area: 'personal' as const,
-    deadline: on(12),
-    leadDays: 3,
-    etag: 'after-refresh',
-  };
-  refresh(latest);
-  expect(shown(screen.getByLabelText('Planning'))).toBe('If there’s room this week');
-  expect(shown(screen.getByLabelText('Work / Personal'))).toBe('Personal');
-  expect(shown(screen.getByLabelText('Deadline'))).toBe(dayLabel(on(20), undefined, 'en'));
-  expect(shown(screen.getByLabelText('Start ahead'))).toBe('3 days');
-  expect(screen.getAllByRole('alert')).toHaveLength(2);
-  for (const button of screen.getAllByRole('button', { name: 'Save' })) {
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(button);
-  }
-  expect(update).not.toHaveBeenCalled();
-  expect(lead).not.toHaveBeenCalled();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Use latest values' })[0]!);
-  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
-  fireEvent.click(screen.getByRole('button', { name: 'Keep my changes' }));
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]!);
-  await waitFor(() => expect(lead).toHaveBeenCalledExactlyOnceWith(latest, on(20), 3));
-  expect(update).not.toHaveBeenCalled();
-});
-
-it('saves only edited planning fields after unrelated refreshes and forgets an edit once it is current', async () => {
-  const { task, update, refresh } = await refreshedEditor();
-  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
-  const latest = { ...task, area: 'personal' as const, etag: 'after-refresh' };
-  refresh(latest);
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
-  await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith(latest, { stage: 'weekly' }));
-  // A successful write's re-read shows the chosen value; a later external change should follow.
-  refresh({
-    ...latest,
-    stage: 'weekly',
-    explicitStage: 'weekly',
-    etag: 'saved',
-  });
-  refresh({
-    ...latest,
-    stage: 'committed',
-    explicitStage: 'committed',
-    etag: 'later-change',
-  });
-  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
-  expect((screen.getAllByRole('button', { name: 'Save' })[0] as HTMLButtonElement).disabled).toBe(true);
-});
-
-it('starts editing another field from its newly refreshed value', async () => {
-  const { task, update, refresh } = await refreshedEditor();
-  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
-  const latest = { ...task, area: 'personal' as const, etag: 'after-refresh' };
-  refresh(latest);
-  // Area was not being edited during the refresh; changing it now starts from Personal.
-  await choose(screen.getByLabelText('Work / Personal'), 'Unassigned');
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
-  await waitFor(() =>
-    expect(update).toHaveBeenCalledExactlyOnceWith(latest, {
-      stage: 'weekly',
-      area: 'unassigned',
-    }),
-  );
 });

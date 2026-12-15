@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from .cells import object_cells
 from .constants import (
     CAPTURE_GRACE,
     DECISION_TIME,
@@ -391,7 +392,7 @@ def instants(values: Any) -> np.ndarray:
         return nanos(series)
     if pd.api.types.is_datetime64_dtype(series.dtype):
         return np.full(len(series), NAT, dtype=np.int64)
-    cells = series.to_numpy(dtype=object)
+    cells = object_cells(series)
     text = np.fromiter((isinstance(value, str) for value in cells), bool, len(cells))
     fast = np.zeros(len(cells), dtype=bool)
     if text.any():
@@ -410,7 +411,7 @@ def _first_text(frame: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
     chosen = np.full(len(frame), None, dtype=object)
     for name in reversed(names):
         if name in frame.columns:
-            cells = frame[name].to_numpy(dtype=object)
+            cells = object_cells(frame[name])
             present = np.fromiter(
                 (isinstance(value, str) and value != "" for value in cells),
                 bool,
@@ -495,15 +496,13 @@ def public_clocks(
     public = np.full(rows, NAT, dtype=np.int64)
     if rows == 0 or "public_time_precision" not in frame.columns:
         return public, np.zeros(rows, dtype=bool)
-    precision = frame["public_time_precision"].to_numpy(dtype=object)
+    precision = object_cells(frame["public_time_precision"])
     sources = (
-        frame["source"].astype(str).to_numpy(dtype=object)
-        if "source" in frame.columns
-        else np.full(rows, "", dtype=object)
+        object_cells(frame["source"].astype(str)) if "source" in frame.columns else np.full(rows, "", dtype=object)
     )
     second, dated = precision == "second", precision == "date"
     if second.any() and "public_at" in frame.columns:
-        public[second] = instants(frame["public_at"].to_numpy(dtype=object)[second])
+        public[second] = instants(object_cells(frame["public_at"])[second])
         sec = second & np.isin(
             sources,
             [name for name, item in SOURCE_CONTRACTS.items() if item.clock == "sec_filing"],
@@ -526,7 +525,7 @@ def public_clocks(
                     )
             public[sec] = np.maximum(public[sec], floors)
     if dated.any() and "public_date" in frame.columns:
-        cells = frame["public_date"].to_numpy(dtype=object)[dated]
+        cells = object_cells(frame["public_date"])[dated]
         zone_of = {
             source: zones.get(source) or (SOURCE_CONTRACTS[source].timezone if source in SOURCE_CONTRACTS else None)
             for source in set(sources[dated])

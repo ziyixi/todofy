@@ -31,13 +31,46 @@ from research_datasets.events import EventSpec, default_specs
 from research_datasets.fundamentals import LEGACY_STALE_AFTER_DAYS
 
 
+def _frame(*args: Any, **kwargs: Any) -> pd.DataFrame:
+    """``pd.DataFrame(...)`` with every datetime column in nanoseconds, the SDK's unit. pandas 3 infers a column's
+    unit from its Timestamps (seconds or microseconds here); pandas 2 always used nanoseconds."""
+    frame = pd.DataFrame(*args, **kwargs)
+    for name, dtype in frame.dtypes.items():
+        if isinstance(dtype, pd.DatetimeTZDtype):
+            frame[name] = frame[name].dt.as_unit("ns")
+        elif pd.api.types.is_datetime64_dtype(dtype):
+            frame[name] = frame[name].astype("datetime64[ns]")
+    return frame
+
+
+def _text(frame: pd.DataFrame) -> pd.DataFrame:
+    """Object columns holding only text or None as ``str``, the SDK's dtype for a text feature column whatever its
+    rows hold (pandas infers ``str`` only when some row has text)."""
+    for name, dtype in frame.dtypes.items():
+        text = all(value is None or isinstance(value, str) for value in frame[name])
+        if pd.api.types.is_object_dtype(dtype) and text:
+            frame[name] = frame[name].astype("str")
+    return frame
+
+
+def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    """``frame.to_dict("records")`` with a missing string as None. pandas 3 stores text in a ``str`` column whose
+    missing value is NaN (truthy, not a str); pandas 2 kept such columns as objects holding None, which is what this
+    oracle's plain checks (``if value``, ``isinstance(value, str)``) were written for."""
+    text = [column for column in frame.columns if isinstance(frame[column].dtype, pd.StringDtype)]
+    if text:
+        frame = frame.astype(dict.fromkeys(text, object))
+        frame[text] = frame[text].where(frame[text].notna(), None)
+    return frame.to_dict("records")
+
+
 def story_keys(news_versions: pd.DataFrame | None) -> dict[tuple[str, str], str]:
     """(source, event_id) -> story key of the article's earliest saved text version."""
     if news_versions is None or news_versions.empty:
         return {}
     frame = news_versions.sort_values(["provider_updated_at", "story_key"], kind="stable", na_position="last")
     keys: dict[tuple[str, str], str] = {}
-    for row in frame.to_dict("records"):
+    for row in _records(frame):
         story, event_id, source = row["story_key"], row["event_id"], row.get("source")
         if isinstance(story, str) and story and event_id is not None:
             name = source if isinstance(source, str) and source else "alpaca_news"
@@ -115,7 +148,7 @@ class EventIndex:
         self.skipped: dict[str, int] = {}
         self.undatable: dict[str, int] = {}
         chains: dict[tuple[str, Any], list[dict[str, Any]]] = {}
-        for row in observations.to_dict("records"):
+        for row in _records(observations):
             source = row.get("source")
             contract = SOURCE_CONTRACTS.get(source) if isinstance(source, str) else None
             if contract is None:
@@ -125,7 +158,7 @@ class EventIndex:
             if not contract.counts:
                 continue
             links = row.get("asset_ids")
-            chains.setdefault((source, row["event_uid"]), []).append(
+            chains.setdefault((str(source), row["event_uid"]), []).append(
                 {
                     "row": row,
                     "sequence": int(row["observation_sequence"]),
@@ -406,7 +439,7 @@ def features(
         specs=specs,
     )
     grouped: dict[tuple[str, str], list] = {}
-    for check in material["source_checks"].to_dict("records"):
+    for check in _records(material["source_checks"]):
         grouped.setdefault((str(check["asset_id"]), check["source"]), []).append(check)
     first = calendar.index(clocks.day(start))
     last = calendar.index(clocks.day(end))
@@ -452,7 +485,7 @@ def features(
                 else ""
             )
             rows.append(row)
-    frame = pd.DataFrame(rows)
+    frame = _frame(rows)
     for spec in specs:
         name = spec.name
         values = frame[f"{name}_events_1d"].astype("Float64").astype("float64")
@@ -508,7 +541,7 @@ def _reference_label_inputs(
     raw: dict[tuple[str, int], float] = {}
     exits: dict[str, dict[str, Any]] = {}
     if daily is not None:
-        for row in daily.to_dict("records"):
+        for row in _records(daily):
             day = clocks.day(row["date"])
             if day not in index:
                 continue
@@ -523,7 +556,7 @@ def _reference_label_inputs(
                     opens[key] = row["tr_index"] * row["open_raw"] / row["close_raw"]
     else:
         assert prices is not None  # every caller passes prices when daily is absent
-        for row in prices.to_dict("records"):
+        for row in _records(prices):
             key = (row["asset_id"], index[clocks.day(row["date"])])
             if _positive(row["open"]):
                 opens[key] = row["open"]
@@ -549,7 +582,7 @@ def reference_labels(
     index = {value: position for position, value in enumerate(days)}
     opens, closes, status, raw, exits = _reference_label_inputs(index, daily=daily, prices=prices)
     latest: dict[str, dict[str, Any]] = {}
-    for row in [] if delistings is None else delistings.sort_values("observation_sequence").to_dict("records"):
+    for row in [] if delistings is None else _records(delistings.sort_values("observation_sequence")):
         latest[row["asset_id"]] = row
     last = max(position for position, value in enumerate(days) if value <= cutoff)
     result = []
@@ -687,7 +720,7 @@ def reference_fundamental_features(
         facts = version_or_material["fundamentals"]
     else:
         manifest, universe = version_or_material.manifest, version_or_material.universe
-        records = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
+        records = _records(universe) if isinstance(universe, pd.DataFrame) else universe
         requested = set(samples["asset_id"])
         mapped = [
             row["asset_id"]
@@ -700,12 +733,12 @@ def reference_fundamental_features(
             and row["cik"].isdigit()
         ]
         facts = version_or_material.fundamentals(mapped, metrics=list(metrics)) if mapped else pd.DataFrame()
-    universe = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
+    universe = _records(universe) if isinstance(universe, pd.DataFrame) else universe
     frozen = {row["asset_id"]: row for row in universe}
     if len(frozen) != len(universe):
         raise ValueError("Frozen universe contains duplicate security UUIDs")
     zones, chains = manifest.get("source_timezones", {}), dict[tuple[Any, ...], list[dict[str, Any]]]()
-    for source_row in facts.to_dict("records"):
+    for source_row in _records(facts):
         row = {**source_row, "source": source_row.get("source", "sec")}
         sequence = row.get("observation_sequence")
         if not isinstance(sequence, (int, np.integer)) or isinstance(sequence, bool) or sequence < 0:
@@ -934,7 +967,7 @@ def reference_fundamental_features(
         return prefixed
 
     results = []
-    for sample in samples.to_dict("records"):
+    for sample in _records(samples):
         identity = frozen.get(sample["asset_id"], {})
         cik = str(identity.get("cik", ""))
         verified = (
@@ -975,7 +1008,7 @@ def reference_fundamental_features(
     result = pd.concat(
         [
             samples[KEYS].copy(),
-            pd.DataFrame(results, index=samples.index, columns=columns),
+            _text(_frame(results, index=samples.index, columns=columns)),
         ],
         axis=1,
     )
@@ -1103,7 +1136,7 @@ def reference_fundamental_ratios(
         return abs((pri_e - pri_s).days - (cur_e - cur_s).days) > 7
 
     derived = []
-    for row, previous in zip(current.to_dict("records"), prior.to_dict("records"), strict=True):
+    for row, previous in zip(_records(current), _records(prior), strict=True):
         values: dict[str, Any] = {}
         definitions = (
             ("gross_margin", ("gross_profit", "revenue")),
@@ -1153,7 +1186,7 @@ def reference_fundamental_ratios(
         values.update(revenue_yoy_value=growth, revenue_yoy_status=status)
         derived.append(values)
     columns = [f"{metric}_{field}" for metric in RATIO_METRICS for field in ("value", "status")]
-    result = pd.concat([result, pd.DataFrame(derived, index=samples.index, columns=columns)], axis=1)
+    result = pd.concat([result, _frame(derived, index=samples.index, columns=columns)], axis=1)
     result.attrs["parameters"] = {
         "currency": currency,
         "period_kind": period_kind,
