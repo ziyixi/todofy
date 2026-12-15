@@ -336,6 +336,22 @@ class Publish(unittest.TestCase):
                     api.writes[2], ("PATCH", f"{BASE}/git/refs/heads/deploy-state", {"sha": "2" * 40, "force": False})
                 )
 
+    def test_the_other_writers_file_is_carried_over_by_its_blob(self):
+        desired = {"desired.json": "{}\n"}
+        api = FakeApi(self.branch(self.FILES | desired | {"old.json": "{}\n"}))
+        self.assertEqual(state.publish(api, REPO, self.FILES, "m", keep=state.DESIRED_FILES), "2" * 40)
+        self.assertEqual(
+            api.writes[0][2]["tree"][0], {"path": "README.md", "mode": "100644", "type": "blob", "content": "x\n"}
+        )
+        self.assertIn(
+            {"path": "desired.json", "mode": "100644", "type": "blob", "sha": state.blob_sha("{}\n")},
+            api.writes[0][2]["tree"],
+        )
+        self.assertNotIn("old.json", [entry["path"] for entry in api.writes[0][2]["tree"]])
+        unchanged = FakeApi(self.branch(self.FILES | desired))
+        self.assertIsNone(state.publish(unchanged, REPO, self.FILES, "m", keep=state.DESIRED_FILES))
+        self.assertEqual(unchanged.writes, [])
+
     def test_a_concurrent_commit_is_read_again(self):
         api = FakeApi(self.branch({}))
         api.write_errors = [ReleaseError("PROVIDER_HTTP_422")]
