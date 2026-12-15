@@ -27,8 +27,9 @@ Area: tools, ci
   真实 AUD；mailsort 与 recall 的 deploy-vars 命令和守卫用例也因此要求已提交的配置带 `ACCESS_AUDIENCE` 行，
   这两个应用现在都已提交真实 AUD）。放宽两处：mailsort 的 `owner_machine_secrets` 由整行比对改为集合比对（同 recall）；fleet 与
   newsletter-console 的兼容日期正则也认 `COMPATIBILITY_DATE`。
-- Newsletter 控制台的 `worker/test:test_support` 原来只收 `jwt.ts`，移走后两个 glob 都为空，Bazel 拒绝加载这个包；
-  这个目标和三个运行时测试对它的引用一并删除。
+- Newsletter 控制台的 `worker/test:test_support` 原来只收 `jwt.ts`，移走后两个 glob 都为空，Bazel 拒绝加载这个包。
+  `tools/bazel/worker.bzl` 的 `worker_package` 为每个 Worker 引用这个目标，所以它保留，两个 glob 改为 `allow_empty`；
+  三个运行时测试对这个空目标的引用删掉。
 - `.github/scripts/shared_code_baseline.json` 只下调计数下降的 9 个 owner 的 test 台账（见下表）。
 - 文档：`tools/worker-test/README.md`、`tools/cloud-config/README.md`、`docs/bazel.md`，及
   `worker-deploy.test.mjs` 的文件头注释。

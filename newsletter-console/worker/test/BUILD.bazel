@@ -268,6 +268,32 @@ source_audit_files(
     patterns = ["**"],
 )
 
+# Support files the worker_package macro (tools/bazel/worker.bzl) reads for every Worker; empty here since the
+# synthetic Access issuer moved to //tools/worker-test.
+js_library(
+    name = "test_support",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "runtime/**",
+            "smoke/**",
+            "**/*.test.ts",
+            "BUILD.bazel",
+        ],
+    ),
+    types = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = [
+            "runtime/**",
+            "smoke/**",
+            "**/*.test.ts",
+            "BUILD.bazel",
+        ],
+    ),
+)
+
 test_suite(name = "check")
 
 test_suite(
