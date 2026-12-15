@@ -14,6 +14,7 @@ class Intent:
     drain_wait_seconds: int
     drain_stale_seconds: int
     drain_restart: tuple[str, ...]
+    rollout_poll_seconds: int
 
 
 def _table(value: object, keys: set[str]) -> dict:
@@ -36,11 +37,12 @@ def parse(text: str) -> Intent:
         value = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         raise ValueError("invalid_intent") from None
-    _table(value, {"version", "release", "drain"})
+    _table(value, {"version", "release", "drain", "rollout"})
     if value["version"] != 1 or type(value["version"]) is not int:
         raise ValueError("invalid_intent")
     release = _table(value["release"], {"retry_seconds"})
     drain = _table(value["drain"], {"wait_seconds", "stale_seconds", "restart"})
+    rollout = _table(value["rollout"], {"poll_seconds"})
     restart = drain["restart"]
     if (
         not isinstance(restart, list)
@@ -59,6 +61,7 @@ def parse(text: str) -> Intent:
         drain_wait_seconds=wait,
         drain_stale_seconds=stale,
         drain_restart=tuple(restart),
+        rollout_poll_seconds=_seconds(rollout["poll_seconds"], 30, 3600),
     )
 
 

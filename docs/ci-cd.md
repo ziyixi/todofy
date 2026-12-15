@@ -726,10 +726,16 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance; the record resolves the tag to its digest
   (`DEPLOY_IMAGE_MISSING` when there is none) and checks that the provenance names this repository's CI on `main` at
   that commit (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves.
-  The platform release waits for Fleet, Model Router, the observer access and the tunnel secret; the Codex gateway and
-  the KV store wait for Fleet. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not
-  `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there. One VPS release runs at a time
-  (`vps-production`), and the daemon itself continues a release it holds.
+  Deploy signs each release with a key derived from the deploy credential and writes it to `rollout.json` on
+  `deploy-state`; the VPS release daemon reads that file itself and creates each signed release it has not made, so the
+  VPS follows the same ledger even when Deploy's call cannot reach it, and nothing else that writes the public branch
+  can release there ([The VPS rollout](../tools/deploy-state/README.md#the-vps-rollout)). The signing job checks that
+  `main`'s CI passed at the source and that no newer verified release superseded it. Deploy then asks the daemon for the
+  same release and records the verified receipt. The platform release goes on the ledger after Fleet, Model Router, the
+  observer access and the tunnel secret; the Codex gateway's and the KV store's after Fleet. While `VPS_DEPLOY_ENABLED`
+  (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and
+  releases nothing there. One VPS release runs at a time (`vps-production`), and the daemon itself continues a release
+  it holds.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is

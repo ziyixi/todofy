@@ -25,6 +25,7 @@ from .intent import Intent
 from .kubernetes import DependencyUnavailable, Kube
 from .reconcile import Planner
 from .resources import Renderer
+from .rollout import Authorized, RolloutUnavailable
 from .store import Record, Store
 
 WAIT_SECONDS = 600
@@ -42,6 +43,11 @@ class Connector(Protocol):
 
     def authenticated(self) -> None: ...
     def step(self, identity: str) -> bool: ...
+
+
+class Rollouts(Protocol):
+    def read(self) -> tuple[tuple[Authorized, ...], int]: ...
+    def close(self) -> None: ...
 
 
 class Reads(Protocol):
@@ -102,6 +108,7 @@ class Controller:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         intent: Intent | None = None,
         connector: Connector | None = None,
+        ledger: Rollouts | None = None,
     ) -> None:
         self.config, self.store, self.kube, self.admission, self.renderer = (
             config,
@@ -130,8 +137,30 @@ class Controller:
         # Per release: when its drain first saw only leftover activity, and when a remedy last restarted Deployments.
         self.stale_since: dict[str, datetime] = {}
         self.restarted: dict[str, datetime] = {}
+        # The deploy-state ledger's signed VPS releases (rollout.json): when it was last read, and why the last read or
+        # create from it did nothing, as a fixed code (None when it worked).
+        self.ledger = ledger
+        self.pulled: datetime | None = None
+        self.pull_error: str | None = None
 
     def create(self, request: api.CreateReleaseRequest) -> pb.Release:
+        selected, body = self._body(request)
+        # Under the step lock no release finishes between the comparison and the insert.
+        with self.step_lock:
+            if request.expected_source_sha is not None and self._base_changed(
+                request.release_id, selected, request.expected_source_sha
+            ):
+                raise _error(
+                    "ABORTED",
+                    ErrorReason.RELEASE_BASE_CHANGED,
+                    "Read the workloads' current release before creating the next one.",
+                )
+            record = self.store.create(request.release_id, body)
+        self.wake.set()
+        return self.release(record)
+
+    def _body(self, request: api.CreateReleaseRequest) -> tuple[set[str], dict]:
+        """The selected workload keys and the frozen release body, or INVALID_ARGUMENT for any other selection."""
         targets = request.release.targets
         selected = {target.workload_key for target in targets}
         paired = {self.workloads[key].key for key in ("newsletter", "personal-cloud")}
@@ -156,23 +185,10 @@ class Controller:
                     " with one source and creation identity."
                 ),
             )
-        body = {
+        return selected, {
             "request_id": request.request_id,
             "targets": [to_wire(target) for target in sorted(targets, key=lambda target: target.workload_key)],
         }
-        # Under the step lock no release finishes between the comparison and the insert.
-        with self.step_lock:
-            if request.expected_source_sha is not None and self._base_changed(
-                request.release_id, selected, request.expected_source_sha
-            ):
-                raise _error(
-                    "ABORTED",
-                    ErrorReason.RELEASE_BASE_CHANGED,
-                    "Read the workloads' current release before creating the next one.",
-                )
-            record = self.store.create(request.release_id, body)
-        self.wake.set()
-        return self.release(record)
 
     def _base_changed(self, identity: str, keys: set[str], expected: str) -> bool:
         """Whether the selected workloads' deployed source (each one's newest ready release) is not `expected`.
@@ -287,6 +303,8 @@ class Controller:
             self.thread.join(timeout=30)
         self.admission.close()
         self.kube.close()
+        if self.ledger is not None:
+            self.ledger.close()
 
     def _run(self) -> None:
         while not self.stop.is_set():
@@ -390,7 +408,7 @@ class Controller:
                 return False
             record = self.store.active()
             if record is None:
-                return self._continue_stopped()
+                return self._continue_stopped() or self._pull()
             try:
                 return self._step(record)
             except AdmissionConflict:
@@ -422,6 +440,52 @@ class Controller:
         continuation = uuid.uuid5(CONTINUATION, record.identity + ":" + record.etag)
         self.store.resume(record.identity, record.etag, str(continuation))
         return True
+
+    def _pull(self) -> bool:
+        """Create the oldest release the ledger authorizes that this store has not seen, while no release is unfinished
+        and at most once per `rollout.poll_seconds`. It is the body a CreateRelease call with the entry makes, so an
+        entry Deploy also sent, or one already deployed, changes nothing, and an old entry written back changes nothing
+        either: the store keeps every release it accepted."""
+        if self.intent is None or self.ledger is None:
+            return False
+        at = self.clock()
+        if self.pulled is not None and (at - self.pulled).total_seconds() < self.intent.rollout_poll_seconds:
+            return False
+        latest = self.store.latest()
+        if latest is not None and latest.phase != "ready":
+            return False
+        self.pulled = at
+        try:
+            entries, refused = self.ledger.read()
+        except RolloutUnavailable:
+            self.pull_error = "ROLLOUT_UNAVAILABLE"
+            return False
+        self.pull_error = "ROLLOUT_UNSIGNED" if refused else None
+        for entry in entries:
+            try:
+                self.store.get(entry.release_id)
+                continue
+            except RpcError as error:
+                if error.code != "NOT_FOUND":
+                    raise
+            targets = tuple(
+                pb.ReleaseTarget(
+                    workload_key=key, source_sha=entry.source_sha, image_digest=digest, request_id=entry.release_id
+                )
+                for key, digest in entry.digests
+            )
+            request = api.CreateReleaseRequest(
+                release_id=entry.release_id, request_id=entry.release_id, release=pb.Release(targets=targets)
+            )
+            try:
+                _, body = self._body(request)
+                self.store.create(entry.release_id, body)
+            except RpcError:
+                # A workload this daemon does not run, or an identity already spent on other targets.
+                self.pull_error = "ROLLOUT_REFUSED"
+                continue
+            return True
+        return False
 
     def _step(self, record: Record) -> bool:
         targets = self.release(record).targets

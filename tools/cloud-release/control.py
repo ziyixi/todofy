@@ -245,7 +245,7 @@ def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: st
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
 
 
-def _require_ci_success(github: Api, repository: str, sha: str) -> None:
+def require_green_ci(github: Api, repository: str, sha: str) -> None:
     """The newest completed main push or dispatch run of CI at the source must have succeeded."""
     listing = github.call(
         "/repos/"
@@ -282,7 +282,7 @@ def _on_history(github: Api, repository: str, older: str, newer: str) -> bool:
     return status in {"ahead", "identical"}
 
 
-def _forward_source(github: Api, repository: str, app: str, source_sha: str) -> bool:
+def forward_source(github: Api, repository: str, app: str, source_sha: str) -> bool:
     """A forward release's source check under the release lock: the source must be on main's history, and it is
     superseded (False) when the app's newest verified release is from a commit that is not the source or one of its
     ancestors, a newer one; an app with no verified release yet takes any source on main."""
@@ -368,12 +368,12 @@ def select_source(
         return {"source_sha": record["sha"], "private_sha": _recorded_private_sha(app, record)}
     identity(repository, app, source_sha)
     if forward:
-        if not _forward_source(github, repository, app, source_sha):
+        if not forward_source(github, repository, app, source_sha):
             return {"source_sha": source_sha, "private_sha": "", "superseded": True}
     elif source_sha != os.environ["GITHUB_SHA"]:
         raise ReleaseError("RELEASE_SOURCE_UNCHECKED")
     if require_ci_success:
-        _require_ci_success(github, repository, source_sha)
+        require_green_ci(github, repository, source_sha)
     return {"source_sha": source_sha, "private_sha": ""}
 
 

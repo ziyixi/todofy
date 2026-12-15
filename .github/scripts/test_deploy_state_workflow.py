@@ -209,7 +209,8 @@ class DeployWorkflow(unittest.TestCase):
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
         # Every other job is a release: through the shared recipe or the private publisher (each holds the production
-        # environment), a VPS release in the production environment, or the website's dispatch.
+        # environment), a VPS release in the production environment (signed, put on the ledger, then asked for), or
+        # the website's dispatch.
         others = {
             name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
         }
@@ -220,6 +221,10 @@ class DeployWorkflow(unittest.TestCase):
                 "read",
                 "observer-access",
                 "services-tunnel-secret",
+                "vps-authorize",
+                "platform-rollout",
+                "codex-gateway-rollout",
+                "kv-store-rollout",
                 "platform-deploy",
                 "codex-gateway-deploy",
                 "kv-store-deploy",
@@ -231,6 +236,37 @@ class DeployWorkflow(unittest.TestCase):
         for name in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
             self.assertEqual(self.jobs[name]["environment"], "production")
             self.assertEqual(self.jobs[name]["concurrency"]["group"], "vps-production")
+
+    def test_only_the_signing_job_holds_the_deploy_credential_and_only_the_ledger_jobs_write(self):
+        """vps-authorize signs (tools/deploy-state/rollout.py authorize) in the production environment with the deploy
+        credential alone and writes nothing; each <unit>-rollout writes its unit's signed entry with no secret and no
+        environment; each VPS release asks the daemon only after its entry is on the ledger."""
+        sign = self.jobs["vps-authorize"]
+        self.assertEqual(sign["needs"], ["record"])
+        self.assertEqual(sign["environment"], "production")
+        self.assertEqual(sign["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
+        [step] = [step for step in sign["steps"] if "run" in step]
+        self.assertEqual(
+            step["run"], 'python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"'
+        )
+        self.assertEqual(re.findall(r"secrets\.([A-Z0-9_]+)", str(sign)), ["PLATFORM_DEPLOY_TOKEN"])
+        units = {"platform": "platform", "codex-gateway": "codex_gateway", "kv-store": "kv_store"}
+        self.assertEqual(set(sign["outputs"]), {key + "_entry" for key in units.values()})
+        for unit, key in units.items():
+            with self.subTest(unit=unit):
+                ledger, release = self.jobs[unit + "-rollout"], self.jobs[unit + "-deploy"]
+                self.assertEqual(ledger["permissions"], {"contents": "write"})
+                self.assertNotIn("environment", ledger)
+                self.assertNotIn("secrets.", str(ledger))
+                self.assertIn("vps-authorize", ledger["needs"])
+                self.assertIn(f"needs.vps-authorize.outputs.{key}_entry != ''", ledger["if"])
+                [write] = [step for step in ledger["steps"] if "run" in step]
+                self.assertEqual(write["run"], f"python3 tools/deploy-state/rollout.py publish --unit {unit}")
+                self.assertEqual(write["env"]["ROLLOUT_ENTRY"], f"${{{{ needs.vps-authorize.outputs.{key}_entry }}}}")
+                self.assertEqual(release["needs"], ["record", unit + "-rollout"])
+                self.assertIn(f"needs.{unit}-rollout.result == 'success'", release["if"])
+                for job in (sign, ledger):
+                    self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
 
     def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
         """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
@@ -255,7 +291,9 @@ class DeployWorkflow(unittest.TestCase):
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read"},
-            units | {"observer-access", "services-tunnel-secret"},
+            units
+            | {"observer-access", "services-tunnel-secret", "vps-authorize"}
+            | {unit + "-rollout" for unit in vps},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")

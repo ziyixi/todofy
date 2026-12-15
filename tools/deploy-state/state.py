@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,8 +61,9 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 ENV_PREFIX = "DEPLOY_STATE_VAR_"
-# The files the Deploy workflow writes (desired.py); a record of what runs carries them over unchanged.
-DESIRED_FILES = frozenset({"desired.json"})
+# The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
+ROLLOUT_FILE = "rollout.json"
+DESIRED_FILES = frozenset({"desired.json", ROLLOUT_FILE})
 README = """# deploy-state
 
 Production state of this repository, written only by two workflows (`tools/deploy-state/` on `main`): what runs, by
@@ -71,6 +73,8 @@ change of either side; nothing else writes here and nothing is built from here.
 
 - `desired.json` (Deploy): the commit each release unit should run, folded from main's green CI runs and the holds,
   and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
+- `rollout.json` (Deploy): the newest VPS release of each VPS unit that Deploy authorized, signed with the deploy
+  credential; the VPS release daemon reads it and releases what it has not released yet.
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
   and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
@@ -417,23 +421,25 @@ def _commit(
 def publish(
     api: Writer,
     repository: str,
-    files: dict[str, str],
+    files: dict[str, str] | Callable[[dict[str, str]], dict[str, str]],
     message: str,
     attempts: int = 3,
     *,
     keep: frozenset[str] = frozenset(),
 ) -> str | None:
     """Commit `files` and, of the branch's other files, those `keep` names (another writer's: DESIRED_FILES for this
-    job) as the branch's whole tree; None when it already holds exactly that.
+    job) as the branch's whole tree; None when it already holds exactly that. `files` may be a function of the
+    branch's files (path to blob identity) at the commit it builds on, for a change to a file another job also writes.
 
     A concurrent writer's commit (a 422 on the fast-forward-only ref update) is read again and retried."""
     for attempt in range(attempts):
         parent, held = branch_head(api, repository)
-        kept = {path: sha for path, sha in held.items() if path in keep and path not in files}
-        if held == {path: blob_sha(content) for path, content in files.items()} | kept:
+        current = files(held) if callable(files) else files
+        kept = {path: sha for path, sha in held.items() if path in keep and path not in current}
+        if held == {path: blob_sha(content) for path, content in current.items()} | kept:
             return None
         try:
-            return _commit(api, repository, files, message, parent, kept=kept)
+            return _commit(api, repository, current, message, parent, kept=kept)
         except ReleaseError as error:
             if http_status(error) != 422 or attempt == attempts - 1:
                 raise
