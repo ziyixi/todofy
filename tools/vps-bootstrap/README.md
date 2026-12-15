@@ -13,8 +13,18 @@ bazel build //platform:bootstrap_bundle \
   --embed_label=<verified-full-source-sha> \
   --define=TODOFY_NEWSLETTER_IMAGE=ghcr.io/<owner>/<repository>-newsletter@sha256:<digest> \
   --define=TODOFY_PLATFORM_IMAGE=ghcr.io/<owner>/<repository>-platform@sha256:<digest> \
-  --define=TODOFY_CODEX_GATEWAY_IMAGE=ghcr.io/<owner>/<repository>-codex-gateway@sha256:<digest>
+  --define=TODOFY_CODEX_GATEWAY_IMAGE=ghcr.io/<owner>/<repository>-codex-gateway@sha256:<digest> \
+  --define=TODOFY_BUNDLE_SEQUENCE=<the commit's place on main's first-parent chain>
 ```
+
+The bundle carries root's [host converge agent](#host-converge-agent): its static binary (`installer/host-agent`), its
+three units (`units/host-converge.*`), the committed production trust policy
+([trust-policy-production.json](../../contracts/host-converge-v1/trust-policy-production.json), as
+`trust-policy.json`), `sequence.json` and `arm-baseline.json`. `sequence.json` names the policy's epoch, the commit and
+its sequence: CI's `main` bundle job (`package-vps`) passes `git rev-list --count --first-parent HEAD` from a full
+history; on any other ref, and in any build without the define, the sequence is the sentinel 0, which no host agent
+accepts (`sequence_invalid`) and no converge installs (`CONVERGE_BUNDLE_UNSEQUENCED`). The
+[clean-host drill](drill/README.md) passes a fixed 100: its host is new on every run.
 
 The gateway value may be empty for an existing paired release. Both paired images remain required. The original validators reject foreign repositories, mutable tags, partial digests and invalid source identities. The rule uses the declared public profile, reviewed YAML, AppArmor policy, installer sources and fixed kubectl; it does not read host credentials, apply resources or contact the VPS.
 
@@ -101,6 +111,28 @@ or connector is older than [versions.json](../../platform/versions.json), change
 ```sh
 /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
 ```
+
+Root's [host converge agent](#host-converge-agent) runs the same script from the bundle it staged, as
+[contracts/host-converge-v1](../../contracts/host-converge-v1/README.md#converge) describes:
+
+```text
+/usr/bin/python3 -E -s <stage>/bundle/installer/converge.py --arm <state>/armed.json --intent <stage>/intent.json \
+  --bundle <stage>/bundle --lock-fd 3 --echo-fd 4
+/usr/bin/python3 -E -s <stage>/bundle/installer/converge.py --rollback --arm <state>/armed.json --lock-fd 3
+```
+
+On that path the arm marker (`--arm`) stands in for the install bundle, so the run never opens the release daemon's
+ledger, and it writes only what the agent's unit leaves writable. `--lock-fd 3` is the agent's descriptor of the
+[shared host lock](#host-lock), already held: converge checks it is that file and does not take the lock again. After a
+change and every gate, converge asks the agent for the release daemon's echo through the new connection on
+`--echo-fd 4` and rolls back without it (`CONVERGE_UNCONFIRMED`). Either path needs a bundle that carries the agent at a
+sequence of 1 or more (`CONVERGE_BUNDLE_INCOMPLETE`, `CONVERGE_BUNDLE_UNSEQUENCED`), and either installs the agent's
+files as the arm does: the agent (a new build only once it answers `host-agent selftest`), its trust policy and its
+three units, recorded in `state/installed.json`, and the host-converge directories a host lacks. It replaces them only
+with a higher `(epoch, sequence)`, never changes the installed policy's kind or lowers its epoch, and never enables,
+disables or starts one of the agent's units: only the arm does. On an armed host, the agent's watch must still run
+after the change (`CONVERGE_AGENT_INACTIVE`, rolled back). The converge marker records the bundle's `epoch`,
+`sequence` and `source_sha`, the point a rebuilt agent state takes as its floor.
 
 It sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before anything else, and every program it runs gets that `PATH` (with
 `LANG`) as its whole environment (`runner.py`, which the install and recovery share); `systemctl` runs by path, its own
@@ -239,15 +271,20 @@ Optional diagnostics use a distinct restricted reader identity. Read access does
 
 ## Host converge agent
 
-Not installed yet. [contracts/host-converge-v1](../../contracts/host-converge-v1/README.md) describes how GitHub will
-ask root to converge the host components without an owner session: the `intent` job of `vps-host.yml` signs an intent
-with a GitHub Actions OIDC token, the release daemon carries the intent, the token and the bundle into
+[contracts/host-converge-v1](../../contracts/host-converge-v1/README.md) describes how GitHub asks root to converge the
+host components without an owner session: the `intent` job of `vps-host.yml` signs an intent with a GitHub Actions OIDC
+token, the release daemon carries the intent, the token and the bundle into
 `/var/lib/personal-cloud/host-converge/request/`, and root's agent (`host-agent`, a static Go binary built by
 `//tools/vps-bootstrap/host-agent`) checks all three against the trust policy installed on the host and its own
-records before it runs the bundle's converge under the [shared host lock](#host-lock). The agent's code, its unit
-templates (`host-agent/units/`) and the contract's fixtures are here; no bundle carries the agent, nothing installs its
-units and no workflow signs an intent yet, so nothing on a host changes. Later changes add the converge interface the
-contract names, the bundle and the arm Job, the daemon's messenger and the workflows.
+records before it runs the bundle's [converge](#converge) under the [shared host lock](#host-lock).
+
+The bootstrap bundle carries the agent, its units (`host-agent/units/`), the production trust policy and the bundle's
+sequence ([Build](#prepare-locally)), and every converge installs the agent's files from it. Nothing enables them yet:
+only `host-agent arm`, which the `host-arm` Job will run, enables the watch and the boot recovery and writes the
+protocol marker, and no workflow signs an intent yet, so on a host the agent stays installed and idle. The
+[clean-host drill](drill/README.md) arms a disposable runner with a drill trust policy and drives the agent through
+real requests signed by its own job's OIDC tokens. Later changes add the intent script, the daemon's messenger, the
+arm Job and the workflows.
 
 ## Checks
 

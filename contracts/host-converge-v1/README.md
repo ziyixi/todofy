@@ -10,9 +10,11 @@ carries the intent, the token and the bundle into a request directory; root's **
 the trust policy installed on the host and its own records, then runs the bundle's converge with the shared host lock
 held, and writes the answer where the daemon and the observer read it.
 
-Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`), and later the bundle's converge
-([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), the intent script, the
-daemon's messenger and the `host-arm` Job. Until those land, nothing installs the agent or its units.
+Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`), the bundle's converge
+([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), and later the intent
+script, the daemon's messenger and the `host-arm` Job. The bootstrap bundle carries the agent, and every converge
+installs its files; only an arm enables its units, so until the `host-arm` Job lands no host runs it (the clean-host
+drill arms its own disposable host).
 
 ## Files
 
@@ -20,16 +22,16 @@ Under `/var/lib/personal-cloud/host-converge/` on the host:
 
 | Path | Owner, mode | Written by | Read by |
 | --- | --- | --- | --- |
-| `request/` | the daemon's user (10001), 0700 | the arm | the daemon (mounted read-write) |
+| `request/` | the daemon's user (10001), 0700 | the arm; converge, when absent | the daemon (mounted read-write) |
 | `request/bundle.tar` | the daemon's user, 0600 | the daemon, before `request.json` | the agent |
 | `request/request.json` | the daemon's user, 0600 | the daemon, in one rename | the agent |
 | `request/echo.json` | the daemon's user, 0600 | the daemon, in one rename | the agent |
-| `status/` | root, the daemon's group, 0750 | the arm | the daemon and the observer (mounted read-only) |
+| `status/` | root, the daemon's group, 0750 | the arm; converge, when absent | the daemon and the observer (mounted read-only) |
 | `status/protocol` | root, 0644 | the arm, as its last write | the daemon, the observer |
 | `status/status.json` | root, 0644 | the agent | the daemon, the observer |
 | `status/arm.json` | root, 0644 | the arm | the observer |
 | `status/arm-refusal.json` | root, 0644 | a refused arm only | the observer |
-| `state/` | root, 0700 | the arm | root only |
+| `state/` | root, 0700 | the arm; converge, when absent | root only |
 | `state/agent.json` | root, 0600 | the agent (the arm resets parts of it) | the agent |
 | `state/armed.json` | root, 0600 | the arm | the agent, converge |
 | `state/installed.json` | root, 0600 | the arm, converge | the arm, converge |
@@ -150,9 +152,14 @@ The kind fixes the rest, so a policy of one kind can never accept the other kind
 | `event_names` | `["push", "workflow_dispatch"]` | a non-empty subset of `push`, `schedule`, `workflow_dispatch` |
 
 A policy file that breaks any of this is `POLICY_INVALID`; installed on the host, the agent answers
-`HOST_STATE_INVALID`. The production policy is generated from the contract's configuration and carried in the bundle
-as `trust-policy.json`; the drill renders a drill policy for its own branch. The installed policy's `kind` never changes
-on a host, and it is replaced only by a higher `(epoch, sequence)`. The fixtures' repository and ID are synthetic.
+`HOST_STATE_INVALID`. The production policy is the committed
+[trust-policy-production.json](trust-policy-production.json), in root's canonical bytes; its generator test
+(`tools/vps-bootstrap/tests/test_bundle_agent.py`) renders it from the repository's configuration and the agent's own
+parser reads it (`host-agent/production_policy_test.go`), and the bundle carries it as `trust-policy.json`. The
+clean-host drill renders a drill policy for its own repository, branch and event and puts it in its copy of the bundle
+in place of the production one ([agent_inputs.py](../../tools/vps-bootstrap/drill/agent_inputs.py)), so no production
+policy is ever installed on its runner. The installed policy's `kind` never changes on a host, and it is replaced only
+by a higher `(epoch, sequence)`. The fixtures' repository and ID are synthetic.
 
 ## Bundle
 
@@ -277,6 +284,16 @@ The agent runs, with exactly the environment `PATH=/usr/sbin:/usr/bin:/sbin:/bin
   the last three. Every converge of this contract writes and reads its STATE snapshot as `schema_version` 1.
 - Converge on this path never opens the release daemon's ledger, and writes only the paths the service unit leaves
   writable ([Units](#units)).
+- Every converge, on this path or run by hand, installs the agent's files from its bundle as the arm writes them (the
+  agent, its policy and its three units, `state/installed.json`, and the three directories when absent), reloads
+  systemd and checks the agent it installed; it never enables, disables or starts a unit of the agent. Only an arm
+  does, so a host a converge put the agent on stays unarmed (no `status/protocol`) until an arm.
+- The converge marker (`/etc/rancher/k3s/personal-cloud-converge.json`) records the bundle's point: `epoch` and
+  `sequence` (positive integers) and `source_sha`, the floor an arm takes when it rebuilds the agent's state
+  ([Arm](#arm)).
+- A bundle whose `sequence.json` carries the sentinel sequence 0 (a build without the sequence) is refused: converge
+  answers `CONVERGE_BUNDLE_UNSEQUENCED`, and the agent refuses the bundle (`BUNDLE_INVALID`, `sequence_invalid`), as
+  the arm refuses such an image (`ARM_BUNDLE_INVALID`, `sequence_invalid`).
 
 ## Answers
 

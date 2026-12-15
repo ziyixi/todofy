@@ -16,7 +16,12 @@ tunnel). Then:
 6. the host converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
    then change nothing (pre_ab_host.py);
-7. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
+7. root's host agent (host_agent_drill.py), installed by that converge with the drill's trust policy and nothing
+   enabled, must arm the host, converge a bundle one sequence later once the drill, standing in for the release daemon,
+   echoed its nonces before and after the change, replay a repeated request, refuse a bundle below its floor and answer
+   HOST_BUSY while the shared host lock is held; each request is signed by this job's own GitHub OIDC token for the
+   drill's trust policy (agent_inputs.py and the workflow's token step);
+8. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
    standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
    gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
    conflicting builds and unsafe request files, answer HOST_BUSY (changing nothing) while the shared host lock is held
@@ -36,10 +41,12 @@ instead of the public roots. Every pod keeps the security settings the admission
 disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as
 the installer does on a new VPS.
 
-  sudo python3 -E -s clean_host.py --work DIR --bundle DIR
+  sudo python3 -E -s clean_host.py --work DIR --bundle DIR --agent-inputs DIR
 
-DIR is prepare_drill.py's output. One JSON line ends the run: {"event": "clean_host_drill", "status": "ok", ...}, or
-"failed" with a fixed code, after diagnostics (cluster state and logs; every value in them is synthetic).
+--work is prepare_drill.py's output, --agent-inputs agent_inputs.py's with the workflow's two tokens beside it, and
+--bundle that directory's bundle/ (the bundle Bazel rendered, with the drill's trust policy). One JSON line ends the
+run: {"event": "clean_host_drill", "status": "ok", ...}, or "failed" with a fixed code, after diagnostics (cluster
+state and logs; every value in them is synthetic).
 """
 
 import argparse
@@ -63,6 +70,7 @@ import admission_drill
 import connector_bridge
 import fake_router
 import fake_storage
+import host_agent_drill
 import pre_ab_host
 import registry
 import rows
@@ -356,14 +364,17 @@ def _unit_active(unit: str) -> bool:
 
 
 def converge_drill(bundle: Path) -> dict:
-    """The host converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
-    placeholder again, as the upgrade bridge's drill expects."""
-    result = pre_ab_host.converge_drill(bundle, DROP_IN)
+    """The host converge from a host installed before the slots (pre_ab_host.py). Slot `a` keeps its healthy mock: the
+    host agent's converge checks the slot as every converge does."""
+    return pre_ab_host.converge_drill(bundle, DROP_IN)
+
+
+def slot_a_placeholder() -> None:
+    """Slot `a` runs the install's placeholder again, as the upgrade bridge's drill expects."""
     DROP_IN.write_text(DROP_IN_TEXT)
     subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
     subprocess.run(["systemctl", "restart", CONNECTOR_UNIT], check=True, timeout=60)
     require(_unit_active(CONNECTOR_UNIT), "CONNECTOR_SLOT_A_NOT_ACTIVE")
-    return result
 
 
 def diagnostics(namespace: str) -> None:
@@ -391,8 +402,12 @@ def diagnostics(namespace: str) -> None:
             "cloudflared-platform-upgrade.service",
             "k3s.service",
             "personal-cloud-node-address.service",
+            "host-converge.path",
+            "host-converge.service",
         ],
         ["journalctl", "-u", "cloudflared-platform-upgrade.service", "--no-pager", "-n", "60"],
+        # The agent and converge print codes and progress only, never file content.
+        ["journalctl", "-u", "host-converge.service", "--no-pager", "-n", "120"],
     ]
     for argv in commands:
         print("::group::" + " ".join(argv[len(KUBECTL) :] if argv[: len(KUBECTL)] == KUBECTL else argv), flush=True)
@@ -424,7 +439,7 @@ class Phases:
         log({"phase": name, **value, "seconds": self.seconds[name]})
 
 
-def drill(work: Path, source_bundle: Path) -> dict:
+def drill(work: Path, source_bundle: Path, agent_inputs: Path) -> dict:
     require(os.geteuid() == 0, "ROOT_REQUIRED")
     phases = Phases()
     expected = json.loads((work / "expected.json").read_text())
@@ -473,6 +488,10 @@ def drill(work: Path, source_bundle: Path) -> dict:
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
         phases.log("reinstall", {"bootstrap": "already_initialized"})
         phases.log("pre_ab_converge", converge_drill(bundle))
+        # Before the bridge's case: its builds rise above the bundle's connector pin, which the agent's converge, like
+        # any converge, then refuses.
+        phases.log("host_agent", host_agent_drill.drill(agent_inputs))
+        slot_a_placeholder()
         phases.log("connector_upgrade_bridge", connector_bridge.drill(bundle, DROP_IN))
     except BaseException:
         diagnostics(namespace)
@@ -496,12 +515,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--agent-inputs", type=Path, required=True)
     args = parser.parse_args()
     try:
-        log(drill(args.work, args.bundle))
+        log(drill(args.work, args.bundle, args.agent_inputs))
     except (
         DrillError,
         pre_ab_host.ConvergeDrillError,
+        host_agent_drill.HostAgentDrillError,
         admission_drill.AdmissionDrillError,
         connector_bridge.BridgeDrillError,
     ) as error:

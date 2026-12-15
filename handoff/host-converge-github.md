@@ -50,6 +50,7 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
    的 SHA-256；合同写明令牌只由新的可复用工作流 `vps-host.yml` 里的 `intent` job 签发，该 job 在 `production` 环境中运行，
    由 `ci.yml` 在 main 上调用。合同带规范字节的 fixture，Go 与 Python 两侧读同一份。
 4. **收敛 v2。** bootstrap bundle 带上 agent；收敛与 agent 都持有共享主机锁（`connector-upgrade-v1` 规则 8）。
+   （进行中：分支 `claude/project-thread-299qaa-converge-v2`，进展见 `handoff/host-converge-v2.md`。）
 5. **发布 bundle。** bundle 以 tag 发布进现有的公开 platform 包并带 attestation；加上 `intent` job。
 6. **守护进程 RPC。** `SetHostIntent`、`StartHostConverge`，以及 `GetNodeStatus.host`（收敛与升级助手的最新答复）。
 7. **工作流接线。** 收敛 job 与 VPS 发布同在 `vps-production` 并发组；它运行时私有发布通道延后。
