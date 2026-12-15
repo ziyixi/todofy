@@ -243,7 +243,9 @@ Order is `(epoch, sequence)`, compared as a pair (`fixtures/floor-cases.json`):
     ([Converge](#converge)). A converge that cannot start (its interpreter or its pipe) ran nothing: the answer is
     `HOST_STATE_INVALID` (`converge_start`), the pending run is cleared and no budget is spent.
 13. A SIGTERM to the agent (the unit's `TimeoutStartSec` or a stop) is forwarded to converge once; the agent keeps
-    waiting for converge's final line, which a rollback still prints.
+    waiting for converge's final line, which a rollback still prints. One that reaches converge before it changed
+    anything answers `TRANSPORT_UNCONFIRMED` (`interrupted`) as in step 6 ([Answers](#answers)); one that reaches it
+    once its outcome is decided changes nothing on that line.
 14. Map converge's final line to an answer ([Answers](#answers)); update the floor, the budgets, `seen`, the stages, the
     replay record and the retry streak; end the pending run; publish the answer. Only the answer that finishes a
     pending run ends it: one that ends `CONVERGE_ROLLBACK_INCOMPLETE` with STATE still there stays recorded for the
@@ -345,7 +347,10 @@ The daemon's and GitHub's own codes (`NEWSLETTER_ACTIVE`, `RELEASE_ACTIVE`, `UNA
 Converge's result maps to an answer (`fixtures/converge-results.json`, mode `run`): `converged` and
 `already_converged` to their codes; `rolled_back` with `CONVERGE_UNCONFIRMED` to `ROLLED_BACK_UNCONFIRMED`, with
 `CONVERGE_INTERRUPTED` to `ROLLED_BACK_INTERRUPTED`, with any other code to `ROLLED_BACK_HEALTH`; `refused` with a
-code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with any other to `CONVERGE_REFUSED`.
+code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with any other to `CONVERGE_REFUSED`,
+except `refused` with `CONVERGE_INTERRUPTED`: a stop that reached converge before it changed anything (once it has,
+converge answers `rolled_back`) is step 6's answer for a stop, `TRANSPORT_UNCONFIRMED` with the detail `interrupted`,
+retryable and never stored.
 When STATE is still there after the forward run, whatever its result line (or with none), the agent runs one
 retained-stage `--rollback` in the same run: if it prints `rolled_back` or `converged` and STATE is gone, the answer
 is the forward line's own (`CONVERGED`, `ALREADY_CONVERGED`, the `rolled_back` or `refused` mapping above),
@@ -354,7 +359,7 @@ is the forward line's own (`CONVERGED`, `ALREADY_CONVERGED`, the `rolled_back` o
 rollback that prints no result line but leaves STATE gone keeps that success; one that prints `failed` does not.
 `failed` with STATE gone is `CONVERGE_ROLLBACK_INCOMPLETE` too (nothing is left to roll back with), and no result
 line with STATE gone is `ROLLED_BACK_INTERRUPTED` (nothing was left half-done). Converge's code is the `detail`
-(`CONVERGE_RESULT_MISSING` without a result line).
+(`CONVERGE_RESULT_MISSING` without a result line; `interrupted` for `TRANSPORT_UNCONFIRMED`).
 
 ### Replay
 

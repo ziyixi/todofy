@@ -24,7 +24,9 @@ runs:
     # Independent service images are empty unless this run built them; the original renderer omits them then.
     # On main the bundle also carries the commit's place on main's first-parent chain (sequence.json,
     # contracts/host-converge-v1 "Intent"), counted in the full history the calling job checked out; on any other ref
-    # the define stays empty and the bundle carries the sentinel 0, which no host agent accepts.
+    # the define stays empty and the bundle carries the sentinel 0, which no host agent accepts. actions/checkout points
+    # origin/main at this commit, so main's live tip is fetched into a ref of its own (origin/main-tip) and this commit
+    # must be on that tip's first-parent chain: a commit main left only as a merge's second parent has no place there.
     - name: Package this commit and its verified image digests
       env:
         NEWSLETTER_IMAGE: ${{ inputs.newsletter-image }}
@@ -39,7 +41,8 @@ runs:
         sequence=
         if [ "$GITHUB_REF" = refs/heads/main ]; then
           test "$(git rev-parse --is-shallow-repository)" = false
-          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main-first-parent"
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main-tip
+          git rev-list --first-parent refs/remotes/origin/main-tip > "$RUNNER_TEMP/main-first-parent"
           grep -qxF "$GITHUB_SHA" "$RUNNER_TEMP/main-first-parent"
           sequence=$(git rev-list --count --first-parent HEAD)
         fi

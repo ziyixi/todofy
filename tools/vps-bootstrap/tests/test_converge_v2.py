@@ -12,6 +12,7 @@ import signal
 import tempfile
 import threading
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -138,10 +139,72 @@ class ResultLine(unittest.TestCase):
             ("rolled_back", "CONVERGE_INTERRUPTED", "ROLLED_BACK_INTERRUPTED"),
             ("rolled_back", "CONVERGE_AGENT_SELFTEST_FAILED", "ROLLED_BACK_HEALTH"),
             ("refused", "CONVERGE_HOST_BUSY", "HOST_BUSY"),
+            # A stop before any change: the host is as it was, so the agent's answer is retryable, never final.
+            ("refused", "CONVERGE_INTERRUPTED", "TRANSPORT_UNCONFIRMED"),
         ):
             with self.subTest(code=code):
                 self.assertIn('"' + code + '"', sources)
                 self.assertEqual(mapped[(status, code)], want)
+
+
+class DecidedOutcome(unittest.TestCase):
+    """main's result line: a signal before the outcome is decided interrupts the run; one after it (here while the host
+    lock is let go) changes nothing on the line."""
+
+    ARGV = ("--installed-bundle", "/i", "--bundle", "/b")
+
+    def setUp(self):
+        for number in converge.SIGNALS:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+
+    def printed(self, chosen: object, *, signals: tuple[int, ...] = ()) -> tuple[int, dict]:
+        @contextlib.contextmanager
+        def held(lock_fd: int | None) -> Iterator[None]:
+            try:
+                yield
+            finally:
+                for number in signals:
+                    signal.raise_signal(number)
+
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ),
+            patch.object(converge, "held", held),
+            patch.object(converge, "chosen", chosen),
+            contextlib.redirect_stdout(output),
+        ):
+            status = converge.main(list(self.ARGV))
+        return status, json.loads(output.getvalue())
+
+    def test_a_signal_after_the_outcome_is_decided_leaves_its_line(self):
+        refusal = config.BootstrapError("CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED")
+        rolled_back = converge.Undone("CONVERGE_SLOT_READY_NOT_200", [])
+        for name, decided, line in (
+            ("already_converged", None, {"status": "already_converged", "slot": "a"}),
+            ("refused", refusal, {"status": "refused", "error_code": str(refusal)}),
+            ("rolled_back", rolled_back, {"status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"}),
+        ):
+            with self.subTest(outcome=name):
+
+                def chosen(args: object, decided: BaseException | None = decided) -> dict:
+                    if decided is not None:
+                        raise decided
+                    return {"event": converge.EVENT, "status": "already_converged", "slot": "a"}
+
+                status, printed = self.printed(chosen, signals=converge.SIGNALS)
+                self.assertEqual(printed, {"event": converge.EVENT, **line})
+                self.assertEqual(status, 0 if decided is None else 1)
+
+    def test_a_signal_before_the_outcome_is_decided_interrupts_the_run(self):
+        def chosen(args: object) -> dict:
+            # A stop during the checks, before any change: the host is as it was.
+            signal.raise_signal(signal.SIGTERM)
+            raise AssertionError("the signal did not interrupt the run")
+
+        status, printed = self.printed(chosen)
+        self.assertEqual(
+            (status, printed), (1, {"event": converge.EVENT, "status": "refused", "error_code": "CONVERGE_INTERRUPTED"})
+        )
 
 
 class InheritedLock(unittest.TestCase):

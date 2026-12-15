@@ -119,7 +119,7 @@ func MapRun(forward *ConvergeResult, stateAfter bool, rollback *ConvergeResult, 
 		if code == CodeRollbackIncomplete && forward != nil && detail == "" && rollback != nil {
 			detail = rollback.ErrorCode
 		}
-		return code, detail
+		return withDetail(code, detail)
 	}
 	if forward == nil {
 		return CodeRolledBackInterrupted, detail // no result line and STATE gone: nothing was left half-done
@@ -127,7 +127,16 @@ func MapRun(forward *ConvergeResult, stateAfter bool, rollback *ConvergeResult, 
 	if forward.Status == ResultFailed {
 		return CodeRollbackIncomplete, detail // failed with STATE gone: nothing is left to roll back with
 	}
-	return resultCode(forward), detail
+	return withDetail(resultCode(forward), detail)
+}
+
+// withDetail is code with its detail: TRANSPORT_UNCONFIRMED, a stop that reached converge before it changed anything
+// (refusedCode), carries step 6's detail for a stop, interrupted; any other code the one MapRun chose.
+func withDetail(code, detail string) (string, string) {
+	if code == CodeTransportUnconfirmed {
+		return code, DetailInterrupted
+	}
+	return code, detail
 }
 
 // resultCode is the answer for converge's own result once nothing is left half-done.
@@ -178,12 +187,17 @@ func rolledBackCode(errorCode string) string {
 	return CodeRolledBackHealth
 }
 
-// refusedCode is converge's refusal: CONVERGE_HOST_BUSY is HOST_BUSY, a code of converge's that the table holds is
-// itself, anything else CONVERGE_REFUSED. Converge's codes are root's that name converge's own checks (CONVERGE_* and
-// the download), so a refusal never passes for a success or for one of the agent's own answers.
+// refusedCode is converge's refusal: CONVERGE_HOST_BUSY is HOST_BUSY; CONVERGE_INTERRUPTED, a stop that reached
+// converge before it changed anything (it answers rolled_back once it has), is TRANSPORT_UNCONFIRMED, step 6's answer
+// for a stop, never stored; a code of converge's that the table holds is itself, anything else CONVERGE_REFUSED.
+// Converge's codes are root's that name converge's own checks (CONVERGE_* and the download), so a refusal never passes
+// for a success, and for none of the agent's own answers but those two retryable ones.
 func refusedCode(errorCode string) string {
-	if errorCode == CodeConvergeHostBusy {
+	switch errorCode {
+	case CodeConvergeHostBusy:
 		return CodeHostBusy
+	case CodeConvergeInterrupted:
+		return CodeTransportUnconfirmed
 	}
 	info, ok := Codes[errorCode]
 	converges := strings.HasPrefix(errorCode, "CONVERGE_") || errorCode == CodeDownloadFailed

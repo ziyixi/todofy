@@ -14,18 +14,21 @@ Area: platform, vps
 - **bundle 带上 agent。** `//platform:bootstrap_bundle` 多出静态 linux-amd64 的 `installer/host-agent`、三个
   `units/host-converge.*`、已提交的生产策略（`contracts/host-converge-v1/trust-policy-production.json`）、`sequence.json`
   与 `arm-baseline.json`，由构建时的 `bundle_agent.py` 生成并核对。sequence 经 `--define=TODOFY_BUNDLE_SEQUENCE`：只有
-  main 上的 `package-vps` 用完整历史传第一父链序号，其余写哨兵 0，agent 与收敛都拒绝。构建拒绝非生产类的策略
-  （`TRUST_POLICY_NOT_PRODUCTION`）与仓库名不是 `config/cloud.toml` 的策略（`TRUST_POLICY_REPOSITORY_MISMATCH`）。
+  main 上的 `package-vps` 用完整历史传第一父链序号（本提交须在 main 实时 tip 的第一父链上），其余写哨兵 0，agent 与收敛
+  都拒绝。构建拒绝非生产类的策略（`TRUST_POLICY_NOT_PRODUCTION`）与仓库名不是 `config/cloud.toml` 的策略
+  （`TRUST_POLICY_REPOSITORY_MISMATCH`）。
 - **生产策略的写入。** `python3 tools/vps-bootstrap/bundle_agent.py --repository-id <ID>` 按 `config/cloud.toml` 的仓库
   重写已提交的生产策略，保留已提交的 epoch（`--epoch` 只能调高）；`test_bundle_agent` 在不一致时给出这条命令；
   `docs/rebuild.md` 第 2 步在换仓库时运行它（ID 来自 `gh api repos/<仓库> --jq .id`）。
 - **收敛 v2。** `converge.py` 接受合同的 agent 路径（`--arm --intent --bundle --lock-fd 3 --echo-fd 4` 与
   `--rollback --arm --lock-fd 3`）：用 arm 标记代替安装 bundle，不开发布账本，经 `--echo-fd 4` 等回显，等不到就回滚。
   两条路径都按 arm 的规则装 agent 的文件（`converge_agent.py`），从不启用、停用或启动它的单元；收敛标记记下 bundle 的点。
+  改动前被停下答 `refused`/`CONVERGE_INTERRUPTED`，agent 答成可重试的 `TRANSPORT_UNCONFIRMED`（`interrupted`）；
+  结果定下后的信号被忽略。
 - **clean-host 演练。** `host_agent` 阶段（`host_agent_drill.py`）排在 A/B 收敛之后、升级桥之前：核对收敛装的文件且
   无一启用，用已装的 agent 首次 arm，再以 job 自己的 OIDC 令牌发真实请求（前进、重放、低于底线、主机忙、放开后已收敛）。
 - **文档。** `tools/vps-bootstrap/README.md`（收敛一节不再指向 owner 会话）、`drill/README.md`、合同 README 的澄清、
-  `docs/dependency-upgrades.md`、`docs/rebuild.md` 第 2 步。`vps-drill.yml` 不因只改合同 README 而触发。
+  `docs/dependency-upgrades.md`、`docs/rebuild.md` 第 2 步与“宿主组件收敛”一节。只改合同 README 不触发 `vps-drill.yml`。
 - **整合。** 测试把收敛的错误码与合同 `converge-results.json` 对上；构建拒绝大于安装器单文件上限 16 MiB 的 agent
   （`HOST_AGENT_TOO_LARGE`）；BUILD 依赖补齐。
 
@@ -54,7 +57,7 @@ owner 把细节交给实现者；以下已定。
 
 ## 待完成
 
-1. 过 `CI gate`。Bazel 只在 CI 跑（本机磁盘紧张），手写的测试目标由分支 CI 核对：tests 的 `test_bundle_agent`、
+1. 过 `CI gate`。Bazel 只在 CI 跑，手写的测试目标由分支 CI 核对：tests 的 `test_bundle_agent`、
    `test_converge_agent`、`test_converge_v2`、`test_converge_module`，drill 的 `test_host_agent_drill`，host-agent
    `go_test` 里的 `production_policy_test.go`，以及它们依赖的 `//tools/vps-bootstrap` 库（`bundle_agent`、
    `converge_agent`、`converge_inputs`、`converge_confirm`）。
@@ -73,19 +76,17 @@ PR 3 已于 #771 合入，本分支在它之后的 main 上。PR 5 起依赖本�
 
 只有本机检查；真实主机上的证据是推送后的演练。
 
-- rebase 到 main 之后，macOS、Python 3.14（`uv run --locked`）：`tools/vps-bootstrap/tests` 252 个（含
-  `test_repair_gate` 7 个）、演练测试 47 个通过；`test_converge`、`test_converge_agent`、`test_converge_v2`、
-  `test_bundle_agent` 在 Python 3.12（Ubuntu 24.04 的版本）上 99 个通过。Go：`gofmt`、`go vet`（含 `GOOS=linux`）干净，
-  agent 包 `go test` 通过。ruff 干净；`.github/scripts` 的 lint、类型（mypy 2.4.1）、工作流（actionlint、ShellCheck、
-  zizmor）、Bazel CI、可见性、规则登记、工作流登记、reconcile 与重建一致性测试通过；`handoff_check`、`doc_links` 零问题。
-  在本检出上运行策略写入命令，写出的字节与已提交的相同。
-- 在 agent 包的临时副本里用 agent 自己的读取代码核对过演练的 tar、意图与 bundle 目录。
+- macOS、Python 3.14（`uv run --locked`）：`tools/vps-bootstrap/tests`、演练测试通过；Go：`gofmt`、`go vet` 干净，
+  agent 包 `go test` 通过。ruff 干净；`.github/scripts` 的工作流 lint（actionlint、ShellCheck、
+  zizmor）、工作流登记、Bazel CI、reconcile 与类型（mypy 2.4.1）测试通过；`handoff_check`、`doc_links` 零问题。
+  策略写入命令写出的字节与已提交的相同。
+- 在 agent 包的临时副本里用 agent 的读取代码核对过演练的 tar、意图与 bundle 目录。
 - 未在本机做：Bazel、真实 OIDC 令牌与 GitHub 公钥、systemd 沙箱下的 K3s、真实主机的 arm 基线。
 
 ## 上线后检查
 
-- main 上这次合入的 CI 产物 `vps-bootstrap-<sha>` 里 `sequence.json` 的 `sequence` 为正，且等于该提交在 main 第一父链上
-  的序号。
+- 合入后 main 上第一个运行了 `VPS bootstrap bundle` job 的 CI（只在 Newsletter 与平台镜像都发布时运行）：产物
+  `vps-bootstrap-<SHA>` 的 `sequence` 等于该提交的第一父链计数（`git rev-list --count --first-parent <SHA>`）。
 - main 上的 `Clean VPS drill`（推送触发或每周一次）`host_agent` 阶段通过。
 - 生产只多一份 bundle；agent 在 PR 9 的 `host-arm` 之前不会被启用。
 

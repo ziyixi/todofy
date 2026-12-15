@@ -75,7 +75,9 @@ pin and says so (`"k3s": "kept_pinned"`; a Node that never gets Ready, or a syst
 started, leaves `k3s.service` for owner review, and each `--rollback` waits again). Which build K3s stays on comes
 from its binary: the pin, or the build it was before (the write never happened); any other leaves the binary's path
 for review. A run cut off before its rollback finished keeps its copies and stops the next run until `--rollback` puts
-them back; one cut off after it converged only has its record finished by `--rollback`.
+them back; one cut off after it converged only has its record finished by `--rollback`. An interrupt before the run
+changed anything answers `refused`/CONVERGE_INTERRUPTED with the host as it was (the agent's TRANSPORT_UNCONFIRMED),
+and one that comes once the outcome is decided is ignored: it never changes the result line.
 """
 
 import argparse
@@ -1099,7 +1101,8 @@ def rollback(arm: Path | None = None) -> dict[str, object]:
 
 
 def quiet() -> None:
-    """A rollback runs to its end: the signals that would interrupt the run are ignored from here."""
+    """A rollback runs to its end, and a decided outcome reaches the result line: the signals that would interrupt the
+    run are ignored from here (a no-op unless main put `interrupted` in place)."""
     for number in SIGNALS:
         if signal.getsignal(number) is interrupted:
             signal.signal(number, signal.SIG_IGN)
@@ -1138,9 +1141,16 @@ def chosen(args: argparse.Namespace) -> dict[str, object]:
 
 
 def outcome(args: argparse.Namespace) -> dict[str, object]:
+    """The run's result line. Once chosen returns or raises, the outcome is decided: a signal from then on (while the
+    lock is let go or the line is printed) is ignored, so an `already_converged`, a refusal or a rollback's answer is
+    never turned into CONVERGE_INTERRUPTED or a traceback without a line. A signal before that is the run's interrupt:
+    before any change it answers `refused`/CONVERGE_INTERRUPTED with the host unchanged."""
     try:
         with held(args.lock_fd):
-            return chosen(args)
+            try:
+                return chosen(args)
+            finally:
+                quiet()
     except Undone as error:
         k3s = K3S_KEPT if error.k3s_kept else {}
         if not error.remaining:

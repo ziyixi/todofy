@@ -312,7 +312,11 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
 通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
 只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
-运行之后写下 root 的已提交历史（钉住的构建）和协议标记。收敛整个运行（`--rollback` 也是）持有
+运行之后写下 root 的已提交历史（钉住的构建）和协议标记。它还按 arm 的规则放上主机 agent 的文件和目录（agent、信任
+策略、三个单元、`state/installed.json` 与主机缺的 `host-converge/` 目录），从不启用、停用或启动 agent 的单元（只有 arm
+启用），所以要用 main 上带 agent、序号不小于 1 的 bundle，并可能回答 `CONVERGE_AGENT_*`、`CONVERGE_BUNDLE_*` 或
+`CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`（见 [VPS bootstrap 的收敛一节](../tools/vps-bootstrap/README.md#converge)）。
+收敛整个运行（`--rollback` 也是）持有
 [共享主机锁](../tools/vps-bootstrap/README.md#host-lock) `/var/lib/personal-cloud/host.lock`（没有就先建：root、0644、空文件；
 恢复同样会建并持有它），升级助手和安装也各自持有它：
 锁被别人持有时（例如升级助手正在跑）收敛在改动前停下（`CONVERGE_HOST_BUSY`，等对方跑完再跑），锁文件不是 root 的普通文件时

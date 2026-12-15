@@ -22,8 +22,9 @@ three units (`units/host-converge.*`), the committed production trust policy
 ([trust-policy-production.json](../../contracts/host-converge-v1/trust-policy-production.json), as
 `trust-policy.json`), `sequence.json` and `arm-baseline.json`. `sequence.json` names the policy's epoch, the commit and
 its sequence: CI's `main` bundle job (`package-vps`) passes `git rev-list --count --first-parent HEAD` from a full
-history; on any other ref, and in any build without the define, the sequence is the sentinel 0, which no host agent
-accepts (`sequence_invalid`) and no converge installs (`CONVERGE_BUNDLE_UNSEQUENCED`). The
+history, once the commit is on the first-parent chain of main's live tip (fetched apart from the `origin/main` the
+checkout points at the commit); on any other ref, and in any build without the define, the sequence is the sentinel
+0, which no host agent accepts (`sequence_invalid`) and no converge installs (`CONVERGE_BUNDLE_UNSEQUENCED`). The
 [clean-host drill](drill/README.md) passes a fixed 100: its host is new on every run. The build refuses an agent
 binary larger than the 16 MiB the installer reads from a bundle file (`HOST_AGENT_TOO_LARGE`), and a trust policy of
 any kind but production (`TRUST_POLICY_NOT_PRODUCTION`) or of another repository than
@@ -225,6 +226,9 @@ cannot finish also answers `failed` with what is left and keeps the copies; the 
 back: `--rollback` only writes the record and drops the copies, and answers `converged`; `"finish": "incomplete"` on a
 `converged` answer means the same step failed and `--rollback` finishes it. Dropping the copies takes the snapshot first
 after a rollback and last after a converged run, so a drop cut off part-way still leaves `--rollback` the right end.
+An interrupt before the run changed anything answers `refused`/`CONVERGE_INTERRUPTED` with the host as it was, which
+the agent answers `TRANSPORT_UNCONFIRMED` (`interrupted`, retryable); one that comes once the outcome is decided
+(`already_converged`, a refusal, a rollback's answer) is ignored and never changes the result line.
 
 <a id="connector-upgrade-bridge"></a>
 
