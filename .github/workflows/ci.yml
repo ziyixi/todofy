@@ -238,6 +238,20 @@ jobs:
         env:
           BASE: ${{ steps.baseline.outputs.base }}
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
+      # The platform namespace's admission policy must admit the workloads of the base this tree is released over
+      # (platform/checks/admission_history.py). Full scope skips it as above. A branch that changes neither the
+      # policy nor a manifest compares nothing new; main always runs it, and an empty base (a manual run) means HEAD~1.
+      - name: Check the admission policy against the base's platform workloads
+        if: steps.baseline.outputs.reuse_scope != 'full'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          if [ "$MAIN" != true ] && [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- platform/k3s platform/checks; then
+            echo "skipped: neither the admission policy nor a platform manifest changed since $BASE"
+            exit 0
+          fi
+          bazel run //platform/checks:admission_history "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bazel-plan-${{ steps.tree.outputs.tree }}

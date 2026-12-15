@@ -242,6 +242,13 @@ class BazelCI(unittest.TestCase):
                     "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
                 ),
                 (
+                    "changes",
+                    "steps",
+                    "Check the admission policy against the base's platform workloads",
+                    "if",
+                    "steps.baseline.outputs.reuse_scope != 'full'",
+                ),
+                (
                     "gate",
                     "steps",
                     "Require all selected checks and compiled artifacts",
@@ -778,6 +785,70 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
         )
         self.assertEqual(step["env"], {"BASE": "${{ steps.baseline.outputs.base }}"})
+
+    def test_admission_history_runs_on_main_and_on_branches_that_change_the_platform(self):
+        name = "Check the admission policy against the base's platform workloads"
+        step, script = self.step_script(name)
+        self.assertEqual(step["if"], "steps.baseline.outputs.reuse_scope != 'full'")
+        self.assertEqual(
+            step["env"],
+            {"BASE": "${{ steps.baseline.outputs.base }}", "MAIN": "${{ github.ref == 'refs/heads/main' }}"},
+        )
+        names = [item.get("name") for item in self.jobs["changes"]["steps"]]
+        self.assertEqual(names.index(name), names.index("Compare proto compatibility against the actual Git base") + 1)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            stub = directory / "bin" / "bazel"
+            stub.parent.mkdir()
+            record = directory / "arguments"
+            stub.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@" > "$RECORD"\n')
+            stub.chmod(0o755)
+            repository = directory / "repository"
+            git = ["git", "-C", str(repository), "-c", "user.name=CI", "-c", "user.email=ci@example.invalid"]
+            subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            (repository / "README.md").write_text("one\n")
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "one"], check=True)
+            base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout
+            base = base.strip()
+            (repository / "README.md").write_text("two\n")
+            subprocess.run([*git, "commit", "-qam", "two"], check=True)
+            for main, change, ran in (
+                ("false", False, False),
+                ("true", False, True),
+                ("false", True, True),
+                ("false", None, True),
+            ):
+                with self.subTest(main=main, change=change):
+                    record.unlink(missing_ok=True)
+                    if change:
+                        (repository / "platform/k3s").mkdir(parents=True, exist_ok=True)
+                        (repository / "platform/k3s/x.yaml").write_text("kind: List\n")
+                        subprocess.run([*git, "add", "."], check=True)
+                        subprocess.run([*git, "commit", "-qm", "platform"], check=True)
+                    result = subprocess.run(
+                        ["bash", "-e", "-o", "pipefail", "-c", script],
+                        cwd=repository,
+                        env={
+                            **os.environ,
+                            "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                            "RECORD": str(record),
+                            "BASE": "" if change is None else base,
+                            "MAIN": main,
+                            "HOME": str(directory),
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(record.exists(), ran)
+                    if ran:
+                        arguments = record.read_text().splitlines()
+                        self.assertEqual(arguments[:2], ["run", "//platform/checks:admission_history"])
+                        self.assertEqual(arguments[-2:], ["--", "" if change is None else base])
+                    else:
+                        self.assertIn("skipped:", result.stdout)
 
     def test_image_and_extension_consumers_never_read_the_worker_archive_run(self):
         """A reused Worker archive run may have built another commit; images and the extension embed the commit, so
