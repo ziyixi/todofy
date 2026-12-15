@@ -74,6 +74,21 @@ def with_units(path: Path, extra: bytes, names: tuple[str, ...]) -> Path:
     return path
 
 
+class Clock:
+    """converge's time: each sleep only moves the clock on."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
 class Response(io.BytesIO):
     def geturl(self):
         return "https://release-assets.githubusercontent.com/synthetic-public-asset"
@@ -90,8 +105,9 @@ class Systemd:
         self.broken: set[tuple[str, str]] = set()
         self.interrupts: set[tuple[str, str]] = set()
         self.stays_inactive: set[str] = set()
-        # Running units that answer `activating` (restarting after they exited).
+        # Running units that answer `activating` (restarting after they exited), always or for their next answers.
         self.activating: set[str] = set()
+        self.blips: dict[str, int] = {}
         # The K3s build that runs, and each build a K3s restart started; units that stop while K3s restarts.
         self.k3s: bytes | None = None
         self.restarted: list[bytes] = []
@@ -120,6 +136,9 @@ class Systemd:
         elif not state["active"]:
             answer = "inactive"
         elif unit in self.activating:
+            answer = "activating"
+        elif self.blips.get(unit, 0) > 0:
+            self.blips[unit] -= 1
             answer = "activating"
         else:
             answer = "active"
@@ -198,6 +217,7 @@ class Converge(unittest.TestCase):
         # The profile loads that fail, counted from the first.
         self.policy_failing: set[int] = set()
         self.policy_calls = 0
+        self.clock = Clock()
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.paths()
@@ -358,6 +378,7 @@ class Converge(unittest.TestCase):
                 (observer_policy, "load", self.load_policy),
                 (observer_policy, "unload", lambda: self.policy_loads.append(b"")),
                 (converge, "event", lambda phase, status: None),
+                (converge, "time", self.clock),
             ):
                 stack.enter_context(patch.object(target, name, value))
             yield
@@ -828,6 +849,28 @@ class Converge(unittest.TestCase):
         self.assertEqual((self.fake.k3s, self.fake.restarted), (NEW_K3S, [NEW_K3S]))
         self.assertEqual(self.kept_marker(), {"k3s": sha(NEW_K3S)})
 
+    def test_a_slot_restarting_once_after_a_change_gets_time_to_come_back(self):
+        # Slot a restarts once (systemd starting it again after it exited) just as the check after K3s's replacement
+        # reads it: asked again each second, it is active again, so the run converges instead of rolling back.
+        self.pre_ab_host()
+        replace = converge.replace_k3s
+
+        def replaced_then_restarting(run, staged, snapshot):
+            replace(run, staged, snapshot)
+            self.fake.blips = {SLOT_A: 2}
+
+        with self.environment(), patch.object(converge, "replace_k3s", replaced_then_restarting):
+            result = converge.converge(self.installed, self.bundle)
+        self.assertEqual((result["status"], result["k3s"]), ("converged", "replaced"))
+        self.assertEqual((self.fake.blips, self.clock.slept), ({SLOT_A: 0}, [1, 1]))
+        # Before any change one answer decides: a converged host whose slot is restarting is not taken as converged,
+        # and the run that follows changes nothing but enabling and starting what already runs.
+        before = self.fingerprint()
+        self.fake.blips, self.clock.slept = {SLOT_A: 1}, []
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["layout"], result["connector"]), ("converged", "kept", "current"))
+        self.assertEqual((self.fingerprint(), self.clock.slept, self.fake.restarted), (before, [], [NEW_K3S]))
+
     def test_the_rollback_takes_k3s_s_build_from_its_binary(self):
         # The pinned build's write fails (a full disk): the binary is still the one before, so K3s never changed and
         # the rollback neither records nor restarts it.
@@ -1077,9 +1120,11 @@ class Converge(unittest.TestCase):
                     self.fake.stays_inactive = {WATCH}
                     self.assert_rolled_back("CONVERGE_INCOMPLETE")
                 elif name == "slot_restarting":
-                    # Slot a passed its health checks, then exited and restarts (`activating`): not converged.
-                    self.fake.activating = {SLOT_A}
+                    # Slot a passed its health checks, then exited and keeps restarting (`activating`) for longer than
+                    # its health check's time: not converged.
+                    self.fake.activating, self.clock.now = {SLOT_A}, 0.0
                     self.assert_rolled_back("CONVERGE_INCOMPLETE")
+                    self.assertGreaterEqual(self.clock.now, connector_upgrade.DEFAULT_READY_TIMEOUT)
                 else:
                     # systemd cannot name K3s's run, so a rollback could not tell whether the pinned build started:
                     # K3s is never replaced.

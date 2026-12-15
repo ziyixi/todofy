@@ -21,9 +21,10 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
    units as a fresh install does (cluster.py) and moves the connector, new connection first: the target slot starts
    with the pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot
    marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the same way.
-4. Checks the connector is converged (the active slot and the upgrade watch `active`, not restarting), then replaces
-   K3s last, on its one node: restart, then the API and the Node Ready on the pinned kubelet version. A systemd that
-   cannot say how K3s runs stops the run before K3s changes (CONVERGE_K3S_INVOCATION_UNKNOWN).
+4. Checks the connector is converged (the active slot and the upgrade watch `active`; a slot restarting once gets the
+   health check's time to come back), then replaces K3s last, on its one node: restart, then the API and the Node Ready
+   on the pinned kubelet version. A systemd that cannot say how K3s runs stops the run before K3s changes
+   (CONVERGE_K3S_INVOCATION_UNKNOWN).
 5. Checks the host is converged, records the pins and slot units it now runs (the converge marker), then drops the
    kept copies.
 
@@ -49,6 +50,7 @@ import shutil
 import signal
 import sqlite3
 import stat
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -172,6 +174,17 @@ def running(unit: str) -> bool:
 
 def unit_state(unit: str) -> dict[str, bool]:
     return {"enabled": answer("is-enabled", unit) == "enabled", "active": running(unit)}
+
+
+def settled(unit: str, wait: float) -> str:
+    """The unit's `is-active` answer; one still starting or restarting (`activating`, `reloading`) is asked again each
+    second for up to `wait` seconds."""
+    deadline = time.monotonic() + wait
+    found = answer("is-active", unit)
+    while found in RUNNING - {"active"} and time.monotonic() < deadline:
+        time.sleep(1)
+        found = answer("is-active", unit)
+    return found
 
 
 def k3s_run() -> tuple[str, str]:
@@ -370,13 +383,16 @@ def outdated_units(run: Run) -> frozenset[str]:
     return frozenset(outdated)
 
 
-def units_current(slot: str | None, single: bool) -> bool:
+def units_current(slot: str | None, single: bool, wait: float) -> bool:
     """The active slot and the upgrade watch enabled and `active`: a slot still starting, or restarting after it
-    exited (`activating`, which the health check's wait counts as running), has not converged."""
+    exited (`activating`, which the health check's wait counts as running), has not converged. Such a unit is asked
+    again for up to `wait` seconds: after a change, the slot health check's time, so one restart of a healthy slot
+    never rolls the run back; before any change none, as a converged host taken for an unconverged one only has the
+    run's steps leave it as it is."""
     if slot is None or single:
         return False
     return all(
-        answer("is-enabled", unit) == "enabled" and answer("is-active", unit) == "active"
+        answer("is-enabled", unit) == "enabled" and settled(unit, wait) == "active"
         for unit in (slot_unit(slot), recover.UPGRADE_WATCH)
     )
 
@@ -399,7 +415,7 @@ def survey(run: Run, *, first: bool = False) -> Host:
         compat=compat,
         layout=layout_current(run.bundle),
         outdated_units=outdated_units(run),
-        units=units_current(slot, single),
+        units=units_current(slot, single, 0 if first else run.timeout),
         policy=policy_current(),
     )
 
