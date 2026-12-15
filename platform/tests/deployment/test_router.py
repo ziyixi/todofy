@@ -37,11 +37,11 @@ class StartupState(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.patched = {}
-        for name in ("Controller", "Client", "AdmissionClient", "Renderer", "load_intent"):
+        for name in ("Controller", "Client", "AdmissionClient", "Renderer", "load_intent", "Ledger"):
             replacement = patch("personal_cloud.deployment.router." + name)
             self.patched[name] = replacement.start()
             self.addCleanup(replacement.stop)
-        self.config = SimpleNamespace(namespace="synthetic")
+        self.config = SimpleNamespace(namespace="synthetic", repository="example/project")
 
     def test_startup_creates_owner_only_writable_directory_and_preserves_restart_state(
         self,
@@ -66,6 +66,9 @@ class StartupState(unittest.TestCase):
         create_router(self.config, object()).close()
         self.patched["load_intent"].assert_called_once_with()
         self.assertIs(self.patched["Controller"].call_args.kwargs["intent"], self.patched["load_intent"].return_value)
+        # It pulls the releases Deploy signs on this repository's ledger, checked with the deploy credential.
+        self.patched["Ledger"].assert_called_once_with("example/project", "synthetic-platform-token-0001")
+        self.assertIs(self.patched["Controller"].call_args.kwargs["ledger"], self.patched["Ledger"].return_value)
 
     def test_startup_preserves_an_existing_file_at_the_reserved_directory(self):
         self.state_dir.mkdir()

@@ -37,7 +37,7 @@ import { runVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy } from './second-copy.ts';
 import { backupOverview } from './backup-overview.ts';
 import { actionsConfig } from './github-actions.ts';
-import { storedLedger } from './release-ledger.ts';
+import { pollLedger, storedLedger, VIEW_BUDGET } from './release-ledger.ts';
 import { releasesView } from './releases-view.ts';
 import {
   backupStatusView,
@@ -796,16 +796,17 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * GetReleasesView (releases-view.ts): the production ledger as the tick last read it; reads one document and calls
-   * nothing.
+   * GetReleasesView (releases-view.ts): the production ledger, read first when its tree's last read is over
+   * LEDGER_VIEW_FRESH_MS old (pollLedger with VIEW_BUDGET: the tree and each changed file, at most
+   * RELEASES_CALLS_PER_VIEW requests), so the page shows what the branch says now and not the tick's slower read.
    */
-  releasesView(at: number | null = null): ReleasesView {
+  async releasesView(at: number | null = null): Promise<ReleasesView> {
+    const now = at ?? Date.now();
+    const raw = this.doc<unknown>('release_ledger');
+    const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
+    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     const config = actionsConfig(this.env);
-    return releasesView(
-      storedLedger(this.doc<unknown>('release_ledger')),
-      config?.repository ?? null,
-      at ?? Date.now(),
-    );
+    return releasesView(result.doc, config?.repository ?? null, now);
   }
 
   /**

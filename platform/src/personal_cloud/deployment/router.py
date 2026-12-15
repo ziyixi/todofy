@@ -21,6 +21,7 @@ from .controller import Controller, Reads
 from .intent import load as load_intent
 from .kubernetes import DEFAULT_CA, DEFAULT_TOKEN, Client
 from .resources import Renderer
+from .rollout import Ledger
 from .store import Store
 
 
@@ -153,6 +154,7 @@ def create_router(config: Configuration, read_service: Reads) -> Router:
         process_request_id=os.environ.get("PLATFORM_RELEASE_REQUEST_ID", ""),
         intent=load_intent(),
         connector=Bridge(),
+        ledger=Ledger(config.repository, token),
     )
     controller.start()
     return Router(controller, token)

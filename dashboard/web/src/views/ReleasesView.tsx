@@ -82,7 +82,7 @@ function Units({ registry, view, now }: { registry: Reg; view: ReleasesData; now
         { label: '应用' },
         { label: '线上版本' },
         { label: '核验于' },
-        { label: '和 main 比' },
+        { label: '和期望比' },
         { label: '状态' },
       ]}
       rows={view.units.map((unit) => {
@@ -230,7 +230,8 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
       <div className="view-head">
         <h1>发布</h1>
         <p className="small muted">
-          main 是代码要求的，deploy-state 账本记下线上实际在跑的；不一致的会自己收敛回来。
+          main 的绿色运行折叠成期望状态，Deploy 把每个应用发布到它；deploy-state
+          账本记下线上实际在跑的，落后的会自己收敛回来。
           {view.ledger.checked_at !== null ? (
             <>
               {' Home 读到账本于 '}
@@ -243,7 +244,7 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
       <Stats
         label="发布概况"
         items={[
-          { label: '一致', value: formatNumber(counted.in_sync), hint: '线上就是 main 要求的' },
+          { label: '一致', value: formatNumber(counted.in_sync), hint: '线上就是期望的' },
           { label: '收敛中', value: formatNumber(counted.converging), hint: '新版本在路上' },
           { label: '卡住', value: formatNumber(counted.stuck), hint: '最新的发布没有成功' },
           {

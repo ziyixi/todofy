@@ -1,8 +1,9 @@
 # The VPS runtime's declared desired state. The release daemon (platform-runtime) converges toward it on every tick: it
 # compares what it observes with this file and takes the next step itself. A blocked release continues by itself after
-# `retry_seconds`, and the remedies below run without a person; nothing waits for a manual resume. CI only names the
-# revision to converge to (each main release). The image bakes this file beside the package
-# (personal_cloud/intent.toml); src/personal_cloud/deployment/intent.py reads it, README "Convergence" explains it.
+# `retry_seconds`, and the remedies below run without a person; nothing waits for a manual resume. Deploy names the
+# revision to converge to on the deploy-state ledger (rollout.json), which the daemon also pulls. The image bakes this
+# file beside the package (personal_cloud/intent.toml); src/personal_cloud/deployment/intent.py reads it, README
+# "Convergence" explains it.
 version = 1
 
 [release]
@@ -20,3 +21,9 @@ wait_seconds = 600
 # and the Newsletter's startup close of that context is then answered.
 stale_seconds = 300
 restart = ["codex-gateway", "newsletter"]
+
+[rollout]
+# How often the daemon reads rollout.json, the VPS releases Deploy signed on the deploy-state ledger, while no release
+# is unfinished; it creates the newest one it has not seen. Deploy also sends each one directly, so this is the path
+# that converges when that call cannot reach the VPS.
+poll_seconds = 120

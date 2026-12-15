@@ -1,18 +1,21 @@
 /**
  * GetReleasesView (dashboard.ui.v1 ReleasesView; docs/design.md "Releases"): the ledger Home's tick read
- * (release-ledger.ts) as the 发布 page shows it, each unit judged against main's newest decided CI run. Pure: it reads
+ * (release-ledger.ts) as the 发布 page shows it, each unit judged against the desired state Deploy releases toward
+ * (desired.json) and, in a ledger written before CI stopped deploying, main's newest decided CI run. Pure: it reads
  * the stored document and calls nothing.
  *
  * A unit is
  * - stuck: its deploy job in that run failed (or timed out, or was cancelled) and it still runs another commit, or a
  *   newer release receipt failed;
- * - converging: a newer release receipt is in progress, or its deploy job succeeded and the ledger still names an older
- *   commit (written before the receipt was verified);
+ * - converging: a newer release receipt is in progress, the desired state names a commit it does not run yet (`due`:
+ *   Deploy releases it until it does), or its deploy job succeeded and the ledger still names an older commit
+ *   (written before the receipt was verified);
  * - unknown: no verified release;
- * - in sync otherwise: it runs what that run asked of it (a unit the run did not select keeps its release).
+ * - in sync otherwise: it runs what it is asked to (a unit the run did not select keeps its release).
  */
 import type {
   CiRun,
+  DesiredState,
   FinishedRun,
   InfraState,
   LedgerRead,
@@ -26,6 +29,7 @@ import {
   nextFile,
   type Conclusion,
   type LedgerCi,
+  type LedgerDesired,
   type LedgerDoc,
   type LedgerRun,
   type LedgerUnit,
@@ -44,11 +48,12 @@ export function ledgerStatus(doc: LedgerDoc, now: number): LedgerRead['status'] 
   return nextFile(doc) === null ? 'ok' : 'reading';
 }
 
-/** A unit's state and since when, against main's newest decided CI run. */
+/** A unit's state and since when, against the desired state and main's newest decided CI run. */
 export function unitState(
   name: string,
   unit: LedgerUnit,
   ci: LedgerCi | null,
+  desired: LedgerDesired | null = null,
 ): { readonly state: UnitRelease['state']; readonly since: number | null } {
   const job = ci?.deploy_jobs[name] ?? null;
   const pending = unit.unverified;
@@ -59,6 +64,7 @@ export function unitState(
   if (pending?.state === 'in_progress') return { state: 'converging', since: pending.at };
   if (unit.source === null) return { state: 'unknown', since: null };
   if (ci !== null && job === 'success' && unit.source !== ci.source) return { state: 'converging', since: ci.at };
+  if (desired?.units[name]?.verdict === 'due') return { state: 'converging', since: null };
   return { state: 'in_sync', since: null };
 }
 
@@ -80,10 +86,28 @@ function ciRun(ci: LedgerCi | null): CiRun | null {
   };
 }
 
+/** The desired state's header: the controller, the green run it folds and how many units run what it asks. */
+export function desiredState(desired: LedgerDesired | null): DesiredState | null {
+  if (desired === null) return null;
+  const verdicts = Object.values(desired.units).filter((unit) => unit.verdict !== 'untracked');
+  return {
+    controller: desired.controller,
+    source: desired.source,
+    run_id: desired.run_id,
+    converged: verdicts.filter((unit) => unit.verdict === 'converged' || unit.verdict === 'held').length,
+    units: verdicts.length,
+  };
+}
+
+const desiredSource = (desired: LedgerDesired | null, name: string): { desired?: string } => {
+  const source = desired?.units[name]?.source ?? null;
+  return source === null ? {} : { desired: source };
+};
+
 function units(doc: LedgerDoc): UnitRelease[] {
   const ci = doc.checks?.ci ?? null;
   const rows = Object.entries(doc.units ?? {}).map(([name, unit]): UnitRelease => {
-    const { state, since } = unitState(name, unit, ci);
+    const { state, since } = unitState(name, unit, ci, doc.desired);
     return {
       unit: name,
       kind: unit.kind,
@@ -97,6 +121,8 @@ function units(doc: LedgerDoc): UnitRelease[] {
         unit.unverified === null
           ? null
           : { source: unit.unverified.source, state: unit.unverified.state, created_at: isoOrNull(unit.unverified.at) },
+      // Output only: left out where the desired state names no commit.
+      ...desiredSource(doc.desired, name),
     };
   });
   return rows.sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.unit < b.unit ? -1 : 1));
@@ -129,6 +155,7 @@ function switches(doc: LedgerDoc): SwitchState[] {
 /** The view; `repository` is null without the token. */
 export function releasesView(doc: LedgerDoc, repository: string | null, now: number): ReleasesView {
   const pending = doc.checks?.ci_pending ?? null;
+  const desired = desiredState(doc.desired);
   return {
     name: 'releasesView',
     ledger: {
@@ -142,5 +169,7 @@ export function releasesView(doc: LedgerDoc, repository: string | null, now: num
     units: units(doc),
     infra: infraState(doc),
     switches: switches(doc),
+    // Output only: left out before the ledger has a desired state.
+    ...(desired === null ? {} : { desired }),
   };
 }

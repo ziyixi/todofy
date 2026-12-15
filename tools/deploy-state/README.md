@@ -7,9 +7,11 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
 - `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
+- `rollout.py`: the VPS releases Deploy signed for the VPS release daemon, which pulls them ([The VPS rollout](#the-vps-rollout)).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra
   auto apply run, every six hours and on demand; on any other branch it only reads and prints.
-- Home's 发布 tab reads the branch and puts it beside `main` ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
+- Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
+  the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
 
 ## What the branch holds
 
@@ -20,8 +22,9 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
 | `desired.json` | Written by Deploy, not by this job ([Desired state](#desired-state)); each record carries it over unchanged |
+| `rollout.json` | Written by Deploy, not by this job ([The VPS rollout](#the-vps-rollout)); each record carries it over unchanged |
 
-The branch's tree is replaced by each record (apart from `desired.json`, which the other writer owns), and a record that changes nothing commits nothing, so its history
+The branch's tree is replaced by each record (apart from `desired.json` and `rollout.json`, which the other writer owns), and a record that changes nothing commits nothing, so its history
 is the history of what ran. Each commit names the `main` commit that recorded it (trailer `Deploy-State-Source`).
 Nothing reads the time of a run from the branch; the timestamps in it are the receipts' and runs' own.
 
@@ -104,8 +107,9 @@ every Deploy release reads what to run.
     `forward_only` and `require_ci_success`, after the units it binds and the VPS releases of `ci_jobs.VPS_WAITS`.
   - A VPS unit gets `<service>_image` for each of its pinned digests (`DEPLOY_IMAGE_UNPINNED <unit>` releases nothing
     while they are missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the
-    observer access and tunnel secret that precede it. Deploy's job checks out the desired commit and runs
-    `deploy-vps` with those digests, one VPS release at a time. While `VPS_DEPLOY_ENABLED` (for `kv-store` also
+    observer access and tunnel secret that precede it. Deploy signs the release and puts it on `rollout.json`
+    ([The VPS rollout](#the-vps-rollout)), then its job checks out the desired commit and runs `deploy-vps` with those
+    digests, one VPS release at a time. While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
   A failed or skipped release stays `due` and the next record tries again. An archive older than 7 days is gone:
@@ -125,3 +129,30 @@ GITHUB_REPOSITORY=ziyixi/todofy GITHUB_TOKEN=$(gh auth token) GH_TOKEN=$(gh auth
 ```
 
 reads and prints the next record without writing it.
+
+## The VPS rollout
+
+`rollout.json` holds, per VPS unit (`runtime` for the paired Newsletter engine and Platform runtime, `codex-gateway`,
+`kv-store`), the newest release Deploy authorized: its identity (the UUID tools/vps-release gives the source commit),
+`source_sha`, `targets` (workload key to image digest), `issued_at`, the Deploy `run`, and `mac`. The VPS release daemon
+reads the file while it has no unfinished release (every `[rollout] poll_seconds` of `platform/intent.toml`) and creates
+each release it has not seen ([Convergence](../../platform/src/personal_cloud/deployment/README.md#convergence)), so it
+converges to the ledger even when Deploy's own call cannot reach it.
+
+- **Why a MAC.** This branch is public and any workflow run of the repository can write it, so the file alone proves
+  nothing. `mac` is HMAC-SHA256, under a key derived from `PLATFORM_DEPLOY_TOKEN` (the credential the daemon already
+  holds), over the format, the unit and the entry's canonical JSON. The daemon leaves out every entry whose MAC does not
+  check (`rollout.py` and `platform/src/personal_cloud/deployment/rollout.py` test the same vector), so only a run that
+  holds that credential, main's Deploy in the `production` environment, authorizes a VPS release.
+- **Who writes it.** Deploy's `vps-authorize` job (production environment, the credential and read access only) signs
+  each VPS unit the record releases, after checking that main's CI passed at its source (`require_green_ci`) and that
+  no newer verified release superseded it (`forward_source`, `ROLLOUT_SUPERSEDED <unit>`), with its images pinned to the
+  profile's repositories. Each `<unit>-rollout` job (`contents: write`, no secret) then writes its entry, once the units
+  it waits for have released; it keeps an entry issued later and every other file, and merges with a concurrent commit.
+  `<unit>-deploy` runs after it and asks the daemon for the same release.
+- **What it cannot do.** An old entry written back changes nothing: the daemon's store keeps every release it accepted
+  and creates an identity once. The daemon creates only the fixed workload sets and images by digest from the
+  profile's repositories, as `CreateRelease` does.
+
+Output: `ROLLOUT_AUTHORIZED <unit> source=… release=…`, `ROLLOUT_SUPERSEDED <unit> source=…`, `ROLLOUT_PUBLISHED
+<commit>` or `ROLLOUT_UNCHANGED`, and `ROLLOUT_ERROR <code>` (exit 2, nothing signed or written).

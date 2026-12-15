@@ -164,16 +164,20 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_a_vps_rollout_does_not_pass_a_selected_fleet_deploy_that_did_not_succeed(self):
         """The VPS rollouts wait for the Fleet consumer when Deploy releases it in the same run: a Fleet deploy that
-        failed, was cancelled or was skipped holds them, so a new observer never arrives before its receiver; Fleet not
-        selected lets them go ahead."""
+        failed, was cancelled or was skipped keeps their signed releases off the ledger the daemon pulls (and so holds
+        their releases), so a new observer never arrives before its receiver; Fleet not selected lets them go ahead."""
         values = {
             "needs.record.outputs.codex_gateway_deploy": "true",
             "needs.record.outputs.kv_store_deploy": "true",
             "needs.record.outputs.fleet_deploy": "true",
+            "needs.vps-authorize.result": "success",
+            "needs.vps-authorize.outputs.platform_entry": "{}",
+            "needs.vps-authorize.outputs.codex_gateway_entry": "{}",
+            "needs.vps-authorize.outputs.kv_store_entry": "{}",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        rollouts = ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy")
+        rollouts = ("platform-rollout", "codex-gateway-rollout", "kv-store-rollout")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
             for job in rollouts:
                 with self.subTest(fleet=result, job=job):
@@ -184,6 +188,16 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         for job in rollouts:
             with self.subTest(fleet="not selected", job=job):
                 self.assertTrue(self.deployed(job, values=values))
+        # A unit the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
+        for job, key in zip(rollouts, ("platform", "codex_gateway", "kv_store"), strict=True):
+            with self.subTest(unsigned=job):
+                self.assertFalse(self.deployed(job, values=values | {f"needs.vps-authorize.outputs.{key}_entry": ""}))
+                self.assertFalse(self.deployed(job, values=values | {"needs.vps-authorize.result": "failure"}))
+        for job in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
+            ledger = job.removesuffix("-deploy") + "-rollout"
+            with self.subTest(release=job):
+                self.assertTrue(self.deployed(job, values=values | {f"needs.{ledger}.result": "success"}))
+                self.assertFalse(self.deployed(job, values=values | {f"needs.{ledger}.result": "skipped"}))
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
         """A private release input without a Home change deploys no Home in CI and builds no private Home archive:
@@ -231,16 +245,21 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(access["permissions"], publisher["permissions"])
         self.assertEqual(publisher["concurrency"]["cancel-in-progress"], "false")
-        rollout = self.deploy["platform-deploy"]
+        rollout = self.deploy["platform-rollout"]
         self.assertTrue({"fleet-deploy", "observer-access", "services-tunnel-secret"} <= set(rollout["needs"]))
-        ready = {"needs.observer-access.result": "success", "needs.services-tunnel-secret.result": "success"}
+        ready = {
+            "needs.observer-access.result": "success",
+            "needs.services-tunnel-secret.result": "success",
+            "needs.vps-authorize.result": "success",
+            "needs.vps-authorize.outputs.platform_entry": "{}",
+        }
         self.assertTrue(self.deployed("observer-access"))
         self.assertTrue(self.deployed("services-tunnel-secret", values=ready))
-        self.assertTrue(self.deployed("platform-deploy", values=ready))
+        self.assertTrue(self.deployed("platform-rollout", values=ready))
         for job in ("observer-access", "services-tunnel-secret"):
             for status in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=status):
-                    self.assertFalse(self.deployed("platform-deploy", values=ready | {f"needs.{job}.result": status}))
+                    self.assertFalse(self.deployed("platform-rollout", values=ready | {f"needs.{job}.result": status}))
         for field, value in (
             ("needs.record.result", "failure"),
             ("github.ref", "refs/heads/codex/synthetic"),

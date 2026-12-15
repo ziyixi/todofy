@@ -10,8 +10,8 @@ for a rebuild) names the Workers it built archives for: each should be released 
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one. Each VPS unit also records the images it should run: the ones CI published
 for that commit (`ghcr.io/<repository>-<service>:service-<commit>`), pinned by digest and kept only when their build
-provenance says main's CI built them from that commit, so a release (and the VPS, which reads this file) never runs an
-image another run pushed under that tag.
+provenance says main's CI built them from that commit, so a release (signed onto rollout.json for the VPS, which pulls
+it there; rollout.py) never runs an image another run pushed under that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
@@ -677,7 +677,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         if arguments.publish:
             source = environ.get("GITHUB_SHA", "")
             message = f"Record what production should run (main {source[:12]})\n\nDeploy-State-Source: {source}\n"
-            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=OBSERVED_FILES)
+            keep = OBSERVED_FILES | {state.ROLLOUT_FILE}
+            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=keep)
             print("DEPLOY_DESIRED_PUBLISHED " + commit if commit else "DEPLOY_DESIRED_UNCHANGED", flush=True)
         if arguments.github_output:
             with arguments.github_output.open("a", encoding="utf-8") as handle:

@@ -2857,8 +2857,8 @@
           "conclusion": "success",
           "finished_at": "2026-09-29T15:31:00Z",
           "run_id": "4100",
-          "selected": 3,
-          "released": 2
+          "selected": 0,
+          "released": 0
         },
         "ci_pending": null,
         "units": [
@@ -2866,12 +2866,17 @@
             "unit": "watch",
             "kind": "worker",
             "state": "stuck",
-            "since": "2026-09-29T15:31:00Z",
+            "since": "2026-09-29T15:35:00Z",
             "source": "2c71a09000000000000000000000000000000000",
             "verified_at": "2026-09-28T21:02:00Z",
             "run_id": "3900",
-            "deploy_job": "failure",
-            "unverified": null
+            "deploy_job": null,
+            "unverified": {
+              "source": "8e438df000000000000000000000000000000000",
+              "state": "failed",
+              "created_at": "2026-09-29T15:35:00Z"
+            },
+            "desired": "8e438df000000000000000000000000000000000"
           },
           {
             "unit": "platform",
@@ -2886,7 +2891,20 @@
               "source": "8e438df000000000000000000000000000000000",
               "state": "in_progress",
               "created_at": "2026-09-29T15:20:00Z"
-            }
+            },
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "links",
+            "kind": "worker",
+            "state": "converging",
+            "since": null,
+            "source": "2c71a09000000000000000000000000000000000",
+            "verified_at": "2026-09-28T21:02:00Z",
+            "run_id": "3900",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
           },
           {
             "unit": "mail-hero",
@@ -2896,8 +2914,9 @@
             "source": "8e438df000000000000000000000000000000000",
             "verified_at": "2026-09-29T15:40:00Z",
             "run_id": "4100",
-            "deploy_job": "success",
-            "unverified": null
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
           },
           {
             "unit": "private",
@@ -2918,8 +2937,9 @@
             "source": "2c71a09000000000000000000000000000000000",
             "verified_at": "2026-09-28T09:00:00Z",
             "run_id": "3700",
-            "deploy_job": "skipped",
-            "unverified": null
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "2c71a09000000000000000000000000000000000"
           }
         ],
         "infra": {
@@ -2960,7 +2980,14 @@
             "expected": null,
             "digest_only": false
           }
-        ]
+        ],
+        "desired": {
+          "controller": true,
+          "source": "8e438df000000000000000000000000000000000",
+          "run_id": "4100",
+          "converged": 2,
+          "units": 5
+        }
       }
     },
     "GET /api/v1/appRecords/mail-hero": {
