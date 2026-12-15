@@ -17,15 +17,14 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 import bundle_image
 import bundle_tar
 import host_verify
-from bundle_fixture import FIXTURES, SOURCE, fixture_bundle
+from bundle_fixture import FIXTURES, SOURCE, fixture_bundle, stand_in
 from fake_registry import NAME, PASSWORD, USER, FakeRegistry
 
 POLICY = FIXTURES / "policy-production-test.json"
 TOKEN = "synthetic-header.synthetic-payload.synthetic-signature"
 
 # Answers as FAKE_AGENT_MODE says and records its arguments and the files it was given.
-FAKE_AGENT = """#!{python}
-import json, os, sys, time
+FAKE_AGENT = """import json, os, sys, time
 argv = sys.argv[1:]
 paths = dict(zip(argv[1::2], argv[2::2]))
 record = {{"argv": argv, "intent": open(paths["--intent"], "rb").read().decode(),
@@ -50,7 +49,9 @@ class VerifyTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name).resolve()
-        agent = FAKE_AGENT.format(python=sys.executable).encode()
+        program = self.base / "fake_agent.py"
+        program.write_text(FAKE_AGENT.format())
+        agent = stand_in(program).encode()
         self.tar = self.base / "bundle.tar"
         bundle_tar.write(fixture_bundle(self.base / "source", SOURCE, {"installer/host-agent": agent}), self.tar)
         self.fake = FakeRegistry()

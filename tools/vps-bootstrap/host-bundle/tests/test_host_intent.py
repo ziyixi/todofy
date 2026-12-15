@@ -18,15 +18,14 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 import bundle_tar
 import host_intent
-from bundle_fixture import FIXTURES, fixture_bundle
+from bundle_fixture import FIXTURES, fixture_bundle, stand_in
 
 POLICY = FIXTURES / "policy-production-test.json"
 REPOSITORY, REPOSITORY_ID = "example-owner/example-repo", "123456789"
 REQUEST_TOKEN = "synthetic-request-token"
 REQUEST_URL = "https://token.example.invalid/request?api-version=2.0"
 
-FAKE_CURL = """#!{python}
-import base64, json, os, sys
+FAKE_CURL = """import base64, json, os, sys
 argv, header = sys.argv[1:], sys.stdin.read()
 with open(os.environ["FAKE_CURL_RECORD"], "w") as record:
     json.dump({{"argv": argv, "stdin": header}}, record)
@@ -95,7 +94,9 @@ class SignTests(unittest.TestCase):
         bin_directory = self.base / "bin"
         bin_directory.mkdir()
         curl = bin_directory / "curl"
-        curl.write_text(FAKE_CURL.format(python=sys.executable))
+        program = self.base / "fake_curl.py"
+        program.write_text(FAKE_CURL.format())
+        curl.write_text(stand_in(program))
         curl.chmod(0o755)
         self.record = self.base / "curl.json"
         self.outputs = self.base / "github_output"
@@ -112,7 +113,7 @@ class SignTests(unittest.TestCase):
         }
         self.tar = self.bundle(self.history.head, 4)
         self.pauses: list[float] = []
-        pause = patch.object(host_intent.time, "sleep", self.pauses.append)
+        pause = patch.object(host_intent, "wait", self.pauses.append)
         pause.start()
         self.addCleanup(pause.stop)
         here = Path.cwd()

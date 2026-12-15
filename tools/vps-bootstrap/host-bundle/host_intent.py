@@ -124,6 +124,12 @@ def git(*args: str, seconds: int = GIT_SECONDS) -> str:
     return result.stdout.strip()
 
 
+def wait(seconds: float) -> None:
+    """The pause between fetch attempts; tests replace it instead of the process-wide time.sleep, which subprocess's
+    own waits also use."""
+    time.sleep(seconds)
+
+
 def main_sequence(sha: str) -> int:
     """This commit's place on main's first-parent chain, once it is the checkout's commit with its full history and on
     the first-parent chain of main's live tip."""
@@ -132,7 +138,7 @@ def main_sequence(sha: str) -> int:
     pauses = (0, *FETCH_PAUSES)
     for attempt, pause in enumerate(pauses, 1):
         if pause:
-            time.sleep(pause)
+            wait(pause)
         try:
             git("fetch", "--no-tags", "--quiet", "origin", f"+{MAIN}:{TIP}", seconds=FETCH_SECONDS)
             break

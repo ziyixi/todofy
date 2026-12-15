@@ -3,6 +3,8 @@ the bundle tar's tests here and the drill's input tests (tools/vps-bootstrap/dri
 
 import hashlib
 import json
+import shlex
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[4]
@@ -31,3 +33,9 @@ def fixture_bundle(directory: Path, source: str = SOURCE, bodies: dict[str, byte
     manifest = {"files": files, "images": {}, "profile": {}, "schema_version": 1, "source_sha": source}
     (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")))
     return bundle
+
+
+def stand_in(program: Path) -> str:
+    """An executable that runs `program` with this interpreter. It goes through /bin/sh because a shebang naming a
+    sandboxed interpreter can be longer than the kernel reads."""
+    return f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(program))} "$@"\n'
