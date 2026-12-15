@@ -1,9 +1,18 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
 )
 
 // Running the bundle's converge and reading its answer (contract "Converge"; fixtures/converge-results.json).
@@ -19,6 +28,11 @@ const (
 
 // PhaseConfirming is the progress phase in which converge waits for the post-change confirmation.
 const PhaseConfirming = "confirming"
+
+// resultStatuses are the statuses a result line may carry.
+var resultStatuses = map[string]bool{
+	ResultConverged: true, ResultAlreadyConverged: true, ResultRolledBack: true, ResultRefused: true, ResultFailed: true,
+}
 
 // ConvergeArgs is converge's argv after the interpreter: the forward run or the retained-stage rollback.
 func ConvergeArgs(paths Paths, stage string, rollback bool) []string {
@@ -37,43 +51,268 @@ func ConvergeArgs(paths Paths, stage string, rollback bool) []string {
 // known status, no phase, error_code matching codePattern when present) or a progress line naming a phase. Anything
 // else is neither.
 func ParseLine(line []byte) (result *ConvergeResult, phase string) {
-	// TODO(WP3)
-	return nil, ""
+	if len(line) > MaxResultLine {
+		return nil, ""
+	}
+	var fields map[string]json.RawMessage
+	if decodeOne(line, &fields, false) != nil || fields == nil {
+		return nil, ""
+	}
+	if event, ok := lineString(fields, "event"); !ok || event != ConvergeEvent {
+		return nil, ""
+	}
+	if _, present := fields["phase"]; present {
+		if phase, ok := lineString(fields, "phase"); ok && phase != "" {
+			return nil, phase
+		}
+		return nil, ""
+	}
+	status, ok := lineString(fields, "status")
+	if !ok || !resultStatuses[status] {
+		return nil, ""
+	}
+	parsed := &ConvergeResult{Status: status}
+	if _, present := fields["error_code"]; present {
+		code, ok := lineString(fields, "error_code")
+		if !ok || !codePattern.MatchString(code) {
+			return nil, ""
+		}
+		parsed.ErrorCode = code
+	}
+	return parsed, ""
+}
+
+// lineString is fields[key] when it is present and a JSON string.
+func lineString(fields map[string]json.RawMessage, key string) (string, bool) {
+	raw, ok := fields[key]
+	if !ok || len(raw) == 0 || raw[0] != '"' {
+		return "", false
+	}
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return "", false
+	}
+	return value, true
 }
 
 // NeedsRollback reports whether a forward run's end calls for the one retained-stage --rollback: STATE still there
 // after converged, failed, or no result line.
 func NeedsRollback(forward *ConvergeResult, stateAfter bool) bool {
-	// TODO(WP3)
-	return false
+	if !stateAfter {
+		return false
+	}
+	return forward == nil || forward.Status == ResultConverged || forward.Status == ResultFailed
 }
 
 // MapRun is a forward run's answer (mode run): forward is its last result line (nil: none), rollback the rollback's
 // (nil: none ran or it printed none). It returns the code and detail.
+//
+// The detail is the forward line's error_code (CONVERGE_RESULT_MISSING without one); when the retained-stage
+// rollback leaves the run incomplete and the forward line named no code, it is the rollback's.
 func MapRun(forward *ConvergeResult, stateAfter bool, rollback *ConvergeResult, rollbackStateAfter bool) (string,
 	string,
 ) {
-	// TODO(WP3)
-	return CodeRollbackIncomplete, DetailConvergeNoResult
+	detail := DetailConvergeNoResult
+	if forward != nil {
+		detail = forward.ErrorCode
+	}
+	if NeedsRollback(forward, stateAfter) {
+		code := retainedRollback(forward, rollback, rollbackStateAfter)
+		if code == CodeRollbackIncomplete && forward != nil && detail == "" && rollback != nil {
+			detail = rollback.ErrorCode
+		}
+		return code, detail
+	}
+	if forward == nil {
+		return CodeRolledBackInterrupted, detail // no result line and STATE gone: nothing was left half-done
+	}
+	switch forward.Status {
+	case ResultConverged:
+		return CodeConverged, detail
+	case ResultAlreadyConverged:
+		return CodeAlreadyConverged, detail
+	case ResultRolledBack:
+		return rolledBackCode(forward.ErrorCode), detail
+	case ResultRefused:
+		return refusedCode(forward.ErrorCode), detail
+	}
+	return CodeRollbackIncomplete, detail // failed with STATE gone: nothing is left to roll back with
+}
+
+// retainedRollback is the answer after the retained-stage rollback: it finished when it printed rolled_back or
+// converged and STATE is gone. A forward converged had only its record left, so a rollback that clears STATE without
+// reporting a failure keeps it converged (fixtures/converge-results.json converged_finish_incomplete).
+func retainedRollback(forward, rollback *ConvergeResult, rollbackStateAfter bool) string {
+	finished := !rollbackStateAfter && rollback != nil &&
+		(rollback.Status == ResultRolledBack || rollback.Status == ResultConverged)
+	switch {
+	case forward != nil && forward.Status == ResultConverged:
+		if finished || (!rollbackStateAfter && rollback == nil) {
+			return CodeConverged
+		}
+	case !finished:
+	case forward == nil:
+		return CodeRolledBackInterrupted
+	default:
+		return CodeRolledBackHealth // failed, then rolled back from the retained stage
+	}
+	return CodeRollbackIncomplete
+}
+
+// rolledBackCode is the counted answer for converge's own rollback.
+func rolledBackCode(errorCode string) string {
+	switch errorCode {
+	case CodeConvergeUnconfirmed:
+		return CodeRolledBackUnconfirmed
+	case CodeConvergeInterrupted:
+		return CodeRolledBackInterrupted
+	}
+	return CodeRolledBackHealth
+}
+
+// refusedCode is converge's refusal: CONVERGE_HOST_BUSY is HOST_BUSY, a code of converge's that the table holds is
+// itself, anything else CONVERGE_REFUSED. Converge's codes are root's that name converge's own checks (CONVERGE_* and
+// the download), so a refusal never passes for a success or for one of the agent's own answers.
+func refusedCode(errorCode string) string {
+	if errorCode == CodeConvergeHostBusy {
+		return CodeHostBusy
+	}
+	info, ok := Codes[errorCode]
+	converges := strings.HasPrefix(errorCode, "CONVERGE_") || errorCode == CodeDownloadFailed
+	if ok && converges && info.Side == "root" {
+		switch info.Class {
+		case ClassTerminal, ClassLockout, ClassRetryable:
+			return errorCode
+		}
+	}
+	return CodeConvergeRefused
 }
 
 // MapRecover is an interrupted run's answer (mode recover) from its rollback.
 func MapRecover(rollback *ConvergeResult, rollbackStateAfter bool) (string, string) {
-	// TODO(WP3)
-	return CodeRollbackIncomplete, DetailConvergeNoResult
+	if rollback == nil {
+		return CodeRollbackIncomplete, DetailConvergeNoResult
+	}
+	if !rollbackStateAfter {
+		switch rollback.Status {
+		case ResultRolledBack:
+			return CodeRolledBackInterrupted, rollback.ErrorCode
+		case ResultConverged:
+			return CodeConverged, rollback.ErrorCode // the run had converged and only its record was left
+		}
+	}
+	return CodeRollbackIncomplete, rollback.ErrorCode
 }
 
 // converge runs the stage's converge (forward, or the rollback) with the lock as fd 3 and, forward, the echo pipe as
 // fd 4. It reads lines until EOF; a confirming phase line calls confirm once (which writes ConfirmLine when the echo
 // arrives); the first SIGTERM or SIGINT is forwarded to the child once, later ones are ignored. It returns the last
 // result line, if any.
+//
+// confirm runs on its own goroutine with the pipe's write end. Once converge's output ends, converge closes that end
+// and waits for confirm to return, so nothing confirm publishes can follow the run's answer: confirm returns once its
+// file is closed.
 func (a Agent) converge(ctx context.Context, lock *os.File, stage string, rollback bool,
 	confirm func(echo *os.File) error,
 ) (*ConvergeResult, error) {
-	// TODO(WP3): os.Pipe for fd 4; ChildSpec{Path: PythonPath, Args: ConvergeArgs(...), Env: []string{FixedPath},
-	// Dir: a.Paths.Stage(stage), LockFile: lock, EchoRead: r}; bufio.Reader lines capped at MaxResultLine (longer
-	// lines are drained and ignored).
-	return nil, errNotImplemented
+	spec := ChildSpec{
+		Path: PythonPath, Args: ConvergeArgs(a.Paths, stage, rollback), Env: []string{FixedPath},
+		Dir: a.Paths.Stage(stage), LockFile: lock,
+	}
+	var echoWrite *os.File
+	if !rollback {
+		read, write, err := os.Pipe()
+		if err != nil {
+			return nil, refuse(CodeHostStateInvalid, "pipe")
+		}
+		spec.EchoRead, echoWrite = read, write
+		defer read.Close()
+		defer write.Close()
+	} else {
+		confirm = nil
+	}
+	child, err := a.Runner.Start(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	result := a.follow(child, echoWrite, confirm)
+	_, _ = child.Wait() // the exit status adds nothing to the result line
+	return result, nil
+}
+
+// follow reads the child's lines to EOF, forwarding the first signal and starting confirm on the first confirming
+// phase line, and returns the last result line. It closes echo and waits for confirm before it returns.
+func (a Agent) follow(child Child, echo *os.File, confirm func(echo *os.File) error) *ConvergeResult {
+	lines := make(chan []byte)
+	go readConvergeLines(child.Stdout(), lines)
+	var (
+		last       *ConvergeResult
+		confirming sync.WaitGroup
+		started    bool
+		forwarded  bool
+	)
+	signals := a.signalChannel()
+	for lines != nil {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				lines = nil
+				continue
+			}
+			result, phase := ParseLine(line)
+			if result != nil {
+				last = result
+			}
+			if phase == PhaseConfirming && confirm != nil && !started {
+				started = true
+				confirming.Add(1)
+				go func() {
+					defer confirming.Done()
+					_ = confirm(echo)
+				}()
+			}
+		case sig := <-signals:
+			if !forwarded {
+				forwarded = true
+				_ = child.Signal(sig)
+			}
+		}
+	}
+	if echo != nil {
+		_ = echo.Close()
+	}
+	confirming.Wait()
+	return last
+}
+
+// signalChannel is the agent's SIGTERM and SIGINT; nil (never ready) without a Signals.
+func (a Agent) signalChannel() <-chan os.Signal {
+	if a.Signals == nil {
+		return nil
+	}
+	return a.Signals.C()
+}
+
+// readConvergeLines sends each line of r without its newline, at most MaxResultLine bytes; a longer line is read to
+// its end and dropped. It closes lines at EOF or on a read error.
+func readConvergeLines(r io.Reader, lines chan<- []byte) {
+	defer close(lines)
+	reader := bufio.NewReaderSize(r, MaxResultLine+1)
+	overlong := false
+	for {
+		chunk, err := reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			overlong = true
+			continue
+		}
+		if len(chunk) > 0 && !overlong {
+			lines <- bytes.Clone(bytes.TrimSuffix(chunk, []byte("\n")))
+		}
+		overlong = false
+		if err != nil {
+			return
+		}
+	}
 }
 
 // execRunner starts converge as a child process.
@@ -81,7 +320,43 @@ type execRunner struct{}
 
 // Start execs spec with ExtraFiles [LockFile, EchoRead] so they are fds 3 and 4, stdout piped, stderr to the
 // agent's, in a new process group so signals reach only it through Signal.
-func (execRunner) Start(ctx context.Context, spec ChildSpec) (Child, error) {
-	// TODO(WP3)
-	return nil, errNotImplemented
+func (execRunner) Start(_ context.Context, spec ChildSpec) (Child, error) {
+	// exec.Command, not CommandContext: a cancelled run still waits for converge's final line.
+	cmd := exec.Command(spec.Path, spec.Args...)
+	cmd.Env = append([]string{}, spec.Env...)
+	cmd.Dir = spec.Dir
+	cmd.Stderr = os.Stderr
+	cmd.ExtraFiles = []*os.File{spec.LockFile}
+	if spec.EchoRead != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, spec.EchoRead)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, refuse(CodeHostStateInvalid, "converge_start")
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, refuse(CodeHostStateInvalid, "converge_start")
+	}
+	return &execChild{cmd: cmd, stdout: stdout}, nil
+}
+
+// execChild is a running converge process.
+type execChild struct {
+	cmd    *exec.Cmd
+	stdout io.Reader
+}
+
+func (c *execChild) Stdout() io.Reader { return c.stdout }
+
+func (c *execChild) Signal(sig os.Signal) error { return c.cmd.Process.Signal(sig) }
+
+// Wait gives the exit status; a child killed by a signal is -1.
+func (c *execChild) Wait() (int, error) {
+	err := c.cmd.Wait()
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) {
+		return c.cmd.ProcessState.ExitCode(), nil
+	}
+	return -1, err
 }
