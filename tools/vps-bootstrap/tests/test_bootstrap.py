@@ -1012,6 +1012,30 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         # A bundle without the upgrade helper lays down no bridge.
         self.assertFalse(any(Path(entry.args[0]).name == "protocol" for entry in write_file.call_args_list))
 
+    def test_the_bundle_cli_refuses_to_render_without_the_upgrade_helper(self):
+        output = self.base / "cli-bundle"
+        argv = ["prepare.py", "--sha", SHA, "--newsletter-image", IMAGES["newsletter"]]
+        argv += ["--platform-image", IMAGES["platform"], "--output", str(output)]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(prepare, "prepare") as render,
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            prepare.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("--connector-upgrade", errors.getvalue())
+        render.assert_not_called()
+        self.assertFalse(output.exists())
+        helper = self.base / "connector-upgrade"
+        with (
+            patch.object(sys, "argv", [*argv, "--connector-upgrade", str(helper)]),
+            patch.object(prepare, "prepare") as render,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(prepare.main(), 0)
+        self.assertEqual(render.call_args.kwargs["helper"], helper)
+
     def test_fresh_install_lays_down_the_upgrade_bridge_once_its_watch_runs(self):
         helper = self.base / "connector-upgrade"
         helper.write_bytes(b"synthetic connector-upgrade helper")

@@ -276,7 +276,8 @@ def main() -> int:
     parser.add_argument("--codex-gateway-image")
     parser.add_argument("--kv-store-image")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--connector-upgrade", type=Path, help="the upgrade helper Bazel builds")
+    # Required here: every bundle the CLI renders ships the upgrade bridge (prepare() without a helper is for tests).
+    parser.add_argument("--connector-upgrade", type=Path, required=True, help="the upgrade helper Bazel builds")
     args = parser.parse_args()
     try:
         prepare(
