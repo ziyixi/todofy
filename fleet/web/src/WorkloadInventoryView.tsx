@@ -81,7 +81,7 @@ export function WorkloadInventoryView({ inventory }: { inventory: WorkloadInvent
         <p className="muted">清单不完整：已达到观测上限或未能读取定时任务，其余工作负载状态未知。</p>
       ) : null}
       {workloads.length ? (
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="工作负载表" tabIndex={0}>
           <table>
             <thead>
               <tr>
