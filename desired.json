@@ -13,8 +13,11 @@
     },
     "fleet": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
+      "failed_at": "2026-12-15T10:39:09Z",
+      "failures": 1,
       "observed": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
-      "state": "due"
+      "retry_at": "2026-12-15T11:29:09Z",
+      "state": "failed"
     },
     "kv-store": {
       "desired": "f1891184ea988664147a41986de6f697d63c45e6",
@@ -107,6 +110,12 @@
   },
   "dispatch": 49093795751,
   "failures": {
+    "fleet": {
+      "at": "2026-12-15T10:39:09Z",
+      "count": 1,
+      "run": 49520803321,
+      "source": "f1891184ea988664147a41986de6f697d63c45e6"
+    },
     "ui": {
       "at": "2026-12-15T10:37:46Z",
       "count": 1,
@@ -122,7 +131,7 @@
     "tree": "afa8b023bf1bfa7decbf17b782ecdf78dcfb3458"
   },
   "holds": [],
-  "run": 49520803321,
+  "run": 49523178469,
   "units": {
     "codex-gateway": {
       "images": {
