@@ -2,7 +2,9 @@
 
 They are tables of their own beside the release ledger's (store.py, whose tables release-ledger-v2 describes): no
 release row changes and no release query reads them. Attempts are kept by their request ID, newest last, at most
-KEEP; the stalled rule and the hold read only the newest."""
+KEEP; the stalled rule and the hold read only the newest. An attempt changes only through `update`, which writes the
+columns it names and nothing else, so a caller holding an older copy of the attempt never writes an older value back
+(Newsletter's gate above all)."""
 
 from __future__ import annotations
 
@@ -19,6 +21,9 @@ from . import host_protocol
 from .store import Store
 
 KEEP = 32
+# Newsletter's gate is closed for an attempt (or may be: a begin whose answer was lost) in these states, and open again
+# in "resumed"; "" means no begin was ever sent.
+GATE_CLOSED = frozenset({"beginning", "draining", "frozen"})
 
 
 def _error(code: str, reason: Enum, message: str) -> RpcError:
@@ -54,11 +59,14 @@ class Attempt:
     clock; `updated` and `created` are their RFC 3339 forms."""
 
     request_id: str
+    # The request ID root sees (request.json, echo.json, its answers): a UUID4 the daemon made for this attempt alone.
+    agent_request_id: str
     intent: str
     token: str
     intent_etag: str
     phase: str
-    # Newsletter's drain gate for this attempt: "" (not closed yet), "draining", "frozen" or "resumed".
+    # Newsletter's drain gate for this attempt: "" (no begin sent), "beginning" (recorded before the begin, so a begin
+    # whose answer was lost is still resumed), "draining", "frozen" or "resumed".
     gate: str
     code: str
     detail: str
@@ -69,7 +77,8 @@ class Attempt:
     # When request.json was renamed into place (0 until then), and the status digest the daemon read just before.
     sent_at: float
     baseline: str
-    # Releases wait while the attempt holds them, never past this time.
+    # Releases wait while the attempt holds them, never past this time: the attempt's current deadline and a grace for
+    # the loop step that applies it (host_converge.HOLD_GRACE_SECONDS).
     hold_until: float
     # Root's signs of life when the attempt ended (the stalled rule compares them with the current ones).
     life: str
@@ -85,7 +94,7 @@ class Attempt:
     def holding(self, now: float) -> bool:
         """Whether releases wait for it: it has not finished, or Newsletter's gate is still closed for it, and its hold
         has not expired."""
-        return (not self.finished or self.gate in {"draining", "frozen"}) and now < self.hold_until
+        return (not self.finished or self.gate in GATE_CLOSED) and now < self.hold_until
 
 
 COLUMNS = tuple(field.name for field in fields(Attempt))
@@ -110,6 +119,7 @@ class HostLedger:
             database.execute("""
                 CREATE TABLE IF NOT EXISTS host_attempts (
                     request_id TEXT PRIMARY KEY,
+                    agent_request_id TEXT NOT NULL,
                     intent TEXT NOT NULL,
                     token TEXT NOT NULL,
                     intent_etag TEXT NOT NULL,
@@ -178,15 +188,20 @@ class HostLedger:
                 (KEEP,),
             )
 
-    def save(self, attempt: Attempt) -> Attempt:
-        """Persist an attempt's new fields (its request ID never changes)."""
-        names = [name for name in COLUMNS if name != "request_id"]
+    def update(self, request_id: str, /, **changes: object) -> Attempt:
+        """Write only the named columns of an attempt and answer it as stored now. Its request IDs never change."""
+        names = sorted(changes)
+        if not names or not set(names) <= set(COLUMNS) - {"request_id", "agent_request_id"}:
+            raise ValueError("host_attempt_columns")
         with self.store.transaction() as database:
             database.execute(
                 f"UPDATE host_attempts SET {','.join(name + '=?' for name in names)} WHERE request_id=?",
-                (*(getattr(attempt, name) for name in names), attempt.request_id),
+                (*(changes[name] for name in names), request_id),
             )
-        return attempt
+            row = database.execute("SELECT * FROM host_attempts WHERE request_id=?", (request_id,)).fetchone()
+        if row is None:
+            raise LookupError("host_attempt_missing")
+        return _attempt(row)
 
 
 def _intent(row: sqlite3.Row) -> StoredIntent:

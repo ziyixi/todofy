@@ -965,8 +965,12 @@ def restore(snapshot: dict) -> tuple[list[str], bool]:
     for item in files:
         if item["copy"] is None:
             attempt(partial(remove, Path(item["path"])), item["path"], remaining)
+    # The run's new directories go, but for two it keeps even when it made them: STATE's parent, and the host-converge
+    # parent, which the release daemon's pod may have mounted meanwhile (root's 0755 and empty, as kubelet would make
+    # it, so every later converge and arm takes it).
+    kept_directories = {STATE.parent, converge_agent.CONTROL}
     for directory in reversed(snapshot["directories"]):
-        if Path(directory) != STATE.parent:
+        if Path(directory) not in kept_directories:
             shutil.rmtree(directory, ignore_errors=True)
     attempt(partial(command, [SYSTEMCTL, "daemon-reload"]), "daemon-reload", remaining)
     k3s = attempt(partial(k3s_kept, snapshot), str(cluster.BINARY), remaining) is True

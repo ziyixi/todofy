@@ -17,6 +17,8 @@ from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 FIXTURES = REPO / "contracts/platform-runtime-v1/fixtures"
 REQUEST_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 RELEASE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+# The request ID root sees for a host converge attempt, which the daemon makes (never the caller's).
+AGENT_REQUEST_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 
 def create_body():
@@ -201,11 +203,12 @@ class HttpMetadata(unittest.TestCase):
                 "audience_sha256": "a" * 64,
                 "create_time": "2026-12-15T00:00:00Z",
                 "update_time": "2026-12-15T00:01:00Z",
+                "agent_request_id": AGENT_REQUEST_ID,
             },
             "agent": {
                 "state": "already_converged",
                 "code": "ALREADY_CONVERGED",
-                "request_id": REQUEST_ID,
+                "request_id": AGENT_REQUEST_ID,
                 "epoch": 1,
                 "sequence": 4242,
                 "retry_streak": 0,
@@ -217,6 +220,7 @@ class HttpMetadata(unittest.TestCase):
         for mutate in (
             lambda item: item["converge"].update(phase="unknown"),
             lambda item: item["converge"].update(error_code="DEADLINE_EXCEEDED"),
+            lambda item: item["converge"].update(agent_request_id=AGENT_REQUEST_ID.upper()),
             lambda item: item["agent"].update(state="pending"),
             lambda item: item["agent"].update(root_nonce="0" * 32),
             lambda item: item["agent"].update(epoch=0),

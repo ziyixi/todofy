@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -37,6 +38,17 @@ OTHER_ID = "0b6d2c1e-5f4a-4b3c-8d2e-1f0a9b8c7d6e"
 NEWSLETTER, PLATFORM = "sha256:" + "b" * 64, "sha256:" + "c" * 64
 NONCE = "0123456789abcdef0123456789abcdef"
 START = datetime(2026, 12, 15, tzinfo=UTC).timestamp()
+GRACE = host_converge.HOLD_GRACE_SECONDS
+UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+def agent_id(number: int) -> str:
+    """The request ID root sees for the harness's `number`th accepted attempt."""
+    return f"{number:08x}-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+
+# Root's request ID for the first accepted attempt.
+AGENT = agent_id(1)
 
 
 def later_intent(sequence: int = 4243) -> str:
@@ -98,7 +110,12 @@ class Harness(unittest.TestCase):
         self.now, self.mono = START, 1000.0
         self.helper: dict | None = None
         self.refusal = ""
+        self.issued = 0
         self.messenger = self.make()
+
+    def next_agent_id(self) -> str:
+        self.issued += 1
+        return agent_id(self.issued)
 
     def make(self, *, enabled: bool = True) -> Messenger:
         return Messenger(
@@ -111,6 +128,7 @@ class Harness(unittest.TestCase):
             helper=lambda: self.helper,
             clock=lambda: datetime.fromtimestamp(self.now, UTC),
             monotonic=lambda: self.mono,
+            request_ids=self.next_agent_id,
         )
 
     def arm(self) -> None:
@@ -225,7 +243,8 @@ class Acceptance(Harness):
     def test_an_accepted_attempt_holds_releases_and_answers_retries_of_its_request(self):
         answer = self.accepted()
         self.assertEqual(answer.audience_sha256, host_protocol.audience_sha256(INTENT))
-        self.assertEqual(answer.hold_expire_time, stamp(START + 60 + 300 + 120))
+        self.assertEqual(answer.hold_expire_time, stamp(START + 60 + 300 + 120 + GRACE))
+        self.assertEqual((answer.request_id, answer.agent_request_id), (REQUEST_ID, AGENT))
         self.assertTrue(self.messenger.holding())
         self.assertEqual(self.start(), answer)
         # Another intent under the same request ID is a conflict; another request ID waits for this attempt.
@@ -276,29 +295,29 @@ class Run(Harness):
         sha256, size = json.loads(INTENT)["bundle_sha256"], json.loads(INTENT)["bundle_bytes"]
         self.assertEqual(self.bundles.calls, [(sha256, size, self.request_dir / "bundle.tar", 300)])
         request = self.request_dir / "request.json"
-        self.assertEqual(request.read_bytes(), host_protocol.request(INTENT, REQUEST_ID, TOKEN))
+        self.assertEqual(request.read_bytes(), host_protocol.request(INTENT, AGENT, TOKEN))
         for path in (request, self.request_dir / "bundle.tar"):
             metadata = path.lstat()
             self.assertEqual((stat.S_IMODE(metadata.st_mode), metadata.st_uid), (0o600, os.getuid()))
         self.assertEqual(sorted(path.name for path in self.request_dir.iterdir()), ["bundle.tar", "request.json"])
         attempt = self.ledger.latest()
-        self.assertEqual((attempt.phase, attempt.sent_at, attempt.hold_until), ("sent", START, START + 120))
+        self.assertEqual((attempt.phase, attempt.sent_at, attempt.hold_until), ("sent", START, START + 120 + GRACE))
         # A status from before the request is not its answer; root's `received` names no request yet.
         self.assertFalse(self.messenger.step())
         self.now += 3
         self.status("received")
         self.assertTrue(self.messenger.step())
-        self.assertEqual((self.converge().phase, self.ledger.latest().hold_until), ("running", START + 3000))
-        self.status("echoing", request_id=REQUEST_ID, nonce=NONCE)
+        self.assertEqual((self.converge().phase, self.ledger.latest().hold_until), ("running", START + 3000 + GRACE))
+        self.status("echoing", request_id=AGENT, nonce=NONCE)
         self.assertFalse(self.messenger.step())
         self.assertFalse((self.request_dir / "echo.json").exists())
         # Only a machine request after the daemon saw root wait proves the transport.
         self.mono += 1
         self.messenger.authenticated()
         self.messenger.step()
-        self.assertEqual((self.request_dir / "echo.json").read_bytes(), host_protocol.echo(NONCE, REQUEST_ID))
+        self.assertEqual((self.request_dir / "echo.json").read_bytes(), host_protocol.echo(NONCE, AGENT))
         self.assertTrue(self.messenger.holding())
-        self.status("converged", request_id=REQUEST_ID, code="CONVERGED", detail="synthetic_detail")
+        self.status("converged", request_id=AGENT, code="CONVERGED", detail="synthetic_detail")
         self.assertTrue(self.messenger.step())
         answer = self.converge()
         self.assertEqual((answer.phase, answer.code, answer.detail), ("finished", "CONVERGED", "synthetic_detail"))
@@ -324,7 +343,7 @@ class Run(Harness):
         self.mono += 1
         self.messenger.authenticated()
         self.mono += 1
-        self.status("confirming", request_id=REQUEST_ID, nonce=NONCE)
+        self.status("confirming", request_id=AGENT, nonce=NONCE)
         self.messenger.step()
         self.assertFalse((self.request_dir / "echo.json").exists())
         self.mono += 1
@@ -338,7 +357,10 @@ class Run(Harness):
         echo.unlink()
         self.status("echoing", request_id=OTHER_ID, nonce=NONCE)
         self.messenger.step()
-        self.status("converging", request_id=REQUEST_ID, nonce=NONCE)
+        self.status("converging", request_id=AGENT, nonce=NONCE)
+        self.messenger.step()
+        # Nor is the caller's request ID root's: a status naming it answers nothing.
+        self.status("echoing", request_id=REQUEST_ID, nonce=NONCE)
         self.messenger.step()
         self.assertFalse(echo.exists())
 
@@ -371,7 +393,7 @@ class Run(Harness):
         self.now += 10
         self.status("received")
         self.messenger.step()
-        self.status("converging", request_id=REQUEST_ID)
+        self.status("converging", request_id=AGENT)
         self.now = START + 2999
         self.assertFalse(self.messenger.step())
         self.assertTrue(self.messenger.holding())
@@ -379,12 +401,77 @@ class Run(Harness):
         self.assertTrue(self.messenger.step())
         self.assertEqual(self.converge().code, "HOST_CONVERGE_STALLED")
         self.assertEqual(self.start(OTHER_ID).code, "HOST_CONVERGE_STALLED")
-        self.status("failed", request_id=REQUEST_ID, code="CONVERGE_UNIT_FAILED")
+        self.status("failed", request_id=AGENT, code="CONVERGE_UNIT_FAILED")
         self.assertEqual(self.start(OTHER_ID).phase, "draining")
+
+    def test_a_received_after_its_deadline_neither_moves_the_attempt_on_nor_extends_the_hold(self):
+        self.sent()
+        # Past the deadline the hold lasts until the step that applies it, never past its grace.
+        self.now = START + 121
+        self.assertTrue(self.messenger.holding())
+        self.now = START + 120 + GRACE
+        self.assertFalse(self.messenger.holding())
+        self.now = START + 121
+        self.status("received", updated=stamp(START + 120))
+        self.assertTrue(self.messenger.step())
+        answer = self.converge()
+        self.assertEqual(
+            (answer.phase, answer.code, answer.hold_expire_time), ("finished", "HOST_AGENT_UNRESPONSIVE", None)
+        )
+        self.assertFalse(self.messenger.holding())
+        # Root waits for its echo in vain, so it changes nothing.
+        self.status("echoing", request_id=AGENT, nonce=NONCE)
+        for _ in range(2):
+            self.mono += 1
+            self.messenger.authenticated()
+            self.messenger.step()
+        self.assertFalse((self.request_dir / "echo.json").exists())
+
+    def test_no_nonce_is_echoed_once_the_final_deadline_passed(self):
+        self.sent()
+        self.now += 3
+        self.status("received")
+        self.messenger.step()
+        self.status("echoing", request_id=AGENT, nonce=NONCE)
+        self.assertFalse(self.messenger.step())
+        self.now = START + 3000
+        self.assertTrue(self.messenger.holding())
+        self.mono += 1
+        self.messenger.authenticated()
+        self.assertTrue(self.messenger.step())
+        self.assertEqual(self.converge().code, "HOST_CONVERGE_STALLED")
+        self.assertFalse((self.request_dir / "echo.json").exists())
+
+    def test_root_sees_a_fresh_request_id_for_every_attempt(self):
+        # Root's answer to an earlier request that carried this caller's ID is not this attempt's.
+        self.status("converged", request_id=REQUEST_ID, code="CONVERGED")
+        self.sent()
+        self.assertFalse(self.messenger.step())
+        self.assertEqual(self.converge().phase, "sent")
+        self.assertEqual(json.loads((self.request_dir / "request.json").read_bytes())["request_id"], AGENT)
+        # The daemon's own maker: a UUID4 for each accepted attempt, never the caller's.
+        self.messenger = Messenger(
+            self.ledger,
+            self.gate,
+            self.bundles,
+            enabled=True,
+            request_directory=self.request_dir,
+            status_directory=self.status_dir,
+            helper=lambda: None,
+            clock=lambda: datetime.fromtimestamp(self.now, UTC),
+        )
+        made = []
+        for request_id in (OTHER_ID, "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"):
+            self.ledger.update(self.ledger.latest().request_id, phase="finished", gate="resumed")
+            self.assertEqual(self.start(request_id).phase, "draining")
+            made.append(self.ledger.latest().agent_request_id)
+        self.assertTrue(all(UUID4.fullmatch(value) for value in made))
+        self.assertEqual(len({*made, OTHER_ID, AGENT}), 4)
+        self.assertIsNone(self.start("2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a").agent_request_id)
 
     def test_root_s_lockout_and_refusals_end_the_attempt_with_their_code(self):
         self.sent()
-        self.status("refused", request_id=REQUEST_ID, code="HOST_REVIEW_REQUIRED", lockout="HOST_REVIEW_REQUIRED")
+        self.status("refused", request_id=AGENT, code="HOST_REVIEW_REQUIRED", lockout="HOST_REVIEW_REQUIRED")
         self.messenger.step()
         self.assertEqual(self.converge().code, "HOST_REVIEW_REQUIRED")
         self.assertEqual(self.converge().error_code, None)
@@ -408,9 +495,13 @@ class Drain(Harness):
     def test_another_deployment_s_gate_is_newsletter_active_and_never_reopened(self):
         self.accepted()
         self.gate.errors["begin"] = AdmissionConflict("RELEASE_CONFLICT")
+        self.gate.errors["resume"] = AdmissionConflict("RELEASE_CONFLICT")
         self.assertTrue(self.messenger.step())
         self.assertEqual(self.converge().code, "NEWSLETTER_ACTIVE")
-        self.assertEqual([action for action, _ in self.gate.calls], ["begin"])
+        # Only this attempt's own key is ever resumed, which Newsletter refuses while another key holds the gate.
+        self.assertEqual(self.gate.calls, [("begin", "host-" + REQUEST_ID), ("resume", "host-" + REQUEST_ID)])
+        self.assertEqual(self.ledger.latest().gate, "resumed")
+        self.assertFalse(self.messenger.holding())
 
     def test_a_gate_that_cannot_reopen_yet_holds_until_it_does_or_the_hold_ends(self):
         self.accepted()
@@ -429,20 +520,66 @@ class Drain(Harness):
         self.assertFalse(self.messenger.step())
         # A conflict on resume means another key holds the gate: this attempt's part is over.
         self.gate.errors["resume"] = AdmissionConflict("RELEASE_CONFLICT")
-        self.ledger.save(dataclasses.replace(self.ledger.latest(), gate="frozen"))
+        self.ledger.update(REQUEST_ID, gate="frozen")
         self.assertTrue(self.messenger.step())
         self.assertEqual(self.ledger.latest().gate, "resumed")
         # The hold never outlasts its time, even with the gate still closed.
-        self.ledger.save(dataclasses.replace(self.ledger.latest(), gate="frozen"))
+        self.ledger.update(REQUEST_ID, gate="frozen")
         self.now = self.ledger.latest().hold_until
         self.assertFalse(self.messenger.holding())
 
-    def test_newsletter_unavailable_ends_the_attempt_unavailable(self):
+    def test_a_begin_whose_answer_was_lost_is_still_resumed(self):
+        # Newsletter may have committed the begin before its answer was lost: the gate is recorded before the call.
         self.accepted()
         self.gate.errors["begin"] = AdmissionUnavailable("UNAVAILABLE")
         self.assertTrue(self.messenger.step())
         self.assertEqual(self.converge().error_code, "UNAVAILABLE")
-        self.assertNotIn("resume", [action for action, _ in self.gate.calls])
+        self.assertEqual(self.gate.calls, [("begin", "host-" + REQUEST_ID), ("resume", "host-" + REQUEST_ID)])
+        self.assertEqual(self.ledger.latest().gate, "resumed")
+        self.assertFalse(self.messenger.holding())
+
+    def test_a_begin_newsletter_never_saw_ends_when_its_resume_is_refused(self):
+        self.accepted()
+        self.gate.errors["begin"] = AdmissionUnavailable("UNAVAILABLE")
+        self.gate.errors["resume"] = AdmissionConflict("RELEASE_CONFLICT")
+        self.assertTrue(self.messenger.step())
+        self.assertEqual(self.ledger.latest().gate, "resumed")
+        self.assertEqual(self.start(OTHER_ID).phase, "draining")
+
+    def test_a_failure_after_the_begin_in_the_same_step_still_reopens_the_gate(self):
+        # The step ends the attempt with the gate it recorded, not the one it read before the begin.
+        for error, error_code in (
+            (AdmissionUnavailable("UNAVAILABLE"), "UNAVAILABLE"),
+            (RuntimeError("synthetic"), "INTERNAL"),
+        ):
+            with self.subTest(error=error_code):
+                self.setUp()
+                self.accepted()
+                self.gate.errors["freeze"] = error
+                self.assertTrue(self.messenger.step())
+                answer = self.converge()
+                self.assertEqual((answer.phase, answer.code, answer.error_code), ("finished", None, error_code))
+                key = "host-" + REQUEST_ID
+                self.assertEqual(self.gate.calls, [("begin", key), ("freeze", key), ("resume", key)])
+                self.assertEqual(self.ledger.latest().gate, "resumed")
+                self.assertFalse(self.messenger.holding())
+
+    def test_a_daemon_stopped_around_the_begin_begins_the_same_key_again(self):
+        self.accepted()
+        begin = self.gate.call
+
+        def stop_after_the_begin(action: str, key: str, *, timeout: float = 10) -> dict:
+            begin(action, key, timeout=timeout)
+            raise SystemExit("synthetic-stop")
+
+        with patch.object(self.gate, "call", side_effect=stop_after_the_begin), self.assertRaises(SystemExit):
+            self.messenger.step()
+        self.assertEqual(self.ledger.latest().gate, "beginning")
+        self.messenger = self.make()
+        self.assertTrue(self.messenger.step())
+        key = "host-" + REQUEST_ID
+        self.assertEqual(self.gate.calls, [("begin", key), ("begin", key), ("freeze", key)])
+        self.assertEqual((self.ledger.latest().gate, self.converge().phase), ("frozen", "fetching"))
 
     def test_an_unexpected_failure_before_the_write_is_internal_and_writes_nothing(self):
         self.accepted()
@@ -461,7 +598,7 @@ class Drain(Harness):
         self.messenger.step()
         self.assertEqual(self.bundles.calls[-1][3], 260)
         self.bundles.calls.clear()
-        self.ledger.save(dataclasses.replace(self.ledger.latest(), phase="fetching", sent_at=0.0))
+        self.ledger.update(REQUEST_ID, phase="fetching", sent_at=0.0)
         self.now = START + 360
         self.assertTrue(self.messenger.step())
         self.assertEqual((self.bundles.calls, self.converge().error_code), ([], "UNAVAILABLE"))
@@ -485,14 +622,69 @@ class Restart(Harness):
         # A new process (a new messenger over the same ledger) finishes the rename and waits for root.
         self.messenger = self.make()
         self.assertFalse(self.messenger.step())
-        self.assertEqual(
-            (self.request_dir / "request.json").read_bytes(), host_protocol.request(INTENT, REQUEST_ID, TOKEN)
-        )
+        self.assertEqual((self.request_dir / "request.json").read_bytes(), host_protocol.request(INTENT, AGENT, TOKEN))
+        self.assertFalse(host_files.staged(self.request_dir / "request.json"))
         self.assertTrue(self.messenger.holding())
+
+    def test_a_request_never_renamed_in_before_its_deadline_is_dropped(self):
+        self.accepted()
+        self.messenger.step()
+        commit = host_files.commit
+
+        def stop_at_the_request(path: Path) -> None:
+            if path.name == "request.json":
+                raise SystemExit("synthetic-stop")
+            commit(path)
+
+        with patch.object(host_files, "commit", side_effect=stop_at_the_request), self.assertRaises(SystemExit):
+            self.messenger.step()
+        # The daemon comes back after root's deadline for `received`: root never saw the request and never will.
+        self.now += 200
+        self.messenger = self.make()
+        self.assertTrue(self.messenger.step())
+        self.assertEqual(sorted(path.name for path in self.request_dir.iterdir()), ["bundle.tar"])
+        answer = self.converge()
+        self.assertEqual((answer.phase, answer.code, answer.error_code), ("finished", None, "UNAVAILABLE"))
+        self.assertEqual(self.gate.calls[-1], ("resume", "host-" + REQUEST_ID))
+        self.assertFalse(self.messenger.holding())
+        # No stalled rule: the same intent may go again at once.
+        self.assertEqual(self.start(OTHER_ID).phase, "draining")
+
+    def test_a_rename_that_fails_ends_the_attempt_or_after_a_restart_is_tried_again(self):
+        self.accepted()
+        self.messenger.step()
+        commit = host_files.commit
+
+        def fail_at_the_request(error: BaseException):
+            def fail(path: Path) -> None:
+                if path.name == "request.json":
+                    raise error
+                commit(path)
+
+            return fail
+
+        with patch.object(host_files, "commit", side_effect=fail_at_the_request(OSError("synthetic"))):
+            self.assertTrue(self.messenger.step())
+        answer = self.converge()
+        self.assertEqual((answer.phase, answer.error_code), ("finished", "UNAVAILABLE"))
+        self.assertFalse((self.request_dir / "request.json").exists())
+        # A daemon stopped before the rename, whose next rename fails too, keeps trying while root may still answer.
+        self.setUp()
+        self.accepted()
+        self.messenger.step()
+        with patch.object(host_files, "commit", side_effect=fail_at_the_request(SystemExit("synthetic-stop"))):
+            with self.assertRaises(SystemExit):
+                self.messenger.step()
+            self.messenger = self.make()
+        with patch.object(host_files, "commit", side_effect=fail_at_the_request(OSError("synthetic"))):
+            self.assertFalse(self.messenger.step())
+        self.assertEqual(self.ledger.latest().phase, "sent")
+        self.assertFalse(self.messenger.step())
+        self.assertEqual((self.request_dir / "request.json").read_bytes(), host_protocol.request(INTENT, AGENT, TOKEN))
 
     def test_a_restarted_daemon_echoes_after_a_new_machine_request(self):
         self.sent()
-        self.status("echoing", request_id=REQUEST_ID, nonce=NONCE)
+        self.status("echoing", request_id=AGENT, nonce=NONCE)
         self.messenger.step()
         self.messenger = self.make()
         self.mono += 1
@@ -510,7 +702,23 @@ class Restart(Harness):
         self.assertFalse(self.messenger.step())
         with patch.object(host_protocol, "parse_status", side_effect=RuntimeError("synthetic")):
             self.assertFalse(self.messenger.step())
-        self.assertEqual(self.ledger.latest().phase, "sent")
+            self.assertEqual(self.ledger.latest().phase, "sent")
+            # An unreadable status never keeps the deadline from ending the attempt.
+            self.now += 120
+            self.assertTrue(self.messenger.step())
+        self.assertEqual(self.converge().code, "HOST_AGENT_UNRESPONSIVE")
+        self.assertFalse(self.messenger.holding())
+
+    def test_an_attempt_written_from_an_older_copy_keeps_the_newer_columns(self):
+        self.accepted()
+        stale = self.ledger.latest()
+        self.ledger.update(REQUEST_ID, gate="frozen")
+        self.assertEqual(self.ledger.update(stale.request_id, phase="finished").gate, "frozen")
+        for changes in ({}, {"request_id": OTHER_ID}, {"agent_request_id": AGENT}, {"other": ""}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.ledger.update(REQUEST_ID, **changes)
+        with self.assertRaises(LookupError):
+            self.ledger.update(OTHER_ID, phase="finished")
 
     def test_only_the_newest_32_attempts_are_kept(self):
         self.arm()
@@ -809,6 +1017,24 @@ class Releases(Fixture, unittest.TestCase):
         self.assertEqual(self.admission.state, "frozen")
         self.assertEqual(self.controller.host_status().converge.phase, "fetching")
 
+    def test_a_hold_answers_the_retry_of_a_continuation_accepted_before_it(self):
+        self.create()
+        self.kube.fail = True
+        self.controller.step()
+        held = self.store.get(IDENTITY)
+        self.assertEqual(held.phase, "held")
+        request = api.ResumeReleaseRequest(name="releases/" + IDENTITY, request_id=OTHER_ID, etag=held.etag)
+        accepted = self.controller.resume(request)
+        self.kube.fail = False
+        self.until("done")
+        self.assertEqual(self.start().phase, "draining")
+        # The lost answer's retry gets the release; another etag under the same ID is still a conflict.
+        self.assertEqual(self.controller.resume(request).name, accepted.name)
+        with self.assertRaises(RpcError) as caught:
+            self.controller.resume(dataclasses.replace(request, etag="0" * 32))
+        self.assertEqual((caught.exception.code, caught.exception.reason), ("ALREADY_EXISTS", "RESUME_CONFLICT"))
+        self.held(lambda: self.controller.resume(dataclasses.replace(request, request_id=REQUEST)))
+
     def test_the_messenger_s_failures_never_stop_the_release_step(self):
         with patch.object(self.host, "step", side_effect=RuntimeError("synthetic")):
             self.assertFalse(self.controller.step())
@@ -877,7 +1103,7 @@ class View(Harness):
         view = self.messenger.view()
         self.assertTrue(view.armed)
         self.assertEqual(view.intent.intent, INTENT)
-        self.assertEqual(view.converge.request_id, REQUEST_ID)
+        self.assertEqual((view.converge.request_id, view.converge.agent_request_id), (REQUEST_ID, AGENT))
         self.assertEqual(view.agent.state, "converged")
         self.assertEqual(view.upgrade_helper.state, "committed")
         wire = json.dumps(to_wire(view))

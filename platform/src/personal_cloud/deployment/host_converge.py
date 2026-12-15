@@ -12,30 +12,42 @@ that fails is the answer, `refused` with its code; nothing is stored):
 4. when the last attempt ended HOST_AGENT_UNRESPONSIVE or HOST_CONVERGE_STALLED, the intent is another one or root
    showed a new sign of life since (its status or arm report changed); else that code again, and nothing is sent.
 
-An accepted attempt holds releases (create, resume, reconcile, and the controller's own continuations and pulls answer
-HOST_CONVERGE_IN_PROGRESS) and goes through these phases, each a durable step of the controller's loop:
+The caller's request ID names the attempt in the API and keys Newsletter's gate; root sees another one, a UUID4 the
+daemon makes for every accepted attempt (`agent_request_id`), so no answer root stored or still shows for an earlier
+request can pass for this one. An accepted attempt holds releases (create, resume, reconcile, and the controller's own
+continuations and pulls answer HOST_CONVERGE_IN_PROGRESS) and goes through these phases, each a durable step of the
+controller's loop:
 
-- `draining`: close Newsletter's gate under the key `host-<request_id>` and freeze it; tracked work still running after
-  DRAIN_SECONDS (or another deployment holding the gate) ends the attempt NEWSLETTER_ACTIVE.
-- `fetching`: fetch the bundle by its digest into `bundle.tar`, stage `request.json` (protocol, the attempt's request
-  ID, the intent and the token), read root's status as the baseline, record `sent`, then rename `request.json` in.
-- `sent`: wait for root's `received` (a status naming this request, or one naming none that is new since the baseline
-  and not older than the write): RECEIVED_SECONDS without it ends the attempt HOST_AGENT_UNRESPONSIVE.
+- `draining`: record the gate as `beginning`, then begin Newsletter's gate under the key `host-<request_id>` and freeze
+  it; tracked work still running after DRAIN_SECONDS (or another deployment holding the gate) ends the attempt
+  NEWSLETTER_ACTIVE.
+- `fetching`: fetch the bundle by its digest into `bundle.tar`, stage `request.json` (protocol, the agent request ID,
+  the intent and the token), read root's status as the baseline, record `sent`, then rename `request.json` in.
+- `sent`: wait for root's `received` (a status naming the agent request ID, or one naming none that is new since the
+  baseline and not older than the write): RECEIVED_SECONDS after the write without it ends the attempt
+  HOST_AGENT_UNRESPONSIVE.
 - `running`: echo root's nonce when it waits for one, once an authenticated machine request reached the daemon after it
   saw that nonce (the same proof the connector bridge confirms a new build by), and wait for root's final answer, whose
   code ends the attempt; FINAL_SECONDS after the write ends it HOST_CONVERGE_STALLED.
 
+A deadline is applied before anything root says at that step: a `received` that comes after its deadline neither moves
+the attempt on nor extends the hold, and no nonce is echoed once the hold may have ended, so root, which changes the
+host only after its echo, answers TRANSPORT_UNCONFIRMED and changes nothing. The hold itself lasts until the attempt
+ends, never past its deadline and HOLD_GRACE_SECONDS for the step that applies it.
+
 Every end reopens Newsletter's gate, and releases wait no longer than the hold allows even if that fails. The daemon
 never deletes `request.json`: root watches it. A restarted daemon continues the attempt where its record is; it forgets
-only which nonces it saw, so it echoes once a machine request arrives after it sees the nonce again."""
+only which nonces it saw, so it echoes once a machine request arrives after it sees the nonce again. A request it
+recorded as sent but never renamed in is renamed while its `received` deadline has not passed, and otherwise dropped:
+the attempt then ends UNAVAILABLE, since root never saw it."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
 import time
+import uuid
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
@@ -51,7 +63,7 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 from . import connector, host_files, host_protocol
 from .admission import Admission, AdmissionBusy, AdmissionConflict, AdmissionUnavailable
 from .bundle_fetch import BundleUnavailable
-from .host_store import Attempt, HostLedger, StoredIntent
+from .host_store import GATE_CLOSED, Attempt, HostLedger, StoredIntent
 
 REQUEST_DIRECTORY = Path("/run/personal-cloud/host-converge/request")
 # Root's status directory through the read-only mount of the same host directory.
@@ -60,6 +72,8 @@ DRAIN_SECONDS = 60
 FETCH_SECONDS = 300
 RECEIVED_SECONDS = 120
 FINAL_SECONDS = 3000
+# How long past its deadline an attempt still holds releases if the loop step that ends it is late or fails.
+HOLD_GRACE_SECONDS = 30
 GATE_PREFIX = "host-"
 STALLED = frozenset({"HOST_AGENT_UNRESPONSIVE", "HOST_CONVERGE_STALLED"})
 ARM_LIMIT = 16 * 1024
@@ -152,10 +166,11 @@ class Messenger:
         helper: Callable[[], dict[str, object] | None] = _helper,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         monotonic: Callable[[], float] = time.monotonic,
+        request_ids: Callable[[], str] = lambda: str(uuid.uuid4()),
     ) -> None:
         self.ledger, self.admission, self.registry, self.enabled = ledger, admission, registry, enabled
         self.request_directory, self.status_directory = request_directory, status_directory
-        self.helper, self.clock, self.monotonic = helper, clock, monotonic
+        self.helper, self.clock, self.monotonic, self.request_ids = helper, clock, monotonic, request_ids
         self.last_request: float | None = None
         # When this process first saw root wait with each (request ID, nonce).
         self.seen: dict[tuple[str, str], float] = {}
@@ -235,6 +250,7 @@ class Messenger:
         stamp = _stamp(now)
         attempt = Attempt(
             request_id=request_id,
+            agent_request_id="" if code else self.request_ids(),
             intent=stored.intent,
             token=stored.token,
             intent_etag=stored.etag,
@@ -248,7 +264,7 @@ class Messenger:
             created_at=now,
             sent_at=0.0,
             baseline="",
-            hold_until=0.0 if code else now + DRAIN_SECONDS + FETCH_SECONDS + RECEIVED_SECONDS,
+            hold_until=0.0 if code else now + DRAIN_SECONDS + FETCH_SECONDS + RECEIVED_SECONDS + HOLD_GRACE_SECONDS,
             life="",
         )
         if not code:
@@ -257,7 +273,7 @@ class Messenger:
 
     def _refusal(self, stored: StoredIntent, now: float, release_refusal: Callable[[StoredIntent], str]) -> str:
         latest = self.ledger.latest()
-        if latest is not None and (not latest.finished or latest.gate in {"draining", "frozen"}):
+        if latest is not None and (not latest.finished or latest.gate in GATE_CLOSED):
             return "HOST_CONVERGE_IN_PROGRESS"
         if not self.armed():
             return "UNARMED"
@@ -303,6 +319,7 @@ class Messenger:
         value = pb.HostConverge(
             name="hostConverge",
             request_id=attempt.request_id,
+            agent_request_id=attempt.agent_request_id or None,
             phase=attempt.phase,
             code=attempt.code or None,
             detail=attempt.detail or None,
@@ -318,18 +335,20 @@ class Messenger:
 
     def step(self) -> bool:
         """Take the newest attempt's next step; True when it moved on. Never raises: an attempt that has not sent its
-        request ends UNAVAILABLE or INTERNAL on a failure, and one that has keeps waiting for root or its deadline."""
+        request ends UNAVAILABLE or INTERNAL on a failure, and one that has keeps waiting for root or its deadline.
+        Every change writes only its own columns (HostLedger.update), so ending an attempt never writes back the gate
+        it read before the step closed it."""
         attempt = self.ledger.latest()
         if attempt is None or attempt.phase == "refused":
             return False
         if attempt.finished:
             return self._end_drain(attempt)
-        now = self._now()
         if attempt.phase in {"sent", "running"}:
             try:
-                return self._wait(attempt, now)
+                return self._wait(attempt)
             except Exception:  # noqa: BLE001 — root has the request: only its answer or the deadline ends the attempt.
                 return False
+        now = self._now()
         try:
             return self._drain(attempt, now) if attempt.phase == "draining" else self._send(attempt, now)
         except (AdmissionUnavailable, BundleUnavailable, OSError):
@@ -338,7 +357,7 @@ class Messenger:
             return self._finish(attempt, error_code="INTERNAL")
 
     def _save(self, attempt: Attempt, **changes: Any) -> Attempt:
-        return self.ledger.save(replace(attempt, **changes, updated=_stamp(self._now())))
+        return self.ledger.update(attempt.request_id, **changes, updated=_stamp(self._now()))
 
     def _finish(
         self, attempt: Attempt, *, code: str = "", detail: str = "", error_code: str = "", life: str = ""
@@ -348,8 +367,10 @@ class Messenger:
         return True
 
     def _end_drain(self, attempt: Attempt) -> bool:
-        """Reopen Newsletter's gate the attempt closed. Another deployment's gate is not this attempt's to reopen."""
-        if attempt.gate not in {"draining", "frozen"}:
+        """Reopen Newsletter's gate whenever a begin may have been sent for the attempt. Newsletter answers a key it
+        never began, or one another deployment's gate stands in front of, with a conflict and changes nothing: that
+        part is over too. Another deployment's gate is never this attempt's to reopen."""
+        if attempt.gate not in GATE_CLOSED:
             return False
         try:
             self.admission.call("resume", GATE_PREFIX + attempt.request_id)
@@ -363,7 +384,10 @@ class Messenger:
     def _drain(self, attempt: Attempt, now: float) -> bool:
         key = GATE_PREFIX + attempt.request_id
         try:
-            if attempt.gate == "":
+            if attempt.gate in {"", "beginning"}:
+                if attempt.gate == "":
+                    # Before the begin: one Newsletter commits but whose answer is lost is still resumed at the end.
+                    attempt = self._save(attempt, gate="beginning")
                 self.admission.call("begin", key)
                 attempt = self._save(attempt, gate="draining")
             self.admission.call("freeze", key)
@@ -385,62 +409,79 @@ class Messenger:
         sha256, size = host_protocol.bundle_of(intent)
         self.registry.fetch(sha256, size, self.request_directory / "bundle.tar", seconds=min(FETCH_SECONDS, left))
         path = self.request_directory / "request.json"
-        host_files.stage(path, (host_protocol.request(attempt.intent, attempt.request_id, attempt.token),))
+        host_files.stage(path, (host_protocol.request(attempt.intent, attempt.agent_request_id, attempt.token),))
         baseline = host_protocol.digest(self._status_raw())
         sent = self._now()
-        self._save(attempt, phase="sent", sent_at=sent, baseline=baseline, hold_until=sent + RECEIVED_SECONDS)
+        self._save(
+            attempt,
+            phase="sent",
+            sent_at=sent,
+            baseline=baseline,
+            hold_until=sent + RECEIVED_SECONDS + HOLD_GRACE_SECONDS,
+        )
         host_files.commit(path)
         return True
 
     def _answers(self, attempt: Attempt, status: host_protocol.Status) -> bool:
-        """Whether root's status answers this attempt: it names its request, or it names none (root published it before
-        it read the request) and is new since the write."""
+        """Whether root's status answers this attempt: it names the attempt's agent request ID, or it names none (root
+        published it before it read the request: its `received`, or an answer such as HOST_BUSY) and is new since the
+        write."""
         if status.request_id:
-            return status.request_id == attempt.request_id
+            return status.request_id == attempt.agent_request_id
         return status.digest != attempt.baseline and status.updated.timestamp() >= int(attempt.sent_at)
 
-    def _wait(self, attempt: Attempt, now: float) -> bool:
-        """Follow root's answer to the sent request until it is final or a deadline passes."""
-        if attempt.phase == "sent":
-            self._deliver()
-        status = self.status()
+    def _wait(self, attempt: Attempt) -> bool:
+        """Follow root's answer to the sent request until it is final or a deadline passes. The deadlines come first:
+        `now` is read after root's status, so nothing root wrote before a deadline is missed and nothing after it moves
+        the attempt on or is echoed."""
+        if attempt.phase == "sent" and host_files.staged(self.request_directory / "request.json"):
+            return self._deliver(attempt)
+        try:
+            status = self.status()
+        except Exception:  # noqa: BLE001 — an unreadable status is no answer; the deadlines still apply.
+            status = None
+        now = self._now()
         answered = status is not None and self._answers(attempt, status)
         if status is not None and answered and status.final:
             return self._finish(attempt, code=status.code, detail=status.detail)
-        moved = answered and attempt.phase == "sent"
-        if moved:
-            attempt = self._save(attempt, phase="running", hold_until=attempt.sent_at + FINAL_SECONDS)
-        if status is not None and answered:
-            self._echo(attempt, status)
         if attempt.phase == "sent" and now >= attempt.sent_at + RECEIVED_SECONDS:
             return self._finish(attempt, code="HOST_AGENT_UNRESPONSIVE", life=self.life())
         if attempt.phase == "running" and now >= attempt.sent_at + FINAL_SECONDS:
             return self._finish(attempt, code="HOST_CONVERGE_STALLED", life=self.life())
+        moved = answered and attempt.phase == "sent"
+        if moved:
+            attempt = self._save(
+                attempt, phase="running", hold_until=attempt.sent_at + FINAL_SECONDS + HOLD_GRACE_SECONDS
+            )
+        if status is not None and answered:
+            self._echo(attempt, status)
         return moved
 
-    def _deliver(self) -> None:
-        """Finish the rename of a request a daemon stopped between recording it as sent and renaming it."""
+    def _deliver(self, attempt: Attempt) -> bool:
+        """Finish the rename of a request a daemon recorded as sent but did not rename in (it stopped, or the rename
+        failed), while root may still answer it in time. After the `received` deadline the request is dropped instead:
+        root never saw it, so the attempt ends UNAVAILABLE, not HOST_AGENT_UNRESPONSIVE (no stalled rule follows)."""
         path = self.request_directory / "request.json"
-        try:
-            if host_files.temporary(path).exists():
-                host_files.commit(path)
-        except OSError:
-            # Root never sees the request then: its received deadline ends the attempt.
-            return
+        if self._now() < attempt.sent_at + RECEIVED_SECONDS:
+            # An OSError leaves the attempt waiting: the next step tries again, until the deadline.
+            host_files.commit(path)
+            return False
+        host_files.temporary(path).unlink(missing_ok=True)
+        return self._finish(attempt, error_code="UNAVAILABLE")
 
     def _echo(self, attempt: Attempt, status: host_protocol.Status) -> None:
         """Write root's nonce back once an authenticated machine request reached the daemon after it saw root wait."""
         if (
             status.state not in host_protocol.WAITING
-            or status.request_id != attempt.request_id
+            or status.request_id != attempt.agent_request_id
             or host_protocol.NONCE.fullmatch(status.root_nonce) is None
         ):
             return
-        seen = self.seen.setdefault((attempt.request_id, status.root_nonce), self.monotonic())
+        seen = self.seen.setdefault((attempt.agent_request_id, status.root_nonce), self.monotonic())
         if self.last_request is None or self.last_request <= seen:
             return
         path = self.request_directory / "echo.json"
-        data = host_protocol.echo(status.root_nonce, attempt.request_id)
+        data = host_protocol.echo(status.root_nonce, attempt.agent_request_id)
         if host_files.read(path, host_protocol.ECHO_LIMIT) == data:
             return
         try:

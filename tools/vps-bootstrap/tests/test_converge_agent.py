@@ -9,6 +9,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import binaries
 import bundle_agent
@@ -147,6 +148,15 @@ class AgentConverge(test_converge.Harness):
         shutil.rmtree(self.root, ignore_errors=True)
         self.bundle = pinned_bundle(self.base / ("bundle-" + os.urandom(4).hex()), NEW_K3S, NEW_CONNECTOR)
 
+    def rolled_back(self, original: tuple[dict, dict]) -> tuple[dict, dict]:
+        """What a run that rolled back leaves: the host as it was, but for the host-converge parent if the run made it,
+        which stays empty and root's 0755 as kubelet would make it (converge.restore: the release daemon's pod may have
+        mounted it meanwhile), with the directory above it."""
+        files = dict(original[0])
+        for path in (converge_agent.CONTROL.parent, converge_agent.CONTROL):
+            files.setdefault(str(path.relative_to(self.root)), (None, 0o755))
+        return files, original[1]
+
     def refused(self, code: str) -> None:
         self.fake.calls.clear()
         original = self.fingerprint()
@@ -202,8 +212,25 @@ class AgentConverge(test_converge.Harness):
         with self.environment(), self.assertRaises(converge.Undone) as raised:
             converge.converge(self.installed, self.bundle)
         self.assertEqual((str(raised.exception), raised.exception.remaining), ("CONVERGE_SLOT_READY_NOT_200", []))
-        self.assertEqual(self.fingerprint(), original)
-        self.assertFalse(converge_agent.CONTROL.exists())
+        # Only the host-converge parent stays: the release daemon's pod may have mounted it during the run, and a
+        # removed one would leave that pod a detached directory.
+        self.assertEqual(self.fingerprint(), self.rolled_back(original))
+        self.assertEqual(sorted(converge_agent.CONTROL.iterdir()), [])
+
+    def test_a_run_cut_off_and_rolled_back_keeps_the_parent_it_made(self):
+        self.pre_ab_host()
+        original = self.fingerprint()
+        self.health = {"a": [False]}
+        with (
+            self.environment(),
+            patch.object(converge, "restore", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            converge.converge(self.installed, self.bundle)
+        self.assertTrue(converge.STATE.exists())
+        with self.environment():
+            self.assertEqual(converge.rollback()["status"], "rolled_back")
+        self.assertEqual(self.fingerprint(), self.rolled_back(original))
 
     # A release daemon that started first ----------------------------------------------------------------------------
 
@@ -245,7 +272,7 @@ class AgentConverge(test_converge.Harness):
         with self.environment(), self.assertRaises(converge.Undone) as raised:
             converge.converge(self.installed, self.bundle)
         self.assertEqual((str(raised.exception), raised.exception.remaining), ("CONVERGE_AGENT_SELFTEST_FAILED", []))
-        self.assertEqual(self.fingerprint(), original)
+        self.assertEqual(self.fingerprint(), self.rolled_back(original))
         # It failed beside its path, before the connector or K3s moved.
         self.assertEqual(len(self.selftests), 1)
         self.assertNotIn(("restart", "k3s.service"), [call[:2] for call in self.fake.calls])
@@ -257,7 +284,7 @@ class AgentConverge(test_converge.Harness):
         with self.environment(), self.assertRaises(converge.Undone) as raised:
             converge.converge(self.installed, self.bundle)
         self.assertEqual((str(raised.exception), raised.exception.remaining), ("CONVERGE_AGENT_SELFTEST_FAILED", []))
-        self.assertEqual(self.fingerprint(), original)
+        self.assertEqual(self.fingerprint(), self.rolled_back(original))
 
     def test_an_armed_host_needs_the_agents_units_enabled_and_watching(self):
         self.agent_installed = True

@@ -96,18 +96,22 @@ protocol or a daemon import of that application's implementation.
 ## Host converge
 
 The release daemon carries the intent GitHub signed to root's host agent
-([host-converge-v1](../host-converge-v1/README.md)). `SetHostIntent` replaces the stored intent whole (no
-`update_mask`: the intent, its token and the images of the release that signed it are one statement); its `token` is
-input only and never answered, and `HostIntent.etag` follows the stored content. `StartHostConverge` names that etag
-(`ABORTED`/`ETAG_MISMATCH` when another intent is stored) and a UUID4 `request_id`, which is the attempt's identity and
-the request ID root sees; the same ID again answers the same attempt. Its answer is a `HostConverge`: `phase` is
-`refused` (nothing stored or sent), `draining`, `fetching`, `sent`, `running` or `finished`; `code` is the contract's
-code for a refusal or root's final code; `error_code` is `UNAVAILABLE` (a dependency failed before the request was
-written) or `INTERNAL`; `hold_expire_time` is present while the attempt holds releases. The contract's own codes
-(`UNARMED`, `RELEASE_ACTIVE`, `INTENT_NOT_CURRENT`, `NEWSLETTER_ACTIVE`, `HOST_CONVERGE_IN_PROGRESS`,
-`HOST_AGENT_UNRESPONSIVE`, `HOST_CONVERGE_STALLED`) are answers in `code`, never RPC errors, so an unarmed host is a
-plain answer. While an attempt holds releases, creating a new release, resuming or reconciling one is
-`FAILED_PRECONDITION`/`HOST_CONVERGE_IN_PROGRESS`.
+([host-converge-v1](../host-converge-v1/README.md)). `SetHostIntent` replaces the stored intent whole (no `update_mask`:
+the intent, its token and the images of the release that signed it are one statement); its `token` is input only and
+never answered, and `HostIntent.etag` follows the stored content. It is the one mutation without a `request_id`: the
+same input answers the same etag again, and a retry after a later intent was stored is `HOST_INTENT_STALE`, since that
+one supersedes it. `StartHostConverge` names that etag (`ABORTED`/`ETAG_MISMATCH` when another intent is stored) and a
+UUID4 `request_id`, which is the attempt's identity; the same ID again answers the same attempt. Root sees another
+request ID, `HostConverge.agent_request_id`, a UUID4 the daemon makes for every accepted attempt. Its answer is a
+`HostConverge`: `phase` is `refused` (nothing stored or sent), `draining`, `fetching`, `sent`, `running` or `finished`;
+`code` is the contract's code for a refusal or root's final code; `error_code` is `UNAVAILABLE` (a dependency failed
+before the request was written, or a request was never renamed in) or `INTERNAL`; `hold_expire_time` is present while
+the attempt holds releases (its deadline and 30 s for the step that applies it). The contract's own codes (`UNARMED`,
+`RELEASE_ACTIVE`, `INTENT_NOT_CURRENT`, `NEWSLETTER_ACTIVE`, `HOST_CONVERGE_IN_PROGRESS`, `HOST_AGENT_UNRESPONSIVE`,
+`HOST_CONVERGE_STALLED`) are answers in `code`, never RPC errors, so an unarmed host is a plain answer. While an attempt
+holds releases, creating a new release, resuming or reconciling one is
+`FAILED_PRECONDITION`/`HOST_CONVERGE_IN_PROGRESS`; a retry of a creation, continuation or reconciliation accepted before
+is answered as before.
 
 `GetNodeStatus` takes an optional `view`; only `host` exists, it needs the release Bearer, and it adds
 `NodeStatus.host`: `armed`, the stored `intent`, the newest attempt (`converge`), root's `status.json` (`agent`, without

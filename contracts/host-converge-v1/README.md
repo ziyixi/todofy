@@ -15,10 +15,11 @@ Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`),
 ([bundle_tar.py](../../tools/vps-bootstrap/host-bundle/bundle_tar.py)) and its image
 ([bundle_image.py](../../tools/vps-bootstrap/host-bundle/bundle_image.py), published by CI's `VPS bundle publish`), the
 intent script ([host_intent.py](../../tools/vps-bootstrap/host-bundle/host_intent.py), the `intent` job of
-[vps-host.yml](../../.github/workflows/vps-host.yml), whose `converge` job only reads it back with `verify`), and later
-the daemon's messenger and the `host-arm` Job. The bootstrap bundle carries the agent, and every converge installs its
-files; only an arm enables its units, so until the `host-arm` Job lands no host runs it (the clean-host drill arms its
-own disposable host).
+[vps-host.yml](../../.github/workflows/vps-host.yml), whose `converge` job only reads it back with `verify`), the
+release daemon's messenger ([host_converge.py](../../platform/src/personal_cloud/deployment/host_converge.py),
+[The daemon's side](#the-daemons-side)), and later the `host-arm` Job. The bootstrap bundle carries the agent, and
+every converge installs its files; only an arm enables its units, so until the `host-arm` Job lands no host runs it
+(the clean-host drill arms its own disposable host).
 
 ## Files
 
@@ -54,23 +55,31 @@ daemon leaves a host without it alone (`UNARMED`).
 The release daemon's pod mounts the directory itself, never one of its children: read-write for `request/` and a
 second time read-only for `status/` (the children's owners and modes decide the rest). On a host no converge or arm
 has reached, kubelet creates that directory for the pod (`DirectoryOrCreate`): root's, 0755, empty, which is exactly
-the layout's own entry, so converge and the arm take it and add the children; a rollback leaves a directory that was
-there when its run started. Children with any other owner or mode stop converge
+the layout's own entry, so converge and the arm take it and add the children. A converge rollback keeps that directory
+(empty, root's, 0755) even when its own run made it, since the pod may have mounted it meanwhile, and takes away only
+the children it made. Children with any other owner or mode stop converge
 (`CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`). The pod starts in every order: before the directories exist, after them, or
 on a host that never gets them.
 
 ### The daemon's side
 
-The daemon ([platform deployment README](../../platform/src/personal_cloud/deployment/README.md#host-converge))
-starts an attempt only on an armed host, with no release unfinished and the newest ready, when the stored intent came
-from the release whose Newsletter and platform images run (`INTENT_NOT_CURRENT` otherwise), and after a stalled code
-only for another intent or a new sign of life from root (`status.json` or `arm.json` changed). It drains Newsletter
-under `host-<request_id>` (`NEWSLETTER_ACTIVE` when tracked work outlasts 60 s), fetches the blob within 300 s, writes
-`bundle.tar` and then `request.json` with a fresh UUID4, and holds releases. With no answer naming its request (or a
-new `received` naming none) 120 s after the write it ends `HOST_AGENT_UNRESPONSIVE`; with no final answer 3000 s after
-the write, `HOST_CONVERGE_STALLED`. It echoes root's nonce once an authenticated machine request reached it after it
-saw that nonce, so the caller that waits for the result (the converge job) must poll the daemon well within the
-agent's echo wait. It never deletes a file it wrote.
+The daemon ([platform deployment README](../../platform/src/personal_cloud/deployment/README.md#host-converge)) starts
+an attempt only on an armed host, with no release unfinished and the newest ready, when the stored intent came from the
+release whose Newsletter and platform images run (`INTENT_NOT_CURRENT` otherwise), and after a stalled code only for
+another intent or a new sign of life from root (`status.json` or `arm.json` changed). It drains Newsletter under
+`host-<request_id>`, the caller's request ID (`NEWSLETTER_ACTIVE` when tracked work outlasts 60 s), fetches the blob
+within 300 s, writes `bundle.tar` and then `request.json`, and holds releases. The `request_id` in `request.json` is a
+fresh UUID4 the daemon makes for every attempt, never the caller's, so no answer root stored or still shows for an
+earlier request passes for this one. Until 120 s after the write it waits for a status naming that ID, or a new one
+naming none (root's `received`, or an answer root gave before it read the request, such as `HOST_BUSY`,
+`HOST_LOCK_INVALID`, `AGENT_CONFIG_INVALID` or a `REQUEST_*` code), which ends the attempt with its code when it is
+final; with nothing by then it ends `HOST_AGENT_UNRESPONSIVE`. With no final answer 3000 s after the write it ends
+`HOST_CONVERGE_STALLED`. A deadline counts before anything root writes at that moment: a `received` after it neither
+moves the attempt on nor extends the hold, and no nonce is echoed once the hold may have ended, so root answers
+`TRANSPORT_UNCONFIRMED` and changes nothing. It echoes root's nonce once an authenticated machine request reached it
+after it saw that nonce, so the caller that waits for the result (the converge job) must poll the daemon well within the
+agent's echo wait. It never deletes `bundle.tar`, `request.json` or `echo.json`; only a staged request it recorded as
+sent but never renamed in (it stopped in between) is dropped once the 120 s have passed, since root never saw it.
 
 Root's JSON files (status, arm report, refusal, state) are canonical: keys sorted, no spaces, one trailing newline
 (Go's encoder over fields in key order; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`). Files the

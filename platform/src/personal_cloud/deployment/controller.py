@@ -258,9 +258,15 @@ class Controller:
             self.host.authenticated()
 
     def resume(self, request: api.ResumeReleaseRequest) -> pb.Release:
+        identity = request.name.split("/", 1)[1]
         with self.step_lock if self.host is not None else contextlib.nullcontext():
-            self._refuse_held()
-            record = self.store.resume(request.name.split("/", 1)[1], request.etag, request.request_id)
+            # A retry of an accepted continuation is answered as before; only a new one waits for a host converge.
+            previous = None
+            if self.host is not None:
+                previous = self.store.resume_receipt(identity, request.etag, request.request_id)
+            if previous is None:
+                self._refuse_held()
+            record = previous or self.store.resume(identity, request.etag, request.request_id)
         self.wake.set()
         return self.release(record)
 

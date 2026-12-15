@@ -577,7 +577,8 @@ message HostConverge {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).allowed = "hostConverge"
   ];
-  // The attempt's identity: the caller's request ID, and the request_id root answers with.
+  // The attempt's identity: the caller's request ID, which also keys Newsletter's drain gate (`host-<request_id>`).
+  // Root never sees it.
   string request_id = 2 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_info).format = UUID4,
@@ -621,8 +622,17 @@ message HostConverge {
   google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The attempt's last change.
   google.protobuf.Timestamp update_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The latest time releases wait for it, while they do: 120 s after the request for `received`, else 3000 s.
+  // The latest time releases wait for it, while they do: its deadline (120 s after the request for `received`, else
+  // 3000 s) and 30 s for the daemon's step that applies it. An attempt that ends earlier stops holding then.
   google.protobuf.Timestamp hold_expire_time = 10 [(google.api.field_behavior) = OPTIONAL];
+  // The request ID root sees for this attempt (request.json, echo.json and the `request_id` of root's answers,
+  // HostAgentStatus.request_id): a UUID4 the daemon makes for every accepted attempt, so no answer root stored or
+  // shows for an earlier request passes for this one. Absent when the attempt was refused.
+  optional string agent_request_id = 11 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "RequestId"
+  ];
 }
 
 // Root's `status/status.json` (contracts/host-converge-v1 "Answers"), without its echo nonce.

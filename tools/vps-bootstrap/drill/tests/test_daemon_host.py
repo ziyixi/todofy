@@ -58,7 +58,7 @@ class Daemon(BaseHTTPRequestHandler):
             state["intent"] = {"intent": body["intent"], "etag": "synthetic-etag"}
             self.answer(200, state["intent"])
         elif self.path == "/api/v1/hostConverge:start":
-            self.answer(200, {"phase": state.get("phase", "refused"), "code": state["code"]})
+            self.answer(200, {"phase": state.get("phase", "refused"), "code": state["code"], **state.get("extra", {})})
             for name, data in state.get("writes", {}).items():
                 (daemon_host.CONTROL / "request" / name).write_bytes(data)
 
@@ -134,6 +134,10 @@ class DaemonHost(unittest.TestCase):
             (lambda: self.state.update(armed=True), "DAEMON_HOST_DRILL_NOT_UNARMED"),
             (lambda: self.state.update(code="RELEASE_ACTIVE"), "DAEMON_HOST_DRILL_NOT_UNARMED"),
             (lambda: self.state.update(phase="draining"), "DAEMON_HOST_DRILL_START_NOT_REFUSED"),
+            (
+                lambda: self.state.update(extra={"agent_request_id": "0" * 8 + "-0000-4000-8000-" + "0" * 12}),
+                "DAEMON_HOST_DRILL_START_NOT_REFUSED",
+            ),
         ):
             with self.subTest(code=code):
                 change()

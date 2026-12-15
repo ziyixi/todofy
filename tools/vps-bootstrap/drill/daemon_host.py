@@ -94,7 +94,9 @@ def host_view(token: str) -> dict:
 def start(token: str, etag: str) -> dict:
     body = {"intent_etag": etag, "request_id": str(uuid.uuid4())}
     status, value = call("POST", "/api/v1/hostConverge:start", token, body)
-    require(status == 200 and value.get("phase") == "refused", "DAEMON_HOST_DRILL_START_NOT_REFUSED")
+    # A refused start sends nothing to root, so the daemon made no request ID for it.
+    refused = status == 200 and value.get("phase") == "refused" and "agent_request_id" not in value
+    require(refused, "DAEMON_HOST_DRILL_START_NOT_REFUSED")
     return value
 
 

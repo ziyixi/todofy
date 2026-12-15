@@ -67,6 +67,9 @@ option (common.wire.v1.formats) = {
   description: "Immutable image digest, with no registry, repository or mutable tag."
 };
 // Observes configured workloads and requests constrained deployments. No shell or provider proxy method.
+// Every mutation takes an AIP-155 request_id but SetHostIntent: its four fields are one content-addressed statement
+// that it replaces whole, so the same input answers the same etag again and needs no request log, and a retry after a
+// later intent was stored must be refused (HOST_INTENT_STALE), never answered as before.
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: Callers inspect their exact release ID; this bounded machine API does not enumerate historical operations. --)
 service RuntimeService {
@@ -141,6 +144,8 @@ service RuntimeService {
   // of the release that signed it, replacing the stored ones whole: the four are one signed statement, so there is no
   // update mask. The same input again answers the same etag; an intent ordered before the stored one (its epoch, then
   // its sequence) is FAILED_PRECONDITION HOST_INTENT_STALE. A daemon without this method answers NOT_FOUND.
+  // No request_id (the service header's exception to AIP-155): the input is its own identity, and a stale retry is
+  // refused because the later intent supersedes it; a caller reads HOST_INTENT_STALE as "superseded".
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // (-- api-linter: core::0134::synonyms=disabled
   //     aip.dev/not-precedent: The intent, its token and its images are one signed statement, replaced whole; no mask applies. --)
@@ -365,7 +370,8 @@ message StartHostConvergeRequest {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "ResumeEtag"
   ];
-  // UUID4 for this attempt, stable across retries of the call; root answers with it.
+  // UUID4 for this attempt, stable across retries of the call. Root sees another one the daemon makes
+  // (HostConverge.agent_request_id).
   string request_id = 3 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_info).format = UUID4,

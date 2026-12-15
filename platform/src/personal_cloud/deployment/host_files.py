@@ -41,6 +41,11 @@ def temporary(path: Path) -> Path:
     return path.with_name("." + path.name + ".tmp")
 
 
+def staged(path: Path) -> bool:
+    """Whether a file staged for `path` still waits for its rename."""
+    return os.path.lexists(temporary(path))
+
+
 def stage(path: Path, chunks: Iterable[bytes]) -> Path:
     """Write `chunks` to a new file of the daemon's own (0600, never through a link) beside `path` and sync it; the
     caller renames it (`commit`). A leftover file of an earlier attempt is replaced."""

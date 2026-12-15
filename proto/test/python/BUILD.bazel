@@ -230,6 +230,7 @@ unittest_test(
     name = "test_platform_runtime",
     srcs = ["test_platform_runtime.py"],
     data = [
+        "//contracts:host-converge-v1/fixtures/intent.json",
         "//contracts:platform-runtime-v1/fixtures/node-missing.json",
         "//contracts:platform-runtime-v1/fixtures/node-ready.json",
         "//contracts:platform-runtime-v1/fixtures/node-unknown.json",

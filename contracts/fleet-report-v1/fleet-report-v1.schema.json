@@ -708,7 +708,7 @@
                       "const": "hostConverge"
                     },
                     "request_id": {
-                      "description": "The attempt's identity: the caller's request ID, and the request_id root answers with.",
+                      "description": "The attempt's identity: the caller's request ID, which also keys Newsletter's drain gate (`host-<request_id>`). Root never sees it.",
                       "type": "string",
                       "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$(?!\\n)"
                     },
@@ -754,8 +754,13 @@
                       "type": "string"
                     },
                     "hold_expire_time": {
-                      "description": "The latest time releases wait for it, while they do: 120 s after the request for `received`, else 3000 s.",
+                      "description": "The latest time releases wait for it, while they do: its deadline (120 s after the request for `received`, else 3000 s) and 30 s for the daemon's step that applies it. An attempt that ends earlier stops holding then.",
                       "type": "string"
+                    },
+                    "agent_request_id": {
+                      "description": "The request ID root sees for this attempt (request.json, echo.json and the `request_id` of root's answers, HostAgentStatus.request_id): a UUID4 the daemon makes for every accepted attempt, so no answer root stored or shows for an earlier request passes for this one. Absent when the attempt was refused.",
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$(?!\\n)"
                     }
                   },
                   "additionalProperties": false
