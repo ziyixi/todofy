@@ -22,6 +22,9 @@ require (
 
 require modernc.org/sqlite v1.64.0
 
+// The host connector's upgrade helper (tools/vps-bootstrap/connector-upgrade) opens its request with openat and fstat.
+require golang.org/x/sys v0.50.0
+
 require (
 	bitbucket.org/creachadair/stringset v0.0.12 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.4 // indirect
@@ -46,7 +49,6 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0-rc.3 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.85.0 // indirect

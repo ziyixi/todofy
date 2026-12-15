@@ -1,0 +1,93 @@
+{
+  "connections": [
+    {
+      "count": 4,
+      "metrics": "# HELP cloudflared_tunnel_ha_connections Number of active ha connections\n# TYPE cloudflared_tunnel_ha_connections gauge\ncloudflared_tunnel_ha_connections 4\n",
+      "name": "plain gauge"
+    },
+    {
+      "count": 2,
+      "metrics": "cloudflared_tunnel_ha_connections{conn_index=\"0\"} 1\ncloudflared_tunnel_ha_connections{conn_index=\"1\"} 1\n",
+      "name": "labelled series add up"
+    },
+    {
+      "count": 3,
+      "metrics": "cloudflared_tunnel_ha_connections 2.0\ncloudflared_tunnel_ha_connections{x=\"y\"} 1e0\n",
+      "name": "float and exponent"
+    },
+    {
+      "count": 0,
+      "metrics": "cloudflared_tunnel_ha_connections_total 9\n",
+      "name": "another metric with the same prefix is not counted"
+    },
+    {
+      "count": 0,
+      "metrics": "# cloudflared_tunnel_ha_connections 5\n",
+      "name": "comment lines only"
+    },
+    {
+      "count": 0,
+      "metrics": "",
+      "name": "empty body"
+    }
+  ],
+  "gate": [
+    {
+      "expect": "OK",
+      "metrics": "cloudflared_tunnel_ha_connections 2\n",
+      "metrics_status": 200,
+      "name": "ready with two connections",
+      "ready_status": 200,
+      "unit_active": true
+    },
+    {
+      "expect": "OK",
+      "metrics": "# HELP cloudflared_tunnel_ha_connections Number of active ha connections\n# TYPE cloudflared_tunnel_ha_connections gauge\ncloudflared_tunnel_ha_connections 4\n",
+      "metrics_status": 200,
+      "name": "ready with four connections",
+      "ready_status": 200,
+      "unit_active": true
+    },
+    {
+      "expect": "INSUFFICIENT_CONNECTIONS",
+      "metrics": "cloudflared_tunnel_ha_connections 1\n",
+      "metrics_status": 200,
+      "name": "ready with one connection",
+      "ready_status": 200,
+      "unit_active": true
+    },
+    {
+      "expect": "INSUFFICIENT_CONNECTIONS",
+      "metrics": "",
+      "metrics_status": 503,
+      "name": "metrics not answering",
+      "ready_status": 200,
+      "unit_active": true
+    },
+    {
+      "expect": "READY_NOT_200",
+      "metrics": "# HELP cloudflared_tunnel_ha_connections Number of active ha connections\n# TYPE cloudflared_tunnel_ha_connections gauge\ncloudflared_tunnel_ha_connections 4\n",
+      "metrics_status": 200,
+      "name": "not ready",
+      "ready_status": 503,
+      "unit_active": true
+    },
+    {
+      "expect": "READY_NOT_200",
+      "metrics": "",
+      "metrics_status": 0,
+      "name": "no answer",
+      "ready_status": 0,
+      "unit_active": true
+    },
+    {
+      "expect": "UNIT_NOT_ACTIVE",
+      "metrics": "# HELP cloudflared_tunnel_ha_connections Number of active ha connections\n# TYPE cloudflared_tunnel_ha_connections gauge\ncloudflared_tunnel_ha_connections 4\n",
+      "metrics_status": 200,
+      "name": "unit stopped",
+      "ready_status": 200,
+      "unit_active": false
+    }
+  ],
+  "protocol": "connector-upgrade-v1"
+}

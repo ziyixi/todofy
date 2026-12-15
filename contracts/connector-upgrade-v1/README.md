@@ -1,0 +1,89 @@
+# Connector upgrade v1
+
+How the VPS release daemon asks root on its host to run a new build of the platform connector (cloudflared), and how
+root answers. The daemon runs in the cluster as an unprivileged user; root's upgrade helper
+([tools/vps-bootstrap/connector-upgrade](../../tools/vps-bootstrap/connector-upgrade), a static Go binary the bootstrap
+bundle carries) runs on the host when the daemon's request changes (the `cloudflared-platform-upgrade.path` watch).
+The helper switches between the two connector slots, new connection first, and only keeps a build the daemon confirms.
+
+Implementations: the helper (writer of status, history and marker readers), the daemon's
+[connector.py](../../platform/src/personal_cloud/deployment/connector.py) (writer of requests), the installer and
+converge ([cluster.py](../../tools/vps-bootstrap/cluster.py): directories, marker and the first history), and the
+clean-host drill's bridge case ([connector_bridge.py](../../tools/vps-bootstrap/drill/connector_bridge.py)).
+
+## Files
+
+Under `/var/lib/personal-cloud/connector-upgrade/` on the host:
+
+| Path | Owner, mode | Written by | Read by |
+| --- | --- | --- | --- |
+| `request/` | the daemon's user (10001), 0700 | the installer or converge | the daemon (mounted read-write) |
+| `request/request.json` | the daemon's user, 0600 | the daemon, in one rename | the helper |
+| `status/` | root, the daemon's group, 0750 | the installer or converge | the daemon (mounted read-only) |
+| `status/protocol` | root, 0644 | the installer or converge, once the watch runs | the daemon |
+| `status/status.json` | root, 0644 | the helper | the daemon |
+| `state/` | root, 0700 | the installer or converge | root only |
+| `state/committed.json` | root, 0600 | the installer, converge and helper | the helper |
+| `state/run.json` | root, 0600 | the helper | the helper |
+
+Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Python's
+`json.dumps(sort_keys=True, separators=(",", ":"))`, Go's encoder over fields in key order).
+
+- **Marker** (`status/protocol`): exactly `connector-upgrade-v1\n`. Without it the daemon leaves the host alone: a host
+  the owner's converge has not moved to the bridge (its directories may exist, created by kubelet for the daemon's
+  mounts, but root's and unusable).
+- **Request**: `confirm`, `nonce`, `protocol`, `request_id`, `sha256`, `version`, all strings, no other key, at most
+  1024 bytes. `version` is a connector release (`20YY.M.P`), `sha256` its linux-amd64 binary's digest, `request_id` the
+  daemon's identity for one release and build (UUID form), `nonce` 32 hex digits the daemon picks per request,
+  `confirm` empty or the helper's root nonce echoed back. The helper reads it through `openat` with `O_NOFOLLOW`,
+  then `fstat`: a regular file with one link, the daemon's user's, within the size cap; anything else is refused unread
+  (`REQUEST_UNSAFE`, `REQUEST_TOO_LARGE`, `REQUEST_MISSING`, `REQUEST_INVALID`).
+- **Status**: all 13 fields always present (`active_slot`, `attempts`, `code`, `committed_sha256`, `committed_version`,
+  `nonce`, `phase`, `protocol`, `request_id`, `root_nonce`, `sha256`, `state`, `version`); `attempts` is a number, the
+  rest strings. `nonce` echoes the request's; `root_nonce` is set only while the helper waits for confirmation.
+- **History** (`state/committed.json`): `{"committed": [{"sha256", "version"}, ...], "protocol"}`, oldest first,
+  versions strictly rising, at most eight. The installer and converge write the build they put in place.
+
+## States
+
+| `state` | `phase` | Meaning |
+| --- | --- | --- |
+| `pending` | `staging` | downloading and checking the build into the inactive slot |
+| `pending` | `gating` | the new slot started; its health gate runs |
+| `pending` | `confirming` | the new slot alone runs (the old one stopped); waiting for the daemon's echo of `root_nonce` |
+| `pending` | `committing` | confirmed; units, marker, compatibility copy and history move to the new slot |
+| `committed` | | `SWITCHED`, or `ALREADY_ACTIVE` when the active slot already runs the build |
+| `rolled_back` | | back on the previous slot: `HEALTH_<reason>`, `UNCONFIRMED`, `UNCONFIRMED_PREVIOUS_UNHEALTHY`, `INTERRUPTED` |
+| `refused` | | nothing ran: `DOWNGRADE`, `SHA_CONFLICT`, `ATTEMPTS_EXHAUSTED`, a request or history problem |
+| `failed` | | the helper could not finish (download, checksum, staging, its own state) |
+
+## Rules
+
+1. **Handshake before ready.** The daemon asks at its release's `connector` checkpoint, after the release activated and
+   before it is `ready`, while the deploy client still polls. The helper stops the old slot only after the new one
+   passed the health gate (`/ready` 200 and at least two tunnel connections), then publishes `pending`/`confirming`
+   with a fresh `root_nonce`. The daemon writes it into `confirm` only after an authenticated machine request reached
+   it after it saw that status: a request through the new connector. Without the echo within the confirmation window
+   the helper puts the previous slot back (`UNCONFIRMED`). The daemon never holds a release on the bridge.
+2. **Monotonic builds.** A request below the last committed version is `DOWNGRADE`; the last committed version with
+   another digest is `SHA_CONFLICT`. Only root writes the history.
+3. **Attempt budget.** Only health-gate rollbacks count against a build: after three, its requests are
+   `ATTEMPTS_EXHAUSTED`. An unconfirmed rollback does not count; a newer build has its own budget.
+4. **Previous good binary.** Staging renames the slot's binary to `cloudflared.previous` before the new one takes its
+   place, and every rollback renames it back; a commit removes it, the previous slot keeping the last good build.
+5. **Replays.** A request whose `request_id` the helper already answered republishes that answer and runs nothing.
+6. **Interruptions.** A run cut off while pending is finished by the next run before it reads a request: forward when it
+   was `committing`, otherwise back to the previous slot (`INTERRUPTED`).
+7. **Bounds.** The helper's unit has `TimeoutStartSec=480`, a start limit, and a sandbox that may write only the
+   connector directory and `status/` and `state/`; the helper's own deadline is 420 s. The daemon waits at most 540 s.
+
+## Fixtures
+
+`fixtures/` holds the canonical bytes: two requests (`request.json`, and `request-confirm.json` with the echo), one
+status per kind (`status-*.json`), a history (`committed.json`), the marker (`protocol`) and the health gate's
+vectors (`health-cases.json`: how tunnel connections are counted, and what one look at a slot answers). The digests are
+of synthetic strings, never a real build's. The helper's Go tests compare the bytes it writes with these; the
+daemon's tests (`//platform/tests/deployment:deployment_test_connector`) and the installer's
+(`//tools/vps-bootstrap/tests:test_connector_health`) read and write them back byte for byte.
+
+Changing a field, a state or a rule is a new `connector-upgrade-v2` beside this one.

@@ -18,6 +18,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [model-budget-v1](model-budget-v1/README.md) | Model Router admission → every caller's monthly bound | Model Router |
 | [private-name-v1](private-name-v1/README.md) | Public-text scanners and log masks → the public repository and Actions logs | Platform |
 | [release-ledger-v1](release-ledger-v1/README.md) | Release client and controller → the VPS release daemon's ledger | Platform |
+| [connector-upgrade-v1](connector-upgrade-v1/README.md) | VPS release daemon ↔ root's connector upgrade helper on its host | Platform |
 | [mail-events-v1](mail-events-v1/README.md) | Todofy's mail event ledger → the owner's retry and dismiss actions | Todofy |
 | [task-lifecycle-v2](task-lifecycle-v2/README.md) | The Tasks Worker's complete, reopen, delete, undelete and edit → the web app's Undo | Tasks |
 | [mailsort-lifecycle-v1](mailsort-lifecycle-v1/README.md) | Mailsort's pass, Gmail feedback, review answers and undo → one mail's labels and verdict | Mailsort |
