@@ -369,6 +369,48 @@ class DrillTests(unittest.TestCase):
             self.assertEqual(admission.denials(policy, pod), [], pod["metadata"]["name"])
             self.assertLessEqual(len(pod["metadata"]["name"]), 63)
 
+    def test_no_drill_pod_reports_to_the_profiles_fleet_host(self):
+        """The admission phase starts an observer Job: its report goes to a reserved name, never to Fleet."""
+        source = self.base / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, source)
+        target = self.base / "drill-bundle"
+        manifest = clean_host.patch_bundle(source, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        fleet_host = manifest["profile"]["fleet_host"]
+        self.assertTrue(fleet_host)
+        runtime = config.read_json(target / "runtime.json")["items"]
+        containers = [
+            container
+            for pod in admission_drill.template_pods(runtime, manifest["profile"]["namespace"])
+            for container in (*pod["spec"]["containers"], *pod["spec"].get("initContainers", []))
+        ]
+        variables = [item for container in containers for item in container.get("env", [])]
+        self.assertFalse([item["name"] for item in variables if fleet_host in item.get("value", "")])
+        # Nothing reads the URL the install writes into the Fleet settings Secret.
+        keys = [item.get("valueFrom", {}).get("secretKeyRef", {}).get("key") for item in variables]
+        self.assertNotIn("FLEET_REPORT_URL", keys)
+        sources = [
+            item.get("secretRef", {}).get("name") for container in containers for item in container.get("envFrom", [])
+        ]
+        self.assertNotIn("fleet-observer-settings", sources)
+        urls = [item["value"] for item in variables if item["name"] == "FLEET_REPORT_URL"]
+        self.assertEqual(urls, [clean_host.FLEET_REPORT_URL])
+        self.assertRegex(urls[0], r"^https://[a-z]+\.invalid/api/internal/fleet/v1/receipt$")
+        # Only the observer's own environment changes.
+        original = config.read_json(source / "runtime.json")["items"]
+
+        def observer(items):
+            return [
+                item for item in items if (item["kind"], item["metadata"]["name"]) == ("CronJob", "platform-observer")
+            ]
+
+        before, after = observer(original), observer(runtime)
+        self.assertEqual(len(after), 1)
+        for item in (*before, *after):
+            for container in item["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]:
+                container["env"] = [entry for entry in container["env"] if entry["name"] != "FLEET_REPORT_URL"]
+            item["spec"].pop("suspend")
+        self.assertEqual(after, before)
+
     def test_the_fake_storage_answers_over_https_with_the_runs_certificate(self):
         paths = fake_router.certificates(self.base / "router", "127.0.0.1")
         key = storage_key("d" * 64)

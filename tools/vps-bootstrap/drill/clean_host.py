@@ -24,7 +24,8 @@ over HTTPS there too, on port 443 (the backup code accepts an https origin witho
 the same CA made for the run.
 
 The drill's copy of the bundle differs in runtime.json and foundation.json only: every CronJob suspended (nothing
-reports to the real Fleet or backs up on a schedule), the backup pod's Storage origin the fake on the node address, and
+backs up or reports on a schedule), the observer's report URL a reserved `.invalid` name instead of the Fleet host
+(the admission phase starts one observer Job), the backup pod's Storage origin the fake on the node address, and
 Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the foundation adds)
 instead of the public roots. Every pod keeps the security settings the admission policy requires. Run it only on a
 disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as
@@ -68,6 +69,9 @@ STORAGE_PORT = 443
 CA_CONFIG_MAP = "clean-host-drill-ca"
 CA_MOUNT = "/etc/clean-host-drill"
 CA_VOLUME = "clean-host-drill-ca"
+# Where the observer reports in the drill: a reserved name that never resolves, never the profile's Fleet host (the
+# admission phase starts one observer Job, whose report must reach nothing).
+FLEET_REPORT_URL = "https://fleet.invalid/api/internal/fleet/v1/receipt"
 K3S = Path("/etc/rancher/k3s")
 KUBECTL = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig", str(K3S / "k3s.yaml")]
 CONNECTOR_UNIT = "cloudflared-platform@a.service"
@@ -119,7 +123,7 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> di
     require({"runtime.json", "foundation.json"} <= set(manifest["files"]), "BUNDLE_FILES_CHANGED")
     runtime = json.loads((target / "runtime.json").read_text())
     cronjobs = {item["metadata"]["name"]: item for item in runtime["items"] if item["kind"] == "CronJob"}
-    require({"platform-backup", "newsletter-daily"} <= set(cronjobs), "BUNDLE_CRONJOBS_CHANGED")
+    require({"platform-backup", "newsletter-daily", "platform-observer"} <= set(cronjobs), "BUNDLE_CRONJOBS_CHANGED")
     require(cronjobs["newsletter-daily"]["spec"].get("suspend") is True, "BUNDLE_DAILY_NOT_SUSPENDED")
     for item in cronjobs.values():
         item["spec"]["suspend"] = True
@@ -133,6 +137,7 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> di
     require(len(origins) == 1 and "value" in origins[0], "BUNDLE_BACKUP_POD_CHANGED")
     origins[0]["value"] = storage_origin
     trust_drill_ca(pod, "BUNDLE_BACKUP_POD_CHANGED")
+    report_nowhere(cronjobs["platform-observer"])
     trust_drill_ca(newsletter_pod(runtime), "BUNDLE_NEWSLETTER_CHANGED")
     foundation = json.loads((target / "foundation.json").read_text())
     namespace = manifest["profile"]["namespace"]
@@ -150,6 +155,16 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> di
         manifest["files"][name] = hashlib.sha256(text.encode()).hexdigest()
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
+
+
+def report_nowhere(cronjob: dict) -> None:
+    """The observer's report URL, read from the Fleet settings Secret in production, set to FLEET_REPORT_URL."""
+    pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    variables = [item for container in pod["containers"] for item in container.get("env", [])]
+    urls = [item for item in variables if item["name"] == "FLEET_REPORT_URL"]
+    require(len(urls) == 1, "BUNDLE_OBSERVER_CHANGED")
+    urls[0].pop("valueFrom", None)
+    urls[0]["value"] = FLEET_REPORT_URL
 
 
 def newsletter_pod(runtime: dict) -> dict:
