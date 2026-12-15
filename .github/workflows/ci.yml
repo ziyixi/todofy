@@ -797,6 +797,66 @@ jobs:
           codex-gateway-image: ${{ needs.codex-gateway-image.outputs.image }}
           kv-store-image: ${{ needs.kv-store-image.outputs.image }}
 
+  # The bundle tar package-vps packed, published without Bazel or Docker as the one uncompressed layer of the tag
+  # vps-bundle-<sha> in the public platform package (entrypoint: the host agent it carries), with build provenance for
+  # its digest. Nothing pulls it yet besides the read-back below (contracts/host-converge-v1 "Bundle").
+  vps-bundle-publish:
+    name: VPS bundle publish
+    needs: [vps-bootstrap-bundle]
+    if: ${{ !cancelled() && needs.vps-bootstrap-bundle.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checks out this commit for the publish script
+      packages: write # pushes the vps-bundle-<sha> tag to the platform package
+      attestations: write # records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
+    environment: production
+    concurrency:
+      group: vps-bundle-production
+      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vps-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/vps-bundle
+      - name: Log in for the attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish the checked bundle tar
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar"
+          --sha "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
+      # Build provenance for the pushed digest, pushed beside it in the registry, as publish-image does for images.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.name }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  # Signs this commit's host converge intent and reads it back with the published bundle's own host agent
+  # (vps-host.yml). Nothing reaches a host from this run; the converge job's answer is a notice or warning only.
+  vps-host:
+    name: VPS host
+    needs: [vps-bundle-publish]
+    if: ${{ !cancelled() && needs.vps-bundle-publish.result == 'success' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read # the called jobs check out this commit
+      id-token: write # the intent job asks for the OIDC token that signs the intent
+    uses: ./.github/workflows/vps-host.yml
+
   # A changed shared Worker recipe really releases only its canary, newsletter-console. Every other user of the recipe
   # that is not releasing runs the recipe's read-only check_only preflight against its live configuration here, so the
   # Deploy workflow releases from this run only once all of those checks passed.

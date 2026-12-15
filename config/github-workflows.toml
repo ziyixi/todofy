@@ -209,6 +209,14 @@ schedule = []
 watch = "call"
 
 [[workflow]]
+file = "vps-host.yml"
+repository = "public"
+name = "vps_host"
+purpose = "Signs main's host converge intent and reads it back with the published bundle's host agent, called by CI."
+schedule = []
+watch = "call"
+
+[[workflow]]
 file = "branch-cleanup.yml"
 repository = "private"
 name = "private_branch_cleanup"

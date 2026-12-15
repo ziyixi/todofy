@@ -1,0 +1,67 @@
+name: VPS host
+
+# The GitHub side of root's host converge agent (contracts/host-converge-v1), called by CI's `vps-host` job on main
+# after `VPS bundle publish`. The intent job signs this commit's intent: the trust policy names this file as the
+# token's job_workflow_ref and ci.yml as its workflow_ref, so only this call on main can sign (a direct dispatch of
+# this file would carry another workflow_ref, so it has no trigger of its own). The converge job reads the intent back
+# with the published bundle's own host agent. Nothing reaches a host from here yet.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The token is not secret: it proves only this intent, so it is a plain job output and is not masked.
+  intent:
+    name: Sign the host converge intent
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The token's environment claim; the trust policy requires production.
+    environment: production
+    permissions:
+      contents: read # checks out this commit and fetches main's tip
+      id-token: write # asks for the OIDC token whose audience names the intent
+    outputs:
+      intent: ${{ steps.sign.outputs.intent }}
+      token: ${{ steps.sign.outputs.token }}
+    steps:
+      # The full history: the signer counts the commit's place on main's first-parent chain itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vps-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/vps-bundle
+      - name: Check the bundle and sign its intent
+        id: sign
+        run: >-
+          python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar"
+          --policy contracts/host-converge-v1/trust-policy-production.json --github-output "$GITHUB_OUTPUT"
+
+  # Read only: the bundle image pulled anonymously and the agent's `verify` against GitHub's published keys. Its answer
+  # is a notice or a warning and never fails the run.
+  converge:
+    name: Verify the signed bundle
+    needs: [intent]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    # `deployment: false` records no deployment, so the release receipts never see this job.
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read # checks out the verify script and the committed trust policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the intent with the published bundle's host agent
+        env:
+          HOST_INTENT: ${{ needs.intent.outputs.intent }}
+          HOST_TOKEN: ${{ needs.intent.outputs.token }}
+        run: python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy contracts/host-converge-v1/trust-policy-production.json

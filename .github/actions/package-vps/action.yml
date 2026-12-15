@@ -66,3 +66,16 @@ runs:
         path: ${{ runner.temp }}/vps-bootstrap-bundle
         if-no-files-found: error
         retention-days: 30
+    # The same bundle as one uncompressed tar (contracts/host-converge-v1 "Bundle"), packed here from Bazel's output:
+    # the directory artifact above loses the files' modes. VPS bundle publish pushes exactly this file and the VPS host
+    # workflow signs its intent; bundle_tar.py refuses a tree it cannot pack faithfully and reads the tar back.
+    - name: Pack the bundle as one tar
+      working-directory: .
+      shell: bash -e {0}
+      run: python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" --out "$RUNNER_TEMP/vps-bundle/bundle.tar"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: vps-bundle-${{ github.sha }}
+        path: ${{ runner.temp }}/vps-bundle/bundle.tar
+        if-no-files-found: error
+        retention-days: 7
