@@ -14,10 +14,39 @@ py_library(
     imports = ["."],
 )
 
+py_library(
+    name = "bundle_image",
+    srcs = ["bundle_image.py"],
+    # The platform package's name: <repository>-platform.
+    data = ["//config:cloud.toml"],
+    imports = ["."],
+    deps = [":bundle_tar"],
+)
+
+py_library(
+    name = "host_intent",
+    srcs = ["host_intent.py"],
+    imports = ["."],
+    deps = [":bundle_tar"],
+)
+
+py_library(
+    name = "host_verify",
+    srcs = ["host_verify.py"],
+    imports = ["."],
+    deps = [
+        ":bundle_image",
+        ":bundle_tar",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
+        "//tools/vps-bootstrap/host-bundle/tests:test_bundle_image",
         "//tools/vps-bootstrap/host-bundle/tests:test_bundle_tar",
+        "//tools/vps-bootstrap/host-bundle/tests:test_host_intent",
+        "//tools/vps-bootstrap/host-bundle/tests:test_host_verify",
     ],
 )
 

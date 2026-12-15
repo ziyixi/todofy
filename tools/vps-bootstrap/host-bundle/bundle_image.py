@@ -1,0 +1,366 @@
+"""The bootstrap bundle as an image in the platform package (contracts/host-converge-v1 "Bundle"): the tar package-vps
+packed is the image's one uncompressed layer, and its entrypoint is the host agent the bundle carries.
+
+  python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar TAR --sha SHA --github-output FILE
+
+`push` is the `VPS bundle publish` job's step: from the checked tar alone (no build, no Docker) it uploads the layer and
+a config, then puts the manifest at the tag `vps-bundle-<sha>` of `ghcr.io/<repository>-platform`, the existing public
+package (config/cloud.toml names the repository). The config and manifest carry no time and no annotation, so the same
+tar always gives the same manifest digest and a re-run publishes the same image again. It writes `name`, `digest` and
+`image` (the pinned reference) to the step's outputs for the provenance attestation. It reads the job token from
+GH_TOKEN and the user from GITHUB_ACTOR, never from its arguments.
+
+`pull` is host_verify.py's: an anonymous pull of that tag, which must be exactly the image `push` makes for the
+intent's layer digest and size, then the layer itself, by that digest. A redirect is followed for a GET only, and the
+registry token never leaves the registry's host (blobs are served from GitHub's package CDN).
+
+Standard library only: CI runs it with the runner's python3. Any failure is one fixed code.
+"""
+
+import argparse
+import base64
+import contextlib
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from email.message import Message
+from http.client import HTTPResponse
+from pathlib import Path
+
+import bundle_tar
+
+REGISTRY = "ghcr.io"
+TAG_PREFIX = "vps-bundle-"
+ENTRYPOINT = "/bundle/installer/host-agent"
+MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
+CONFIG_TYPE = "application/vnd.oci.image.config.v1+json"
+LAYER_TYPE = "application/vnd.oci.image.layer.v1.tar"
+ACCEPT = {"Accept": MANIFEST_TYPE}
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SHA = re.compile(r"[0-9a-f]{40}")
+REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 3
+MAX_SMALL_BYTES = 65536
+ATTEMPTS = 4
+BACKOFF_SECONDS = 2.0
+TIMEOUT_SECONDS = 120
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class ImageError(Exception):
+    """A fixed code."""
+
+
+def require(condition: object, code: str) -> None:
+    if not condition:
+        raise ImageError(code)
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def config(layer: str) -> bytes:
+    """The image config: linux/amd64, the host agent as entrypoint, the tar as its only (uncompressed) layer."""
+    return canonical(
+        {
+            "architecture": "amd64",
+            "config": {"Entrypoint": [ENTRYPOINT]},
+            "os": "linux",
+            "rootfs": {"diff_ids": [layer], "type": "layers"},
+        }
+    )
+
+
+def manifest(config_bytes: bytes, layer: str, size: int) -> bytes:
+    """The OCI image manifest of the config and the one tar layer, whose digest is the tar's (it is not compressed)."""
+    return canonical(
+        {
+            "config": {"digest": sha256(config_bytes), "mediaType": CONFIG_TYPE, "size": len(config_bytes)},
+            "layers": [{"digest": layer, "mediaType": LAYER_TYPE, "size": size}],
+            "mediaType": MANIFEST_TYPE,
+            "schemaVersion": 2,
+        }
+    )
+
+
+def repository(root: Path = ROOT) -> str:
+    """The platform package's name in the registry: `<cloud.toml repository, lower case>-platform`."""
+    profile = tomllib.loads((root / "config/cloud.toml").read_text())
+    return profile["repository"].lower() + "-platform"
+
+
+def tag(sha: str) -> str:
+    require(SHA.fullmatch(sha), "BUNDLE_IMAGE_SHA_INVALID")
+    return TAG_PREFIX + sha
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirects come back as errors; Registry.send follows a GET's itself, without the token on another host."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+@dataclass
+class Answer:
+    status: int
+    headers: Message
+    body: bytes
+
+
+class Registry:
+    """One repository of an OCI registry, read and written with a bearer token from its token service."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        base: str = "https://" + REGISTRY,
+        service: str = REGISTRY,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.name, self.base, self.service, self.sleep = name, base.rstrip("/"), service, sleep
+        self.host = urllib.parse.urlsplit(self.base).netloc
+        self.bearer = ""
+        self.opener = urllib.request.build_opener(_NoRedirect())
+
+    def url(self, path: str) -> str:
+        return f"{self.base}/v2/{self.name}/{path}"
+
+    def authorize(self, actions: str, user: str = "", password: str = "") -> None:
+        """A token for `actions` (`pull`, or `push,pull`); anonymous without a user."""
+        scope = urllib.parse.urlencode({"service": self.service, "scope": f"repository:{self.name}:{actions}"})
+        basic = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode() if user else ""
+        self.bearer = ""
+        answer = self.call("GET", f"{self.base}/token?{scope}", code="BUNDLE_IMAGE_AUTH_FAILED", authorization=basic)
+        try:
+            value = json.loads(answer.body)
+            token = value.get("token") or value.get("access_token")
+        except (ValueError, AttributeError):
+            token = None
+        require(isinstance(token, str) and token, "BUNDLE_IMAGE_AUTH_FAILED")
+        self.bearer = token
+
+    @contextlib.contextmanager
+    def send(
+        self, method: str, url: str, headers: dict[str, str], data: bytes | Path | None, authorization: str = ""
+    ) -> Iterator[HTTPResponse]:
+        """One exchange. The token (or `authorization`) goes to the registry's host only; a GET follows redirects."""
+        with contextlib.ExitStack() as stack:
+            body: object = data
+            if isinstance(data, Path):
+                headers = {**headers, "Content-Length": str(data.stat().st_size)}
+                body = stack.enter_context(data.open("rb"))
+            for _ in range(MAX_REDIRECTS + 1):
+                # The body goes in with the headers: setting Request.data later drops a Content-Length.
+                request = urllib.request.Request(url, data=body, method=method, headers=headers)  # type: ignore[arg-type]
+                credential = authorization or ("Bearer " + self.bearer if self.bearer else "")
+                if credential and urllib.parse.urlsplit(url).netloc == self.host:
+                    request.add_header("Authorization", credential)
+                try:
+                    response = stack.enter_context(self.opener.open(request, timeout=TIMEOUT_SECONDS))
+                except urllib.error.HTTPError as error:
+                    location = error.headers.get("Location") if error.code in REDIRECTS else None
+                    if method != "GET" or not location:
+                        raise
+                    error.close()
+                    url = urllib.parse.urljoin(url, location)
+                    continue
+                yield response
+                return
+            raise ImageError("BUNDLE_IMAGE_REDIRECTS")
+
+    def retrying[T](self, code: str, action: Callable[[], T]) -> T:
+        """`action`, run again on a transient failure (429, 5xx, a broken connection) up to ATTEMPTS times."""
+        delay = BACKOFF_SECONDS
+        for attempt in range(1, ATTEMPTS + 1):
+            try:
+                return action()
+            except urllib.error.HTTPError as error:
+                status = error.code
+                error.close()
+                if status != 429 and status < 500:
+                    raise ImageError(code) from None
+            except OSError:
+                pass
+            if attempt < ATTEMPTS:
+                self.sleep(delay)
+                delay *= 2
+        raise ImageError(code)
+
+    def call(
+        self,
+        method: str,
+        url: str,
+        *,
+        code: str,
+        headers: dict[str, str] | None = None,
+        data: bytes | Path | None = None,
+        expect: tuple[int, ...] = (200,),
+        missing: tuple[int, ...] = (),
+        authorization: str = "",
+    ) -> Answer:
+        """One request with a small answer. An error status in `missing` comes back as is; any other unexpected
+        answer is `code`."""
+
+        def once() -> Answer:
+            try:
+                with self.send(method, url, headers or {}, data, authorization) as response:
+                    body = response.read(MAX_SMALL_BYTES + 1)
+                    status, answered = response.status, response.headers
+            except urllib.error.HTTPError as error:
+                if error.code not in missing:
+                    raise
+                error.close()
+                return Answer(error.code, error.headers, b"")
+            require(len(body) <= MAX_SMALL_BYTES and status in expect, code)
+            return Answer(status, answered, body)
+
+        return self.retrying(code, once)
+
+    def has_blob(self, digest: str) -> bool:
+        """Whether the repository holds the blob: 200, or a redirect to where it is served."""
+        answer = self.call(
+            "HEAD", self.url("blobs/" + digest), code="BUNDLE_IMAGE_PUSH_FAILED", missing=(*REDIRECTS, 404)
+        )
+        return answer.status != 404
+
+    def upload(self, digest: str, data: bytes | Path) -> None:
+        """A monolithic upload: open a session, put the whole blob with its digest; a new session if that fails."""
+        for session in range(2):
+            opened = self.call("POST", self.url("blobs/uploads/"), code="BUNDLE_IMAGE_PUSH_FAILED", expect=(202,))
+            location = opened.headers.get("Location")
+            require(location, "BUNDLE_IMAGE_PUSH_FAILED")
+            target = urllib.parse.urljoin(self.base + "/", location)
+            target += ("&" if "?" in target else "?") + urllib.parse.urlencode({"digest": digest})
+            try:
+                self.call(
+                    "PUT",
+                    target,
+                    code="BUNDLE_IMAGE_PUSH_FAILED",
+                    headers={"Content-Type": "application/octet-stream"},
+                    data=data,
+                    expect=(201,),
+                )
+                return
+            except ImageError:
+                if session:
+                    raise
+
+    def put_manifest(self, reference: str, body: bytes) -> str:
+        """Puts the manifest at `reference`; answers its digest once the registry confirms it is the body's."""
+        answer = self.call(
+            "PUT",
+            self.url("manifests/" + reference),
+            code="BUNDLE_IMAGE_PUSH_FAILED",
+            headers={"Content-Type": MANIFEST_TYPE},
+            data=body,
+            expect=(201,),
+        )
+        confirmed = answer.headers.get("Docker-Content-Digest")
+        if not confirmed:
+            read = self.call(
+                "HEAD", self.url("manifests/" + reference), code="BUNDLE_IMAGE_PUSH_UNCONFIRMED", headers=ACCEPT
+            )
+            confirmed = read.headers.get("Docker-Content-Digest")
+        require(confirmed == sha256(body), "BUNDLE_IMAGE_PUSH_UNCONFIRMED")
+        return sha256(body)
+
+    def get(self, path: str, code: str, headers: dict[str, str] | None = None) -> bytes:
+        return self.call("GET", self.url(path), code=code, headers=headers).body
+
+    def download(self, digest: str, size: int, target: Path) -> None:
+        """The blob, streamed into `target` while hashing it: exactly `size` bytes with that digest."""
+
+        def once() -> None:
+            hashed, count = hashlib.sha256(), 0
+            with self.send("GET", self.url("blobs/" + digest), {}, None) as response, target.open("wb") as out:
+                for chunk in iter(lambda: response.read(bundle_tar.CHUNK), b""):
+                    count += len(chunk)
+                    require(count <= size, "BUNDLE_IMAGE_LAYER_MISMATCH")
+                    hashed.update(chunk)
+                    out.write(chunk)
+            require(count == size and "sha256:" + hashed.hexdigest() == digest, "BUNDLE_IMAGE_LAYER_MISMATCH")
+
+        self.retrying("BUNDLE_IMAGE_PULL_FAILED", once)
+
+
+def push(registry: Registry, tar: Path, sha: str, user: str, password: str) -> dict[str, str]:
+    """Publishes the checked tar as the image of tag `vps-bundle-<sha>`; answers its name, digest and pinned ref."""
+    reference = tag(sha)
+    bundle_tar.check(tar)
+    source = json.loads(bundle_tar.member(tar, bundle_tar.PREFIX + "manifest.json"))
+    require(isinstance(source, dict) and source.get("source_sha") == sha, "BUNDLE_IMAGE_SOURCE_MISMATCH")
+    hexdigest, size = bundle_tar.digest(tar)
+    layer = "sha256:" + hexdigest
+    config_bytes = config(layer)
+    body = manifest(config_bytes, layer, size)
+    registry.authorize("push,pull", user, password)
+    for digest, data in ((layer, tar), (sha256(config_bytes), config_bytes)):
+        if not registry.has_blob(digest):
+            registry.upload(digest, data)
+    digest = registry.put_manifest(reference, body)
+    name = f"{registry.host}/{registry.name}"
+    return {"name": name, "digest": digest, "image": f"{name}@{digest}", "tag": reference, "layer": layer}
+
+
+def pull(registry: Registry, sha: str, layer: str, size: int, target: Path) -> str:
+    """The tag `vps-bundle-<sha>`, read anonymously, must be exactly the image `push` makes for this layer; its layer is
+    then written to `target`. Answers the manifest's digest."""
+    require(DIGEST.fullmatch(layer) and 0 < size <= bundle_tar.MAX_BUNDLE_BYTES, "BUNDLE_IMAGE_LAYER_MISMATCH")
+    registry.authorize("pull")
+    body = registry.get("manifests/" + tag(sha), "BUNDLE_IMAGE_PULL_FAILED", ACCEPT)
+    config_bytes = config(layer)
+    if body != manifest(config_bytes, layer, size):
+        try:
+            layers = json.loads(body).get("layers")
+        except (ValueError, AttributeError):
+            layers = None
+        require(isinstance(layers, list) and len(layers) == 1, "BUNDLE_IMAGE_LAYERS")
+        require(layers[0] == {"digest": layer, "mediaType": LAYER_TYPE, "size": size}, "BUNDLE_IMAGE_LAYER_MISMATCH")
+        raise ImageError("BUNDLE_IMAGE_MANIFEST_MISMATCH")
+    served = registry.get("blobs/" + sha256(config_bytes), "BUNDLE_IMAGE_PULL_FAILED")
+    require(served == config_bytes, "BUNDLE_IMAGE_CONFIG_MISMATCH")
+    registry.download(layer, size, target)
+    return sha256(body)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("push",))
+    parser.add_argument("--tar", type=Path, required=True)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--github-output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    result: dict[str, object]
+    try:
+        user, password = os.environ.get("GITHUB_ACTOR", ""), os.environ.get("GH_TOKEN", "")
+        require(user and password, "BUNDLE_IMAGE_CREDENTIALS_MISSING")
+        published = push(Registry(repository()), args.tar, args.sha, user, password)
+        with args.github_output.open("a", encoding="utf-8") as outputs:
+            outputs.writelines(f"{key}={published[key]}\n" for key in ("name", "digest", "image"))
+        result = {"event": "vps_bundle_publish", "status": "published", **published}
+    except (ImageError, bundle_tar.BundleTarError) as error:
+        result = {"event": "vps_bundle_publish", "status": "failed", "code": str(error)}
+    except (OSError, ValueError, KeyError):
+        result = {"event": "vps_bundle_publish", "status": "failed", "code": "BUNDLE_IMAGE_INPUT_INVALID"}
+    print(json.dumps(result, sort_keys=True), flush=True)
+    return 0 if result["status"] == "published" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

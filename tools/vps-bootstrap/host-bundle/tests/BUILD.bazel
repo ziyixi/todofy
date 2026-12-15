@@ -12,6 +12,14 @@ py_library(
     imports = ["."],
 )
 
+# An in-process stand-in for GHCR and its package CDN.
+py_library(
+    name = "fake_registry",
+    srcs = ["fake_registry.py"],
+    imports = ["."],
+    deps = ["//tools/vps-bootstrap/host-bundle:bundle_image"],
+)
+
 unittest_test(
     name = "test_bundle_tar",
     srcs = ["test_bundle_tar.py"],
@@ -27,6 +35,59 @@ unittest_test(
     deps = [
         ":bundle_fixture",
         "//tools/vps-bootstrap/host-bundle:bundle_tar",
+    ],
+)
+
+unittest_test(
+    name = "test_bundle_image",
+    srcs = ["test_bundle_image.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_bundle_image"],
+    deps = [
+        ":bundle_fixture",
+        ":fake_registry",
+        "//tools/vps-bootstrap/host-bundle:bundle_image",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+    ],
+)
+
+unittest_test(
+    name = "test_host_intent",
+    srcs = ["test_host_intent.py"],
+    data = [
+        "//contracts:host-converge-v1/fixtures/policy-drill-test.json",
+        "//contracts:host-converge-v1/fixtures/policy-production-test.json",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_host_intent"],
+    deps = [
+        ":bundle_fixture",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+        "//tools/vps-bootstrap/host-bundle:host_intent",
+    ],
+)
+
+unittest_test(
+    name = "test_host_verify",
+    srcs = ["test_host_verify.py"],
+    data = ["//contracts:host-converge-v1/fixtures/policy-production-test.json"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_host_verify"],
+    deps = [
+        ":bundle_fixture",
+        ":fake_registry",
+        "//tools/vps-bootstrap/host-bundle:bundle_image",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+        "//tools/vps-bootstrap/host-bundle:host_verify",
     ],
 )
 

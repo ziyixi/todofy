@@ -1,0 +1,139 @@
+"""The converge job's read-back offline: the bundle image from an in-process registry, a stand-in host agent inside the
+pulled tar, and the annotation it prints for each answer. It never fails the job."""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+
+import bundle_image
+import bundle_tar
+import host_verify
+from bundle_fixture import FIXTURES, SOURCE, fixture_bundle
+from fake_registry import NAME, PASSWORD, USER, FakeRegistry
+
+POLICY = FIXTURES / "policy-production-test.json"
+TOKEN = "synthetic-header.synthetic-payload.synthetic-signature"
+
+# Answers as FAKE_AGENT_MODE says and records its arguments and the files it was given.
+FAKE_AGENT = """#!{python}
+import json, os, sys, time
+argv = sys.argv[1:]
+paths = dict(zip(argv[1::2], argv[2::2]))
+record = {{"argv": argv, "intent": open(paths["--intent"], "rb").read().decode(),
+           "token": open(paths["--token"], "rb").read().decode(), "policy": open(paths["--policy"]).read()}}
+with open(os.environ["FAKE_AGENT_RECORD"], "w") as out:
+    json.dump(record, out)
+mode = os.environ.get("FAKE_AGENT_MODE", "verified")
+if mode == "slow":
+    time.sleep(5)
+if mode == "silent":
+    sys.exit(2)
+code = {{"verified": "VERIFIED", "refused": "TOKEN_INVALID", "retry": "JWKS_UNAVAILABLE"}}.get(mode, "BUNDLE_INVALID")
+detail = "100% odd\\nline" if mode == "odd" else ""
+print(json.dumps({{"audience": "host-converge-v1:" + "a" * 64, "code": code, "detail": detail, "epoch": 1,
+                  "sequence": 4242, "target": "b" * 64}}, sort_keys=True))
+sys.exit({{"verified": 0, "retry": 3}}.get(mode, 1))
+"""
+
+
+class VerifyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        agent = FAKE_AGENT.format(python=sys.executable).encode()
+        self.tar = self.base / "bundle.tar"
+        bundle_tar.write(fixture_bundle(self.base / "source", SOURCE, {"installer/host-agent": agent}), self.tar)
+        self.fake = FakeRegistry()
+        self.addCleanup(self.fake.close)
+        self.registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
+        bundle_image.push(self.registry, self.tar, SOURCE, USER, PASSWORD)
+        digest, size = bundle_tar.digest(self.tar)
+        self.intent = bundle_tar.intent(
+            epoch=1,
+            repository_id="123456789",
+            source_sha=SOURCE,
+            sequence=4242,
+            bundle_sha256=digest,
+            bundle_bytes=size,
+        ).decode()
+        self.record = self.base / "agent.json"
+        self.environment = {
+            "GITHUB_SHA": SOURCE,
+            "HOST_INTENT": self.intent,
+            "HOST_TOKEN": TOKEN,
+            "FAKE_AGENT_RECORD": str(self.record),
+            "RUNNER_TEMP": str(self.base),
+        }
+
+    def run_main(self, **environment: str) -> tuple[int, str]:
+        printed = io.StringIO()
+        registry = bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
+        with (
+            patch.dict(os.environ, {**self.environment, **environment}),
+            patch.object(bundle_image, "Registry", return_value=registry),
+            contextlib.redirect_stdout(printed),
+        ):
+            code = host_verify.main(["--policy", str(POLICY)])
+        return code, printed.getvalue()
+
+    def test_a_verified_answer_is_a_notice_and_the_agent_got_the_intent_token_and_policy_byte_for_byte(self):
+        code, printed = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertTrue(printed.startswith("::notice title=VPS host::{"), printed)
+        self.assertEqual(json.loads(printed.split("::", 2)[2])["code"], "VERIFIED")
+        record = json.loads(self.record.read_text())
+        self.assertEqual(record["argv"][0], "verify")
+        self.assertEqual((record["intent"], record["token"]), (self.intent, TOKEN))
+        self.assertEqual(record["policy"], POLICY.read_text())
+        bundle = record["argv"][record["argv"].index("--bundle") + 1]
+        self.assertFalse(Path(bundle).exists())
+        self.assertFalse(list(self.base.glob("tmp*")))
+
+    def test_any_other_answer_is_a_warning_and_never_fails_the_job(self):
+        for mode, expected in (("refused", "TOKEN_INVALID"), ("retry", "JWKS_UNAVAILABLE")):
+            with self.subTest(mode=mode):
+                code, printed = self.run_main(FAKE_AGENT_MODE=mode)
+                self.assertEqual(code, 0)
+                self.assertTrue(printed.startswith("::warning title=VPS host::"), printed)
+                self.assertEqual(json.loads(printed.split("::", 2)[2])["code"], expected)
+        code, printed = self.run_main(FAKE_AGENT_MODE="silent")
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_AGENT_SILENT"}\n'))
+        with patch.object(host_verify, "AGENT_SECONDS", 0.5):
+            code, printed = self.run_main(FAKE_AGENT_MODE="slow")
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "HOST_VERIFY_AGENT_TIMEOUT"}\n'))
+
+    def test_an_answer_stays_one_annotation(self):
+        code, printed = self.run_main(FAKE_AGENT_MODE="odd")
+        self.assertEqual(code, 0)
+        self.assertEqual(printed.count("\n"), 1)
+        self.assertIn('"detail":"100%25 odd\\nline"', printed)
+        self.assertEqual(host_verify.escape("a%b\r\nc"), "a%25b%0D%0Ac")
+
+    def test_no_intent_another_commit_or_an_image_that_does_not_pull_is_a_warning_and_runs_no_agent(self):
+        cases = (
+            ({"HOST_TOKEN": ""}, "HOST_VERIFY_INTENT_MISSING"),
+            ({"HOST_INTENT": "not json"}, "HOST_VERIFY_INTENT_MISSING"),
+            ({"GITHUB_SHA": "c" * 40}, "HOST_VERIFY_OTHER_COMMIT"),
+        )
+        for environment, expected in cases:
+            with self.subTest(code=expected):
+                code, printed = self.run_main(**environment)
+                self.assertEqual((code, printed), (0, f'::warning title=VPS host::{{"code": "{expected}"}}\n'))
+        self.fake.manifests.clear()
+        code, printed = self.run_main()
+        self.assertEqual((code, printed), (0, '::warning title=VPS host::{"code": "BUNDLE_IMAGE_PULL_FAILED"}\n'))
+        self.assertFalse(self.record.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

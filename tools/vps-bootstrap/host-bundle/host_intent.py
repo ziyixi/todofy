@@ -1,0 +1,237 @@
+"""Signs main's host converge intent (contracts/host-converge-v1 "Intent"): the `intent` job of vps-host.yml.
+
+  python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle TAR --policy POLICY --github-output FILE
+
+From the bundle tar package-vps packed for this commit (the `vps-bundle-<sha>` artifact, the same bytes the publish
+job pushed) and the committed production trust policy, it renders the canonical intent and asks GitHub for this job's
+OIDC token with the audience `host-converge-v1:<SHA-256 of the intent>`. Before it signs, it checks again what the
+bundle claims, trusting nothing the build job wrote:
+
+- the run is on `refs/heads/main`, the checkout is this commit with its full history, and the commit is on the first-
+  parent chain of main's live tip (fetched into a ref of its own, as package-vps does);
+- the policy is the production policy of this repository (its name and numeric ID), and the bundle carries exactly the
+  committed policy's bytes;
+- the tar is one `bundle_tar.write` made, its manifest names this commit, and its `sequence.json` is exactly the
+  policy's epoch, the protocol, this commit and its place on main's first-parent chain, counted here.
+
+The token's audience is checked against the intent before the job answers; every other claim is the host agent's to
+check (the converge job runs its `verify`). The intent and the token are the job's outputs. The token proves only this
+intent and is not secret (the contract does not check its expiry), so it is not masked; the request token GitHub gives
+the job goes to curl on its standard input, never on a command line, and is never printed.
+
+Standard library, git and curl only: the runner's python3 runs it from the checkout. Any failure is one fixed code and
+fails the job (exit 1); nothing is signed then.
+"""
+
+import argparse
+import base64
+import binascii
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import bundle_tar
+
+MAIN = "refs/heads/main"
+TIP = "refs/remotes/origin/main-tip"
+SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY_ID = re.compile(r"[1-9][0-9]{0,19}")
+JWS = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+MAX_TOKEN_BYTES = 8192
+MAX_MEMBER_BYTES = 1 << 20
+FETCH_ATTEMPTS = 3
+GIT_SECONDS = 300
+CURL_SECONDS = 60
+
+
+class IntentError(Exception):
+    """A fixed code."""
+
+
+def require(condition: object, code: str) -> None:
+    if not condition:
+        raise IntentError(code)
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def unique(pairs: list[tuple[str, object]]) -> dict:
+    keys = [key for key, _ in pairs]
+    require(len(set(keys)) == len(keys), "INTENT_POLICY_INVALID")
+    return dict(pairs)
+
+
+def environment() -> dict[str, str]:
+    """What the run says about itself: the commit, the repository's name and numeric ID, the ref, the token service."""
+    names = ("GITHUB_SHA", "GITHUB_REPOSITORY", "GITHUB_REPOSITORY_ID", "GITHUB_REF")
+    values = {name: os.environ.get(name, "") for name in names}
+    require(SHA.fullmatch(values["GITHUB_SHA"]), "INTENT_INPUT_INVALID")
+    require(REPOSITORY_ID.fullmatch(values["GITHUB_REPOSITORY_ID"]), "INTENT_INPUT_INVALID")
+    require(values["GITHUB_REPOSITORY"].count("/") == 1, "INTENT_INPUT_INVALID")
+    require(values["GITHUB_REF"] == MAIN, "INTENT_REF_NOT_MAIN")
+    return values
+
+
+def production_policy(path: Path, run: dict[str, str]) -> tuple[bytes, int]:
+    """The committed policy's bytes and epoch: a production policy of this repository, by name and numeric ID."""
+    raw = path.read_bytes()
+    try:
+        policy = json.loads(raw, object_pairs_hook=unique)
+    except ValueError:
+        raise IntentError("INTENT_POLICY_INVALID") from None
+    require(isinstance(policy, dict) and policy.get("kind") == "production", "INTENT_POLICY_INVALID")
+    epoch = policy.get("epoch")
+    require(type(epoch) is int and 1 <= epoch <= bundle_tar.MAX_SAFE_INTEGER, "INTENT_POLICY_INVALID")
+    require(policy.get("protocol") == bundle_tar.PROTOCOL, "INTENT_POLICY_INVALID")
+    same = (policy.get("repository"), policy.get("repository_id")) == (
+        run["GITHUB_REPOSITORY"],
+        run["GITHUB_REPOSITORY_ID"],
+    )
+    require(same, "INTENT_POLICY_REPOSITORY_MISMATCH")
+    return raw, epoch
+
+
+def git(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args], capture_output=True, text=True, timeout=GIT_SECONDS, check=False, stdin=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise IntentError("INTENT_GIT_FAILED") from None
+    require(result.returncode == 0, "INTENT_GIT_FAILED")
+    return result.stdout.strip()
+
+
+def main_sequence(sha: str) -> int:
+    """This commit's place on main's first-parent chain, once it is the checkout's commit with its full history and on
+    the first-parent chain of main's live tip."""
+    require(git("rev-parse", "HEAD") == sha, "INTENT_CHECKOUT_MISMATCH")
+    require(git("rev-parse", "--is-shallow-repository") == "false", "INTENT_HISTORY_SHALLOW")
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            git("fetch", "--no-tags", "--quiet", "origin", f"+{MAIN}:{TIP}")
+            break
+        except IntentError:
+            if attempt == FETCH_ATTEMPTS:
+                raise
+    require(sha in git("rev-list", "--first-parent", TIP).split(), "INTENT_NOT_ON_MAIN")
+    count = git("rev-list", "--count", "--first-parent", "HEAD")
+    require(count.isdigit() and 1 <= int(count) <= bundle_tar.MAX_SAFE_INTEGER, "INTENT_GIT_FAILED")
+    return int(count)
+
+
+def bundle_file(tar: Path, name: str) -> bytes:
+    data = bundle_tar.member(tar, bundle_tar.PREFIX + name)
+    require(len(data) <= MAX_MEMBER_BYTES, "INTENT_BUNDLE_INVALID")
+    return data
+
+
+def check_bundle(tar: Path, *, sha: str, epoch: int, sequence: int, policy: bytes) -> None:
+    """The tar is one `write` made, of this commit, at this sequence, carrying exactly the committed policy."""
+    names = bundle_tar.check(tar)
+    for name in ("manifest.json", "sequence.json", "trust-policy.json"):
+        require(bundle_tar.PREFIX + name in names, "INTENT_BUNDLE_INVALID")
+    try:
+        manifest = json.loads(bundle_file(tar, "manifest.json"))
+        found = json.loads(bundle_file(tar, "sequence.json"))
+    except ValueError:
+        raise IntentError("INTENT_BUNDLE_INVALID") from None
+    require(isinstance(manifest, dict) and manifest.get("source_sha") == sha, "INTENT_MANIFEST_SOURCE_MISMATCH")
+    expected = {"epoch": epoch, "protocol": bundle_tar.PROTOCOL, "sequence": sequence, "source_sha": sha}
+    require(canonical(found) == canonical(expected), "INTENT_SEQUENCE_MISMATCH")
+    require(bundle_file(tar, "trust-policy.json") == policy, "INTENT_POLICY_MISMATCH")
+
+
+def request_token(audience: str) -> str:
+    """This job's OIDC token for `audience`, from GitHub's token service through curl."""
+    url, bearer = (
+        os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", ""),
+        os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", ""),
+    )
+    require(url.startswith("https://") and bearer, "INTENT_TOKEN_UNAVAILABLE")
+    command = ["curl", "-sSf", "--retry", "3", "--max-time", "30", "--get"]
+    command += ["--data-urlencode", "audience=" + audience, "-H", "@-", url]
+    try:
+        result = subprocess.run(
+            command,
+            input=f"Authorization: bearer {bearer}\n",
+            capture_output=True,
+            text=True,
+            timeout=CURL_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise IntentError("INTENT_TOKEN_UNAVAILABLE") from None
+    require(result.returncode == 0, "INTENT_TOKEN_UNAVAILABLE")
+    try:
+        token = json.loads(result.stdout).get("value")
+    except (ValueError, AttributeError):
+        token = None
+    require(isinstance(token, str) and JWS.fullmatch(token) and len(token) <= MAX_TOKEN_BYTES, "INTENT_TOKEN_INVALID")
+    return token
+
+
+def token_audience(token: str) -> object:
+    payload = token.split(".")[1]
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (ValueError, binascii.Error):
+        raise IntentError("INTENT_TOKEN_INVALID") from None
+    require(isinstance(claims, dict), "INTENT_TOKEN_INVALID")
+    return claims.get("aud")
+
+
+def sign(tar: Path, policy_path: Path) -> dict[str, object]:
+    """The checked intent, its audience and the token for it."""
+    run = environment()
+    sha = run["GITHUB_SHA"]
+    policy, epoch = production_policy(policy_path, run)
+    size = tar.stat().st_size
+    require(0 < size <= bundle_tar.MAX_BUNDLE_BYTES, "INTENT_BUNDLE_TOO_LARGE")
+    sequence = main_sequence(sha)
+    check_bundle(tar, sha=sha, epoch=epoch, sequence=sequence, policy=policy)
+    digest, size = bundle_tar.digest(tar)
+    intent = bundle_tar.intent(
+        epoch=epoch,
+        repository_id=run["GITHUB_REPOSITORY_ID"],
+        source_sha=sha,
+        sequence=sequence,
+        bundle_sha256=digest,
+        bundle_bytes=size,
+    )
+    audience = bundle_tar.audience(intent)
+    token = request_token(audience)
+    require(token_audience(token) == audience, "INTENT_TOKEN_AUDIENCE")
+    return {"intent": intent.decode(), "audience": audience, "token": token, "sequence": sequence, "epoch": epoch}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--policy", type=Path, required=True)
+    parser.add_argument("--github-output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    result: dict[str, object]
+    try:
+        signed = sign(args.bundle, args.policy)
+        with args.github_output.open("a", encoding="utf-8") as outputs:
+            outputs.write(f"intent={signed['intent']}\ntoken={signed['token']}\n")
+        intent = json.loads(str(signed["intent"]))
+        result = {"event": "host_intent", "status": "signed", "audience": signed["audience"], **intent}
+    except IntentError as error:
+        result = {"event": "host_intent", "status": "failed", "code": str(error)}
+    except bundle_tar.BundleTarError:
+        result = {"event": "host_intent", "status": "failed", "code": "INTENT_BUNDLE_INVALID"}
+    except (OSError, KeyError):
+        result = {"event": "host_intent", "status": "failed", "code": "INTENT_INPUT_INVALID"}
+    print(json.dumps(result, sort_keys=True), flush=True)
+    return 0 if result["status"] == "signed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -12,15 +12,16 @@ TAR_CASES = json.loads((FIXTURES / "tar-cases.json").read_text())
 SOURCE = "45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b"
 
 
-def fixture_bundle(directory: Path, source: str = SOURCE) -> Path:
-    """`directory`/bundle with the base entries and the manifest the cases build for them, naming `source`."""
+def fixture_bundle(directory: Path, source: str = SOURCE, bodies: dict[str, bytes] | None = None) -> Path:
+    """`directory`/bundle with the base entries and the manifest the cases build for them, naming `source`; `bodies`
+    replaces files' bodies by their path below `bundle/` before the manifest is made."""
     bundle = directory / "bundle"
     for entry in TAR_CASES["base_entries"]:
         path = directory / entry["name"]
         if entry["type"] == "dir":
             path.mkdir(parents=True, exist_ok=True)
             continue
-        path.write_bytes(entry["body"].encode())
+        path.write_bytes((bodies or {}).get(entry["name"].removeprefix("bundle/"), entry["body"].encode()))
         path.chmod(entry["mode"])
     files = {
         path.relative_to(bundle).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()

@@ -1,0 +1,119 @@
+"""Reads main's signed host intent back as root's host agent will (contracts/host-converge-v1): the `converge` job of
+vps-host.yml. It only reads; nothing reaches a host from here.
+
+  python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy POLICY
+
+The intent job's outputs come in HOST_INTENT and HOST_TOKEN, the commit in GITHUB_SHA. It pulls the tag
+`vps-bundle-<sha>` anonymously from the public platform package (bundle_image.pull: it must be exactly the image of the
+intent's bundle digest and size, and the layer is read by that digest, as a host will), takes the host agent from that
+tar, and runs `host-agent verify` with the committed policy, the intent and the token byte for byte, and the tar. The
+agent checks the token's signature against GitHub's published keys and every claim, then the bundle, as its daemon
+does before it acts; it prints one JSON line and changes nothing.
+
+It prints that line as a notice when the agent answers VERIFIED and as a warning otherwise (a refusal, a retryable
+answer, a pull that failed or an agent that did not answer: then a local code), and always exits 0. This job's result
+blocks nothing: Deploy folds only green CI runs, and no release waits on this check while no host acts on it.
+
+Standard library only: the runner's python3 runs it from the checkout.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import bundle_image
+import bundle_tar
+
+AGENT_SECONDS = 120
+SHA = re.compile(r"[0-9a-f]{40}")
+TITLE = "VPS host"
+MAX_LINE_BYTES = 4096
+
+
+class VerifyError(Exception):
+    """A local code: the agent gave no answer of its own."""
+
+
+def require(condition: object, code: str) -> None:
+    if not condition:
+        raise VerifyError(code)
+
+
+def inputs() -> tuple[str, bytes, bytes, str, int]:
+    """The commit, the intent and token bytes exactly as the intent job answered them, and the bundle they name."""
+    sha = os.environ.get("GITHUB_SHA", "")
+    intent, token = os.environ.get("HOST_INTENT", ""), os.environ.get("HOST_TOKEN", "")
+    require(SHA.fullmatch(sha), "HOST_VERIFY_INPUT_INVALID")
+    require(intent and token, "HOST_VERIFY_INTENT_MISSING")
+    try:
+        value = json.loads(intent)
+        digest, size, source = value["bundle_sha256"], value["bundle_bytes"], value["source_sha"]
+    except (ValueError, KeyError, TypeError):
+        raise VerifyError("HOST_VERIFY_INTENT_MISSING") from None
+    require(isinstance(digest, str) and type(size) is int, "HOST_VERIFY_INTENT_MISSING")
+    require(source == sha, "HOST_VERIFY_OTHER_COMMIT")
+    return sha, intent.encode(), token.encode(), "sha256:" + digest, size
+
+
+def run_agent(work: Path, policy: Path, registry: bundle_image.Registry) -> tuple[int, str]:
+    """The agent's exit code and its last output line, from the pulled tar's own agent."""
+    sha, intent, token, layer, size = inputs()
+    tar = work / "bundle.tar"
+    bundle_image.pull(registry, sha, layer, size, tar)
+    agent = work / "host-agent"
+    agent.write_bytes(bundle_tar.member(tar, bundle_tar.PREFIX + "installer/host-agent"))
+    agent.chmod(0o755)
+    (work / "intent.json").write_bytes(intent)
+    (work / "token.jwt").write_bytes(token)
+    command = [str(agent), "verify", "--policy", str(policy), "--intent", str(work / "intent.json")]
+    command += ["--token", str(work / "token.jwt"), "--bundle", str(tar)]
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=AGENT_SECONDS, check=False, stdin=subprocess.DEVNULL
+        )
+    except subprocess.TimeoutExpired:
+        raise VerifyError("HOST_VERIFY_AGENT_TIMEOUT") from None
+    lines = result.stdout.strip().splitlines()
+    require(lines and len(lines[-1]) <= MAX_LINE_BYTES, "HOST_VERIFY_AGENT_SILENT")
+    try:
+        answer = json.loads(lines[-1])
+    except ValueError:
+        raise VerifyError("HOST_VERIFY_AGENT_SILENT") from None
+    require(isinstance(answer, dict), "HOST_VERIFY_AGENT_SILENT")
+    return result.returncode, json.dumps(answer, sort_keys=True, separators=(",", ":"))
+
+
+def escape(message: str) -> str:
+    """A workflow command's message: `%`, CR and LF escaped, so the line stays one annotation."""
+    return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def verify(policy: Path, registry: bundle_image.Registry | None = None) -> tuple[str, str]:
+    """The annotation's level (notice or warning) and its message."""
+    try:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP") or None) as directory:
+            used = registry or bundle_image.Registry(bundle_image.repository())
+            code, line = run_agent(Path(directory), policy.resolve(), used)
+    except (VerifyError, bundle_image.ImageError, bundle_tar.BundleTarError) as error:
+        return "warning", json.dumps({"code": str(error)}, sort_keys=True)
+    except (OSError, KeyError, ValueError):
+        return "warning", json.dumps({"code": "HOST_VERIFY_INPUT_INVALID"}, sort_keys=True)
+    return ("notice" if code == 0 else "warning"), line
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--policy", type=Path, required=True)
+    args = parser.parse_args(argv)
+    level, message = verify(args.policy)
+    print(f"::{level} title={TITLE}::{escape(message)}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
