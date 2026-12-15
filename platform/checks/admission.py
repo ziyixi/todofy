@@ -4,7 +4,8 @@ Each rule below mirrors one validation of the policy, under the code its message
 order, so `denials` answers the codes Kubernetes would refuse a request with, first code first (the API server reports
 the first). The allowlists (service accounts, claims, host ports, AppArmor and seccomp profiles, host files) and the
 volume kinds are read from the policy itself; only the fixed words of the CEL (Strict, ALL, Default, the seccomp and
-AppArmor types, the loopback address, the AppArmor annotation's prefix and values) are repeated here.
+AppArmor types, the loopback address, the AppArmor annotation's prefix, the probe and lifecycle handler fields) are
+repeated here.
 
 Two places answer the crafted cases of admission_cases.py: the tests in platform/tests/admission_policy with this
 mirror, and the clean-host drill with the real CEL on a node. The drill is a workflow of its own, outside the CI gate,
@@ -12,7 +13,8 @@ so a drift between the CEL and this mirror shows there and nowhere else.
 
 Nothing here reads a cluster: the input is the resources as written, rendered with `kubectl kustomize`. The API server
 judges them after its defaults and conversions; where those change what a rule reads (the service account), the rule
-below reads the result.
+below reads the result. On a Pod's creation the API also copies a legacy AppArmor annotation into the container's
+unset AppArmor field; the policy refuses every such annotation, so no rule's answer depends on that copy.
 """
 
 import json
@@ -32,6 +34,7 @@ SELECTOR = "kubernetes.io/metadata.name"
 # The resources each matched kind is written through, and the subresource that adds ephemeral containers.
 RESOURCES = {
     "Pod": ("", "pods"),
+    "ReplicationController": ("", "replicationcontrollers"),
     "Deployment": ("apps", "deployments"),
     "ReplicaSet": ("apps", "replicasets"),
     "StatefulSet": ("apps", "statefulsets"),
@@ -45,9 +48,10 @@ APPARMOR_ANNOTATION = "container.apparmor.security.beta.kubernetes.io/"
 SECCOMP_DEFAULT = "RuntimeDefault"
 # The AppArmor types a container may run under without naming a Localhost profile (none set: the runtime's default).
 APPARMOR_DEFAULTS = ("", "RuntimeDefault")
-APPARMOR_DEFAULT_ANNOTATION = "runtime/default"
-APPARMOR_LOCALHOST_ANNOTATION = "localhost/"
 LOOPBACK = "127.0.0.1"
+# The handlers the kubelet runs from the host's network namespace: a container's probes and lifecycle hooks.
+PROBES = ("livenessProbe", "readinessProbe", "startupProbe")
+LIFECYCLE_HANDLERS = ("postStart", "preStop")
 
 Json = dict[str, Any]
 
@@ -236,13 +240,11 @@ def seccomp_profile(policy: Policy, profile: object) -> bool:
 
 
 def seccomp(policy: Policy, item: View) -> bool:
-    """A container's own profile replaces the Pod's whole, type and Localhost profile alike."""
-    return all(
-        seccomp_profile(
-            policy,
-            field(c, "securityContext", "seccompProfile", default=field(item.security, "seccompProfile", default={})),
-        )
-        for c in item.containers
+    """The Pod's own profile (its sandbox's), when set, and each container's effective one: a container's own profile
+    replaces the Pod's whole, type and Localhost profile alike."""
+    pod = field(item.security, "seccompProfile", default={})
+    return (field(pod, "type", default="") == "" or seccomp_profile(policy, pod)) and all(
+        seccomp_profile(policy, field(c, "securityContext", "seccompProfile", default=pod)) for c in item.containers
     )
 
 
@@ -254,12 +256,6 @@ def apparmor_profile(policy: Policy, profile: object) -> bool:
     )
 
 
-def apparmor_annotation(policy: Policy, value: str) -> bool:
-    return value == APPARMOR_DEFAULT_ANNOTATION or any(
-        value == APPARMOR_LOCALHOST_ANNOTATION + name for name in policy.apparmor_profiles
-    )
-
-
 def apparmor(policy: Policy, item: View) -> bool:
     return (
         apparmor_profile(policy, field(item.security, "appArmorProfile", default={}))
@@ -267,15 +263,38 @@ def apparmor(policy: Policy, item: View) -> bool:
             apparmor_profile(policy, field(c, "securityContext", "appArmorProfile", default={}))
             for c in item.containers
         )
-        and all(
-            not key.startswith(APPARMOR_ANNOTATION) or apparmor_annotation(policy, value)
-            for key, value in item.annotations.items()
-        )
+        and not any(key.startswith(APPARMOR_ANNOTATION) for key in item.annotations)
     )
+
+
+def selinux(_policy: Policy, item: View) -> bool:
+    return field(item.security, "seLinuxOptions") is None and all(
+        field(c, "securityContext", "seLinuxOptions") is None for c in item.containers
+    )
+
+
+def runtime_class(_policy: Policy, item: View) -> bool:
+    return field(item.spec, "runtimeClassName", default="") == ""
 
 
 def host_namespaces(_policy: Policy, item: View) -> bool:
     return all(field(item.spec, name, default=False) is False for name in ("hostNetwork", "hostPID", "hostIPC"))
+
+
+def probe_host(_policy: Policy, item: View) -> bool:
+    handlers = (
+        handler
+        for c in item.containers
+        for handler in (
+            *(field(c, name) for name in PROBES),
+            *(field(c, "lifecycle", name) for name in LIFECYCLE_HANDLERS),
+        )
+        if handler is not None
+    )
+    return all(
+        field(handler, "httpGet", "host", default="") == "" and field(handler, "tcpSocket", "host", default="") == ""
+        for handler in handlers
+    )
 
 
 def sysctls(_policy: Policy, item: View) -> bool:
@@ -365,7 +384,10 @@ RULES: dict[str, Callable[[Policy, View], bool]] = {
     "ADMISSION_PROC_MOUNT": proc_mount,
     "ADMISSION_SECCOMP": seccomp,
     "ADMISSION_APPARMOR": apparmor,
+    "ADMISSION_SELINUX": selinux,
+    "ADMISSION_RUNTIME_CLASS": runtime_class,
     "ADMISSION_HOST_NAMESPACES": host_namespaces,
+    "ADMISSION_PROBE_HOST": probe_host,
     "ADMISSION_SYSCTLS": sysctls,
     "ADMISSION_SERVICE_ACCOUNT": service_account,
     "ADMISSION_VOLUME_TYPES": volume_types,

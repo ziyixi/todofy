@@ -9,10 +9,11 @@ tunnel). Then:
 2. the restored file must hold exactly the expected backup's drill rows, and Newsletter must have opened it;
 3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
 4. the platform namespace's admission policy, which the install applied with the foundation and bound with Deny, must
-   have admitted every workload above (the release daemon's upgrade bridge mounts among them) and refuse the crafted
-   cases (admission_drill.py);
+   have admitted every workload above (the release daemon's upgrade bridge mounts among them), refuse the crafted
+   cases and take a later policy as a release delivers it, under the release identity's field manager
+   (admission_drill.py);
 5. installing again must change nothing (`already_initialized`);
-6. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
+6. the host converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
    then change nothing (pre_ab_host.py);
 7. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
@@ -355,7 +356,7 @@ def _unit_active(unit: str) -> bool:
 
 
 def converge_drill(bundle: Path) -> dict:
-    """The owner converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
+    """The host converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
     placeholder again, as the upgrade bridge's drill expects."""
     result = pre_ab_host.converge_drill(bundle, DROP_IN)
     DROP_IN.write_text(DROP_IN_TEXT)

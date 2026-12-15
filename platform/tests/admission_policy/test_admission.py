@@ -96,18 +96,26 @@ class PolicyShape(unittest.TestCase):
         with self.assertRaisesRegex(admission.PolicyError, "literal_not_plain"):
             admission.literal("['a\\\\b']")
 
+    def allowed(self, name, used, allowlist):
+        """An allowlist holds what a workload of this commit uses, and besides it only what admission_cases.RETIRING
+        keeps for the main commit these workloads replace, never one in use."""
+        retiring = admission_cases.RETIRING[name]
+        self.assertEqual(used & retiring, set(), name)
+        self.assertEqual(used | retiring, allowlist, name)
+
     def test_every_allowance_is_one_a_platform_workload_uses(self):
-        """No allowance is kept for a workload that is gone: each widens the namespace only as far as one needs."""
+        """No allowance is kept for a workload that is gone, once main no longer runs it: each widens the namespace
+        only as far as one needs."""
         views = pods(Rendered.workloads())
         accounts = {item.spec.get("serviceAccountName", "default") for item in views}
-        self.assertEqual(accounts | {"default"}, POLICY.service_accounts)
+        self.allowed("service_accounts", accounts | {"default"}, POLICY.service_accounts)
         claims = {
             v["persistentVolumeClaim"]["claimName"]
             for item in views
             for v in item.volumes
             if "persistentVolumeClaim" in v
         }
-        self.assertEqual(claims, POLICY.claims)
+        self.allowed("claims", claims, POLICY.claims)
         ports = {
             port["hostPort"]
             for item in views
@@ -115,11 +123,11 @@ class PolicyShape(unittest.TestCase):
             for port in container.get("ports", [])
             if port.get("hostPort")
         }
-        self.assertEqual(ports, POLICY.host_ports)
+        self.allowed("host_ports", ports, POLICY.host_ports)
         host = {
             (v["hostPath"]["path"], v["hostPath"]["type"]) for item in views for v in item.volumes if "hostPath" in v
         }
-        self.assertEqual(host, {(entry.path, entry.type) for entry in POLICY.host_paths})
+        self.allowed("host_paths", host, {(entry.path, entry.type) for entry in POLICY.host_paths})
         # A host file listed writable is one a workload mounts writable.
         writable = {
             (v["hostPath"]["path"], v["hostPath"]["type"])
@@ -129,7 +137,11 @@ class PolicyShape(unittest.TestCase):
             for v in item.volumes
             if v["name"] == mount["name"] and "hostPath" in v and not mount.get("readOnly", False)
         }
-        self.assertEqual(writable, {(entry.path, entry.type) for entry in POLICY.host_paths if entry.access == "rw"})
+        self.allowed(
+            "writable_host_paths",
+            writable,
+            {(entry.path, entry.type) for entry in POLICY.host_paths if entry.access == "rw"},
+        )
         kinds = {key for item in views for volume in item.volumes for key in volume if key != "name"}
         self.assertLessEqual(kinds, POLICY.volume_types)
         profiles = {
@@ -141,7 +153,7 @@ class PolicyShape(unittest.TestCase):
             )
             if profile.get("type") == "Localhost"
         }
-        self.assertEqual(profiles, POLICY.apparmor_profiles)
+        self.allowed("apparmor_profiles", profiles, POLICY.apparmor_profiles)
         # Empty on both sides today: no workload runs under a Localhost seccomp profile, and the policy lists none.
         seccomp = {
             profile["localhostProfile"]
@@ -152,7 +164,37 @@ class PolicyShape(unittest.TestCase):
             )
             if profile.get("type") == "Localhost"
         }
-        self.assertEqual(seccomp, POLICY.seccomp_profiles)
+        self.allowed("seccomp_profiles", seccomp, POLICY.seccomp_profiles)
+
+    def test_a_retiring_allowance_keeps_the_base_admitted_until_a_later_change_removes_it(self):
+        """The two steps of a tightening: a change that drops a use keeps the allowance as retiring, so the history
+        check still admits the base; only a later change removes it, from the policy and from RETIRING alike."""
+        self.assertEqual(
+            set(admission_cases.RETIRING),
+            {
+                "service_accounts",
+                "claims",
+                "host_ports",
+                "apparmor_profiles",
+                "seccomp_profiles",
+                "host_paths",
+                "writable_host_paths",
+            },
+        )
+        views = pods(Rendered.workloads())
+        ports = {
+            port["hostPort"]
+            for item in views
+            for c in item.containers
+            for port in c.get("ports", [])
+            if port.get("hostPort")
+        }
+        dropped = max(ports)
+        # This commit stops using the port; the policy still lists it, and RETIRING names it.
+        with patch.dict(admission_cases.RETIRING, {"host_ports": frozenset({dropped})}):
+            self.allowed("host_ports", ports - {dropped}, POLICY.host_ports)
+            with self.assertRaises(AssertionError):
+                self.allowed("host_ports", ports, POLICY.host_ports)
 
     def test_the_claims_are_the_bootstrap_storage_claims(self):
         storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))
@@ -209,6 +251,7 @@ class Cases(unittest.TestCase):
         self.assertLessEqual(set(admission_cases.DRILL), {case.name for case in found if case.code})
         kinds = {case.resource["kind"] for case in found}
         self.assertEqual(kinds, set(admission.RESOURCES))
+        self.assertEqual(set(admission_cases.WORKLOAD_KINDS), set(admission.RESOURCES) - {"Pod"})
 
     def test_an_ephemeral_container_is_judged_like_the_others(self):
         pod = admission_cases.probe(NAMESPACE, IMAGE)
@@ -272,8 +315,34 @@ class Cases(unittest.TestCase):
             "localhostProfile": "personal-cloud-other-v1.json",
         }
         self.assertEqual(admission.denials(policy, pod), ["ADMISSION_SECCOMP"])
+        # The container's own profile replaces the Pod's for the container; the Pod's still holds for the sandbox, so
+        # it must be listed too.
         pod["spec"]["containers"][0]["securityContext"]["seccompProfile"] = {"type": "RuntimeDefault"}
-        self.assertEqual(admission.denials(POLICY, pod), [])
+        self.assertEqual(admission.denials(policy, pod), [])
+        self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_SECCOMP"])
+        self.assertEqual(admission.denials(policy, found["pod-seccomp-unlisted-under-containers"]), [])
+        self.assertEqual(
+            admission.denials(policy, found["pod-seccomp-unconfined-under-containers"]), ["ADMISSION_SECCOMP"]
+        )
+
+    def test_no_probe_or_lifecycle_handler_of_any_container_names_a_host(self):
+        """The kubelet runs each from the host's network namespace; a port alone reaches the Pod's own address."""
+        handlers = (*admission.PROBES, *admission.LIFECYCLE_HANDLERS)
+        for handler in handlers:
+            for action in ("httpGet", "tcpSocket"):
+                with self.subTest(handler=handler, action=action):
+                    pod = admission_cases.probe(NAMESPACE, IMAGE)
+                    sidecar = copy.deepcopy(pod["spec"]["containers"][0])
+                    sidecar.update({"name": "sidecar", "restartPolicy": "Always"})
+                    pod["spec"]["initContainers"] = [sidecar]
+                    value = {action: {"host": "localhost", "port": 2001}}
+                    if handler in admission.LIFECYCLE_HANDLERS:
+                        sidecar["lifecycle"] = {handler: value}
+                    else:
+                        sidecar[handler] = value
+                    self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_PROBE_HOST"])
+                    value[action].pop("host")
+                    self.assertEqual(admission.denials(POLICY, pod), [])
 
     def test_the_service_account_is_read_as_the_api_server_leaves_it(self):
         """An empty name is unset (default), and the deprecated field counts only when the name is unset."""

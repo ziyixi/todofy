@@ -553,6 +553,40 @@ class DrillTests(unittest.TestCase):
         with self.assertRaisesRegex(admission_drill.AdmissionDrillError, "ADMISSION_CRONJOB_POD_NOT_STARTED"):
             admission_drill.cronjob_pods(never, "personal-cloud", clock=lambda: next(clock), sleep=lambda _: None)
 
+    def test_the_admission_phase_reads_every_kind_the_policy_judges_and_applies_a_later_policy_as_released(self):
+        self.assertEqual(set(admission_drill.KINDS), set(admission.RESOURCES) - {"Pod"})
+        self.assertEqual(admission_drill.DELIVERY_MANAGER, cluster.DELIVERY_MANAGER)
+        written = admission.documents(admission.DIRECTORY)["ValidatingAdmissionPolicy"]
+        calls = []
+
+        def kubectl(*args, stdin=None, code=0):
+            calls.append((args, stdin))
+            if args[:2] == ("create", "--dry-run=client"):
+                return subprocess.CompletedProcess(args, 0, json.dumps(written).encode(), b"")
+            return subprocess.CompletedProcess(args, code, b"", b"conflict" if code else b"")
+
+        admission_drill.delivery(kubectl)
+        (read, _), (apply, body) = calls
+        self.assertTrue(read[-1].endswith("/platform/k3s/admission/policy.yaml"), read)
+        self.assertEqual(
+            apply,
+            ("apply", "--server-side", "--field-manager=personal-cloud-actions", "--dry-run=server", "-f", "-"),
+        )
+        # Only the host port allowlist differs from the policy as written.
+        changed = {**written, "spec": {**written["spec"]}}
+        changed["spec"]["variables"] = [
+            {**item, "expression": "[]"} if item["name"] == "hostPorts" else item
+            for item in written["spec"]["variables"]
+        ]
+        self.assertNotEqual(changed, written)
+        self.assertEqual(json.loads(body), changed)
+
+        def conflicted(*args, stdin=None):
+            return kubectl(*args, stdin=stdin, code=0 if args[0] == "create" else 1)
+
+        with self.assertRaisesRegex(admission_drill.AdmissionDrillError, "ADMISSION_DELIVERY_CONFLICT"):
+            admission_drill.delivery(conflicted)
+
     def test_the_converge_case_watches_every_path_converge_may_change(self):
         bundle = self.base / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, bundle)

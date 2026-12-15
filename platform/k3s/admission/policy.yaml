@@ -1,6 +1,8 @@
 # Least privilege for the platform namespace (README.md). Every Pod there, and every workload template that makes
 # Pods, runs as a non-root user and group with no added privilege, under the runtime's default or a reviewed seccomp
-# and AppArmor profile, and uses only the reviewed service accounts, volume kinds, claims, host files and host ports.
+# and AppArmor profile, the default OCI runtime and no SELinux options, reaches the host only through the reviewed
+# host files and loopback ports (no probe or lifecycle handler names a host), and uses only the reviewed service
+# accounts, volume kinds and claims.
 #
 # Each validation's message starts with its fixed code. platform/checks/admission.py mirrors every validation in
 # Python and reads the allowlists below from this file; its tests and the clean-host drill hold the two to the same
@@ -15,11 +17,13 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
+      # Pods, the ephemeral containers added to one, and every workload template that makes Pods (here the core
+      # API's ReplicationController, below the others), so a workload that could never start a Pod is refused when it
+      # is written.
       - apiGroups: ['']
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [pods, pods/ephemeralcontainers]
-      # The templates too, so a workload that could never start a Pod is refused when it is written.
+        resources: [pods, pods/ephemeralcontainers, replicationcontrollers]
       - apiGroups: [apps]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
@@ -134,9 +138,13 @@ spec:
     - expression: "variables.containers.all(c, c.?securityContext.?procMount.orValue('Default') == 'Default')"
       message: 'ADMISSION_PROC_MOUNT: every container uses the Default procMount'
       reason: Forbidden
-    # A container's own profile replaces the Pod's whole (type and localhostProfile), as the kubelet reads them.
+    # A container's own profile replaces the Pod's whole (type and localhostProfile), as the kubelet reads them; the
+    # Pod's own profile still holds for its sandbox, so it is judged too.
     - expression: >-
-        variables.containers.all(c,
+        (variables.podSecurity.?seccompProfile.?type.orValue('') in ['', 'RuntimeDefault']
+        || (variables.podSecurity.?seccompProfile.?type.orValue('') == 'Localhost'
+        && variables.podSecurity.?seccompProfile.?localhostProfile.orValue('') in variables.seccompProfiles))
+        && variables.containers.all(c,
         c.?securityContext.?seccompProfile.orValue(variables.podSecurity.?seccompProfile.orValue({}))
         .?type.orValue('') == 'RuntimeDefault'
         || (c.?securityContext.?seccompProfile.orValue(variables.podSecurity.?seccompProfile.orValue({}))
@@ -144,8 +152,11 @@ spec:
         && c.?securityContext.?seccompProfile.orValue(variables.podSecurity.?seccompProfile.orValue({}))
         .?localhostProfile.orValue('') in variables.seccompProfiles))
       message: >-
-        ADMISSION_SECCOMP: every container runs under the RuntimeDefault seccomp profile or a listed Localhost one
+        ADMISSION_SECCOMP: the Pod and every container run under the RuntimeDefault seccomp profile or a listed
+        Localhost one
       reason: Forbidden
+    # The legacy per-container AppArmor annotation is refused outright: the API copies it into a container's unset
+    # field before this policy runs, so with it the Pod as written and the Pod as judged would differ.
     - expression: >-
         (variables.podSecurity.?appArmorProfile.?type.orValue('') in ['', 'RuntimeDefault']
         || (variables.podSecurity.?appArmorProfile.?type.orValue('') == 'Localhost'
@@ -154,19 +165,33 @@ spec:
         c.?securityContext.?appArmorProfile.?type.orValue('') in ['', 'RuntimeDefault']
         || (c.?securityContext.?appArmorProfile.?type.orValue('') == 'Localhost'
         && c.?securityContext.?appArmorProfile.?localhostProfile.orValue('') in variables.appArmorProfiles))
-        && variables.annotations.all(k,
-        !k.startsWith('container.apparmor.security.beta.kubernetes.io/')
-        || variables.annotations[k] == 'runtime/default'
-        || variables.appArmorProfiles.exists(p, variables.annotations[k] == 'localhost/' + p))
+        && !variables.annotations.exists(k, k.startsWith('container.apparmor.security.beta.kubernetes.io/'))
       message: >-
-        ADMISSION_APPARMOR: every AppArmor profile and legacy annotation is the runtime default or a listed Localhost
-        profile
+        ADMISSION_APPARMOR: every AppArmor profile is the runtime default or a listed Localhost profile, and no legacy
+        AppArmor annotation is set
+      reason: Forbidden
+    - expression: >-
+        !variables.podSecurity.?seLinuxOptions.hasValue()
+        && variables.containers.all(c, !c.?securityContext.?seLinuxOptions.hasValue())
+      message: 'ADMISSION_SELINUX: no Pod or container sets SELinux options'
+      reason: Forbidden
+    # Every other runtime class names an OCI runtime these rules were never reviewed for.
+    - expression: "variables.spec.?runtimeClassName.orValue('') == ''"
+      message: "ADMISSION_RUNTIME_CLASS: the Pod runs under the node's default runtime"
       reason: Forbidden
     - expression: >-
         variables.spec.?hostNetwork.orValue(false) == false
         && variables.spec.?hostPID.orValue(false) == false
         && variables.spec.?hostIPC.orValue(false) == false
       message: "ADMISSION_HOST_NAMESPACES: no Pod uses the host's network, PID or IPC namespace"
+      reason: Forbidden
+    # The kubelet runs probes and lifecycle handlers from the host's network namespace: one that names a host would
+    # reach the host's loopback-only listeners.
+    - expression: >-
+        variables.containers.all(c,
+        [?c.?livenessProbe, ?c.?readinessProbe, ?c.?startupProbe, ?c.?lifecycle.?postStart, ?c.?lifecycle.?preStop]
+        .all(h, h.?httpGet.?host.orValue('') == '' && h.?tcpSocket.?host.orValue('') == ''))
+      message: 'ADMISSION_PROBE_HOST: no probe or lifecycle handler names a host'
       reason: Forbidden
     - expression: 'size(variables.podSecurity.?sysctls.orValue([])) == 0'
       message: 'ADMISSION_SYSCTLS: no Pod sets sysctls'

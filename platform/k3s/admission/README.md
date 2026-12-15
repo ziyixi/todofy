@@ -9,7 +9,7 @@ writes the configured namespace there, as it does for the rest of the foundation
 | Matched | Operations |
 | --- | --- |
 | Pods, and their `ephemeralcontainers` subresource | create, update |
-| Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs (their Pod template) | create, update |
+| ReplicationControllers, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs (their Pod template) | create, update |
 
 An update is judged only when it writes the Pod's spec or the workload's Pod template: scaling, labels, finalizers and
 status bookkeeping pass unjudged.
@@ -31,9 +31,12 @@ cover init and ephemeral containers too.
 | `ADMISSION_PRIVILEGE_ESCALATION` | every container sets `allowPrivilegeEscalation: false` |
 | `ADMISSION_CAPABILITIES` | every container drops `ALL` and adds none |
 | `ADMISSION_PROC_MOUNT` | `procMount` is `Default` |
-| `ADMISSION_SECCOMP` | every container's effective seccomp profile (its own, else the Pod's) is `RuntimeDefault`, or `Localhost` with a listed profile (the `seccompProfiles` variable, empty today) |
-| `ADMISSION_APPARMOR` | every AppArmor field and legacy AppArmor annotation is the runtime's default or a listed Localhost profile (the `appArmorProfiles` variable); never unconfined |
+| `ADMISSION_SECCOMP` | the Pod's seccomp profile, when set (its sandbox runs under it), and every container's effective one (its own, else the Pod's) is `RuntimeDefault`, or `Localhost` with a listed profile (the `seccompProfiles` variable, empty today) |
+| `ADMISSION_APPARMOR` | every AppArmor field is the runtime's default or a listed Localhost profile (the `appArmorProfiles` variable), never unconfined; no legacy per-container AppArmor annotation (the API would copy it into the container's field before the policy reads it) |
+| `ADMISSION_SELINUX` | no `seLinuxOptions`, on the Pod or a container |
+| `ADMISSION_RUNTIME_CLASS` | no `runtimeClassName`: the node's default OCI runtime, the one these rules were reviewed for |
 | `ADMISSION_HOST_NAMESPACES` | no `hostNetwork`, `hostPID` or `hostIPC` |
+| `ADMISSION_PROBE_HOST` | no probe or lifecycle handler (`httpGet`, `tcpSocket`) names a `host`: the kubelet runs them from the host's network namespace |
 | `ADMISSION_SYSCTLS` | no sysctls |
 | `ADMISSION_SERVICE_ACCOUNT` | `default`, `platform-controller` or `platform-observer` |
 | `ADMISSION_VOLUME_TYPES` | persistent volume claims, `emptyDir`, `configMap`, `projected` and `hostPath` volumes only |
@@ -43,8 +46,11 @@ cover init and ephemeral containers too.
 | `ADMISSION_HOST_PORTS` | host ports only those listed (`hostPorts`), each on `127.0.0.1` |
 
 The allowlists hold what the platform's workloads use today and nothing more; a test fails when one holds an unused
-entry. A change that needs a new allowance relaxes the policy in the same change or before it; one that drops a use
-tightens it only after that change is on `main` (the history check below).
+entry. A change that needs a new allowance relaxes the policy in the same change or before it. Dropping a use takes
+two changes, because the history check below holds the policy to the workloads of the `main` commit a release
+replaces: the change that drops the use keeps the allowance and names it in `RETIRING` of
+[admission_cases.py](../../checks/admission_cases.py) (an entry no workload of the commit uses, and only then); once
+that change is on `main`, a later one removes the entry from the policy and from `RETIRING` together.
 
 ## Checks
 
@@ -61,15 +67,19 @@ tightens it only after that change is on `main` (the history check below).
   out, included) is admitted in a server dry run; one Job from each CronJob of the bundle but `platform-backup` (whose
   Job an earlier phase ran) starts its Pod; and every crafted case gets the answer the mirror gives. Codex gateway,
   KV store, the services tunnel (scaled to none) and the KV store CronJobs are judged by dry run only: no Pod of
-  theirs runs in the drill.
+  theirs runs in the drill. Last, a changed policy applies over the installed one as a release delivers it (server
+  side, under the release identity's field manager, with no forced conflicts), in a server dry run.
 
 ## Delivery
 
 A fresh install applies the policy with the [foundation](../bootstrap/README.md), right after the namespace and its
-identities and before the restore Job, so a rebuilt host has it from its install. An installed host gets it from
-GitHub, with no step on the host: first from the Private administration `host-arm` operation, then before every VPS
-release from the private release's Observer workload access job, with the release's own identity. Both come with
-later changes.
+identities and before the restore Job, so a rebuilt host has it from its install. It applies the policy and its binding
+under the field manager the release identity's server-side applies use (`personal-cloud-actions`), so a later delivery
+changes them without a field-ownership conflict. An installed host gets it from GitHub, with no step on the host: first
+from the Private administration `host-arm` operation, then from CI's Observer workload access job, under the release's
+own identity, before each VPS deploy CI selects: the paired platform release and the Codex gateway's and the KV
+store's own, each of which waits for it, and a change to the policy alone selects a platform release. Both, with that
+wiring, come with later changes.
 
 Until then a host keeps the policy it was installed with: none on a host installed before the policy, that commit's on
 one installed since. On the latter the API server refuses the new Pod templates of a release that needs a later

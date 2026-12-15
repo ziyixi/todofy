@@ -148,7 +148,8 @@ token or extra permission, so another branch's state can fail a branch run but n
 The Changes job also holds the platform namespace's [workload admission policy](../platform/k3s/admission/README.md)
 to the workloads of the commit it compares with: `bazel run //platform/checks:admission_history -- "$BASE"` renders
 that commit's `platform/k3s` and fails when this commit's policy refuses one of its workloads, so a relaxation lands
-with or before the change that needs it and a tightening only after the use is gone from `main`. A branch that changes
+with or before the change that needs it and a tightening only after the use is gone from `main` (meanwhile the
+allowance waits in `RETIRING`, the policy README's two steps). A branch that changes
 neither `platform/k3s` nor `platform/checks` skips it. `main` runs it on every push except one that reuses a green
 branch run in full, whose branch compared the same tree with the same base ([checked artifacts](#checked-artifacts)).
 On `main` an empty base (a manual dispatch) means `HEAD~1`. Only a branch whose checkout has no merge base skips for want

@@ -21,7 +21,9 @@ using its controller identity. RBAC does not independently restrict the names of
 
 The foundation also carries the namespace's [workload admission policy](../admission/README.md), bound to the
 configured namespace by its `kubernetes.io/metadata.name` label: every Pod and Pod template there, the restore Job's
-first, must meet its least-privilege baseline. The installer applies it with the namespace, before any workload.
+first, must meet its least-privilege baseline. The installer applies it with the namespace, before any workload, and
+under the field manager the release identity's server-side applies use (`personal-cloud-actions`, not the platform's
+`personal-cloud`): later releases deliver the policy that way, so a changed policy meets no field-ownership conflict.
 
 The cross-namespace discovery grant lives only in `../observer-discovery/`. Bootstrap includes those
 canonical resources. An existing cluster receives them through the protected native Actions plan/apply

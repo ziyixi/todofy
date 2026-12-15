@@ -23,11 +23,14 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    admitted; and every crafted case of [admission_cases.py](../../../platform/checks/admission_cases.py) gets the
    answer it names, a root Pod, a root init container, a root CronJob template, a missing `runAsGroup`, a privileged
    container, an unconfined AppArmor profile, a system-bus mount without the observer's profile, a writable libexec
-   mount and an unlisted host port among the refused, each by its code. A root ephemeral container is refused on a
-   Pod that never runs. Nothing a case describes is created. No Pod of Codex gateway, KV store (Deployment and
-   CronJobs) or the services tunnel (scaled to none) runs: their templates get the server dry run only.
+   mount, an unlisted host port and a probe naming a host among the refused, each by its code. A root ephemeral
+   container is refused on a Pod that never runs. Nothing a case describes is created. No Pod of Codex gateway, KV
+   store (Deployment and CronJobs) or the services tunnel (scaled to none) runs: their templates get the server dry
+   run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release
+   delivers it (server-side, under the release identity's field manager, with no forced conflicts) in a server dry
+   run: the install created the policy and its binding under that manager.
 5. A second install changes nothing (`already_initialized`).
-6. The owner [converge](../README.md#converge) from a host installed before the A/B slots
+6. The host [converge](../README.md#converge) from a host installed before the A/B slots
    ([pre_ab_host.py](pre_ab_host.py)): the installed host is reshaped to run the single `cloudflared-platform.service`
    with no slots, and slot `a` runs a mock connector (a drill drop-in with the slot template drop-in's file name, so it
    sets `Type=simple` itself). Three mocks fail the converge at different points: one never reports ready (slot `a`'s

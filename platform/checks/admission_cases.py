@@ -38,7 +38,21 @@ DRILL = (
     "extra-host-port",
     "root-cronjob-template",
     "missing-run-as-group",
+    "probe-host",
 )
+# Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
+# (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
+# once main no longer uses it, removes it from both. By allowlist; empty today.
+RETIRING: dict[str, frozenset[Any]] = {
+    "service_accounts": frozenset(),
+    "claims": frozenset(),
+    "host_ports": frozenset(),
+    "apparmor_profiles": frozenset(),
+    "seccomp_profiles": frozenset(),
+    # (path, type), and (path, type) listed writable.
+    "host_paths": frozenset(),
+    "writable_host_paths": frozenset(),
+}
 
 Json = dict[str, Any]
 
@@ -174,6 +188,20 @@ def _ports(*ports: Json) -> Callable[[Json], None]:
     return apply
 
 
+def _probe(**handler: object) -> Callable[[Json], None]:
+    def apply(container: Json) -> None:
+        container["readinessProbe"] = handler
+
+    return apply
+
+
+def _lifecycle(**handlers: object) -> Callable[[Json], None]:
+    def apply(container: Json) -> None:
+        container["lifecycle"] = handlers
+
+    return apply
+
+
 def _annotate(value: str) -> Callable[[Json], Json]:
     def build(pod: Json) -> Json:
         pod["metadata"]["annotations"] = {"container.apparmor.security.beta.kubernetes.io/probe": value}
@@ -259,17 +287,22 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("request", _host(CONNECTOR_REQUEST, "DirectoryOrCreate"), "/connector/request", read_only=False)),
     ),
     (
-        "container-seccomp-replaces-pod",
+        "container-seccomp-without-pod-profile",
+        "",
+        _pod(
+            _steps(_drop("seccompProfile"), _container(_container_context(seccompProfile={"type": "RuntimeDefault"})))
+        ),
+    ),
+    (
+        "probe-and-hook-without-host",
         "",
         _pod(
             _steps(
-                _context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP}),
-                _container(_container_context(seccompProfile={"type": "RuntimeDefault"})),
+                _container(_probe(tcpSocket={"port": 8080})),
+                _container(_lifecycle(preStop={"sleep": {"seconds": 1}})),
             )
         ),
     ),
-    ("apparmor-annotation-runtime-default", "", _annotate("runtime/default")),
-    ("apparmor-annotation-observer-profile", "", _annotate("localhost/" + PROFILE)),
     ("root-pod", "ADMISSION_RUN_AS_NON_ROOT", _pod(ROOT)),
     ("root-init-container", "ADMISSION_RUN_AS_NON_ROOT", _pod(_root_init)),
     ("root-pod-with-state-claim", "ADMISSION_RUN_AS_NON_ROOT", _pod(_steps(ROOT, STATE))),
@@ -320,6 +353,27 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         "ADMISSION_SECCOMP",
         _pod(_container(_container_context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP}))),
     ),
+    # Every container's own profile replaces the Pod's, but the Pod's still holds for its sandbox.
+    (
+        "pod-seccomp-unconfined-under-containers",
+        "ADMISSION_SECCOMP",
+        _pod(
+            _steps(
+                _context(seccompProfile={"type": "Unconfined"}),
+                _container(_container_context(seccompProfile={"type": "RuntimeDefault"})),
+            )
+        ),
+    ),
+    (
+        "pod-seccomp-unlisted-under-containers",
+        "ADMISSION_SECCOMP",
+        _pod(
+            _steps(
+                _context(seccompProfile={"type": "Localhost", "localhostProfile": OTHER_SECCOMP}),
+                _container(_container_context(seccompProfile={"type": "RuntimeDefault"})),
+            )
+        ),
+    ),
     ("apparmor-unconfined", "ADMISSION_APPARMOR", _pod(_context(appArmorProfile={"type": "Unconfined"}))),
     (
         "container-apparmor-unconfined",
@@ -338,9 +392,28 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_container(_container_context(appArmorProfile={"type": "Localhost", "localhostProfile": OTHER_PROFILE}))),
     ),
     ("apparmor-annotation-unlisted-localhost", "ADMISSION_APPARMOR", _annotate("localhost/" + OTHER_PROFILE)),
+    # The legacy annotation at all, even naming what the fields admit.
+    ("apparmor-annotation-runtime-default", "ADMISSION_APPARMOR", _annotate("runtime/default")),
+    ("apparmor-annotation-observer-profile", "ADMISSION_APPARMOR", _annotate("localhost/" + PROFILE)),
+    ("selinux-options", "ADMISSION_SELINUX", _pod(_context(seLinuxOptions={"type": "spc_t"}))),
+    (
+        "container-selinux-options",
+        "ADMISSION_SELINUX",
+        _pod(_container(_container_context(seLinuxOptions={"level": "s0:c1,c2"}))),
+    ),
     ("host-network", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostNetwork=True))),
     ("host-pid", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostPID=True))),
     ("host-ipc", "ADMISSION_HOST_NAMESPACES", _pod(lambda spec: spec.update(hostIPC=True))),
+    (
+        "probe-host",
+        "ADMISSION_PROBE_HOST",
+        _pod(_container(_probe(tcpSocket={"host": "127.0.0.1", "port": 6444}))),
+    ),
+    (
+        "lifecycle-host",
+        "ADMISSION_PROBE_HOST",
+        _pod(_container(_lifecycle(postStart={"httpGet": {"host": "127.0.0.1", "port": 2001, "path": "/ready"}}))),
+    ),
     (
         "sysctls",
         "ADMISSION_SYSCTLS",
@@ -415,6 +488,10 @@ def workload(kind: str, pod: Json, name: str) -> Json:
     elif kind == "Job":
         spec = {"template": template}
         api = "batch/v1"
+    elif kind == "ReplicationController":
+        template["spec"]["restartPolicy"] = "Always"
+        spec = {"selector": labels, "template": template}
+        api = "v1"
     else:
         template["spec"]["restartPolicy"] = "Always"
         spec = {"selector": {"matchLabels": labels}, "template": template}
@@ -427,7 +504,7 @@ def workload(kind: str, pod: Json, name: str) -> Json:
     }
 
 
-WORKLOAD_KINDS = ("Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
+WORKLOAD_KINDS = ("ReplicationController", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
 
 
 def cases(namespace: str, image: str) -> tuple[Case, ...]:
@@ -437,6 +514,11 @@ def cases(namespace: str, image: str) -> tuple[Case, ...]:
     other = _pod(lambda spec: spec.update(serviceAccountName="personal-cloud-reader"))(probe(namespace, image))
     found.append(
         Case("other-service-account", "ADMISSION_SERVICE_ACCOUNT", workload("Deployment", other, "probe-other-account"))
+    )
+    # A template too: for a Pod, the RuntimeClass admission plugin refuses a class that does not exist first.
+    runtime = _pod(lambda spec: spec.update(runtimeClassName="crun"))(probe(namespace, image))
+    found.append(
+        Case("runtime-class", "ADMISSION_RUNTIME_CLASS", workload("Deployment", runtime, "probe-runtime-class"))
     )
     for kind in WORKLOAD_KINDS:
         slug = kind.lower()

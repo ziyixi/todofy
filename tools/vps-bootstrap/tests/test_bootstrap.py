@@ -452,6 +452,29 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         ):
             prepare.foundation(ROOT, {"vps": {"namespace": "fresh-cloud", "state_root": "/srv/fresh"}})
 
+    def test_the_install_applies_the_delivered_policy_under_the_release_identitys_field_manager(self):
+        """A later release delivers the admission policy and its binding with server-side apply under its own field
+        manager: the install creates both under that manager, so the first change it delivers meets no conflict."""
+        foundation = config.read_json(self.bundle() / "foundation.json")
+        with patch.object(cluster, "kubectl") as kubectl:
+            cluster.foundation(foundation)
+        self.assertEqual(kubectl.call_count, 2)
+        (own_args, own), (delivered_args, delivered) = (
+            (call.args[0], json.loads(call.kwargs["data"])) for call in kubectl.call_args_list
+        )
+        self.assertEqual(own_args, ["apply", "--server-side", "--field-manager=personal-cloud", "-f", "-"])
+        self.assertEqual(
+            delivered_args, ["apply", "--server-side", "--field-manager=personal-cloud-actions", "-f", "-"]
+        )
+        self.assertEqual(cluster.DELIVERY_MANAGER, "personal-cloud-actions")
+        self.assertNotIn("--force-conflicts", own_args + delivered_args)
+        self.assertEqual(own["items"] + delivered["items"], foundation["items"])
+        self.assertEqual(
+            [item["kind"] for item in delivered["items"]],
+            ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"],
+        )
+        self.assertEqual({own["kind"], delivered["kind"]}, {"List"})
+
     @staticmethod
     def widened_binding():
         load = yaml.safe_load_all
@@ -874,7 +897,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         (cluster, "start", None),
         (node_address, "wait_cluster", None),
         (node_address, "upstream_dns", False),
-        (cluster, "apply", None),
+        (cluster, "foundation", None),
         (cluster, "secrets", None),
         (cluster, "restore_state", "nothing_recorded"),
         (cluster, "held_runtime", None),

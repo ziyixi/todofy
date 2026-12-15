@@ -79,12 +79,30 @@ def start(bundle: str | Path) -> None:
     raise BootstrapError("K3S_READY_TIMEOUT")
 
 
-def apply(value: dict) -> None:
+# The field manager of every server-side apply a release identity makes (CI's Observer workload access job and the
+# Private administration operations), distinct from the platform's own. The foundation's objects that later releases
+# deliver to an installed host (DELIVERED) are created under it, so a later change to one of them applies there
+# without a field-ownership conflict.
+DELIVERY_MANAGER = "personal-cloud-actions"
+DELIVERED = frozenset({"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"})
+
+
+def apply(value: dict, *, manager: str = "personal-cloud") -> None:
     kubectl(
-        ["apply", "--server-side", "--field-manager=personal-cloud", "-f", "-"],
+        ["apply", "--server-side", "--field-manager=" + manager, "-f", "-"],
         data=json.dumps(value).encode(),
         timeout=120,
     )
+
+
+def foundation(value: dict) -> None:
+    """The foundation List, in its order: the platform's own objects, then those later releases deliver under the
+    delivery's manager (the admission policy and its binding, the foundation's last objects)."""
+    own = [item for item in value["items"] if item["kind"] not in DELIVERED]
+    delivered = [item for item in value["items"] if item["kind"] in DELIVERED]
+    apply({**value, "items": own})
+    if delivered:
+        apply({**value, "items": delivered}, manager=DELIVERY_MANAGER)
 
 
 def secrets(profile: dict, private: dict) -> None:

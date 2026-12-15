@@ -9,6 +9,8 @@ crafted cases of platform/checks/admission_cases.py, each by the code that case 
 - The repair Job the bundle's installer makes is admitted in a server dry run.
 - Every crafted case is admitted or refused first by its code (server dry runs, nothing is created), and a root
   ephemeral container is refused on a Pod that never runs.
+- A later policy applies over the installed one as a release delivers it (server-side, under the delivery's field
+  manager, no forced conflicts), in a server dry run.
 
 Standard library only: clean_host.py runs it with the host's own Python.
 """
@@ -28,7 +30,10 @@ import admission_cases
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY = "platform-workload-security"
-KINDS = ("Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
+KINDS = ("ReplicationController", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
+# The field manager a release's server-side apply of the policy uses (cluster.DELIVERY_MANAGER, which the install
+# applies the policy under).
+DELIVERY_MANAGER = "personal-cloud-actions"
 START_TIMEOUT = 5 * 60
 DENIAL = re.compile(r"denied request: (ADMISSION_[A-Z_]+):")
 # The bundle's repair Job, as the installer's repair.py makes it, run in the bundle's installer directory.
@@ -215,6 +220,27 @@ def ephemeral(kubectl: Kubectl, namespace: str, image: str) -> None:
         kubectl("-n", namespace, "delete", "pod", pod["metadata"]["name"], "--wait=false")
 
 
+def delivery(kubectl: Kubectl) -> None:
+    """This commit's policy with one allowlist changed, applied over the installed one as a release delivers it: a
+    server dry run, so a field another manager owns would fail it as a conflict and nothing changes."""
+    result = kubectl("create", "--dry-run=client", "-o", "json", "-f", str(ROOT / "platform/k3s/admission/policy.yaml"))
+    require(result.returncode == 0, "ADMISSION_DRILL_KUBECTL_FAILED")
+    policy = json.loads(result.stdout)
+    ports = [item for item in policy["spec"]["variables"] if item["name"] == "hostPorts"]
+    require(len(ports) == 1 and ports[0]["expression"] != "[]", "ADMISSION_DRILL_POLICY_CHANGED")
+    ports[0]["expression"] = "[]"
+    result = kubectl(
+        "apply",
+        "--server-side",
+        "--field-manager=" + DELIVERY_MANAGER,
+        "--dry-run=server",
+        "-f",
+        "-",
+        stdin=json.dumps(policy).encode(),
+    )
+    require(result.returncode == 0, "ADMISSION_DELIVERY_CONFLICT")
+
+
 def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Sequence[Json]) -> Json:
     """The phase; answers its summary."""
     started_at = time.monotonic()
@@ -227,6 +253,7 @@ def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Seq
     require(repair_job(kubectl, bundle) == "", "ADMISSION_REPAIR_JOB_REFUSED")
     counts = cases(kubectl, namespace, image)
     ephemeral(kubectl, namespace, image)
+    delivery(kubectl)
     return {
         "ready_deployments": len(ready),
         "template_pods": len(templates),
@@ -235,6 +262,7 @@ def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Seq
         "cases_admitted": counts["admitted"],
         "cases_refused": counts["refused"],
         "ephemeral": "refused",
+        "delivery": "applies",
         "seconds": round(time.monotonic() - started_at),
     }
 
