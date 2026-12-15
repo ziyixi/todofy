@@ -33,6 +33,7 @@ import argparse
 import base64
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -247,7 +248,8 @@ class Registry:
                 error.close()
                 if status != 429 and status < 500:
                     raise ImageError(code) from None
-            except OSError:
+            except (OSError, http.client.HTTPException):
+                # A broken connection, or an answer cut short or malformed (IncompleteRead, BadStatusLine).
                 pass
             if attempt < ATTEMPTS:
                 require(self.remaining() > delay, DEADLINE)
@@ -441,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         result = {"event": "vps_bundle_publish", "status": "published", **published}
     except (ImageError, bundle_tar.BundleTarError) as error:
         result = {"event": "vps_bundle_publish", "status": "failed", "code": str(error)}
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
         result = {"event": "vps_bundle_publish", "status": "failed", "code": "BUNDLE_IMAGE_INPUT_INVALID"}
     line = json.dumps(result, sort_keys=True)
     print(line, flush=True)

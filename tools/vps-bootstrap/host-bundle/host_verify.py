@@ -23,6 +23,7 @@ Standard library only: the runner's python3 runs it from the checkout.
 """
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -118,7 +119,7 @@ def verify(policy: Path, registry: bundle_image.Registry | None = None) -> tuple
             code, line = run_agent(Path(directory), policy.resolve(), used)
     except (VerifyError, bundle_image.ImageError, bundle_tar.BundleTarError) as error:
         return "warning", json.dumps({"code": str(error)}, sort_keys=True)
-    except (OSError, KeyError, ValueError):
+    except (OSError, KeyError, ValueError, http.client.HTTPException):
         return "warning", json.dumps({"code": "HOST_VERIFY_INPUT_INVALID"}, sort_keys=True)
     return ("notice" if code == 0 else "warning"), line
 

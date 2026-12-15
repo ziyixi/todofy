@@ -3,6 +3,7 @@
 
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -159,6 +160,25 @@ class ImageTests(unittest.TestCase):
             self.push()
         with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_AUTH_FAILED$"):
             self.push(password="other-token")
+
+    def test_an_answer_cut_short_is_retried_like_a_broken_connection(self):
+        registry = self.registry()
+        calls = []
+
+        def cut_once() -> str:
+            calls.append(1)
+            if len(calls) == 1:
+                raise http.client.IncompleteRead(b"partial", 10)
+            return "whole"
+
+        self.assertEqual(registry.retrying("BUNDLE_IMAGE_PUSH_FAILED", cut_once), "whole")
+        self.assertEqual(len(calls), 2)
+
+        def always_cut() -> str:
+            raise http.client.IncompleteRead(b"", 10)
+
+        with self.assertRaisesRegex(bundle_image.ImageError, "^BUNDLE_IMAGE_PUSH_FAILED$"):
+            registry.retrying("BUNDLE_IMAGE_PUSH_FAILED", always_cut)
 
     def test_push_stops_at_its_deadline_rather_than_pausing_past_it(self):
         # Every manifest put fails; pauses of 200 and then 400 seconds: the second would end past the 480-second
