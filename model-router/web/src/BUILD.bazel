@@ -175,6 +175,7 @@ ts_source_library(
         ":src__components",
         ":src__format",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/query-kit",
         "//model-router/web:node_modules/@ziyixi/ui-kit",
         "//model-router/web:node_modules/lucide-react",
         "//model-router/web:node_modules/react",

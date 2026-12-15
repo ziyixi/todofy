@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@ziyixi/query-kit';
 import { useState } from 'react';
 import type { GetModelSettingsResponse } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { Select, type SelectOption } from '@ziyixi/ui-kit';
