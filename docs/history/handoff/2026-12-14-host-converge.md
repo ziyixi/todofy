@@ -172,7 +172,9 @@ Area: platform, vps
   回滚）在第 8 项的代码上复现过；有意改坏代码确认新测试会失败：读不到 systemd 时照旧重启、写入之前读 ID、没记下 ID 时
   不重启、改动之后不等重启中的槽位、改动之前也等，以及 drill 的输出不在 `finally` 里打印、重启后不要求新的运行 ID，
   各自都被测试抓到。
-- **第 9 项的提交没有推送**，它改了 drill（重启一次 K3s 并核对运行 ID），分支 CI 的 Clean VPS drill 要在推送后再看。
+- 第 9 项推送后（分支头 `4fb8b5b30`），分支 CI 的 `CI gate` 与 Clean VPS drill 都通过，drill 的 `pre_ab_converge` 一行为
+  `rolled_back` 下 `never`、`alone` 为 `CONVERGE_SLOT_READY_NOT_200`，`retired` 为 `CONVERGE_INCOMPLETE`，`cut_off` 为
+  `rolled_back`，`converged` 为 `a`，`"k3s_invocation": "new_after_restart"`，`again` 为 `already_converged`。
 
 ## 上线后检查
 
@@ -181,6 +183,6 @@ Area: platform, vps
   `handoff/vps-host-ab-converge.md`。在那之前不批准 Renovate 的 "VPS host binaries" 组，也不批准组外单列的 K3s 条目；
   之后 K3s 一次最多升一个小版本。
 - 分支与 main 的 Clean VPS drill 通过，日志里有 `pre_ab_converge` 一行（`rolled_back` 下三个错误码、`cut_off`、
-  `converged`、`"k3s_invocation": "new_after_restart"`、`already_converged`）。合并前必须先在分支上看到含第 9 项的
-  提交通过（见上面两次失败；第 8 项通过的那次还没有 K3s 运行 ID 的核对）。
+  `converged`、`"k3s_invocation": "new_after_restart"`、`already_converged`）。分支上含第 9 项的提交已通过（见实测证据）；
+  合并后看 main 的那次。
 - Home 的 `host_component_outdated` 说明随 Home 发布更新。
