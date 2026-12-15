@@ -482,12 +482,15 @@ holds the private release lock it first requires the source to still be on `main
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, the only one that holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`;
+private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`, as the release
+step does for the in-cluster agent's documents below;
 `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so
 the per-application details stay private while this repository's ledger names only the private unit's commit and
 state. After that record the release also installs or checks the private side's in-cluster release agent, which
 will pull its cluster changes instead of this job pushing them; that step never fails a verified release and logs
-one generic code (`PRIVATE_AGENT=<code>`), and its desired-state document joins the same ledger commit. `home` then compares Home's inputs against R: the
+one generic code (`PRIVATE_AGENT=<code>`), and its desired-state document joins the same ledger commit. A private
+application switched to the agent is released by documents the release step publishes with the ledger key and waits
+for, so only the release operation receives that key. `home` then compares Home's inputs against R: the
 gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
 then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
 The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
