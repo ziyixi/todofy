@@ -108,6 +108,9 @@
   "holds": [],
   "units": {
     "codex-gateway": {
+      "images": {
+        "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:abec0d65d28958baeab22582736c5c43f483e0303cdf5b287432f932f5df6008"
+      },
       "kind": "vps",
       "run": null,
       "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
@@ -123,6 +126,9 @@
       "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600"
     },
     "kv-store": {
+      "images": {
+        "kv-store": "ghcr.io/ziyixi/todofy-kv-store@sha256:fea65f2f516b2cdcae943505934d9cb3d340bf199ee37cdeda93206d78b8ab5f"
+      },
       "kind": "vps",
       "run": null,
       "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7"
@@ -158,6 +164,10 @@
       "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060"
     },
     "platform": {
+      "images": {
+        "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:a67da04b5c955e3406c534f867dd037d7401d346f497254756bf18af8aa768ee",
+        "platform": "ghcr.io/ziyixi/todofy-platform@sha256:af7203e0ac2cf50094ef954378f9e3354464f494f18556f924d528688454a40e"
+      },
       "kind": "vps",
       "run": null,
       "source": "ccdf07caa81a63edf493809ed66006e72eff9f56"
