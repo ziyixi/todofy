@@ -222,7 +222,7 @@ export const SCHEMA_V7: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS op_runs_open ON op_runs (started_at) WHERE outcome IS NULL`,
 ];
 
-export type { RowMeter } from '@ziyixi/worker-kit/store';
+export type { RowMeter, SqlValue as Value } from '@ziyixi/worker-kit/store';
 
 export interface PageRow extends Record<string, SqlStorageValue> {
   rowid: number;
