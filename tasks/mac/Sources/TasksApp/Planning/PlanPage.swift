@@ -34,8 +34,8 @@ struct PlanPage: View {
             .pageColumn(Theme.boardWidth)
         }
         .background(Palette.surface)
-        .task { if model.tasks.isEmpty { await model.load() } }
-        .onChange(of: app.planRevision) { Task { await model.load(week: model.week) } }
+        .task { await model.follow(app.planRevision) }
+        .onChange(of: app.planRevision) { _, revision in Task { await model.follow(revision) } }
     }
 
     private var laneOrders: [String: [String]] {
@@ -235,14 +235,17 @@ struct OutcomeCard: View {
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(task.id) } }
         .onRightClick { open(at: Overlays.shared.mouse()) }
-        .draggable(task.id) {
-            Text(PlanLogic.displayedTitle(task.title))
-                .font(.system(size: 13.5, weight: .medium))
-                .lineLimit(2)
-                .frame(width: 220, alignment: .leading)
-                .padding(12)
-                .glass(radius: 10)
-                .rotationEffect(.degrees(-1.5))
+        .kitDraggableRow(task.id, radius: 9) {
+            HStack(alignment: .top, spacing: 9) {
+                Capsule().fill(AreaChip.color(area)).frame(width: 3).padding(.vertical, 2)
+                Text(PlanLogic.displayedTitle(task.title))
+                    .font(.system(size: 13.5, weight: .medium)).foregroundStyle(Palette.fg)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 6)
+            .padding(.vertical, 9)
         }
         // feature: plan.board.lane-order
         // A card of this lane dropped on another takes its place; one from another lane moves here.
@@ -415,8 +418,6 @@ struct PlanWeek: View {
     @State private var model = PlanningModel.shared
     @Binding var selected: String
     let committed: [TaskItem]
-    @State private var newSteps = ""
-    @State private var minutes = 30
 
     var body: some View {
         let week = model.week.isEmpty ? model.plan.weekStart : model.week
@@ -517,22 +518,9 @@ struct PlanWeek: View {
                 StepCard(step: step, plannedDay: planned[step.id])
             }
             if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-            // feature: plan.add-steps
-            HStack(alignment: .top, spacing: 8) {
-                KitTextField(prompt: "Add steps (one per line)", text: $newSteps, axis: .vertical, lines: 1...5)
-                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
-                          width: 120)
-                    .fixedSize()
-                Button("Add") {
-                    let titles = PastedTasks.titles(newSteps).map { ($0, minutes) }
-                    newSteps = ""
-                    Task { await model.addSteps(to: outcome, titles: titles) }
-                }
-                .buttonStyle(.kit(.primary, small: true))
-                .padding(.top, 3)
-                .disabled(newSteps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.top, 4)
+            // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep). A Standalone or
+            // Quick commitment is one action of its own, so it takes no new steps.
+            if !PlanLogic.has(outcome, "task") { AddStepRow(outcome: outcome).id(outcome.id) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -558,7 +546,9 @@ struct PlanWeek: View {
     }
 }
 
-/// One open step under Next steps: drag it onto a day; once planned it shows the day and stays put.
+/// One open step under Next steps, a whole-width card: its grip, title, day and estimate, Complete, and Delete on
+/// hover. It drags as a lifted copy of the whole card onto a day, or onto a sibling step to take that place (a line
+/// shows where); the card left behind is a dashed origin. Once planned this week it shows the day and stays put.
 private struct StepCard: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
@@ -568,6 +558,47 @@ private struct StepCard: View {
 
     var body: some View {
         let planned = plannedDay != nil
+        let busy = model.busy.contains(step.id) || app.busyIds.contains(step.id)
+        HStack(spacing: 8) {
+            face(planned: planned)
+            if hover {
+                // feature: plan.steps.delete
+                Button {
+                    Task { try? await app.deleteTask(step) }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.kitIcon(size: 22))
+                .disabled(busy)
+                .help("Delete step")
+                .accessibilityLabel("Delete step \(step.title)")
+            }
+            CompleteButton(task: step, busy: busy, size: 16) {
+                Task { await app.complete(step) }
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { Task { await app.openTask(step.id) } }
+        .onRightClick { StepMenu.open(step.id, app: app) }
+        .help(planned ? "Already planned this week" : "Drag onto a day, or onto another step to move it there")
+        // Steps already arranged this week are greyed and stay put.
+        .kitDraggableRow(step.id, enabled: !planned && !busy) {
+            face(planned: false).padding(.horizontal, 9).padding(.vertical, 7)
+        }
+        // feature: plan.steps.reorder
+        .kitReorderDrop(step.id) { dragged in
+            guard let other = model.byId[dragged] else { return false }
+            return other.parentId == step.parentId && other.projectId == step.projectId
+        } perform: { dragged, after in
+            Task { await model.reorderStep(dragged, onto: step.id, after: after) }
+        }
+    }
+
+    private func face(planned: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
                 .opacity(planned ? 0.3 : 1)
@@ -578,16 +609,70 @@ private struct StepCard: View {
                 Text(TaskDates.minutes(step.durationMinutes)).font(.system(size: 12)).foregroundStyle(Palette.muted)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture { Task { await app.openTask(step.id) } }
-        .onRightClick { StepMenu.open(step.id, app: app) }
-        .help(planned ? "Already planned this week" : "Drag onto a day")
-        // Steps already arranged this week are greyed and stay put.
-        .modifier(DraggableUnlessPlanned(id: step.id, title: step.title, planned: planned))
+    }
+}
+
+// feature: plan.add-steps
+/// Next steps' last row (AddStep): Todoist's own "Add step" row, which opens a one-line input in its place with the
+/// new step's time beside it (30 min unless another is chosen). Return adds the typed lines as steps of the
+/// commitment, clears the input and keeps it open for the next; Return with nothing typed, Escape or Cancel closes
+/// it. PlanPage keys it by the commitment, so a draft never moves to another one.
+private struct AddStepRow: View {
+    @State private var model = PlanningModel.shared
+    let outcome: TaskItem
+    @State private var open = false
+    @State private var text = ""
+    @State private var minutes = 30
+    @State private var hover = false
+
+    var body: some View {
+        if open {
+            HStack(alignment: .top, spacing: 8) {
+                KitTextField(prompt: "Step name (paste several lines for several steps)", text: $text, axis: .vertical,
+                             lines: 1...5, autofocus: true, onSubmit: add)
+                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
+                          width: 120)
+                    .fixedSize()
+                    .accessibilityLabel("Step estimate")
+                Button("Add", action: add)
+                    .buttonStyle(.kit(.primary, small: true))
+                    .padding(.top, 3)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", action: close)
+                    .buttonStyle(.kit(.quiet, small: true))
+                    .padding(.top, 3)
+            }
+            .padding(.top, 4)
+            .onExitCommand(perform: close)
+        } else {
+            Button {
+                open = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.accent)
+                    Text("Add steps").font(.system(size: 13)).foregroundStyle(hover ? Palette.accent : Palette.muted)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.kitBare)
+            .onHover { hover = $0 }
+        }
+    }
+
+    private func add() {
+        let titles = PastedTasks.titles(text).map { ($0, minutes) }
+        guard !titles.isEmpty else { return close() }
+        text = ""
+        Task { await model.addSteps(to: outcome, titles: titles) }
+    }
+
+    private func close() {
+        text = ""
+        minutes = 30
+        open = false
     }
 }
 
@@ -640,6 +725,20 @@ struct QuickTray: View {
         }
     }
 
+    /// A card's own time in small type, as calendar cards show theirs: its clock time, else its estimate.
+    private func amount(_ task: TaskItem) -> String {
+        let time = TaskDates.clock(task.dueDatetime, task.dueTimezone.isEmpty ? app.timeZone : task.dueTimezone)
+        if !time.isEmpty { return time }
+        return task.durationMinutes > 0 ? TaskDates.minutes(task.durationMinutes) : ""
+    }
+
+    @ViewBuilder private func amountLabel(_ task: TaskItem) -> some View {
+        let value = amount(task)
+        if !value.isEmpty {
+            Text(value).font(.system(size: 11)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize()
+        }
+    }
+
     private func card(_ task: TaskItem) -> some View {
         let area = PlanLogic.effectiveArea(task, model.byId)
         // Its session is running or paused, so it cannot move.
@@ -650,6 +749,7 @@ struct QuickTray: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { Task { await app.openTask(task.id) } }
+            amountLabel(task)
             CompleteButton(task: task, busy: model.busy.contains(task.id)) {
                 Task {
                     await app.complete(task)
@@ -662,26 +762,15 @@ struct QuickTray: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line))
         .help(timing ? "Stop the current session before moving this step" : "Drag onto a day")
-        .modifier(DraggableUnlessPlanned(id: task.id, title: task.title, planned: timing))
-    }
-}
-
-struct DraggableUnlessPlanned: ViewModifier {
-    let id: String
-    var title = ""
-    let planned: Bool
-    func body(content: Content) -> some View {
-        if planned {
-            content
-        } else {
-            content.draggable(id) {
-                Text(title.isEmpty ? "Step" : title)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .glass(radius: 9)
+        // Its session is running or paused, so it stays put.
+        .kitDraggableRow(task.id, radius: 9, enabled: !timing) {
+            HStack(spacing: 8) {
+                Capsule().fill(AreaChip.color(area)).frame(width: 3, height: 18)
+                Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                amountLabel(task)
             }
+            .padding(.horizontal, 9)
         }
     }
 }
@@ -717,9 +806,13 @@ struct PlanDay: View {
                 DayItem(id: id, day: day)
             }
             ForEach(done, id: \.self) { id in
-                HStack(spacing: 5) {
+                let parent = model.dayMeta(id, timeZone: app.timeZone).parent
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold))
-                    Text(model.title(id)).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(PlanLogic.displayedTitle(model.title(id))).lineLimit(1)
+                        if !parent.isEmpty { Text(parent).font(.system(size: 10.5)).lineLimit(1).help(parent) }
+                    }
                 }
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.subtle)
@@ -739,6 +832,7 @@ struct PlanDay: View {
             .strokeBorder(targeted ? Palette.accent : Color.clear, lineWidth: 1.5))
         .animation(.easeOut(duration: 0.12), value: targeted)
         .dropDestination(for: String.self) { ids, _ in
+            KitDrag.shared.end()
             guard let id = ids.first, day >= model.today else { return false }
             let source = model.days.first { $0.taskIds.contains(id) }?.day ?? ""
             Task { await model.move(id, from: source, to: day) }
@@ -747,7 +841,8 @@ struct PlanDay: View {
     }
 }
 
-/// A step planned on a day: a small white card that drags to another day; × takes it off.
+/// A step planned on a day: a small white card that drags to another day or to another place in its day; × takes
+/// it off.
 private struct DayItem: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
@@ -757,8 +852,7 @@ private struct DayItem: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
-            Text(model.title(id)).font(.system(size: 12)).foregroundStyle(Palette.fg).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            face
             if day >= model.today, hover {
                 Button {
                     Task { await model.move(id, from: day, to: "") }
@@ -777,14 +871,42 @@ private struct DayItem: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(id) } }
-        .draggable(id) {
-            Text(model.title(id))
-                .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .glass(radius: 8)
+        .kitDraggableRow(id, radius: 7) { face.padding(.horizontal, 7) }
+        // A step dropped on a card goes above or below it, from this day, another day or Next steps (as on the web).
+        .kitReorderDrop(id) { _ in day >= model.today } perform: { dragged, after in
+            Task { await place(dragged, after: after) }
         }
+    }
+
+    /// MoveFocusStep with the card it now stands before ("" = the end of the day).
+    private func place(_ dragged: String, after: Bool) async {
+        let queue = model.day(day)?.taskIds ?? []
+        var before = id
+        if after {
+            let next = (queue.firstIndex(of: id) ?? queue.count) + 1
+            before = next < queue.count ? queue[next] : ""
+        }
+        guard before != dragged else { return }
+        let source = model.days.first { $0.taskIds.contains(dragged) }?.day ?? ""
+        _ = await model.move(dragged, from: source, to: day, before: before)
+    }
+
+    /// Title, then a small line with the outcome it serves (several outcomes' steps share a day) and its time or
+    /// estimate, as on the web's calendar.
+    private var face: some View {
+        let meta = model.dayMeta(id, timeZone: app.timeZone)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(PlanLogic.displayedTitle(model.title(id))).font(.system(size: 12)).foregroundStyle(Palette.fg)
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Text(meta.parent).lineLimit(1).truncationMode(.tail).help(meta.parent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(meta.amount).monospacedDigit().fixedSize()
+            }
+            .font(.system(size: 10.5))
+            .foregroundStyle(Palette.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -801,13 +923,22 @@ struct AreaChip: View {
         }
     }
 
-    var body: some View {
-        let (title, fg, bg): (String, Color, Color) = switch area {
-        case "work": ("Work", Palette.hueBlueFg, Palette.hueBlueBg)
-        case "personal": ("Personal", Palette.hueGreenFg, Palette.hueGreenBg)
-        default: ("Not set", Palette.muted, Palette.line)
+    /// The area's name, also used where a day card is its own outcome.
+    static func title(_ area: String) -> String {
+        switch area {
+        case "work": "Work"
+        case "personal": "Personal"
+        default: "Not set"
         }
-        Text(title)
+    }
+
+    var body: some View {
+        let (fg, bg): (Color, Color) = switch area {
+        case "work": (Palette.hueBlueFg, Palette.hueBlueBg)
+        case "personal": (Palette.hueGreenFg, Palette.hueGreenBg)
+        default: (Palette.muted, Palette.line)
+        }
+        Text(Self.title(area))
             .font(.system(size: 11.5))
             .foregroundStyle(fg)
             .padding(.horizontal, 7)

@@ -130,6 +130,7 @@ function useChildActions(
       true,
     );
   }
+  // feature: task.children.reorder
   async function reorder(moving: Task, target: Task, after: boolean) {
     if (busy || loading || moving.kind !== target.kind) return false;
     const sortOrder = taskDropOrder(

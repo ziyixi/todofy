@@ -60,6 +60,18 @@ public struct PlanningDraft: Equatable, Sendable {
         }
     }
 
+    /// The execution mode as details choose it (useTaskPlanning's setExecution): Quick clears the stage, since a Quick
+    /// action is never planned by stage; leaving Quick again brings back the stage the task was saved with (`base`),
+    /// unless it was saved as Quick.
+    public mutating func choose(_ mode: ExecutionMode, base: PlanningDraft) {
+        execution = mode
+        if mode == .quick {
+            stage = "none"
+        } else if stage == "none", !base.quick {
+            stage = base.stage
+        }
+    }
+
     /// One field's change with its side effects (useTaskPlanning's patch).
     public mutating func set<T>(_ path: WritableKeyPath<PlanningDraft, T>, _ value: T) {
         self[keyPath: path] = value

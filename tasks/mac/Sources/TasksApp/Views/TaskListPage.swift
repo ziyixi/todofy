@@ -599,17 +599,17 @@ struct SelectionBar: View {
                     .buttonStyle(.kit(.quiet, small: true))
                 BarMenu(title: "Date", icon: "calendar", items: [
                     BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.date, value: today) } },
-                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksAmber) {
+                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksViolet) {
                         Task { await model.batch(.date, value: TaskDates.shift(today, days: 1)) }
                     },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
                         Task { await model.batch(.date, value: Vocabulary.nextWeek(today)) }
                     },
                     BarMenu.Item(title: "No date", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.date, value: "") } },
                 ])
                 BarMenu(title: "Deadline", icon: "flag.checkered", items: [
                     BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.deadline, value: today) } },
-                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksPurple) {
                         Task { await model.batch(.deadline, value: Vocabulary.nextWeek(today)) }
                     },
                     BarMenu.Item(title: "No deadline", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.deadline, value: "") } },

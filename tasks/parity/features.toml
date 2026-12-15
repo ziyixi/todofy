@@ -115,6 +115,11 @@ id = "task.children"
 title = "Subtasks in the details"
 
 [[feature]]
+id = "task.children.reorder"
+title = "Drag steps and subtasks into another order in the details"
+rpcs = ["UpdateTask"]
+
+[[feature]]
 id = "task.dependencies"
 title = "Dependencies in the details"
 
@@ -253,6 +258,16 @@ title = "Week view with next steps and days"
 id = "plan.add-steps"
 title = "Add steps to an outcome"
 rpcs = ["CreateTask"]
+
+[[feature]]
+id = "plan.steps.reorder"
+title = "Drag a next step onto a sibling to take its place"
+rpcs = ["ReorderTasks"]
+
+[[feature]]
+id = "plan.steps.delete"
+title = "Delete a next step from Plan"
+rpcs = ["DeleteTask"]
 
 [[feature]]
 id = "plan.day-queue"

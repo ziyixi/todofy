@@ -108,14 +108,14 @@ function ScheduleShortcuts({
         label="Tomorrow"
         onClick={() => run(actions.scheduleTask(task, shiftDate(today, 1), timeZone))}
       >
-        <Sunrise size={17} style={{ color: 'var(--tasks-amber)' }} />
+        <Sunrise size={17} style={{ color: 'var(--tasks-violet)' }} />
       </TaskMenuIcon>
       <TaskMenuIcon
         disabled={busy}
         label="Next week"
         onClick={() => run(actions.scheduleTask(task, nextWeek, timeZone))}
       >
-        <CalendarArrowUp size={17} style={{ color: 'var(--tasks-violet)' }} />
+        <CalendarArrowUp size={17} style={{ color: 'var(--tasks-purple)' }} />
       </TaskMenuIcon>
       <TaskMenuIcon
         disabled={busy}
