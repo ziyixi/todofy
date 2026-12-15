@@ -12,7 +12,9 @@ export default defineConfig({
   outputDir: "test-results",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 2 : 0,
+  // No retries anywhere: a second attempt that passes reports green and hides a race (a lightbox wait once lost
+  // to a 400 ms timer behind `retries: 2`), as the repository's other browser tests already run.
+  retries: 0,
   reporter: process.env.CI ? [["html", { open: "never" }], ["github"]] : "list",
   use: {
     baseURL: deploymentBaseUrl ?? `http://127.0.0.1:${port}`,

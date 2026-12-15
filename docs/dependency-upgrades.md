@@ -62,13 +62,14 @@ silently old.
 
 ## The weekly run
 
-One project scheduled task, Mondays at 13:23 Pacific (after Renovate's Monday window and its CI), starts a fresh
-session that checks out `ziyixi/todofy` and `ziyixi/todofy-private` (mounted as `private/`) from `origin/main` and
-follows this section. Its standing authorization: create `claude/deps-*` branches in both repositories, push fix
-commits to Renovate's branches, open pull requests, squash-merge any dependency pull request once its head commit's
-checks are green, close Renovate's pull requests and issues, and revert a merged upgrade. It never asks anyone; it
-waits for checks with pull request activity or a scheduled check-in, never a sleep loop. An item it cannot finish
-stays on the Dependency Dashboard for the next week, not as an open pull request (step 6).
+One project scheduled task, Mondays at 13:23 Pacific (after Renovate's Monday window and its CI), starts a fresh session
+that checks out `ziyixi/todofy` and `ziyixi/todofy-private` (mounted as `private/`) from `origin/main` and follows this
+section. Its standing authorization: create `claude/deps-*` branches in both repositories, push fix commits to
+Renovate's branches, open pull requests, squash-merge any dependency pull request once its head commit's checks are
+green (when `main` moved, as [Merging a green branch](ci-cd.md#merging-a-green-branch) says), close Renovate's pull
+requests and issues, and revert a merged upgrade. It never asks anyone; it waits for checks with pull request activity
+or a scheduled check-in, never a sleep loop. An item it cannot finish stays on the Dependency Dashboard for the next
+week, not as an open pull request (step 6).
 
 Only pull requests and issues opened by `renovate[bot]` are the run's. Everything else open in the repository (the
 owner's, other agents' and other scheduled runs' branches and pull requests) is not: never close, merge, rebase or
