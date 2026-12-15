@@ -1,0 +1,299 @@
+"""The platform namespace's admission policy (platform/k3s/admission) admits every platform workload and refuses the
+crafted ones, as its Python mirror (platform/checks/admission.py) evaluates them. Never contacts a cluster: kubectl only
+renders the kustomizations."""
+
+import copy
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import admission
+import admission_cases
+import admission_history
+import cluster
+import repair
+import yaml
+
+ROOT = Path(__file__).absolute().parents[3]
+
+NAMESPACE = yaml.safe_load((ROOT / "platform/k3s/bootstrap/namespace.yaml").read_text())["metadata"]["name"]
+IMAGE = "registry.invalid/admission-probe@sha256:" + "a" * 64
+POLICY = admission.load()
+
+
+class Rendered:
+    """Every platform/k3s kustomization rendered once for the module."""
+
+    items: list[dict] | None = None
+
+    @classmethod
+    def all(cls):
+        if cls.items is None:
+            cls.items = admission.rendered(ROOT / "platform/k3s")
+        return cls.items
+
+    @classmethod
+    def workloads(cls):
+        return admission.workloads(POLICY, cls.all())
+
+
+def pods(items):
+    return [admission.view(item) for item in items]
+
+
+class PolicyShape(unittest.TestCase):
+    def test_every_validation_has_a_code_a_rule_and_a_fixed_reason_in_the_policys_order(self):
+        validations = POLICY.document["spec"]["validations"]
+        self.assertEqual(POLICY.codes, tuple(admission.RULES))
+        for validation in validations:
+            self.assertEqual(validation["reason"], "Forbidden")
+            self.assertEqual(set(validation), {"expression", "message", "reason"})
+        # Every name a validation reads is a declared variable, and every variable is read.
+        names = {item["name"] for item in POLICY.document["spec"]["variables"]}
+        text = json.dumps(POLICY.document["spec"])
+        for name in names:
+            self.assertIn("variables." + name, text)
+
+    def test_the_policy_fails_closed_on_every_workload_kind_and_the_binding_denies_in_one_namespace(self):
+        spec = POLICY.document["spec"]
+        self.assertEqual(spec["failurePolicy"], "Fail")
+        written = {
+            (group, resource)
+            for rule in spec["matchConstraints"]["resourceRules"]
+            if rule["operations"] == ["CREATE", "UPDATE"] and rule["apiVersions"] == ["v1"]
+            for group in rule["apiGroups"]
+            for resource in rule["resources"]
+        }
+        self.assertEqual(written, {*admission.RESOURCES.values(), *admission.SUBRESOURCES})
+        self.assertEqual(spec["matchConstraints"].get("namespaceSelector"), None)
+        binding = POLICY.binding["spec"]
+        self.assertEqual(binding["policyName"], POLICY.document["metadata"]["name"])
+        self.assertEqual(binding["validationActions"], ["Deny"])
+        self.assertEqual(
+            binding["matchResources"], {"namespaceSelector": {"matchLabels": {admission.SELECTOR: NAMESPACE}}}
+        )
+        self.assertEqual(POLICY.namespace, NAMESPACE)
+
+    def test_the_mirror_reads_the_allowlists_and_volume_kinds_from_the_policy(self):
+        self.assertEqual(POLICY.service_accounts, {"default", "platform-controller", "platform-observer"})
+        self.assertEqual(
+            POLICY.volume_types, {"persistentVolumeClaim", "emptyDir", "configMap", "projected", "hostPath"}
+        )
+        self.assertTrue(all(entry.access == "ro" for entry in POLICY.host_paths))
+        with self.assertRaisesRegex(admission.PolicyError, "literal_not_plain"):
+            admission.literal("['a\\\\b']")
+
+    def test_every_allowance_is_one_a_platform_workload_uses(self):
+        """No allowance is kept for a workload that is gone: each widens the namespace only as far as one needs."""
+        views = pods(Rendered.workloads())
+        accounts = {item.spec.get("serviceAccountName", "default") for item in views}
+        self.assertEqual(accounts | {"default"}, POLICY.service_accounts)
+        claims = {
+            v["persistentVolumeClaim"]["claimName"]
+            for item in views
+            for v in item.volumes
+            if "persistentVolumeClaim" in v
+        }
+        self.assertEqual(claims, POLICY.claims)
+        ports = {
+            port["hostPort"]
+            for item in views
+            for container in item.containers
+            for port in container.get("ports", [])
+            if port.get("hostPort")
+        }
+        self.assertEqual(ports, POLICY.host_ports)
+        host = {
+            (v["hostPath"]["path"], v["hostPath"]["type"]) for item in views for v in item.volumes if "hostPath" in v
+        }
+        self.assertEqual(host, {(entry.path, entry.type) for entry in POLICY.host_paths})
+        kinds = {key for item in views for volume in item.volumes for key in volume if key != "name"}
+        self.assertLessEqual(kinds, POLICY.volume_types)
+
+    def test_the_claims_are_the_bootstrap_storage_claims(self):
+        storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))
+        storage += list(yaml.safe_load_all((ROOT / "platform/k3s/kv-store-storage/pvc.yaml").read_text()))
+        declared = {item["metadata"]["name"] for item in storage if item["kind"] == "PersistentVolumeClaim"}
+        self.assertLessEqual(POLICY.claims, declared)
+
+
+class Workloads(unittest.TestCase):
+    def test_every_platform_namespace_workload_at_this_commit_is_admitted(self):
+        workloads = Rendered.workloads()
+        names = {(item["kind"], item["metadata"]["name"]) for item in workloads}
+        self.assertIn(("Deployment", "newsletter"), names)
+        self.assertIn(("CronJob", "platform-backup"), names)
+        self.assertIn(("CronJob", "platform-observer"), names)
+        self.assertEqual(admission.refused(POLICY, Rendered.all()), [])
+
+    def test_the_install_restore_job_and_the_repair_job_are_admitted(self):
+        runtime = {"items": [item for item in Rendered.all() if item.get("kind") in {"Deployment", "CronJob"}]}
+        restore = cluster.restore_job(runtime, NAMESPACE)
+        self.assertEqual(admission.denials(POLICY, restore), [])
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "installer").mkdir()
+            (directory / "installer/repair_gate.py").write_text("print('synthetic')\n")
+            public = {"source_sha": "b" * 40, "profile": {"namespace": NAMESPACE}, "images": {"newsletter": IMAGE}}
+            for interrupted in (False, True):
+                job = repair.maintenance_job(directory, {"source_sha": "a" * 40}, public, interrupted=interrupted)
+                self.assertEqual(admission.denials(POLICY, job), [])
+
+    def test_the_workloads_of_another_namespace_are_not_judged(self):
+        (deployment,) = [item for item in Rendered.workloads() if item["metadata"]["name"] == "newsletter"]
+        other = copy.deepcopy(deployment)
+        other["metadata"]["namespace"] = "elsewhere"
+        other["spec"]["template"]["spec"]["hostNetwork"] = True
+        self.assertEqual(admission.refused(POLICY, [other]), [])
+        other["metadata"]["namespace"] = NAMESPACE
+        self.assertEqual(
+            admission.refused(POLICY, [other]), [("Deployment", "newsletter", ["ADMISSION_HOST_NAMESPACES"])]
+        )
+
+
+class Cases(unittest.TestCase):
+    def test_each_crafted_case_is_refused_first_by_its_code_or_admitted(self):
+        for case in admission_cases.cases(NAMESPACE, IMAGE):
+            with self.subTest(case=case.name):
+                found = admission.denials(POLICY, case.resource)
+                self.assertEqual(found[:1], [case.code] if case.code else [])
+
+    def test_every_validation_has_a_case_it_refuses_and_names_are_unique(self):
+        found = admission_cases.cases(NAMESPACE, IMAGE)
+        self.assertEqual(len({case.name for case in found}), len(found))
+        self.assertEqual({case.code for case in found} - {""}, set(POLICY.codes))
+        self.assertLessEqual(set(admission_cases.DRILL), {case.name for case in found if case.code})
+        kinds = {case.resource["kind"] for case in found}
+        self.assertEqual(kinds, set(admission.RESOURCES))
+
+    def test_an_ephemeral_container_is_judged_like_the_others(self):
+        pod = admission_cases.probe(NAMESPACE, IMAGE)
+        pod["spec"]["ephemeralContainers"] = [admission_cases.ephemeral_container(IMAGE, root=False)]
+        self.assertEqual(admission.denials(POLICY, pod), [])
+        pod["spec"]["ephemeralContainers"] = [admission_cases.ephemeral_container(IMAGE, root=True)]
+        self.assertEqual(admission.denials(POLICY, pod)[:2], ["ADMISSION_RUN_AS_NON_ROOT", "ADMISSION_RUN_AS_USER"])
+
+    def test_the_system_bus_needs_the_observer_profile_and_a_non_root_uid_in_that_container(self):
+        (case,) = [case for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "observer-system-bus"]
+        pod = copy.deepcopy(case.resource)
+        sidecar = copy.deepcopy(pod["spec"]["containers"][0])
+        sidecar["name"] = "sidecar"
+        sidecar["securityContext"].pop("appArmorProfile")
+        pod["spec"]["containers"].append(sidecar)
+        self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_HOST_PATH_MOUNTS"])
+        sidecar.pop("volumeMounts")
+        self.assertEqual(admission.denials(POLICY, pod), [])
+        # The profile set for the whole Pod counts for each container that sets none of its own.
+        profile = pod["spec"]["containers"][0]["securityContext"].pop("appArmorProfile")
+        pod["spec"]["securityContext"]["appArmorProfile"] = profile
+        self.assertEqual(admission.denials(POLICY, pod), [])
+        pod["spec"]["securityContext"]["appArmorProfile"] = {"type": "Localhost", "localhostProfile": "other"}
+        self.assertEqual(admission.denials(POLICY, pod), ["ADMISSION_HOST_PATH_MOUNTS"])
+
+    def test_an_update_is_judged_only_when_it_writes_the_pod_spec_or_template(self):
+        (pod,) = [case.resource for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "root-pod"]
+        labelled = copy.deepcopy(pod)
+        labelled["metadata"]["labels"] = {"touched": "yes"}
+        labelled["metadata"]["finalizers"] = ["example.invalid/hold"]
+        self.assertTrue(admission.judged("CREATE", pod))
+        self.assertFalse(admission.judged("UPDATE", labelled, pod))
+        changed = copy.deepcopy(pod)
+        changed["spec"]["activeDeadlineSeconds"] = 600
+        self.assertTrue(admission.judged("UPDATE", changed, pod))
+        (cronjob,) = [
+            case.resource for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "root-cronjob-template"
+        ]
+        resumed = copy.deepcopy(cronjob)
+        resumed["spec"]["suspend"] = False
+        self.assertFalse(admission.judged("UPDATE", resumed, cronjob))
+        resumed["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]["x"] = "y"
+        self.assertTrue(admission.judged("UPDATE", resumed, cronjob))
+        (deployment,) = [
+            case.resource for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "root-deployment-template"
+        ]
+        scaled = copy.deepcopy(deployment)
+        scaled["spec"]["replicas"] = 2
+        self.assertFalse(admission.judged("UPDATE", scaled, deployment))
+        condition = POLICY.document["spec"]["matchConditions"][0]["expression"]
+        for field in ("jobTemplate.spec.template", "spec.template", ".spec != "):
+            self.assertIn(field, condition)
+
+
+def git(repository, *args):
+    return subprocess.run(
+        ["git", "-C", str(repository), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+class History(unittest.TestCase):
+    """admission_history.py on a synthetic repository whose platform/k3s is this commit's, edited."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repository = Path(temporary.name) / "repository"
+        self.repository.mkdir()
+        git(self.repository, "init", "-q", "-b", "main")
+        (self.repository / "README.md").write_text("synthetic\n")
+        git(self.repository, "add", ".")
+        git(self.repository, "commit", "-qm", "before the policy")
+        self.before = git(self.repository, "rev-parse", "HEAD")
+        (self.repository / "platform").mkdir()
+        for directory in ("admission", "newsletter"):
+            source = ROOT / "platform/k3s" / directory
+            target = self.repository / "platform/k3s" / directory
+            target.mkdir(parents=True)
+            for path in source.iterdir():
+                (target / path.name).write_text(path.read_text())
+        git(self.repository, "add", ".")
+        git(self.repository, "commit", "-qm", "with the policy")
+        self.with_policy = git(self.repository, "rev-parse", "HEAD")
+
+    def check(self, base, ref="refs/heads/main"):
+        return admission_history.check(self.repository, base, ref, POLICY, "kubectl")
+
+    def test_a_base_that_predates_the_policy_is_skipped_and_a_compliant_one_admitted(self):
+        self.assertTrue(self.check(self.before)[0].startswith("skipped: "))
+        lines = self.check(self.with_policy)
+        self.assertTrue(lines[0].startswith("admitted: every one of the "), lines)
+        # An empty base on main is HEAD~1.
+        (self.repository / "README.md").write_text("later\n")
+        git(self.repository, "commit", "-qam", "later")
+        self.assertTrue(self.check("")[0].startswith("admitted: "))
+
+    def test_a_base_workload_this_policy_refuses_fails_with_its_codes(self):
+        path = self.repository / "platform/k3s/newsletter/observer.yaml"
+        path.write_text(re.sub(r"\n *supplementalGroupsPolicy: Strict\n", "\n", path.read_text()))
+        git(self.repository, "commit", "-qam", "an older workload")
+        lines = self.check(git(self.repository, "rev-parse", "HEAD"))
+        self.assertTrue(lines[0].startswith("denied: this policy refuses 1 workload(s) of "), lines)
+        self.assertEqual(lines[1:], ["  CronJob/platform-observer: ADMISSION_SUPPLEMENTAL_GROUPS_POLICY"])
+
+    def test_a_missing_base_fails_where_the_check_must_run_and_skips_only_on_a_branch_without_history(self):
+        with self.assertRaisesRegex(admission_history.HistoryError, "ADMISSION_HISTORY_BASE_UNAVAILABLE"):
+            self.check("f" * 40)
+        with self.assertRaisesRegex(admission_history.HistoryError, "ADMISSION_HISTORY_BASE_UNAVAILABLE"):
+            self.check("f" * 40, "refs/heads/feature")
+        git(self.repository, "checkout", "-q", "--orphan", "lonely")
+        git(self.repository, "commit", "-qm", "no parent")
+        with self.assertRaisesRegex(admission_history.HistoryError, "ADMISSION_HISTORY_BASE_UNAVAILABLE"):
+            self.check("", "")
+        self.assertTrue(self.check("", "refs/heads/feature")[0].startswith("skipped: "))
+
+    def test_the_command_exits_non_zero_only_on_a_refusal_or_a_missing_base(self):
+        environment = {"BUILD_WORKSPACE_DIRECTORY": str(self.repository), "GITHUB_REF": "refs/heads/main"}
+        for base, code in ((self.with_policy, 0), (self.before, 0), ("f" * 40, 1)):
+            with self.subTest(base=base), patch.dict(os.environ, environment):
+                self.assertEqual(admission_history.main([base]), code)
+
+
+if __name__ == "__main__":
+    unittest.main()

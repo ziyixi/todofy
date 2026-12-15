@@ -1,7 +1,46 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "ruff_test")
 
 package(default_visibility = ["//platform:__subpackages__"])
+
+# The admission policy's Python mirror and its crafted cases (platform/k3s/admission). The clean-host drill reads the
+# cases with the runner's own Python, so admission_cases.py stays standard library only.
+py_library(
+    name = "admission",
+    srcs = [
+        "admission.py",
+        "admission_cases.py",
+    ],
+    data = ["//platform:manifests"],
+    imports = ["."],
+    visibility = [
+        "//platform:__subpackages__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
+    deps = ["@python_deps//pyyaml"],
+)
+
+py_library(
+    name = "admission_history_library",
+    srcs = ["admission_history.py"],
+    imports = ["."],
+    deps = [":admission"],
+)
+
+# CI's Changes job: bazel run //platform/checks:admission_history -- "$BASE" (docs/ci-cd.md).
+py_binary(
+    name = "admission_history",
+    srcs = ["admission_history.py"],
+    args = [
+        "--kubectl",
+        "$(rootpath //tools/bazel/images:kubectl)",
+    ],
+    data = ["//tools/bazel/images:kubectl"],
+    legacy_create_init = False,
+    main = "admission_history.py",
+    deps = [":admission"],
+)
 
 ruff_test(
     name = "ruff_check_test",
@@ -16,6 +55,7 @@ ruff_test(
     ],
     paths = [
         "platform/apparmor",
+        "platform/checks",
         "platform/src",
         "platform/tests",
         "tools/platform-build",
@@ -37,6 +77,7 @@ ruff_test(
     ],
     paths = [
         "platform/apparmor",
+        "platform/checks",
         "platform/src",
         "platform/tests",
         "tools/platform-build",

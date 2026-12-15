@@ -1,0 +1,52 @@
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+unittest_test(
+    name = "test_admission",
+    size = "small",
+    srcs = ["test_admission.py"],
+    data = [
+        "//platform:manifests",
+        "//tools/bazel/python:test_cli_bin",
+    ],
+    env = {
+        "BAZEL_COPY_WORKSPACE": "1",
+        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
+    },
+    imports = ["."],
+    modules = ["test_admission"],
+    deps = [
+        "//platform/checks:admission",
+        "//platform/checks:admission_history_library",
+        "//tools/vps-bootstrap:cluster",
+        "//tools/vps-bootstrap:repair",
+        "@python_deps//pyyaml",
+    ],
+)
+
+test_suite(
+    name = "tests",
+    tests = [":test_admission"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(
+        ["**/*.py"],
+        allow_empty = True,
+    ),
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//platform:__subpackages__"],
+)

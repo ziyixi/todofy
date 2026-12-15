@@ -1,0 +1,186 @@
+# Least privilege for the platform namespace (README.md). Every Pod there, and every workload template that makes
+# Pods, runs as a non-root user and group with no added privilege, under the runtime's default or a reviewed seccomp
+# and AppArmor profile, and uses only the reviewed service accounts, volume kinds, claims, host files and host ports.
+#
+# Each validation's message starts with its fixed code. platform/checks/admission.py mirrors every validation in
+# Python and reads the allowlists below from this file; its tests and the clean-host drill hold the two to the same
+# answers. CI also checks this policy against the workloads of the main commit it would be released over
+# (platform/checks/admission_history.py): a relaxation lands with or before the change that needs it, and a tightening
+# only once main no longer uses what it forbids.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-workload-security
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+      # The templates too, so a workload that could never start a Pod is refused when it is written.
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, replicasets, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  matchConditions:
+    # An update that leaves the Pod's spec, or the workload's Pod template, as it was brings nothing new to judge: a
+    # controller's finalizer, replica or label bookkeeping is never refused. (The API itself refuses an update that
+    # adds or changes a Pod's AppArmor annotation.)
+    - name: pod-spec-written
+      expression: >-
+        request.operation != 'UPDATE'
+        || (request.kind.kind == 'Pod'
+        ? dyn(object).spec != dyn(oldObject).spec
+        : request.kind.kind == 'CronJob'
+        ? dyn(object).spec.jobTemplate.spec.template != dyn(oldObject).spec.jobTemplate.spec.template
+        : dyn(object).spec.template != dyn(oldObject).spec.template)
+  variables:
+    # The Pod, or the Pod template a workload makes its Pods from (dyn: one expression for every matched kind).
+    - name: pod
+      expression: >-
+        request.kind.kind == 'Pod'
+        ? dyn(object)
+        : request.kind.kind == 'CronJob'
+        ? dyn(object).spec.jobTemplate.spec.template
+        : dyn(object).spec.template
+    - name: spec
+      expression: variables.pod.spec
+    - name: podSecurity
+      expression: variables.spec.?securityContext.orValue({})
+    - name: annotations
+      expression: variables.pod.?metadata.?annotations.orValue({})
+    - name: containers
+      expression: >-
+        variables.spec.containers
+        + variables.spec.?initContainers.orValue([])
+        + variables.spec.?ephemeralContainers.orValue([])
+    - name: volumes
+      expression: variables.spec.?volumes.orValue([])
+    - name: serviceAccounts
+      expression: "['default', 'platform-controller', 'platform-observer']"
+    - name: claims
+      expression: >-
+        ['kv-store-data', 'newsletter-auth', 'newsletter-config', 'newsletter-data', 'observer-state',
+        'platform-state']
+    # Loopback only, one port each for Newsletter's and the runtime daemon's host listeners.
+    - name: hostPorts
+      expression: '[8765, 18765]'
+    # Each host file a Pod may mount: its path, type, whether a mount may write (access) and the Localhost AppArmor
+    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata.
+    - name: hostPaths
+      expression: >-
+        [{'path': '/run/dbus/system_bus_socket', 'type': 'Socket', 'access': 'ro',
+        'profile': 'personal-cloud-systemd-observer-v1'},
+        {'path': '/proc/meminfo', 'type': 'File', 'access': 'ro', 'profile': ''},
+        {'path': '/proc/1/net/dev', 'type': 'File', 'access': 'ro', 'profile': ''},
+        {'path': '/usr/lib/os-release', 'type': 'File', 'access': 'ro', 'profile': ''},
+        {'path': '/var/lib/rancher/k3s', 'type': 'Directory', 'access': 'ro', 'profile': ''},
+        {'path': '/usr/local/libexec/personal-cloud', 'type': 'Directory', 'access': 'ro', 'profile': ''}]
+  validations:
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?runAsNonRoot.orValue(variables.podSecurity.?runAsNonRoot.orValue(false)) == true)
+      message: 'ADMISSION_RUN_AS_NON_ROOT: every container runs with runAsNonRoot true'
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?runAsUser.orValue(variables.podSecurity.?runAsUser.orValue(0)) != 0)
+      message: 'ADMISSION_RUN_AS_USER: every container runs as a set, non-zero runAsUser'
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?runAsGroup.orValue(variables.podSecurity.?runAsGroup.orValue(0)) != 0)
+      message: 'ADMISSION_RUN_AS_GROUP: every container runs as a set, non-zero runAsGroup'
+      reason: Forbidden
+    - expression: '!variables.podSecurity.?fsGroup.hasValue() || variables.podSecurity.fsGroup != 0'
+      message: 'ADMISSION_FS_GROUP: a set fsGroup is non-zero'
+      reason: Forbidden
+    - expression: '!variables.podSecurity.?supplementalGroups.orValue([]).exists(g, g == 0)'
+      message: 'ADMISSION_SUPPLEMENTAL_GROUPS: supplementalGroups holds no group 0'
+      reason: Forbidden
+    - expression: "variables.podSecurity.?supplementalGroupsPolicy.orValue('') == 'Strict'"
+      message: 'ADMISSION_SUPPLEMENTAL_GROUPS_POLICY: supplementalGroupsPolicy is Strict'
+      reason: Forbidden
+    - expression: 'variables.containers.all(c, c.?securityContext.?privileged.orValue(false) == false)'
+      message: 'ADMISSION_PRIVILEGED: no container is privileged'
+      reason: Forbidden
+    - expression: 'variables.containers.all(c, c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false)'
+      message: 'ADMISSION_PRIVILEGE_ESCALATION: every container sets allowPrivilegeEscalation false'
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?capabilities.?drop.orValue([]).exists(d, d == 'ALL')
+        && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)
+      message: 'ADMISSION_CAPABILITIES: every container drops ALL capabilities and adds none'
+      reason: Forbidden
+    - expression: "variables.containers.all(c, c.?securityContext.?procMount.orValue('Default') == 'Default')"
+      message: 'ADMISSION_PROC_MOUNT: every container uses the Default procMount'
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?seccompProfile.?type.orValue(variables.podSecurity.?seccompProfile.?type.orValue(''))
+        in ['RuntimeDefault', 'Localhost'])
+      message: 'ADMISSION_SECCOMP: every container runs under the RuntimeDefault or a Localhost seccomp profile'
+      reason: Forbidden
+    - expression: >-
+        variables.podSecurity.?appArmorProfile.?type.orValue('') != 'Unconfined'
+        && variables.containers.all(c, c.?securityContext.?appArmorProfile.?type.orValue('') != 'Unconfined')
+        && variables.annotations.all(k,
+        !k.startsWith('container.apparmor.security.beta.kubernetes.io/') || variables.annotations[k] != 'unconfined')
+      message: 'ADMISSION_APPARMOR: no AppArmor profile or annotation is unconfined'
+      reason: Forbidden
+    - expression: >-
+        variables.spec.?hostNetwork.orValue(false) == false
+        && variables.spec.?hostPID.orValue(false) == false
+        && variables.spec.?hostIPC.orValue(false) == false
+      message: "ADMISSION_HOST_NAMESPACES: no Pod uses the host's network, PID or IPC namespace"
+      reason: Forbidden
+    - expression: 'size(variables.podSecurity.?sysctls.orValue([])) == 0'
+      message: 'ADMISSION_SYSCTLS: no Pod sets sysctls'
+      reason: Forbidden
+    - expression: >-
+        variables.spec.?serviceAccountName.orValue('default') in variables.serviceAccounts
+        && variables.spec.?serviceAccount.orValue('default') in variables.serviceAccounts
+      message: 'ADMISSION_SERVICE_ACCOUNT: the Pod runs as default, platform-controller or platform-observer'
+      reason: Forbidden
+    - expression: >-
+        variables.volumes.all(v, has(v.persistentVolumeClaim) || has(v.emptyDir) || has(v.configMap)
+        || has(v.projected) || has(v.hostPath))
+      message: 'ADMISSION_VOLUME_TYPES: volumes are persistentVolumeClaim, emptyDir, configMap, projected or hostPath'
+      reason: Forbidden
+    - expression: >-
+        variables.volumes.all(v, !has(v.persistentVolumeClaim) || v.persistentVolumeClaim.claimName in variables.claims)
+      message: 'ADMISSION_CLAIMS: every claim is one of the platform claims'
+      reason: Forbidden
+    - expression: >-
+        variables.volumes.all(v, !has(v.hostPath)
+        || variables.hostPaths.exists(t, t.path == v.hostPath.path && t.type == v.hostPath.?type.orValue('')))
+      message: 'ADMISSION_HOST_PATHS: every hostPath volume is a listed host file with its listed type'
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, c.?volumeMounts.orValue([]).all(m,
+        variables.volumes.filter(v, v.name == m.name && has(v.hostPath)).all(v,
+        m.?subPath.orValue('') == '' && m.?subPathExpr.orValue('') == ''
+        && variables.hostPaths.exists(t, t.path == v.hostPath.path
+        && (t.access == 'rw' || m.?readOnly.orValue(false) == true)
+        && (t.profile == ''
+        || (c.?securityContext.?appArmorProfile.orValue(variables.podSecurity.?appArmorProfile.orValue({}))
+        .?type.orValue('') == 'Localhost'
+        && c.?securityContext.?appArmorProfile.orValue(variables.podSecurity.?appArmorProfile.orValue({}))
+        .?localhostProfile.orValue('') == t.profile
+        && c.?securityContext.?runAsUser.orValue(variables.podSecurity.?runAsUser.orValue(0)) != 0))))))
+      message: >-
+        ADMISSION_HOST_PATH_MOUNTS: every hostPath mount is whole (no subPath), read-only unless listed writable,
+        and made under the profile its host file names
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0
+        || (p.hostPort in variables.hostPorts && p.?hostIP.orValue('') == '127.0.0.1')))
+      message: 'ADMISSION_HOST_PORTS: a hostPort is a listed port bound to 127.0.0.1'
+      reason: Forbidden
