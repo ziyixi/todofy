@@ -523,8 +523,9 @@ struct PlanWeek: View {
                 StepCard(step: step, plannedDay: planned[step.id])
             }
             if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-            // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep).
-            AddStepRow(outcome: outcome).id(outcome.id)
+            // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep). A Standalone or
+            // Quick commitment is one action of its own, so it takes no new steps.
+            if !PlanLogic.has(outcome, "task") { AddStepRow(outcome: outcome).id(outcome.id) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -732,6 +733,20 @@ struct QuickTray: View {
         }
     }
 
+    /// A card's own time in small type, as calendar cards show theirs: its clock time, else its estimate.
+    private func amount(_ task: TaskItem) -> String {
+        let time = TaskDates.clock(task.dueDatetime, task.dueTimezone.isEmpty ? app.timeZone : task.dueTimezone)
+        if !time.isEmpty { return time }
+        return task.durationMinutes > 0 ? TaskDates.minutes(task.durationMinutes) : ""
+    }
+
+    @ViewBuilder private func amountLabel(_ task: TaskItem) -> some View {
+        let value = amount(task)
+        if !value.isEmpty {
+            Text(value).font(.system(size: 11)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize()
+        }
+    }
+
     private func card(_ task: TaskItem) -> some View {
         let area = PlanLogic.effectiveArea(task, model.byId)
         // Its session is running or paused, so it cannot move.
@@ -742,6 +757,7 @@ struct QuickTray: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { Task { await app.openTask(task.id) } }
+            amountLabel(task)
             CompleteButton(task: task, busy: model.busy.contains(task.id)) {
                 Task {
                     await app.complete(task)
@@ -760,6 +776,7 @@ struct QuickTray: View {
                 Capsule().fill(AreaChip.color(area)).frame(width: 3, height: 18)
                 Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                amountLabel(task)
             }
             .padding(.horizontal, 9)
         }

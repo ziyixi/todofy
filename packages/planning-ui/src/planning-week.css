@@ -387,6 +387,14 @@
   line-height: 16px;
   color: var(--plus-text);
 }
+/* Its own time or estimate; the day columns show only totals. */
+.planning-week .planning-quick-amount {
+  flex: none;
+  margin: 0 4px;
+  font-size: 11px;
+  color: var(--plus-muted);
+  font-variant-numeric: tabular-nums;
+}
 .planning-week .planning-quick-more {
   padding: 0;
   font-size: 12px;

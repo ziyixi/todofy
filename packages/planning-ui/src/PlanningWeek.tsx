@@ -164,6 +164,7 @@ export function PlanningWeek(props: Props) {
         <QuickTasks
           tasks={quickTray(plan, currentDate, days, steps)}
           planTasks={plan.tasks}
+          timezone={plan.timezone}
           timer={timer}
           language={language}
           busy={busy}
@@ -465,18 +466,21 @@ function StepTray({
             }
           />
         ))}
-        {/* Keyed by the commitment: another one's selection closes it and drops the draft. */}
-        <AddStep
-          key={selected.id}
-          outcome={selected}
-          open={addingStep === selected.id}
-          onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
-          busy={busy}
-          run={run}
-          actions={actions}
-          tasks={plan.tasks}
-          language={language}
-        />
+        {/* Keyed by the commitment: another one's selection closes it and drops the draft. A Standalone or Quick
+            commitment is one action of its own, so it takes no new steps. */}
+        {!hasPlanningFlag(selected, 'task') && (
+          <AddStep
+            key={selected.id}
+            outcome={selected}
+            open={addingStep === selected.id}
+            onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
+            busy={busy}
+            run={run}
+            actions={actions}
+            tasks={plan.tasks}
+            language={language}
+          />
+        )}
       </div>
     </section>
   );

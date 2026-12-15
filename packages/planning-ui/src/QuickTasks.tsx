@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { useDraggable } from '@dnd-kit/react';
 import { GripVertical } from 'lucide-react';
-import { displayedTitle, effectiveArea } from './domain';
+import { clockTime, displayedTitle, effectiveArea, formattedMinutes } from './domain';
 import { dragHandle } from './drag-announcements';
 import { FullTitle, markCut } from './FullTitle';
 import { areaColor } from './planning-outcomes';
@@ -17,6 +17,8 @@ interface Props {
   tasks: PlanningTask[];
   /** The plan's tasks, which give each card its area. */
   planTasks: PlanningTask[];
+  /** The plan's time zone, for a card's clock time when its task names none. */
+  timezone: string;
   timer?: FocusState['timer'];
   language: Language;
   busy: boolean;
@@ -32,7 +34,17 @@ interface Props {
  * cards on the step cards' surface that drag into a day exactly as a step does. "N more" follows
  * the heading's count, so it never takes a card's place. Nothing shows without one.
  */
-export function QuickTasks({ tasks, planTasks, timer, language, busy, dragHint, editTask, completeTask }: Props) {
+export function QuickTasks({
+  tasks,
+  planTasks,
+  timezone,
+  timer,
+  language,
+  busy,
+  dragHint,
+  editTask,
+  completeTask,
+}: Props) {
   const text = words(language);
   // Shown in full only on request, for this visit.
   const [expanded, setExpanded] = useState(false);
@@ -60,6 +72,7 @@ export function QuickTasks({ tasks, planTasks, timer, language, busy, dragHint, 
             key={task.id}
             task={task}
             planTasks={planTasks}
+            timezone={timezone}
             timing={timer?.taskId === task.id}
             language={language}
             busy={busy}
@@ -76,6 +89,7 @@ export function QuickTasks({ tasks, planTasks, timer, language, busy, dragHint, 
 function QuickCard({
   task,
   planTasks,
+  timezone,
   timing,
   language,
   busy,
@@ -85,6 +99,7 @@ function QuickCard({
 }: {
   task: PlanningTask;
   planTasks: PlanningTask[];
+  timezone: string;
   /** Its session is running or paused, so it cannot move. */
   timing: boolean;
   language: Language;
@@ -95,6 +110,9 @@ function QuickCard({
 }) {
   const title = displayedTitle(task.title);
   const text = words(language);
+  // Its own time in small type, as calendar cards show theirs: the clock time, else the estimate.
+  const time = task.dueDatetime ? clockTime(task.dueDatetime, task.dueTimezone || timezone, language) : '';
+  const amount = time || (task.estimatedMinutes ? formattedMinutes(task.estimatedMinutes) : '');
   const { ref, handleRef, isDragSource } = useDraggable({
     id: `quick:${task.id}`,
     type: 'planning-step',
@@ -133,6 +151,7 @@ function QuickCard({
       >
         <FullTitle text={title} />
       </button>
+      {amount && <small className="planning-quick-amount">{amount}</small>}
       <CompleteTaskButton task={task} language={language} disabled={busy} onComplete={() => completeTask(task)} />
     </li>
   );
