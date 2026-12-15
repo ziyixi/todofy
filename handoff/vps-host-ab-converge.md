@@ -84,8 +84,8 @@ job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vp
 5. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
    `host_component_outdated`。再跑一次收敛应回答 `already_converged`。
 6. 然后删掉 [依赖升级](../docs/dependency-upgrades.md) 那一行的暂停句子，归档本文件；从这时起每周依赖运行可以批准
-   "VPS host binaries" 组与下一个 K3s 小版本条目，合入的新 pin 由 owner 按上面 1–4 用对应发布的 bundle 再跑一次收敛带到
-   主机上。收敛让 K3s 一次最多前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答
+   "VPS host binaries" 组与下一个 K3s 小版本条目，合入的新 K3s pin 由 owner 按上面 1–4 用对应发布的 bundle 再跑一次收敛带到
+   主机上；新的 cloudflared pin 随它的 VPS 发布经升级桥到主机（验收见 `handoff/connector-bridge-acceptance.md`）。收敛让 K3s 一次最多前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答
    `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；Renovate 把 K3s 移出该组、每个小版本单独一个 Dashboard 条目
    （`groupName: null` 加 `separateMultipleMinor`；按 Renovate 源码 `branch-name.ts`、`bucket.ts` 核对过，没有试运行），
    每周依赖运行一次只批准下一个小版本，收敛后再升下一个；真正的保护是收敛的版本差检查。

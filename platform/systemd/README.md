@@ -12,14 +12,23 @@ SSH Tunnel and other host units untouched. Daemon and observer both run from the
 same versioned platform image inside K3s; no host observer executable, Python
 runtime installation, account, long-lived Kubernetes token or timer is created.
 
-Host control-plane connector upgrades use a single-file controlled trigger directory
-(`/var/lib/personal-cloud/connector-upgrade/request.json`, watched by `cloudflared-platform-upgrade.path`). The
-oneshot helper validates a strict version and SHA-256, downloads the official binary into the inactive slot under
-`/usr/local/libexec/personal-cloud/slots/{a,b}/cloudflared`, starts the inactive `cloudflared-platform@{a,b}.service`
-on its dedicated loopback metrics port (`127.0.0.1:2001` for `a`, `127.0.0.1:2002` for `b`), requires both HTTP 200 on
-`/ready` and `cloudflared_tunnel_ha_connections >= 2` on `/metrics`, and only then flips `active-slot`, updates the
-compatibility copy `/usr/local/libexec/personal-cloud/cloudflared`, and stops the previous slot; any failed check stops
-and removes the candidate slot while leaving the active slot untouched.
+Host control-plane connector upgrades follow [connector-upgrade-v1](../../contracts/connector-upgrade-v1/README.md).
+The release daemon writes one request file into the directory its user owns
+(`/var/lib/personal-cloud/connector-upgrade/request/request.json`, watched by `cloudflared-platform-upgrade.path`) and
+reads root's answers from `status/` (mounted read-only); root's history and run state stay in `state/`, never mounted.
+The oneshot helper is a static Go binary (`/usr/local/libexec/personal-cloud/connector-upgrade`, from the bundle), no
+host Python: it reads the request through `openat`/`fstat` (a regular file, one link, the daemon's user's, at most
+1 KiB), refuses a version below root's last committed one, the same version with another SHA-256 and a build that
+failed the health gate three times, downloads the official binary into the inactive slot under
+`/usr/local/libexec/personal-cloud/slots/{a,b}/cloudflared` (keeping that slot's binary as `cloudflared.previous`),
+starts the inactive `cloudflared-platform@{a,b}.service` on its dedicated loopback metrics port (`127.0.0.1:2001` for
+`a`, `127.0.0.1:2002` for `b`), and requires both HTTP 200 on `/ready` and `cloudflared_tunnel_ha_connections >= 2` on
+`/metrics`. Only then it stops the previous slot and waits for the daemon to echo a root nonce, which the daemon does
+once an authenticated release poll came through the new connector; with the echo it flips `active-slot`, updates the
+compatibility copy `/usr/local/libexec/personal-cloud/cloudflared` and records the build, and otherwise it starts the
+previous slot again first and gives the candidate slot its previous binary back. Its unit has `TimeoutStartSec=480`, a
+start limit and a sandbox (`ProtectSystem=strict`, writable only the connector directory and the bridge's `status/`
+and `state/`); the daemon never holds a release on it.
 
 `platform-observer` is a five-minute CronJob with Forbid concurrency. Its main process keeps UID/GID 10001,
 no Linux capabilities, no privilege escalation, a read-only root filesystem and an

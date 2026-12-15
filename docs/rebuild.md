@@ -259,8 +259,10 @@ Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定�
 
 ### 宿主组件收敛
 
-已安装主机的 connector 形态与槽位单元、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
-`host_component_outdated`，从不升级。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
+已安装主机的 connector 形态与槽位单元、升级助手和 K3s 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
+`host_component_outdated`，从不升级。平台 connector 在收敛把主机迁到[升级桥](../tools/vps-bootstrap/README.md#connector-upgrade-bridge)
+之后，随下一次 Newsletter 与平台发布换成镜像钉住的构建（root 的助手先起新槽位、过健康门，发布的轮询经新 connector 到达后才确认，
+否则自己回滚）；还没收敛到升级桥的主机（没有协议标记）只经收敛更新 connector。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
 主机要的 bundle 来自其后第一次 Newsletter 与平台发布；没有自然发布时，owner 在合并后触发一次（它会重新发布 Newsletter
 与平台工作负载，避开 Newsletter 的每日运行）：
 
@@ -292,7 +294,9 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 ```
 
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
-通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元。再把 connector 与 K3s 换成
+通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
+只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
+运行之后写下 root 的已提交历史（钉住的构建）和协议标记。再把 connector 与 K3s 换成
 `platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
 一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），
 要分几次发布一级一级升。新 K3s 用主机现有的 `k3s.service` 和 `config.yaml` 重启，收敛不改它们，所以要求二者是 bundle 渲染的内容
