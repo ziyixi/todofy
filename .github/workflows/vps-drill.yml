@@ -12,6 +12,9 @@ on:
       - config/cloud.toml
       - MODULE.bazel
       - uv.lock
+      # The bundle's upgrade helper is Go (tools/vps-bootstrap/connector-upgrade).
+      - go.mod
+      - go.sum
       - platform/**
       - newsletter/**
       - '!newsletter/docs/**'

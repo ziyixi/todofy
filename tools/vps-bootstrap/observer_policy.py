@@ -9,7 +9,7 @@ import stat
 from pathlib import Path
 
 import host
-from runner import command
+from runner import SYSTEMCTL, command
 
 from config import BootstrapError, require
 
@@ -87,8 +87,8 @@ def preflight(bundle: str | Path) -> bytes:
         )
     else:
         require(loaded() is None, "FOREIGN_OBSERVER_POLICY")
-    command(["systemctl", "is-active", "--quiet", "apparmor.service"])
-    command(["systemctl", "is-enabled", "--quiet", "apparmor.service"])
+    command([SYSTEMCTL, "is-active", "--quiet", "apparmor.service"])
+    command([SYSTEMCTL, "is-enabled", "--quiet", "apparmor.service"])
     command(
         [str(PARSER), "--skip-kernel-load", "--skip-cache", "--quiet"],
         data=content,

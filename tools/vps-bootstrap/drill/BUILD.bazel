@@ -8,6 +8,7 @@ py_library(
     name = "drill",
     srcs = [
         "clean_host.py",
+        "connector_bridge.py",
         "fake_router.py",
         "fake_storage.py",
         "pre_ab_host.py",

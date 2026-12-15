@@ -1,10 +1,13 @@
 """One-time retained filesystem migration; no source deletion or content parsing."""
 
+import contextlib
+import fcntl
 import json
 import os
 import shutil
+import stat
 import tempfile
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from pathlib import Path
 
 from runner import command
@@ -12,6 +15,11 @@ from runner import command
 from config import BootstrapError, read_json, require
 
 COMPLETION_MARKER = Path("/etc/rancher/k3s/personal-cloud-bootstrap.json")
+# The shared host lock (contracts/connector-upgrade-v1, rule 8): root's empty 0644 file. The upgrade helper, the
+# converge, the install and recovery each open it read-only and hold an exclusive flock for their whole run, so none of
+# them changes the connector or K3s while another does.
+HOST_LOCK = Path("/var/lib/personal-cloud/host.lock")
+LOCK_UID = 0
 
 
 def completion_marker() -> dict | None:
@@ -95,6 +103,52 @@ def directory(path: str | Path, *, uid: int = 0, gid: int = 0, mode: int = 0o700
     os.chown(path, uid, gid)
     os.chmod(path, mode)
     return path
+
+
+def ensure_host_lock() -> None:
+    """The host lock file, created once (root's, 0644, empty) under a root 0755 parent made if missing; one already
+    there is left as it is, and host_lock judges it."""
+    path = real_path(HOST_LOCK)
+    if not path.parent.exists():
+        directory(path.parent, mode=0o755)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    except FileExistsError:
+        return
+    try:
+        os.fchown(descriptor, LOCK_UID, LOCK_UID)
+        os.fchmod(descriptor, 0o644)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    parent = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
+@contextlib.contextmanager
+def host_lock(busy: str) -> Iterator[int]:
+    """The host lock held for the caller's whole run, its descriptor yielded: opened read-only, without following a
+    symlink or blocking on a FIFO, close-on-exec (no child holds it), root's regular file, flock'd exclusively without
+    waiting. Another holder refuses the run with `busy`; any other lock file with HOST_LOCK_INVALID."""
+    try:
+        descriptor = os.open(real_path(HOST_LOCK), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        raise BootstrapError("HOST_LOCK_INVALID") from None
+    try:
+        details = os.fstat(descriptor)
+        require(stat.S_ISREG(details.st_mode) and details.st_uid == LOCK_UID, "HOST_LOCK_INVALID")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise BootstrapError(busy) from None
+        except OSError:
+            raise BootstrapError("HOST_LOCK_INVALID") from None
+        yield descriptor
+    finally:
+        os.close(descriptor)
 
 
 def stopped_sources(sources: Collection[Path]) -> None:

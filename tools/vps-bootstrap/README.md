@@ -60,6 +60,16 @@ behind, so no second connector runs the compatibility copy the observer does not
 recovery before any host change. Recovery does not move a host from one layout to the other; the
 [converge](#converge) does.
 
+<a id="host-lock"></a>
+
+The install, recovery, the converge and the upgrade helper each hold the shared host lock
+(`/var/lib/personal-cloud/host.lock`, root's, 0644, empty; the first three create it when missing) while they change
+the host, so none moves the connector or K3s under another
+([contract rule 8](../../contracts/connector-upgrade-v1/README.md#rules)). Each opens it read-only, never follows a
+link, keeps it from its children and never waits: the install from its verified inputs to its completion marker and
+recovery while it puts the host's services back answer `BOOTSTRAP_HOST_BUSY` and `RECOVERY_HOST_BUSY` while another
+party holds it, and change nothing; a lock file that is not root's regular file stops them (`HOST_LOCK_INVALID`).
+
 Recovery also loads the bundle's [observer AppArmor profile](../../platform/apparmor/README.md): it replaces a release
 that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
 owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery and the converge take
@@ -70,10 +80,14 @@ dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Reco
 whose `versions.json` differs from the install's only when each binary on the host is one the host may run: that
 bundle's, the build the last converge recorded (a converge, or a rollback that kept K3s on its pin), or the install's,
 which for K3s only while no converge recorded a K3s build (Kubernetes supports no downgrade), unless the install's K3s
-is also the bundle's pin. It reads the converge record only when K3s is not the bundle's pin or the connector neither
-the bundle's nor the install's. A record that is not root's file with mode 0600, or does not read, stops recovery
-before any host change (`CONVERGE_MARKER_INVALID`); the converge stops on it the same way, and a rollback that would
-record a kept K3s in it leaves its path in `remaining` for review.
+is also the bundle's pin. The connector may also be any build root's committed history names (the
+[upgrade bridge](#connector-upgrade-bridge)'s `state/committed.json`, root's 0600 file): a release's upgrade commits
+builds no converge recorded, and one whose upgrade rolled back or was refused still goes ready with the host on the
+build before. It reads the converge record and that history only when K3s is not the bundle's pin or the connector
+neither the bundle's nor the install's. A record that is not root's file with mode 0600, or does not read, stops
+recovery before any host change (`CONVERGE_MARKER_INVALID`); the converge stops on it the same way, and a rollback that
+would record a kept K3s in it leaves its path in `remaining` for review. A history that is not root's 0600 file, or not
+in the contract's form, names no build.
 
 <a id="converge"></a>
 
@@ -88,9 +102,19 @@ or connector is older than [versions.json](../../platform/versions.json), change
 /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
 ```
 
+It sets `PATH=/usr/sbin:/usr/bin:/sbin:/bin` before anything else, and every program it runs gets that `PATH` (with
+`LANG`) as its whole environment (`runner.py`, which the install and recovery share); `systemctl` runs by path, its own
+calls and the observer profile's checks alike. It holds
+the [shared host lock](#host-lock) for the whole run (a `--rollback` too): while the upgrade helper, the install or
+recovery holds it, it answers `refused`/`CONVERGE_HOST_BUSY` with the host unchanged; run it again once they ended.
 Before it changes anything it checks the install's completion marker, the unchanged profile, its own place in the
 bundle and the release ledger (before any release, only the install's own bundle), and that each binary and unit file
-it would replace is the install's, the last converge's or the bundle's own; anything else stops for review. When K3s
+it would replace is the install's, the last converge's or the bundle's own; anything else stops for review. Its
+connector pin must not go back on the [upgrade bridge](#connector-upgrade-bridge)'s committed history: a pin below the
+newest build root committed stops for review (`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`), as does the newest
+version with another digest (`CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`) and a history that is not root's 0600
+file in the contract's form (`CONVERGE_CONNECTOR_HISTORY_INVALID`); it reads the history as the helper does (its
+directory, then the file, neither through a link), so only a missing one is no history and puts no limit. When K3s
 changes it also reads the Node's kubelet version: a pin older than it, or more than one minor ahead of it, stops for
 review (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), because Kubernetes supports neither a downgrade nor a skipped
 minor; such a pin needs a release in between, one minor at a time. The new K3s restarts on the host's own
@@ -99,20 +123,36 @@ rendering (or that rendering before the fixed node address, which the node-addre
 stops for review (`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`) with the host unchanged. A host already on the bundle's
 layout and pins, whose Node runs the pinned kubelet, answers `already_converged` and changes nothing; with a pinned K3s
 binary whose Node the API cannot name within its deadline, it stops (`CONVERGE_CLUSTER_UNAVAILABLE`) rather than take
-the host for one to restart. Otherwise it:
+the host for one to restart. A helper that holds no lock yet still runs is given 15 s to exit (one the watch started
+just now finds the lock taken and answers `HOST_BUSY` at once); one still running then stops the run with the host
+unchanged (`CONVERGE_UPGRADE_HELPER_RUNNING`). Otherwise it:
 
-1. downloads the pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a
-   mismatch stops it with the host unchanged), and keeps there a copy of every file it may change and the connector
-   units' states;
+1. stops the upgrade `.path` and lifts a start limit that stopped it or its service, so from here no helper run changes
+   the connector until the run starts the watch again (step 3); a helper the watch started since the check answers
+   `HOST_BUSY` and exits, and one still running after 15 s stops the run (`CONVERGE_UPGRADE_HELPER_RUNNING`) before it
+   surveys, downloads or keeps anything, so nothing is put back under
+   that helper and only the watch starts again (a watch that does not start answers `failed` with it in `remaining`).
+   Then it surveys the host again for what it changes, downloads the pinned builds the host lacks into its private
+   working directory, each checked against its SHA-256 (a mismatch stops it with the host unchanged but for the watch,
+   started again), and keeps there a copy of every file it may change and the connector units' states (the watch's as
+   it was before it stopped);
 2. loads the bundle's observer AppArmor profile when the host has an older release;
-3. lays down the A/B layout and the slot units with a fresh install's own steps (`cluster.py`) and moves the connector
-   new connection first: the target slot (`a` on a host installed before the slots; the other slot on an A/B host
-   whose connector is older or whose slot unit changed) restarts on the pinned build and passes the upgrade helper's
-   health check (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the old
-   unit stops; the slot must stay healthy alone, a changed upgrade `.path` restarts on its new file, and the single
-   unit's file then goes;
-4. checks that the connector has converged (the active slot and the upgrade `.path` `active`: a slot restarting after
-   it exited has not, though one that is gets the slot health check's time to come back), then replaces K3s last: the
+3. drops a run the helper left pending (one its unit's timeout or a reboot cut off: the helper's next run would
+   otherwise put back the slot that run started from, over what the converge put in place) with the binaries it kept
+   in a slot (`cloudflared.previous`, `.cloudflared.download`), its attempts and recent answers kept; lays down the A/B
+   layout and the slot units with a fresh install's own steps (`cluster.py`) and moves the connector new connection
+   first: the target slot (`a` on a host installed before the slots; the other slot on an A/B host whose connector is
+   older or whose slot unit changed) restarts on the pinned build and passes the upgrade helper's health check
+   (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the old unit stops; the
+   slot must stay healthy alone (a kept slot too: a candidate left running in the other slot stops), a changed upgrade
+   `.path` restarts on its new file, an unchanged one starts again, and the single unit's file then goes. The upgrade
+   helper is the bundle's static binary (`installer/connector-upgrade`): it replaces an earlier Python helper
+   (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so the running slot stays;
+   the bridge's directories get their owners, and once the watch runs again root's committed history names the pinned
+   build and the protocol marker is written ([upgrade bridge](#connector-upgrade-bridge));
+4. checks that the connector has converged (the active slot and the upgrade `.path` `active`, the other slot neither
+   enabled nor running, and no pending helper run or leftover: a slot restarting after it exited has not, though one
+   that is gets the slot health check's time to come back), then replaces K3s last: the
    build's SHA-256 is checked again before use, a K3s whose systemd state cannot be read stops the run before K3s
    changes (`CONVERGE_K3S_INVOCATION_UNKNOWN`, rolled back), the run notes K3s's systemd invocation once the pinned
    binary is in place, K3s restarts on its one node (containers keep running) and the run waits for the API and the
@@ -144,6 +184,53 @@ back: `--rollback` only writes the record and drops the copies, and answers `con
 `converged` answer means the same step failed and `--rollback` finishes it. Dropping the copies takes the snapshot first
 after a rollback and last after a converged run, so a drop cut off part-way still leaves `--rollback` the right end.
 
+<a id="connector-upgrade-bridge"></a>
+
+## Connector upgrade bridge
+
+On a host the install or converge moved to it, a cloudflared bump reaches the host with the next paired VPS release,
+without an owner session ([contracts/connector-upgrade-v1](../../contracts/connector-upgrade-v1/README.md)). The
+release daemon, at its release's `connector` checkpoint (after the release activated, before it is ready), writes a
+request for its image's pinned build into `/var/lib/personal-cloud/connector-upgrade/request/`, a directory its user
+owns; the `.path` watch starts root's helper (`connector-upgrade`, a static Go binary built by
+`//tools/vps-bootstrap/connector-upgrade` and copied into the bundle by `prepare.py`). The helper:
+
+- holds the [shared host lock](#host-lock) for its whole run: while a converge, the install or recovery holds it, or
+  converge's working directory is there, it answers `HOST_BUSY` without reading the request or touching its history
+  and run state, and the daemon writes its request again within its nudges;
+- refuses a version below the last one root committed (`DOWNGRADE`), the last version with another digest
+  (`SHA_CONFLICT`), and a build that already failed the health gate three times (`ATTEMPTS_EXHAUSTED`); it reads the
+  request through `openat` and `fstat` (a regular file, one link, the daemon's user's, at most 1 KiB);
+- downloads the build into the inactive slot, keeping that slot's binary as `cloudflared.previous`, checks its
+  SHA-256, starts the slot and runs the health gate converge uses; then stops the old slot and waits for the daemon to
+  echo its root nonce, which the daemon does only after the deploy client's next authenticated poll reached it (through
+  the new connector);
+- commits on the echo (units, `active-slot`, the compatibility copy and the history), and otherwise puts the previous
+  slot back, new connection first, and gives the target slot its earlier binary back. Only health-gate rollbacks count
+  against a build's attempts; a run cut off part-way is finished by the next run (`INTERRUPTED`).
+
+The helper's unit is bounded (`TimeoutStartSec=480`, a start limit, a fixed `PATH=/usr/sbin:/usr/bin:/sbin:/bin`,
+and a sandbox that writes only the connector directory and the bridge's `status/` and `state/`, and reads the host
+lock); the helper runs only `/usr/bin/systemctl`, by path, with that `PATH` as its whole environment; the daemon never
+holds a release on it and moves on after at most 540 s. The daemon writes a release's request once and writes it again
+at most twice, 30 s apart and only while no status stands or the idle helper's answer names another request (a path
+event its watch missed) or none (`HOST_BUSY`), never after the helper refused a file it could not read or failed
+without reading it (a lock file that is missing or not root's, `HOST_LOCK_INVALID`, which the next install, converge
+or recovery puts right); its confirmation echo is written while the helper waits for it and starts the helper again
+only when that wait just ended, a run that only republishes its answer. So one request starts the helper at most three
+times, and two releases in a row stay within the unit's start limit (six starts in ten minutes). A helper started more
+often than that is refused (`start-limit-hit`) and stops its `.path` watch (`failed`): later releases go ready with their
+connector unchanged, each after about 90 s at the checkpoint (the daemon moves on 30 s after its last nudge went
+unanswered). Nothing reports the failed watch itself (the observer reads the slot units, not the watch): Fleet's
+`host_component_outdated` names the host only once a release pins another build than the active slot runs; while the
+pin stays the same only the host shows it (the helper's status still names an earlier release's request, and
+`systemctl is-failed cloudflared-platform-upgrade.path` answers `failed`). The owner brings the watch back with a
+converge (it lifts the limit and starts the watch) or on the host with `systemctl reset-failed
+cloudflared-platform-upgrade.service cloudflared-platform-upgrade.path` and `systemctl start
+cloudflared-platform-upgrade.path`; the next release asks again.
+The daemon leaves a host without the protocol marker alone, so until the converge, a host installed before the bridge
+changes its connector only through the converge. K3s always changes only through the converge.
+
 <a id="initial-client-repair"></a>
 
 The bounded `repair.py` compatibility path is for the original bootstrap client and an empty API release ledger. It accepts only a reviewed replacement with unchanged host/foundation configuration, preserves queued and unknown business records, and finishes held. It is not a general second installer or an API resume. Host-address migration remains a separate operation.
@@ -169,7 +256,18 @@ build), no rollback restarting a K3s that started on the pin (a slow API answer,
 say) but one that stopped, the K3s build taken from the binary (a failed write, a build changed during review), a later
 pin after a kept K3s, a converged host whose Node the API cannot name, converge records from other bundles or not root's
 0600, recovery's builds and when it reads the record, a rollback that reloads the observer profile, a run cut off after
-it converged, and a drop of the copies cut off part-way. The [clean-host drill](drill/README.md) runs it on a real host
-reshaped to the layout before the slots, failing it before and after the single unit stopped and killing one run for
-`--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs (kept by a
-`daemon-reload`, new after a restart).
+it converged, a drop of the copies cut off part-way, a host installed before the bridge moving to it (the Python
+helper retired, the directories' owners, the history and marker, no slot switch, and a failing move putting the earlier
+helper back), and the helper kept out of the run's way (a helper running at the check, one started since that already
+staged a build and its pending run, which stay as it left them, one that answers busy and exits within the wait, and a
+run cut off during its downloads, whose `--rollback` starts the watch again), the host lock (created, held for the
+whole run and let go; held elsewhere, a run and a rollback refused with nothing touched), a connector pin below the
+bridge's history, a conflicting one (a zero-padded version too) and an unreadable history refused before any change,
+and `systemctl` run by path under the fixed `PATH`; `tests/test_bootstrap.py` holds the install to the same lock. `tests/test_connector_health.py` replays the contract's history cases through converge's
+parser, as the helper's Go tests do through its own. `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the
+confirmed switch, each rollback and its previous binary, the attempt budget, replays, unsafe request files, each
+interrupted phase, a busy host and a lock file that is not root's) and compare its files with the contract's
+fixtures. The [clean-host drill](drill/README.md) runs it
+on a real host reshaped to the layout before the slots, failing it before and after the single unit stopped and killing
+one run for `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs
+(kept by a `daemon-reload`, new after a restart).
