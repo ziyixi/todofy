@@ -1,6 +1,7 @@
 """Check the actual caller and reusable workflow independently of effective_ci()."""
 
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -476,7 +477,8 @@ with tempfile.TemporaryDirectory() as directory:
             set(uses),
             {"CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}", "cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}"},
         )
-        self.assertEqual(uses.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"), 5)
+        # The source preflight, the stand-ins, the Router connections gate, the record and the rollback.
+        self.assertEqual(uses.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"), 5 + 1)
         reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
         holders = sorted(
             name for name, job in reconcile.items() if "secrets.CF_API_TOKEN }}" in str(job.get("steps", ""))
@@ -543,6 +545,51 @@ with tempfile.TemporaryDirectory() as directory:
                     wrapped += assets
         self.assertGreaterEqual(wrapped, 11)
 
+    def test_every_worker_deploy_is_noted_first_and_rolled_back_after_a_failed_check(self):
+        """Each Worker a release deploys is first noted in the release's ledger file with the version it serves, from
+        the same directory and config the deploy uses; a note after a D1 migration says whether one was applied (the
+        rollback leaves that Worker on its new version), and the job's last provider step rolls the ledger back only
+        when an earlier step failed (tools/cloud-release/worker_rollback.py)."""
+        note = re.compile(
+            r'python3 "\$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback\.py" note '
+            r'--ledger "\$RUNNER_TEMP/released-workers\.tsv" --worker (\S+) --directory (\S+) --config (\S+) '
+            r"--migrated (\S+)$"
+        )
+        deployed = 0
+        for app in APPS:
+            recipe = steps(self.releases[app + "-deploy"])
+            noted: set[str] = set()
+            applied: set[str] = set()
+            for step in recipe:
+                directory = (field(step, "working-directory") or ".").removeprefix(".release-source/")
+                for line in step.replace("\\\n", " ").splitlines():
+                    line = re.sub(r"\s+", " ", line.strip())
+                    migration = re.search(r"wrangler d1 migrations apply DB --remote --config (\S+)", line)
+                    if migration:
+                        applied.add(posixpath.normpath(f"{directory}/{migration.group(1)}"))
+                    found = note.search(line)
+                    if found:
+                        worker, noted_directory, config, migrated = found.groups()
+                        path = posixpath.normpath(f"{directory}/{config}")
+                        with self.subTest(app=app, worker=worker):
+                            self.assertEqual(noted_directory, directory)
+                            self.assertRegex((ROOT / path).read_text(), rf'(?m)^name = "{re.escape(worker)}"$')
+                            self.assertEqual(migrated, '"$migrated"' if path in applied else "0")
+                        noted.add(path)
+                    deploy = re.search(r"(?<![\w-])wrangler deploy\b.*--config[ =](\S+)", line)
+                    if deploy and "--dry-run" not in line:
+                        with self.subTest(app=app, deploy=deploy.group(1)):
+                            self.assertIn(posixpath.normpath(f"{directory}/{deploy.group(1)}"), noted)
+                        deployed += 1
+            rollback = [step for step in recipe if "worker_rollback.py rollback " in step]
+            record = next(step for step in recipe if "control.py record " in step)
+            with self.subTest(app=app):
+                self.assertEqual(len(rollback), 1)
+                self.assertEqual(field(rollback[0], "if"), "failure() && " + REQUIRED)
+                self.assertIn('--ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source', rollback[0])
+                self.assertLess(recipe.index(record), recipe.index(rollback[0]))
+        self.assertGreaterEqual(deployed, len(APPS) + 1)
+
     def test_check_only_forwards_to_preflight_and_guards_every_following_write(self):
         for app in APPS:
             with self.subTest(app=app):
@@ -553,6 +600,10 @@ with tempfile.TemporaryDirectory() as directory:
                 for step in recipe[recipe.index(preflight) + 1 :]:
                     # Cleanup only removes temporary local secrets; it has no provider write.
                     if re.search(r"(?m)^        run: rm -f ", step):
+                        continue
+                    # The rollback runs only after a failed write, and only one the release itself made.
+                    if "worker_rollback.py rollback " in step:
+                        self.assertEqual(field(step, "if"), "failure() && " + REQUIRED)
                         continue
                     # The Router connection gate performs one metadata GET even without an upload.
                     if "run: python3 model-router/tools/check_connections.py" in step:

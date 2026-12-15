@@ -18,7 +18,7 @@ bazel build //platform:bootstrap_bundle \
 
 The gateway value may be empty for an existing paired release. Both paired images remain required. The original validators reject foreign repositories, mutable tags, partial digests and invalid source identities. The rule uses the declared public profile, reviewed YAML, AppArmor policy, installer sources and fixed kubectl; it does not read host credentials, apply resources or contact the VPS.
 
-The resulting directory contains rendered foundation/runtime resources, allowed setting names, pinned versions, standard units and stdlib installer modules. `manifest.json` binds their bytes to the source SHA and image references. These checksums establish internal consistency. Actions uploads the same directory through `package-vps`.
+The resulting directory contains rendered foundation/runtime resources (the foundation ends with the namespace's [workload admission policy](../../platform/k3s/admission/README.md) and its binding, rewritten to the configured namespace), allowed setting names, pinned versions, standard units and stdlib installer modules. `manifest.json` binds their bytes to the source SHA and image references. These checksums establish internal consistency. Actions uploads the same directory through `package-vps`.
 
 ## Installer contract
 

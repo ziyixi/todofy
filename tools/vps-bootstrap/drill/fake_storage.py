@@ -1,7 +1,7 @@
 """Storage's VPS machine routes for the clean-host drill, over a local directory (storage/docs/vps-backup.md).
 
 The three routes the VPS's backup job and its restore use (platform/src/personal_cloud/backup/upload.py, recovery.py),
-with the same bearer key, on 127.0.0.1 only:
+with the same bearer key, on 127.0.0.1 or, over HTTPS with the run's certificate, on the node address:
 
 - POST /api/storage/v1/list {prefix, cursor, page_size}: {objects: [{key}], next_cursor} in key order;
 - GET /api/storage/v1/content?key=: one object's bytes;
@@ -14,6 +14,7 @@ Standard library only: the drill's root process serves it with the host's own Py
 import hashlib
 import json
 import re
+import ssl
 import threading
 import urllib.parse
 from http import HTTPStatus
@@ -162,9 +163,15 @@ def handler(storage: Storage) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(storage: Storage, port: int) -> ThreadingHTTPServer:
-    """Serves on 127.0.0.1:`port` from a daemon thread until the server is shut down."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler(storage))
+def serve(storage: Storage, port: int, tls: tuple[Path, Path] | None = None) -> ThreadingHTTPServer:
+    """Serves from a daemon thread until the server is shut down: plain HTTP on 127.0.0.1:`port`, or with `tls`
+    (certificate, key) HTTPS on every address, which a pod reaches at the node address."""
+    server = ThreadingHTTPServer(("0.0.0.0" if tls else "127.0.0.1", port), handler(storage))
     server.daemon_threads = True
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(*tls)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

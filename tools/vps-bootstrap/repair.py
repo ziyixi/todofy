@@ -75,6 +75,7 @@ def maintenance_job(directory: str | Path, previous: dict, public: dict, *, inte
                         "runAsNonRoot": True,
                         "runAsUser": 10001,
                         "runAsGroup": 10001,
+                        "supplementalGroupsPolicy": "Strict",
                         "seccompProfile": {"type": "RuntimeDefault"},
                     },
                     "containers": [

@@ -192,6 +192,7 @@ function RowMenu({
   actions: TaskMenuActions;
 }) {
   return (
+    // surface: task.menu
     <Menu.Root
       onOpenChange={(open) => {
         if (open) onOpen();
@@ -224,6 +225,7 @@ function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType
   const { deleting, deleteError, confirmButton, onKeyDown, cancel, remove } = deletion;
   return (
     // ui: task.menu/delete
+    // surface: confirm.delete-task
     <KitDialog
       open
       variant="confirm"
@@ -455,6 +457,7 @@ function RowContextMenu({
   actions: TaskMenuActions | undefined;
 }) {
   return (
+    // surface: task.menu
     <ContextMenu.Root disabled={!actions}>
       <ContextMenu.Trigger render={row} />
       {actions && (

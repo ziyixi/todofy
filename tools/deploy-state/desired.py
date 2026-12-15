@@ -15,9 +15,11 @@ it there; rollout.py) never runs an image another run pushed under that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
-`DEPLOY_DESIRED controller=… green=… folded=… due=… held=… unknown=…`, one `DEPLOY_DESIRED_DUE <unit> desired=…
-observed=…` per unit that does not run what it should, `DEPLOY_DESIRED_PUBLISHED <commit>` or `DEPLOY_DESIRED_UNCHANGED`
-with `--publish`, or `DEPLOY_DESIRED_ERROR <code>` (exit 2, nothing published).
+`DEPLOY_DESIRED controller=… green=… folded=… due=… held=… unknown=… failed=…`, one `DEPLOY_DESIRED_DUE <unit>
+desired=… observed=…` per unit that does not run what it should, `DEPLOY_RELEASE_FAILED`/`_RETRY` per release that
+failed (it waits out a backoff before the same commit is released again; quarantine), `DEPLOY_DESIRED_PUBLISHED
+<commit>` or `DEPLOY_DESIRED_UNCHANGED` with `--publish`, or `DEPLOY_DESIRED_ERROR <code>` (exit 2, nothing
+published).
 """
 
 from __future__ import annotations
@@ -89,6 +91,14 @@ DISPATCH_ARTIFACTS = 100  # one dispatch run's artifacts read (its archives, ima
 SHA = re.compile(r"[0-9a-f]{40}")
 UNIT = re.compile(r"[a-z][a-z0-9-]{0,40}")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+# A unit whose release of its desired commit failed (a check after the deploy failed and the Workers went back,
+# tools/cloud-release/worker_rollback.py) is not released from that commit again until 1, 2, 4, … hours, at most a day,
+# after the failed run started; the hourly run a few minutes short of that already retries. A newer desired commit
+# releases at once.
+BACKOFF_FIRST = timedelta(hours=1)
+BACKOFF_MAX = timedelta(hours=24)
+BACKOFF_SLACK = timedelta(minutes=10)
+FAILED_JOBS = frozenset({"failure", "timed_out"})  # a cancelled run is not the release's failure
 # The deploy-state files the Deploy state workflow writes; a record of desired.json carries them over unchanged.
 OBSERVED_FILES = frozenset({"README.md", "releases.json", "checks.json", "variables.json"})
 Download = Callable[[str], bytes]
@@ -492,8 +502,107 @@ def attach_images(desired: dict, find: Images) -> list[str]:
     return events
 
 
+def _failure(entry: object) -> bool:
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("source"), str)
+        and SHA.fullmatch(entry["source"]) is not None
+        and type(entry.get("count")) is int
+        and entry["count"] >= 1
+        and isinstance(entry.get("at"), str)
+        and INSTANT.fullmatch(entry["at"]) is not None
+        and type(entry.get("run")) is int
+    )
+
+
+def last_attempts(
+    api: Reader, repository: str, previous: Mapping[str, object] | None, known: set[str]
+) -> tuple[int | None, str | None, dict[str, str]]:
+    """The Deploy run that wrote the previous record and released from it (`run`; runs on main take turns, so it has
+    finished): its id, when it started and each unit's release job conclusion in it; nothing without one."""
+    identifier = (previous or {}).get("run")
+    if type(identifier) is not int:
+        return None, None, {}
+    found = api.call(f"/repos/{repository}/actions/runs/{identifier}")
+    started = found.get("run_started_at") or found.get("created_at") if isinstance(found, dict) else None
+    if not isinstance(found, dict) or found.get("status") != "completed" or not isinstance(started, str):
+        return None, None, {}
+    if not INSTANT.fullmatch(started):
+        return None, None, {}
+    return identifier, started, state.deploy_jobs(api, repository, found, known)
+
+
+def failures(
+    previous: Mapping[str, object] | None, identifier: int | None, started: str | None, jobs: Mapping[str, str]
+) -> dict[str, dict]:
+    """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
+    for each failed job (a run read twice counts once), dropped after a successful one."""
+    previous = previous or {}
+    carried = previous.get("failures")
+    found = {
+        unit: dict(entry)
+        for unit, entry in (carried.items() if isinstance(carried, dict) else ())
+        if isinstance(unit, str) and _failure(entry)
+    }
+    convergence = previous.get("convergence")
+    attempted = convergence if isinstance(convergence, dict) else {}
+    for unit, conclusion in sorted(jobs.items()):
+        before = found.get(unit)
+        if conclusion == "success":
+            found.pop(unit, None)
+            continue
+        source = (attempted.get(unit) or {}).get("desired") if isinstance(attempted.get(unit), dict) else None
+        if conclusion not in FAILED_JOBS or not isinstance(source, str) or not SHA.fullmatch(source):
+            continue
+        if before is not None and before["run"] == identifier:
+            continue
+        count = before["count"] + 1 if before is not None and before["source"] == source else 1
+        found[unit] = {"source": source, "count": count, "at": started, "run": identifier}
+    return found
+
+
+def retry_at(entry: Mapping[str, object]) -> datetime:
+    count = int(str(entry["count"]))
+    wait = min(BACKOFF_FIRST * 2 ** min(count - 1, 8), BACKOFF_MAX)
+    return datetime.strptime(str(entry["at"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) + wait - BACKOFF_SLACK
+
+
+def quarantine(verdicts: dict, found: Mapping[str, dict], now: datetime) -> tuple[dict, dict, list[str]]:
+    """`failed`: a unit whose release of the commit it is due to run failed, until its backoff ends. The failures
+    kept are those of units still due to run that commit; the log lines say which wait and which retry."""
+    kept: dict[str, dict] = {}
+    events: list[str] = []
+    for unit, entry in sorted(found.items()):
+        verdict = verdicts.get(unit)
+        if verdict is None or verdict["state"] not in {"due", "unknown"} or verdict["desired"] != entry["source"]:
+            continue
+        kept[unit] = entry
+        retry = retry_at(entry)
+        if now < retry:
+            at = retry.strftime("%Y-%m-%dT%H:%M:%SZ")
+            verdicts[unit] = verdict | {
+                "state": "failed",
+                "failures": entry["count"],
+                "failed_at": entry["at"],
+                "retry_at": at,
+            }
+            events.append(
+                f"DEPLOY_RELEASE_FAILED {unit} source={entry['source'][:12]} failures={entry['count']} "
+                f"retry_at={at} run={entry['run']}"
+            )
+        else:
+            events.append(f"DEPLOY_RELEASE_RETRY {unit} source={entry['source'][:12]} failures={entry['count']}")
+    return verdicts, kept, events
+
+
 def record(
-    api: Reader, repository: str, config: Config, download: Download, now: datetime, *, images: Images | None = None
+    api: Reader,
+    repository: str,
+    config: Config,
+    download: Download,
+    now: datetime,
+    *,
+    images: Images | None = None,
 ) -> tuple[dict, list[str], int]:
     """The new desired.json, its log lines and how many green runs it folded."""
     observed = state.releases(api, repository)["units"]
@@ -522,6 +631,8 @@ def record(
         events.extend(followed)
     events.extend(attach_images(desired, images or registry_images(repository)))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
+    identifier, started, jobs = last_attempts(api, repository, previous, set(verdicts))
+    verdicts, failed, waits = quarantine(verdicts, failures(previous, identifier, started, jobs), now)
     desired = {
         "format": FORMAT,
         "controller": config.controller,
@@ -529,8 +640,10 @@ def record(
         "dispatch": desired["dispatch"],
         "units": dict(sorted(desired["units"].items())),
         "holds": [hold.record() for hold in config.holds],
+        "failures": failed,
         "convergence": verdicts,
     }
+    events.extend(waits)
     for unit, verdict in verdicts.items():
         if verdict["state"] == "due":
             events.append(
@@ -644,9 +757,17 @@ def release_plan(
     return outputs, events
 
 
+def releasing_run(outputs: Mapping[str, str], run: str) -> int | None:
+    """This run's id when it releases a unit: the record names it, so the next record reads how its releases went
+    (last_attempts). A run that releases nothing leaves it out and so commits nothing new."""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run):
+        return None
+    return int(run) if any(key.endswith("_deploy") and value == "true" for key, value in outputs.items()) else None
+
+
 def summary(desired: dict, folded: int) -> str:
     states = [verdict["state"] for verdict in desired["convergence"].values()]
-    counts = " ".join(f"{name}={states.count(name)}" for name in ("due", "held", "unknown"))
+    counts = " ".join(f"{name}={states.count(name)}" for name in ("due", "held", "unknown", "failed"))
     return (
         f"DEPLOY_DESIRED controller={desired['controller']} green={desired['green']['source'][:12]} "
         f"folded={folded} units={len(desired['units'])} {counts}"
@@ -671,6 +792,13 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         desired, events, folded = record(api, repository, config, download, now)
         switches = {name: environ.get(name, "") for names in VPS_SWITCHES.values() for name in names}
         outputs, planned = release_plan(api, repository, desired, known, switches)
+        releasing = releasing_run(outputs, environ.get("GITHUB_RUN_ID", ""))
+        if releasing is not None:
+            desired["run"] = releasing
+        # The units whose last release failed and wait for their backoff: the run fails on them (deploy.yml).
+        outputs["failed"] = " ".join(
+            unit for unit, verdict in desired["convergence"].items() if verdict["state"] == "failed"
+        )
         print(summary(desired, folded), flush=True)
         for line in [*events, *planned]:
             print(line, flush=True)

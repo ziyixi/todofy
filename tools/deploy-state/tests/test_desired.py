@@ -4,9 +4,11 @@ import base64
 import email.message
 import io
 import json
+import tempfile
 import unittest
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest import mock
 
 import desired
@@ -369,7 +371,7 @@ class Record(unittest.TestCase):
         self.assertEqual(events, [f"DEPLOY_DESIRED_DUE todofy desired={S2[:12]} observed={S0[:12]}"])
         self.assertEqual(
             desired.summary(found, folded),
-            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0",
+            f"DEPLOY_DESIRED controller=shadow green={S2[:12]} folded=1 units=2 due=1 held=0 unknown=0 failed=0",
         )
 
     def test_dispatches_before_the_first_followed_one_are_history_and_later_ones_are_followed(self):
@@ -418,6 +420,104 @@ class Record(unittest.TestCase):
         broken = FakeApi(branch({"desired.json": state.render({"format": desired.FORMAT, "green": {}})}))
         with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_DESIRED_UNREADABLE"):
             desired.read_previous(broken, REPO)
+
+
+class Quarantine(unittest.TestCase):
+    """A release whose check failed (and whose Workers went back) is not tried again from the same commit until its
+    backoff ends; a newer desired commit, or a successful release, ends it."""
+
+    STARTED = "2026-12-15T10:17:00Z"
+
+    def previous(self, failures: dict | None = None) -> dict:
+        return {
+            "run": 500,
+            "convergence": {
+                "tasks": {"state": "due", "desired": S2, "observed": S1},
+                "todofy": {"state": "due", "desired": S1, "observed": S0},
+            },
+            **({"failures": failures} if failures is not None else {}),
+        }
+
+    def jobs_api(self, jobs: list[tuple[str, str]], status: str = "completed") -> FakeApi:
+        return FakeApi(
+            {
+                f"{BASE}/actions/runs/500": {"id": 500, "status": status, "run_started_at": self.STARTED},
+                f"{BASE}/actions/runs/500/jobs?per_page=100": {
+                    "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs]
+                },
+            }
+        )
+
+    def test_the_previous_records_run_tells_each_units_release_job(self):
+        api = self.jobs_api([("tasks deploy", "success"), ("tasks deploy / tasks production release", "failure")])
+        found = desired.last_attempts(api, REPO, self.previous(), {"tasks", "todofy"})
+        self.assertEqual(found, (500, self.STARTED, {"tasks": "failure"}))
+        self.assertEqual(desired.last_attempts(api, REPO, {}, {"tasks"}), (None, None, {}))
+        running = self.jobs_api([], status="in_progress")
+        self.assertEqual(desired.last_attempts(running, REPO, self.previous(), {"tasks"}), (None, None, {}))
+
+    def test_failures_count_per_commit_once_per_run_and_end_with_a_success(self):
+        first = desired.failures(self.previous(), 500, self.STARTED, {"tasks": "failure", "todofy": "skipped"})
+        self.assertEqual(first, {"tasks": {"source": S2, "count": 1, "at": self.STARTED, "run": 500}})
+        again = desired.failures(self.previous(first), 500, self.STARTED, {"tasks": "failure"})
+        self.assertEqual(again["tasks"]["count"], 1)
+        second = desired.failures(self.previous(first), 501, "2026-12-15T11:17:00Z", {"tasks": "timed_out"})
+        self.assertEqual(second["tasks"] | {}, {"source": S2, "count": 2, "at": "2026-12-15T11:17:00Z", "run": 501})
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "skipped"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "cancelled"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "success"}), {})
+        broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.STARTED, "run": 1}}
+        self.assertEqual(desired.failures(self.previous(broken), None, None, {}), {})
+
+    def test_a_failed_unit_waits_one_then_two_hours_and_never_more_than_a_day(self):
+        verdicts = {"tasks": {"state": "due", "desired": S2, "observed": S1}}
+        entry = {"source": S2, "count": 1, "at": "2026-12-15T10:17:00Z", "run": 500}
+        found, kept, events = desired.quarantine(
+            dict(verdicts), {"tasks": entry}, datetime(2026, 12, 15, 10, 40, tzinfo=UTC)
+        )
+        self.assertEqual(
+            found["tasks"],
+            {
+                "state": "failed",
+                "desired": S2,
+                "observed": S1,
+                "failures": 1,
+                "failed_at": "2026-12-15T10:17:00Z",
+                "retry_at": "2026-12-15T11:07:00Z",
+            },
+        )
+        self.assertEqual(kept, {"tasks": entry})
+        self.assertEqual(
+            events,
+            [f"DEPLOY_RELEASE_FAILED tasks source={S2[:12]} failures=1 retry_at=2026-12-15T11:07:00Z run=500"],
+        )
+        # The next hourly run (11:17) retries; a second failure waits two hours, the tenth a day.
+        found, _, events = desired.quarantine(
+            dict(verdicts), {"tasks": entry}, datetime(2026, 12, 15, 11, 17, tzinfo=UTC)
+        )
+        self.assertEqual(
+            (found["tasks"]["state"], events), ("due", [f"DEPLOY_RELEASE_RETRY tasks source={S2[:12]} failures=1"])
+        )
+        self.assertEqual(desired.retry_at(entry | {"count": 2}), datetime(2026, 12, 15, 12, 7, tzinfo=UTC))
+        self.assertEqual(desired.retry_at(entry | {"count": 10}), datetime(2026, 12, 16, 10, 7, tzinfo=UTC))
+
+    def test_a_newer_desired_commit_or_a_converged_unit_drops_the_failure(self):
+        entry = {"source": S2, "count": 3, "at": "2026-12-15T10:17:00Z", "run": 500}
+        for verdict in (
+            {"state": "due", "desired": S3, "observed": S1},
+            {"state": "converged", "desired": S2, "observed": S2},
+            {"state": "held", "desired": S1, "observed": S1},
+        ):
+            with self.subTest(verdict=verdict):
+                found, kept, events = desired.quarantine({"tasks": dict(verdict)}, {"tasks": entry}, NOW)
+                self.assertEqual((found["tasks"], kept, events), (verdict, {}, []))
+
+    def test_a_failed_unit_is_not_released_and_the_record_names_it(self):
+        failed = {"tasks": {"state": "failed", "desired": S2, "observed": S1, "failures": 1}}
+        record = {"controller": "on", "units": {"tasks": {"source": S2}}, "convergence": failed}
+        outputs, events = desired.release_plan(FakeApi({}), REPO, record, {"tasks"})
+        self.assertEqual((outputs["tasks_deploy"], events), ("false", []))
+        self.assertIn("failed=1", desired.summary(record | {"green": {"source": S2}}, 0))
 
 
 class ReleasePlan(unittest.TestCase):
@@ -661,12 +761,21 @@ class Main(unittest.TestCase):
             mock.patch.object(desired, "Api", return_value=api),
             mock.patch.object(state, "releases", return_value=Record.OBSERVED),
         ):
-            code = desired.main(
-                ["--publish"], {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_SHA": S0}, lambda _: b""
-            )
+            output = Path(tempfile.mkdtemp()) / "output"
+            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_SHA": S0, "GITHUB_RUN_ID": "777"}
+            code = desired.main(["--publish", "--github-output", str(output)], environ, lambda _: b"")
         self.assertEqual(code, 0)
         [tree, _, _] = api.writes
         self.assertEqual([entry["path"] for entry in tree[2]["tree"]], ["desired.json", "releases.json"])
+        record = json.loads(tree[2]["tree"][0]["content"])
+        self.assertEqual(("run" in record, record["failures"]), (False, {}))
+        self.assertIn("failed=\n", output.read_text())
+
+    def test_a_run_names_itself_only_when_it_releases(self):
+        self.assertEqual(desired.releasing_run({"tasks_deploy": "true", "todofy_deploy": "false"}, "777"), 777)
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "false", "tasks_source": "true"}, "777"))
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "true"}, ""))
+        self.assertIsNone(desired.releasing_run({"tasks_deploy": "true"}, "07"))
 
 
 if __name__ == "__main__":

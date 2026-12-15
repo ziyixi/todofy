@@ -159,6 +159,12 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 首次 main SHA 必须与安装包一致。成功结果：这次 CI 成功后的 Deploy 运行里 **VPS deploy** 显示 ready，daemon 核对两个实际 digest，Fleet 收到新鲜观测，Home 显示相同状态。
 KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：要启用时设为 true，再运行
 `-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
+
+安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
+带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 CI 的 Observer workload access job 在它选中的
+每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有
+任何步骤。
+
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
 ## 6. 登记首次 DO 身份并启用业务

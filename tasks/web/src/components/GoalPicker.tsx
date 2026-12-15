@@ -113,6 +113,7 @@ export function GoalPicker({
   }
   return (
     <div className="goal-property">
+      {/* surface: goal.picker */}
       <Popover.Root
         open={open}
         onOpenChange={(next) => {

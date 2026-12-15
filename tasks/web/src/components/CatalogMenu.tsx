@@ -78,6 +78,7 @@ export function CatalogMenu({
   );
   if (children)
     return (
+      // surface: catalog.menu
       <ContextMenu.Root>
         <ContextMenu.Trigger render={children} />
         <ContextMenu.Portal>
@@ -90,6 +91,7 @@ export function CatalogMenu({
       </ContextMenu.Root>
     );
   return (
+    // surface: catalog.menu
     <Menu.Root>
       <Menu.Trigger className="icon-button catalog-more-button" aria-label={`More actions for ${item.title}`}>
         <MoreHorizontal size={17} />

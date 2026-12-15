@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
+import { Dialog as KitDialog } from '@ziyixi/ui-kit';
 import type { Catalog, Task, TaskDraft } from '../api';
 import { api, describeError } from '../api';
 import { Dialog } from './Dialog';
@@ -621,37 +622,60 @@ function PasteConfirm({
   );
 }
 
-/** Asks before deleting; its Keep and Delete buttons carry the confirmation's keys. */
+/**
+ * Asks before deleting, as a row's Delete and the Mac do: the small confirm card with the question, the task in its
+ * body, then Cancel and Delete; the buttons carry the confirmation's keys.
+ */
 function DeleteConfirm({
+  title,
   isStep,
   busy,
+  error,
   confirmButton,
   onKeyDown,
   onKeep,
   onRemove,
 }: {
+  title: string;
   isStep: boolean;
   busy: boolean;
+  error: string;
   confirmButton: RefObject<HTMLButtonElement | null>;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onKeep: () => void;
   onRemove: () => void;
 }) {
   return (
-    <div className="delete-confirm" role="alert">
-      <p>Delete this {isStep ? 'step' : 'task and its children'}?</p>
-      <DeleteChoice
-        keep="Keep task"
-        remove="Delete task"
-        keepClass="secondary-button"
-        removeClass="danger-button"
-        disabled={busy}
-        confirmButton={confirmButton}
-        onKeyDown={onKeyDown}
-        onKeep={onKeep}
-        onRemove={onRemove}
-      />
-    </div>
+    // surface: confirm.delete-task
+    <KitDialog
+      open
+      variant="confirm"
+      hideClose
+      title={isStep ? 'Delete step?' : 'Delete task?'}
+      onClose={onKeep}
+      footer={
+        <DeleteChoice
+          keep="Cancel"
+          remove={isStep ? 'Delete step' : 'Delete task'}
+          keepClass="secondary-button"
+          removeClass="danger-button"
+          disabled={busy}
+          confirmButton={confirmButton}
+          onKeyDown={onKeyDown}
+          onKeep={onKeep}
+          onRemove={onRemove}
+        />
+      }
+    >
+      <p className="task-delete-copy">
+        “{title}”{isStep ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+      </p>
+      {error && (
+        <p role="alert" className="error-message">
+          {error}
+        </p>
+      )}
+    </KitDialog>
   );
 }
 
@@ -675,6 +699,7 @@ export function TaskDialog(props: TaskDialogProps) {
     void dialog.save(true);
   }
   return (
+    // surface: task.details, step.details, new.task
     <Dialog
       title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
       onClose={onClose}
@@ -699,7 +724,7 @@ export function TaskDialog(props: TaskDialogProps) {
         )
       }
     >
-      {error && (
+      {error && !confirmDelete && (
         <p className="error-message" role="alert">
           {error}
         </p>
@@ -717,10 +742,12 @@ export function TaskDialog(props: TaskDialogProps) {
           onAdd={() => void paste.addPasted()}
         />
       )}
-      {confirmDelete && (
+      {confirmDelete && displayTask && (
         <DeleteConfirm
+          title={displayTask.title}
           isStep={isStep}
           busy={busy}
+          error={error}
           confirmButton={confirmButton}
           onKeyDown={confirmKeys}
           onKeep={() => setConfirmDelete(false)}

@@ -116,7 +116,7 @@ def install_host(bundle: str | Path, public: dict, private: dict, cloudflared: s
     node_address.wait_cluster(profile["observer_node_key"])
     node_address.upstream_dns()
     event("cluster", "ready")
-    cluster.apply(read_json(Path(bundle) / "foundation.json"))
+    cluster.foundation(read_json(Path(bundle) / "foundation.json"))
     cluster.secrets(profile, private)
     event("state_restore", cluster.restore_state(bundle, profile["namespace"]))
     cluster.held_runtime(

@@ -142,6 +142,7 @@ export function GoalProgress({
         />
       )}
       {deleting && (
+        // surface: confirm.delete-progress
         <Dialog title="Delete progress note?" onClose={() => setDeleting(undefined)}>
           <p className="goal-muted">This removes the note and its evidence link.</p>
           {error && (
@@ -207,6 +208,7 @@ function ProgressEditor({
     }
   }
   return (
+    // surface: progress.editor
     <Dialog title={entry ? 'Edit progress' : 'Record progress'} className="goal-editor" onClose={onClose}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <label>

@@ -423,7 +423,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
       exact: true,
     })
     .click();
-  await page.getByRole('menuitem', { name: 'More dates', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More dates…', exact: true }).click();
   const contextDateInput = await describedDateInput(datePicker, 'Schedule');
   await contextDateInput.fill('2030-04-16');
   await contextDateInput.press('Enter');

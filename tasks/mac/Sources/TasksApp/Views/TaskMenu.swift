@@ -9,14 +9,16 @@ enum TaskMenu {
     static func key(_ task: TaskItem) -> String { "task-menu-\(task.id)" }
 
     static func open(_ task: TaskItem, at anchor: CGRect, quickEdit: @escaping () -> Void) {
+        // surface: task.menu
         Overlays.shared.show(key(task), at: anchor) {
-            TaskMenuPanel(task: task, quickEdit: quickEdit)
+            TaskMenuPanel(task: task, quickEdit: quickEdit).auditSurface("task.menu")
         }
     }
 
     static func confirmDelete(_ task: TaskItem, model: AppModel) {
         let step = task.kind == "step"
         // ui: task.menu/delete
+        // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
                                 message: step ? "“\(task.title)” will be deleted." : "“\(task.title)” and its subtasks will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
@@ -143,6 +145,7 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        // surface: date.panel
         overlays.replace(level: level ?? 0, key: "date-\(task.id)") {
             DatePanel(value: DateChoice(date: TaskDates.due(task)), onParsed: { result in
                 Task { await model.applyParsed(task, result) }
@@ -158,6 +161,7 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        // surface: date.panel
         overlays.replace(level: level ?? 0, key: "deadline-\(task.id)") {
             DatePanel(value: DateChoice(date: task.deadline), deadline: true) { choice, done in
                 guard done else { return }
@@ -170,6 +174,7 @@ struct TaskMenuPanel: View {
     private func openMove() {
         guard !overlays.isShowing(moveKey) else { return }
         let task = task
+        // surface: task.move
         overlays.push(moveKey, from: level ?? 0, at: overlays.rect(of: moveAnchor.view)) {
             MoveMenu(task: task)
         }
@@ -192,7 +197,7 @@ struct MoveMenu: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { choice in
-                        KitMenuRow(title: choice.title, icon: choice.icon, swatch: choice.swatch,
+                        KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.iconColor, swatch: choice.swatch,
                                    checked: choice.projectId == task.projectId && choice.sectionId == task.sectionId,
                                    indent: choice.indent) {
                             Overlays.shared.close()
@@ -214,6 +219,7 @@ struct ProjectChoice: Identifiable, Hashable {
     var title: String
     var detail = ""
     var icon = ""
+    var iconColor: Color?
     var swatch = ""
     var indent = 0
 
@@ -223,13 +229,14 @@ struct ProjectChoice: Identifiable, Hashable {
 enum ProjectChoices {
     static func list(_ catalog: Catalog, current: String) -> [ProjectChoice] {
         let inbox = catalog.projects.first(where: \.inbox)
-        var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray")]
+        var result = [ProjectChoice(projectId: inbox?.id ?? "", sectionId: "", title: "Inbox", icon: "tray", iconColor: Palette.tasksBlue)]
+        // As the web's ProjectPicker: a project is a # in its colour, a section a list in its project's colour.
         for project in catalog.projects where !project.inbox && (!project.archived || project.id == current) {
-            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title,
-                                        swatch: project.color.isEmpty ? "#a1a697" : project.color))
+            let color = project.color.isEmpty ? Palette.tasksGrey : Theme.color(hex: project.color)
+            result.append(ProjectChoice(projectId: project.id, sectionId: "", title: project.title, icon: "number", iconColor: color))
             for section in catalog.sections where section.projectId == project.id && !section.archived {
                 result.append(ProjectChoice(projectId: project.id, sectionId: section.id, title: section.title, detail: project.title,
-                                            icon: "rectangle.split.3x1", indent: 1))
+                                            icon: "list.bullet", iconColor: color, indent: 1))
             }
         }
         return result

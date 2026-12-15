@@ -139,6 +139,7 @@ function Records(props: Props & { onClose: (refocus: boolean) => void }) {
     popover.current?.focus({ preventScroll: true });
   }, []);
   return (
+    // surface: focus.entries
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A non-modal dialog closes on Escape, as the WAI-ARIA dialog pattern asks.
     <div
       ref={popover}

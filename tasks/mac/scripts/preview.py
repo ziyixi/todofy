@@ -71,7 +71,7 @@ def today_tasks() -> list[Task]:
             due_date=TODAY,
             due_datetime="2026-12-11T22:00:00Z",
             due_timezone=ZONE,
-            recurrence="FREQ=MONTHLY;INTERVAL=3",
+            recurrence="RRULE:FREQ=MONTHLY;INTERVAL=3",
             duration_minutes=90,
             label_ids=["deep"],
             child_count=3,
@@ -94,7 +94,7 @@ def today_tasks() -> list[Task]:
             due_date=TODAY,
             due_datetime="2026-12-12T02:30:00Z",
             due_timezone=ZONE,
-            recurrence="FREQ=DAILY;INTERVAL=3",
+            recurrence="RRULE:FREQ=DAILY;INTERVAL=3",
         ),
     ]
 

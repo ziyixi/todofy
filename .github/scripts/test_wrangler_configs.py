@@ -1619,9 +1619,12 @@ class Workflow(unittest.TestCase):
                 "Check that the Worker answers short links without Access",
                 "Remove the secrets file",
                 "Verify provider identities and record successful deployment",
+                "Roll the deployed Workers back after a failed check",
             ],
         )
-        for step in links[deploy + 1 :]:
+        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
+        # its condition is held by test_worker_release_workflow).
+        for step in links[deploy + 1 : -1]:
             with self.subTest(step=step["name"]):
                 self.assertFalse(
                     {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
@@ -1678,9 +1681,12 @@ class Workflow(unittest.TestCase):
                 "Check that Access answers unauthenticated requests",
                 "Remove the secrets file",
                 "Verify provider identities and record successful deployment",
+                "Roll the deployed Workers back after a failed check",
             ],
         )
-        for step in watch[deploy + 1 :]:
+        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
+        # its condition is held by test_worker_release_workflow).
+        for step in watch[deploy + 1 : -1]:
             with self.subTest(step=step["name"]):
                 self.assertFalse(
                     {"deploy", "versions upload", "versions deploy", "rollback", "secret"}

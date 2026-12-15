@@ -206,6 +206,7 @@ struct TaskListPage: View {
     private func openDisplay() {
         let overlays = Overlays.shared
         let model = model
+        // surface: view.display
         overlays.show("display", at: overlays.rect(of: displayAnchor.view)) {
             DisplayPanel(model: model)
         }
@@ -640,6 +641,7 @@ struct SelectionBar: View {
                     .buttonStyle(.kit(.quiet, small: true))
                 Button {
                     let count = model.selected.count
+                    // surface: confirm.delete-tasks
                     Overlays.shared.confirm("Delete \(count) tasks?", message: "The selected tasks and their subtasks will be deleted.",
                                             action: "Delete \(count) tasks") { Task { await model.batch(.delete) } }
                 } label: {
@@ -686,6 +688,7 @@ private struct BarMenu: View {
         Button {
             let overlays = Overlays.shared
             let items = items
+            // surface: selection.menu
             overlays.show(key, at: overlays.rect(of: anchor.view)) {
                 KitMenuPanel(width: 220) {
                     ScrollView {

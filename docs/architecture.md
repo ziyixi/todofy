@@ -163,7 +163,10 @@ routes. External tunnels/DNS and the root mailbox stay outside that scope. [Rebu
 account/OAuth/bootstrap steps from ordinary push-to-publish operation; [verification](rebuild-verification.md) marks
 existing-environment versus unperformed fresh-account/history-restore exercises.
 
-K3s workloads use independent image digests, standard manifests and namespace-scoped permissions. The observer uses
+K3s workloads use independent image digests, standard manifests and namespace-scoped permissions. A
+[workload admission policy](../platform/k3s/admission/README.md) holds every Pod and Pod template in the platform
+namespace to one least-privilege baseline (non-root, no privilege, no host namespaces, listed volumes and host files
+only), failing closed. The observer uses
 bounded read-only metadata; an in-cluster observer stopping cannot independently diagnose a lost node. Unreadable
 state remains unknown. Runtime allowlists and physical provenance remain separate from business delivery success.
 

@@ -430,6 +430,16 @@ jobs:
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
           RELEASE_PRIVATE_SOURCE: ${{ steps.private_catalog.outputs.revision }}
         run: python3 tools/cloud-release/control.py record --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source
+      # A check after a deploy failed (its identity, Access, an app probe or the provider identities) or a later deploy
+      # did: each Worker this release deployed goes back to the version it served before, the last deployed first, and
+      # is read until that version serves 100% (tools/cloud-release/worker_rollback.py; a Worker whose D1 tables this
+      # release migrated is fixed forward). The job stays failed and writes no receipt, so the Worker stays due.
+      - name: Roll the deployed Workers back after a failed check
+        if: failure() && steps.preflight.outputs.required == 'true'
+        working-directory: .
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: python3 tools/cloud-release/worker_rollback.py rollback --ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source
       - name: Remove the generated private registration
         if: always() && inputs.app == 'dashboard'
         run: rm -f "$RUNNER_TEMP/private-catalog.json" "$RUNNER_TEMP/ops-policy.json"

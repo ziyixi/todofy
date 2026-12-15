@@ -282,6 +282,7 @@ struct MailPage: View {
 
     private func openCategories() {
         let overlays = Overlays.shared
+        // surface: mail.categories
         overlays.show("mail-categories", at: overlays.rect(of: settingsAnchor.view)) {
             MailCategoriesPanel(categories: categories) { saved in
                 categories = saved
@@ -293,6 +294,7 @@ struct MailPage: View {
 
     private func confirmDelete(_ ids: [String]) {
         guard !ids.isEmpty else { return }
+        // surface: confirm.delete-mail
         Overlays.shared.confirm(ids.count == 1 ? "Delete email?" : "Delete \(ids.count) emails?",
                                 message: "This removes the mail and its summary. Existing tasks stay.",
                                 action: "Delete") {

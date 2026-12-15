@@ -1,27 +1,27 @@
 {
-  "catalog": {"web": "c5b4418046fa8754", "mac": "cb0544a4b0ecfeec"},
+  "catalog": {"web": "8fc5cffb42a085dd", "mac": "a3802a795be0ba54"},
 
-  "date.panel": {"web": "4cd9bb9bf9fe7a7c", "mac": "c80b10c555553ec9", "one_sided": "web: web's date field takes an optional heading icon for a step's property row; the Mac draws that row with PropertyRow in task.details"},
+  "date.panel": {"web": "1d1bb634401c8d95", "mac": "c70424059f1bfd50", "one_sided": "mac: Mac catches up with the web: the field always has a chevron and dark Add date, the shortcuts carry no check, No date is an x"},
 
-  "focus": {"web": "0f07e9ec1beff8f3", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
+  "focus": {"web": "252f8a24aac73888", "mac": "49255c83449f880b", "one_sided": "web: a surface marker only: focus.entries is a Mac todo in fixtures/surfaces.json"},
 
-  "goals": {"web": "6c0a2ed6febd3f7b", "mac": "5afd6d80bd21a4ea"},
+  "goals": {"web": "7efc726ebca79d42", "mac": "ce27963805a2689b"},
 
   "gtd": {"web": "0936b27de4940a03", "mac": "a826e6e3dfe58a5a"},
 
-  "kit": {"web": "61ae515b4545acc8", "mac": "8b95f039bb35bf49"},
+  "kit": {"web": "61ae515b4545acc8", "mac": "d12496b061b7af15", "one_sided": "mac: Mac catches up with the web: a select in the details right column is a full-width 15 pt trigger with its chevron at the far end"},
 
-  "lists": {"web": "c97d5233c3c7fe38", "mac": "bfb9c320085f08b0"},
+  "lists": {"web": "e8a0dbcaf41673ac", "mac": "c07eb7a24aed6e25"},
 
-  "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
+  "mail": {"web": "fb86754ae9129a7d", "mac": "887485a1cff8e97a"},
 
-  "plan": {"web": "d2392a3fe20b26a7", "mac": "33dbb1f7cdd67bf3"},
+  "plan": {"web": "d2392a3fe20b26a7", "mac": "d1c1b8697fd57ddf", "one_sided": "mac: surface markers only: the Mac's Plan menus are web todos in fixtures/surfaces.json"},
 
-  "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
+  "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
-  "shell": {"web": "e0e4942ac1d5b268", "mac": "197f9faaf7976f65", "one_sided": "mac: the Mac frames a step's details at their content height here; the web does the same in task-dialog.css (task.details)"},
+  "shell": {"web": "b97874b4d0a48695", "mac": "4a7bdcec28fe81f0"},
 
-  "task.details": {"web": "374ffc7b82f92a6f", "mac": "2885452c36f2bc9f"},
+  "task.details": {"web": "5346db402ec3c110", "mac": "197e27df004376f5"},
 
-  "task.menu": {"web": "ec891a00242df8da", "mac": "010389f09ed5ba46", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"}
+  "task.menu": {"web": "40ca2865a0324c8d", "mac": "95037cdcaff2673f", "one_sided": "mac: Mac catches up with the web: projects are a # in their colour and sections a list, as in the web ProjectPicker"}
 }
