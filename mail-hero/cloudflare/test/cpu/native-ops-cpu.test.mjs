@@ -27,6 +27,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assertBelow,
   COLD_ISOLATES,
   CPU_TEST_TIMEOUT_MS,
   FREE_CPU_MS,
@@ -144,14 +145,11 @@ test(
     assert.equal(reference.size, 9);
     for (const { label, first, median } of reference.values()) {
       if (label === COLD_LABEL) {
-        assert.ok(
-          first < COLD_BOUND_MS,
-          `${label}, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
-        );
+        assertBelow(`${label}, the median of ${COLD_ISOLATES} isolates`, first, COLD_BOUND_MS);
         continue;
       }
-      assert.ok(first < FIRST_BOUND_MS, `${label}: first run ${first.toFixed(2)} reference ms`);
-      assert.ok(median < WARM_BOUND_MS, `${label}: warm median ${median.toFixed(2)} reference ms`);
+      assertBelow(`${label}: first run`, first, FIRST_BOUND_MS);
+      assertBelow(`${label}: warm median`, median, WARM_BOUND_MS);
     }
   },
 );

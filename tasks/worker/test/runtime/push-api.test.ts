@@ -71,6 +71,39 @@ test('the settings start at their defaults with a stable key, and take masked va
   });
 });
 
+test('two settings changes at once both stay', async () => {
+  const update = (mask: string, body: Record<string, unknown>) =>
+    harness.mutate('PATCH', `/api/tasks/v1/reminderSettings?update_mask=${mask}`, {
+      name: 'reminderSettings',
+      ...body,
+    });
+  // Wire JSON leaves out false and 0, so read each field with its default.
+  const read = async () => {
+    const body = (await (await harness.fetch('/api/tasks/v1/reminderSettings')).json()) as Record<string, unknown>;
+    return {
+      timed: body.timed === true,
+      dailySummary: body.daily_summary === true,
+      summaryHour: Number(body.summary_hour ?? 0),
+      lead: Number(body.timed_lead_minutes ?? 0),
+    };
+  };
+  const before = await read();
+  const hour = before.summaryHour === 6 ? 8 : 6;
+  // The web dialog saves each change as it is made, so a time and a switch can be in flight together.
+  const answers = await Promise.all([
+    update('summary_hour', { summary_hour: hour }),
+    update('daily_summary', { daily_summary: !before.dailySummary }),
+    update('timed', { timed: !before.timed }),
+  ]);
+  expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200]);
+  expect(await read()).toEqual({
+    timed: !before.timed,
+    dailySummary: !before.dailySummary,
+    summaryHour: hour,
+    lead: before.lead,
+  });
+});
+
 test('a device is saved once per endpoint, never answers its subscription, and takes a test push', async () => {
   const endpoint = 'https://web.push.apple.com/QSyntheticPhone';
   const created = await device(endpoint);

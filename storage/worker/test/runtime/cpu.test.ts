@@ -12,6 +12,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  assertBelow,
   COLD_ISOLATES,
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
@@ -196,11 +197,10 @@ describe('CPU of the Alarm jobs and the requests this release adds', () => {
         `cpu bounds (reference ms): an Alarm job < ${ALARM_JOB_BOUND_MS.toFixed(0)}; a request first < ${REQUEST_COLD_BOUND_MS.toFixed(2)}, median < ${REQUEST_BOUND_MS.toFixed(2)}`,
       );
       for (const { label, first, median } of reference.values()) {
-        if (label === RESTORE || label === BACKUP || label === CLEANUP)
-          expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
+        if (label === RESTORE || label === BACKUP || label === CLEANUP) assertBelow(label, first, ALARM_JOB_BOUND_MS);
         else {
-          expect(first, `${label}: first run`).toBeLessThan(REQUEST_COLD_BOUND_MS);
-          expect(median, `${label}: warm median`).toBeLessThan(REQUEST_BOUND_MS);
+          assertBelow(`${label}: first run`, first, REQUEST_COLD_BOUND_MS);
+          assertBelow(`${label}: warm median`, median, REQUEST_BOUND_MS);
         }
       }
       expect(reference.size).toBe(6);

@@ -38,6 +38,11 @@ class BazelCI(unittest.TestCase):
             self.jobs["checks"]["strategy"]["matrix"],
             "${{ fromJSON(needs.changes.outputs.matrix) }}",
         )
+        # A branch run's checks hold at most 5 of the account's 20 runners, so main's jobs find one sooner; main runs
+        # every group at once.
+        self.assertEqual(
+            self.jobs["checks"]["strategy"]["max-parallel"], "${{ github.ref == 'refs/heads/main' && 20 || 5 }}"
+        )
         scripts = "\n".join(step.get("run", "") for step in self.jobs["changes"]["steps"])
         self.assertIn("tools/bazel/ci/plan.py", scripts)
         self.assertIn('--base "$BASE"', scripts)
@@ -266,6 +271,84 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
 
+    def test_a_newer_branch_push_never_waits_for_an_older_run_and_cancels_it(self):
+        """Main keeps one group; a branch run's group is its commit, so a run cancelled by its group, whose always()
+        gate waits for a runner, never holds up the next push. The next push's supersede job force-cancels the
+        branch's older unfinished push runs (their gates end cancelled, not skipped) without running repository code,
+        and nothing ever waits for it or fails because of it."""
+        group = self.workflow["concurrency"]["group"]
+        cancel = self.workflow["concurrency"]["cancel-in-progress"]
+        main = {"github.ref": "refs/heads/main", "github.sha": "a" * 40}
+        branch = {"github.ref": "refs/heads/claude/x", "github.sha": "b" * 40}
+        self.assertEqual(evaluate(group, main, strict=True), "ci-refs/heads/main")
+        self.assertEqual(evaluate(group, branch, strict=True), "ci-refs/heads/claude/x-" + "b" * 40)
+        self.assertIs(evaluate(cancel, main, strict=True), False)
+        self.assertIs(evaluate(cancel, branch, strict=True), True)
+
+        job = self.jobs["supersede"]
+        self.assertEqual(job["permissions"], {"actions": "write"})
+        self.assertNotIn("uses", json.dumps(job["steps"]))
+        for event, ref, runs in (
+            ("push", "refs/heads/claude/x", True),
+            ("push", "refs/heads/main", False),
+            ("workflow_dispatch", "refs/heads/claude/x", False),
+        ):
+            context = {"github.event_name": event, "github.ref": ref}
+            self.assertIs(evaluate(job["if"], context, strict=True), runs, (event, ref))
+        self.assertFalse([name for name, other in self.jobs.items() if "supersede" in other.get("needs", [])])
+
+        (step,) = job["steps"]
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "gh"
+            calls = Path(directory) / "calls"
+            fake.write_text(
+                "#!/bin/bash\n"
+                f'echo "$*" >> {calls}\n'
+                'case "$*" in\n'
+                '  *"/workflows/ci.yml/runs"*) [ -n "$FAIL_LIST" ] && exit 1; printf "11\\n12\\n" ;;\n'
+                '  *"/runs/12/force-cancel"*) exit 1 ;;\n'
+                "esac\n"
+            )
+            fake.chmod(0o755)
+
+            def supersede(**extra):
+                calls.write_text("")
+                environment = {
+                    **os.environ,
+                    "PATH": f"{directory}:{os.environ['PATH']}",
+                    "GITHUB_REPOSITORY": "owner/repo",
+                    "RUNNER_TEMP": directory,
+                    "BRANCH": "claude/x",
+                    "RUN_NUMBER": "40",
+                    **extra,
+                }
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return result, calls.read_text().splitlines()
+
+            result, made = supersede()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("-f branch=claude/x -f event=push -F per_page=100", made[0])
+            self.assertIn('select(.status != "completed" and .run_number < 40)', made[0])
+            self.assertEqual(
+                made[1:],
+                [
+                    "api -X POST repos/owner/repo/actions/runs/11/force-cancel --silent",
+                    "api -X POST repos/owner/repo/actions/runs/12/force-cancel --silent",
+                ],
+            )
+            self.assertIn("Cancelled the superseded run 11", result.stdout)
+            self.assertIn("The run 12 was not cancelled", result.stdout)
+            result, made = supersede(FAIL_LIST="1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(made), 1)
+            self.assertIn("::warning::", result.stdout)
+
     def run_gate(self, **overrides):
         environment = {
             **os.environ,
@@ -286,13 +369,13 @@ class BazelCI(unittest.TestCase):
         return subprocess.run(["bash", "-e", "-c", script], env=environment, check=False).returncode
 
     def test_the_gate_requires_the_reused_run_and_still_every_selected_producer(self):
-        """Full or partial reuse leaves the checks and archives that run proved unselected here, so the gate also
-        requires its run ID; every producer main still selects (main_always or remaining checks, rebuilt artifacts,
-        the private check) must still succeed, and any other scope, empty included, fails closed."""
+        """Full, partial or merged reuse leaves the checks and archives that run proved unselected here, so the gate
+        also requires its run ID; every producer main still selects (main_always or remaining checks, rebuilt
+        artifacts, the private check) must still succeed, and any other scope, empty included, fails closed."""
         gate = self.jobs["gate"]["steps"][0]
         self.assertEqual(gate["env"]["REUSE_SCOPE"], "${{ needs.changes.outputs.reuse_scope }}")
         self.assertEqual(gate["env"]["REUSE_RUN"], "${{ needs.changes.outputs.reuse_run_id }}")
-        for scope in ("none", "full", "partial"):
+        for scope in ("none", "full", "partial", "merged"):
             with self.subTest(scope=scope):
                 run = "" if scope == "none" else "41234"
                 self.assertEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run), 0)
@@ -321,7 +404,7 @@ class BazelCI(unittest.TestCase):
                         )
                 for upstream in ("CHANGES", "PRIVATE_PREP"):
                     self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{upstream: "failure"}), 0)
-        for scope in ("full", "partial"):
+        for scope in ("full", "partial", "merged"):
             with self.subTest(scope=scope, run="missing"):
                 self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=""), 0)
                 self.assertNotEqual(
@@ -399,7 +482,7 @@ class BazelCI(unittest.TestCase):
             'attr(tags, "release:", //...)',
         ]
         # The repository cache was restored exactly (see the cache-miss test below).
-        for scope in ("none", "full", "partial"):
+        for scope in ("none", "full", "partial", "merged"):
             with self.subTest(scope=scope):
                 result, arguments, runner_temp = self.run_with_stub_python(
                     script,
@@ -412,18 +495,18 @@ class BazelCI(unittest.TestCase):
                     },
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                verified = (
-                    []
-                    if scope == "none"
-                    else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope]
-                )
+                verified = {
+                    "none": [],
+                    # Merged scope's heads, each with its run and plan, are in the same file.
+                    "merged": ["--merged-plans", runner_temp + "/verified-plan.json"],
+                }.get(scope, ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope])
                 self.assertEqual(arguments, plain + verified)
         # A dispatch is never a main push: its scope is none and its arguments are unchanged.
         result, arguments, _ = self.run_with_stub_python(
             script, {"BASE": base, "REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}
         )
         self.assertEqual(arguments, [*plain, "--app", "tasks"])
-        for scope in ("", "FULL", "sha", "full; true"):
+        for scope in ("", "FULL", "sha", "full; true", "MERGED", "merged "):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
                     script, {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
@@ -431,6 +514,46 @@ class BazelCI(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(arguments)
                 self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
+
+    def test_a_branch_push_with_a_verified_ancestor_plans_incrementally(self):
+        """The baseline step names a branch push's nearest green branch commit; plan.py then runs only the leaves
+        also affected since it. A dispatch (--app), a resumed release or a main scope never pass it."""
+        step, script = self.step_script("Select affected checks and release targets")
+        self.assertEqual(step["env"]["VERIFIED_ANCESTOR"], "${{ steps.baseline.outputs.verified_ancestor }}")
+        base, ancestor = "b" * 40, "a" * 40
+        plain = [
+            "tools/bazel/ci/plan.py",
+            "--base",
+            base,
+            "--output",
+            "bazel-plan.json",
+            "--release-input-query",
+            'attr(tags, "release:", //...)',
+        ]
+        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true", "VERIFIED_ANCESTOR": ancestor}
+        cases = {
+            "branch push": (
+                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false"},
+                ["--verified-ancestor", ancestor],
+            ),
+            "no ancestor": (
+                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "false", "VERIFIED_ANCESTOR": ""},
+                [],
+            ),
+            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}, ["--app", "tasks"]),
+            "resume": ({"REUSE_SCOPE": "none", "RELEASE_APP": "", "RESUME": "true"}, ["--resume-vps-release"]),
+        }
+        for name, (environment, extra) in cases.items():
+            with self.subTest(case=name):
+                result, arguments, _ = self.run_with_stub_python(script, {**common, **environment})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(arguments, plain + extra)
+        result, arguments, runner_temp = self.run_with_stub_python(
+            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": "", "RESUME": "false"}
+        )
+        self.assertEqual(
+            arguments, [*plain, "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "partial"]
+        )
 
     def test_a_repository_cache_miss_plans_a_full_decision_as_partial_so_the_saved_cache_is_complete(self):
         """Main saves the shared repository cache only when its exact (lockfile) key missed, and full scope analyzes
@@ -454,6 +577,20 @@ class BazelCI(unittest.TestCase):
         step, script = self.step_script("Select affected checks and release targets")
         self.assertLess(steps.index(restore), steps.index(step))
         self.assertLess(steps.index(step), steps.index(save))
+        # The saving push drops the extracted copies before any Bazel command and keeps only the archives it read.
+        start = next(item for item in steps if item.get("name") == "Start the repository cache from its archives")
+        prune = next(item for item in steps if item.get("name") == "Keep only the archives this run read")
+        self.assertEqual(steps.index(start), steps.index(restore) + 1)
+        self.assertEqual(steps.index(prune), steps.index(save) - 1)
+        stamp = '--cache ~/.cache/personal-cloud-bazel/repository --stamp "$RUNNER_TEMP/repository-cache-start"'
+        for item, command in ((start, "start"), (prune, "prune")):
+            with self.subTest(step=item["name"]):
+                self.assertEqual(item["if"], save["if"])
+                self.assertEqual(item["run"], f"python3 tools/bazel/ci/repository_cache.py {command} {stamp}")
+        self.assertFalse(
+            [item for item in steps[: steps.index(start)] if "bazel " in item.get("run", "")],
+            "a Bazel command before the start would read extracted copies and leave archives unrefreshed",
+        )
         self.assertEqual(step["env"]["REPOSITORY_CACHE_HIT"], "${{ steps.repository-cache.outputs.cache-hit }}")
         base = "b" * 40
         plain = [
@@ -467,17 +604,19 @@ class BazelCI(unittest.TestCase):
         ]
         # A restore-key match is "false"; a complete miss leaves the output empty or unset.
         for hit in ("false", "", None):
-            for scope, planned in (("full", "partial"), ("partial", "partial"), ("none", None)):
+            for scope, planned in (("full", "partial"), ("partial", "partial"), ("merged", "merged"), ("none", None)):
                 with self.subTest(hit=hit, scope=scope):
                     environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
                     if hit is not None:
                         environment["REPOSITORY_CACHE_HIT"] = hit
                     result, arguments, runner_temp = self.run_with_stub_python(script, environment)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    verified = (
-                        []
-                        if planned is None
-                        else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    verified = {
+                        None: [],
+                        # Merged scope plans with Target Determinator anyway, so a cache miss changes nothing.
+                        "merged": ["--merged-plans", runner_temp + "/verified-plan.json"],
+                    }.get(
+                        planned, ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
                     )
                     self.assertEqual(arguments, plain + verified)
                     self.assertEqual("REUSE_FULL_PLANS_PARTIAL" in result.stdout, scope == "full")
@@ -625,9 +764,14 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         for step in steps[: steps.index(baseline) + 1]:
             self.assertNotIn("setup-bazel", step.get("uses", ""))
             self.assertNotRegex(step.get("run", ""), r"(^|[\s;&|(])bazel\s")
-        # Exactly these steps carry the condition, and only it; the save adds it to its own.
+        # Exactly these steps carry the condition, and only it; the save (with its start and prune steps) adds it
+        # to its own.
+        start = by("name", "Start the repository cache from its archives")
+        prune = by("name", "Keep only the archives this run read")
         conditioned = {steps.index(step) for step in steps if "fast_lane" in step.get("if", "")}
-        self.assertEqual(conditioned, {steps.index(step) for step in (setup, install, restore, save)})
+        self.assertEqual(conditioned, {steps.index(step) for step in (setup, install, restore, start, prune, save)})
+        self.assertEqual(start["if"], save["if"])
+        self.assertEqual(prune["if"], save["if"])
         for step in (setup, install, restore):
             self.assertEqual(step["if"], self.FAST_LANE_SKIP)
         self.assertEqual(
@@ -658,7 +802,8 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             with self.subTest(context=context):
                 for step in (setup, install, restore):
                     self.assertEqual(self.condition(step["if"], context), not skipped)
-                self.assertEqual(self.condition(save["if"], context), saved)
+                for step in (start, prune, save):
+                    self.assertEqual(self.condition(step["if"], context), saved)
                 self.assertTrue(self.condition(probe["if"], context) == (context["github.ref"] == "refs/heads/main"))
         # The output keeps the other names; it is read only inside Changes (the plan step and the conditions above).
         self.assertEqual(changes["outputs"]["fast_lane"], "${{ steps.baseline.outputs.fast_lane }}")
@@ -673,7 +818,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             sorted(readers),
             sorted(
                 [
-                    *((steps.index(step), "if") for step in (setup, install, restore, save)),
+                    *((steps.index(step), "if") for step in (setup, install, restore, start, prune, save)),
                     (steps.index(plan_step), "env"),
                 ]
             ),
@@ -730,7 +875,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 )
                 self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
         # The fast lane is full scope only; anything else stops before plan.py.
-        for scope in ("none", "partial", "", "FULL"):
+        for scope in ("none", "partial", "merged", "", "FULL"):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
                     script,
@@ -1261,12 +1406,17 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertEqual(sorted(kept), ["bazel.log"])
                     self.assertIn("synthetic private test log", kept["bazel.log"], "failing output is missing")
                     continue
-                self.assertEqual(kept, {}, "a passing step kept output")
+                # The flaky test's failed attempt left its log, which a passing step never prints but keeps, alone,
+                # for the sealed output, so the flake can be found.
+                self.assertEqual(len(list((temporary / "bazel-out").rglob("test_attempts/attempt_1.log"))), 1)
+                self.assertEqual(sorted(kept), ["attempts.log"], "a passing step kept more than retried attempts")
+                self.assertIn("test_attempts/attempt_1.log <==", kept["attempts.log"])
+                self.assertIn("synthetic earlier attempt log", kept["attempts.log"])
+                self.assertNotIn("synthetic final test log", kept["attempts.log"], "a passing test's log was kept")
+                self.assertIn("::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT\n", result.stdout)
                 self.assertNotIn("synthetic/shard", combined, "a private label reached a passing log")
                 self.assertNotIn("private//", combined, "a private label reached a passing log")
                 self.assertEqual([call[0] for call in calls], ["info", "test"])
-                # The flaky test's failed attempt left its log, which a passing step never prints.
-                self.assertEqual(len(list((temporary / "bazel-out").rglob("test_attempts/attempt_1.log"))), 1)
                 self.assertIn(
                     "PRIVATE_TEST_COUNTS targets=2 passed=1 flaky=1 failed=0 timeout=0 other=0 retried=1\n",
                     result.stdout,
@@ -1298,7 +1448,7 @@ exec "$SYNTHETIC_GIT" "$@"
             ]
             self.assertEqual(len(definitions[0]), 1, prefix)
             self.assertEqual(definitions[0], definitions[1], prefix)
-        for function in ("left", "attempt_logs", "failed"):
+        for function in ("left", "attempt_logs", "failed", "retried"):
             self.assertEqual(self.shell_function(scripts[0], function), self.shell_function(scripts[1], function))
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         self.assertNotIn('cat "$RUNNER_TEMP/private', text)
@@ -2497,7 +2647,9 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_failing_private_jobs_upload_only_their_sealed_output(self):
         """A failing plan or shard job seals what its steps kept, after every step that keeps output, with keys from
         the private checkout's tree id, and uploads only the sealed file, kept 3 days, under a name unique to the job,
-        shard and attempt. The kept directory never outlives the step, and the log shows only a fixed line or code."""
+        shard and attempt. So does a passing one whose test step kept a retried test's failed attempts (the seal does
+        nothing when nothing was kept, and a cancelled job seals nothing). The kept directory never outlives the step,
+        and the log shows only a fixed line or code."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         revision = hashlib.sha1(b"synthetic private commit").hexdigest()
         for job in ("plan", "shards"):
@@ -2507,11 +2659,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 seal = names.index(self.SEAL_STEP)
                 keeping = [index for index, step in enumerate(steps) if "private-failure-logs" in step.get("run", "")]
                 self.assertEqual(max(keeping), seal, "a step keeps output after the seal")
-                self.assertEqual(steps[seal]["if"], "failure()")
+                self.assertEqual(steps[seal]["if"], "success() || failure()")
                 self.assertEqual(steps[seal]["env"], {"PRIVATE_REVISION": "${{ inputs.revision }}"})
                 upload = steps[seal + 1]
                 self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
-                self.assertEqual(upload["if"], "failure()")
+                self.assertEqual(upload["if"], "success() || failure()")
                 self.assertEqual(
                     upload["with"],
                     {
@@ -2806,14 +2958,29 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
                 self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
                 self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
-        private_actions = "${{ runner.temp }}/private-bazel-actions"
+        # An entry's version includes its path, so a private restore names main's save path (another one never
+        # matched: every private restore missed) and then moves the outputs to its ephemeral directory.
+        private_jobs = {
+            "private-plan": workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"],
+            "private-shards": workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["shards"],
+        }
         for job in ("private-plan", "private-shards"):
-            private = restore(job, private_actions)
+            private = restore(job, actions)
             for family in ("node", "python", "workerd"):
                 with self.subTest(consumer=job, family=family):
                     published = render(producer["key"], sha="previous", family=family, week="2026-W48")
                     self.assertIsNotNone(first_match(private, published))
                     self.assertIsNone(first_match(private, published, runner="macOS"))
+            job_steps = private_jobs[job]["steps"]
+            index = next(i for i, step in enumerate(job_steps) if step.get("id") == "action-cache")
+            move = job_steps[index + 1]
+            with self.subTest(consumer=job, step="move"):
+                self.assertEqual(move["name"], "Move the restored action cache to the ephemeral directory")
+                self.assertEqual(move.get("if"), job_steps[index].get("if"))
+                self.assertIn(
+                    'mv "$HOME/.cache/personal-cloud-bazel/actions" "$RUNNER_TEMP/private-bazel-actions"',
+                    move["run"],
+                )
 
     def test_private_selection_uses_the_pinned_entry_point_and_only_returns_a_boolean(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")

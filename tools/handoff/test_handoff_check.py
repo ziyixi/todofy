@@ -164,9 +164,9 @@ class HandoffCheck(unittest.TestCase):
             self.assertEqual(handoff_check.main(["--repo", str(self.tree.root)]), 1)
 
     def test_root_rules_are_enforced(self):
-        # The public root's R1/R2 are errors; the private submodule's root keeps its own switch, still advisory.
+        # Both roots' R1/R2 are errors: the public root's switch and the private submodule's own.
         self.assertTrue(handoff_check.ROOT_RULES_ENFORCED is True, "the public root rules are not enforced")
-        self.assertTrue(handoff_check.PRIVATE_ROOT_RULES_ENFORCED is False, "the private root rules were flipped too")
+        self.assertTrue(handoff_check.PRIVATE_ROOT_RULES_ENFORCED is True, "the private root rules are not enforced")
         self.tree.write("HANDOFF.md", ROOT + "x" * handoff_check.ROOT_MAX_BYTES)
 
         def run(*extra: str) -> tuple[int, str]:
@@ -175,15 +175,12 @@ class HandoffCheck(unittest.TestCase):
                 status = handoff_check.main(["--repo", str(self.tree.root), *extra])
             return status, output.getvalue()
 
-        status, printed = run()
-        self.assertEqual(status, 1, "an oversized public root did not fail")
-        self.assertTrue("error: HANDOFF.md: R1" in printed, "the public root's R1 is not an error")
-        self.assertTrue("handoff check: 1 files, 1 errors, 0 warnings" in printed, "unexpected public summary")
-        status, printed = run("--profile", "private")
-        self.assertEqual(status, 0, "an oversized private root failed")
-        self.assertTrue("warning: HANDOFF.md: R1" in printed, "the private root's R1 is not a warning")
-        self.assertTrue("error:" not in printed, "the private profile reported an error")
-        self.assertTrue("handoff check: 1 files, 0 errors, 1 warnings" in printed, "unexpected private summary")
+        for extra in ((), ("--profile", "private")):
+            with self.subTest(profile=extra or "public"):
+                status, printed = run(*extra)
+                self.assertEqual(status, 1, "an oversized root did not fail")
+                self.assertTrue("error: HANDOFF.md: R1" in printed, "the root's R1 is not an error")
+                self.assertTrue("handoff check: 1 files, 1 errors, 0 warnings" in printed, "unexpected summary")
 
     def test_root_privacy_is_enforced_now(self):
         self.tree.write("HANDOFF.md", ROOT + "See https://github.com/example/repo/actions/runs/123.\n")
