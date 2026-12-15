@@ -5,8 +5,10 @@ The freshly installed host is first reshaped into one installed before the slots
 marker, the upgrade helper and its control directory go, and the bundle's single `cloudflared-platform.service` runs
 the compatibility copy, with a placeholder as its process (a synthetic token opens no tunnel). Slot `a` runs a mock
 connector instead of the pinned build (a drill drop-in), so its health check answers as the drill chooses
-(mock_connector). Each failing run must put back every file it watches and every connector unit's state
-(`rolled_back`), and its progress lines must show where it failed:
+(mock_connector). Every run also installs the host agent's files before it moves the connector (the agent, its trust
+policy, its units, `installed.json` and its directories; never enabling a unit). Each failing run must put back every
+file it watches, the agent's among them, and every connector unit's state (`rolled_back`), and its progress lines must
+show where it failed:
 
 1. a mock that never reports ready fails slot `a`'s first health check, while the single unit still runs;
 2. one that stops reporting ready once the active-slot marker names `a` fails the check of the slot alone, after the
@@ -17,10 +19,11 @@ connector instead of the pinned build (a drill drop-in), so its health check ans
    the connector converged, since a restarting slot is not `active`: the rollback puts that file back before it starts
    the unit.
 
-Then, with a healthy mock, converge must move the connector to slot `a`, new connection first, and retire the single
-unit (`converged`). K3s then restarts once, and converge.py's own reading of K3s's systemd run (converge.k3s_run, on
-which its rollback decides whether to restart K3s) must name an invocation that a `daemon-reload` keeps and the restart
-replaces. A second converge must change nothing (`already_converged`).
+Then, with a healthy mock, converge must move the connector to slot `a`, new connection first, retire the single
+unit and leave the agent's files installed, no unit of it enabled (`converged`; host_agent_drill.py checks them). K3s
+then restarts once, and converge.py's own reading of K3s's systemd run (converge.k3s_run, on which its rollback
+decides whether to restart K3s) must name an invocation that a `daemon-reload` keeps and the restart replaces. A
+second converge must change nothing (`already_converged`).
 
 K3s and the connector already run the bundle's pins here, so the drill moves the layout only; the unit tests
 (tools/vps-bootstrap/tests/test_converge.py) cover replacing the binaries, K3s's rollback and the observer profile's.
@@ -69,6 +72,12 @@ WATCHED = (
     STATE,
     Path("/var/lib/personal-cloud/host.lock"),
 )
+# The host agent the converge installs (converge_agent.AGENT_FILES: the agent and its policy under BASE, its units,
+# installed.json under its directories, converge_agent.LAYOUT) and the links `systemctl enable` would write for its
+# units: the converge installs files only, and only the arm enables the units.
+AGENT_CONTROL = Path("/var/lib/personal-cloud/host-converge")
+AGENT_UNITS = ("host-converge.path", "host-converge.service", "host-converge-recover.service")
+AGENT_ENABLED = ("host-converge.path", "host-converge-recover.service")
 LEGACY_DROP_IN = SYSTEMD / (LEGACY + ".d") / "clean-host-drill.conf"
 LEGACY_DROP_IN_TEXT = """# Clean-host drill only: a synthetic token opens no tunnel, so the unit runs a placeholder.
 [Service]
@@ -176,10 +185,11 @@ HTTPServer((host, int(port)), Handler).serve_forever()
 
 
 def watched() -> list[Path]:
-    """Every path converge.py may change, as files or under a directory (test_drill checks it against converge.py), and
-    the links enabling the connector units."""
-    links = (WANTS / unit for unit in UNITS)
-    return [BASE, CONTROL, SYSTEMD / LEGACY, *(SYSTEMD / name for name in SLOT_UNITS), *WATCHED, *links]
+    """Every path converge.py may change, as files or under a directory (test_drill checks it against converge.py and
+    converge_agent.py), and the links enabling the connector units and the agent's."""
+    links = (WANTS / unit for unit in (*UNITS, *AGENT_ENABLED))
+    agent = (AGENT_CONTROL, *(SYSTEMD / name for name in AGENT_UNITS))
+    return [BASE, CONTROL, SYSTEMD / LEGACY, *(SYSTEMD / name for name in SLOT_UNITS), *WATCHED, *agent, *links]
 
 
 def fingerprint(paths: Iterable[Path], state: Callable[[str], str]) -> dict[str, object]:

@@ -22,10 +22,24 @@ py_library(
 )
 
 py_library(
+    name = "bundle_fetch",
+    srcs = ["bundle_fetch.py"],
+    imports = ["../.."],
+    deps = [
+        ":host_files",
+        ":package",
+        "@python_deps//httpx",
+    ],
+)
+
+py_library(
     name = "connector",
     srcs = ["connector.py"],
     imports = ["../.."],
-    deps = [":package"],
+    deps = [
+        ":host_files",
+        ":package",
+    ],
 )
 
 py_library(
@@ -35,6 +49,7 @@ py_library(
     deps = [
         ":admission",
         ":connector",
+        ":host_store",
         ":intent",
         ":kubernetes",
         ":package",
@@ -44,6 +59,51 @@ py_library(
         "//platform/src/personal_cloud/status_daemon:adapters",
         "//proto:python_runtime",
         "//proto/common/errors/v1:python",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
+py_library(
+    name = "host_converge",
+    srcs = ["host_converge.py"],
+    imports = ["../.."],
+    deps = [
+        ":admission",
+        ":bundle_fetch",
+        ":connector",
+        ":host_files",
+        ":host_protocol",
+        ":host_store",
+        ":package",
+        "//proto:python_runtime",
+        "//proto/common/errors/v1:python",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
+py_library(
+    name = "host_files",
+    srcs = ["host_files.py"],
+    imports = ["../.."],
+    deps = [":package"],
+)
+
+py_library(
+    name = "host_protocol",
+    srcs = ["host_protocol.py"],
+    imports = ["../.."],
+    deps = [":package"],
+)
+
+py_library(
+    name = "host_store",
+    srcs = ["host_store.py"],
+    imports = ["../.."],
+    deps = [
+        ":host_protocol",
+        ":package",
+        ":store",
+        "//proto:python_runtime",
         "//proto/platform/runtime/v1:python",
     ],
 )
@@ -117,8 +177,11 @@ py_library(
     imports = ["../.."],
     deps = [
         ":admission",
+        ":bundle_fetch",
         ":connector",
         ":controller",
+        ":host_converge",
+        ":host_store",
         ":intent",
         ":kubernetes",
         ":package",
@@ -160,8 +223,13 @@ py_library(
     name = "library",
     deps = [
         ":admission",
+        ":bundle_fetch",
         ":connector",
         ":controller",
+        ":host_converge",
+        ":host_files",
+        ":host_protocol",
+        ":host_store",
         ":intent",
         ":kubernetes",
         ":ops_commands",

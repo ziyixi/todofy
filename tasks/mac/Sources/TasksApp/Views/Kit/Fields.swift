@@ -156,6 +156,8 @@ struct KitSelect<Value: Hashable>: View {
     var valueColor: Color?
     /// A trigger of the details' right column: full width, 15 pt, its chevron at the far end.
     var column = false
+    /// The web Select's size s: 26 tall, 12 pt, a 7 pt corner.
+    var small = false
     @Environment(\.overlayLevel) private var level
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
@@ -177,13 +179,14 @@ struct KitSelect<Value: Hashable>: View {
                     Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
                 }
             }
-            .font(.type(column ? .detailsText : .kitS))
-            .padding(.horizontal, column ? 7 : (plain ? 8 : 10))
-            .frame(minHeight: height ?? (column ? 34 : (plain ? 28 : 30)))
+            .font(.type(column ? .detailsText : (small ? .kitXs : .kitS)))
+            .padding(.leading, column ? 7 : (plain ? 8 : (small ? 9 : 10)))
+            .padding(.trailing, column ? 7 : (plain ? 8 : (small ? 7 : 10)))
+            .frame(minHeight: height ?? (column ? 34 : (plain ? 28 : (small ? 26 : 30))))
             .background {
                 if !plain {
-                    RoundedRectangle(cornerRadius: 8).fill(Palette.surface)
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border)
+                    RoundedRectangle(cornerRadius: small ? 7 : 8).fill(Palette.surface)
+                    RoundedRectangle(cornerRadius: small ? 7 : 8).strokeBorder(Palette.border)
                 }
             }
             .contentShape(Rectangle())

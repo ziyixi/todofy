@@ -337,6 +337,10 @@ bootstrap_bundle(
     name = "bootstrap_bundle",
     srcs = ":bootstrap_sources",
     connector_upgrade = "//tools/vps-bootstrap/connector-upgrade",
+    host_agent = "//tools/vps-bootstrap/host-agent",
+    host_agent_units = "//tools/vps-bootstrap/host-agent:units",
+    # The committed production policy (contracts/host-converge-v1); the drill swaps in its own after the build.
+    trust_policy = "//contracts:host-converge-v1/trust-policy-production.json",
 )
 
 filegroup(

@@ -54,6 +54,13 @@ cloud_private="$HOME/.config/todofy-cloud/bootstrap.json"
 cloud_repo="<owner>/<repository>"
 ```
 
+换了 GitHub 仓库时，按新仓库的数字 ID 重写主机 agent 的生产信任策略（[host-converge-v1](../contracts/host-converge-v1/README.md#trust-policy)
+固定仓库名与 ID；bundle 构建拒绝仓库名与 `cloud.toml` 不符的策略，clean-host 演练核对 ID），与配置一起提交：
+
+```sh
+"$cloud_python" tools/vps-bootstrap/bundle_agent.py --repository-id "$(gh api "repos/$cloud_repo" --jq .id)"
+```
+
 首次准备新文件：
 
 ```sh
@@ -161,7 +168,7 @@ KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstra
 `-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
-带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 CI 的 Observer workload access job 在它选中的
+带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 Deploy 的 Observer workload access job 在它发布的
 每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有
 任何步骤。
 
@@ -175,7 +182,7 @@ KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstra
 ```
 
 成功结果：实际 namespace 已核验并登记，精确收信规则已创建，清单 PR 已启动分支检查。
-清单分支通过 `CI gate` 后合入（main 代码树与之相同）。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
+清单分支通过 `CI gate` 后按[合并绿色分支](ci-cd.md#merging-a-green-branch)合入。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
 核对 Access、Fleet/Home、Mail Hero 后，按应用开启初始暂停开关，最后设置源邮箱转发。
 真实收信、配置的任务来源写入（当前为 Tasks）、Newsletter 发送和网站内容分别验收。
 Tasks 的服务与数据边界见 [设计](../tasks/docs/design.md)；已有任务迁移按 [导入与切换](../tasks/docs/import.md)核对后再启用写入。
@@ -305,7 +312,11 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
 通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
 只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
-运行之后写下 root 的已提交历史（钉住的构建）和协议标记。收敛整个运行（`--rollback` 也是）持有
+运行之后写下 root 的已提交历史（钉住的构建）和协议标记。它还按 arm 的规则放上主机 agent 的文件和目录（agent、信任
+策略、三个单元、`state/installed.json` 与主机缺的 `host-converge/` 目录），从不启用、停用或启动 agent 的单元（只有 arm
+启用），所以要用 main 上带 agent、序号不小于 1 的 bundle，并可能回答 `CONVERGE_AGENT_*`、`CONVERGE_BUNDLE_*` 或
+`CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`（见 [VPS bootstrap 的收敛一节](../tools/vps-bootstrap/README.md#converge)）。
+收敛整个运行（`--rollback` 也是）持有
 [共享主机锁](../tools/vps-bootstrap/README.md#host-lock) `/var/lib/personal-cloud/host.lock`（没有就先建：root、0644、空文件；
 恢复同样会建并持有它），升级助手和安装也各自持有它：
 锁被别人持有时（例如升级助手正在跑）收敛在改动前停下（`CONVERGE_HOST_BUSY`，等对方跑完再跑），锁文件不是 root 的普通文件时
@@ -345,7 +356,7 @@ invocation 还是运行在固定版本二进制放到位之后记下的那个，
 
 Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，发布配方先给缺的被绑定 Worker 发一个占位
 （只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），
-所以新账户上 CI 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
+所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`personal-mcp`（入口 `NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
 2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `mail-hero` → `mailsort` → `todofy-core` → `todofy` → `tasks` → `watch` → `home` → `personal-mcp`。

@@ -1,0 +1,63 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The bootstrap bundle as root's host agent reads it (contracts/host-converge-v1): its tar and intent, shared by the
+# clean-host drill and CI's publish, sign and verify steps (README in ../README.md, "Host converge agent"). Its own
+# package: the bundle ships //tools/vps-bootstrap's top-level files only, never these. CI runs the scripts with the
+# runner's python3 from the checkout (each imports its siblings from its own directory), so they use the standard
+# library only.
+package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
+
+py_library(
+    name = "bundle_tar",
+    srcs = ["bundle_tar.py"],
+    imports = ["."],
+)
+
+py_library(
+    name = "bundle_image",
+    srcs = ["bundle_image.py"],
+    # The platform package's name: <repository>-platform.
+    data = ["//config:cloud.toml"],
+    imports = ["."],
+    # Deploy's tests build the manifest it pushes, to check desired.py refuses that shape behind a service tag.
+    visibility = [
+        "//tools/deploy-state/tests:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
+    deps = [":bundle_tar"],
+)
+
+py_library(
+    name = "host_intent",
+    srcs = ["host_intent.py"],
+    # The paths the agent's target T reads (the list its own test checks TargetComponents against).
+    data = ["//contracts:host-converge-v1/fixtures/target-cases.json"],
+    imports = ["."],
+    deps = [":bundle_tar"],
+)
+
+py_library(
+    name = "host_verify",
+    srcs = ["host_verify.py"],
+    imports = ["."],
+    deps = [
+        ":bundle_image",
+        ":bundle_tar",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        "//tools/vps-bootstrap/host-bundle/tests:test_bundle_image",
+        "//tools/vps-bootstrap/host-bundle/tests:test_bundle_tar",
+        "//tools/vps-bootstrap/host-bundle/tests:test_host_intent",
+        "//tools/vps-bootstrap/host-bundle/tests:test_host_verify",
+    ],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/vps-bootstrap/host-bundle/tests:source_audit_files"],
+)

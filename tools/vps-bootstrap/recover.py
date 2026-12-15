@@ -50,13 +50,22 @@ PINNED = ("k3s", "cloudflared")
 # renderings and its bundle, or a K3s build its rollback kept on the pin. Root's, beside the completion marker.
 CONVERGE_MARKER = host.COMPLETION_MARKER.parent / "personal-cloud-converge.json"
 SHA256 = re.compile(r"[0-9a-f]{64}")
+# The converge marker's point (converge_point): not builds, so never among converge_record's entries.
+POINT_KEYS = ("epoch", "sequence", "source_sha")
+SOURCE_SHA = re.compile(r"[0-9a-f]{40}")
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 def accepted_release(profile: dict, public: dict) -> dict[str, str]:
     """Read immutable release metadata only; never open Newsletter state."""
     ledger = host.real_path(Path(profile["state_root"]) / "platform/releases.sqlite3")
     require(ledger.is_file(), "RECOVERY_LEDGER_MISSING")
-    with sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True, timeout=5) as database:
+    database = sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        # The release daemon writes this file: its schema may run no function with side effects, and this connection
+        # changes nothing in it.
+        database.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+        database.execute("PRAGMA trusted_schema=OFF")
         database.row_factory = sqlite3.Row
         row = database.execute(
             "SELECT identity,body,phase,checkpoint FROM releases "
@@ -64,6 +73,8 @@ def accepted_release(profile: dict, public: dict) -> dict[str, str]:
             "WHERE json_extract(target.value, '$.workload_key')='platform-runtime') "
             "ORDER BY created DESC,rowid DESC LIMIT 1"
         ).fetchone()
+    finally:
+        database.close()
     require(row is not None and UUID.fullmatch(row["identity"]), "RECOVERY_RELEASE_MISSING")
     require(
         isinstance(row["body"], str) and len(row["body"]) <= 16384,
@@ -206,29 +217,56 @@ def transport_credential() -> None:
     )
 
 
-def converge_record() -> dict[str, str]:
-    """The converge marker's entries but its schema, by name ({} on a host never converged). Schema 1 holds its bundle
-    and any of the names a converge records, each a SHA-256: a name it lacks (one a later bundle added) has no recorded
-    build, and a name the caller does not know (one a later bundle dropped) is the caller's to ignore. Root's and
-    0600, as the completion marker beside it."""
+def converge_marker() -> dict | None:
+    """The converge marker as it parses (None on a host never converged): root's and 0600, as the completion marker
+    beside it, schema 1 with its bundle; every entry a SHA-256 but its point (POINT_KEYS), which a converge of a
+    sequenced bundle (contracts/host-converge-v1) adds and the host agent's arm reads as its floor: `epoch` and
+    `sequence` positive integers, `source_sha` the commit, all three or none."""
     marker = host.real_path(CONVERGE_MARKER)
     if not marker.exists():
-        return {}
+        return None
     attributes = marker.stat()
     require(
         marker.is_file() and attributes.st_uid == 0 and attributes.st_mode & 0o777 == 0o600,
         "CONVERGE_MARKER_INVALID",
     )
     recorded = read_json(marker, private=True)
-    entries = {name: value for name, value in recorded.items() if name != "schema_version"}
+    entries = {name: value for name, value in recorded.items() if name != "schema_version" and name not in POINT_KEYS}
+    point = {name: recorded[name] for name in POINT_KEYS if name in recorded}
     require(
         type(recorded.get("schema_version")) is int
         and recorded["schema_version"] == 1
         and "bundle_sha256" in entries
-        and all(isinstance(value, str) and SHA256.fullmatch(value) for value in entries.values()),
+        and all(isinstance(value, str) and SHA256.fullmatch(value) for value in entries.values())
+        and (not point or point_valid(point)),
         "CONVERGE_MARKER_INVALID",
     )
-    return entries
+    return recorded
+
+
+def point_valid(point: dict) -> bool:
+    return (
+        set(point) == set(POINT_KEYS)
+        and all(type(point[name]) is int and 1 <= point[name] <= MAX_SAFE_INTEGER for name in ("epoch", "sequence"))
+        and isinstance(point["source_sha"], str)
+        and SOURCE_SHA.fullmatch(point["source_sha"]) is not None
+    )
+
+
+def converge_record() -> dict[str, str]:
+    """The converge marker's builds, by name ({} on a host never converged): its bundle and any of the names a converge
+    records, each a SHA-256. A name it lacks (one a later bundle added) has no recorded build, and a name the caller
+    does not know (one a later bundle dropped) is the caller's to ignore. Neither its schema nor its point is one."""
+    recorded = converge_marker() or {}
+    return {name: value for name, value in recorded.items() if name != "schema_version" and name not in POINT_KEYS}
+
+
+def converge_point() -> dict[str, object] | None:
+    """The (epoch, sequence) and commit the last converge of a sequenced bundle recorded, or None (a host never
+    converged, or last converged by a bundle from before contracts/host-converge-v1)."""
+    recorded = converge_marker() or {}
+    point = {name: recorded[name] for name in POINT_KEYS if name in recorded}
+    return point or None
 
 
 def host_build(path: Path) -> str | None:

@@ -1,8 +1,8 @@
 # Accept the automatic infrastructure apply and Home's 发布 tab
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-15
 Area: infra, reconcile, dashboard
 Check: actions: infra-auto-apply.yml since=2026-12-15 branch=main min=1
 
@@ -20,3 +20,7 @@ Home's read-only 发布 tab shows the `deploy-state` ledger beside `main`.
   file after the first successful run.
 - Once Home is live (private lane), its 发布 tab shows the ledger as read (not `missing`) within about 20 minutes, and
   each unit's state matches `main`'s newest CI. Deploy state on `main` is green once the variable declarations match.
+
+## Auto-archived
+
+- 2026-12-15: probe satisfied (infra-auto-apply.yml succeeded on 2026-12-15 (8 run(s) >= 1)).

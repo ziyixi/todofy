@@ -1,0 +1,161 @@
+"""Check that every private pull request merged in a window had a green pin run before it merged.
+
+The weekly CI health run (docs/ci-health.md) asks it after the fact, because `merge_ready.py --private-pr` is a step
+an agent takes, not a gate GitHub enforces. For each private pull request merged since `--since` (never before
+RULE_START, when the rule reached main), it looks for a parent `CI and deploy` push run created before the merge
+whose head pins the private pull request's head, and judges each such run as it stood at the merge time with the same
+rule as `merge_ready.py --private-pr`: every job finished and green or skipped, `Private order` included, apart from
+the pin job and the two jobs that only gather it. A job that finished after the merge counts as unfinished then. It
+reads GitHub through `gh api` (one read per branch commit of the window, several at once) and never writes. One line
+per merged private pull request, then a summary:
+
+    PRIVATE_MERGE_AUDIT private_pr=<n> merged_at=<time> head=<sha> verdict=OK run=<id>
+    PRIVATE_MERGE_AUDIT ... verdict=NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED run=<id|none>
+    PRIVATE_MERGE_AUDIT_SUMMARY since=<time> merged=<n> ok=<n> flagged=<n>
+
+When no pin run passes, the verdict is that of the newest pin run created before the merge. Exit 0 when nothing is
+flagged, 1 otherwise, 2 with one `PRIVATE_MERGE_AUDIT_ERROR <code>` line on stderr when GitHub cannot be read. A
+re-run that finished after the merge replaces the attempt GitHub lists, so such a run reads UNFINISHED.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from private_merge import GATHERING_JOBS, PIN_JOB, WORKFLOW, Fetch, GitHubError, gh_api, jobs, judge
+
+PAGE = 100
+MAX_PAGES = 10  # GitHub lists at most 1,000 runs per filtered query, so runs are read one day at a time
+READERS = 8
+GATE = "CI gate"
+# The rule reached main then; earlier merges predate it and are not checked.
+RULE_START = "2026-12-15T10:53:00Z"
+
+
+def pages(fetch: Fetch, path: str, key: str | None) -> Any:
+    """Yield the items of a paged list read, newest first, page by page (at most MAX_PAGES)."""
+    for page in range(1, MAX_PAGES + 1):
+        answer = fetch(f"{path}&per_page={PAGE}&page={page}")
+        batch = answer[key] if key else answer
+        yield from batch
+        if len(batch) < PAGE:
+            return
+
+
+def merged_pulls(fetch: Fetch, private_repo: str, since: str) -> list[dict[str, Any]]:
+    """The private pull requests merged at or after `since`, oldest merge first."""
+    found = []
+    for pull in pages(fetch, f"repos/{private_repo}/pulls?state=closed&sort=updated&direction=desc", None):
+        if str(pull["updated_at"]) < since:
+            break
+        if pull.get("merged_at") and str(pull["merged_at"]) >= since:
+            found.append(pull)
+    return sorted(found, key=lambda pull: str(pull["merged_at"]))
+
+
+def branch_runs(fetch: Fetch, repo: str, since: str, until: datetime) -> list[dict[str, Any]]:
+    """The parent's `CI and deploy` branch push runs created from the day before the window opened."""
+    day = datetime.fromisoformat(since).date() - timedelta(days=1)
+    found: list[dict[str, Any]] = []
+    while day <= until.date():
+        path = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?event=push&created={day.isoformat()}"
+        found += [run for run in pages(fetch, path, "workflow_runs") if run.get("head_branch") != "main"]
+        day += timedelta(days=1)
+    return found
+
+
+def gitlink(fetch: Fetch, repo: str, sha: str) -> str:
+    entry = fetch(f"repos/{repo}/contents/private?ref={sha}")
+    return str(entry["sha"]) if isinstance(entry, dict) and entry.get("type") == "submodule" else ""
+
+
+def at_merge(run_jobs: list[dict[str, Any]], merged_at: str) -> str:
+    """The verdict on a run's jobs as they stood when the private pull request merged.
+
+    Only the jobs that started before `CI gate` did count: the deploy jobs after it are skipped on branches, or
+    cancelled when the re-pin push supersedes the run after the merge.
+    """
+    gate = next((job for job in run_jobs if job["name"] == GATE), None)
+    gate_start = str(gate.get("started_at") or "~") if gate else "~"
+    checks = [job for job in run_jobs if job is not gate and str(job.get("started_at") or "") <= gate_start]
+    unfinished = [
+        job
+        for job in checks
+        if job["name"] != PIN_JOB
+        and job["name"] not in GATHERING_JOBS
+        and job.get("conclusion") != "skipped"
+        and (not job.get("completed_at") or str(job["completed_at"]) > merged_at)
+    ]
+    if unfinished:
+        return "UNFINISHED"
+    reason, _ = judge(checks)
+    return {"": "OK", "PRIVATE_ORDER_FAILED": "ORDER_RED"}.get(reason, "CHECKS_RED")
+
+
+def audit(fetch: Fetch, *, since: str, until: datetime, repo: str, private_repo: str) -> tuple[int, list[str]]:
+    """The exit status and the lines to print."""
+    pulls = merged_pulls(fetch, private_repo, since)
+    heads = {str(pull["head"]["sha"]) for pull in pulls}
+    runs = branch_runs(fetch, repo, since, until) if pulls else []
+    shas = sorted({str(run["head_sha"]) for run in runs})
+    with ThreadPoolExecutor(max_workers=READERS) as pool:
+        links = dict(zip(shas, pool.map(lambda sha: gitlink(fetch, repo, sha), shas), strict=True))
+    pins: dict[str, list[dict[str, Any]]] = {}
+    for run in runs:
+        if links[str(run["head_sha"])] in heads:
+            pins.setdefault(links[str(run["head_sha"])], []).append(run)
+    lines, flagged = [], 0
+    for pull in pulls:
+        merged_at, head = str(pull["merged_at"]), str(pull["head"]["sha"])
+        before = sorted(
+            (run for run in pins.get(head, []) if str(run["created_at"]) < merged_at),
+            key=lambda run: int(run["id"]),
+            reverse=True,
+        )
+        verdict, chosen = "NO_PIN_RUN", "none"
+        for run in before:
+            found = at_merge(jobs(fetch, repo, int(run["id"])), merged_at)
+            if found == "OK" or chosen == "none":
+                verdict, chosen = found, str(run["id"])
+            if found == "OK":
+                break
+        flagged += verdict != "OK"
+        lines.append(
+            f"PRIVATE_MERGE_AUDIT private_pr={pull['number']} merged_at={merged_at} head={head} "
+            f"verdict={verdict} run={chosen}"
+        )
+    lines.append(
+        f"PRIVATE_MERGE_AUDIT_SUMMARY since={since} merged={len(pulls)} ok={len(pulls) - flagged} flagged={flagged}"
+    )
+    return (1 if flagged else 0), lines
+
+
+def main(argv: Sequence[str] | None = None, fetch: Fetch = gh_api) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--days", type=int, default=7, help="the window, in days back from now (default: 7)")
+    parser.add_argument("--since", help="the window's start as an ISO time (overrides --days)")
+    parser.add_argument("--repo", default="ziyixi/todofy", help="the parent repository")
+    parser.add_argument("--private-repo", default="ziyixi/todofy-private", help="the private repository")
+    args = parser.parse_args(argv)
+    now = datetime.now(UTC)
+    since = max(args.since or (now - timedelta(days=args.days)).strftime("%Y-%m-%dT%H:%M:%SZ"), RULE_START)
+    try:
+        status, lines = audit(fetch, since=since, until=now, repo=args.repo, private_repo=args.private_repo)
+    except GitHubError as error:
+        print(f"PRIVATE_MERGE_AUDIT_ERROR {error}", file=sys.stderr)
+        return 2
+    except (KeyError, TypeError, ValueError, AttributeError):
+        print("PRIVATE_MERGE_AUDIT_ERROR UNEXPECTED_RESPONSE", file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

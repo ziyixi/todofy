@@ -14,6 +14,19 @@ py_library(
 )
 
 py_library(
+    name = "bundle_agent",
+    srcs = ["bundle_agent.py"],
+    imports = ["."],
+    deps = [
+        ":binaries",
+        ":cluster",
+        ":config",
+        ":node_address",
+        ":observer_policy",
+    ],
+)
+
+py_library(
     name = "cluster",
     srcs = ["cluster.py"],
     imports = ["."],
@@ -46,11 +59,46 @@ py_library(
         ":cluster",
         ":config",
         ":connector_health",
+        ":converge_agent",
+        ":converge_confirm",
+        ":converge_inputs",
         ":host",
         ":node_address",
         ":observer_policy",
         ":recover",
         ":runner",
+    ],
+)
+
+py_library(
+    name = "converge_agent",
+    srcs = ["converge_agent.py"],
+    imports = ["."],
+    deps = [
+        ":binaries",
+        ":cluster",
+        ":config",
+        ":host",
+        ":runner",
+    ],
+)
+
+py_library(
+    name = "converge_confirm",
+    srcs = ["converge_confirm.py"],
+    imports = ["."],
+    deps = [":config"],
+)
+
+py_library(
+    name = "converge_inputs",
+    srcs = ["converge_inputs.py"],
+    imports = ["."],
+    deps = [
+        ":cluster",
+        ":config",
+        ":converge_agent",
+        ":host",
     ],
 )
 
@@ -119,6 +167,7 @@ py_library(
     srcs = ["prepare.py"],
     imports = ["."],
     deps = [
+        ":bundle_agent",
         ":config",
         ":firewall",
         ":node_address",
@@ -225,6 +274,7 @@ test_suite(
     tests = [
         "//tools/vps-bootstrap/connector-upgrade:check",
         "//tools/vps-bootstrap/host-agent:check",
+        "//tools/vps-bootstrap/host-bundle:check",
         "//tools/vps-bootstrap/drill:check",
         "//tools/vps-bootstrap/tests:check",
     ],
@@ -233,6 +283,7 @@ test_suite(
 source_audit_files(deps = [
     "//tools/vps-bootstrap/connector-upgrade:source_audit_files",
     "//tools/vps-bootstrap/host-agent:source_audit_files",
+    "//tools/vps-bootstrap/host-bundle:source_audit_files",
     "//tools/vps-bootstrap/drill:source_audit_files",
     "//tools/vps-bootstrap/tests:source_audit_files",
 ])

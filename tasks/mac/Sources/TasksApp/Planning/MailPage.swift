@@ -51,7 +51,7 @@ struct MailPage: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .pageColumn(760)
+            .pageColumn()
         }
         .background(Palette.surface)
         .task { await read() }
@@ -61,17 +61,8 @@ struct MailPage: View {
         HStack(alignment: .top, spacing: 12) {
             PageTitle(title: "Mail", subtitle: "Read first. Create an Inbox task when you need one.")
             Spacer(minLength: 8)
-            HStack(spacing: 4) {
-                Button {
-                    confirmDelete(items.prefix(200).map(\.id))
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "trash").font(.system(size: 11.5))
-                        Text("Delete shown")
-                    }
-                }
-                .buttonStyle(.kit(.quiet, small: true))
-                .disabled(items.isEmpty || !busy.isEmpty)
+            // Mail categories, Refresh, then Delete shown as quiet text, in the web's MailToolbar order.
+            HStack(spacing: 7) {
                 Button { openCategories() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.kitIcon())
                     .help("Mail categories")
@@ -84,9 +75,18 @@ struct MailPage: View {
                     .help("Refresh mail")
                     .accessibilityLabel("Refresh mail")
                     .disabled(loading || !busy.isEmpty)
+                Button {
+                    confirmDelete(items.prefix(200).map(\.id))
+                } label: {
+                    Text("Delete shown").font(.type(.pageCaption)).padding(.vertical, 5).padding(.horizontal, 7)
+                }
+                .buttonStyle(.pageLink)
+                .disabled(items.isEmpty || !busy.isEmpty)
             }
             .fixedSize()
         }
+        // The web keeps a status line under the header (native-mail-status), so its list starts lower.
+        .padding(.bottom, 27)
     }
 
     // MARK: Rows

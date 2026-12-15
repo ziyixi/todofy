@@ -663,6 +663,7 @@ function TimerBarActions({
           <SquareArrowOutUpRight size={16} />
         </button>
       )}
+      {/* ui: focus/mini-timer.window */}
       {canOpenMiniWindow() && (
         <button
           className="plus-icon plus-pip-toggle"

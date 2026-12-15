@@ -26,6 +26,9 @@ K3S_DATA = "/var/lib/rancher/k3s"
 # root's status directory.
 CONNECTOR_REQUEST = "/var/lib/personal-cloud/connector-upgrade/request"
 CONNECTOR_STATUS = "/var/lib/personal-cloud/connector-upgrade/status"
+# Root's host agent (contracts/host-converge-v1): the release daemon mounts the directory whole, never a child, so a
+# directory kubelet creates is the one the host's converge would.
+HOST_CONVERGE = "/var/lib/personal-cloud/host-converge"
 # The cases a drill on a real node must see refused, besides the whole set (README of the drill).
 DRILL = (
     "root-pod",
@@ -39,6 +42,7 @@ DRILL = (
     "root-cronjob-template",
     "missing-run-as-group",
     "probe-host",
+    "host-converge-child",
 )
 # Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
 # (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
@@ -287,6 +291,16 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("request", _host(CONNECTOR_REQUEST, "DirectoryOrCreate"), "/connector/request", read_only=False)),
     ),
     (
+        "host-converge-writable",
+        "",
+        _pod(
+            _steps(
+                _mount("converge", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/host-converge", read_only=False),
+                _mount("converge-ro", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/host-converge-ro"),
+            )
+        ),
+    ),
+    (
         "container-seccomp-without-pod-profile",
         "",
         _pod(
@@ -441,6 +455,17 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("request", _host(CONNECTOR_REQUEST, "Directory"), "/connector/request", read_only=False)),
     ),
     (
+        "host-converge-of-another-type",
+        "ADMISSION_HOST_PATHS",
+        _pod(_mount("converge", _host(HOST_CONVERGE, "Directory"), "/host-converge", read_only=False)),
+    ),
+    (
+        # A child kubelet created on a host without the converge's directories would be root's 0755 and stop it.
+        "host-converge-child",
+        "ADMISSION_HOST_PATHS",
+        _pod(_mount("request", _host(HOST_CONVERGE + "/request", "DirectoryOrCreate"), "/request", read_only=False)),
+    ),
+    (
         "system-bus-without-observer-profile",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("system-bus", _host(SYSTEM_BUS, "Socket"), "/host-system-bus/socket")),
@@ -459,6 +484,11 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         "host-path-sub-path",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("k3s", _host(K3S_DATA, "Directory"), "/host-fs/k3s", subPath="server")),
+    ),
+    (
+        "host-converge-sub-path",
+        "ADMISSION_HOST_PATH_MOUNTS",
+        _pod(_mount("converge", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/request", subPath="request")),
     ),
     (
         "host-path-sub-path-expr",

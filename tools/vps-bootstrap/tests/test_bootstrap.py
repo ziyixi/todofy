@@ -1135,29 +1135,53 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         # A bundle without the upgrade helper lays down no bridge.
         self.assertFalse(any(Path(entry.args[0]).name == "protocol" for entry in write_file.call_args_list))
 
-    def test_the_bundle_cli_refuses_to_render_without_the_upgrade_helper(self):
+    def test_the_bundle_cli_refuses_to_render_without_the_upgrade_helper_or_the_host_agent(self):
         output = self.base / "cli-bundle"
         argv = ["prepare.py", "--sha", SHA, "--newsletter-image", IMAGES["newsletter"]]
         argv += ["--platform-image", IMAGES["platform"], "--output", str(output)]
-        with (
-            patch.object(sys, "argv", argv),
-            patch.object(prepare, "prepare") as render,
-            contextlib.redirect_stderr(io.StringIO()) as errors,
-            self.assertRaises(SystemExit) as stopped,
-        ):
-            prepare.main()
-        self.assertEqual(stopped.exception.code, 2)
-        self.assertIn("--connector-upgrade", errors.getvalue())
-        render.assert_not_called()
+        helper, agent, units, policy = (
+            self.base / name for name in ("connector-upgrade", "host-agent", "units", "trust-policy.json")
+        )
+        inputs = {
+            "--connector-upgrade": str(helper),
+            "--host-agent": str(agent),
+            "--host-agent-units": str(units),
+            "--trust-policy": str(policy),
+            "--sequence": "4242",
+        }
+        for missing in inputs:
+            given = [part for flag, value in inputs.items() if flag != missing for part in (flag, value)]
+            with (
+                patch.object(sys, "argv", [*argv, *given]),
+                patch.object(prepare, "prepare") as render,
+                contextlib.redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                prepare.main()
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn(missing, errors.getvalue())
+            render.assert_not_called()
         self.assertFalse(output.exists())
-        helper = self.base / "connector-upgrade"
+        given = [part for item in inputs.items() for part in item]
         with (
-            patch.object(sys, "argv", [*argv, "--connector-upgrade", str(helper)]),
+            patch.object(sys, "argv", [*argv, *given]),
             patch.object(prepare, "prepare") as render,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(prepare.main(), 0)
-        self.assertEqual(render.call_args.kwargs["helper"], helper)
+        self.assertEqual(
+            render.call_args.kwargs,
+            {"helper": helper, "agent": agent, "agent_units": units, "policy": policy, "sequence": 4242},
+        )
+        # A sequence that is not the define's form is refused before anything renders.
+        with (
+            patch.object(sys, "argv", [*argv, *given[:-1], "04242"]),
+            patch.object(prepare, "prepare") as render,
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            self.assertEqual(prepare.main(), 1)
+        render.assert_not_called()
+        self.assertEqual(json.loads(printed.getvalue()), {"event": "bootstrap_prepare", "status": "failed"})
 
     def test_fresh_install_lays_down_the_upgrade_bridge_once_its_watch_runs(self):
         helper = self.base / "connector-upgrade"

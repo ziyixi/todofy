@@ -62,6 +62,27 @@ option (common.wire.v1.formats) = {
   description: "Persisted source release revision required by a reconciliation."
 };
 option (common.wire.v1.formats) = {
+  name: "HostIntentJson"
+  pattern: "[!-~]{2,1024}"
+  max_length: 1024
+  description: "A host-converge-v1 intent's canonical JSON bytes: printable ASCII, no space."
+};
+option (common.wire.v1.formats) = {
+  name: "HostDigest"
+  pattern: "[0-9a-f]{64}"
+  description: "A lowercase hex SHA-256 from host-converge-v1 (an intent's audience, a target T)."
+};
+option (common.wire.v1.formats) = {
+  name: "HostDetail"
+  pattern: "[A-Za-z0-9_]{1,64}"
+  description: "Root's fixed check name or converge's code, never file content."
+};
+option (common.wire.v1.formats) = {
+  name: "ConnectorVersion"
+  pattern: "20[0-9]{2}\\.[0-9]{1,2}\\.[0-9]{1,2}"
+  description: "A connector release, as the upgrade helper names it."
+};
+option (common.wire.v1.formats) = {
   name: "RuntimeResourceKey"
   pattern: "(newsletter|newsletter-config-sync|platform-runtime|platform-services-tunnel|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup|kv-store|kv-store-service|kv-store-release|kv-store-flush|kv-store-backup)"
   description: "Fixed public runtime alias, never an arbitrary Kubernetes resource."
@@ -476,4 +497,236 @@ message NodeStatus {
   // The signed operations channel (platform.ops.v1): `invalid` when its settings were refused at startup, so the daemon
   // serves with the channel off. Absent while the channel is on or not configured, and for legacy producers.
   optional string ops_channel = 8 [(common.wire.v1.field).allowed = "invalid"];
+  // The host's components (host-converge-v1), only in the authenticated host view (GetNodeStatusRequest.view): absent
+  // from every other answer, so a reader of the default view gets the same bytes as before.
+  optional HostStatus host = 9;
+}
+
+// The host converge (contracts/host-converge-v1) as the release daemon sees it. Hints for reports: root never reads
+// any of it back, and the daemon could write any of it.
+message HostStatus {
+  // Whether root's marker `status/protocol` is there, the arm's last write. False on a host that was never armed (the
+  // daemon answers StartHostConverge with UNARMED there) and when the status directory cannot be read.
+  bool armed = 1 [(google.api.field_behavior) = REQUIRED];
+  // The stored intent, absent before the first SetHostIntent.
+  optional HostIntent intent = 2;
+  // The newest attempt StartHostConverge accepted, absent before the first.
+  optional HostConverge converge = 3;
+  // Root's latest answer (`status/status.json`), absent when there is none or it is not one of the protocol.
+  optional HostAgentStatus agent = 4;
+  // The connector upgrade helper's latest answer (connector-upgrade-v1), absent when there is none.
+  optional HostUpgradeHelperStatus upgrade_helper = 5;
+}
+
+// The intent GitHub signed for the host's components and the release it came with. The token is stored with it and
+// sent to root, never answered.
+message HostIntent {
+  option (google.api.resource) = {
+    type: "platform.ziyixi.science/HostIntent"
+    pattern: "hostIntent"
+    singular: "hostIntent"
+    plural: "hostIntents"
+  };
+  // Always hostIntent.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).allowed = "hostIntent"
+  ];
+  // The intent's canonical bytes, as signed.
+  string intent = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostIntentJson"
+  ];
+  // The SHA-256 of the intent bytes: the token's audience is `host-converge-v1:` and this.
+  string audience_sha256 = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostDigest"
+  ];
+  // The Newsletter image the release that signed the intent deployed.
+  string newsletter_image_digest = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ImageDigest"
+  ];
+  // The platform-runtime image the release that signed the intent deployed.
+  string platform_image_digest = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ImageDigest"
+  ];
+  // Changes whenever the stored intent, token or images change; StartHostConverge requires the current one.
+  string etag = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ReleaseEtag"
+  ];
+  // When this intent was stored.
+  google.protobuf.Timestamp update_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One attempt to have root converge the host to the stored intent: drain Newsletter, fetch the bundle, write the
+// request, wait for root's answer, end the drain. Releases wait while it holds them.
+message HostConverge {
+  option (google.api.resource) = {
+    type: "platform.ziyixi.science/HostConverge"
+    pattern: "hostConverge"
+    singular: "hostConverge"
+    plural: "hostConverges"
+  };
+  // Always hostConverge.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).allowed = "hostConverge"
+  ];
+  // The attempt's identity: the caller's request ID, which also keys Newsletter's drain gate (`host-<request_id>`).
+  // Root never sees it.
+  string request_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "RequestId"
+  ];
+  // refused: nothing started (`code` says why; never stored). draining, fetching, sent (request written, no `received`
+  // yet), running (root received it): the attempt holds releases. finished: `code` or `error_code` says how it ended.
+  string phase = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "refused",
+        "draining",
+        "fetching",
+        "sent",
+        "running",
+        "finished"
+      ]
+    }
+  ];
+  // A code of contracts/host-converge-v1's table (fixtures/codes.json): the daemon's own (UNARMED, RELEASE_ACTIVE,
+  // INTENT_NOT_CURRENT, NEWSLETTER_ACTIVE, HOST_CONVERGE_IN_PROGRESS, HOST_AGENT_UNRESPONSIVE, HOST_CONVERGE_STALLED)
+  // or root's final answer. Absent while the attempt runs, and when `error_code` is set.
+  optional string code = 4 [(common.wire.v1.field).format = "ReleaseErrorCode"];
+  // Root's detail with its code, absent when root gave none.
+  optional string detail = 5 [(common.wire.v1.field).format = "HostDetail"];
+  // UNAVAILABLE when the daemon's own dependency failed (Newsletter's drain, the registry, the host's request
+  // directory), INTERNAL for anything else unexpected; no contract code then, and the request may never have been sent.
+  optional string error_code = 6 [(common.wire.v1.field) = {
+    allowed: [
+      "UNAVAILABLE",
+      "INTERNAL"
+    ]
+  }];
+  // The SHA-256 of the intent this attempt carries (HostIntent.audience_sha256).
+  string audience_sha256 = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostDigest"
+  ];
+  // When StartHostConverge accepted it (or refused it).
+  google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The attempt's last change.
+  google.protobuf.Timestamp update_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The latest time releases wait for it, while they do: its deadline (120 s after the request for `received`, else
+  // 3000 s) and 30 s for the daemon's step that applies it. An attempt that ends earlier stops holding then.
+  google.protobuf.Timestamp hold_expire_time = 10 [(google.api.field_behavior) = OPTIONAL];
+  // The request ID root sees for this attempt (request.json, echo.json and the `request_id` of root's answers,
+  // HostAgentStatus.request_id): a UUID4 the daemon makes for every accepted attempt, so no answer root stored or
+  // shows for an earlier request passes for this one. Absent when the attempt was refused.
+  optional string agent_request_id = 11 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "RequestId"
+  ];
+}
+
+// Root's `status/status.json` (contracts/host-converge-v1 "Answers"), without its echo nonce.
+message HostAgentStatus {
+  // Root's state for the request it names.
+  string state = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "received",
+        "echoing",
+        "converging",
+        "confirming",
+        "converged",
+        "already_converged",
+        "rolled_back",
+        "refused",
+        "failed"
+      ]
+    }
+  ];
+  // The answer's code, absent in the intermediate states.
+  optional string code = 2 [(common.wire.v1.field).format = "ReleaseErrorCode"];
+  // A fixed check name or converge's code.
+  optional string detail = 3 [(common.wire.v1.field).format = "HostDetail"];
+  // The lockout that makes root answer HOST_REVIEW_REQUIRED until an arm.
+  optional string lockout = 4 [(common.wire.v1.field).format = "ReleaseErrorCode"];
+  // The request the answer is for; absent when root answered before it read one (received, HOST_BUSY, a request it
+  // could not read).
+  optional string request_id = 5 [
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "RequestId"
+  ];
+  // The target T the request asked for.
+  optional string target = 6 [(common.wire.v1.field).format = "HostDigest"];
+  // The intent's source commit.
+  optional string source_sha = 7 [(common.wire.v1.field).format = "SourceSha"];
+  // The intent's epoch, absent when root names none. A value above 2^31 - 1, which no host reaches, makes the whole
+  // status unreadable here.
+  optional int32 epoch = 8 [(common.wire.v1.field).minimum = 1];
+  // The intent's sequence on main's first-parent chain, absent when root names none.
+  optional int32 sequence = 9 [(common.wire.v1.field).minimum = 1];
+  // How often in a row the same retryable code answered this intent.
+  int32 retry_streak = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // When root wrote the answer (a replay keeps the stored answer's time).
+  google.protobuf.Timestamp update_time = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// The connector upgrade helper's `status.json` (contracts/connector-upgrade-v1 "States"), without nonces or digests.
+message HostUpgradeHelperStatus {
+  // The helper's state.
+  string state = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "pending",
+        "committed",
+        "rolled_back",
+        "refused",
+        "failed"
+      ]
+    }
+  ];
+  // The step of a pending run.
+  optional string phase = 2 [(common.wire.v1.field) = {
+    allowed: [
+      "staging",
+      "gating",
+      "confirming",
+      "committing"
+    ]
+  }];
+  // The answer's code, absent while pending.
+  optional string code = 3 [(common.wire.v1.field).format = "ReleaseErrorCode"];
+  // The build the request asked for.
+  optional string version = 4 [(common.wire.v1.field).format = "ConnectorVersion"];
+  // The build last committed.
+  optional string committed_version = 5 [(common.wire.v1.field).format = "ConnectorVersion"];
+  // The slot that runs.
+  optional string active_slot = 6 [(common.wire.v1.field) = {
+    allowed: [
+      "a",
+      "b"
+    ]
+  }];
+  // The attempts spent on the requested build.
+  int32 attempts = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
 }

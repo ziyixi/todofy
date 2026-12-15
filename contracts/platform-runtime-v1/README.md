@@ -14,6 +14,9 @@ and TypeScript types are the application contract; do not maintain competing dic
 | `CreateRelease` | `POST /api/v1/releases?release_id={uuid4}&request_id={uuid4}[&expected_source_sha={sha}]`; body is `Release` with only `targets` | `Release`, accepted asynchronously |
 | `GetRelease` | `GET /api/v1/releases/{release_id}` | Persisted `Release` |
 | `ResumeRelease` | `POST /api/v1/releases/{release_id}:resume`; body is `{request_id, etag}` | Same persisted `Release` |
+| `GetNodeStatus` (host view) | `GET /api/v1/nodeStatus?view=host`, with the release Bearer | `NodeStatus` with `host` |
+| `SetHostIntent` | `POST /api/v1/hostIntent:set`; body is `{intent, token, newsletter_image_digest, platform_image_digest}` | `HostIntent` singleton |
+| `StartHostConverge` | `POST /api/v1/hostConverge:start`; body is `{intent_etag, request_id}` | `HostConverge` singleton |
 
 Cloudflare Tunnel/Access protects the dedicated daemon HTTPS hostname; mutations and `GetRelease` also
 require an independent deployment Bearer. Authentication happens before bounded request-body reads.
@@ -90,6 +93,32 @@ If k3s cannot run it, Fleet marks the absent/stale observation; it cannot infer 
 Newsletter remains a separate image and adapter. Adding a workload requires a bounded configuration entry and adapter, not a new
 protocol or a daemon import of that application's implementation.
 
+## Host converge
+
+The release daemon carries the intent GitHub signed to root's host agent
+([host-converge-v1](../host-converge-v1/README.md)). `SetHostIntent` replaces the stored intent whole (no `update_mask`:
+the intent, its token and the images of the release that signed it are one statement); its `token` is input only and
+never answered, and `HostIntent.etag` follows the stored content. It is the one mutation without a `request_id`: the
+same input answers the same etag again, and a retry after a later intent was stored is `HOST_INTENT_STALE`, since that
+one supersedes it. `StartHostConverge` names that etag (`ABORTED`/`ETAG_MISMATCH` when another intent is stored) and a
+UUID4 `request_id`, which is the attempt's identity; the same ID again answers the same attempt. Root sees another
+request ID, `HostConverge.agent_request_id`, a UUID4 the daemon makes for every accepted attempt. Its answer is a
+`HostConverge`: `phase` is `refused` (nothing stored or sent), `draining`, `fetching`, `sent`, `running` or `finished`;
+`code` is the contract's code for a refusal or root's final code; `error_code` is `UNAVAILABLE` (a dependency failed
+before the request was written, or a request was never renamed in) or `INTERNAL`; `hold_expire_time` is present while
+the attempt holds releases (its deadline and 30 s for the step that applies it). The contract's own codes (`UNARMED`,
+`RELEASE_ACTIVE`, `INTENT_NOT_CURRENT`, `NEWSLETTER_ACTIVE`, `HOST_CONVERGE_IN_PROGRESS`, `HOST_AGENT_UNRESPONSIVE`,
+`HOST_CONVERGE_STALLED`) are answers in `code`, never RPC errors, so an unarmed host is a plain answer. While an attempt
+holds releases, creating a new release, resuming or reconciling one is
+`FAILED_PRECONDITION`/`HOST_CONVERGE_IN_PROGRESS`; a retry of a creation, continuation or reconciliation accepted before
+is answered as before.
+
+`GetNodeStatus` takes an optional `view`; only `host` exists, it needs the release Bearer, and it adds
+`NodeStatus.host`: `armed`, the stored `intent`, the newest attempt (`converge`), root's `status.json` (`agent`, without
+its nonce) and the connector upgrade helper's status (`upgrade_helper`, without nonces or digests). Without `view` the
+reply has no `host`, so Fleet's `HostReport` does not change. A daemon from before these methods answers their routes
+`NOT_FOUND` and `view=host` `INVALID_ARGUMENT`; callers treat both as not supported.
+
 ## Protocol errors
 
 All errors use the existing Google HTTP `google.rpc.Status` shape with one `google.rpc.ErrorInfo`.
@@ -112,6 +141,11 @@ Domain reasons come from [`ErrorReason`](../../proto/platform/runtime/v1/errors.
 | `RELEASE_NOT_HELD` | `FAILED_PRECONDITION` | The current phase does not permit explicit continuation |
 | `ETAG_MISMATCH` | `ABORTED` | Read the latest operation and make a fresh concurrency decision |
 | `RELEASE_BASE_CHANGED` | `ABORTED` | A creation's expected source is not what its workloads deploy now; read them again |
+| `HOST_INTENT_MISSING` | `FAILED_PRECONDITION` | Store a host intent before starting a host converge |
+| `HOST_INTENT_STALE` | `FAILED_PRECONDITION` | A host intent ordered after this one is already stored |
+| `HOST_CONVERGE_IN_PROGRESS` | `FAILED_PRECONDITION` | A host converge holds releases until root answers it or its hold ends |
+| `HOST_CONVERGE_DISABLED` | `FAILED_PRECONDITION` | The declared intent switches host converges off |
+| `HOST_CONVERGE_CONFLICT` | `ALREADY_EXISTS` | The request ID already started an attempt with another intent |
 
 `Release.error_code` is a separate bounded fixed diagnostic alias on persisted failed/held state,
 not an HTTP status or a raw exception. Adapter implementations document their aliases; consumers display

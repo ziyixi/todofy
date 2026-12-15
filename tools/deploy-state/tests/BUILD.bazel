@@ -16,7 +16,8 @@ unittest_test(
 )
 
 # The same fake API, with zipped plans and a comparison that orders synthetic commits; the deploy config is the
-# repository's file.
+# repository's file. The bundle publisher's library only builds the manifest it pushes, so the refusal of that shape
+# cannot drift from it (a test-only dependency: desired.py never imports it).
 unittest_test(
     name = "test_desired",
     srcs = ["test_desired.py"],
@@ -25,7 +26,10 @@ unittest_test(
         "..",
     ],
     modules = ["test_desired"],
-    deps = ["//tools/deploy-state:desired"],
+    deps = [
+        "//tools/deploy-state:desired",
+        "//tools/vps-bootstrap/host-bundle:bundle_image",
+    ],
 )
 
 # test_state.py's fake API; the profile and its image repositories are the repository's own config/cloud.toml.

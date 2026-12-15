@@ -7,7 +7,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from enum import Enum
@@ -97,11 +97,22 @@ class Service:
         self.cache, self.keys = cache, keys
         self.summary: Callable[[], pb.ReleaseSummary | None] | None = None
         self.plan: Callable[[], pb.ReconcilePlan] | None = None
+        # GetNodeStatus's host view (Router.host): it authorizes the headers itself.
+        self.host: Callable[[Mapping[str, str]], pb.HostStatus] | None = None
         # NodeStatus.ops_channel: "invalid" when the operations settings were refused at startup.
         self.ops_channel: str | None = None
 
     def snapshot(self) -> pb.NodeStatus:
         return self.cache.get()
+
+    def _host(self, headers: Mapping[str, str]) -> pb.HostStatus:
+        if self.host is None:
+            raise _error(
+                "UNIMPLEMENTED",
+                CommonReason.METHOD_NOT_ALLOWED,
+                "The host view is not served here.",
+            )
+        return self.host(headers)
 
     def handles(self, target: str) -> bool:
         path = urlsplit(target).path
@@ -111,7 +122,9 @@ class Service:
             if binding.method == "GET" and binding.rpc in {"GetNodeStatus", "GetWorkload", "ListWorkloads"}
         )
 
-    def get(self, target: str) -> pb.WorkloadStatus | pb.NodeStatus | api.ListWorkloadsResponse:
+    def get(
+        self, target: str, headers: Mapping[str, str] | None = None
+    ) -> pb.WorkloadStatus | pb.NodeStatus | api.ListWorkloadsResponse:
         parsed = urlsplit(target)
         if parsed.fragment or len(parsed.query) > 2048:
             raise _error(
@@ -157,7 +170,11 @@ class Service:
                     )
                 return next(value for value in self.cache.get().workloads if value.workload_key == key)
             if binding.rpc == "GetNodeStatus":
+                # The host view authorizes before any read; without one only the snapshot is answered, unchanged.
+                host = self._host(headers or {}) if request.view == "host" else None
                 value = self.snapshot()
+                if host is not None:
+                    value = replace(value, host=host)
                 if self.summary is not None:
                     value = replace(value, current_release=self.summary())
                 if self.ops_channel is not None:
@@ -293,7 +310,7 @@ def create_app(service: Service, router: "Router | None" = None, ops: "OpsComman
             target = _target(request)
             handler = ops if ops is not None and ops.handles(target) else router
             if request.method == "GET" and service.handles(target):
-                code, value = 200, to_wire(await run_in_threadpool(service.get, target))
+                code, value = 200, to_wire(await run_in_threadpool(service.get, target, request.headers))
             elif handler is not None and request.method in {"GET", "POST"}:
 
                 def no_body() -> NoReturn:
@@ -382,6 +399,7 @@ def main(
         service.ops_channel = "invalid"
     service.summary = router.summary
     service.plan = router.plan
+    service.host = router.host
     uvicorn.run(
         create_app(service, router, ops),
         host="0.0.0.0",

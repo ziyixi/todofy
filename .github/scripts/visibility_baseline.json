@@ -55,6 +55,7 @@
     "tools/container-release": 2,
     "tools/css": 1,
     "tools/handoff": 1,
+    "tools/hpke-tool": 1,
     "tools/infra-plan-summary": 1,
     "tools/platform-build": 1,
     "tools/service-catalog": 4,

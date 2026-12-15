@@ -57,9 +57,27 @@ public enum TaskDates {
         return display(value, value.prefix(4) == today.prefix(4) ? "MMMd" : "yMMMd")
     }
 
+    /// "Fri, Dec 11", or "Fri, Dec 11, 2027" in another year than today's (planning-ui readableDate).
+    public static func shortDate(_ value: String, today: String) -> String {
+        display(value, value.prefix(4) == today.prefix(4) ? "EEEMMMd" : "EEEyMMMd")
+    }
+
+    /// "Week 50 · from Dec 6" (planning-ui weekLabel): the Sunday that starts the planning week holding `value`, and
+    /// the ISO week number of its Monday, the week's stable ID.
+    public static func planWeekLabel(_ value: String, today: String) -> String {
+        let sunday = shift(value, days: -weekday(value))
+        var iso = Calendar(identifier: .iso8601)
+        iso.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let week = noon(shift(sunday, days: 1)).map { iso.component(.weekOfYear, from: $0) } ?? 0
+        let from = display(sunday, sunday.prefix(4) == today.prefix(4) ? "MMMd" : "yMMMd")
+        return "Week \(week) · from \(from)"
+    }
+
     public static func weekdayName(_ value: String) -> String { display(value, "EEEE") }
     public static func longDate(_ value: String) -> String { display(value, "EEEEMMMMd") }
     public static func monthYear(_ value: String) -> String { display(value, "MMMMy") }
+    /// "Dec 6" (the web's month short, day numeric).
+    public static func monthDay(_ value: String) -> String { display(value, "MMMd") }
     public static func shortWeekday(_ value: String) -> String { display(value, "EEE") }
     public static func dayNumber(_ value: String) -> String { display(value, "d") }
 

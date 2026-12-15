@@ -16,6 +16,8 @@ class Intent:
     drain_stale_seconds: int
     drain_restart: tuple[str, ...]
     rollout_poll_seconds: int
+    # Whether StartHostConverge starts attempts (host_converge.py); off only by declaration.
+    host_converge: bool = False
 
 
 def _table(value: object, keys: set[str]) -> dict:
@@ -38,12 +40,15 @@ def parse(text: str) -> Intent:
         value = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         raise ValueError("invalid_intent") from None
-    _table(value, {"version", "release", "drain", "rollout"})
+    _table(value, {"version", "release", "drain", "rollout", "host_converge"})
     if value["version"] != 1 or type(value["version"]) is not int:
         raise ValueError("invalid_intent")
     release = _table(value["release"], {"retry_seconds", "rollback_after"})
     drain = _table(value["drain"], {"wait_seconds", "stale_seconds", "restart"})
     rollout = _table(value["rollout"], {"poll_seconds"})
+    host = _table(value["host_converge"], {"enabled"})
+    if type(host["enabled"]) is not bool:
+        raise ValueError("invalid_intent")
     restart = drain["restart"]
     if (
         not isinstance(restart, list)
@@ -64,6 +69,7 @@ def parse(text: str) -> Intent:
         drain_stale_seconds=stale,
         drain_restart=tuple(restart),
         rollout_poll_seconds=_bounded(rollout["poll_seconds"], 30, 3600),
+        host_converge=host["enabled"],
     )
 
 

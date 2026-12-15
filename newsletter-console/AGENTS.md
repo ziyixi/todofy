@@ -20,4 +20,4 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
 - Logs carry request IDs, method names, status classes and durations only: never a path value, query, body or token.
 - UI: Chinese text, the shared warm-paper tokens with their night scheme (`data-color-scheme="auto"`; no colours or
   `prefers-color-scheme` of its own), every state a shape and a word; restrained and simple.
-- Synthetic data only in tests; no production inputs. Workers Free; deploy only through the authorized main CI pipeline.
+- Synthetic data only in tests; no production inputs. Workers Free; deploy only through the authorized main Actions release (the Deploy workflow).

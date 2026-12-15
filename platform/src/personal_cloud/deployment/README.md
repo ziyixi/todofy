@@ -142,6 +142,67 @@ resume retries the original durable control identity. Business health can be deg
 unknown operations while the independently verified release remains ready; process health and
 business outcome are separate observations.
 
+## Host converge
+
+The daemon is the release side of root's host agent ([host_converge.py](host_converge.py),
+[host-converge-v1](../../../../contracts/host-converge-v1/README.md)). Three methods, all under the release bearer:
+
+- `SetHostIntent` stores the canonical intent GitHub signed, its token (input only, never answered) and the Newsletter
+  and platform images of the release that signed it, whole, in the `host_intent` table of the release ledger's SQLite
+  file (`host_store.py`; the release tables are unchanged). An intent the agent's decoder would refuse is
+  `INVALID_ARGUMENT`; one ordered before the stored one by `(epoch, sequence)` is `HOST_INTENT_STALE`. The answer's
+  `etag` follows the content, which is also why the method takes no `request_id`: the same input answers the same etag
+  again, and a retry after a later intent was stored is refused, since that one supersedes it.
+- `StartHostConverge` names the stored intent's etag and a fresh request ID, which names the attempt in the API and
+  keys Newsletter's gate; the same ID again answers the same attempt (another etag under it is
+  `HOST_CONVERGE_CONFLICT`). Root sees another request ID, a UUID4 the daemon makes for every accepted attempt
+  (`agent_request_id`), so no answer root stored or still shows for an earlier request passes for this one. The
+  contract's codes are answers, not errors: `phase: refused` with `HOST_CONVERGE_IN_PROGRESS` (an attempt still runs or
+  keeps Newsletter's gate closed), `UNARMED` (no `status/protocol`), `RELEASE_ACTIVE` (a release is unfinished or the
+  newest is not ready), `INTENT_NOT_CURRENT` (the newest ready Newsletter and platform releases deploy other images
+  than the intent came with) or, after an attempt ended `HOST_AGENT_UNRESPONSIVE` or `HOST_CONVERGE_STALLED`, that
+  code again until the intent changes or root shows a new sign of life (its status or arm report changed). A refusal
+  is not stored. `[host_converge] enabled = false` in the declared intent refuses every start
+  (`HOST_CONVERGE_DISABLED`).
+- `GetNodeStatus?view=host` adds `host` to the node status, only for the release bearer (it counts as the machine
+  request an echo waits for): `armed`, the stored intent, the newest attempt, root's `status.json` (no nonce) and the
+  upgrade helper's status (no nonces or digests). Without `view` the answer is unchanged, so Fleet's reads stay as
+  they were.
+
+An accepted attempt holds releases: create (of an unknown release), a new resume (a retry of an accepted one is answered
+as before), reconcile and the controller's own continuations and pulls are `HOST_CONVERGE_IN_PROGRESS` until it ends
+and Newsletter's gate is open again, and never longer than its hold (`hold_expire_time`: the current deadline and 30 s
+for the loop step that applies it). It moves in the controller's loop, outside the step lock: `draining` (record the
+gate as `beginning`, so a begin whose answer is lost is still resumed, then begin and freeze Newsletter's gate under
+`host-<request_id>`; work still tracked after 60 s, or another deployment's gate, is `NEWSLETTER_ACTIVE`), `fetching`
+(the bundle's blob, anonymously by digest from the platform package, within 300 s: `bundle_fetch.py`, then
+`request.json` with one rename after the attempt records it `sent`), `sent` (root's `received` within 120 s of the
+write, else `HOST_AGENT_UNRESPONSIVE`) and `running` (root's final answer within 3000 s of the write, else
+`HOST_CONVERGE_STALLED`; root's nonce echoed as the connector bridge echoes its own). A deadline is applied before
+anything root wrote at that step: a late `received` neither moves the attempt on nor extends the hold, and no nonce is
+echoed after it, so root changes nothing. Every end resumes the gate whenever a begin may have been sent (Newsletter
+refuses a key it never began, which ends that part too). An attempt changes only the ledger columns a step names
+(`HostLedger.update`), so ending it never writes back a gate it read before the step closed it. A failure before the
+write ends the attempt with `error_code` `UNAVAILABLE` (Newsletter, the registry or a file) or `INTERNAL`; after it,
+only root's answer or a deadline does, except a request the daemon recorded as sent but never renamed in (it stopped
+in between): renamed when it comes back within the 120 s, else dropped and `UNAVAILABLE`. Files are written 0600 by
+the daemon's user, from a new temporary file opened with `O_EXCL|O_NOFOLLOW`, then renamed (`host_files.py`); reads
+refuse links, other file types and anything over the contract's caps. The daemon never deletes `request.json`.
+
+The pod mounts the host's `/var/lib/personal-cloud/host-converge` whole (`DirectoryOrCreate`), at
+`/run/personal-cloud/host-converge` to write in `request/` and read-only at `/run/personal-cloud/host-converge-ro`
+for `status/`; the children's owners and modes decide what it may do. On a host the converge has not reached, kubelet
+creates only that parent, root's 0755, which is the layout's own parent, so the converge takes it and adds the
+children; children kubelet made would be refused (`CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`). A converge that rolls back
+keeps the parent even when it made it, so a pod that mounted it during the run never holds a removed directory. The
+admission policy lists the parent alone.
+
+A daemon from before these methods answers their routes `NOT_FOUND` and `view=host` `INVALID_ARGUMENT`; callers read
+either as not supported. `tests/deployment/test_host_converge.py` covers every acceptance rule, the hold and its
+deadlines, the drain, the files and the view against the contract's fixtures, and the bundle fetch against a
+synthetic registry; the clean-host drill covers the mounts on a real node (`tools/vps-bootstrap/drill/daemon_host.py`).
+Neither sends an accepted attempt to a real agent.
+
 ## Operations channel
 
 Beside releases, the daemon answers `platform.ops.v1` (`proto/platform/ops/v1`) under `/api/ops/v1/`: Home starts

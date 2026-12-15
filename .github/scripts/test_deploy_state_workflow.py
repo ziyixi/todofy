@@ -6,8 +6,13 @@ fresh account's bootstrap writes each variable it creates in the scope the file 
 locked PyYAML (workflow_sources.workflow_data) only.
 """
 
+import json
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -326,6 +331,96 @@ class DeployWorkflow(unittest.TestCase):
         [start] = lane["steps"]
         self.assertIn('actions/workflows/private-deploy.yml/dispatches" -f ref=main', start["run"])
         self.assertIn('if [ "$busy" -eq 0 ]; then', start["run"])
+
+    # The in-flight checks' list reads: (job, step, the listing it reads).
+    IN_FLIGHT = (
+        ("website-deploy", "Look for a website release in flight", "website-release.yml/runs?per_page=20"),
+        (
+            "private-deploy",
+            "Start the private lane unless a run is in flight",
+            "private-deploy.yml/runs?branch=main&per_page=20",
+        ),
+    )
+    BUSY = '[.workflow_runs[] | select(.status != "completed")] | length'
+
+    def in_flight(
+        self, job: str, name: str, listing: str, runs: list[dict]
+    ) -> tuple[subprocess.CompletedProcess, list[str], str]:
+        """Run the step with a stand-in gh that answers the plain listing with `runs` (counted with BUSY, as gh's --jq
+        would) and records every call; returns the result, the calls and the step's outputs."""
+        [step] = [step for step in self.jobs[job]["steps"] if step.get("name") == name]
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            (temporary / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+            busy = sum(run["status"] != "completed" for run in runs)
+            gh = temporary / "gh"
+            gh.write_text(
+                "#!/bin/sh\n"
+                f'echo "$*" >> "{temporary}/calls"\n'
+                f'if [ "$2" = "repos/o/r/actions/workflows/{listing}" ] && [ "$3" = --jq ] \\\n'
+                f"  && [ \"$4\" = '{self.BUSY}' ]; then\n"
+                f"  echo {busy}\n"
+                "fi\n"
+            )
+            gh.chmod(0o755)
+            output = temporary / "output"
+            output.write_text("")
+            result = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                env={
+                    "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                    "GITHUB_REPOSITORY": "o/r",
+                    "GITHUB_OUTPUT": str(output),
+                    "PRIVATE_SOURCE": "a" * 40,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            calls = (temporary / "calls").read_text().splitlines() if (temporary / "calls").exists() else []
+            return result, calls, output.read_text()
+
+    def test_the_in_flight_checks_read_the_plain_run_list_and_judge_each_run_by_its_status(self):
+        """GitHub's status-filtered run listing can lag the runs by half an hour and more, so the website release and
+        the private lane are judged in flight from one plain listing by their runs' own status: any run not
+        completed, whatever its other status, holds the dispatch."""
+        completed = {"status": "completed", "conclusion": "success"}
+        for job, name, listing in self.IN_FLIGHT:
+            for runs in (
+                [],
+                [completed],
+                [completed, {"status": "queued"}],
+                [{"status": "in_progress"}],
+                [{"status": "waiting"}],
+            ):
+                busy = any(run["status"] != "completed" for run in runs)
+                with self.subTest(job=job, runs=runs):
+                    result, calls, outputs = self.in_flight(job, name, listing, runs)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(calls[0], f"api repos/o/r/actions/workflows/{listing} --jq {self.BUSY}")
+                    self.assertFalse([call for call in calls if "status=" in call])
+                    count = sum(run["status"] != "completed" for run in runs)
+                    if job == "website-deploy":
+                        self.assertEqual(calls[1:], [])
+                        self.assertEqual(outputs, f"busy={'true' if busy else 'false'}\n")
+                        self.assertEqual(result.stdout, f"WEBSITE_RELEASE_IN_FLIGHT runs={count}\n")
+                    else:
+                        dispatch = ["api -X POST repos/o/r/actions/workflows/private-deploy.yml/dispatches -f ref=main"]
+                        self.assertEqual(calls[1:], [] if busy else dispatch)
+                        started = "" if busy else f"PRIVATE_LANE_STARTED desired={'a' * 40}\n"
+                        self.assertEqual(
+                            result.stdout, f"PRIVATE_LANE_IN_FLIGHT runs={count} desired={'a' * 40}\n" + started
+                        )
+
+    @unittest.skipUnless(shutil.which("jq"), "no jq")
+    def test_the_busy_expression_counts_every_run_not_completed(self):
+        runs = [
+            {"status": status} for status in ("completed", "queued", "in_progress", "waiting", "pending", "requested")
+        ]
+        counted = subprocess.run(
+            ["jq", self.BUSY], input=json.dumps({"workflow_runs": runs}), capture_output=True, text=True, check=True
+        )
+        self.assertEqual(counted.stdout.strip(), "5")
 
     def test_the_trigger_paths_cover_what_the_job_runs(self):
         paths = self.data["on"]["push"]["paths"]

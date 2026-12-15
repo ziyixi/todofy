@@ -72,23 +72,20 @@ def configuration_wire(config: Configuration) -> dict:
     }
 
 
-def image(config: Configuration, adapter: str, digest: str) -> str:
+def repository(config: Configuration, adapter: str) -> str:
+    """The adapter's image repository in the registry: the source repository's, lower case, and the adapter's suffix
+    (the platform's also holds the host bundles, contracts/host-converge-v1)."""
     suffix = {
         "newsletter": "newsletter",
         "personal-cloud": "platform",
         "codex-gateway": "codex-gateway",
         "kv-store": "kv-store",
     }[adapter]
-    return (
-        "ghcr.io/"
-        + config.repository.split("/", 1)[0].lower()
-        + "/"
-        + config.repository.split("/", 1)[1].lower()
-        + "-"
-        + suffix
-        + "@"
-        + digest
-    )
+    return config.repository.split("/", 1)[0].lower() + "/" + config.repository.split("/", 1)[1].lower() + "-" + suffix
+
+
+def image(config: Configuration, adapter: str, digest: str) -> str:
+    return "ghcr.io/" + repository(config, adapter) + "@" + digest
 
 
 class Renderer:

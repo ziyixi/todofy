@@ -77,8 +77,9 @@ every Deploy release reads what to run.
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
   recipe's other users, recorded as `check`) and sets each released unit to that run's commit. Runs are folded oldest
   first, at most 20 per record. GitHub's run list filtered by status can lag half an hour and more behind a run, so
-  the 10 newest runs are read unfiltered too and kept when they succeeded; every other run list here, and the release
-  checks' (`control.py`, `private_lane.py`), is read unfiltered and picked by its runs' own conclusions. A run not after the folded commit is skipped; a plan whose base is not the folded commit
+  the 10 newest runs are read unfiltered too and kept when they succeeded; every other run list here, the release
+  checks' (`control.py`, `private_lane.py`) and Deploy's two in-flight checks (Website, private lane) is read unfiltered
+  and picked by its runs' own status or conclusion. A run not after the folded commit is skipped; a plan whose base is not the folded commit
   or one of its ancestors leaves a gap, and every unit is then set to that run's commit
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
@@ -103,10 +104,12 @@ every Deploy release reads what to run.
   ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
-  `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's digest from the
-  registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`) and checks with
-  `gh attestation verify` that the provenance names this repository's `ci.yml` on `main` at that commit
-  (`DEPLOY_IMAGE_UNVERIFIED`), then pins `ghcr.io/ziyixi/todofy-<service>@sha256:…`. A pinned entry keeps its digests
+  `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's manifest and
+  digest from the registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`),
+  refuses the bootstrap bundle's image, which shares the platform package and that provenance (one uncompressed tar
+  layer, which no service image has), and checks with `gh attestation verify` that the provenance names this
+  repository's `ci.yml` on `main` at that commit (both `DEPLOY_IMAGE_UNVERIFIED`), then pins
+  `ghcr.io/ziyixi/todofy-<service>@sha256:…`. A pinned entry keeps its digests
   until its commit (or `after`) changes; a failed lookup logs `<code> <unit> service=<service> source=<commit>` and is
   tried again by the next record.
 - **The releases** (`release_plan`, written with `--github-output`): for each unit that is `due` or `unknown`,

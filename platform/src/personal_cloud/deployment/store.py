@@ -343,6 +343,21 @@ class Store:
             )
         return self.get(identity)
 
+    def resume_receipt(self, identity: str, etag: str, request_id: str) -> Record | None:
+        """The release a continuation with this request ID already resumed, as `resume` answers its retry (None when no
+        continuation used the ID; RESUME_CONFLICT when it named another release or etag). Changes nothing."""
+        with self.transaction() as database:
+            receipt = database.execute("SELECT * FROM resume_receipts WHERE request_id=?", (request_id,)).fetchone()
+            if not receipt:
+                return None
+            if receipt["identity"] != identity or receipt["etag"] != etag:
+                raise error(
+                    "ALREADY_EXISTS",
+                    ErrorReason.RESUME_CONFLICT,
+                    "The continuation identity already has a different request.",
+                )
+            return self._record(database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone())
+
     def resume(self, identity: str, etag: str, request_id: str) -> Record:
         with self.transaction() as database:
             receipt = database.execute("SELECT * FROM resume_receipts WHERE request_id=?", (request_id,)).fetchone()

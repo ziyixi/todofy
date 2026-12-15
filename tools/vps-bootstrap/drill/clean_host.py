@@ -12,11 +12,19 @@ tunnel). Then:
    have admitted every workload above (the release daemon's upgrade bridge mounts among them), refuse the crafted
    cases and take a later policy as a release delivers it, under the release identity's field manager
    (admission_drill.py);
-5. installing again must change nothing (`already_initialized`);
+5. installing again must change nothing (`already_initialized`), and the release daemon, whose pod started before
+   any converge, must find only the host-converge parent kubelet created for it and answer unarmed (daemon_host.py);
 6. the host converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
    attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
-   then change nothing (pre_ab_host.py);
-7. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
+   then change nothing (pre_ab_host.py), taking the parent kubelet created as its own;
+7. root's host agent (host_agent_drill.py), installed by that converge with the drill's trust policy and nothing
+   enabled, must arm the host, converge a bundle one sequence later once the drill, standing in for the release daemon,
+   echoed its nonces before and after the change, replay a repeated request, refuse a bundle below its floor and answer
+   HOST_BUSY while the shared host lock is held; each request is signed by this job's own GitHub OIDC token for the
+   drill's trust policy (agent_inputs.py and the workflow's token step); then the release daemon must read the armed
+   host through its read-only mount, refuse a start by its releases without writing a request, and keep the layout
+   across a restart of its pod (daemon_host.py);
+8. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
    standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
    gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
    conflicting builds and unsafe request files, answer HOST_BUSY (changing nothing) while the shared host lock is held
@@ -36,13 +44,14 @@ instead of the public roots. Every pod keeps the security settings the admission
 disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as
 the installer does on a new VPS.
 
-  sudo python3 -E -s clean_host.py --work DIR --bundle DIR
+  sudo python3 -E -s clean_host.py --work DIR --bundle DIR --agent-inputs DIR
 
-DIR is prepare_drill.py's output. One JSON line ends the run: {"event": "clean_host_drill", "status": "ok", ...}, or
-"failed" with a fixed code, after diagnostics (cluster state and logs; every value in them is synthetic). An error no
-check names (a missing input, a host command that failed, a stand-in that broke) is DRILL_<STEP>_FAILED with the error's
-type, the step being the part of the run it broke: inputs, certificates, bundle, host, stand_ins, install,
-restored_rows, backup_round_trip, admission, reinstall, pre_ab_converge or connector_upgrade_bridge.
+--work is prepare_drill.py's output, --agent-inputs agent_inputs.py's with the workflow's two tokens beside it, and
+--bundle that directory's bundle/ (the bundle Bazel rendered, with the drill's trust policy). One JSON line ends the
+run: {"event": "clean_host_drill", "status": "ok", ...}, or "failed" with a fixed code, after diagnostics (cluster
+state and logs; every value in them is synthetic). An error no check names (a missing input, a host command that
+failed, a stand-in that broke) is DRILL_<STEP>_FAILED with the error's type and innermost frames, the step being the
+part of the run it broke (STEPS).
 """
 
 import argparse
@@ -55,6 +64,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -64,8 +74,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import admission_drill
 import connector_bridge
+import daemon_host
 import fake_router
 import fake_storage
+import host_agent_drill
 import pre_ab_host
 import registry
 import rows
@@ -110,7 +122,10 @@ STEPS = (
     "backup_round_trip",
     "admission",
     "reinstall",
+    "daemon_host_unarmed",
     "pre_ab_converge",
+    "host_agent",
+    "daemon_host_armed",
     "connector_upgrade_bridge",
 )
 INSTALL_TIMEOUT = 75 * 60
@@ -374,14 +389,17 @@ def _unit_active(unit: str) -> bool:
 
 
 def converge_drill(bundle: Path) -> dict:
-    """The host converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
-    placeholder again, as the upgrade bridge's drill expects."""
-    result = pre_ab_host.converge_drill(bundle, DROP_IN)
+    """The host converge from a host installed before the slots (pre_ab_host.py). Slot `a` keeps its healthy mock: the
+    host agent's converge checks the slot as every converge does."""
+    return pre_ab_host.converge_drill(bundle, DROP_IN)
+
+
+def slot_a_placeholder() -> None:
+    """Slot `a` runs the install's placeholder again, as the upgrade bridge's drill expects."""
     DROP_IN.write_text(DROP_IN_TEXT)
     subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
     subprocess.run(["systemctl", "restart", CONNECTOR_UNIT], check=True, timeout=60)
     require(_unit_active(CONNECTOR_UNIT), "CONNECTOR_SLOT_A_NOT_ACTIVE")
-    return result
 
 
 def diagnostics(namespace: str) -> None:
@@ -409,8 +427,12 @@ def diagnostics(namespace: str) -> None:
             "cloudflared-platform-upgrade.service",
             "k3s.service",
             "personal-cloud-node-address.service",
+            "host-converge.path",
+            "host-converge.service",
         ],
         ["journalctl", "-u", "cloudflared-platform-upgrade.service", "--no-pager", "-n", "60"],
+        # The agent and converge print codes and progress only, never file content.
+        ["journalctl", "-u", "host-converge.service", "--no-pager", "-n", "120"],
     ]
     for argv in commands:
         print("::group::" + " ".join(argv[len(KUBECTL) :] if argv[: len(KUBECTL)] == KUBECTL else argv), flush=True)
@@ -421,6 +443,11 @@ def diagnostics(namespace: str) -> None:
         except (OSError, subprocess.SubprocessError):
             print("unavailable", flush=True)
         print("::endgroup::", flush=True)
+
+
+def restart_kubectl(*args: str) -> subprocess.CompletedProcess:
+    """kubectl for the daemon's restart: its answer, with time for the rollout's own wait."""
+    return kubectl(*args, timeout=daemon_host.RESTART_TIMEOUT + 60, check=False)
 
 
 def run_kubectl(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
@@ -453,7 +480,7 @@ def unexpected_code(step: str) -> str:
     return f"DRILL_{step.upper()}_FAILED"
 
 
-def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
+def drill(work: Path, source_bundle: Path, agent_inputs: Path, phases: Phases) -> dict:
     require(os.geteuid() == 0, "ROOT_REQUIRED")
     phases.enter("inputs")
     expected = json.loads((work / "expected.json").read_text())
@@ -510,8 +537,19 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
         phases.log("reinstall", {"bootstrap": "already_initialized"})
+        # The release daemon started first: kubelet made the host-converge parent the converge below must take.
+        phases.enter("daemon_host_unarmed")
+        release_token = json.loads(credentials.read_text())["platform_env"]["PLATFORM_DEPLOY_TOKEN"]
+        phases.log("daemon_host_unarmed", daemon_host.unarmed(release_token))
         phases.enter("pre_ab_converge")
         phases.log("pre_ab_converge", converge_drill(bundle))
+        # Before the bridge's case: its builds rise above the bundle's connector pin, which the agent's converge, like
+        # any converge, then refuses.
+        phases.enter("host_agent")
+        phases.log("host_agent", host_agent_drill.drill(agent_inputs))
+        phases.enter("daemon_host_armed")
+        phases.log("daemon_host_armed", daemon_host.armed(release_token, restart_kubectl, namespace))
+        slot_a_placeholder()
         phases.enter("connector_upgrade_bridge")
         phases.log("connector_upgrade_bridge", connector_bridge.drill(bundle, DROP_IN))
     except BaseException:
@@ -536,23 +574,32 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--agent-inputs", type=Path, required=True)
     args = parser.parse_args()
     phases = Phases()
     try:
-        log(drill(args.work, args.bundle, phases))
+        log(drill(args.work, args.bundle, args.agent_inputs, phases))
     except (
         DrillError,
         pre_ab_host.ConvergeDrillError,
+        host_agent_drill.HostAgentDrillError,
+        daemon_host.DaemonHostDrillError,
         admission_drill.AdmissionDrillError,
         connector_bridge.BridgeDrillError,
     ) as error:
         log({"status": "failed", "code": str(error)})
         return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        # The step it broke and the error's type; never its message, which may carry paths and values.
-        log({"status": "failed", "code": unexpected_code(phases.step), "error": type(error).__name__})
+        # The step it broke, the error's type and innermost frames; never its message, which may carry paths and values.
+        log({"status": "failed", "code": unexpected_code(phases.step), **where(error)})
         return 1
     return 0
+
+
+def where(error: BaseException) -> dict:
+    """The exception's class and its innermost frames (file, line, function), never its message or values."""
+    frames = traceback.extract_tb(error.__traceback__)[-4:]
+    return {"error": type(error).__name__, "at": [f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in frames]}
 
 
 if __name__ == "__main__":

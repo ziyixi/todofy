@@ -35,4 +35,15 @@ enum ErrorReason {
   ERROR_REASON_RECONCILE_CONFLICT = 10;
   // ABORTED (409): a creation's expected source is not what its workloads deploy now; read the current release again.
   ERROR_REASON_RELEASE_BASE_CHANGED = 11;
+  // FAILED_PRECONDITION (400): StartHostConverge found no stored host intent; SetHostIntent stores one.
+  ERROR_REASON_HOST_INTENT_MISSING = 12;
+  // FAILED_PRECONDITION (400): the intent is ordered before the stored one (its epoch, then its sequence).
+  ERROR_REASON_HOST_INTENT_STALE = 13;
+  // FAILED_PRECONDITION (400): a host converge attempt holds releases until root answers it or its deadline passes;
+  // retry the release later (contracts/host-converge-v1's daemon code of the same name).
+  ERROR_REASON_HOST_CONVERGE_IN_PROGRESS = 14;
+  // FAILED_PRECONDITION (400): the declared intent (platform/intent.toml) switches host converges off.
+  ERROR_REASON_HOST_CONVERGE_DISABLED = 15;
+  // ALREADY_EXISTS (409): this attempt's request UUID4 already started an attempt with another intent etag.
+  ERROR_REASON_HOST_CONVERGE_CONFLICT = 16;
 }

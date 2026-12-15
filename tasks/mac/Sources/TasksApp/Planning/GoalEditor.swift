@@ -52,7 +52,7 @@ struct GoalEditorPanel: View {
                 case .keyResult: resultFields
                 case .focus: focusFields
                 }
-                if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                if !error.isEmpty { Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger) }
                 HStack(spacing: 9) {
                     Spacer()
                     Button("Cancel") { Overlays.shared.dismissSheet() }.buttonStyle(.kit(.secondary)).disabled(busy)
@@ -108,7 +108,7 @@ struct GoalEditorPanel: View {
     /// An outcome's milestones (at most 20), each its own field with Remove, then Add milestone (MilestoneFields).
     private var milestoneFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Milestones").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            Text("Milestones").font(.type(.pageCaption)).foregroundStyle(Palette.muted)
             ForEach(milestones.indices, id: \.self) { index in
                 HStack(spacing: 6) {
                     KitTextField(prompt: "", text: $milestones[index].title, height: 36).auditLabel("Milestone \(index + 1)")
@@ -267,7 +267,7 @@ struct ProgressEditorPanel: View {
                 KitFormField(label: "Evidence link (optional)", weight: .regular) {
                     KitTextField(prompt: "https://", text: $evidence, height: 36)
                 }
-                if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                if !error.isEmpty { Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger) }
                 HStack(spacing: 9) {
                     Spacer()
                     Button("Cancel") { Overlays.shared.dismissSheet() }.buttonStyle(.kit(.secondary)).disabled(busy)

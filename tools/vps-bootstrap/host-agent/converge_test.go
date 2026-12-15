@@ -130,8 +130,12 @@ func TestParseLine(t *testing.T) {
 	}
 }
 
-// A refusal passes through only converge's own codes: never a success or one of the agent's answers.
+// A refusal passes through only converge's own codes: never a success or one of the agent's answers. A stop before
+// any change is step 6's retryable answer, never a terminal one.
 func TestRefusedCode(t *testing.T) {
+	if got := refusedCode(CodeConvergeInterrupted); got != CodeTransportUnconfirmed || Stored(got) {
+		t.Errorf("%s: %s", CodeConvergeInterrupted, got)
+	}
 	for code, info := range Codes {
 		got := refusedCode(code)
 		switch {

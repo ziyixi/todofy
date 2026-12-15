@@ -4,8 +4,9 @@
   --gtd-time-personal: var(--pc-area-personal);
   --gtd-time-unassigned: var(--pc-border-strong);
 }
+/* As in Overview and Completion, the strip keeps 24 px from the toolbar. */
 .gtd-time .gtd-metrics {
-  margin: 0 0 28px;
+  margin: 24px 0 28px;
 }
 .gtd-time-content {
   display: grid;
@@ -22,7 +23,7 @@
 }
 .gtd-time h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--type-section-title);
   font-weight: 600;
 }
 .gtd-time-heading {
@@ -38,7 +39,7 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-chart-label);
 }
 .gtd-time-shades i {
   width: 13px;
@@ -57,7 +58,7 @@
 }
 .gtd-time-task-heading > span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
   text-align: right;
 }
 .gtd-time-tasks ol {
@@ -81,7 +82,7 @@
   text-decoration: underline;
 }
 .gtd-time-task-row > span {
-  font-size: 14px;
+  font-size: var(--type-page-label);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -107,12 +108,12 @@
   align-items: baseline;
   gap: 8px 24px;
   margin: 22px 0;
-  font-size: 12px;
+  font-size: var(--type-page-caption);
 }
 .gtd-time-routine span,
 .gtd-time-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .gtd-time-records {
   display: inline-flex;
@@ -128,7 +129,7 @@
 .gtd-time .gtd-time-weekday {
   padding: 0 6px 5px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
   text-align: center;
 }
 .gtd-time .gtd-time-month-day {
@@ -142,7 +143,7 @@
   border: 0;
   border-radius: 4px;
   color: inherit;
-  font-size: 14px;
+  font-size: var(--type-page-label);
   font-variant-numeric: tabular-nums;
   text-align: left;
 }
@@ -200,7 +201,7 @@
 }
 .gtd-time .gtd-time-bar-value,
 .gtd-time .gtd-time-bar-day {
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   line-height: 17px;
   text-align: center;
 }
@@ -254,7 +255,7 @@
   .gtd-time .gtd-time-month-day {
     height: 60px;
     padding: 5px;
-    font-size: 10px;
+    font-size: var(--type-chart-label);
   }
   .gtd-time-task-heading,
   .gtd-time-task-row {

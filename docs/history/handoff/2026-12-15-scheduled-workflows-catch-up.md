@@ -18,8 +18,9 @@ Archived: 2026-12-15
   carry it: Secrets sync 6 h, Deploy state 12 h, Code backup and Dependency audit 40 h, the two drills and Branch
   cleanup 192 h. The reconcile (its scheduled run also repairs) and Private operations (a required input, counted
   by schedule only) do not.
-- The Clean VPS drill names the step an unexpected error broke (`DRILL_<STEP>_FAILED` with the error's type only)
-  instead of the catch-all `DRILL_INPUT_OR_HOST_INVALID`.
+- The Clean VPS drill names the step an unexpected error broke (`DRILL_<STEP>_FAILED`, with the error's type and
+  innermost frames that main added meanwhile) instead of the catch-all `DRILL_INPUT_OR_HOST_INVALID`; its steps include
+  main's new host-agent and release-daemon phases.
 
 ## Why
 

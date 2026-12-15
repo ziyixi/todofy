@@ -164,7 +164,7 @@ struct Sidebar: View {
                       drop: Bool = false, indent: Int = 0, disclosure: Bool? = nil, small: Bool = false,
                       toggle: @escaping () -> Void = {}) -> some View
     {
-        let content = SidebarItem(title: title, icon: icon, color: color, count: count, selected: model.route == route,
+        let content = SidebarItem(title: title, icon: icon, color: color, count: count, selected: model.route.shows(route),
                                   indent: indent, disclosure: disclosure, small: small, toggle: toggle) {
             model.route = route
         }
@@ -433,7 +433,7 @@ private struct SidebarRail: View {
 
     @ViewBuilder
     private func icon(_ route: Route, _ title: String, _ symbol: String, color: String = "", drop: Bool = false) -> some View {
-        let selected = model.route == route
+        let selected = model.route.shows(route)
         let button = Button {
             model.route = route
         } label: {

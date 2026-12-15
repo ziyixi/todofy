@@ -145,7 +145,9 @@ gitlink; either prints one line, or a fixed code when it fails.
 test step: the failed attempts of a test that passed only on a retry) into one
 file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes
 the directory and prints only a fixed line or code; the job uploads that file. The private repository's
-`ci/failure_logs.py` opens it.
+`ci/failure_logs.py` opens it. Its `keep` command is how a failed private release operation (`private-release.yml`)
+fills such a directory: it writes the tail of the operation's runner log without the step's secrets (mask command
+values and secret variables become `***`) and prints nothing, or one fixed code.
 
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
@@ -282,6 +284,13 @@ With `--private-pr <n> --pin-pr <m>` it asks instead whether a private PR may me
 run of the pin's head is green apart from the pin job and the two jobs that gather it, `Private order` included. It
 prints `PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason;
 `:private_merge_test` feeds it synthetic GitHub answers and reads the workflows' job names.
+
+`private_merge_audit.py` asks the same question after the fact for the weekly
+[CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
+a branch push run created before the merge that pinned the merged head and was green apart from the pin job, judged
+by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
+`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
+GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 
 ## Metrics
 

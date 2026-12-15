@@ -2,6 +2,18 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 unittest_test(
+    name = "test_daemon_host",
+    srcs = ["test_daemon_host.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_daemon_host"],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+    deps = ["//tools/vps-bootstrap/drill"],
+)
+
+unittest_test(
     name = "test_drill",
     srcs = ["test_drill.py"],
     data = [
@@ -12,6 +24,7 @@ unittest_test(
         "//tools/bazel/python:test_cli_bin",
         "//tools/cloud-config:python_sources",
         "//tools/vps-bootstrap:python_sources",
+        "//tools/vps-bootstrap/host-agent:units",
     ],
     env = {
         "BAZEL_COPY_WORKSPACE": "1",
@@ -31,10 +44,37 @@ unittest_test(
         "//tools/vps-bootstrap:config",
         "//tools/vps-bootstrap:connector_health",
         "//tools/vps-bootstrap:converge",
+        "//tools/vps-bootstrap:converge_agent",
         "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:prepare",
         "//tools/vps-bootstrap/drill",
         "//tools/vps-bootstrap/drill:prepare_library",
+    ],
+)
+
+unittest_test(
+    name = "test_host_agent_drill",
+    srcs = ["test_host_agent_drill.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/vps-bootstrap:python_sources",
+        "//tools/vps-bootstrap/host-agent:units",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_host_agent_drill"],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+    deps = [
+        "//tools/vps-bootstrap:bundle_agent",
+        "//tools/vps-bootstrap:converge_agent",
+        "//tools/vps-bootstrap:recover",
+        "//tools/vps-bootstrap/drill",
+        "//tools/vps-bootstrap/drill:agent_inputs_library",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+        "//tools/vps-bootstrap/host-bundle/tests:bundle_fixture",
+        "@python_deps//pyyaml",
     ],
 )
 

@@ -1,6 +1,7 @@
 """Shared platform runtime wire types, HTTP metadata and safe protocol errors; synthetic only."""
 
 import copy
+import dataclasses
 import json
 import re
 import unittest
@@ -16,6 +17,8 @@ from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 FIXTURES = REPO / "contracts/platform-runtime-v1/fixtures"
 REQUEST_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 RELEASE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+# The request ID root sees for a host converge attempt, which the daemon makes (never the caller's).
+AGENT_REQUEST_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 
 def create_body():
@@ -129,6 +132,8 @@ class HttpMetadata(unittest.TestCase):
                 "ResumeRelease",
                 "GetReconcilePlan",
                 "ReconcileRelease",
+                "SetHostIntent",
+                "StartHostConverge",
             },
         )
         for binding in (
@@ -143,6 +148,91 @@ class HttpMetadata(unittest.TestCase):
         self.assertEqual(request.name, "workloads/newsletter")
         request = decode_request(routes["ListWorkloads"], "/api/v1/workloads", [("page_size", "8")])
         self.assertEqual(request.page_size, 8)
+
+    def test_host_routes_and_the_host_view_use_the_generated_requests(self):
+        routes = {binding.rpc: binding for binding in service.HTTP_BINDINGS}
+        request = decode_request(routes["GetNodeStatus"], "/api/v1/nodeStatus", [("view", "host")])
+        self.assertEqual(request.view, "host")
+        self.assertIsNone(decode_request(routes["GetNodeStatus"], "/api/v1/nodeStatus", []).view)
+        for query in ([("view", "full")], [("view", "host"), ("view", "host")], [("view", "")]):
+            with self.subTest(query=query), self.assertRaises(WireJsonError):
+                decode_request(routes["GetNodeStatus"], "/api/v1/nodeStatus", query)
+        intent = (REPO / "contracts/host-converge-v1/fixtures/intent.json").read_text()
+        body = {
+            "intent": intent,
+            "token": "a.b-c_d",
+            "newsletter_image_digest": "sha256:" + "b" * 64,
+            "platform_image_digest": "sha256:" + "c" * 64,
+        }
+        request = decode_request(routes["SetHostIntent"], "/api/v1/hostIntent:set", [], body)
+        self.assertIsInstance(request, service.SetHostIntentRequest)
+        self.assertEqual(to_wire(request), {"name": "hostIntent", **body})
+        self.assertEqual(routes["SetHostIntent"].response, pb.HostIntent)
+        for invalid in (
+            {**body, "token": "a b"},
+            {**body, "token": "a" * 8193},
+            {**body, "intent": "x" * 1025},
+            {**body, "intent": "{ }"},
+            {**body, "platform_image_digest": "c" * 64},
+            {**body, "etag": "x"},
+            {key: value for key, value in body.items() if key != "token"},
+        ):
+            with self.subTest(body=invalid), self.assertRaises(WireJsonError):
+                decode_request(routes["SetHostIntent"], "/api/v1/hostIntent:set", [], invalid)
+        start = {"intent_etag": "e" * 32, "request_id": REQUEST_ID}
+        request = decode_request(routes["StartHostConverge"], "/api/v1/hostConverge:start", [], start)
+        self.assertEqual(to_wire(request), {"name": "hostConverge", **start})
+        self.assertEqual(routes["StartHostConverge"].response, pb.HostConverge)
+        for invalid in ({**start, "request_id": REQUEST_ID.upper()}, {"request_id": REQUEST_ID}):
+            with self.subTest(body=invalid), self.assertRaises(WireJsonError):
+                decode_request(routes["StartHostConverge"], "/api/v1/hostConverge:start", [], invalid)
+        for path in ("/api/v1/hostIntent:start", "/api/v1/hostConverge:set", "/api/v1/hostIntents:set"):
+            with self.subTest(path=path):
+                self.assertIsNone(match_path(routes["SetHostIntent"], path))
+
+    def test_the_host_view_is_optional_and_closed(self):
+        value = json.loads((FIXTURES / "node-ready.json").read_text())
+        self.assertNotIn("host", value)
+        host = {
+            "armed": True,
+            "converge": {
+                "name": "hostConverge",
+                "request_id": REQUEST_ID,
+                "phase": "finished",
+                "code": "ALREADY_CONVERGED",
+                "audience_sha256": "a" * 64,
+                "create_time": "2026-12-15T00:00:00Z",
+                "update_time": "2026-12-15T00:01:00Z",
+                "agent_request_id": AGENT_REQUEST_ID,
+            },
+            "agent": {
+                "state": "already_converged",
+                "code": "ALREADY_CONVERGED",
+                "request_id": AGENT_REQUEST_ID,
+                "epoch": 1,
+                "sequence": 4242,
+                "retry_streak": 0,
+                "update_time": "2026-12-15T00:01:00Z",
+            },
+        }
+        message = from_wire(pb.NodeStatus, {**value, "host": host}, strict=True).message
+        self.assertEqual(to_wire(message)["host"], host)
+        for mutate in (
+            lambda item: item["converge"].update(phase="unknown"),
+            lambda item: item["converge"].update(error_code="DEADLINE_EXCEEDED"),
+            lambda item: item["converge"].update(agent_request_id=AGENT_REQUEST_ID.upper()),
+            lambda item: item["agent"].update(state="pending"),
+            lambda item: item["agent"].update(root_nonce="0" * 32),
+            lambda item: item["agent"].update(epoch=0),
+            lambda item: item.update(armed=None),
+            lambda item: item.update(token="a.b.c"),
+        ):
+            invalid = copy.deepcopy(host)
+            mutate(invalid)
+            with self.subTest(mutation=mutate), self.assertRaises(WireJsonError):
+                from_wire(pb.NodeStatus, {**value, "host": invalid}, strict=True)
+        # The token is an input only: the stored intent never answers it.
+        self.assertNotIn("token", {field.name for field in dataclasses.fields(pb.HostIntent)})
 
     def test_reconcile_singleton_and_cas_request_use_generated_routes(self):
         routes = {binding.rpc: binding for binding in service.HTTP_BINDINGS}

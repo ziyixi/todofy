@@ -246,6 +246,48 @@
       }
     },
     {
+      "name": "refused_interrupted",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_INTERRUPTED\"}"
+      ],
+      "state_after": false,
+      "rollback": null,
+      "rollback_state_after": false,
+      "want": {
+        "code": "TRANSPORT_UNCONFIRMED",
+        "detail": "interrupted"
+      }
+    },
+    {
+      "name": "refused_interrupted_rollback_finishes",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_INTERRUPTED\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"rolled_back\"}",
+      "rollback_state_after": false,
+      "want": {
+        "code": "TRANSPORT_UNCONFIRMED",
+        "detail": "interrupted"
+      }
+    },
+    {
+      "name": "refused_interrupted_rollback_incomplete",
+      "mode": "run",
+      "lines": [
+        "{\"event\": \"vps_host_converge\", \"status\": \"refused\", \"error_code\": \"CONVERGE_INTERRUPTED\"}"
+      ],
+      "state_after": true,
+      "rollback": "{\"event\": \"vps_host_converge\", \"status\": \"failed\", \"error_code\": \"CONVERGE_ROLLBACK_INCOMPLETE\"}",
+      "rollback_state_after": true,
+      "want": {
+        "code": "CONVERGE_ROLLBACK_INCOMPLETE",
+        "detail": "CONVERGE_INTERRUPTED"
+      }
+    },
+    {
       "name": "failed_then_rollback_finishes",
       "mode": "run",
       "lines": [

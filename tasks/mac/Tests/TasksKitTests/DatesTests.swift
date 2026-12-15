@@ -20,4 +20,16 @@ final class DatesTests: XCTestCase {
         XCTAssertEqual(TaskDates.label("2026-12-11", today: "2026-12-11"), "Today")
         XCTAssertEqual(TaskDates.label("", today: "2026-12-11"), "")
     }
+
+    /// Plan's header (planning-ui weekLabel): the planning week's Sunday and the ISO week of its Monday, from any day.
+    func testPlanWeekLabelNamesTheSundayAndTheIsoWeek() {
+        for day in ["2026-12-06", "2026-12-07", "2026-12-12"] {
+            let label = TaskDates.planWeekLabel(day, today: "2026-12-11")
+            XCTAssertTrue(label.hasPrefix("Week 50 · from "), label)
+            XCTAssertTrue(label.hasSuffix("6"), label)
+        }
+        XCTAssertTrue(TaskDates.planWeekLabel("2026-12-13", today: "2026-12-11").hasPrefix("Week 51 · from "))
+        // The week of 2027-01-01: its Monday, Dec 28, is in ISO week 53 of 2026.
+        XCTAssertTrue(TaskDates.planWeekLabel("2027-01-01", today: "2026-12-11").hasPrefix("Week 53 · from "))
+    }
 }

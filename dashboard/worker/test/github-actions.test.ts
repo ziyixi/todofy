@@ -189,7 +189,7 @@ describe('without the token', () => {
 });
 
 describe('a read', () => {
-  it("is a GET of each next workflow's completed runs on main, with the token, no redirect and a timeout", async () => {
+  it("is a GET of each next workflow's runs on main, with the token, no redirect and a timeout", async () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     const result = await pollActions(ENV, NO_ACTIONS, NOW, fetch);
     // The read in turn, at most ACTIONS_REREADS_MAX failing workflows again, then more in turn: the budget's count.
@@ -199,7 +199,7 @@ describe('a read', () => {
     expect(result.outcome).toBe('ok');
     expect(calls).toHaveLength(ACTIONS_READS_PER_TICK);
     expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10',
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&exclude_pull_requests=true&per_page=10',
     );
     for (const call of calls) {
       expect(call.init.method).toBe('GET');
@@ -235,7 +235,7 @@ describe('a read', () => {
     // The generated list (config/github-workflows.toml): CI first, and the private operations' schedule only.
     expect(ACTIONS_WORKFLOWS[0]?.file).toBe('ci.yml');
     expect(calls.find((call) => fileOf(call.url) === 'private-ops.yml')?.url).toBe(
-      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/private-ops.yml/runs?branch=main&status=completed&exclude_pull_requests=true&event=schedule&per_page=10',
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/private-ops.yml/runs?branch=main&exclude_pull_requests=true&event=schedule&per_page=10',
     );
     // Every workflow read once: the next tick lists the workflows' states first, then reads on in turn, those read
     // least recently: none of them was read after a workflow left out.

@@ -10,14 +10,38 @@ py_library(
         "admission_drill.py",
         "clean_host.py",
         "connector_bridge.py",
+        "daemon_host.py",
         "fake_router.py",
         "fake_storage.py",
+        "host_agent_drill.py",
         "pre_ab_host.py",
         "registry.py",
         "rows.py",
     ],
     imports = ["."],
-    deps = ["//platform/checks:admission"],
+    deps = [
+        "//platform/checks:admission",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+    ],
+)
+
+# The host agent phase's inputs, made without root before the drill (agent_inputs.py): the bundle with a drill trust
+# policy, its tars and their intents.
+py_library(
+    name = "agent_inputs_library",
+    srcs = ["agent_inputs.py"],
+    imports = ["."],
+    deps = [
+        ":drill",
+        "//tools/vps-bootstrap:bundle_agent",
+    ],
+)
+
+py_binary(
+    name = "agent_inputs",
+    srcs = ["agent_inputs.py"],
+    main = "agent_inputs.py",
+    deps = [":agent_inputs_library"],
 )
 
 py_library(
@@ -45,7 +69,11 @@ py_binary(
 
 test_suite(
     name = "check",
-    tests = ["//tools/vps-bootstrap/drill/tests:test_drill"],
+    tests = [
+        "//tools/vps-bootstrap/drill/tests:test_daemon_host",
+        "//tools/vps-bootstrap/drill/tests:test_drill",
+        "//tools/vps-bootstrap/drill/tests:test_host_agent_drill",
+    ],
 )
 
 source_audit_files(
