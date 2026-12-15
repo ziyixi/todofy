@@ -21,15 +21,18 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    sets `Type=simple` itself). Three mocks fail the converge at different points: one never reports ready (slot `a`'s
    first health check, the single unit still running), one stops reporting ready once the `active-slot` marker names
    `a` (the check of the slot alone, after the single unit was stopped and disabled), and one crashes once the single
-   unit's file is gone (a non-zero exit: systemd holds the slot `activating` to restart it, which the check that the
-   connector converged refuses). Each run answers `rolled_back`, its progress lines show it failed there, and every
+   unit's file is gone (a non-zero exit: systemd holds the slot `activating` to restart it for longer than the check
+   that the connector converged waits for it, so that check refuses). Each run answers `rolled_back`, its progress lines show it failed there, and every
    file (mode, owner, group and content; links by target, the units' `multi-user.target.wants` links among them) and
    connector unit state it may change is as before. One more run with the second mock is killed (SIGKILL, no rollback
    of its own) while it waits alone, and fails the drill if its first health check does not pass in time: the next run
    refuses, and `converge.py --rollback` answers `rolled_back` with the host as before. With a
-   healthy mock it answers `converged` (slot `a` and the upgrade `.path` run, the single unit is gone); a second run
-   answers `already_converged` and changes nothing. K3s and the connector already run the bundle's pins here, so the
-   drill moves the layout only; the unit tests cover replacing them and K3s's rollback.
+   healthy mock it answers `converged` (slot `a` and the upgrade `.path` run, the single unit is gone). K3s then
+   restarts once: `converge.k3s_run`, run from the bundle as converge.py runs it, must name K3s's systemd invocation
+   (`active`), the same after a `daemon-reload` and a new one after the restart, which is what the rollback's K3s
+   restart decision rests on. A second run then answers `already_converged` and changes nothing. K3s and the connector
+   already run the bundle's pins here, so the drill moves the layout only; the unit tests cover replacing them and
+   K3s's rollback.
 6. The host connector's A/B slots: slot `a` and the upgrade `.path` run and no single `cloudflared-platform.service` is
    left; a good upgrade switches to slot `b`, and a failing one rolls back and leaves `b` active.
 

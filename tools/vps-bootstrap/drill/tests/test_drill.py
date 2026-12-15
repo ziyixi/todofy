@@ -3,9 +3,11 @@ still loads, and its synthetic inputs pass the installer's own checks. The drill
 machine."""
 
 import asyncio
+import contextlib
 import datetime as dt
 import gzip
 import hashlib
+import io
 import json
 import os
 import socket
@@ -437,17 +439,66 @@ class DrillTests(unittest.TestCase):
                     self.assertIsNone(process.poll())
 
     def test_the_cut_off_run_fails_the_drill_when_its_first_health_check_never_passes(self):
-        for name, code in (("silent", "import time; time.sleep(60)"), ("ended", "print('{}')")):
+        for name, code in (("silent", "import time; time.sleep(60)"), ("ended", 'print(\'{"phase": "ended"}\')')):
             argv = [sys.executable, "-c", code]
             with self.subTest(run=name):
                 started = time.monotonic()
+                echoed = io.StringIO()
                 with (
                     patch.object(pre_ab_host, "converge_argv", lambda bundle, argv=argv: argv),
                     patch.object(pre_ab_host, "CONVERGE_TIMEOUT", 1),
+                    contextlib.redirect_stdout(echoed),
                     self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, "CONVERGE_DRILL_NOT_CUT_OFF"),
                 ):
                     pre_ab_host.cut_off(Path("/srv/bundle"))
                 self.assertLess(time.monotonic() - started, 30)
+                # The run's own lines are echoed even though the drill failed there.
+                self.assertEqual(echoed.getvalue(), '{"phase": "ended"}\n' if name == "ended" else "\n")
+
+    def test_the_converge_case_reads_k3s_s_run_as_converge_py_does(self):
+        # The drill runs converge.py's own reader in the bundle's installer directory; here in this checkout's, with
+        # systemd's answer simulated (an argv other than converge.py's own gets none).
+        invocation = "0123456789abcdef" * 2
+        argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+        shown = f"ActiveState=active\nInvocationID={invocation}\n".encode()
+        simulated = (
+            "import converge, subprocess\n"
+            "converge.command = lambda argv, **options: subprocess.CompletedProcess(\n"
+            f"    argv, 0, {shown!r} if argv == {argv!r} else b'', b''\n"
+            ")\n"
+        )
+        read = subprocess.run(
+            [sys.executable, "-B", "-E", "-s", "-c", simulated + pre_ab_host.K3S_RUN],
+            cwd=ROOT / "tools/vps-bootstrap",
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual((read.returncode, json.loads(read.stdout)), (0, [invocation, "active"]))
+        with patch.object(pre_ab_host.subprocess, "run", return_value=read) as run:
+            self.assertEqual(pre_ab_host.k3s_run(Path("/srv/bundle")), (invocation, "active"))
+        self.assertEqual(run.call_args.args[0][:4], ["/usr/bin/python3", "-E", "-s", "-c"])
+        self.assertEqual(run.call_args.kwargs["cwd"], Path("/srv/bundle/installer"))
+        # A daemon-reload keeps the invocation and the restart replaces it; anything else fails the drill.
+        first, new = (invocation, "active"), ("f" * 32, "active")
+        for name, reads, code in (
+            ("new", [first, first, new], None),
+            ("kept_by_restart", [first, first, first], "CONVERGE_DRILL_K3S_INVOCATION_NOT_NEW"),
+            ("changed_by_reload", [first, new, new], "CONVERGE_DRILL_K3S_INVOCATION_CHANGED"),
+            ("none", [("", "inactive")], "CONVERGE_DRILL_K3S_RUN_UNREADABLE"),
+        ):
+            with (
+                self.subTest(reads=name),
+                patch.object(pre_ab_host, "k3s_run", side_effect=reads),
+                patch.object(pre_ab_host, "systemctl", return_value=""),
+                patch.object(pre_ab_host.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)),
+            ):
+                if code is None:
+                    self.assertEqual(pre_ab_host.k3s_invocations(Path("/srv/bundle")), "new_after_restart")
+                else:
+                    with self.assertRaisesRegex(pre_ab_host.ConvergeDrillError, code):
+                        pre_ab_host.k3s_invocations(Path("/srv/bundle"))
 
     def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
         """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""

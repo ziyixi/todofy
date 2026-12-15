@@ -18,7 +18,9 @@ connector instead of the pinned build (a drill drop-in), so its health check ans
    the unit.
 
 Then, with a healthy mock, converge must move the connector to slot `a`, new connection first, and retire the single
-unit (`converged`), and a second converge must change nothing (`already_converged`).
+unit (`converged`). K3s then restarts once, and converge.py's own reading of K3s's systemd run (converge.k3s_run, on
+which its rollback decides whether to restart K3s) must name an invocation that a `daemon-reload` keeps and the restart
+replaces. A second converge must change nothing (`already_converged`).
 
 K3s and the connector already run the bundle's pins here, so the drill moves the layout only; the unit tests
 (tools/vps-bootstrap/tests/test_converge.py) cover replacing the binaries, K3s's rollback and the observer profile's.
@@ -73,6 +75,8 @@ ExecStart=/usr/bin/sleep infinity
 # Readable by the slot's dynamic user.
 MOCKS = Path("/var/lib/clean-host-drill-converge")
 CONVERGE_TIMEOUT = 10 * 60
+# converge.py's own reading of K3s's systemd run, run in the bundle's installer directory: [InvocationID, ActiveState].
+K3S_RUN = "import json, converge; print(json.dumps(converge.k3s_run()))"
 # The failing runs, by mock: converge.py's error code and the connector progress it reported before it failed.
 FAILURES = {
     "never": ("CONVERGE_SLOT_READY_NOT_200", []),
@@ -99,7 +103,8 @@ def slot_drop_in(script: Path) -> str:
     """Slot `a`'s process: a mock connector serving /ready and /metrics on the slot's METRICS_ADDR. It has the file
     name of the slot template's drill drop-in (clean_host.TEMPLATE_DROP_IN), which systemd then skips for slot `a`, so
     it sets `Type=simple` itself: a mock sends no readiness notification. A mock that crashed waits in systemd's
-    auto-restart (`activating`) for longer than converge.py takes to check it."""
+    auto-restart (`activating`) for longer than converge.py waits for a restarting slot (the slot health check's
+    time)."""
     return (
         "# Clean-host drill only: a mock connector answers the slot's health check.\n"
         "[Service]\n"
@@ -309,8 +314,39 @@ def cut_off(bundle: Path) -> list[str]:
         reader.join(timeout=30)
         while not lines.empty():
             output.append(lines.get_nowait() or "")
-    print("".join(output).rstrip(), flush=True)
+        # Echoed whether or not the cut-off worked, so a failed drill shows converge.py's own lines.
+        print("".join(output).rstrip(), flush=True)
     return progress("".join(output).splitlines())
+
+
+def k3s_run(bundle: Path) -> tuple[str, str]:
+    """K3s's systemd invocation and state as the bundle's converge.py reads them on this host."""
+    result = subprocess.run(
+        ["/usr/bin/python3", "-E", "-s", "-c", K3S_RUN],
+        cwd=bundle / "installer",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    require(result.returncode == 0, "CONVERGE_DRILL_K3S_RUN_UNREADABLE")
+    found = json.loads(result.stdout)
+    require(isinstance(found, list) and len(found) == 2, "CONVERGE_DRILL_K3S_RUN_UNREADABLE")
+    return str(found[0]), str(found[1])
+
+
+def k3s_invocations(bundle: Path) -> str:
+    """What the rollback's K3s restart decision rests on (converge.pinned_k3s), on this host's systemd: a running K3s
+    has an invocation, a daemon-reload keeps it, and a restart replaces it."""
+    first = k3s_run(bundle)
+    require(first[0] and first[1] == "active", "CONVERGE_DRILL_K3S_RUN_UNREADABLE")
+    systemctl("daemon-reload")
+    require(k3s_run(bundle) == first, "CONVERGE_DRILL_K3S_INVOCATION_CHANGED")
+    restart = subprocess.run(["systemctl", "restart", "k3s.service"], capture_output=True, timeout=300, check=False)
+    require(restart.returncode == 0, "CONVERGE_DRILL_SYSTEMCTL_FAILED")
+    then = k3s_run(bundle)
+    require(then[0] not in {"", first[0]} and then[1] == "active", "CONVERGE_DRILL_K3S_INVOCATION_NOT_NEW")
+    return "new_after_restart"
 
 
 def converged_host() -> None:
@@ -361,7 +397,15 @@ def converge_drill(bundle: Path, slot_drop_in_path: Path) -> dict:
     shutil.rmtree(LEGACY_DROP_IN.parent)
     systemctl("daemon-reload")
     after = fingerprint(watched(), unit_state)
+    # The no-op converge below then also reads a K3s just restarted on its pin (it waits for the API).
+    invocations = k3s_invocations(bundle)
     again, _ = converge(bundle)
     require(again.get("status") == "already_converged", "CONVERGE_DRILL_NOT_IDEMPOTENT")
     require(fingerprint(watched(), unit_state) == after, "CONVERGE_DRILL_NOOP_CHANGED_THE_HOST")
-    return {"rolled_back": failed, "cut_off": "rolled_back", "converged": done["slot"], "again": again["status"]}
+    return {
+        "rolled_back": failed,
+        "cut_off": "rolled_back",
+        "converged": done["slot"],
+        "k3s_invocation": invocations,
+        "again": again["status"],
+    }
