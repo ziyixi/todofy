@@ -85,7 +85,8 @@ Private services register in Home through the optional Worker secrets `PRIVATE_C
 registration in parts of at most 4 KiB (Cloudflare caps each variable at 5 KB; the unused parts are a single space; at
 most 32 KiB in all), and Home joins them in order. The Home release and the production reconciliation job each generate it on
 the runner from the newest released private source on the selected source's history (a repair from the private commit
-its receipt recorded; [CI/CD](../../docs/ci-cd.md)) and delete the file afterwards; no workflow reads a
+its receipt recorded; [CI/CD](../../docs/ci-cd.md)), with the generator of the parent source Home is built from, and
+delete the file afterwards; no workflow reads a
 GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. Its
 shape is `{registry: {entries, workers, resources}, desired: {version, zones, workers}}`, using the existing registry
 and drift-desired fields. A Worker without it keeps the public catalog. Generation failures fail with

@@ -40,7 +40,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Go modules (minor and patch) | Root `go.mod` | Renovate |
 | GitHub Actions | Digest-pinned actions outside the Worker release recipe | Renovate |
 | Formatters and linters | Prettier, ESLint and plugins, Stylelint, Ruff, mypy, zizmor | Renovate, after the weekly run reformats |
-| TypeScript | The catalog and `typescript.deps` in `MODULE.bazel` together | Renovate |
+| TypeScript | TypeScript 7 (catalog `@typescript/native`, `typescript.deps` in `MODULE.bazel`) and the 6.0 API alias (`typescript`) together | Renovate |
 | Lock file maintenance | `pnpm-lock.yaml` and `uv.lock` transitive versions, Mondays | Renovate |
 | Majors; minors of 0.x packages | One dashboard entry per package or monorepo | Weekly run |
 | Cloudflare toolchain | wrangler, workerd, Miniflare, Workers types, esbuild | Weekly run |
@@ -126,6 +126,9 @@ push to it.
      moves every `requires-python`: treat it as a major.
    - **Bazel and rules:** `.bazelversion` or `bazel_dep`, then the module lock (a Bazel bump also re-resolves
      protobuf's Rust crates).
+   - **TypeScript:** `@typescript/native` in the catalog and `typescript.deps` in `MODULE.bazel` move together;
+     `typescript` stays the 6.0 API alias until typescript-eslint reads TypeScript 7's API
+     ([Workspace dependencies](dependencies.md)).
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
    - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`

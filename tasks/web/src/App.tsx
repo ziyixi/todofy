@@ -446,7 +446,15 @@ function Banners({ catalog, actions }: { catalog: CatalogState; actions: TaskAct
         </div>
       )}
       {notice && (
-        <div className="notice" role="status">
+        // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
+        <div
+          className="notice"
+          role="status"
+          onMouseEnter={() => actions.holdNotice(true)}
+          onMouseLeave={() => actions.holdNotice(false)}
+          onFocus={() => actions.holdNotice(true)}
+          onBlur={() => actions.holdNotice(false)}
+        >
           {notice}
           {actions.canUndo && (
             <button className="text-button" onClick={() => void actions.undo()}>

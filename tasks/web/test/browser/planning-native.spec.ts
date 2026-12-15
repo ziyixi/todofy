@@ -173,9 +173,10 @@ test('native Plan, Focus timer and Mail use the owner transport without an exten
   await execution.getByText('Quick', { exact: true }).click();
   await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
+  // Quick also clears the stage: a Quick action goes straight to a day and is never planned by stage.
   await expect
     .poll(() => taskWrites(state, outcomeId)[1])
-    .toEqual(['planning_flags', { planning_flags: ['quick', 'task'] }]);
+    .toEqual(['stage,planning_flags', { stage: 'none', planning_flags: ['quick', 'task'] }]);
   await details.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Planning settings', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Focus', exact: true }).click();

@@ -45,9 +45,9 @@ struct TaskMenuPanel: View {
             KitMenuCaption(title: "Date")
             HStack(spacing: 0) {
                 dateButton("sun.max", Palette.tasksGreen, "Today", today, due: due)
-                dateButton("sunrise", Palette.tasksAmber, "Tomorrow", TaskDates.shift(today, days: 1), due: due)
+                dateButton("sunrise", Palette.tasksViolet, "Tomorrow", TaskDates.shift(today, days: 1), due: due)
                 dateButton("sofa", Palette.tasksBlue, "Next weekend", Vocabulary.nextWeekend(today), due: due)
-                dateButton("calendar.badge.plus", Palette.tasksViolet, "Next week", Vocabulary.nextWeek(today), due: due)
+                dateButton("calendar.badge.plus", Palette.tasksPurple, "Next week", Vocabulary.nextWeek(today), due: due)
                 dateButton("nosign", Palette.subtle, "No date", "", due: due)
                 KitStripButton(icon: "ellipsis", color: Palette.muted, help: "More dates…") { moreDates() }
             }
