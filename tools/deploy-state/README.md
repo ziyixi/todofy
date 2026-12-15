@@ -195,3 +195,9 @@ for the commit (`gh attestation verify`, as for the service images). It writes `
 `found=true`, or `found=false` with one code: a notice `HOST_INTENT_NOT_FOUND` (the commit's CI signed nothing), a
 warning for every other. It always exits 0; the rest of the job is
 [tools/vps-release](../vps-release/README.md#host-converge).
+
+`Private administration` (`private-admin.yml` `operation=host-arm`) calls the same tool with
+`host_input.py --latest-bundle --head <source> --github-output <file>`: it scans `main`'s newest green CI runs at or
+behind `<source>` for the latest unexpired `vps-host-intent-<commit>` artifact, runs the same intent, token, bundle
+shape, and `gh attestation verify` checks, and outputs the digest-pinned `image`, `source`, and `sequence` (failing
+closed with exit 1 when none is found or verified) for the cluster administration `host-arm` Job.

@@ -31,6 +31,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import zipfile
 from collections.abc import Callable
@@ -45,6 +46,7 @@ from api import Api, Reader, ReleaseError
 ARTIFACT = "vps-host-intent-"
 TAG = "vps-bundle-"
 RUNS_PAGE = 20  # CI runs at one commit: its push, and the dispatches of the same commit
+LATEST_RUNS_PAGE = 30  # newest main CI runs scanned by host-arm for the latest signed bundle
 EVENTS = frozenset({"push", "workflow_dispatch"})
 FILES = frozenset({"intent.json", "token"})
 MAX_FILE_BYTES = 16384
@@ -54,7 +56,9 @@ INTENT_KEYS = frozenset(
     {"bundle_bytes", "bundle_sha256", "epoch", "repository_id", "schema_version", "sequence", "source_sha"}
 )
 TITLE = "VPS host converge"
+ARM_TITLE = "VPS host arm"
 Download = Callable[[str], bytes]
+Ancestor = Callable[[str, str], bool]
 
 
 class InputError(ValueError):
@@ -76,26 +80,60 @@ def green_runs(api: Reader, repository: str, source: str) -> list[dict]:
     return sorted(runs, key=lambda run: run["id"], reverse=True)
 
 
+def main_green_runs(api: Reader, repository: str) -> list[dict]:
+    """main's newest green CI runs (push or dispatch, without a status filter), newest first."""
+    path = f"/repos/{repository}/actions/workflows/{desired.CI_WORKFLOW}/runs?branch=main&per_page={LATEST_RUNS_PAGE}"
+    runs = [
+        run
+        for run in state.read_list(api, path, "workflow_runs")
+        if isinstance(run.get("head_sha"), str)
+        and desired.SHA.fullmatch(run["head_sha"])
+        and run.get("head_branch") == "main"
+        and run.get("event") in EVENTS
+        and run.get("conclusion") == "success"
+        and type(run.get("id")) is int
+    ]
+    return sorted(runs, key=lambda run: run["id"], reverse=True)
+
+
+def _is_ancestor(older: str, newer: str) -> bool:
+    if older == newer:
+        return True
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", older, newer],
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def run_artifact(api: Reader, repository: str, run_id: int, source: str, download: Download) -> dict[str, bytes] | None:
+    """The run's unexpired `vps-host-intent-<source>` files, or None when that run uploaded none."""
+    path = f"/repos/{repository}/actions/runs/{run_id}/artifacts?name={ARTIFACT}{source}"
+    found = [item for item in state.read_list(api, path, "artifacts") if not item.get("expired")]
+    if not found:
+        return None
+    if type(found[0].get("id")) is not int:
+        raise InputError("HOST_INTENT_ARTIFACT_INVALID")
+    archive = download(f"/repos/{repository}/actions/artifacts/{found[0]['id']}/zip")
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            names = bundle.namelist()
+            if set(names) != FILES or len(names) != len(FILES):
+                raise InputError("HOST_INTENT_ARTIFACT_INVALID")
+            if any(bundle.getinfo(name).file_size > MAX_FILE_BYTES for name in names):
+                raise InputError("HOST_INTENT_ARTIFACT_INVALID")
+            return {name: bundle.read(name) for name in names}
+    except (zipfile.BadZipFile, OSError, KeyError):
+        raise InputError("HOST_INTENT_ARTIFACT_INVALID") from None
+
+
 def artifact(api: Reader, repository: str, source: str, download: Download) -> tuple[int, dict[str, bytes]]:
     """The newest green run's intent artifact: (run id, its files). HOST_INTENT_NOT_FOUND when none holds one."""
     for run in green_runs(api, repository, source):
-        path = f"/repos/{repository}/actions/runs/{run['id']}/artifacts?name={ARTIFACT}{source}"
-        found = [item for item in state.read_list(api, path, "artifacts") if not item.get("expired")]
-        if not found:
-            continue
-        if type(found[0].get("id")) is not int:
-            raise InputError("HOST_INTENT_ARTIFACT_INVALID")
-        archive = download(f"/repos/{repository}/actions/artifacts/{found[0]['id']}/zip")
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-                names = bundle.namelist()
-                if set(names) != FILES or len(names) != len(FILES):
-                    raise InputError("HOST_INTENT_ARTIFACT_INVALID")
-                if any(bundle.getinfo(name).file_size > MAX_FILE_BYTES for name in names):
-                    raise InputError("HOST_INTENT_ARTIFACT_INVALID")
-                return run["id"], {name: bundle.read(name) for name in names}
-        except (zipfile.BadZipFile, OSError, KeyError):
-            raise InputError("HOST_INTENT_ARTIFACT_INVALID") from None
+        files = run_artifact(api, repository, run["id"], source, download)
+        if files is not None:
+            return run["id"], files
     raise InputError("HOST_INTENT_NOT_FOUND")
 
 
@@ -155,14 +193,19 @@ def checked_image(
     return image
 
 
-def find(
-    environ: dict[str, str], source: str, download: Download | None = None, api: Reader | None = None
-) -> tuple[dict[str, bytes], dict[str, object]]:
-    """The checked intent's files, and what the log names: the run, the commit's place and the pinned bundle image."""
+def _repo_context(environ: dict[str, str]) -> tuple[str, str]:
     repository = environ.get("GITHUB_REPOSITORY", "")
     repository_id = environ.get("GITHUB_REPOSITORY_ID", "")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or not re.fullmatch(r"[1-9][0-9]{0,19}", repository_id):
         raise InputError("HOST_INPUT_INVALID")
+    return repository, repository_id
+
+
+def find(
+    environ: dict[str, str], source: str, download: Download | None = None, api: Reader | None = None
+) -> tuple[dict[str, bytes], dict[str, object]]:
+    """The checked intent's files, and what the log names: the run, the commit's place and the pinned bundle image."""
+    repository, repository_id = _repo_context(environ)
     if not desired.SHA.fullmatch(source):
         raise InputError("HOST_INPUT_INVALID")
     api = api or Api("github", environ.get("GITHUB_TOKEN", ""))
@@ -172,18 +215,86 @@ def find(
     return files, {"run": run, "sequence": fields["sequence"], "image": image}
 
 
+def find_latest_bundle(
+    environ: dict[str, str],
+    head: str = "",
+    *,
+    download: Download | None = None,
+    api: Reader | None = None,
+    ancestor: Ancestor | None = None,
+) -> dict[str, object]:
+    """Newest green main CI run (at or behind `head`) with a verified signed intent and attested bundle image."""
+    repository, repository_id = _repo_context(environ)
+    if head and not desired.SHA.fullmatch(head):
+        raise InputError("HOST_INPUT_INVALID")
+    api = api or Api("github", environ.get("GITHUB_TOKEN", ""))
+    read_zip = download or releases.bounded_reads(120)[1]
+    check_ancestor = ancestor or _is_ancestor
+    for run in main_green_runs(api, repository):
+        source = str(run["head_sha"])
+        if head and not check_ancestor(source, head):
+            continue
+        files = run_artifact(api, repository, run["id"], source, read_zip)
+        if files is None:
+            continue
+        fields = checked_intent(files, source, repository_id)
+        image = checked_image(repository, fields)
+        return {"run": run["id"], "source": source, "sequence": fields["sequence"], "image": image}
+    raise InputError("HOST_INTENT_NOT_FOUND")
+
+
+def _run_latest_bundle(
+    args: argparse.Namespace,
+    environ: dict[str, str],
+    download: Download | None,
+    api: Reader | None,
+    ancestor: Ancestor | None,
+) -> int:
+    outputs: dict[str, str] = {"found": "false"}
+    code = ""
+    result: dict[str, object]
+    try:
+        found = find_latest_bundle(environ, args.head or "", download=download, api=api, ancestor=ancestor)
+        outputs = {
+            "found": "true",
+            "image": str(found["image"]),
+            "source": str(found["source"]),
+            "sequence": str(found["sequence"]),
+        }
+        result = {"status": "found", **found}
+    except InputError as error:
+        code = str(error)
+        result = {"status": "failed", "code": code}
+    except (ReleaseError, OSError, ValueError, KeyError):
+        code = "HOST_INTENT_LOOKUP_UNAVAILABLE"
+        result = {"status": "failed", "code": code}
+    if code:
+        print(f"::error title={ARM_TITLE}::{code}", flush=True)
+    print(json.dumps({"event": "vps_host_arm_input", **result}, sort_keys=True), flush=True)
+    with args.github_output.open("a", encoding="utf-8") as handle:
+        handle.writelines(f"{key}={value}\n" for key, value in sorted(outputs.items()))
+    return 1 if code else 0
+
+
 def main(
     argv: list[str] | None = None,
     environ: dict[str, str] | None = None,
     download: Download | None = None,
     api: Reader | None = None,
+    ancestor: Ancestor | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--source", required=True, help="the commit Deploy's platform release ran")
-    parser.add_argument("--out", type=Path, required=True, help="where intent.json and token go")
+    parser.add_argument("--source", help="the commit Deploy's platform release ran")
+    parser.add_argument("--out", type=Path, help="where intent.json and token go")
+    parser.add_argument("--latest-bundle", action="store_true", help="select the newest attested bundle on main")
+    parser.add_argument("--head", default="", help="upper-bound main commit for --latest-bundle")
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args(argv)
     environ = dict(os.environ) if environ is None else environ
+    if args.latest_bundle:
+        return _run_latest_bundle(args, environ, download, api, ancestor)
+    if not args.source or args.out is None:
+        parser.error("--source and --out are required unless --latest-bundle is set")
     try:
         files, found = find(environ, args.source, download, api)
         args.out.mkdir(parents=True, exist_ok=True)

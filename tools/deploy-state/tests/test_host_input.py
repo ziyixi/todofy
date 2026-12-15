@@ -91,12 +91,15 @@ class FakeApi:
 
     def call(self, path):
         self.paths.append(path)
-        if path == f"{BASE}/actions/workflows/ci.yml/runs?head_sha={SOURCE}&per_page=20":
+        if path in (
+            f"{BASE}/actions/workflows/ci.yml/runs?head_sha={SOURCE}&per_page=20",
+            f"{BASE}/actions/workflows/ci.yml/runs?branch=main&per_page=30",
+        ):
             return {"workflow_runs": self.runs}
         prefix = f"{BASE}/actions/runs/"
-        suffix = f"/artifacts?name=vps-host-intent-{SOURCE}"
-        if path.startswith(prefix) and path.endswith(suffix):
-            return {"artifacts": self.artifacts.get(int(path[len(prefix) : -len(suffix)]), [])}
+        if path.startswith(prefix) and "/artifacts?name=vps-host-intent-" in path:
+            run_id = int(path[len(prefix) :].split("/", 1)[0])
+            return {"artifacts": self.artifacts.get(run_id, [])}
         raise ReleaseError("PROVIDER_HTTP_404")
 
     def download(self, path):
@@ -244,6 +247,71 @@ class HostInput(unittest.TestCase):
 
         self.assert_skipped("HOST_INTENT_LOOKUP_UNAVAILABLE", TooLarge())
         self.assert_skipped("HOST_INTENT_LOOKUP_UNAVAILABLE", FakeApi(runs={"message": "synthetic"}))
+
+    def run_latest_bundle(self, api, environ=None, head="", ancestor=None):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(desired, "registry_manifest", self.read),
+            mock.patch.object(desired, "attested", self.verify),
+        ):
+            output = Path(directory) / "output"
+            stdout = io.StringIO()
+            arguments = ["--latest-bundle", "--github-output", str(output)]
+            if head:
+                arguments.extend(["--head", head])
+            with contextlib.redirect_stdout(stdout):
+                status = host_input.main(arguments, environ or ENVIRON, api.download, api, ancestor)
+            return status, stdout.getvalue().splitlines(), output.read_text()
+
+    def test_latest_bundle_selects_newest_signed_green_run_up_to_head(self):
+        newer = "c" * 40
+        older = SOURCE
+        ahead = "d" * 40
+        api = FakeApi(
+            runs=[
+                ci_run(7010, head_sha=ahead),
+                ci_run(7008, head_sha=newer),
+                ci_run(7005, head_sha=older),
+            ],
+            artifacts={
+                7010: [{"id": 809, "expired": False}],
+                7008: [],
+                7005: [{"id": 801, "expired": False}],
+            },
+        )
+        status, lines, output = self.run_latest_bundle(
+            api,
+            head=newer,
+            ancestor=lambda candidate, tip: candidate != ahead and tip == newer,
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            output,
+            f"found=true\nimage=ghcr.io/owner/cloud-platform@{DIGEST}\nsequence=42\nsource={older}\n",
+        )
+        self.assertEqual(
+            json.loads(lines[0]),
+            {
+                "event": "vps_host_arm_input",
+                "image": f"ghcr.io/owner/cloud-platform@{DIGEST}",
+                "run": 7005,
+                "sequence": 42,
+                "source": older,
+                "status": "found",
+            },
+        )
+        self.assertEqual(self.verified, [(REPO, f"ghcr.io/owner/cloud-platform@{DIGEST}", older)])
+
+    def test_latest_bundle_fails_closed_when_missing_or_unattested(self):
+        status, lines, output = self.run_latest_bundle(FakeApi(artifacts={}))
+        self.assertEqual(status, 1)
+        self.assertEqual(lines[0], "::error title=VPS host arm::HOST_INTENT_NOT_FOUND")
+        self.assertEqual(output, "found=false\n")
+        self.verify = lambda repository, image, source: False
+        status, lines, output = self.run_latest_bundle(FakeApi())
+        self.assertEqual(status, 1)
+        self.assertEqual(lines[0], "::error title=VPS host arm::BUNDLE_ATTESTATION_UNVERIFIED")
+        self.assertEqual(output, "found=false\n")
 
 
 if __name__ == "__main__":
