@@ -1,6 +1,7 @@
 Branch: claude/project-thread-299qaa-converge-v2
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
 
 # 收敛 v2：bootstrap bundle 带上主机 agent（系列 PR 4）
@@ -55,40 +56,25 @@ owner 把细节交给实现者；以下已定。
   KV 存储的镜像全部重建、重新发布，而这两个值只有 agent 用。离线检查不知道 ID，由每次演练对照运行它的仓库核对
   （`DRILL_REPOSITORY_ID_MISMATCH`）。
 
-## 待完成
-
-1. 过 `CI gate`。Bazel 只在 CI 跑，手写的测试目标由分支 CI 核对：tests 的 `test_bundle_agent`、
-   `test_converge_agent`、`test_converge_v2`、`test_converge_module`，drill 的 `test_host_agent_drill`，host-agent
-   `go_test` 里的 `production_policy_test.go`，以及它们依赖的 `//tools/vps-bootstrap` 库（`bundle_agent`、
-   `converge_agent`、`converge_inputs`、`converge_confirm`）。
-2. 推送后本分支的 `Clean VPS drill` 必须是绿的再合入：`CI gate` 只跑测试，`//platform:bootstrap_bundle`（规则的新属性与
-   `bootstrap_bundle.py`）和 drill 的 `agent_inputs` 都不是测试，合入前只有演练构建它们（合入后是 main 的 `VPS bootstrap
-   bundle` job）。`host_agent` 摘要应为 `installed` 100、`armed` `first`、`converged` 101、`echoed`
-   `["echoing","confirming"]`、`replay` `same_answer`、`below_floor` `BUNDLE_ROLLBACK`、`busy` `HOST_BUSY`、`free`
-   `ALREADY_CONVERGED`；失败时诊断里有 agent 单元的状态与日志。
-3. 合入前最后一个提交把本文件移到 `docs/history/handoff/`（`Status: merged`），并把系列 handoff 的 PR 4 改为已合入。
-
 ## 合并顺序
 
-PR 3 已于 #771 合入，本分支在它之后的 main 上。PR 5 起依赖本分支的 bundle 内容与 `sequence.json`。
+PR 3 已于 #771 合入，本分支在它之后的 main 上，经 #787 合入。PR 5 起依赖它的 bundle 内容与 `sequence.json`。
 
 ## 实测证据
 
-只有本机检查；真实主机上的证据是推送后的演练。
+- 分支 `CI gate` 通过（含上面手写的测试目标）。
+- 分支的 `Clean VPS drill` 在第二轮审查修复后的提交上通过：`host_agent` 阶段为 `installed` 100、`armed` `first`、
+  `converged` 101、`echoed` `["echoing","confirming"]`、`replay` `same_answer`、`below_floor` `BUNDLE_ROLLBACK`、`busy`
+  `HOST_BUSY`、`free` `ALREADY_CONVERGED`；升级桥阶段与准入阶段照旧通过。修复前的一次演练开头报
+  `DRILL_INPUT_OR_HOST_INVALID`，重跑通过；演练现在在这个码旁报出异常类与最内几帧的位置（不带消息），下次可直接定位。
 
 - macOS、Python 3.14（`uv run --locked`）：`tools/vps-bootstrap/tests`、演练测试通过；Go：`gofmt`、`go vet` 干净，
   agent 包 `go test` 通过。ruff 干净；`.github/scripts` 的工作流 lint（actionlint、ShellCheck、
   zizmor）、工作流登记、Bazel CI、reconcile 与类型（mypy 2.4.1）测试通过；`handoff_check`、`doc_links` 零问题。
   策略写入命令写出的字节与已提交的相同。
 - 在 agent 包的临时副本里用 agent 的读取代码核对过演练的 tar、意图与 bundle 目录。
-- 未在本机做：Bazel、真实 OIDC 令牌与 GitHub 公钥、systemd 沙箱下的 K3s、真实主机的 arm 基线。
-
-## 上线后检查
-
-- 合入后 main 上第一个运行了 `VPS bootstrap bundle` job 的 CI（只在 Newsletter 与平台镜像都发布时运行）：产物
-  `vps-bootstrap-<SHA>` 的 `sequence` 等于该提交的第一父链计数（`git rev-list --count --first-parent <SHA>`）。
-- main 上的 `Clean VPS drill`（推送触发或每周一次）`host_agent` 阶段通过。
-- 生产只多一份 bundle；agent 在 PR 9 的 `host-arm` 之前不会被启用。
+- 本机未做的 Bazel、真实 OIDC 令牌与 GitHub 公钥、systemd 沙箱下的 agent 都由上面的分支 CI 与演练覆盖；生产主机的
+  arm 基线要到 PR 9 的 `host-arm`。合入后的检查见 `handoff/host-converge-v2-acceptance.md`。
 
 ## 交给后续 PR
 
