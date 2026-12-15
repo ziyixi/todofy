@@ -48,7 +48,8 @@ test('navigation width stays bounded and a narrow window opens it as the More sh
   await expect.poll(async () => (await page.locator('.sidebar').boundingBox())!.x).toBe(0);
   await expect.poll(() => width(page)).toBe(680);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Close navigation' }).click();
+  // The sheet covers the lower part of the backdrop once it has risen; tap the dimmed page above it.
+  await page.getByRole('button', { name: 'Close navigation' }).click({ position: { x: 10, y: 10 } });
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('separator', { name: 'Resize navigation' })).toBeVisible();
   await expect.poll(() => width(page)).toBe(200);
@@ -126,12 +127,19 @@ test('Plan Review and Week fit the window after navigation resizing', async ({ p
 });
 
 async function expectInsideWindow(page: Page, element: Locator) {
-  const box = (await element.boundingBox())!;
   const viewport = page.viewportSize()!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
-  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+  // A popup is visible before Base UI's positioner has placed it, so its box is read until it settles.
+  await expect
+    .poll(async () => {
+      const box = (await element.boundingBox())!;
+      return [
+        box.x >= 0,
+        box.y >= 0,
+        box.x + box.width <= viewport.width + 1,
+        box.y + box.height <= viewport.height + 1,
+      ];
+    })
+    .toEqual([true, true, true, true]);
   await expect
     .poll(() =>
       element.evaluate((node) => {
