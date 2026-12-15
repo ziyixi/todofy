@@ -9,8 +9,9 @@ tunnel). Then:
 2. the restored file must hold exactly the expected backup's drill rows, and Newsletter must have opened it;
 3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
 4. installing again must change nothing (`already_initialized`);
-5. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back a
-   failed attempt and then change nothing (pre_ab_host.py);
+5. the owner converge (converge.py) must move a host installed before the A/B connector slots to them, roll back
+   attempts that fail before and after the single unit stopped (one of them cut off and finished by `--rollback`) and
+   then change nothing (pre_ab_host.py);
 6. the connector's A/B upgrade must switch slots on a good build and roll back a failing one.
 
 Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
@@ -376,11 +377,7 @@ def _wait_upgrade_idle(*, timeout: float = 15.0) -> None:
 def converge_drill(bundle: Path) -> dict:
     """The owner converge from a host installed before the slots (pre_ab_host.py); slot `a` then runs the install's
     placeholder again, as the A/B upgrade drill expects."""
-    scripts = {
-        "healthy": _mock_connector_script(ready_status=200, ha_connections=4),
-        "unhealthy": _mock_connector_script(ready_status=503, ha_connections=0),
-    }
-    result = pre_ab_host.converge_drill(bundle, DROP_IN, scripts)
+    result = pre_ab_host.converge_drill(bundle, DROP_IN)
     DROP_IN.write_text(DROP_IN_TEXT)
     subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
     subprocess.run(["systemctl", "restart", CONNECTOR_UNIT], check=True, timeout=60)

@@ -44,6 +44,12 @@ SYSTEMD = Path("/etc/systemd/system")
 LEGACY_CONNECTOR = "cloudflared-platform.service"
 UPGRADE_WATCH = "cloudflared-platform-upgrade.path"
 TOKEN = Path("/etc/cloudflared/platform-token")
+# The host binaries a bundle pins (versions.json); recovery never installs one.
+PINNED = ("k3s", "cloudflared")
+# What the owner converge (converge.py) last put in place, by name as SHA-256: the pinned builds, the slot units'
+# renderings and its bundle, or a K3s build its rollback kept on the pin. Root's, beside the completion marker.
+CONVERGE_MARKER = host.COMPLETION_MARKER.parent / "personal-cloud-converge.json"
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def accepted_release(profile: dict, public: dict) -> dict[str, str]:
@@ -197,29 +203,56 @@ def transport_credential() -> None:
     )
 
 
-def at_pins(versions: dict) -> bool:
-    """Whether the host's K3s and connector binaries are these pins."""
-    pinned = ((cluster.BINARY, "k3s"), (binaries.CONNECTOR, "cloudflared"))
-    for path, name in pinned:
-        found = host.real_path(path)
-        if not (found.is_file() and checksum(found) == versions[name]["linux_amd64_sha256"]):
-            return False
-    return True
-
-
-def pinned_versions(installed: str | Path, bundle: str | Path) -> dict:
-    """The bundle's pins, which recovery never installs: the install's, or later ones a converge (converge.py) already
-    moved the host's binaries to."""
-    versions = read_json(Path(bundle) / "versions.json")
+def converge_record() -> dict[str, str]:
+    """The converge marker's entries but its schema, by name ({} on a host never converged). Schema 1 holds its bundle
+    and any of the names a converge records, each a SHA-256: a name it lacks (one a later bundle added) has no recorded
+    build, and a name the caller does not know (one a later bundle dropped) is the caller's to ignore."""
+    if not host.real_path(CONVERGE_MARKER).exists():
+        return {}
+    recorded = read_json(CONVERGE_MARKER, private=True)
+    entries = {name: value for name, value in recorded.items() if name != "schema_version"}
     require(
-        read_json(Path(installed) / "versions.json") == versions or at_pins(versions),
-        "RECOVERY_HOST_VERSION_REVIEW_REQUIRED",
+        type(recorded.get("schema_version")) is int
+        and recorded["schema_version"] == 1
+        and "bundle_sha256" in entries
+        and all(isinstance(value, str) and SHA256.fullmatch(value) for value in entries.values()),
+        "CONVERGE_MARKER_INVALID",
     )
-    return versions
+    return entries
+
+
+def host_build(path: Path) -> str | None:
+    found = host.real_path(path)
+    return checksum(found) if found.is_file() else None
+
+
+def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, frozenset[str]]:
+    """Each host binary's builds recovery accepts, by name as SHA-256; recovery never installs one, so each binary on
+    its own may be the bundle's pin, the install's, or the build the last converge (converge.py) put in place or kept:
+    a converge whose rollback kept K3s on its new pin leaves the connector on the earlier one. A bundle whose pins are
+    not the install's (a later release) is taken only when the host's binaries are such builds."""
+    versions = read_json(Path(bundle) / "versions.json")
+    original = read_json(Path(installed) / "versions.json")
+    recorded = converge_record()
+    accepted = {
+        name: frozenset(
+            {
+                versions[name]["linux_amd64_sha256"],
+                original[name]["linux_amd64_sha256"],
+                *([recorded[name]] if name in recorded else []),
+            }
+        )
+        for name in PINNED
+    }
+    if original != versions:
+        found = {"k3s": host_build(cluster.BINARY), "cloudflared": host_build(binaries.CONNECTOR)}
+        require(all(found[name] in accepted[name] for name in PINNED), "RECOVERY_HOST_VERSION_REVIEW_REQUIRED")
+    return accepted
 
 
 def host_services(installed: str | Path, bundle: str | Path) -> None:
-    versions = pinned_versions(installed, bundle)
+    accepted = accepted_builds(installed, bundle)
+    versions = read_json(Path(bundle) / "versions.json")
     listed = read_json(Path(installed) / "manifest.json")["files"]
     for name in (
         "k3s-config.yaml",
@@ -241,11 +274,8 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
             else node_address.accepted(name, current, desired),
             "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED",
         )
-    require(
-        checksum(cluster.BINARY) == versions["k3s"]["linux_amd64_sha256"],
-        "RECOVERY_HOST_BINARY_REVIEW_REQUIRED",
-    )
-    connector = binaries.connector_preflight(versions)
+    require(host_build(cluster.BINARY) in accepted["k3s"], "RECOVERY_HOST_BINARY_REVIEW_REQUIRED")
+    connector = binaries.connector_preflight(versions, accepted["cloudflared"])
     slot = active_slot()
     transport_credential()
     node_address.preflight(bundle, restore=True)

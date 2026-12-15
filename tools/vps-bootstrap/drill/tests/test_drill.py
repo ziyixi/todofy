@@ -18,6 +18,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
@@ -312,10 +313,14 @@ class DrillTests(unittest.TestCase):
         # The drill's host keeps the parent of converge's directories (the upgrade control directory's).
         created = [path for path in converge.directories() if path != converge.STATE.parent]
         watched = pre_ab_host.watched()
-        for path in (*changed, *created, converge.MARKER, converge.STATE):
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE):
             with self.subTest(path=str(path)):
                 self.assertTrue(any(path == item or item in path.parents for item in watched))
+        self.assertEqual(pre_ab_host.STATE, converge.STATE)
         self.assertEqual(pre_ab_host.UNITS, converge.CONNECTOR_UNITS)
+        # The mocks read the paths converge.py writes: the active-slot marker and the single unit's file.
+        self.assertEqual(pre_ab_host.BASE / "active-slot", connector_upgrade.ACTIVE_SLOT_FILE)
+        self.assertEqual(pre_ab_host.SYSTEMD / pre_ab_host.LEGACY, converge.single_unit_path())
         self.assertEqual(pre_ab_host.SLOT_UNITS, cluster.SLOT_UNITS)
         self.assertEqual((pre_ab_host.SYSTEMD, pre_ab_host.CONTROL), (cluster.SYSTEMD, cluster.UPGRADE_CONTROL))
         # The drill's single unit is the one converge.py accepts: as an install before the slots wrote it.
@@ -350,9 +355,10 @@ class DrillTests(unittest.TestCase):
             change()
             self.assertNotEqual(fingerprint(), before)
 
-    def test_the_converge_case_reads_converge_s_result_and_its_mocks_answer_the_slot_health_check(self):
+    def test_the_converge_case_reads_converge_s_result_and_progress(self):
         lines = [
             '{"event": "vps_host_converge", "phase": "originals", "status": "kept"}',
+            '{"event": "vps_host_converge", "phase": "connector", "status": "slot_a_healthy"}',
             "not json",
             '{"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"}',
         ]
@@ -360,26 +366,59 @@ class DrillTests(unittest.TestCase):
             pre_ab_host.final(lines),
             {"event": "vps_host_converge", "status": "rolled_back", "error_code": "CONVERGE_SLOT_READY_NOT_200"},
         )
-        self.assertEqual(pre_ab_host.final(lines[:2]), {})
+        self.assertEqual(pre_ab_host.final(lines[:3]), {})
+        self.assertEqual(pre_ab_host.progress(lines), ["slot_a_healthy"])
         script = Path("/var/lib/clean-host-drill-converge/healthy.py")
         self.assertTrue(
             pre_ab_host.slot_drop_in(script).endswith(
                 "ExecStart=\nExecStart=/usr/bin/python3 -E -s " + str(script) + "\n"
             )
         )
-        for ready, connections, expected in ((200, 4, (True, "OK")), (503, 0, (False, "READY_NOT_200"))):
-            with self.subTest(ready=ready):
-                self.assertEqual(self.mock_slot_health(ready, connections), expected)
+        bundle = Path("/srv/bundle")
+        self.assertEqual(
+            pre_ab_host.converge_argv(bundle),
+            [
+                "/usr/bin/python3",
+                "-E",
+                "-s",
+                "/srv/bundle/installer/converge.py",
+                "--installed-bundle",
+                "/srv/bundle",
+                "--bundle",
+                "/srv/bundle",
+            ],
+        )
+        self.assertEqual(
+            pre_ab_host.converge_argv(bundle, "--rollback")[3:], ["/srv/bundle/installer/converge.py", "--rollback"]
+        )
 
-    def mock_slot_health(self, ready: int, connections: int) -> tuple[bool, str]:
-        """The drill's mock connector, run as slot `a` would run it, against the upgrade helper's health check."""
-        script = self.base / ("mock-" + str(ready) + ".py")
-        script.write_bytes(clean_host._mock_connector_script(ready_status=ready, ha_connections=connections))
+    def test_the_converge_case_s_mocks_fail_the_slot_health_check_where_the_drill_says(self):
+        active, single = self.base / "active-slot", self.base / "cloudflared-platform.service"
+        for failure in (None, *pre_ab_host.FAILURES):
+            with self.subTest(failure=failure):
+                single.write_text("[Unit]\n")
+                active.unlink(missing_ok=True)
+                process, health = self.mock_slot(pre_ab_host.mock_connector(failure, active=active, single=single))
+                # Before the marker names slot a: only the mock that never gets ready fails the first check.
+                self.assertEqual(health(), (False, "READY_NOT_200") if failure == "never" else (True, "OK"))
+                active.write_text("a\n")
+                self.assertEqual(health(), (True, "OK") if failure in {None, "retired"} else (False, "READY_NOT_200"))
+                single.unlink()
+                if failure == "retired":
+                    self.assertEqual(process.wait(timeout=10), 0)
+                else:
+                    time.sleep(0.2)
+                    self.assertIsNone(process.poll())
+
+    def mock_slot(self, script: bytes) -> tuple[subprocess.Popen, Callable[[], tuple[bool, str]]]:
+        """A mock connector run as slot `a` would run it, and the upgrade helper's health check against it."""
+        path = self.base / "mock.py"
+        path.write_bytes(script)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         environment = {**os.environ, "METRICS_ADDR": "127.0.0.1:" + str(port)}
-        process = subprocess.Popen([sys.executable, "-E", "-s", str(script)], env=environment)
+        process = subprocess.Popen([sys.executable, "-E", "-s", str(path)], env=environment)
         self.addCleanup(process.wait, timeout=10)
         self.addCleanup(process.kill)
         deadline = time.monotonic() + 10
@@ -393,7 +432,10 @@ class DrillTests(unittest.TestCase):
             status, _, body = get(url.replace(":2001/", ":" + str(port) + "/"))
             return status, body.decode()
 
-        return connector_upgrade.wait_slot_healthy("a", timeout=2, poll_interval=0.1, http_get_fn=http_get)
+        def health() -> tuple[bool, str]:
+            return connector_upgrade.wait_slot_healthy("a", timeout=0.3, poll_interval=0.1, http_get_fn=http_get)
+
+        return process, health
 
     def test_prepared_inputs_are_private_synthetic_and_accepted_by_the_installer(self):
         layouts = {}

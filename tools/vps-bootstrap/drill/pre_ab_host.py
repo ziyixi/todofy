@@ -4,22 +4,30 @@ connector slots.
 The freshly installed host is first reshaped into one installed before the slots: the slot units, the slots, their
 marker, the upgrade helper and its control directory go, and the bundle's single `cloudflared-platform.service` runs
 the compatibility copy, with a placeholder as its process (a synthetic token opens no tunnel). Slot `a` runs a mock
-connector instead of the pinned build (a drill drop-in), so its health check answers as the drill chooses. Then:
+connector instead of the pinned build (a drill drop-in), so its health check answers as the drill chooses
+(mock_connector). Each failing run must put back every file it watches and every connector unit's state
+(`rolled_back`), and its progress lines must show where it failed:
 
-1. with a mock that never reports ready, converge must fail at slot `a`'s health check and put back every file it
-   watches and every connector unit's state (`rolled_back`);
-2. with a healthy mock, converge must move the connector to slot `a`, new connection first, and retire the single unit
-   (`converged`);
-3. a second converge must change nothing (`already_converged`).
+1. a mock that never reports ready fails slot `a`'s first health check, while the single unit still runs;
+2. one that stops reporting ready once the active-slot marker names `a` fails the check of the slot alone, after the
+   single unit was stopped and disabled: the rollback starts and enables it again;
+3. the same run killed (SIGKILL, so no rollback of its own) while that check waits leaves its kept copies, the next run
+   refuses, and `--rollback` puts the host back;
+4. one that exits once the single unit's file is gone fails the check that the connector converged: the rollback puts
+   that file back before it starts the unit.
+
+Then, with a healthy mock, converge must move the connector to slot `a`, new connection first, and retire the single
+unit (`converged`), and a second converge must change nothing (`already_converged`).
 
 K3s and the connector already run the bundle's pins here, so the drill moves the layout only; the unit tests
-(tools/vps-bootstrap/tests/test_converge.py) cover replacing the binaries and each rollback step.
+(tools/vps-bootstrap/tests/test_converge.py) cover replacing the binaries, K3s's rollback and the observer profile's.
 """
 
 import hashlib
 import json
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -41,11 +49,12 @@ UNITS = (
 )
 CONTROL = Path("/var/lib/personal-cloud/connector-upgrade")
 # Every other host path converge.py may write: K3s, the observer profile, its own marker and kept copies.
+STATE = Path("/var/lib/personal-cloud/converge")
 WATCHED = (
     Path("/usr/local/bin/k3s"),
     Path("/etc/apparmor.d/personal-cloud-systemd-observer-v1"),
     Path("/etc/rancher/k3s/personal-cloud-converge.json"),
-    Path("/var/lib/personal-cloud/converge"),
+    STATE,
 )
 LEGACY_DROP_IN = SYSTEMD / (LEGACY + ".d") / "clean-host-drill.conf"
 LEGACY_DROP_IN_TEXT = """# Clean-host drill only: a synthetic token opens no tunnel, so the unit runs a placeholder.
@@ -57,6 +66,12 @@ ExecStart=/usr/bin/sleep infinity
 # Readable by the slot's dynamic user.
 MOCKS = Path("/var/lib/clean-host-drill-converge")
 CONVERGE_TIMEOUT = 10 * 60
+# The failing runs, by mock: converge.py's error code and the connector progress it reported before it failed.
+FAILURES = {
+    "never": ("CONVERGE_SLOT_READY_NOT_200", []),
+    "alone": ("CONVERGE_SLOT_READY_NOT_200", ["slot_a_healthy"]),
+    "retired": ("CONVERGE_INCOMPLETE", ["slot_a_healthy", "slot_a_alone", "slot_a"]),
+}
 
 
 class ConvergeDrillError(Exception):
@@ -83,6 +98,62 @@ def slot_drop_in(script: Path) -> str:
     )
 
 
+def mock_connector(
+    failure: str | None, *, active: Path = BASE / "active-slot", single: Path = SYSTEMD / LEGACY
+) -> bytes:
+    """Slot `a`'s mock: /ready and /metrics (four tunnel connections) on the slot's METRICS_ADDR, as the upgrade
+    helper's health check reads them. `failure` (FAILURES) says where converge.py's run fails; None is healthy."""
+    return f"""import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+FAILURE = {failure!r}
+ACTIVE = Path({str(active)!r})
+SINGLE = Path({str(single)!r})
+
+
+def named():
+    try:
+        return ACTIVE.read_text() == "a\\n"
+    except OSError:
+        return False
+
+
+def ready():
+    return FAILURE != "never" and not (FAILURE == "alone" and named())
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/ready":
+            code, body = (200, b"ok") if ready() else (503, b"not ready")
+        elif self.path == "/metrics":
+            code, body = 200, b"cloudflared_tunnel_ha_connections 4\\n"
+        else:
+            code, body = 404, b""
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def retired():
+    while SINGLE.exists():
+        time.sleep(0.02)
+    os._exit(0)
+
+
+if FAILURE == "retired":
+    threading.Thread(target=retired, daemon=True).start()
+host, port = os.environ["METRICS_ADDR"].rsplit(":", 1)
+HTTPServer((host, int(port)), Handler).serve_forever()
+""".encode()
+
+
 def watched() -> list[Path]:
     """Every path converge.py may change, as files or under a directory (test_drill checks it against converge.py)."""
     return [BASE, CONTROL, SYSTEMD / LEGACY, *(SYSTEMD / name for name in SLOT_UNITS), *WATCHED]
@@ -101,17 +172,28 @@ def fingerprint(paths: Iterable[Path], state: Callable[[str], str]) -> dict[str,
     return {"paths": found, "units": {unit: state(unit) for unit in UNITS}}
 
 
-def final(lines: Iterable[str]) -> dict:
-    """converge.py's last line: its result, never one of its progress lines."""
-    result: dict = {}
+def converge_lines(lines: Iterable[str]) -> list[dict]:
+    """converge.py's own JSON lines, in order."""
+    found = []
     for line in lines:
         try:
             value = json.loads(line)
         except ValueError:
             continue
-        if isinstance(value, dict) and value.get("event") == "vps_host_converge" and "phase" not in value:
-            result = value
-    return result
+        if isinstance(value, dict) and value.get("event") == "vps_host_converge":
+            found.append(value)
+    return found
+
+
+def final(lines: Iterable[str]) -> dict:
+    """converge.py's last line: its result, never one of its progress lines."""
+    results = [value for value in converge_lines(lines) if "phase" not in value]
+    return results[-1] if results else {}
+
+
+def progress(lines: Iterable[str]) -> list[str]:
+    """The connector steps converge.py reported, in order."""
+    return [str(value.get("status")) for value in converge_lines(lines) if value.get("phase") == "connector"]
 
 
 def systemctl(*args: str, check: bool = True) -> str:
@@ -151,13 +233,48 @@ def mock(slot_drop_in_path: Path, script: bytes, name: str) -> None:
     systemctl("daemon-reload")
 
 
-def converge(bundle: Path) -> dict:
-    """The bundle's converge, as the owner runs it (tools/vps-bootstrap/README.md), echoing its lines."""
+def converge_argv(bundle: Path, *arguments: str) -> list[str]:
+    """The bundle's converge as the owner runs it (tools/vps-bootstrap/README.md): a run, or `--rollback`."""
     script = str(bundle / "installer/converge.py")
-    argv = ["/usr/bin/python3", "-E", "-s", script, "--installed-bundle", str(bundle), "--bundle", str(bundle)]
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=CONVERGE_TIMEOUT, check=False)
+    if not arguments:
+        arguments = ("--installed-bundle", str(bundle), "--bundle", str(bundle))
+    return ["/usr/bin/python3", "-E", "-s", script, *arguments]
+
+
+def converge(bundle: Path, *arguments: str) -> tuple[dict, list[str]]:
+    """One converge.py run, its lines echoed: its result and the connector steps it reported."""
+    result = subprocess.run(
+        converge_argv(bundle, *arguments), capture_output=True, text=True, timeout=CONVERGE_TIMEOUT, check=False
+    )
     print(result.stdout.rstrip(), flush=True)
-    return final(result.stdout.splitlines())
+    lines = result.stdout.splitlines()
+    return final(lines), progress(lines)
+
+
+def cut_off(bundle: Path) -> list[str]:
+    """A run with the `alone` mock killed (SIGKILL: no rollback of its own) while slot `a`'s check alone waits, after
+    the single unit was stopped and disabled; answers the connector steps it reported."""
+    process = subprocess.Popen(converge_argv(bundle), stdout=subprocess.PIPE, text=True)
+    head = ""
+    try:
+        # Its lines as they come (converge.py flushes each), up to the first health check passing.
+        for line in process.stdout or ():
+            head += line
+            if progress([line]) == ["slot_a_healthy"]:
+                break
+        deadline = time.monotonic() + 60
+        while unit_state(LEGACY) != "disabled/inactive":
+            require(time.monotonic() < deadline and process.poll() is None, "CONVERGE_DRILL_NOT_CUT_OFF")
+            time.sleep(0.2)
+        # The run now waits in that check (the slot no longer reports ready) and writes nothing.
+        time.sleep(2)
+        require(process.poll() is None, "CONVERGE_DRILL_NOT_CUT_OFF")
+    finally:
+        process.kill()
+        rest, _ = process.communicate(timeout=30)
+    output = head + rest
+    print(output.rstrip(), flush=True)
+    return progress(output.splitlines())
 
 
 def converged_host() -> None:
@@ -171,19 +288,35 @@ def converged_host() -> None:
     require(not (SYSTEMD / LEGACY).exists(), "CONVERGE_DRILL_SINGLE_UNIT_LEFT")
 
 
-def converge_drill(bundle: Path, slot_drop_in_path: Path, scripts: dict[str, bytes]) -> dict:
-    """The three runs; `scripts` holds the `healthy` and `unhealthy` mock connectors."""
+def rolled_back(bundle: Path, before: dict) -> None:
+    """A run cut off with its kept copies: the next run refuses, and `--rollback` puts the host back."""
+    require(STATE.is_dir(), "CONVERGE_DRILL_NOT_CUT_OFF")
+    refused, _ = converge(bundle)
+    require(refused.get("error_code") == "CONVERGE_PREVIOUS_RUN_INCOMPLETE", "CONVERGE_DRILL_CUT_OFF_RUN_NOT_REFUSED")
+    result, _ = converge(bundle, "--rollback")
+    require(result == {"event": "vps_host_converge", "status": "rolled_back"}, "CONVERGE_DRILL_ROLLBACK_NOT_FINISHED")
+    require(fingerprint(watched(), unit_state) == before, "CONVERGE_DRILL_ROLLBACK_INCOMPLETE")
+
+
+def converge_drill(bundle: Path, slot_drop_in_path: Path) -> dict:
+    """The failing runs (FAILURES and one cut off), then the converge and its repeat."""
     reshape(bundle)
     before = fingerprint(watched(), unit_state)
-    mock(slot_drop_in_path, scripts["unhealthy"], "unhealthy.py")
-    failed = converge(bundle)
-    require(
-        failed.get("status") == "rolled_back" and failed.get("error_code") == "CONVERGE_SLOT_READY_NOT_200",
-        "CONVERGE_DRILL_NOT_ROLLED_BACK",
-    )
-    require(fingerprint(watched(), unit_state) == before, "CONVERGE_DRILL_ROLLBACK_INCOMPLETE")
-    mock(slot_drop_in_path, scripts["healthy"], "healthy.py")
-    done = converge(bundle)
+    failed = {}
+    for failure, (code, reported) in FAILURES.items():
+        mock(slot_drop_in_path, mock_connector(failure), failure + ".py")
+        result, steps = converge(bundle)
+        require(
+            (result.get("status"), result.get("error_code"), steps) == ("rolled_back", code, reported),
+            "CONVERGE_DRILL_NOT_ROLLED_BACK_" + failure.upper(),
+        )
+        require(fingerprint(watched(), unit_state) == before, "CONVERGE_DRILL_ROLLBACK_INCOMPLETE_" + failure.upper())
+        failed[failure] = code
+        if failure == "alone":
+            require(cut_off(bundle) == ["slot_a_healthy"], "CONVERGE_DRILL_NOT_CUT_OFF")
+            rolled_back(bundle, before)
+    mock(slot_drop_in_path, mock_connector(None), "healthy.py")
+    done, _ = converge(bundle)
     require(
         (done.get("status"), done.get("slot"), done.get("layout")) == ("converged", "a", "migrated"),
         "CONVERGE_DRILL_NOT_CONVERGED",
@@ -192,7 +325,7 @@ def converge_drill(bundle: Path, slot_drop_in_path: Path, scripts: dict[str, byt
     shutil.rmtree(LEGACY_DROP_IN.parent)
     systemctl("daemon-reload")
     after = fingerprint(watched(), unit_state)
-    again = converge(bundle)
+    again, _ = converge(bundle)
     require(again.get("status") == "already_converged", "CONVERGE_DRILL_NOT_IDEMPOTENT")
     require(fingerprint(watched(), unit_state) == after, "CONVERGE_DRILL_NOOP_CHANGED_THE_HOST")
-    return {"rolled_back": failed["error_code"], "converged": done["slot"], "again": again["status"]}
+    return {"rolled_back": failed, "cut_off": "rolled_back", "converged": done["slot"], "again": again["status"]}
