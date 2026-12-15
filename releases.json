@@ -129,11 +129,11 @@
     },
     "tasks": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49490375074",
-      "source": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "verified_at": "2026-12-15T07:52:21Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49493803000",
+      "source": "766d5a7a0347ebc26357eca603444e2fc4330756",
+      "verified_at": "2026-12-15T08:06:36Z",
       "versions": {
-        "tasks": "dc74b7d1-9883-4272-aa19-285bffdca92a"
+        "tasks": "cd1b1c19-c267-4480-a077-6d77b0e44d2e"
       }
     },
     "todofy": {
