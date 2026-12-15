@@ -134,6 +134,14 @@ const DESIRED = {
     links: { state: 'converged', desired: sha(1), observed: sha(1) },
     tasks: { state: 'converged', desired: sha(3), observed: sha(3) },
     watch: { state: 'due', desired: sha(1), observed: sha(3) },
+    mailsort: {
+      state: 'failed',
+      desired: sha(1),
+      observed: sha(3),
+      failures: 2,
+      failed_at: '2026-12-15T10:17:00Z',
+      retry_at: '2026-12-15T12:07:00Z',
+    },
     platform: { state: 'due', desired: sha(1), observed: sha(3) },
     'kv-store': { state: 'unknown', desired: sha(1), observed: null },
     website: { state: 'held', desired: sha(3), observed: sha(3) },
@@ -368,6 +376,7 @@ describe('what is kept of the files', () => {
       'extension',
       'kv-store',
       'links',
+      'mailsort',
       'platform',
       'tasks',
       'ui',
@@ -375,6 +384,12 @@ describe('what is kept of the files', () => {
       'website',
     ]);
     expect(desired?.units.ui).toEqual({ source: null, verdict: 'other' });
+    // Only the verdict and when the failed release started: the counts and retry time stay on the branch.
+    expect(desired?.units.mailsort).toEqual({
+      source: sha(1),
+      verdict: 'failed',
+      failed_at: Date.parse('2026-12-15T10:17:00Z'),
+    });
     expect(parseDesired({ ...DESIRED, controller: 'off' })?.controller).toBe(false);
     expect(parseDesired({ ...DESIRED, format: 'deploy-state-v1' })).toBeNull();
     expect(parseDesired({ ...DESIRED, convergence: [] })).toBeNull();
@@ -436,7 +451,12 @@ describe('the view', () => {
       state: 'stuck',
       since: NOW - MIN,
     });
-    expect(desiredState(desired)).toEqual({ controller: true, source: sha(1), run_id: '4100', converged: 3, units: 7 });
+    // Its release of the desired commit failed and its Workers went back: stuck since that run, receipt or not.
+    expect(unitState('mailsort', unit({}), null, desired)).toEqual({
+      state: 'stuck',
+      since: Date.parse('2026-12-15T10:17:00Z'),
+    });
+    expect(desiredState(desired)).toEqual({ controller: true, source: sha(1), run_id: '4100', converged: 3, units: 8 });
     expect(desiredState(null)).toBeNull();
   });
 
@@ -470,7 +490,7 @@ describe('the view', () => {
     expect(view.units.map((row) => row.desired ?? null)).toEqual([sha(3), sha(1), sha(1), sha(1), sha(1), null]);
     expect('desired' in (view.units.find((row) => row.unit === 'private') ?? {})).toBe(false);
     expect('desired' in releasesView({ ...ledger(), desired: null }, null, NOW)).toBe(false);
-    expect(view.desired).toMatchObject({ controller: true, converged: 3, units: 7 });
+    expect(view.desired).toMatchObject({ controller: true, converged: 3, units: 8 });
     expect(view.ci).toMatchObject({ run_id: '4100', selected: 2, released: 1 });
     expect(view.ci_pending).toEqual({ source: sha(2), started_at: '2026-12-15T11:00:00.000Z', run_id: '4200' });
     expect(view.switches[0]).toMatchObject({ name: 'TODOFY_PROCESSING_PAUSED', drift: true });

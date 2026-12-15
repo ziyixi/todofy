@@ -713,8 +713,9 @@ release verified after the dispatch. `config/deploy.toml` on `main` is the hand-
 holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The two writers own
 separate files and carry the other's over, so neither erases the other.
 
-With the controller on, Deploy then releases each unit that is `due` or `unknown`; a failed release stays `due` for the
-next run. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
+With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
+until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
+newer desired commit releases at once. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
 failed check (a recipe check included) fails the run, so Deploy folds none of it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
@@ -847,9 +848,13 @@ first deploy or a split deployment) or when Cloudflare refuses the rollback (a D
 gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
 `WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
 
-The release job stays failed and writes no receipt, so the unit stays `due` on `deploy-state`, the Deploy run fails
-and Home opens `actions_deploy_failed`, which the ops fix runs take up. Bound resources (D1 rows, Durable Object
-storage, R2, KV) are never rolled back.
+The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
+releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
+released from the same commit again until 1, 2, 4 … hours after the failed run started, at most a day, and every Deploy
+run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=… retry_at=… run=…`), so Home opens
+`actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
+merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
+R2, KV) are never rolled back.
 
 ### A newer main under the lock
 

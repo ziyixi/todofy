@@ -112,13 +112,21 @@ every Deploy release reads what to run.
     digests, one VPS release at a time. While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
-  A failed or skipped release stays `due` and the next record tries again. An archive older than 7 days is gone:
+  A skipped release stays `due` and the next record tries again. A failed one (its job failed or timed out; the
+  Workers went back, [Rollback](../../docs/ci-cd.md#rollback)) waits: a run that releases writes its id as `run`, and
+  the next record reads that run's release jobs (`state.deploy_jobs`) into `failures` (per unit the desired commit,
+  how many runs failed it, when the last one started and its id). While the unit is still due to run that commit it is
+  `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that start, at most a day (less 10
+  minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
+  failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,
   failing closed), Deploy leaves Home to the private lane, which releases the private application and then Home.
 
-Output: `DEPLOY_DESIRED controller=… green=<commit> folded=<n> units=<n> due=<n> held=<n> unknown=<n>`, a
-`DEPLOY_DESIRED_DUE <unit> desired=<commit> observed=<commit>` per lagging unit, `DEPLOY_DESIRED_INITIALIZED`,
+Output: `DEPLOY_DESIRED controller=… green=<commit> folded=<n> units=<n> due=<n> held=<n> unknown=<n> failed=<n>`, a
+`DEPLOY_DESIRED_DUE <unit> desired=<commit> observed=<commit>` per lagging unit, `DEPLOY_RELEASE_FAILED <unit>
+source=… failures=<n> retry_at=… run=<id>` or `DEPLOY_RELEASE_RETRY <unit> source=… failures=<n>` per failed release, `DEPLOY_DESIRED_INITIALIZED`,
 `DEPLOY_DESIRED_SKIPPED` and `DEPLOY_DESIRED_CHAIN_RESET run=<id>` when they happen, `DEPLOY_RELEASE <unit> source=…
 run=…` per release this run makes, then `DEPLOY_DESIRED_PUBLISHED <commit>` or `DEPLOY_DESIRED_UNCHANGED`; a failure
 prints `DEPLOY_DESIRED_ERROR <code>` and publishes nothing (exit 2).

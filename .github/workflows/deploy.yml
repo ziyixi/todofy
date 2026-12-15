@@ -9,8 +9,9 @@ name: Deploy
 # signing its release of the recorded images onto the deploy-state branch (rollout.json), which the VPS daemon pulls by
 # itself, and asking the daemon for it, the website through its own workflow. Each waits for the units it binds,
 # every Worker for the `ui` canary, Model Router for the Codex gateway, the VPS release for Fleet, Model Router and its
-# cluster operations, and Newsletter console for the VPS release. A failed release stays due, so the next run (after
-# every CI run on main, and hourly) tries again until production converges. Home waits for its private source's
+# cluster operations, and Newsletter console for the VPS release. A failed release (its Workers went back) waits 1, 2,
+# 4 … hours, at most a day, before the next run (after every CI run on main, and hourly) tries the same commit again,
+# and every run fails while it waits; a newer commit releases at once. Home waits for its private source's
 # release, which the private lane does first. Any other branch only reads and prints.
 on:
   push:
@@ -90,6 +91,8 @@ jobs:
     outputs:
       # Whether Home's private source is not released yet (the lane releases it, then Home); empty or true holds.
       dashboard_private_pending: ${{ steps.pending.outputs.pending }}
+      # The units whose last release failed and that wait for their backoff (desired.py quarantine), space-separated.
+      failed: ${{ steps.record.outputs.failed }}
       # The VPS units (desired.py release_plan): whether each releases, from which commit and with which images, and
       # the private commit the platform unit's cluster operations run from.
       platform_deploy: ${{ steps.record.outputs.platform_deploy }}
@@ -995,3 +998,22 @@ jobs:
       - name: Run dispatch-website steps
         if: steps.flight.outputs.busy == 'false'
         uses: ./.github/actions/dispatch-website
+
+  # A unit whose release failed (a check after the deploy failed and its Workers went back, docs/ci-cd.md#rollback) is
+  # not released from the same commit again until its backoff ends. Until then every run on main fails here, so Home
+  # keeps the failed Deploy run open as an ops item and the fix runs take it up; a newer commit for the unit, or the
+  # release succeeding after the backoff, ends it.
+  failed-releases:
+    name: Fail while a release waits after its failure
+    needs: record
+    if: github.ref == 'refs/heads/main' && needs.record.outputs.failed != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Name the units that wait
+        env:
+          FAILED: ${{ needs.record.outputs.failed }}
+        run: |
+          for unit in $FAILED; do echo "::error::DEPLOY_RELEASE_FAILED $unit"; done
+          exit 1

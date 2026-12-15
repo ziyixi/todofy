@@ -107,14 +107,17 @@ export interface LedgerVariable {
   readonly digest_only: boolean;
 }
 
-/** desired.py's verdict on a unit; any other is `other`. */
-export type Verdict = 'converged' | 'due' | 'held' | 'unknown' | 'untracked' | 'other';
-const VERDICTS: readonly Verdict[] = ['converged', 'due', 'held', 'unknown', 'untracked'];
+/** desired.py's verdict on a unit; any other is `other`. `failed`: its release of `source` failed (its Workers went
+ * back) and Deploy waits before trying that commit again. */
+export type Verdict = 'converged' | 'due' | 'held' | 'unknown' | 'untracked' | 'failed' | 'other';
+const VERDICTS: readonly Verdict[] = ['converged', 'due', 'held', 'unknown', 'untracked', 'failed'];
 
 export interface LedgerDesiredUnit {
   /** The commit Deploy releases it toward (an owner's hold's, if one is active); null when the record names none. */
   readonly source: string | null;
   readonly verdict: Verdict;
+  /** When the failed release's Deploy run started (a `failed` verdict); absent otherwise and in older records. */
+  readonly failed_at?: number;
 }
 
 export interface LedgerDesired {
@@ -247,9 +250,11 @@ export function parseDesired(value: unknown): LedgerDesired | null {
     const row = record(convergence[name]);
     if (row === null || !UNIT.test(name) || Object.keys(units).length >= LEDGER_UNITS_MAX) continue;
     const verdict = typeof row.state === 'string' ? row.state : '';
+    const failedAt = verdict === 'failed' ? parseTimestamp(row.failed_at) : null;
     units[name] = {
       source: sha(row.desired),
       verdict: (VERDICTS as readonly string[]).includes(verdict) ? (verdict as Verdict) : 'other',
+      ...(failedAt === null ? {} : { failed_at: failedAt }),
     };
   }
   return { controller: doc.controller === 'on', source: sha(green?.source), run_id: runIdOf(green?.run), units };

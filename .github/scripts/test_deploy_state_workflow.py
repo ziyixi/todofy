@@ -229,8 +229,16 @@ class DeployWorkflow(unittest.TestCase):
                 "codex-gateway-deploy",
                 "kv-store-deploy",
                 "website-deploy",
+                "failed-releases",
             },
         )
+        # The run fails while a unit waits after a failed release, with nothing but the unit names it is given.
+        failed = self.jobs["failed-releases"]
+        self.assertEqual((failed["needs"], failed["permissions"]), ("record", {}))
+        self.assertEqual(failed["if"], "github.ref == 'refs/heads/main' && needs.record.outputs.failed != ''")
+        self.assertEqual(failed["steps"][0]["env"], {"FAILED": "${{ needs.record.outputs.failed }}"})
+        self.assertTrue(failed["steps"][0]["run"].rstrip().endswith("exit 1"))
+        self.assertNotIn("uses", str(failed["steps"]))
         for name in ("observer-access", "services-tunnel-secret"):
             self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
         for name in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
@@ -285,12 +293,13 @@ class DeployWorkflow(unittest.TestCase):
             f"{service.replace('-', '_')}_image" for services in desired.UNIT_IMAGES.values() for service in services
         }
         keys |= {"platform_gitlink"}
+        keys |= {"failed"}  # the units waiting after a failed release (desired.py main)
         outputs = self.jobs["record"]["outputs"]
         self.assertEqual(set(outputs), keys | {"dashboard_private_pending"})
         for key in keys:
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
-            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read"},
+            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases"},
             units
             | {"observer-access", "services-tunnel-secret", "vps-authorize"}
             | {unit + "-rollout" for unit in vps},
