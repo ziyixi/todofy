@@ -13,8 +13,9 @@ name: Deploy
 # 4 … hours, at most a day, before the next run (after every CI run on main, and hourly) tries the same commit again,
 # and every run fails while it waits; a newer commit releases at once. Home waits for its private source's
 # release, which the private lane does first; while the private application runs an older commit than main's newest
-# green one, Deploy starts the private lane (a failed lane run waits out the same backoff). Any other branch only
-# reads and prints.
+# green one, Deploy starts the private lane (a failed lane run waits out the same backoff). Each run on main also
+# dispatches the listed workflows whose schedule GitHub skipped (job `schedules`). Any other branch only reads and
+# prints.
 on:
   push:
     branches: ['**']
@@ -1035,6 +1036,31 @@ jobs:
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" -f ref=main
             echo "PRIVATE_LANE_STARTED desired=$PRIVATE_SOURCE"
           fi
+
+  # GitHub starts this repository's scheduled runs hours late and skips some. Each run on main dispatches every listed
+  # workflow whose newest run that a schedule or a job token started is older than its redispatch_hours
+  # (config/github-workflows.toml); Home counts that run like a scheduled one. A failed GitHub answer is printed and
+  # passed over: Home's actions_schedule_missed stays the alarm.
+  schedules:
+    name: Start the scheduled workflows GitHub skipped
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # reads the listed workflows' runs and dispatches the ones whose schedule GitHub skipped
+      contents: read # the workflow list and the script
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/redispatch.py
+            /config/github-workflows.toml
+      - name: Dispatch the workflows whose schedule GitHub skipped
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/redispatch.py
 
   # A unit whose release failed (a check after the deploy failed and its Workers went back, docs/ci-cd.md#rollback) is
   # not released from the same commit again until its backoff ends. Until then every run on main fails here, so Home

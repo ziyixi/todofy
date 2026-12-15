@@ -121,6 +121,30 @@ class RefusalTest(unittest.TestCase):
         listed[1]["watch"] = "dispatch"
         self.assertIn("must be a workflow of this repository that Home reads", " ".join(self.check(files, listed)))
 
+    def test_redispatch_only_where_home_counts_the_dispatched_run_and_a_bare_dispatch_runs(self):
+        """Deploy dispatches with no inputs (redispatch.py); Home must count that run, and its own bound must follow."""
+        listed = [entry("nightly.yml", "nightly", schedule=["5 4 * * *"], watch="home", overdue_hours=48)]
+        listed[0]["redispatch_hours"] = 40
+        self.assertEqual(self.check({"nightly.yml": SCHEDULED}, listed), [])
+        for hours in (5, 43, "40"):
+            listed[0]["redispatch_hours"] = hours
+            self.assertIn("redispatch_hours must be 6 to", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+        listed[0]["redispatch_hours"] = 40
+        listed[0]["events"] = "schedule"
+        self.assertIn("without events", " ".join(self.check({"nightly.yml": SCHEDULED}, listed)))
+        del listed[0]["events"]
+        undispatched = SCHEDULED.replace("  workflow_dispatch:\n", "")
+        self.assertIn("without workflow_dispatch", " ".join(self.check({"nightly.yml": undispatched}, listed)))
+        required = SCHEDULED.replace(
+            "  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      mode:\n        required: true\n"
+        )
+        self.assertIn("but mode is required", " ".join(self.check({"nightly.yml": required}, listed)))
+        defaulted = required.replace("required: true\n", "required: true\n        default: sync\n")
+        self.assertEqual(self.check({"nightly.yml": defaulted}, listed), [])
+        listed = [entry("deploy.yml", "deploy", schedule=["5 4 * * *"], watch="home", overdue_hours=48)]
+        listed[0]["redispatch_hours"] = 12
+        self.assertIn("not for deploy.yml", " ".join(self.check({"deploy.yml": SCHEDULED}, listed)))
+
     def test_names_are_unique_and_fields_known(self):
         listed = [
             entry("nightly.yml", "same", schedule=["5 4 * * *"], watch="home", overdue_hours=48, owner="me"),

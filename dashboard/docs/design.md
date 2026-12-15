@@ -92,7 +92,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1), the merges of one watched path (§4.2), one tree of the repository's layout (§4.3) and one read of the production ledger (§4.4), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2), one tree of the repository's layout (§4.3) and one read of the production ledger (§4.4), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -120,18 +120,19 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 ### 4.1 GitHub Actions on main
 
 With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
-only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes one GET
-of GitHub's REST API in turn: the latest completed runs on `main` of one workflow Home reads, the one read least
-recently, so each is read every few ticks. Which workflows those are comes from the list of every workflow of both
+only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes up to
+`ACTIONS_READS_PER_TICK` (six) GETs of GitHub's REST API: the latest completed runs on `main` of the workflow Home read
+least recently (or the workflows' states, below), then the failing ones again, then more workflows in turn with the
+reads left, so the whole list is read every few ticks (three with fourteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
 repositories, [`config/github-workflows.toml`](../../config/github-workflows.toml) (rule WORKFLOW): the entries with
 `watch = "home"`, bundled as [`actions-workflows.json`](../worker/src/actions-workflows.json) by
 `.github/scripts/github_workflows.py`, whose test fails when the list and the workflow files or the bundled copy differ.
 They are the workflows that run on `main` by themselves (a push, a schedule, another workflow's run) and that no
 workflow read here watches already (a failed private lane run fails the reconcile); a dispatched one is watched by
 whoever dispatched it, and the website's release is the relay's evidence. Up to `ACTIONS_REREADS_MAX` (five) workflows
-whose kept run failed, those read least recently, are read again on each tick as well, so a failure that a later run
-fixed recovers within a tick or two instead of a whole turn (hours) later; at most `ACTIONS_CALLS_PER_TICK` (six) GETs a
-tick, in `outboundPerTick()`. A failed read ends the tick's reads. Only the runs GitHub starts by itself (`push`,
+whose kept run failed, those read least recently, are read again on each tick right after the read in turn, so a
+failure that a later run fixed recovers within a tick or two; the reads left go on in turn, so a new failure or a missed
+schedule shows within a few ticks too; at most `ACTIONS_CALLS_PER_TICK` (six) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
 dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after
@@ -146,8 +147,9 @@ completed runs until it ends.
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 `actions_<name>_failed` (`name` from the list; warning, source `dashboard`, metrics the conclusion as 1, `run_id`,
 `workflow_id`; `since` the first failure after the last success, which a failed re-run keeps), until a later run
-succeeds. A scheduled workflow whose last run that GitHub started by itself (or, never seen to run, Home's first read of
-it) is older than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflows_overdue` and each one's
+succeeds. A scheduled workflow whose last run that GitHub started by itself (or that Deploy dispatched with its job token after
+GitHub skipped the schedule, [CI/CD](../../docs/ci-cd.md); or, never seen to run, Home's first read of it) is older
+than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflows_overdue` and each one's
 `<name>_hours`; `since` when the first became overdue) until reads find each started again: GitHub starts scheduled runs
 hours late on this repository and drops some, so the bounds are at least a day. Once every workflow's runs were read,
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
