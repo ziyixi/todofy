@@ -36,7 +36,7 @@ import private_source
 WORKFLOW = ".github/workflows/infra-auto-apply.yml"
 INFRA_JOB, INFRA_RESULT = "Infrastructure comparison and routine repair", "Require resolved infrastructure drift"
 SELF = "github-actions[bot]"  # the job token's actor: this workflow's own follow-up check
-APPLY_RUNS = 20  # Infra apply's newest successful runs read for the newest dispatched one
+APPLY_RUNS = 20  # Infra apply's newest runs, of each listing below, read for the newest successful dispatch
 JOBS_PER_PAGE = 100
 NO_DRIFT, OWN_CHECK, NOT_GREEN, BEHIND, TOO_OLD, PROCEED = (
     "INFRA_AUTO_NO_DRIFT",
@@ -92,15 +92,28 @@ def own_check(api: private_source.Api, repository: str, run: str) -> bool:
 
 
 def reviewed_apply(api: private_source.Api, repository: str) -> str | None:
-    """The commit of the newest successful "Infra apply" dispatch on main, the newest reviewed apply."""
-    path = (
-        f"/repos/{repository}/actions/workflows/infra-apply.yml/runs?branch=main&status=success&per_page={APPLY_RUNS}"
-    )
-    for run in _list(api, path, "workflow_runs"):
-        head = run.get("head_sha")
-        if run.get("event") == "workflow_dispatch" and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head):
-            return head
-    return None
+    """The commit of the newest successful "Infra apply" dispatch on main, the newest reviewed apply.
+
+    GitHub's listing filtered by status lags the runs (main's newest green CI run was still missing from it 25 minutes
+    after it succeeded, 2026-12-15), so an apply that just succeeded is read from the plain listing and the filtered
+    one only reaches further back; each run is judged by its own event, status and conclusion."""
+    base = f"/repos/{repository}/actions/workflows/infra-apply.yml/runs?branch=main"
+    runs = _list(api, f"{base}&per_page={APPLY_RUNS}", "workflow_runs")
+    runs += _list(api, f"{base}&status=success&per_page={APPLY_RUNS}", "workflow_runs")
+    newest: tuple[int, str] | None = None
+    for run in runs:
+        identifier, head = run.get("id"), run.get("head_sha")
+        if (
+            type(identifier) is int
+            and run.get("event") == "workflow_dispatch"
+            and run.get("status") == "completed"
+            and run.get("conclusion") == "success"
+            and isinstance(head, str)
+            and re.fullmatch(r"[0-9a-f]{40}", head)
+            and (newest is None or identifier > newest[0])
+        ):
+            newest = (identifier, head)
+    return None if newest is None else newest[1]
 
 
 def select(environment: Mapping[str, str], api: private_source.Api, git: Git) -> dict[str, str]:
