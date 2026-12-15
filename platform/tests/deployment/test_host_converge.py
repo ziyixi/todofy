@@ -19,7 +19,7 @@ from personal_cloud.deployment import host_converge, host_files, host_protocol
 from personal_cloud.deployment.admission import AdmissionBusy, AdmissionConflict, AdmissionUnavailable
 from personal_cloud.deployment.bundle_fetch import BundleUnavailable, Registry
 from personal_cloud.deployment.host_converge import Messenger
-from personal_cloud.deployment.host_store import HostLedger
+from personal_cloud.deployment.host_store import Attempt, HostLedger
 from personal_cloud.deployment.router import Router
 from personal_cloud.deployment.store import Store
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
@@ -185,12 +185,18 @@ class Harness(unittest.TestCase):
         self.accepted()
         self.assertTrue(self.messenger.step())
         self.assertTrue(self.messenger.step())
-        self.assertEqual(self.ledger.latest().phase, "sent")
+        self.assertEqual(self.latest().phase, "sent")
+
+    def latest(self) -> Attempt:
+        attempt = self.ledger.latest()
+        if attempt is None:
+            self.fail("no attempt")
+        return attempt
 
     def converge(self) -> pb.HostConverge:
-        return self.messenger.converge(self.ledger.latest())
+        return self.messenger.converge(self.latest())
 
-    def rpc_error(self, call: object) -> RpcError:
+    def rpc_error(self, call: Callable[[], object]) -> RpcError:
         with self.assertRaises(RpcError) as caught:
             call()
         return caught.exception
@@ -1026,7 +1032,7 @@ class Releases(Fixture, unittest.TestCase):
             api.StartHostConvergeRequest(name="hostConverge", intent_etag=stored.etag, request_id=request_id)
         )
 
-    def held(self, call: object) -> None:
+    def held(self, call: Callable[[], object]) -> None:
         with self.assertRaises(RpcError) as caught:
             call()
         self.assertEqual(
