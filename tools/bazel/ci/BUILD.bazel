@@ -33,6 +33,7 @@ test_suite(
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
+        ":private_merge_audit_test",
         ":private_merge_test",
         ":private_order_test",
         ":private_target_index_test",
@@ -62,12 +63,14 @@ py_test(
 
 # Agent tool (`python3 tools/bazel/ci/merge_ready.py <head>`): whether a green branch merges onto a main that moved
 # without merging main in first (Git only). With `--private-pr`, whether a private PR may merge (private_merge.py,
-# GitHub reads through `gh api`). No workflow runs it.
+# GitHub reads through `gh api`). `private_merge_audit.py` checks the week's private merges after the fact for the
+# weekly CI health run. No workflow runs them.
 py_library(
     name = "merge_ready",
     srcs = [
         "merge_ready.py",
         "private_merge.py",
+        "private_merge_audit.py",
     ],
     imports = ["."],
 )
@@ -90,6 +93,14 @@ py_test(
     ],
     legacy_create_init = False,
     main = "test_private_merge.py",
+    deps = [":merge_ready"],
+)
+
+py_test(
+    name = "private_merge_audit_test",
+    srcs = ["test_private_merge_audit.py"],
+    legacy_create_init = False,
+    main = "test_private_merge_audit.py",
     deps = [":merge_ready"],
 )
 

@@ -1,0 +1,219 @@
+"""private_merge_audit.py against synthetic GitHub answers."""
+
+import contextlib
+import io
+import unittest
+from datetime import UTC, datetime
+from unittest import mock
+
+import private_merge
+import private_merge_audit
+
+REPO = "owner/parent"
+PRIVATE_REPO = "owner/private"
+SINCE = "2026-12-10T00:00:00Z"
+UNTIL = datetime(2026, 12, 11, 12, tzinfo=UTC)
+DAYS = ("2026-12-09", "2026-12-10", "2026-12-11")
+HEAD = "a" * 40
+OTHER = "c" * 40
+MERGED_AT = "2026-12-10T10:00:00Z"
+
+
+def pull(number=5, head=HEAD, merged_at=MERGED_AT, updated_at=None):
+    return {
+        "number": number,
+        "head": {"sha": head},
+        "merged_at": merged_at,
+        "updated_at": updated_at or merged_at or "2026-12-10T12:00:00Z",
+    }
+
+
+def run(run_id, head_sha, created_at="2026-12-10T09:00:00Z", branch="claude/topic"):
+    return {"id": run_id, "head_sha": head_sha, "created_at": created_at, "head_branch": branch}
+
+
+def job(name, conclusion="success", started="2026-12-10T09:10:00Z", completed="2026-12-10T09:20:00Z"):
+    return {"name": name, "conclusion": conclusion, "started_at": started, "completed_at": completed}
+
+
+def pin_jobs(**changes):
+    """A pin run as it stood at the merge: green apart from the pin job, the gate after the merge."""
+    found = {
+        "Changes": job("Changes"),
+        "Bazel (python)": job("Bazel (python)"),
+        "Private Bazel / Plan and check private targets": job("Private Bazel / Plan and check private targets"),
+        private_merge.PIN_JOB: job(private_merge.PIN_JOB, "failure"),
+        "Private Bazel / Build and test pinned private sources": job(
+            "Private Bazel / Build and test pinned private sources", "failure", completed="2026-12-10T10:05:00Z"
+        ),
+        "Private order / Plan and check private targets": job("Private order / Plan and check private targets"),
+        "CI gate": job("CI gate", "failure", started="2026-12-10T10:06:00Z", completed="2026-12-10T10:06:10Z"),
+        "Website deploy": job("Website deploy", "cancelled", started="2026-12-10T10:07:00Z", completed=None),
+    }
+    found.update(changes)
+    return [value for value in found.values() if value is not None]
+
+
+class Answers:
+    """A fetch function over a dictionary of paths; a missing path fails like gh does."""
+
+    def __init__(self, pulls, runs, links, run_jobs):
+        listing = f"repos/{PRIVATE_REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"
+        self.answers = {listing: pulls}
+        for day in DAYS:
+            path = f"repos/{REPO}/actions/workflows/ci.yml/runs?event=push&created={day}&per_page=100&page=1"
+            self.answers[path] = {"workflow_runs": [found for found in runs if found["created_at"].startswith(day)]}
+        for sha, link in links.items():
+            self.answers[f"repos/{REPO}/contents/private?ref={sha}"] = {"type": "submodule", "sha": link}
+        for run_id, found in run_jobs.items():
+            self.answers[f"repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"] = {"jobs": found}
+
+    def __call__(self, path):
+        if path not in self.answers:
+            raise private_merge.GitHubError("GH_FAILED")
+        return self.answers[path]
+
+
+def audit(answers):
+    return private_merge_audit.audit(answers, since=SINCE, until=UNTIL, repo=REPO, private_repo=PRIVATE_REPO)
+
+
+def one(run_jobs, runs=None, links=None):
+    """The verdict and run for one merged pull request pinned by run 1 (unless runs say otherwise)."""
+    runs = runs if runs is not None else [run(1, "p1")]
+    links = links if links is not None else {found["head_sha"]: HEAD for found in runs}
+    status, lines = audit(Answers([pull()], runs, links, run_jobs))
+    fields = dict(part.split("=", 1) for part in lines[0].split()[1:])
+    return status, fields["verdict"], fields["run"]
+
+
+class AuditTests(unittest.TestCase):
+    def test_a_pin_run_green_apart_from_the_pin_job_before_the_merge_is_ok(self):
+        status, lines = audit(Answers([pull()], [run(1, "p1")], {"p1": HEAD}, {1: pin_jobs()}))
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            lines,
+            [
+                f"PRIVATE_MERGE_AUDIT private_pr=5 merged_at={MERGED_AT} head={HEAD} verdict=OK run=1",
+                f"PRIVATE_MERGE_AUDIT_SUMMARY since={SINCE} merged=1 ok=1 flagged=0",
+            ],
+        )
+
+    def test_a_head_no_run_pinned_before_the_merge_is_flagged(self):
+        self.assertEqual(one({}, links={"p1": OTHER}), (1, "NO_PIN_RUN", "none"))
+        late = [run(1, "p1", created_at="2026-12-10T10:30:00Z")]
+        self.assertEqual(one({1: pin_jobs()}, runs=late), (1, "NO_PIN_RUN", "none"))
+        on_main = [run(1, "p1", branch="main")]
+        self.assertEqual(one({1: pin_jobs()}, runs=on_main), (1, "NO_PIN_RUN", "none"))
+
+    def test_a_check_still_running_at_the_merge_is_unfinished(self):
+        late = job("Private Bazel / Test private targets shard 0", "cancelled", completed="2026-12-10T10:01:00Z")
+        self.assertEqual(one({1: pin_jobs(late=late)}), (1, "UNFINISHED", "1"))
+        queued = job("Bazel (python)", None, started=None, completed=None)
+        self.assertEqual(one({1: pin_jobs(**{"Bazel (python)": queued})}), (1, "UNFINISHED", "1"))
+
+    def test_jobs_after_the_gate_and_skipped_jobs_do_not_count(self):
+        skipped = job("Private order", "skipped", completed="2026-12-10T10:30:00Z")
+        self.assertEqual(one({1: pin_jobs(skipped=skipped)}), (0, "OK", "1"))
+        gate = job("CI gate", None, started=None, completed=None)
+        no_gate_yet = pin_jobs(**{"CI gate": gate, "Website deploy": None})
+        self.assertEqual(one({1: no_gate_yet}), (0, "OK", "1"))
+
+    def test_red_checks_name_the_order_run_apart(self):
+        order = job("Private order / Plan and check private targets", "failure")
+        self.assertEqual(one({1: pin_jobs(**{order["name"]: order})}), (1, "ORDER_RED", "1"))
+        python = job("Bazel (python)", "failure")
+        self.assertEqual(one({1: pin_jobs(**{"Bazel (python)": python})}), (1, "CHECKS_RED", "1"))
+
+    def test_any_passing_pin_run_clears_the_merge_else_the_newest_speaks(self):
+        red = pin_jobs(**{"Bazel (python)": job("Bazel (python)", "failure")})
+        runs = [run(1, "p1"), run(2, "p2", created_at="2026-12-10T09:30:00Z")]
+        self.assertEqual(one({1: pin_jobs(), 2: red}, runs=runs), (0, "OK", "1"))
+        order = job("Private order / Plan and check private targets", "failure")
+        older_red = pin_jobs(**{order["name"]: order})
+        self.assertEqual(one({1: older_red, 2: red}, runs=runs), (1, "CHECKS_RED", "2"))
+
+    def test_the_window_holds_only_pull_requests_merged_since_it_opened(self):
+        pulls = [
+            pull(7, OTHER, merged_at="2026-12-11T01:00:00Z"),
+            pull(6, merged_at=None, updated_at="2026-12-10T20:00:00Z"),
+            pull(5),
+            pull(4, merged_at="2026-12-09T23:00:00Z", updated_at="2026-12-10T01:00:00Z"),
+            pull(3, merged_at="2026-12-09T22:00:00Z"),
+            pull(2, "f" * 40, merged_at="2026-12-10T05:00:00Z", updated_at="2026-12-09T05:00:00Z"),
+        ]
+        runs = [run(1, "p1")]
+        status, lines = audit(Answers(pulls, runs, {"p1": HEAD}, {1: pin_jobs()}))
+        self.assertEqual(status, 1)
+        self.assertEqual([line.split()[1] for line in lines[:-1]], ["private_pr=5", "private_pr=7"])
+        self.assertEqual(lines[-1], f"PRIVATE_MERGE_AUDIT_SUMMARY since={SINCE} merged=2 ok=1 flagged=1")
+
+    def test_no_merge_reads_no_runs(self):
+        status, lines = audit(Answers([], [], {}, {}))
+        self.assertEqual((status, lines), (0, [f"PRIVATE_MERGE_AUDIT_SUMMARY since={SINCE} merged=0 ok=0 flagged=0"]))
+
+    def test_pages_stop_at_a_short_page_and_at_the_cap(self):
+        calls = []
+
+        def fetch(path):
+            calls.append(path)
+            return {"items": [path] * private_merge_audit.PAGE}
+
+        found = list(private_merge_audit.pages(fetch, "list?x=1", "items"))
+        self.assertEqual(len(calls), private_merge_audit.MAX_PAGES)
+        self.assertEqual(len(found), private_merge_audit.PAGE * private_merge_audit.MAX_PAGES)
+        self.assertEqual(calls[1], "list?x=1&per_page=100&page=2")
+
+
+class CommandTests(unittest.TestCase):
+    def run_main(self, fetch, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = private_merge_audit.main(
+                ["--since", SINCE, "--repo", REPO, "--private-repo", PRIVATE_REPO, *argv], fetch
+            )
+        return status, out.getvalue(), err.getvalue()
+
+    def test_the_window_never_opens_before_the_rule(self):
+        listing = f"repos/{PRIVATE_REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"
+        old = pull(3, merged_at="2026-12-15T09:00:00Z")
+        new = pull(4, OTHER, merged_at="2026-12-15T12:00:00Z")
+        with mock.patch.object(private_merge_audit, "branch_runs", return_value=[]):
+            status, out, _ = self.run_main(lambda path: [new, old] if path == listing else {}, "--since", "2026-12-01")
+        self.assertEqual(status, 1)
+        self.assertEqual(
+            out.splitlines(),
+            [
+                (
+                    f"PRIVATE_MERGE_AUDIT private_pr=4 merged_at=2026-12-15T12:00:00Z head={OTHER} "
+                    "verdict=NO_PIN_RUN run=none"
+                ),
+                f"PRIVATE_MERGE_AUDIT_SUMMARY since={private_merge_audit.RULE_START} merged=1 ok=0 flagged=1",
+            ],
+        )
+
+    def test_errors_are_fixed_codes(self):
+        def failing(path):
+            raise private_merge.GitHubError("GH_FAILED")
+
+        self.assertEqual(self.run_main(failing), (2, "", "PRIVATE_MERGE_AUDIT_ERROR GH_FAILED\n"))
+        self.assertEqual(
+            self.run_main(lambda path: {"unexpected": True}), (2, "", "PRIVATE_MERGE_AUDIT_ERROR UNEXPECTED_RESPONSE\n")
+        )
+
+    def test_the_command_prints_one_line_per_merge(self):
+        listing = f"repos/{PRIVATE_REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"
+
+        def fetch(path):
+            if path == listing:
+                return []
+            raise private_merge.GitHubError("GH_FAILED")
+
+        status, out, err = self.run_main(fetch)
+        self.assertEqual((status, err), (0, ""))
+        summary = f"PRIVATE_MERGE_AUDIT_SUMMARY since={private_merge_audit.RULE_START} merged=0 ok=0 flagged=0\n"
+        self.assertEqual(out, summary)
+
+
+if __name__ == "__main__":
+    unittest.main()
