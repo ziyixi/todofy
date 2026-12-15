@@ -24,17 +24,21 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
   的版本。
 - **意图怎样到 root。** 仿 `connector-upgrade-v1` 的请求目录与 `.path` 单元：收敛 job（PR 7）经 VPS 发布用的同一条已鉴权
   路径调用守护进程的 `SetHostIntent`（规范意图与令牌）和 `StartHostConverge`（PR 6）；守护进程不解释令牌，只把它们一次
-  rename 写进自己拥有的主机请求目录，root 的 `.path` 单元启动 agent。agent 核对令牌与意图、取 bundle 核对摘要与
-  attestation、持共享主机锁（`connector-upgrade-v1` 规则 8）跑收敛或 `--rollback`，把结果写进 root 的状态目录；守护进程
+  rename 写进自己拥有的主机请求目录，root 的 `.path` 单元启动 agent。agent 核对令牌与意图、取 bundle 核对摘要、
+  持共享主机锁（`connector-upgrade-v1` 规则 8）跑收敛或 `--rollback`，把结果写进 root 的状态目录；守护进程
   只读挂载它，经 `GetNodeStatus.host` 报告，Fleet 与 Home 从那里显示（PR 8）。
-- **`sequence`。** 防重放：agent 在只有 root 可写的状态里记下已接受的最大序号，只接受更大的，所以旧意图（连同它的旧
-  bundle）再交一次也不会让主机回退或重跑。
-- **`epoch`。** 标识一次启用：`host-arm` 写下当前 epoch，agent 只接受等于它的意图，所以重新启用（例如重建主机）之前签出的
-  意图全部作废，新 epoch 里的序号从头计。
-- **第一次到位（PR 9 的待定决定）。** 没有 agent 的主机上谁都不登录，所以 agent 第一次到位只能由一次 GitHub dispatch
-  （Private administration 的 `host-arm`，owner 只在 GitHub 上批准 production 环境）发起。PR 9 定具体机制，约束是：只放
-  PR 5 发布、带 attestation 的 bundle 里的 agent，并按摘要核对；同时写下第一个 epoch 并启用 `.path` 单元；幂等，已启用的
-  主机不重复启用；结果同样只从 Fleet、节点状态与 job 日志读。
+- **`sequence` 与 `epoch`。** `sequence` 是该提交在 main 第一父链上的序号，先后按 `(epoch, sequence)` 比较。agent 在只有
+  root 可写的状态里记一个下限，只在收敛成功（converged 或 already_converged）时上调，重新启用也不降低它：低于下限的意图
+  被拒；同一序号只认第一次见到的源提交与 bundle 摘要，所以重跑旧的 main 运行不会让主机回退。`epoch` 写在已安装的信任
+  策略里，只在 main 历史被改写这类情况下由一个经评审的 PR 提高。
+- **令牌与 bundle 的核对。** agent 用已安装的信任策略（从不用新 bundle 里带的那份）和在线取得的 JWKS 核对令牌的签发者、
+  仓库、工作流、环境、提交与 audience，再对自己复制进 root 暂存区的字节算 SHA-256 并核对大小，所以守护进程和公开标签都
+  不需要可信。主机上不跑 Sigstore；bundle 的 attestation 由 `host-arm` 和 CI 在 GitHub 一侧核对。
+- **第一次到位。** 没有 agent 的主机上谁都不登录，所以 agent 第一次到位由一次 GitHub dispatch 发起：Private
+  administration 的 `host-arm`（PR 9），由 agent 派发。它在 GitHub 一侧选出 main 上最近一次签发成功的 bundle 镜像并核对
+  attestation，然后以管理身份在临时命名空间里跑一次按摘要固定的 Job，写入 agent、单元与信任策略并启用 `.path` 单元，
+  最后派发一次 `vps-host.yml` 发起第一次收敛。它幂等：已启用的主机上只补回缺失的文件，从不降级，可作破窗修复。
+  production 环境目前没有必需审批人，本系列不新增审批。结果同样只从 Fleet、节点状态与 job 日志读。
 
 ## 剩下的 PR
 
@@ -52,7 +56,7 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
 
 ## 系列合入之后
 
-- 由 agent 在 GitHub 上 dispatch 一次 Private administration 的 `host-arm`；owner 只在 GitHub 上批准 production 环境。
+- 由 agent 在 GitHub 上 dispatch 一次 Private administration 的 `host-arm`。
   接着按 `handoff/vps-host-ab-converge.md` 读结果并验收，再按 `handoff/connector-bridge-acceptance.md` 验收升级桥。
 - Renovate 的 "VPS host binaries" 组与 K3s 条目照旧暂停，直到 Fleet 报告这次收敛完成；这是先后顺序，不是时间窗口。
 - 本系列里每个 PR 把自己的进展写进自己的 handoff 文件；这份只列顺序，PR 9 合入且第一次 `host-arm` 成功后归档。

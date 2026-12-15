@@ -4,7 +4,7 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-15
 Area: platform, vps
-Check: owner: once handoff/host-converge-github.md is done, approve in GitHub the production run of the converge that the agent-dispatched Private administration host-arm starts, then confirm on Fleet that the host converge is done
+Check: owner: once handoff/host-converge-github.md is done and an agent has dispatched Private administration host-arm, glance at Fleet that the host converge is done (PR 8 of that series turns this into a machine probe)
 
 ## 为什么还开着
 
@@ -30,8 +30,8 @@ Check: owner: once handoff/host-converge-github.md is done, approve in GitHub th
 
 1. 等 `handoff/host-converge-github.md` 列的 PR 系列合入：收敛 job 在 GitHub 上从当前已接受发布的 bundle 驱动主机 agent，
    与 VPS 发布同在 `vps-production` 并发组。
-2. 第一次启用：系列合入后，由 agent 在 GitHub 上 dispatch 一次 Private administration 的 `host-arm` 操作；owner 只在
-   GitHub 上批准 production 环境。之后的收敛由 main 上的工作流驱动，谁都不登录主机。
+2. 第一次启用：系列合入后，由 agent 在 GitHub 上 dispatch 一次 Private administration 的 `host-arm` 操作（production 环境
+   目前没有必需审批人，不新增审批）。之后的收敛由 main 上的工作流驱动，谁都不登录主机。
 3. 读结果（GitHub job 日志的最后一行、守护进程节点状态的 `host` 部分、Fleet）：
    - `converged`：完成。pin 自 2026-10 没变，预计只迁移布局（`layout: migrated`，`connector`、`k3s` 为 `current`），并载入
      新的 observer AppArmor profile。带 `"finish": "incomplete"` 时主机已收敛、只差写记录，由 GitHub 侧的 `--rollback`
