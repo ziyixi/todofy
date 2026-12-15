@@ -20,5 +20,6 @@
   "task.details/priority:web",
   "task.details/properties:web",
   "task.details/start-ahead:web",
-  "task.details/step.parent:web"
+  "task.details/step.parent:web",
+  "task.menu/confirm:web"
 ]

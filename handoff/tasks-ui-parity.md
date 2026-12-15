@@ -12,8 +12,8 @@ Area: tasks
     in the Mac app; every source file of both clients is in a screen, `[only]` or `[shared]`.
   - `tasks/parity/ui_lock.json` keeps each side's fingerprint (whitespace folded). One client's side changed alone
     fails until the other follows, or `check_ui.py --write-lock --screen <id> --why '…'` records why.
-  - Each screen lists its elements (65 now); both clients mark the code with `ui: <screen>/<element>`. Elements the
-    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 34 found by the audit, 22 left.
+  - Each screen lists its elements (66 now); both clients mark the code with `ui: <screen>/<element>`. Elements the
+    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 23 left.
   - `tasks/parity/fixtures/ui.json`: notice times, dialog sizes, task menu order, details rows, date panel times,
     date tones, 24-hour clock. Web `src/ui-spec.ts` + `ui-spec.test.ts`; Mac `TasksKit/UiSpec.swift` +
     `UiSpecTests`. The Mac's notice timer, details dialog size, row and date panel colours and time presets read it.

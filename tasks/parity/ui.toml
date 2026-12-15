@@ -259,6 +259,12 @@ title = "Deadline shows the task's deadline, or Add deadline… without one"
 id = "delete"
 title = "Delete asks Delete task? and quotes the task's title"
 
+[[screen.element]]
+id = "confirm"
+title = "A confirmation is a small glass card: the bold question and the message in its body, then Cancel and the action"
+todo = "web"
+why = "the web confirmation is a dialog with a title bar and a close button"
+
 [[screen]]
 id = "catalog"
 title = "Labels & filters, archived projects, and the project, section, label and filter editors"
