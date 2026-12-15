@@ -12,7 +12,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { armBackup, backupObject } from './backup-alarm.ts';
 import { backupFacts } from './backup-runner.ts';
 import { type Env, publicHost } from './env.ts';
-import { OP_CATALOG_ERROR_CODES, opsCall, opsError, parseRunId, parseRunOpInput } from './ops-catalog.ts';
+import { answerGetOpRun, answerRunOp, opsError } from '@ziyixi/ops-kit';
 import { linksStatus } from './ops-status.ts';
 
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
@@ -46,8 +46,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
 
   /** runOp(input): read strictly before the object is reached; no D1 statement, at most one read of state.json. */
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      parseRunOpInput(input);
+    return answerRunOp(input, async () => {
       const object = backupObject(this.env);
       if (!object) return opsError('unavailable');
       return await object.runOp(input);
@@ -56,13 +55,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
 
   /** getOpRun(runId): the object's ledger only; `not_found` for a run this app has none of. */
   getOpRun(runId: string): Promise<catalog.OpRun> {
-    return opsCall(async () => {
-      const id = parseRunId(runId);
+    return answerGetOpRun(runId, async (id) => {
       const object = backupObject(this.env);
       if (!object) return opsError('unavailable');
-      const run = await object.getOpRun(id);
-      if (run === null) throw new Error('not_found');
-      return run;
-    }, OP_CATALOG_ERROR_CODES);
+      return await object.getOpRun(id);
+    });
   }
 }

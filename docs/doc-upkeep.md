@@ -103,7 +103,9 @@ waits for checks with pull request activity, never a sleep loop.
    area and every drift left for a code change, and squash-merge it once its head commit's `CI gate` is green, with
    the trailer `Doc-Upkeep: public=<sha> private=<sha>` (the range ends) in the squash message. A failure in the
    documentation checks is fixed on the branch; an unrelated red check is re-run once, and if it stays red the pull
-   request waits for the next run.
+   request waits for the next run. When `main` moves before the merge, `python3 tools/bazel/ci/merge_ready.py <head>`
+   decides between merging that head at once and taking `origin/main` in first
+   ([Merging a green branch](ci-cd.md#merging-a-green-branch)).
 9. **State.** After the merge (or when nothing needed fixing) write the state file with the range ends.
 10. **Out-of-scope suggestions.** The run changes only Markdown, but it says what it saw
     ([AGENTS](../AGENTS.md), 「超出范围的建议」): drift that needs a code change, a check that would have caught a

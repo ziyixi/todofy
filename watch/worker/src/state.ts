@@ -72,9 +72,9 @@ import { Store, type RowMeter } from './store.ts';
 import { TasksSink } from './tasks.ts';
 import type { NotificationSink } from './notify.ts';
 import { setGuard, watchStatus, type GuardOutcome } from './ops-status.ts';
-import { InvalidInput, LedgerFull, OpRunStore, parseRunId } from './op-runs.ts';
+import { OpRunStore } from './op-runs.ts';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 
 /**
@@ -91,8 +91,7 @@ function authorize(_request: Request, route: { method: { localName: string } }, 
 }
 
 /** An ops.catalog.v1 answer of WatchState to Ops (ops.ts): the run, or the code Ops rejects with. */
-export type OpRunOutcome =
-  { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+export type { OpRunOutcome };
 
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
 export type StepResult =
@@ -477,32 +476,19 @@ export class WatchState extends DurableObject<Env> {
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
     if (restoreBlocking(this.store)) return { error: 'unavailable' };
-    let run: catalog.OpRun;
-    try {
-      run = this.runs.run(input, this.now());
-    } catch (error) {
-      if (error instanceof InvalidInput) return { error: 'invalid_input' };
-      if (error instanceof LedgerFull) return { error: 'unavailable' };
-      throw error;
-    }
+    const outcome = runOutcome(() => this.runs.run(input, this.now()));
+    if (!('ok' in outcome)) return outcome;
+    const run = outcome.ok;
     if (run.state === 'queued' || run.state === 'running' || (run.op === 'pause_checks' && run.state === 'succeeded'))
       await this.wake();
-    return { ok: run };
+    return outcome;
   }
 
   /** ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` during a restore, as runOp
    * (a read may record a lost run's end). */
   opsGetOpRun(runId: unknown): OpRunOutcome {
     if (restoreBlocking(this.store)) return { error: 'unavailable' };
-    let id: string;
-    try {
-      id = parseRunId(runId);
-    } catch (error) {
-      if (error instanceof InvalidInput) return { error: 'invalid_input' };
-      throw error;
-    }
-    const run = this.runs.read(id, this.now());
-    return run === null ? { error: 'not_found' } : { ok: run };
+    return readOutcome(runId, (id) => this.runs.read(id, this.now()));
   }
 
   // ---- the owner API ------------------------------------------------------------------------------------------------
