@@ -131,7 +131,8 @@ push to it.
      ([Workspace dependencies](dependencies.md)).
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
-   - **googleapis:** Go's genproto with `proto/buf.lock` (`//proto:api_lint_test`).
+   - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
+     (`//proto:api_lint_test`).
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
    - **Release recipe actions:** add `Release-All: true` to the squash message when the change alters what other
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).
@@ -161,7 +162,9 @@ push to it.
    fix, a Renovate rule or grouping that keeps causing work, a flaky check, a gap in this runbook. When there is at
    least one and this session can message the Claude project's coordinator (`message_coordinator`), send it the list
    (each: the suggestion, the evidence, why this run did not do it); without that tool, post it as the run thread's
-   one message. This is not asking the owner, and it widens nothing the run may change.
+   one message. This is not asking the owner, and it widens nothing the run may change. After the suggestions comes
+   the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
+   is not 「无」 also in the message to the coordinator, sent even with no suggestions.
 
 ### Never
 

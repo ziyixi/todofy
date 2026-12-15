@@ -264,7 +264,7 @@ async function send(
   timeoutMS: number,
 ): Promise<Sent> {
   let status: number | null = null,
-    code = 'network_error',
+    code: string,
     responseAfter: number | null = null;
   const start = Date.now();
   const controller = new AbortController();

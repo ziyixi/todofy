@@ -25,7 +25,7 @@ self.addEventListener('fetch', (event) => {
 // Reminders (worker/src/reminders.ts): every push shows a notification, as iOS requires, and sets the app's badge to
 // Today's count when it carries one. Tapping a notification opens its task or page in the open window, else a new one.
 self.addEventListener('push', (event) => {
-  let message = {};
+  let message;
   try {
     message = event.data ? event.data.json() : {};
   } catch {
