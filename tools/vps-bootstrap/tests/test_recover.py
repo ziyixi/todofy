@@ -1,6 +1,8 @@
 """Current-version owner recovery with synthetic ledgers and no system operations."""
 
+import fcntl
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -46,7 +48,7 @@ class CurrentRecovery(unittest.TestCase):
             },
         )
         self.store.checkpoint(gateway_id, "ready", "done")
-        with patch.object(recover.host, "real_path", return_value=self.ledger):
+        with self.ledger_path():
             accepted = recover.accepted_release(self.public["profile"], self.public)
         self.assertEqual(accepted["identity"], IDENTITY)
         self.assertEqual(self.store.latest().identity, gateway_id)
@@ -74,6 +76,63 @@ class CurrentRecovery(unittest.TestCase):
         }
         self.store.create(IDENTITY, self.body)
         self.store.checkpoint(IDENTITY, "ready", "done")
+        # The shared host lock in this test's directory, this test's user standing in for root.
+        self.lock = self.base.resolve() / "host.lock"
+        for name, value in (("HOST_LOCK", self.lock), ("LOCK_UID", os.getuid())):
+            self.enterContext(patch.object(recover.host, name, value))
+        self.enterContext(patch.object(recover.host.os, "fchown"))
+        self.locked: list[bool] = []
+
+    def ledger_path(self):
+        """The host's release ledger in this test's directory; every other host path as host.real_path takes it."""
+        real = recover.host.real_path
+
+        def path(value: str | Path) -> Path:
+            return self.ledger if Path(value).name == "releases.sqlite3" else real(value)
+
+        return patch.object(recover.host, "real_path", side_effect=path)
+
+    def lock_takable(self) -> bool:
+        descriptor = os.open(self.lock, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descriptor)
+        return True
+
+    def test_host_changes_hold_the_host_lock_and_a_busy_host_stops_recovery_first(self):
+        commands = []
+        with (
+            patch.object(recover.os, "geteuid", return_value=0),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
+            patch.object(recover.host, "bootstrap_completed", return_value=True),
+            patch.object(recover, "accepted_release", return_value={"identity": IDENTITY}),
+            patch.object(recover, "host_services", side_effect=lambda *_: self.locked.append(self.lock_takable())),
+            patch.object(recover.cluster, "kubectl", side_effect=config.BootstrapError("SYNTHETIC_STOP")),
+            self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_STOP"),
+        ):
+            recover.recover(self.bundle, self.bundle)
+        # The lock was created and held while recovery changed the host, and let go after.
+        self.assertEqual((self.locked, self.lock.read_bytes(), self.lock.stat().st_mode & 0o777), ([False], b"", 0o644))
+        self.assertTrue(self.lock_takable())
+        descriptor = os.open(self.lock, os.O_RDONLY)
+        self.addCleanup(os.close, descriptor)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        commands.clear()
+        with (
+            patch.object(recover.os, "geteuid", return_value=0),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
+            patch.object(recover.host, "bootstrap_completed", return_value=True),
+            patch.object(recover, "accepted_release", return_value={"identity": IDENTITY}),
+            patch.object(recover, "host_services") as services,
+            patch.object(recover.cluster, "kubectl", side_effect=lambda argv, **_: commands.append(argv)),
+            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_BUSY"),
+        ):
+            recover.recover(self.bundle, self.bundle)
+        services.assert_not_called()
+        self.assertEqual(commands, [])
 
     def test_restore_only_current_daemon_and_control_fields_preserving_private_state(
         self,
@@ -92,7 +151,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "host_services") as services,
             patch.object(recover.cluster, "kubectl", side_effect=kubectl),
             patch.object(
@@ -146,7 +205,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "load_bundle", side_effect=[self.public, foreign]),
             patch.object(recover, "host_services") as services,
             patch.object(recover.cluster, "kubectl") as kubectl,
@@ -160,13 +219,13 @@ class CurrentRecovery(unittest.TestCase):
         with self.store.transaction() as database:
             database.execute("DELETE FROM releases")
         with (
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             self.assertRaisesRegex(config.BootstrapError, "RECOVERY_RELEASE_MISSING"),
         ):
             recover.accepted_release(self.public["profile"], self.public)
 
     def test_ready_and_inflight_activation_are_derived_from_the_ledger(self):
-        with patch.object(recover.host, "real_path", return_value=self.ledger):
+        with self.ledger_path():
             self.assertEqual(
                 recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
@@ -199,7 +258,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "host_services"),
             patch.object(recover.cluster, "kubectl", side_effect=kubectl),
             patch.object(recover.cluster, "apply") as apply,

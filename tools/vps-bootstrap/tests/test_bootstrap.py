@@ -1,6 +1,7 @@
 """Synthetic bootstrap boundaries. Never install a service or contact a cluster."""
 
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -817,6 +818,8 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
 
     INSTALL_STEPS = (
         (install, "preflight", str(binaries.CONNECTOR)),
+        (host, "ensure_host_lock", None),
+        (host, "host_lock", contextlib.nullcontext()),
         (binaries, "install_connector", None),
         (host, "migrate", None),
         (host, "retire_legacy_runtime", None),
@@ -1111,6 +1114,81 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertLess(service.index("StartLimitBurst"), service.index("[Service]"))
         self.assertNotIn("python3", service)
         self.assertNotIn("connector-upgrade/request\n", service)
+        # A fixed PATH (its children are systemctl by absolute path), and the host lock left readable: no unit line
+        # hides /var/lib from the helper, which opens the lock read-only.
+        self.assertEqual(
+            [line for line in service.splitlines() if line.startswith("Environment=")],
+            ["Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+        )
+        for setting in ("InaccessiblePaths", "TemporaryFileSystem", "ProtectSystem=full", "StateDirectory"):
+            self.assertNotIn(setting, service)
+        self.assertEqual(host.HOST_LOCK, Path("/var/lib/personal-cloud/host.lock"))
+
+    def test_the_host_lock_is_created_once_and_held_read_only_without_waiting(self):
+        lock = self.base / "lib/personal-cloud/host.lock"
+        with (
+            patch.object(host, "HOST_LOCK", lock),
+            patch.object(host, "LOCK_UID", os.getuid()),
+            patch.object(os, "chown"),
+            patch.object(os, "fchown") as fchown,
+        ):
+            host.ensure_host_lock()
+            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
+            self.assertEqual(lock.parent.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(fchown.call_args.args[1:], (os.getuid(), os.getuid()))
+            # One already there is left alone.
+            lock.chmod(0o600)
+            host.ensure_host_lock()
+            self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
+            with host.host_lock("SYNTHETIC_BUSY") as descriptor:
+                # Read-only and close-on-exec: no child a run starts holds it.
+                self.assertEqual(os.get_inheritable(descriptor), False)
+                self.assertEqual(fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE, os.O_RDONLY)
+                # Another holder (here this process's own second open, a separate lock) is refused at once.
+                with self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_BUSY"), host.host_lock("SYNTHETIC_BUSY"):
+                    pass
+                # A child process cannot take it either.
+                probe = "import fcntl as f, os, sys; f.flock(os.open(sys.argv[1], os.O_RDONLY), f.LOCK_EX | f.LOCK_NB)"
+                self.assertNotEqual(
+                    subprocess.run(
+                        [sys.executable, "-c", probe, str(lock)], capture_output=True, check=False
+                    ).returncode,
+                    0,
+                )
+            with host.host_lock("SYNTHETIC_BUSY"):
+                pass
+        # Missing, a symlink, a directory, a FIFO or another owner's file: never waited on, never followed.
+        other = self.base / "other"
+        other.write_bytes(b"")
+        cases = {
+            "missing": lambda: None,
+            "symlink": lambda: lock.symlink_to(other),
+            "directory": lambda: lock.mkdir(),
+            "fifo": lambda: os.mkfifo(lock),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                if lock.is_dir() and not lock.is_symlink():
+                    lock.rmdir()
+                elif lock.exists() or lock.is_symlink():
+                    lock.unlink()
+                spoil()
+                with (
+                    patch.object(host, "HOST_LOCK", lock),
+                    patch.object(host, "LOCK_UID", os.getuid()),
+                    self.assertRaises(config.BootstrapError) as raised,
+                    host.host_lock("SYNTHETIC_BUSY"),
+                ):
+                    pass
+                self.assertIn(str(raised.exception), {"HOST_LOCK_INVALID", "HOST_SYMLINK_REFUSED"})
+        other.chmod(0o644)
+        with (
+            patch.object(host, "HOST_LOCK", other),
+            patch.object(host, "LOCK_UID", os.getuid() + 1),
+            self.assertRaisesRegex(config.BootstrapError, "HOST_LOCK_INVALID"),
+            host.host_lock("SYNTHETIC_BUSY"),
+        ):
+            pass
 
     def test_cluster_start_and_held_runtime_verify_kubeconfig_and_rollouts(self):
         bundle = self.bundle()

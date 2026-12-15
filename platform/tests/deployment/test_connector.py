@@ -47,7 +47,7 @@ class ContractFixtures(unittest.TestCase):
 
     def test_every_status_the_helper_writes_reads_back_byte_for_byte(self):
         names = sorted(path.name for path in CONTRACT.glob("status-*.json"))
-        self.assertEqual(len(names), 5)
+        self.assertEqual(len(names), 6)
         for name in names:
             with self.subTest(name):
                 value = connector.parse_status(fixture(name))
@@ -250,6 +250,33 @@ class HostBridge(unittest.TestCase):
         bridge = self.make()
         self.helper("rolled_back", request_id=str(uuid.uuid4()))
         self.assertEqual(self.written(bridge, 4), 0)
+
+    def test_a_busy_host_s_answer_is_retried_within_the_nudges(self):
+        # Another party held the host (a converge): the helper read nothing and named no request (the contract's
+        # status-busy.json). Unlike an unreadable request, the same request again may be answered.
+        busy = connector.parse_status(fixture("status-busy.json"))
+        self.assertEqual((busy["state"], busy["code"], busy["request_id"]), ("refused", "HOST_BUSY", ""))
+        self.assertIn(busy["code"], connector.RETRYABLE)
+        self.assertFalse(self.bridge.step(IDENTITY))
+        (self.statuses / "status.json").write_bytes(fixture("status-busy.json"))
+        with patch.object(self.bridge, "_write", wraps=self.bridge._write) as write:
+            for _ in range(connector.MAX_NUDGES):
+                self.clock.now += connector.NUDGE_SECONDS
+                self.assertFalse(self.bridge.step(IDENTITY))
+            # Still busy once the nudges are spent: the release moves on, its connector unchanged.
+            self.clock.now += connector.NUDGE_SECONDS
+            self.assertTrue(self.bridge.step(IDENTITY))
+        self.assertEqual(write.call_count, connector.MAX_NUDGES)
+        # A nudge the free host answers ends the wait as any answer does.
+        (self.requests / "request.json").unlink()
+        bridge = self.make()
+        self.assertFalse(bridge.step(IDENTITY))
+        (self.statuses / "status.json").write_bytes(fixture("status-busy.json"))
+        self.clock.now += connector.NUDGE_SECONDS
+        self.assertFalse(bridge.step(IDENTITY))
+        self.assertEqual(bridge.nudged, {self.request_id: 1})
+        self.helper("committed")
+        self.assertTrue(bridge.step(IDENTITY))
 
     def test_a_helper_that_never_answers_lets_the_release_move_on_early(self):
         # The watch hit its start limit: nothing answers the request, the first write's or a nudge's.

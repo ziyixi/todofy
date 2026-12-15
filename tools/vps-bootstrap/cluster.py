@@ -2,7 +2,9 @@
 
 import base64
 import copy
+import itertools
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable, Sequence
@@ -10,7 +12,7 @@ from pathlib import Path
 from typing import TypedDict
 
 import binaries
-from host import directory, write_file
+from host import directory, real_path, write_file
 from runner import command
 
 from config import BootstrapError, fail, read_json, require
@@ -255,6 +257,10 @@ PROTOCOL = "connector-upgrade-v1"
 HELPER = "connector-upgrade"
 RETIRED_HELPERS = ("upgrade-connector.py",)
 MAX_HISTORY = 8
+# The committed history as the helper reads it (its ParseHistory): at most 64 KiB, these keys, ASCII digits only.
+HISTORY_LIMIT = 64 * 1024
+HISTORY_VERSION = re.compile(r"20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}")
+HISTORY_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def protocol_marker() -> Path:
@@ -339,6 +345,66 @@ def read_history() -> list[dict[str, str]]:
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
     return builds if keys == sorted(set(keys)) and len(keys) <= MAX_HISTORY else []
+
+
+def parse_history(raw: bytes) -> list[dict[str, str]] | None:
+    """The committed history exactly as the helper takes it (ParseHistory in connector-upgrade/protocol.go): one UTF-8
+    JSON object of `committed` (a list, or null for none) and `protocol`, at most MAX_HISTORY builds of `sha256` and
+    `version`, versions strictly rising. None for anything the helper refuses (HISTORY_INVALID)."""
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not set(value) <= {"committed", "protocol"} or value.get("protocol") != PROTOCOL:
+        return None
+    committed = [] if value.get("committed") is None else value["committed"]
+    if not isinstance(committed, list) or len(committed) > MAX_HISTORY:
+        return None
+    builds = [history_build(item) for item in committed]
+    keys = [version_key(build["version"]) for build in builds if build is not None]
+    if len(keys) != len(builds) or any(left >= right for left, right in itertools.pairwise(keys)):
+        return None
+    return [build for build in builds if build is not None]
+
+
+def history_build(item: object) -> dict[str, str] | None:
+    """One committed build: only `sha256` and `version` (a null one reads as empty, as Go decodes it), each valid."""
+    if not isinstance(item, dict) or not set(item) <= {"sha256", "version"}:
+        return None
+    sha256, version = item.get("sha256") or "", item.get("version") or ""
+    if not isinstance(sha256, str) or not isinstance(version, str):
+        return None
+    if HISTORY_SHA256.fullmatch(sha256) is None or HISTORY_VERSION.fullmatch(version) is None:
+        return None
+    return {"sha256": sha256, "version": version}
+
+
+def history_order(committed: list[dict[str, str]], build: dict[str, str]) -> str:
+    """The helper's monotonic check (Monotonic in protocol.go) on a build put in place: DOWNGRADE below the newest
+    committed version, SHA_CONFLICT at that version with another digest, "" otherwise."""
+    if not committed:
+        return ""
+    last = committed[-1]
+    if version_key(build["version"]) < version_key(last["version"]):
+        return "DOWNGRADE"
+    if build["version"] == last["version"] and build["sha256"] != last["sha256"]:
+        return "SHA_CONFLICT"
+    return ""
+
+
+def committed_order(build: dict[str, str]) -> str:
+    """history_order against root's committed history on the host: "" when there is none; HISTORY_INVALID when it is
+    not root's 0600 regular file of at most HISTORY_LIMIT bytes in the contract's form."""
+    path = committed_history()
+    if not path.exists() and not path.is_symlink():
+        return ""
+    if path.is_symlink() or not real_path(path).is_file():
+        return "HISTORY_INVALID"
+    details = path.stat()
+    if details.st_uid != 0 or details.st_mode & 0o777 != 0o600 or details.st_size > HISTORY_LIMIT:
+        return "HISTORY_INVALID"
+    committed = parse_history(path.read_bytes())
+    return "HISTORY_INVALID" if committed is None else history_order(committed, build)
 
 
 def bridge_current(bundle: Path) -> bool:

@@ -190,7 +190,9 @@ WantedBy=multi-user.target
         # started more than StartLimitBurst times in StartLimitIntervalSec is refused and fails its watch until the
         # owner's converge or `systemctl reset-failed` on both units (README "Connector upgrade bridge"); one release's
         # request starts the helper at most three times (contracts/connector-upgrade-v1 rule 7), so two releases in a
-        # row stay within the limit.
+        # row stay within the limit. The helper runs systemctl by its absolute path with this fixed PATH alone, and
+        # holds the shared host lock (/var/lib/personal-cloud/host.lock) for its run: it opens it read-only, which the
+        # read-only view ProtectSystem=strict gives it allows, and flock needs no write access.
         "cloudflared-platform-upgrade.path": """[Unit]
 Description=Watch the personal cloud connector upgrade request
 [Path]
@@ -207,6 +209,7 @@ StartLimitBurst=6
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
 TimeoutStartSec=480
 UMask=0022
 NoNewPrivileges=true

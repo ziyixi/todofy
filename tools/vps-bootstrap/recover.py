@@ -362,7 +362,11 @@ def recover(installed: str | Path, bundle: str | Path) -> dict[str, str]:
         "RECOVERY_SCRIPT_NOT_IN_BUNDLE",
     )
     expected = accepted_release(public["profile"], public)
-    host_services(installed, bundle)
+    # The shared host lock while recovery rewrites K3s's files and restarts K3s and the connector: the upgrade helper,
+    # the converge and the install hold it for theirs (contracts/connector-upgrade-v1).
+    host.ensure_host_lock()
+    with host.host_lock("RECOVERY_HOST_BUSY"):
+        host_services(installed, bundle)
     namespace = public["profile"]["namespace"]
     for kind, names in (
         (

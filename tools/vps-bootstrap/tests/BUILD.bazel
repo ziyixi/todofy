@@ -81,6 +81,7 @@ unittest_test(
         "//tools/vps-bootstrap:config",
         "//tools/vps-bootstrap:connector_health",
         "//tools/vps-bootstrap:converge",
+        "//tools/vps-bootstrap:host",
         "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:observer_policy",
         "//tools/vps-bootstrap:prepare",
@@ -219,6 +220,7 @@ unittest_test(
     data = [
         "//contracts:connector-upgrade-v1/fixtures/committed.json",
         "//contracts:connector-upgrade-v1/fixtures/health-cases.json",
+        "//contracts:connector-upgrade-v1/fixtures/history-cases.json",
         "//contracts:connector-upgrade-v1/fixtures/protocol",
     ],
     imports = [

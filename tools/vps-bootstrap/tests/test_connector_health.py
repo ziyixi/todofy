@@ -57,7 +57,8 @@ class CommittedHistory(unittest.TestCase):
         history = cluster.history_with([], expected[0])
         history = cluster.history_with(history, expected[1])
         self.assertEqual(cluster.history_bytes(history), fixture("committed.json"))
-        # The same build again changes nothing; an earlier one (a converge to an earlier bundle) drops the newer.
+        # The same build again changes nothing; an earlier one drops the newer (History.With's rule too; the converge
+        # refuses such a pin before it changes anything, test_converge).
         self.assertEqual(cluster.history_with(history, expected[1]), expected)
         self.assertEqual(cluster.history_with(history, expected[0]), expected[:1])
 
@@ -89,6 +90,26 @@ class CommittedHistory(unittest.TestCase):
             self.assertEqual(writes, ["committed.json", "protocol"])
             self.assertEqual((control / "state/committed.json").read_bytes(), fixture("committed.json"))
             self.assertEqual((control / "status/protocol").read_bytes(), fixture("protocol"))
+
+    def test_the_contract_s_history_cases_answer_as_the_helper_does(self) -> None:
+        # The Go helper replays the same file (TestHistoryCasesAnswerAsTheContractSays): its ParseHistory, then its
+        # monotonic check on the case's build.
+        cases = json.loads(fixture("history-cases.json"))
+        self.assertEqual(cases["protocol"], cluster.PROTOCOL)
+        self.assertEqual(
+            {case["code"] for case in cases["cases"]}, {"", "DOWNGRADE", "SHA_CONFLICT", "HISTORY_INVALID"}
+        )
+        for case in cases["cases"]:
+            with self.subTest(case["name"]):
+                build = {"sha256": case["sha256"], "version": case["version"]}
+                committed = [] if case["history"] is None else cluster.parse_history(case["history"].encode())
+                found = "HISTORY_INVALID" if committed is None else cluster.history_order(committed, build)
+                self.assertEqual(found, case["code"])
+
+    def test_no_history_on_the_host_is_no_constraint(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.object(cluster, "UPGRADE_CONTROL", Path(temporary)):
+            build = json.loads(fixture("committed.json"))["committed"][0]
+            self.assertEqual(cluster.committed_order(build), "")
 
     def test_an_unreadable_history_is_replaced_not_trusted(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

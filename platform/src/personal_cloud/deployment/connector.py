@@ -8,8 +8,9 @@ machine request reached it after that: the deploy client's polls, which come thr
 the helper rolls back by itself. The daemon never holds a release on the bridge: it moves on once the helper answers
 this release's request, once the idle helper still has not answered it NUDGE_SECONDS after the daemon's last write and
 no write would change that (its nudges spent, which a watch its start limit stopped never hears, or an answer that it
-could not read the file), or after WAIT_SECONDS. A host without the protocol marker (a host the owner's converge has not
-moved to the bridge) is left alone.
+could not read the file), or after WAIT_SECONDS. A HOST_BUSY answer (another party held the host, such as a converge)
+names no request and is retryable: the daemon writes the request again within the same nudges. A host without the
+protocol marker (a host the converge has not moved to the bridge) is left alone.
 
 The pins are the image's own (`personal_cloud/versions.json`, the observer's too); the host mounts only the request
 directory (read-write) and the status directory (read-only) here (platform/k3s/newsletter/platform-runtime.yaml)."""
@@ -46,6 +47,9 @@ NUDGE_SECONDS = 30
 MAX_NUDGES = 2
 FILE_LIMIT = 4096
 TERMINAL = frozenset({"committed", "rolled_back", "refused", "failed"})
+# Answers that name no request yet are worth writing it again for: another party held the host lock (a converge, the
+# install or recovery) or converge's working directory was there, and the helper read nothing.
+RETRYABLE = frozenset({"HOST_BUSY"})
 VERSION = re.compile(r"20\d{2}\.\d{1,2}\.\d{1,2}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 NONCE = re.compile(r"[0-9a-f]{32}")
@@ -139,8 +143,13 @@ def parse_status(raw: bytes | None) -> dict[str, object] | None:
 
 def _unreadable(status: dict[str, object] | None) -> bool:
     """The helper refused a request file it could not read, or failed on its own state: an answer that names no
-    request, which the same bytes again would not change."""
-    return status is not None and status["request_id"] == "" and status["state"] in {"refused", "failed"}
+    request, which the same bytes again would not change. A retryable code (RETRYABLE) is not one."""
+    return (
+        status is not None
+        and status["request_id"] == ""
+        and status["state"] in {"refused", "failed"}
+        and status["code"] not in RETRYABLE
+    )
 
 
 class Bridge:

@@ -330,6 +330,7 @@ unittest_test(
         "//contracts:connector-upgrade-v1/fixtures/protocol",
         "//contracts:connector-upgrade-v1/fixtures/request.json",
         "//contracts:connector-upgrade-v1/fixtures/request-confirm.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-busy.json",
         "//contracts:connector-upgrade-v1/fixtures/status-committed.json",
         "//contracts:connector-upgrade-v1/fixtures/status-confirming.json",
         "//contracts:connector-upgrade-v1/fixtures/status-refused.json",
