@@ -3242,8 +3242,9 @@ exec "$SYNTHETIC_GIT" "$@"
             if step.get("name") == "Run the pinned private release entry point"
         )
         # Every operation runs the pinned entry point once, passing the operation as an argument and keeping its
-        # output in the runner file. The only other Python command is the fixed public projection of that file;
-        # exact lines reject extra invocations, inline programs and appended shell commands.
+        # output in the runner file. The only other Python commands are the fixed public projection of that file
+        # and, for a failed operation, keeping it without its secrets for the sealed failure output; exact lines
+        # reject extra invocations, inline programs and appended shell commands.
         self.assertEqual(
             [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
@@ -3252,6 +3253,10 @@ exec "$SYNTHETIC_GIT" "$@"
                     ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?'
                 ),
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
+                (
+                    'if ! python3 tools/bazel/ci/private_failure_logs.py keep --log "$log"'
+                    ' --directory "$RUNNER_TEMP/private-failure-logs" 2> /dev/null; then'
+                ),
             ],
         )
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")

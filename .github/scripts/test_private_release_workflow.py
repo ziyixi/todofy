@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -344,8 +345,14 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         steps = publisher["jobs"]["release"]["steps"]
         uploads = [step for step in steps if "upload-artifact" in step.get("uses", "")]
-        self.assertEqual(len(uploads), 1)
-        upload = uploads[0]
+        # The only other upload is a failed operation's sealed log (the test below).
+        self.assertEqual(
+            sorted(step["with"]["path"] for step in uploads),
+            ["${{ runner.temp }}/private-failure-logs.bin", "${{ runner.temp }}/private-migration-gates-report.cms"],
+        )
+        upload = next(
+            step for step in uploads if step.get("name") == "Preserve only the encrypted migration gate report"
+        )
         entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         # It follows the entry point, which writes the ciphertext; the runner log file is removed before it.
         self.assertEqual(steps.index(upload), steps.index(entry) + 1)
@@ -410,6 +417,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         *,
         diagnostic_failure=False,
         settings=None,
+        keep_blocked=False,
         workflow="private-release.yml",
         job="release",
         step=ENTRY_STEP,
@@ -417,7 +425,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         """Run the publisher's real step with a stand-in entry point that prints `output` and exits `status`.
 
         Returns the step's result, whether the entry point's stdout and stderr were the runner file, and whether
-        that file is left behind."""
+        that file is left behind. A failed operation's kept log is under RUNNER_TEMP/private-failure-logs; with
+        `keep_blocked` a file stands in that directory's place."""
         publisher = workflow_data(ROOT / ".github/workflows" / workflow)
         script = next(item for item in publisher["jobs"][job]["steps"] if item.get("name") == step)["run"]
         temporary = Path(directory)
@@ -431,6 +440,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "  fi\n"
             '  exec "$SYNTHETIC_PYTHON" "$@"\n'
             "fi\n"
+            '[ "$1" = tools/bazel/ci/private_failure_logs.py ] && exec "$SYNTHETIC_PYTHON" "$@"\n'
             '[ "$1" = private/ci/release.py ] && [ "$2" = --operation ] && '
             '[ "$3" = "$PRIVATE_RELEASE_OPERATION" ] || exit 99\n'
             '[ "${PRIVATE_PARENT_SHA-unset}" = unset ] || [ "$GITHUB_SHA" = "$PRIVATE_PARENT_SHA" ] || exit 98\n'
@@ -444,10 +454,16 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         log.unlink(missing_ok=True)
         captured = temporary / "captured"
         captured.unlink(missing_ok=True)
+        kept = temporary / "private-failure-logs"
+        shutil.rmtree(kept, ignore_errors=True)
+        kept.unlink(missing_ok=True)
+        if keep_blocked:
+            kept.write_text("")
         result = subprocess.run(
             ["bash", "-e", "-c", script],
             env={
-                **os.environ,
+                # A runner does not set PYTHONSAFEPATH, so the step's own tools import their neighbours.
+                **{key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
                 "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "PRIVATE_RELEASE_OPERATION": operation,
@@ -906,6 +922,130 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     expected = "::notice::PRIVATE_DIAGNOSTIC_UNAVAILABLE\n" + terminal
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (status, expected))
                     self.assertEqual((captured, left), (True, False))
+
+    def test_a_failed_operation_keeps_its_log_without_its_secrets_for_the_seal(self):
+        """The entry step keeps a failed operation's log (only then) in the directory the seal reads, after
+        dropping the mask commands and replacing every masked value and secret variable's value; keeping prints
+        nothing, and a log it cannot keep gives one fixed notice and leaves the status as it was."""
+        output = (
+            "::add-mask::synthetic-derived-credential\n"
+            "authorized with synthetic-derived-credential\n"
+            "token synthetic-cloudflare-api-token deploy synthetic-deploy-setting\n"
+            "synthetic-private-source failed verification\n"
+        )
+        settings = {
+            "CLOUDFLARE_API_TOKEN": "synthetic-cloudflare-api-token",
+            "PRIVATE_DEPLOY_VARS": json.dumps({"SYNTHETIC": "synthetic-deploy-setting"}),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            kept = Path(directory) / "private-failure-logs"
+            for operation in ("release", "k3s-apply"):
+                for status in (0, 7):
+                    with self.subTest(operation=operation, status=status):
+                        result, captured, left = self.operate(directory, operation, status, output, settings=settings)
+                        outcome = "PRIVATE_PUBLICATION" if operation == "release" else "PRIVATE_OPERATION"
+                        terminal = f"::error::{outcome}_FAILED\n" if status else f"::notice::{outcome}_COMPLETE\n"
+                        self.assertEqual((result.returncode, result.stdout + result.stderr), (status, terminal))
+                        self.assertEqual((captured, left), (True, False))
+                        if not status:
+                            self.assertFalse(kept.exists(), "a successful operation kept its log")
+                            continue
+                        self.assertEqual(sorted(path.name for path in kept.iterdir()), ["operation.log"])
+                        self.assertEqual(
+                            (kept / "operation.log").read_text(),
+                            "synthetic-private-runtime\n"
+                            "authorized with ***\n"
+                            "token *** deploy ***\n"
+                            "synthetic-private-source failed verification\n",
+                        )
+            result, captured, left = self.operate(directory, "release", 7, output, keep_blocked=True)
+            self.assertEqual(
+                (result.returncode, result.stdout + result.stderr),
+                (7, "::notice::PRIVATE_FAILURE_LOGS_NOT_KEPT\n::error::PRIVATE_PUBLICATION_FAILED\n"),
+            )
+            self.assertEqual((captured, left), (True, False))
+            # The administration workflow keeps its failed operation's log the same way.
+            administration = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
+            scope = "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
+            identity = '{"event": "k3s_identity", "scope": "administration"}\n'
+            for status in (0, 7):
+                with self.subTest(workflow="private-admin.yml", status=status):
+                    result, captured, left = self.operate(
+                        directory, "k3s-apply", status, identity + output, settings=settings, **administration
+                    )
+                    terminal = (
+                        "::error::PRIVATE_OPERATION_FAILED\n" if status else "::notice::PRIVATE_OPERATION_COMPLETE\n"
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (status, scope + terminal))
+                    self.assertEqual((captured, left), (True, False))
+                    self.assertEqual(kept.exists(), bool(status))
+                    if status:
+                        self.assertNotIn("synthetic-cloudflare-api-token", (kept / "operation.log").read_text())
+                        self.assertNotIn("synthetic-derived-credential", (kept / "operation.log").read_text())
+
+    def test_every_secret_of_the_entry_step_is_one_that_keeping_redacts(self):
+        """Every value the entry step takes from a secret or the job's token sits in a variable whose name the
+        keeping tool treats as a secret, so a new secret cannot reach the kept log by its name alone."""
+        pattern = subprocess.run(
+            [sys.executable, "-c", "import private_failure_logs as logs; print(logs.SECRET_NAME.pattern)"],
+            cwd=ROOT / "tools/bazel/ci",
+            env={key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for workflow, job, name, least in (
+            ("private-release.yml", "release", ENTRY_STEP, 10),
+            ("private-admin.yml", "administer", ADMINISTRATION_STEP, 6),
+        ):
+            with self.subTest(workflow=workflow):
+                steps = workflow_data(ROOT / ".github/workflows" / workflow)["jobs"][job]["steps"]
+                entry = next(step for step in steps if step.get("name") == name)
+                secret = [key for key, value in entry["env"].items() if re.search(r"secrets\.|github\.token", value)]
+                self.assertGreaterEqual(len(secret), least)
+                self.assertEqual([key for key in secret if not re.search(pattern, key)], [])
+
+    def test_a_failed_operation_uploads_only_its_sealed_log_kept_three_days(self):
+        """After the entry step and the gate report, a failed job seals the kept directory exactly as a failing
+        Private Bazel job does (that seal's own test covers it) and uploads only the sealed file under a name unique
+        to the operation and attempt; a successful or cancelled job runs neither, and the ledger step stays last."""
+        steps = workflow_data(ROOT / ".github/workflows/private-release.yml")["jobs"]["release"]["steps"]
+        names = [step.get("name") for step in steps]
+        seal = names.index("Seal the kept private failure output")
+        entry = names.index(ENTRY_STEP)
+        self.assertEqual(names[entry + 1], "Preserve only the encrypted migration gate report")
+        self.assertEqual(seal, entry + 2)
+        self.assertEqual(names[seal + 2 :], ["Record the release on the private ledger"])
+        check = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        self.assertEqual(
+            steps[seal]["run"], next(step for step in check if step.get("name") == steps[seal]["name"])["run"]
+        )
+        self.assertEqual(steps[seal]["env"], {"PRIVATE_REVISION": "${{ inputs.revision }}"})
+        upload = steps[seal + 1]
+        self.assertEqual(upload["uses"], "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")
+        self.assertEqual(
+            upload["with"],
+            {
+                "name": "private-failure-logs-${{ inputs.operation }}-${{ github.run_attempt }}",
+                "path": "${{ runner.temp }}/private-failure-logs.bin",
+                "retention-days": "3",
+                "if-no-files-found": "ignore",
+            },
+        )
+        for step in (steps[seal], upload):
+            self.assertEqual(step["if"], "failure()")
+        # The administration workflow's job ends with the same two steps, for the source it selected.
+        steps = workflow_data(ROOT / ".github/workflows/private-admin.yml")["jobs"]["administer"]["steps"]
+        names = [step.get("name") for step in steps]
+        self.assertEqual(
+            names[names.index(ADMINISTRATION_STEP) + 1 :],
+            ["Seal the kept private failure output", "Preserve only the sealed private failure output"],
+        )
+        self.assertEqual(steps[-2]["run"], next(step for step in check if step.get("name") == steps[-2]["name"])["run"])
+        self.assertEqual(steps[-2]["env"], {"PRIVATE_REVISION": "${{ steps.source.outputs.revision }}"})
+        self.assertEqual((steps[-1]["uses"], steps[-1]["with"]), (upload["uses"], upload["with"]))
+        for step in steps[-2:]:
+            self.assertEqual(step["if"], "failure()")
 
     def test_private_history_fetches_only_pinned_ancestries_and_imports_a_divergent_base(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]
