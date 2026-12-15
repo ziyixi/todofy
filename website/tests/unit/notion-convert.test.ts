@@ -645,6 +645,21 @@ describe("finite Notion block conversion", () => {
         warnings: [],
       }),
     ).rejects.toMatchObject({ code: "INVALID_EQUATION" });
+    // A Unicode symbol LaTeX does not know still fails; a known glyph the font has no metrics for renders.
+    await expect(
+      convertNotionBlocks([equationNode(String.raw`\text{→}`)], {
+        publicPageSlugs: new Map(),
+        warnings: [],
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_EQUATION" });
+    await expect(
+      convertNotionBlocks([equationNode(String.raw`\textit{a|b}`)], {
+        publicPageSlugs: new Map(),
+        warnings: [],
+      }),
+    ).resolves.toMatchObject({
+      blocks: [{ type: "equation", expression: String.raw`\textit{a|b}` }],
+    });
   });
 
   it("validates inline equations before they reach the renderer", () => {
