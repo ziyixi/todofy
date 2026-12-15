@@ -47,7 +47,8 @@ def _text(frame: pd.DataFrame) -> pd.DataFrame:
     """Object columns holding only text or None as ``str``, the SDK's dtype for a text feature column whatever its
     rows hold (pandas infers ``str`` only when some row has text)."""
     for name, dtype in frame.dtypes.items():
-        if dtype == object and all(value is None or isinstance(value, str) for value in frame[name]):
+        text = all(value is None or isinstance(value, str) for value in frame[name])
+        if pd.api.types.is_object_dtype(dtype) and text:
             frame[name] = frame[name].astype("str")
     return frame
 
@@ -157,7 +158,7 @@ class EventIndex:
             if not contract.counts:
                 continue
             links = row.get("asset_ids")
-            chains.setdefault((source, row["event_uid"]), []).append(
+            chains.setdefault((str(source), row["event_uid"]), []).append(
                 {
                     "row": row,
                     "sequence": int(row["observation_sequence"]),
