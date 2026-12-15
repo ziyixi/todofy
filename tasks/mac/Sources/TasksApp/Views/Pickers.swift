@@ -27,6 +27,19 @@ struct PropertyRow<Value: View>: View {
     }
 }
 
+// ui: task.details/estimate
+/// An estimate, picked from the shared list (UiSpec.estimateOptions: None, 15m … 4h) as the web's Estimate select,
+/// never typed.
+struct EstimateField: View {
+    @Binding var minutes: Int
+
+    var body: some View {
+        KitSelect(selection: $minutes,
+                  options: UiSpec.estimateOptions(minutes).map { KitOption(value: $0, title: $0 == 0 ? "None" : TaskDates.minutes($0)) },
+                  plain: true, width: 160)
+    }
+}
+
 /// A property in the details dialog's right column (the web's .task-properties): a small heading over its value,
 /// the value's own padding hanging into the column's margin as in a PropertyRow.
 struct SideProperty<Value: View>: View {

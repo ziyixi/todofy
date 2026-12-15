@@ -14,7 +14,8 @@ public enum UiSpec {
         public let height: Double
     }
 
-    /// Task details and a new task at most, a step's narrower details, and the window's margins around them.
+    /// Task details and a new task at most, a step's narrower details (only as tall as their content, up to this
+    /// height), and the window's margins around them.
     public static let taskDialog = Size(width: 920, height: 840)
     public static let stepDialog = Size(width: 640, height: 520)
     public static let dialogMargin = Size(width: 36, height: 56)
@@ -32,6 +33,17 @@ public enum UiSpec {
     public static let detailsProperties = ["project", "date", "deadline", "start-ahead", "priority", "labels", "estimate"]
     public static let planningRows = ["stage", "context", "goal", "effort", "execution", "routine"]
     public static let stepRows = ["date", "estimate"]
+
+    /// The minutes an estimate is picked from in the details dialog (the web's ESTIMATE_MINUTES); 0 is None.
+    public static let estimateMinutes = [15, 30, 45, 60, 90, 120, 180, 240]
+
+    /// The Estimate list of a task or step whose estimate is `current`: None, the shared minutes, and `current` in
+    /// its place when it is not one of them (the web's estimateOptions).
+    public static func estimateOptions(_ current: Int) -> [Int] {
+        var options = [0] + estimateMinutes
+        if current > 0, !options.contains(current) { options.append(current) }
+        return options.sorted()
+    }
 
     /// The date panel's shortcuts, and the times it offers under the month.
     public static let datePanelShortcuts = ["today", "tomorrow", "this-weekend", "next-week", "no-date"]

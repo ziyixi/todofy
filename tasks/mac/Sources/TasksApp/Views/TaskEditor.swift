@@ -57,6 +57,8 @@ struct TaskEditorSheet: View {
     @State private var pasted: [(title: String, requestId: String)]?
     @State private var editingDescription = false
     @State private var moreAnchor = KitAnchorBox()
+    /// The one-column body's height: a step's dialog is only as tall as what it shows (fixtures/ui.json dialog.step).
+    @State private var contentHeight: CGFloat = 0
     /// Planning shows open in every task (the owner's choice); folding it is remembered until opened again.
     @AppStorage("tasks.details.planning-folded") private var planningFolded = false
     private var planningOpen: Bool { !planningFolded }
@@ -108,11 +110,13 @@ struct TaskEditorSheet: View {
                     .padding(.horizontal, form.isStep ? 26 : 20)
                     .padding(.top, form.isStep ? 22 : 16)
                     .padding(.bottom, 22)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
+                .frame(maxHeight: form.isStep && contentHeight > 0 ? contentHeight : .infinity)
             }
             footer
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: form.isStep ? nil : .infinity)
         .background(Palette.surface)
     }
 
@@ -185,8 +189,7 @@ struct TaskEditorSheet: View {
                 SideProperty(label: "Labels") { LabelsField(labelIds: $form.draft.labelIds) }
                 if form.executable {
                     SideProperty(label: "Estimate") {
-                        KitNumberField(value: $form.draft.durationMinutes, width: 56, range: 0...1440, suffix: "min")
-                            .padding(.leading, 8)
+                        EstimateField(minutes: $form.draft.durationMinutes)
                     }
                 }
             }
@@ -356,7 +359,7 @@ struct TaskEditorSheet: View {
     private var stepProperties: some View {
         PropertyRow(icon: "calendar", label: "Date") { dateField }
         PropertyRow(icon: "timer", label: "Estimate") {
-            KitNumberField(value: $form.draft.durationMinutes, width: 56, range: 0...1440, suffix: "min").padding(.leading, 8)
+            EstimateField(minutes: $form.draft.durationMinutes)
         }
     }
 
@@ -379,7 +382,7 @@ struct TaskEditorSheet: View {
         PropertyRow(icon: "tag", label: "Labels") { LabelsField(labelIds: $form.draft.labelIds) }
         if form.executable {
             PropertyRow(icon: "timer", label: "Estimate") {
-                KitNumberField(value: $form.draft.durationMinutes, width: 56, range: 0...1440, suffix: "min").padding(.leading, 8)
+                EstimateField(minutes: $form.draft.durationMinutes)
             }
         }
     }
@@ -509,7 +512,7 @@ struct TaskEditorSheet: View {
                 }
                 .font(.system(size: 12)).foregroundStyle(Palette.ok)
             }
-            Button(current == nil ? "Cancel" : "Close") { closeDetails() }.buttonStyle(.kit(.quiet))
+            Button(current == nil ? "Cancel" : "Close") { closeDetails() }.buttonStyle(.kit(.secondary))
             Button(current == nil ? "Add task" : "Save changes") { Task { await save(close: true) } }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.kit(.primary))

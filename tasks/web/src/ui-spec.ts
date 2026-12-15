@@ -108,6 +108,19 @@ export function minutesLabel(minutes: number): string {
   return rest ? `${String(hours)}h ${String(rest)}m` : `${String(hours)}h`;
 }
 
+/** The minutes an estimate is picked from in the details dialog (Mac UiSpec.estimateMinutes); 0 is None. */
+export const ESTIMATE_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240] as const;
+
+/**
+ * The Estimate list of a task or step whose estimate is `current`: None, the shared minutes, and `current` in its
+ * place when it is not one of them (Mac UiSpec.estimateOptions).
+ */
+export function estimateOptions(current: number): number[] {
+  const options: number[] = [0, ...ESTIMATE_MINUTES];
+  if (current > 0 && !options.includes(current)) options.push(current);
+  return options.sort((a, b) => a - b);
+}
+
 // ui: mail/row
 /**
  * When a mail came, as both clients write it on its row (Mac UiSpec.mailReceived): today its time on 24 hours, this

@@ -3,6 +3,7 @@ import { CalendarDays, Check, Circle, Plus, Timer, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Task } from '../api';
 import { dateLabel } from '../dates';
+import { minutesLabel } from '../ui-spec';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { DeleteChoice } from './DeleteChoice';
 
@@ -66,7 +67,7 @@ function StepMeta({ step, today }: { step: Task; today: string }) {
       )}
       <span title="Step estimate">
         <Timer size={11} />
-        {step.durationMinutes ? `${step.durationMinutes}m` : '—'}
+        {step.durationMinutes ? minutesLabel(step.durationMinutes) : '—'}
       </span>
       <span className="task-step-kind">Step</span>
     </span>
