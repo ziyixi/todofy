@@ -72,6 +72,7 @@ py_test(
     data = [
         "metrics_fixture.json",
         "//.github/workflows:ci.yml",
+        "//.github/workflows:deploy.yml",
         "//.github/workflows:private-check.yml",
         "//.github/workflows:private-deploy.yml",
         "//.github/workflows:private-release.yml",

@@ -2,15 +2,17 @@
 # The Deploy workflow reads this file on main and writes, per release unit, the commit it should run to desired.json on
 # the deploy-state branch (tools/deploy-state/README.md#desired-state).
 
-# Who releases production.
-#   shadow  CI's own deploy jobs release, as before; the Deploy workflow only records what it would release.
-controller = "shadow"
+# Who releases the controlled units (every unit but the ones CI still releases, desired.RELEASED_BY_CI).
+#   on      the Deploy workflow releases each controlled unit that does not run what it should, after every CI run on
+#           main and hourly, until it does.
+#   shadow  nothing releases them; the Deploy workflow only records what it would release (DEPLOY_DESIRED_DUE <unit>).
+controller = "on"
 
-# A hold keeps one release unit where production runs it, or rolls it to `source`, until `until` (UTC, at most 30
-# days ahead). An expired hold is ignored and reported; remove it in the next change. Example:
+# A hold keeps one controlled unit (not Home, which the private lane also releases) where production runs it until
+# `until` (UTC, at most 30 days ahead). An expired hold is ignored and reported; remove it in the next change.
+# Releases only move forward, so while the controller is on a hold cannot roll a unit back (`source`). Example:
 #
 # [[hold]]
 # unit = "tasks"
 # until = "2026-12-20T00:00:00Z"
 # why = "Keep Tasks on its current release while the migration finishes"
-# source = "<a green commit on main, 40 hex>"  # optional: roll back to this commit instead of staying put

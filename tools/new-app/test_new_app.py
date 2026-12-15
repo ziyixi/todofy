@@ -27,6 +27,7 @@ NAMES = ("demo", "demo-2", "demo-3")
 EXPECTED = (
     ".github/actions/release-{app}/action.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/deploy.yml",
     ".github/workflows/personal-cloud-reconcile.yml",
     ".github/workflows/worker-release.yml",
     "BUILD.bazel",
