@@ -40,10 +40,11 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
 - 仍留在应用里、报告还算作复制的两处，原因见“实测证据”：Tasks 与 Mail Hero 的三个一行转发函数
   （`runSecondCopy`、`secondCopyDue`、`secondCopyFacts`，签名相同），Personal MCP 与 Home 按同一 backup-kit 布局写的
   `deps` 接线。
-- 合并了 main（`87e2c53fe`：ESLint 10、TypeScript 7 做类型检查、ops-kit 的 `opsCall`、`tools/worker-test` 与
-  `tools/cloud-config/tests` 的共享 Worker 测试工具、Tasks 界面改动）。两边只同时改了 SHARED-CODE 台账，git 按内容
-  合并；之后在合并后的代码树上跑登记的写入命令 `test_shared_code.py --write-baseline`，每个条目取 main 的条目与
-  实测值中较小的一个。
+- 合并了 main（先到 `87e2c53fe`：ESLint 10、TypeScript 7 做类型检查、ops-kit 的 `opsCall`、`tools/worker-test` 与
+  `tools/cloud-config/tests` 的共享 Worker 测试工具、Tasks 界面改动；检查期间 main 又前进，再合并到 `69afaabe6`：
+  Mail Hero 改用 ops-kit 的 `opsError`，另有 Python 锁文件与私有仓库指针的更新）。两边只同时改了 SHARED-CODE
+  台账，git 按内容合并；之后在合并后的代码树上跑登记的写入命令 `test_shared_code.py --write-baseline`，每个条目取
+  main 的条目与实测值中较小的一个（第二次合并后计数不变，写入命令没有再改台账）。
 - 台账 `.github/scripts/shared_code_baseline.json`（对 main 的变化，只降不升，没有新增条目）：
   - 本分支让计数下降的 source 条目：dashboard 162→160、links 164→147、mail-hero 87→69、mailsort 426→349、
     personal-mcp 82→67、watch 393→336。tasks 从 143 降到 131，但仍高于台账 129，条目不变。
@@ -61,11 +62,11 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
 
 ## 实测证据
 
-- 当前 main（`87e2c53fe`）作基点，`python3.14 .github/scripts/test_shared_code.py`（`report()`）的前后输出；head 是
+- 当前 main（`69afaabe6`）作基点，`python3.14 .github/scripts/test_shared_code.py`（`report()`）的前后输出；head 是
   合并 main 之后、写入台账之后的本分支：
 
   ```text
-  # base 87e2c53fe
+  # base 69afaabe6
   source: 1934 lines in copied stretches (baseline 2062)
   test: 2863 lines in copied stretches (baseline 2869)
   largest owner pairs: mailsort+watch 1424, mailsort+recall 551, dashboard+storage 434, recall+watch 425, links+model-router 403, links+tasks 318, links+mailsort 274, links+watch 252
@@ -81,8 +82,8 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
   `second-copy.ts` 里剩下的复制只有上面说的两处（Tasks↔Mail Hero 10 行，Personal MCP↔Home 11 行）。转发函数是
   应用测试直接调用的接口，去掉它们要改测试的调用方式，超出本 PR“测试只改 import”的约束；`deps` 是各应用自己的
   配置（桶、清单读法、根与 latest.json），两边相同是因为用同一个 backup-kit 布局。
-- 下面的检查都在合并 main 之后的代码树上重跑，依赖按锁文件重新安装（`pnpm install --frozen-lockfile
-  --prefer-offline`）。
+- 下面的检查都在合并 main `69afaabe6` 之后的最终代码树上重跑，JS 依赖按锁文件重新安装（`pnpm install
+  --frozen-lockfile --prefer-offline`；第二次合并没有改 `pnpm-lock.yaml`）。
 - `.github/scripts` 的 `test_shared_code`（9 项）、`test_app_isolation`（11）、`test_backup_cleanups`（3）、
   `test_rules_registry`（9）、`test_visibility`（5）、`test_lint_coverage`（7）、`test_tsconfig_strictness`（5）、
   `test_doc_references`（2）通过，发布探针的 `test_release_probes`（68 项，Watch 没有 D1 的一项按设计跳过）通过；
@@ -95,10 +96,10 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
   无问题。
 - 八个使用者（Tasks、Personal MCP、links、Mail Hero、Mailsort、Watch、Home、Todofy）的 `tsc --noEmit`（TypeScript
   7.0.2，各自 `tsconfig.json`）无问题；Tasks、Mailsort、Watch、Home 的 `test/runtime/tsconfig.json` 无问题；links 的
-  runtime tsconfig 报 `tools/backup-restore/restore-kit.mts` 一处 `TextDecoder` 选项类型错误，在 main `87e2c53fe` 上
-  同样出现，与本分支无关。七个改动应用与包的 src、test 用各自 `eslint.config.js` 跑 ESLint 10（含各自的
-  eslint-suppressions，`--max-warnings=0`）无问题；改动的 TS 文件 Prettier 无问题（仓库的 Prettier 只管 TS/JS，
-  Markdown 不归它排版）。
+  runtime tsconfig 报 `tools/backup-restore/restore-kit.mts` 一处 `TextDecoder` 选项类型错误，换回 main 的 links 与
+  包源码时同样出现（这些文件在本次合并的几个 main 提交之间没变），与本分支无关。七个改动应用与包的 src、test
+  用各自 `eslint.config.js` 跑 ESLint 10（含各自的 eslint-suppressions，`--max-warnings=0`）无问题；改动的 TS
+  文件 Prettier 无问题（仓库的 Prettier 只管 TS/JS，Markdown 不归它排版）。
 - 应用单元测试（vitest，不含 runtime）：Tasks 130、Personal MCP 166、links 58、Mailsort 234、Watch 164、Home 891 项
   通过，其中包括 Mailsort、Watch、links 读 `contracts/ops-v1` 旧 schema 的 ops golden 测试。各应用的
   `retention-contract.test.ts` 要 Bazel 生成的 `cases.json`，本机没跑（本分支没碰 applyRetention）。
@@ -110,7 +111,7 @@ Area: backup-copy, tasks, personal-mcp, links, mail-hero, mailsort, watch, dashb
   `native-second-copy-runtime`、`native-ops-runtime`、`cpu/native-ops-cpu`（11）全部通过。Mail Hero 的副本 runtime
   测试要用 `MAILHERO_TEST_PYTHON` 指向 Python 3.14：用系统 Python 3.9 时其中的离线恢复步骤报
   `native_invalid_timestamp`，与本分支无关。
-- Worker 体积（esbuild 按测试 harness 的设置打包、不压缩，main `87e2c53fe` 的源码 → head 字节）：Tasks +163、
+- Worker 体积（esbuild 按测试 harness 的设置打包、不压缩，main `69afaabe6` 的源码 → head 字节）：Tasks +163、
   Personal MCP +161、links +67、Mailsort +152、Watch +19、Home +224、Mail Hero −115、Todofy +38，与旧基点上量的相同，
   离 16 MiB 的共同上限很远。没跑 `tools/bundle-size` 本身（它读 `wrangler deploy --dry-run` 的产物，要 Bazel）。
 - 没跑的，都不算通过：Bazel（`//packages/backup-copy:check`、各应用 `:check`、`tools/bundle-size` 的
