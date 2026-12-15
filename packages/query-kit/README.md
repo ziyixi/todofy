@@ -12,6 +12,9 @@ import { useMutation } from '@ziyixi/query-kit';
   arrived or a lookup confirmed a row) ran the previous render's `mutationFn` and callbacks, with the state that render
   saw. Here every function option is read from a ref that a layout effect updates within the commit, before the
   browser can deliver the next event.
+- **The lint ban.** The `web` preset (`tools/config/eslint.mjs`) refuses `useMutation` imported from
+  `@tanstack/react-query`, so no UI, public or private, slips back to TanStack's hook; `src/mutation.ts` is the one
+  module that may, by a disable comment the preset's unused-directive check keeps honest.
 - **The test** (`test/mutation.test.tsx`) renders outside `act()`, as a browser does: inside `act()` React flushes
   passive effects before the mutation starts and TanStack's own hook would pass. Against TanStack's hook it fails with
   `expected [ 'a then a' ] to deeply equal [ 'b then b' ]`.
