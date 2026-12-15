@@ -5,7 +5,7 @@ Run it after the branch head's `CI gate` passed, right before the squash merge:
     git fetch origin main <branch>
     python3 tools/bazel/ci/merge_ready.py <head> [--main origin/main]
 
-It compares only Git history; it never reads GitHub. It prints one line and exits with its status:
+This mode compares only Git history; it never reads GitHub. It prints one line and exits with its status:
 
     MERGE_READY reason=UP_TO_DATE head=<sha> main=<sha>
     MERGE_READY reason=NO_SHARED_FILES head=<sha> main=<sha> main_commits=<n>
@@ -23,6 +23,10 @@ Shared files mean that the branch (merge base to head) and `main` (merge base to
 when Git merges them without a conflict: that is where two changes most often meet in one check (a registry with a
 cap, a lockfile, the same document section). Changes to different files still meet in a check that reads both;
 `main`'s run catches those before anything releases, and the merging session fixes `main` at once.
+
+A private pull request is asked about separately, before its merge and before the parent's re-pin (`private_merge.py`):
+
+    python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <parent PR pinning its head>
 """
 
 from __future__ import annotations
@@ -31,6 +35,8 @@ import argparse
 import subprocess
 import sys
 from collections.abc import Sequence
+
+import private_merge
 
 MAX_LISTED = 20
 
@@ -98,15 +104,32 @@ def decide(head_revision: str, main_revision: str) -> tuple[int, list[str]]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("head", help="the branch head whose CI gate passed")
+    parser.add_argument("head", nargs="?", help="the branch head whose CI gate passed")
     parser.add_argument("--main", default="origin/main", help="the main tip to merge onto (default: origin/main)")
+    parser.add_argument("--private-pr", type=int, help="ask instead whether this private pull request may merge")
+    parser.add_argument("--pin-pr", type=int, help="the parent pull request that pins the private one's head")
+    parser.add_argument("--repo", default="ziyixi/todofy", help="the parent repository")
+    parser.add_argument("--private-repo", default="ziyixi/todofy-private", help="the private repository")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exit_:
         return 0 if exit_.code == 0 else 2
+    private = args.private_pr is not None or args.pin_pr is not None
+    if private == (args.head is not None) or (private and None in (args.private_pr, args.pin_pr)):
+        print("MERGE_READY_ERROR USAGE", file=sys.stderr)
+        return 2
     try:
-        status, lines = decide(args.head, args.main)
-    except GitError as error:
+        if private:
+            status, lines = private_merge.ask(
+                private_merge.gh_api,
+                private_pr=args.private_pr,
+                pin_pr=args.pin_pr,
+                repo=args.repo,
+                private_repo=args.private_repo,
+            )
+        else:
+            status, lines = decide(args.head, args.main)
+    except (GitError, private_merge.GitHubError) as error:
         print(f"MERGE_READY_ERROR {error}", file=sys.stderr)
         return 2
     except OSError:

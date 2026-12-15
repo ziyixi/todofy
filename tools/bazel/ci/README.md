@@ -276,6 +276,13 @@ that moved ([Merging a green branch](../../../docs/ci-cd.md#merging-a-green-bran
 `MERGE_READY_ERROR <code>` line for an unknown revision or a Git failure. No workflow runs it; `:merge_ready_test`
 checks it on a synthetic repository.
 
+With `--private-pr <n> --pin-pr <m>` it asks instead whether a private PR may merge
+([public half first](../../../docs/ci-cd.md#public-half-first)), through `private_merge.py`. Reading GitHub through
+`gh api` and writing nothing, it checks that the pin PR pins the private PR's head and that the newest `CI and deploy`
+run of the pin's head is green apart from the pin job and the two jobs that gather it, `Private order` included. It
+prints `PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason;
+`:private_merge_test` feeds it synthetic GitHub answers and reads the workflows' job names.
+
 ## Metrics
 
 `metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched

@@ -33,6 +33,7 @@ test_suite(
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
+        ":private_merge_test",
         ":private_order_test",
         ":private_target_index_test",
         ":private_test_summary_test",
@@ -60,10 +61,14 @@ py_test(
 )
 
 # Agent tool (`python3 tools/bazel/ci/merge_ready.py <head>`): whether a green branch merges onto a main that moved
-# without merging main in first. Git only; no workflow runs it.
+# without merging main in first (Git only). With `--private-pr`, whether a private PR may merge (private_merge.py,
+# GitHub reads through `gh api`). No workflow runs it.
 py_library(
     name = "merge_ready",
-    srcs = ["merge_ready.py"],
+    srcs = [
+        "merge_ready.py",
+        "private_merge.py",
+    ],
     imports = ["."],
 )
 
@@ -72,6 +77,19 @@ py_test(
     srcs = ["test_merge_ready.py"],
     legacy_create_init = False,
     main = "test_merge_ready.py",
+    deps = [":merge_ready"],
+)
+
+# The workflow files are data so a job rename fails the job-name contract.
+py_test(
+    name = "private_merge_test",
+    srcs = ["test_private_merge.py"],
+    data = [
+        "//.github/workflows:ci.yml",
+        "//.github/workflows:private-check.yml",
+    ],
+    legacy_create_init = False,
+    main = "test_private_merge.py",
     deps = [":merge_ready"],
 )
 
