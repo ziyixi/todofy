@@ -243,6 +243,9 @@ class BundleTests(unittest.TestCase):
     def test_the_bundle_refuses_agent_inputs_it_cannot_ship(self):
         empty = self.base / "empty-agent"
         empty.write_bytes(b"")
+        large = self.base / "large-agent"
+        with large.open("wb") as sparse:
+            sparse.truncate(config.BUNDLE_FILE_BYTES + 1)
         two_units = self.base / "two-units"
         two_units.mkdir()
         extra_unit = self.base / "extra-unit"
@@ -262,6 +265,7 @@ class BundleTests(unittest.TestCase):
         pretty.write_text(json.dumps(json.loads(self.policy.read_bytes()), indent=2))
         cases = {
             "HOST_AGENT_MISSING": {"agent": empty},
+            "HOST_AGENT_TOO_LARGE": {"agent": large},
             "HOST_AGENT_UNITS_INVALID": {"agent_units": two_units},
             "TRUST_POLICY_INVALID": {"policy": pretty},
             "TRUST_POLICY_REPOSITORY_MISMATCH": {"policy": other},

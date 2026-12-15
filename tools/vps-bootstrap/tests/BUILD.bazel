@@ -195,6 +195,7 @@ unittest_test(
     srcs = ["test_converge_v2.py"],
     data = [
         "//contracts:host-converge-v1/fixtures/armed.json",
+        "//contracts:host-converge-v1/fixtures/converge-results.json",
         "//contracts:host-converge-v1/fixtures/installed.json",
         "//contracts:host-converge-v1/fixtures/intent.json",
         "//contracts:host-converge-v1/fixtures/intent-cases.json",

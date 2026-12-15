@@ -54,6 +54,10 @@ def checksum(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+# The largest file the installer reads from a bundle; the bundle build refuses a larger host agent.
+BUNDLE_FILE_BYTES = 16777216
+
+
 def load_bundle(directory: str | Path) -> dict:
     directory = Path(directory)
     value = read_json(directory / "manifest.json")
@@ -121,7 +125,7 @@ def load_bundle(directory: str | Path) -> dict:
             "BUNDLE_FILE_INVALID",
         )
         require(
-            path.stat().st_size <= 16777216 and checksum(path) == expected,
+            path.stat().st_size <= BUNDLE_FILE_BYTES and checksum(path) == expected,
             "BUNDLE_HASH_MISMATCH",
         )
     required = {

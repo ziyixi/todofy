@@ -122,6 +122,27 @@ class ResultLine(unittest.TestCase):
                 with self.subTest(code=code):
                     self.assertTrue(CODE.fullmatch(code), code)
 
+    def test_the_contracts_mapping_names_the_codes_converge_answers_with(self):
+        # converge-results.json is the one mapping both sides read: the lines converge prints for an unconfirmed,
+        # interrupted, busy or failed-selftest run are the ones whose answers the agent maps there.
+        mapped = {}
+        for case in json.loads((CONTRACT / "converge-results.json").read_text())["cases"]:
+            if case["mode"] != "run" or case["state_after"] or case["rollback"] is not None:
+                continue
+            with contextlib.suppress(ValueError):
+                last = json.loads(case["lines"][-1])
+                mapped[(last.get("status"), last.get("error_code"))] = case["want"]["code"]
+        sources = "".join((ROOT / "tools/vps-bootstrap" / name).read_text() for name in SOURCES)
+        for status, code, want in (
+            ("rolled_back", "CONVERGE_UNCONFIRMED", "ROLLED_BACK_UNCONFIRMED"),
+            ("rolled_back", "CONVERGE_INTERRUPTED", "ROLLED_BACK_INTERRUPTED"),
+            ("rolled_back", "CONVERGE_AGENT_SELFTEST_FAILED", "ROLLED_BACK_HEALTH"),
+            ("refused", "CONVERGE_HOST_BUSY", "HOST_BUSY"),
+        ):
+            with self.subTest(code=code):
+                self.assertIn('"' + code + '"', sources)
+                self.assertEqual(mapped[(status, code)], want)
+
 
 class InheritedLock(unittest.TestCase):
     """--lock-fd: the agent's descriptor of the host lock, already held."""
@@ -291,7 +312,7 @@ class ArmedConverge(test_converge.Harness):
                 "host-converge-recover.service": {"enabled": True, "active": False},
             }
         )
-        profile = config.load_bundle(self.bundle)["profile"]
+        profile = converge.load_bundle(self.bundle)["profile"]
         self.arm = {
             "baseline": baseline,
             "completion_marker_sha256": hashlib.sha256(host.COMPLETION_MARKER.read_bytes()).hexdigest(),
@@ -345,7 +366,7 @@ class ArmedConverge(test_converge.Harness):
     def refused(self, code: str) -> None:
         self.fake.calls.clear()
         original = self.fingerprint()
-        with self.assertRaisesRegex(config.BootstrapError, code):
+        with self.assertRaisesRegex(converge.BootstrapError, code):
             self.run_armed()
         self.assertEqual((self.fingerprint(), self.fake.mutations()), (original, []))
 

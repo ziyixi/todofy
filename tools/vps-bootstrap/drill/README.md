@@ -121,13 +121,13 @@ Everything is synthetic and nothing reaches production:
   so every drill run checks the committed policy's ID. The tokens are real GitHub OIDC tokens; the agent checks them
   against GitHub's published keys.
 
-Beside the drill trust policy, the drill's copy of the bundle differs in `runtime.json` and `foundation.json` only: every CronJob is suspended
-(nothing backs up or reports on a schedule), the observer's report URL is a reserved `.invalid` name instead of the
-Fleet host (the admission phase starts one observer Job, whose report reaches nothing), the backup pod's Storage origin
-is the fake on the node address, and Newsletter's and the backup pod trust the run's CA file (`SSL_CERT_FILE`, from a
-ConfigMap the foundation adds, mounted read-only) instead of the public roots. Every pod keeps the settings the
-admission policy requires: no host network and no host directory beyond the policy's list. Restore and backup use the
-same pod spec, as in production.
+Beside the drill trust policy, the drill's copy of the bundle differs in `runtime.json` and `foundation.json` only:
+every CronJob is suspended (nothing backs up or reports on a schedule), the observer's report URL is a reserved
+`.invalid` name instead of the Fleet host (the admission phase starts one observer Job, whose report reaches nothing),
+the backup pod's Storage origin is the fake on the node address, and Newsletter's and the backup pod trust the run's CA
+file (`SSL_CERT_FILE`, from a ConfigMap the foundation adds, mounted read-only) instead of the public roots. Every pod
+keeps the settings the admission policy requires: no host network and no host directory beyond the policy's list.
+Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 

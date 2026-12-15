@@ -24,7 +24,8 @@ three units (`units/host-converge.*`), the committed production trust policy
 its sequence: CI's `main` bundle job (`package-vps`) passes `git rev-list --count --first-parent HEAD` from a full
 history; on any other ref, and in any build without the define, the sequence is the sentinel 0, which no host agent
 accepts (`sequence_invalid`) and no converge installs (`CONVERGE_BUNDLE_UNSEQUENCED`). The
-[clean-host drill](drill/README.md) passes a fixed 100: its host is new on every run.
+[clean-host drill](drill/README.md) passes a fixed 100: its host is new on every run. The build refuses an agent
+binary larger than the 16 MiB the installer reads from a bundle file (`HOST_AGENT_TOO_LARGE`).
 
 The gateway value may be empty for an existing paired release. Both paired images remain required. The original validators reject foreign repositories, mutable tags, partial digests and invalid source identities. The rule uses the declared public profile, reviewed YAML, AppArmor policy, installer sources and fixed kubectl; it does not read host credentials, apply resources or contact the VPS.
 

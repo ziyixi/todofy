@@ -23,7 +23,7 @@ import cluster
 import node_address
 import observer_policy
 
-from config import BootstrapError, checksum, fail, require
+from config import BUNDLE_FILE_BYTES, BootstrapError, checksum, fail, require
 
 PROTOCOL = "host-converge-v1"
 # The committed production policy, relative to the repository; its generator test renders it from config/cloud.toml.
@@ -254,6 +254,8 @@ def add_agent(
     from the directory `units`, which holds exactly them, the policy file as given (a valid canonical policy of the
     bundle's own `repository`), `sequence.json` with the policy's epoch, and `arm-baseline.json`."""
     require(agent.is_file() and agent.stat().st_size > 0, "HOST_AGENT_MISSING")
+    # A larger file passes here and only fails when converge reads the bundle on the host.
+    require(agent.stat().st_size <= BUNDLE_FILE_BYTES, "HOST_AGENT_TOO_LARGE")
     require(
         units.is_dir() and sorted(path.name for path in units.iterdir()) == sorted(UNITS),
         "HOST_AGENT_UNITS_INVALID",

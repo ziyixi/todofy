@@ -421,7 +421,7 @@ class Harness(unittest.TestCase):
             path.chmod(mode)
         for name, (source, _, mode) in converge_agent.COMPONENTS.items():
             self.write(converge_agent.destination(name), (bundle / source).read_bytes(), mode)
-        agent = converge_agent.bundled(bundle, config.load_bundle(bundle))
+        agent = converge_agent.bundled(bundle, converge.load_bundle(bundle))
         self.write(converge_agent.installed_path(), bundle_agent.encode(agent.record()), 0o600)
 
     def pre_ab_host(self, *, k3s: bytes = OLD_K3S, connector: bytes = OLD_CONNECTOR) -> Systemd:

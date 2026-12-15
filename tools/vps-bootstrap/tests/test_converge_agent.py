@@ -150,7 +150,7 @@ class AgentConverge(test_converge.Harness):
     def refused(self, code: str) -> None:
         self.fake.calls.clear()
         original = self.fingerprint()
-        with self.environment(), self.assertRaisesRegex(config.BootstrapError, code):
+        with self.environment(), self.assertRaisesRegex(converge.BootstrapError, code):
             converge.converge(self.installed, self.bundle)
         self.assertEqual(self.fingerprint(), original)
         self.assertEqual(self.fake.mutations(), [])
@@ -163,7 +163,7 @@ class AgentConverge(test_converge.Harness):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode, name)
         for path, _, _, mode in converge_agent.layout():
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode, path)
-        agent = converge_agent.bundled(bundle, config.load_bundle(bundle))
+        agent = converge_agent.bundled(bundle, converge.load_bundle(bundle))
         record = converge_agent.installed_path()
         self.assertEqual(record.read_bytes(), bundle_agent.encode(agent.record()))
         self.assertEqual(stat.S_IMODE(record.stat().st_mode), 0o600)
