@@ -39,6 +39,9 @@ unittest_test(
 unittest_test(
     name = "test_events",
     size = "small",
+    # One run took up to 58 s of its 60 s on a loaded runner, most of it the reference comparison of the two time
+    # policies; two shards run those side by side (tools/bazel/python/unittest_main.py deals the cases).
+    shard_count = 2,
     srcs = [
         "reference.py",
         "test_events.py",
