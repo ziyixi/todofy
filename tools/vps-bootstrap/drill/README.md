@@ -29,7 +29,12 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release
    delivers it (server-side, under the release identity's field manager, with no forced conflicts) in a server dry
    run: the install created the policy and its binding under that manager.
-5. A second install changes nothing (`already_initialized`).
+5. A second install changes nothing (`already_initialized`). The release daemon's side of the host converge then
+   starts from a host no converge has reached ([daemon_host.py](daemon_host.py)): its pod started first, so the
+   host-converge directory is only the parent kubelet created for its mount (root's, 0755, empty), and the daemon,
+   reached on its loopback host port with the release credential, keeps `host` out of its default node status,
+   refuses the host view without that credential, answers it `armed: false` with nothing else, stores a synthetic
+   intent and refuses a start `UNARMED`, writing nothing. The converge below takes that parent as its own.
 6. The host [converge](../README.md#converge) from a host installed before the A/B slots
    ([pre_ab_host.py](pre_ab_host.py)): the installed host is reshaped to run the single `cloudflared-platform.service`
    with no slots, and slot `a` runs a mock connector (a drill drop-in with the slot template drop-in's file name, so it
@@ -73,6 +78,11 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    The last four change none of the files the converge installs or records. The tokens come from a workflow step with
    the job's `id-token: write`: one per intent, its audience naming that intent's bytes, masked in the log and read
    only by root.
+
+   The release daemon then reads the armed host through its read-only mount of the parent, though the children came
+   after its pod started (`armed: true`, root's last status), refuses a start of its synthetic intent by its releases
+   (no release of those images runs here) without touching the request directory, and its pod restarts on the laid
+   directories: kubelet changes none of their owners or modes, and the new process answers `armed: true` again.
 8. The [upgrade bridge](../README.md#connector-upgrade-bridge) ([connector_bridge.py](connector_bridge.py)), with
    root's real helper started by its own `.path` watch and the drill writing the release daemon's requests as its
    user. The host is the bridge's (the marker, root's history naming the pin, each directory's owner and mode). A good
@@ -132,8 +142,9 @@ Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 
-The tunnel and its public routes, the real Storage and Dropbox, Fleet reports, the release daemon's releases (and so
-its own side of the host agent: the drill writes its requests and echoes), the production trust policy on a host, the
+The tunnel and its public routes, the real Storage and Dropbox, Fleet reports, the release daemon's releases and an
+accepted host converge attempt (its drain, bundle fetch, request and echoes: the drill writes the agent's requests and
+echoes itself, and the daemon only answers its refusals and host view), the production trust policy on a host, the
 `intent` job that signs production intents, the owner's private inputs and a migration from an old host
 (`old_paths`). [rebuild](../../../docs/rebuild.md) lists the
 remaining manual steps.

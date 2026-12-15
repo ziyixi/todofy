@@ -82,9 +82,10 @@ spec:
     - name: seccompProfiles
       expression: '[]'
     # Each host file a Pod may mount: its path, type, whether a mount may write (access) and the Localhost AppArmor
-    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata, and the
+    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata, the
     # host connector's upgrade bridge (contracts/connector-upgrade-v1): the request directory the release daemon writes
-    # and root's status directory, read-only.
+    # and root's status directory, read-only, and the host converge's directory (contracts/host-converge-v1), whole:
+    # its children's owners and modes decide what the daemon may write there.
     - name: hostPaths
       expression: >-
         [{'path': '/run/dbus/system_bus_socket', 'type': 'Socket', 'access': 'ro',
@@ -97,7 +98,8 @@ spec:
         {'path': '/var/lib/personal-cloud/connector-upgrade/request', 'type': 'DirectoryOrCreate', 'access': 'rw',
         'profile': ''},
         {'path': '/var/lib/personal-cloud/connector-upgrade/status', 'type': 'DirectoryOrCreate', 'access': 'ro',
-        'profile': ''}]
+        'profile': ''},
+        {'path': '/var/lib/personal-cloud/host-converge', 'type': 'DirectoryOrCreate', 'access': 'rw', 'profile': ''}]
   validations:
     - expression: >-
         variables.containers.all(c,

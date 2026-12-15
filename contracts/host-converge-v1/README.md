@@ -51,6 +51,27 @@ STATE below); the agent `/usr/local/libexec/personal-cloud/host-agent` (root, 07
 The marker `status/protocol` is exactly `host-converge-v1\n`. It is the arm's last write, so it means "armed": the
 daemon leaves a host without it alone (`UNARMED`).
 
+The release daemon's pod mounts the directory itself, never one of its children: read-write for `request/` and a
+second time read-only for `status/` (the children's owners and modes decide the rest). On a host no converge or arm
+has reached, kubelet creates that directory for the pod (`DirectoryOrCreate`): root's, 0755, empty, which is exactly
+the layout's own entry, so converge and the arm take it and add the children; a rollback leaves a directory that was
+there when its run started. Children with any other owner or mode stop converge
+(`CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`). The pod starts in every order: before the directories exist, after them, or
+on a host that never gets them.
+
+### The daemon's side
+
+The daemon ([platform deployment README](../../platform/src/personal_cloud/deployment/README.md#host-converge))
+starts an attempt only on an armed host, with no release unfinished and the newest ready, when the stored intent came
+from the release whose Newsletter and platform images run (`INTENT_NOT_CURRENT` otherwise), and after a stalled code
+only for another intent or a new sign of life from root (`status.json` or `arm.json` changed). It drains Newsletter
+under `host-<request_id>` (`NEWSLETTER_ACTIVE` when tracked work outlasts 60 s), fetches the blob within 300 s, writes
+`bundle.tar` and then `request.json` with a fresh UUID4, and holds releases. With no answer naming its request (or a
+new `received` naming none) 120 s after the write it ends `HOST_AGENT_UNRESPONSIVE`; with no final answer 3000 s after
+the write, `HOST_CONVERGE_STALLED`. It echoes root's nonce once an authenticated machine request reached it after it
+saw that nonce, so the caller that waits for the result (the converge job) must poll the daemon well within the
+agent's echo wait. It never deletes a file it wrote.
+
 Root's JSON files (status, arm report, refusal, state) are canonical: keys sorted, no spaces, one trailing newline
 (Go's encoder over fields in key order; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`). Files the
 daemon writes need only be one JSON object with exactly their keys.

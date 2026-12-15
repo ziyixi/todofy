@@ -2,6 +2,18 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 unittest_test(
+    name = "test_daemon_host",
+    srcs = ["test_daemon_host.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_daemon_host"],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+    deps = ["//tools/vps-bootstrap/drill"],
+)
+
+unittest_test(
     name = "test_drill",
     srcs = ["test_drill.py"],
     data = [

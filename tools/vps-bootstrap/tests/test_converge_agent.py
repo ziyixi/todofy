@@ -205,6 +205,39 @@ class AgentConverge(test_converge.Harness):
         self.assertEqual(self.fingerprint(), original)
         self.assertFalse(converge_agent.CONTROL.exists())
 
+    # A release daemon that started first ----------------------------------------------------------------------------
+
+    def kubelet_parent(self) -> None:
+        """The directory kubelet creates for the release daemon's hostPath on a host the converge has not reached:
+        the parent alone, root's 0755 (platform/k3s/newsletter/platform-runtime.yaml)."""
+        converge_agent.CONTROL.mkdir(parents=True)
+        converge_agent.CONTROL.chmod(0o755)
+
+    def test_a_parent_kubelet_created_is_the_layout_s_and_the_converge_adds_the_rest(self):
+        self.converged_ab_host()
+        self.kubelet_parent()
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["agent"]), ("converged", "replaced"))
+        self.assert_agent(self.bundle)
+
+    def test_a_failing_run_keeps_the_parent_kubelet_created_and_takes_the_rest_away(self):
+        self.pre_ab_host()
+        self.kubelet_parent()
+        original = self.fingerprint()
+        self.health = {"a": [False]}
+        with self.environment(), self.assertRaises(converge.Undone):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual(self.fingerprint(), original)
+        self.assertEqual(sorted(converge_agent.CONTROL.iterdir()), [])
+        self.assertEqual(stat.S_IMODE(converge_agent.CONTROL.stat().st_mode), 0o755)
+
+    def test_a_child_kubelet_created_stops_for_review(self):
+        self.converged_ab_host()
+        self.kubelet_parent()
+        (converge_agent.CONTROL / "request").mkdir()
+        (converge_agent.CONTROL / "request").chmod(0o755)
+        self.refused("CONVERGE_HOST_CONVERGE_LAYOUT_INVALID")
+
     def test_a_new_build_that_fails_its_selftest_never_replaces_the_agent(self):
         self.pre_ab_host()
         original = self.fingerprint()
