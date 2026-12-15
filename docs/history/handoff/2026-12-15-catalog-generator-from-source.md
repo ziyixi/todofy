@@ -1,8 +1,9 @@
 # Generate Home's private catalogue with the generator of the source Home is built from
 
 Branch: claude/project-thread-7qqr5y
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
