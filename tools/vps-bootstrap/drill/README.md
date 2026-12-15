@@ -108,5 +108,7 @@ remaining manual steps.
 
 Only on a disposable machine: the installer changes the host as on a new VPS (and stops Docker). The workflow's steps
 are the procedure; [clean_host.py](clean_host.py) prints its phases (each with its seconds) and one final JSON line
-whose `phases` sums them up, and after a failure the cluster's state and logs (all synthetic). The job's limit is 90
-minutes. The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.
+whose `phases` sums them up, and after a failure the cluster's state and logs (all synthetic). A failed run's line
+carries a fixed code: a check's own, or for an error no check names `DRILL_<STEP>_FAILED` with the error's type (never
+its message), the step being the part of the run it broke (`STEPS` in clean_host.py: inputs, certificates, bundle,
+host, stand_ins, install and on through the phases). The job's limit is 90 minutes. The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.

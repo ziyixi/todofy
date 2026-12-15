@@ -39,7 +39,10 @@ the installer does on a new VPS.
   sudo python3 -E -s clean_host.py --work DIR --bundle DIR
 
 DIR is prepare_drill.py's output. One JSON line ends the run: {"event": "clean_host_drill", "status": "ok", ...}, or
-"failed" with a fixed code, after diagnostics (cluster state and logs; every value in them is synthetic).
+"failed" with a fixed code, after diagnostics (cluster state and logs; every value in them is synthetic). An error no
+check names (a missing input, a host command that failed, a stand-in that broke) is DRILL_<STEP>_FAILED with the error's
+type, the step being the part of the run it broke: inputs, certificates, bundle, host, stand_ins, install,
+restored_rows, backup_round_trip, admission, reinstall, pre_ab_converge or connector_upgrade_bridge.
 """
 
 import argparse
@@ -95,6 +98,21 @@ TEMPLATE_DROP_IN_TEXT = """# Clean-host drill only: mock connector binaries do n
 Type=simple
 """
 BACKUP_JOB = "clean-host-drill-backup"
+# The parts of the run, in order: an error no check names is DRILL_<STEP>_FAILED for the one it broke.
+STEPS = (
+    "inputs",
+    "certificates",
+    "bundle",
+    "host",
+    "stand_ins",
+    "install",
+    "restored_rows",
+    "backup_round_trip",
+    "admission",
+    "reinstall",
+    "pre_ab_converge",
+    "connector_upgrade_bridge",
+)
 INSTALL_TIMEOUT = 75 * 60
 BACKUP_TIMEOUT = 15 * 60
 
@@ -411,11 +429,17 @@ def run_kubectl(*args: str, stdin: bytes | None = None) -> subprocess.CompletedP
 
 
 class Phases:
-    """Each phase's seconds since the previous one, for the phase lines and the final line's summary."""
+    """Each phase's seconds since the previous one, for the phase lines and the final line's summary, and the step the
+    run is in, which the code of an error no check names carries (unexpected_code)."""
 
     def __init__(self) -> None:
         self.started = self.last = time.monotonic()
         self.seconds: dict[str, int] = {}
+        self.step = STEPS[0]
+
+    def enter(self, step: str) -> None:
+        require(step in STEPS, "DRILL_STEP_UNKNOWN")
+        self.step = step
 
     def log(self, name: str, value: dict) -> None:
         now = time.monotonic()
@@ -424,15 +448,22 @@ class Phases:
         log({"phase": name, **value, "seconds": self.seconds[name]})
 
 
-def drill(work: Path, source_bundle: Path) -> dict:
+def unexpected_code(step: str) -> str:
+    """The code of an error no check names, raised in `step`: DRILL_<STEP>_FAILED."""
+    return f"DRILL_{step.upper()}_FAILED"
+
+
+def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     require(os.geteuid() == 0, "ROOT_REQUIRED")
-    phases = Phases()
+    phases.enter("inputs")
     expected = json.loads((work / "expected.json").read_text())
     images = json.loads((work / "images.json").read_text())
     settings = json.loads((work / "credentials.json").read_text())["newsletter_env"]
     address, _port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
     # One CA for the run: the Router's and the fake Storage's certificates for the node address.
+    phases.enter("certificates")
     paths = fake_router.certificates(work / "router", address)
+    phases.enter("bundle")
     bundle = work / "bundle"
     manifest = patch_bundle(source_bundle, bundle, "https://" + address, paths["ca"].read_text())
     references = {service: item["reference"] for service, item in images.items()}
@@ -440,10 +471,12 @@ def drill(work: Path, source_bundle: Path) -> dict:
         {service: manifest["images"].get(service) for service in references} == references,
         "BUNDLE_IMAGES_NOT_THE_LAYOUTS",
     )
+    phases.enter("host")
     credentials = work / "credentials.root.json"
     shutil.copyfile(work / "credentials.json", credentials)
     credentials.chmod(0o600)
     prepare_host(list(references.values()))
+    phases.enter("stand_ins")
     storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
     pulls: dict[str, int] = {}
     layouts = registry.Layouts({item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()})
@@ -456,6 +489,7 @@ def drill(work: Path, source_bundle: Path) -> dict:
     ]
     namespace = manifest["profile"]["namespace"]
     try:
+        phases.enter("install")
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "complete_held", "INSTALL_FAILED")
         require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
@@ -464,15 +498,21 @@ def drill(work: Path, source_bundle: Path) -> dict:
             "installed",
             {"restore": "restored", "pulls": pulls, "storage": dict(storage.counts), "router": dict(router.counts)},
         )
+        phases.enter("restored_rows")
         restored_rows(Path(manifest["profile"]["state_root"]), expected)
         phases.log("restored_rows", {"rows": expected["rows"]})
+        phases.enter("backup_round_trip")
         phases.log("backup_round_trip", backup_round_trip(storage, namespace, expected))
+        phases.enter("admission")
         image = manifest["images"]["platform"]
         phases.log("admission", admission_drill.run(run_kubectl, bundle, namespace, image, runtime["items"]))
+        phases.enter("reinstall")
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
         phases.log("reinstall", {"bootstrap": "already_initialized"})
+        phases.enter("pre_ab_converge")
         phases.log("pre_ab_converge", converge_drill(bundle))
+        phases.enter("connector_upgrade_bridge")
         phases.log("connector_upgrade_bridge", connector_bridge.drill(bundle, DROP_IN))
     except BaseException:
         diagnostics(namespace)
@@ -497,8 +537,9 @@ def main() -> int:
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--bundle", type=Path, required=True)
     args = parser.parse_args()
+    phases = Phases()
     try:
-        log(drill(args.work, args.bundle))
+        log(drill(args.work, args.bundle, phases))
     except (
         DrillError,
         pre_ab_host.ConvergeDrillError,
@@ -507,8 +548,9 @@ def main() -> int:
     ) as error:
         log({"status": "failed", "code": str(error)})
         return 1
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        log({"status": "failed", "code": "DRILL_INPUT_OR_HOST_INVALID"})
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        # The step it broke and the error's type; never its message, which may carry paths and values.
+        log({"status": "failed", "code": unexpected_code(phases.step), "error": type(error).__name__})
         return 1
     return 0
 

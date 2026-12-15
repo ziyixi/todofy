@@ -295,6 +295,28 @@ class DrillTests(unittest.TestCase):
             urllib.request.urlopen(origin + fake_router.PATH, context=ssl.create_default_context(), timeout=10)
         self.assertEqual((paths["key"].stat().st_mode & 0o777), 0o600)
 
+    def test_an_error_no_check_names_reports_the_step_it_broke_and_its_type_only(self):
+        self.assertEqual(clean_host.unexpected_code("inputs"), "DRILL_INPUTS_FAILED")
+        self.assertEqual(len(set(clean_host.STEPS)), len(clean_host.STEPS))
+        for step in clean_host.STEPS:
+            self.assertRegex(clean_host.unexpected_code(step), r"^DRILL_[A-Z_]+_FAILED$")
+        # A run whose inputs are missing: the first step's code and the error's type, never its message (a path).
+        missing = self.base / "no-such-work"
+        output = io.StringIO()
+        argv = ["clean_host.py", "--work", str(missing), "--bundle", str(missing)]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(os, "geteuid", return_value=0),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(clean_host.main(), 1)
+        last = json.loads(output.getvalue().splitlines()[-1])
+        failed = {"event": "clean_host_drill", "status": "failed", "code": "DRILL_INPUTS_FAILED"}
+        self.assertEqual(last, {**failed, "error": "FileNotFoundError"})
+        self.assertNotIn("no-such-work", output.getvalue())
+        with self.assertRaises(clean_host.DrillError):
+            clean_host.Phases().enter("elsewhere")
+
     def test_the_drill_bundle_still_loads_and_only_its_cronjobs_trust_and_storage_origin_change(self):
         source = self.base / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, source)
