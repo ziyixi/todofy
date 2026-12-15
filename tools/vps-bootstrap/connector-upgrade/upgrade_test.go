@@ -49,6 +49,8 @@ type host struct {
 	statuses []string
 	clock    *testClock
 	confirm  bool
+	// What each slot's process runs: the binary its unit found when it last started.
+	running map[string][]byte
 }
 
 type unitState struct{ enabled, active bool }
@@ -58,9 +60,16 @@ func (h *host) Run(verb, unit string) error {
 	state := h.unit(unit)
 	switch verb {
 	case "start":
+		if !state.active {
+			h.started(unit)
+		}
+		state.active = true
+	case "restart":
+		h.started(unit)
 		state.active = true
 	case "stop":
 		state.active = false
+		delete(h.running, slotOf(unit))
 	case "enable":
 		state.enabled = true
 	case "disable":
@@ -70,6 +79,16 @@ func (h *host) Run(verb, unit string) error {
 }
 
 func (h *host) Active(unit string) bool { return h.unit(unit).active }
+
+// started is a slot's process starting: it runs the slot's binary as the file is now.
+func (h *host) started(unit string) {
+	content, _ := os.ReadFile(filepath.Join(h.base, "slots", slotOf(unit), "cloudflared"))
+	h.running[slotOf(unit)] = content
+}
+
+func slotOf(unit string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(unit, "cloudflared-platform@"), ".service")
+}
 
 func (h *host) unit(name string) *unitState {
 	if h.units[name] == nil {
@@ -86,7 +105,10 @@ func (h *host) Get(url string) (int, string) {
 	if strings.HasSuffix(url, "/ready") {
 		return 200, ""
 	}
-	content, _ := os.ReadFile(filepath.Join(h.base, "slots", slot, "cloudflared"))
+	content, ok := h.running[slot]
+	if !ok {
+		content, _ = os.ReadFile(filepath.Join(h.base, "slots", slot, "cloudflared"))
+	}
 	if h.weak[string(content)] {
 		return 200, "cloudflared_tunnel_ha_connections 1\n"
 	}
@@ -120,6 +142,7 @@ func newHost(t *testing.T) *host {
 		builds:  map[string][]byte{},
 		clock:   &testClock{},
 		confirm: true,
+		running: map[string][]byte{},
 	}
 	for _, dir := range []string{"slots/a", "slots/b"} {
 		h.mkdir(filepath.Join(h.base, dir))
@@ -173,6 +196,7 @@ func (h *host) installed(slot, version string) {
 	h.write(filepath.Join(h.base, "active-slot"), []byte(slot+"\n"), 0o644)
 	h.write(filepath.Join(h.control, "state", "committed.json"), Encode(History{}.With(h.build(version))), 0o600)
 	*h.unit(SlotUnit(slot)) = unitState{enabled: true, active: true}
+	h.running[slot] = build(version)
 }
 
 func (h *host) build(version string) Build {
@@ -277,7 +301,7 @@ func TestConfirmedUpgradeCommitsAndKeepsThePreviousBuild(t *testing.T) {
 	}
 	// New connection first: b passed the gate while a ran, a stopped before the confirmation, b enabled after it.
 	want := []string{
-		"start cloudflared-platform@b.service",
+		"restart cloudflared-platform@b.service",
 		"stop cloudflared-platform@a.service",
 		"enable cloudflared-platform@b.service",
 		"disable cloudflared-platform@a.service",
@@ -449,6 +473,57 @@ func TestANewerRequestEndsTheWaitForConfirmation(t *testing.T) {
 		t.Fatalf("superseded %+v", status)
 	}
 	h.assertState(t, "a", nil)
+}
+
+func TestATargetSlotLeftRunningNeverAnswersTheGateForTheNewBuild(t *testing.T) {
+	h := newHost(t)
+	h.installed("a", "2026.8.2")
+	// Slot b still runs a healthy earlier build (a put-back whose stop failed); the requested build fails the gate.
+	h.write(filepath.Join(h.base, "slots", "b", "cloudflared"), build("2026.7.1"), 0o755)
+	h.Run("start", SlotUnit("b"))
+	h.calls = nil
+	h.weak[string(build("2026.9.1"))] = true
+	h.request("2026.9.1", "")
+	status := h.run()
+	if status.State != StateRolledBack || status.Code != "HEALTH_INSUFFICIENT_CONNECTIONS" || status.Attempts != 1 {
+		t.Fatalf("the gate saw slot b's earlier process: %+v", status)
+	}
+	if h.calls[0] != "stop cloudflared-platform@b.service" || h.calls[1] != "restart cloudflared-platform@b.service" {
+		t.Fatalf("calls %q", h.calls)
+	}
+	h.assertState(t, "a", map[string]unitState{
+		SlotUnit("a"): {enabled: true, active: true},
+		SlotUnit("b"): {enabled: false, active: false},
+	})
+	if h.slot("b") != string(build("2026.7.1")) {
+		t.Fatalf("slot b %q", h.slot("b"))
+	}
+	// A good build in a slot that ran before is committed only as the process that serves it.
+	h.Run("start", SlotUnit("b"))
+	h.request("2026.10.1", "6f9a7c3e-2b1d-5e8f-9a4b-000000000002")
+	if status := h.run(); status.State != StateCommitted || string(h.running["b"]) != string(build("2026.10.1")) {
+		t.Fatalf("committed %+v, slot b runs %q", status, h.running["b"])
+	}
+}
+
+func TestATargetSlotRunningAloneIsRefusedUntouched(t *testing.T) {
+	h := newHost(t)
+	h.installed("a", "2026.8.2")
+	// The marker names slot a, but only slot b runs: stopping b would leave no connector.
+	h.write(filepath.Join(h.base, "slots", "b", "cloudflared"), build("2026.7.1"), 0o755)
+	h.Run("stop", SlotUnit("a"))
+	h.Run("start", SlotUnit("b"))
+	h.calls = nil
+	h.request("2026.9.1", "")
+	if status := h.run(); status.State != StateFailed || status.Code != "TARGET_SLOT_RUNNING" {
+		t.Fatalf("status %+v", status)
+	}
+	if len(h.calls) != 0 || len(h.fetched) != 0 || !h.Active(SlotUnit("b")) || h.slot("b") != string(build("2026.7.1")) {
+		t.Fatalf("the host changed: calls %q, fetched %q", h.calls, h.fetched)
+	}
+	if state, err := loadState(filepath.Join(h.control, "state", "run.json")); err != nil || state.Pending != nil {
+		t.Fatalf("state %+v %v", state, err)
+	}
 }
 
 func TestAnInterruptedRunIsUndoneOrFinishedFirst(t *testing.T) {

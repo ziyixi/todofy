@@ -129,6 +129,9 @@ func (u *Upgrader) admit(state *runState, history History, build Build) string {
 
 func (u *Upgrader) upgrade(state *runState, request Request, status Status) Status {
 	run := pendingRun{Phase: PhaseStaging, Previous: status.ActiveSlot, Request: request, Target: other(status.ActiveSlot)}
+	if code := u.vacate(run); code != "" {
+		return final(status, StateFailed, code)
+	}
 	if !u.progress(state, &run, status, "") {
 		return final(status, StateFailed, "STATE_WRITE_FAILED")
 	}
@@ -139,7 +142,8 @@ func (u *Upgrader) upgrade(state *runState, request Request, status Status) Stat
 	}
 	run.Phase = PhaseGating
 	u.progress(state, &run, status, "")
-	_ = u.Units.Run("start", SlotUnit(run.Target))
+	// A restart, so only a process running the staged binary can answer the gate.
+	_ = u.Units.Run("restart", SlotUnit(run.Target))
 	if ok, reason := u.gate().Wait(run.Target); !ok {
 		u.putBack(run)
 		state.Pending = nil
@@ -169,6 +173,25 @@ func (u *Upgrader) upgrade(state *runState, request Request, status Status) Stat
 	status.ActiveSlot = run.Target
 	status.CommittedVersion, status.CommittedSHA256 = request.Version, request.SHA256
 	return final(status, StateCommitted, "SWITCHED")
+}
+
+// vacate makes sure the target slot runs nothing before its binary is replaced: a unit left running there (a put-back
+// whose stop failed, a reboot between a commit's steps, a hand start) would answer the health gate with the process
+// it already ran, and the commit would record a build that does not serve. It is stopped only while the active slot
+// runs too; alone it is the connector that serves, and the run is refused (the owner's converge settles the host).
+func (u *Upgrader) vacate(run pendingRun) string {
+	target := SlotUnit(run.Target)
+	if !u.Units.Active(target) {
+		return ""
+	}
+	if !u.Units.Active(SlotUnit(run.Previous)) {
+		return "TARGET_SLOT_RUNNING"
+	}
+	_ = u.Units.Run("stop", target)
+	if u.Units.Active(target) {
+		return "TARGET_SLOT_RUNNING"
+	}
+	return ""
 }
 
 // recover finishes or undoes a run that was cut off (a reboot, the unit's timeout): a confirmed one that was

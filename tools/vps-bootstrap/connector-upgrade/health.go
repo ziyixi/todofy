@@ -36,7 +36,7 @@ func ParseHAConnections(metrics string) int {
 
 // Units is systemd as the helper uses it.
 type Units interface {
-	// Run runs one `systemctl` verb (start, stop, enable, disable) on a unit.
+	// Run runs one `systemctl` verb (start, restart, stop, enable, disable) on a unit.
 	Run(verb, unit string) error
 	// Active reports a unit `active`, `activating` or `reloading`.
 	Active(unit string) bool
