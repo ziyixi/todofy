@@ -305,8 +305,10 @@ package-vps packs the bundle into one tar ([bundle_tar.py](host-bundle/bundle_ta
 as the tag `vps-bundle-<sha>` of the platform package ([bundle_image.py](host-bundle/bundle_image.py)), and
 [vps-host.yml](../../.github/workflows/vps-host.yml) signs the commit's intent
 ([host_intent.py](host-bundle/host_intent.py)) and reads it back with the published bundle's own `host-agent verify`
-([host_verify.py](host-bundle/host_verify.py)). Nothing carries that intent to a host yet: later changes add the
-daemon's messenger, the arm Job and the converge step of the release.
+([host_verify.py](host-bundle/host_verify.py)). After each platform release, Deploy's `VPS host converge` job checks
+that intent again and hands it to the release daemon, whose messenger carries it to the agent, and follows the attempt
+([CI/CD](../../docs/ci-cd.md#host-converge)); `vps-host-converge.yml` asks again for the stored intent. Until the
+`host-arm` Job arms a host, root answers `UNARMED` and the job prints `HOST_UNARMED`.
 
 ## Checks
 

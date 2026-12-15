@@ -197,8 +197,12 @@ children; children kubelet made would be refused (`CONVERGE_HOST_CONVERGE_LAYOUT
 keeps the parent even when it made it, so a pod that mounted it during the run never holds a removed directory. The
 admission policy lists the parent alone.
 
-A daemon from before these methods answers their routes `NOT_FOUND` and `view=host` `INVALID_ARGUMENT`; callers read
-either as not supported. `tests/deployment/test_host_converge.py` covers every acceptance rule, the hold and its
+GitHub calls them from two places ([CI/CD](../../../../docs/ci-cd.md#host-converge)): Deploy's `VPS host converge`
+job stores the intent CI signed for the platform release's commit with that release's images, then starts one attempt
+and polls the host view every 10 s; the converge-only dispatch (`vps-host-converge.yml`) starts one against the stored
+intent. Deploy's release client waits out `HOST_CONVERGE_IN_PROGRESS` within its window, and the reconcile reads the host
+view only to report it. A daemon from before these methods answers their routes `NOT_FOUND` and `view=host`
+`INVALID_ARGUMENT`; callers read either (and `UNIMPLEMENTED`) as not supported. `tests/deployment/test_host_converge.py` covers every acceptance rule, the hold and its
 deadlines, the drain, the files and the view against the contract's fixtures, and the bundle fetch against a
 synthetic registry; the clean-host drill covers the mounts on a real node (`tools/vps-bootstrap/drill/daemon_host.py`).
 Neither sends an accepted attempt to a real agent.
