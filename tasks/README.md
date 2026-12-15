@@ -31,7 +31,7 @@ Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需�
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
 计时动画不轮询服务器。Watch 用 create-only TaskInbox（只接受有绑定的来源 `watch` 和 `private-app`）；私人 MCP 用声明的 TasksApi 权限。
 
-正常发布只走 main Actions（分支通过 `CI gate`，main 代码树与之相同），保留现有依赖顺序、迁移和生产对账。测试使用合成数据，覆盖真实
+正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），保留现有依赖顺序、迁移和生产对账。测试使用合成数据，覆盖真实
 D1、请求重放、编辑、循环、父子关系、拖动、计时和浏览器界面；不操作原 Todoist 账户。
 
 - [设计和界面](docs/design.md)、[批准的视觉基准](design-qa.md)、[协作规则](AGENTS.md)
