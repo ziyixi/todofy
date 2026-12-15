@@ -14,8 +14,8 @@ Area: reconcile, infra, ci
   选源之后的步骤（含 Model Router 的连接检查）全部跳过。三者都以 `success` 结束，与 `context` 在任何锁之前遇到更新
   `main` 的做法一致。
 - `Require resolved infrastructure drift` 只在 `superseded=true`、基础设施任务成功且没有任何状态时放行；比对到的
-  `needs_manual` 与 `repairable` 照旧失败，任务失败、`main` 回答不是完整提交 SHA 也照旧失败。`Require the private
-  lane result` 不读这个标志，仍对仍成立的 lane 失败报红。
+  `needs_manual` 与 `repairable` 照旧失败，任务失败、`main` 回答不是完整提交 SHA 也照旧失败。
+  `Require the private lane result` 不读这个标志，仍对仍成立的 lane 失败报红。
 - owner 派发的 VPS `resume` 与 Worker `record` 在 `main` 已前进时仍失败（`RECONCILE_MAIN_CHANGED`），由 owner 在
   `main` 上重新派发。发布路径不变：CI、lane 与配方检查不传 `expected_main_sha`，release 不会部署一个已被取代的源。
 - 基础设施摘要（`infra_state.py reconcile`）对不自动修复的计划逐地址列出固定原因码，地址与计划地址表同样脱敏
