@@ -43,7 +43,8 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
 ## 剩下的 PR
 
 2. **platform 命名空间的 admission policy。** 加固 platform 命名空间。
-3. **合同 `host-converge-v1` 与 Go 主机 agent。** agent 只在核对过 GitHub OIDC 意图令牌之后运行一次收敛或 `--rollback`。
+3. **合同 `host-converge-v1` 与 Go 主机 agent。**（进行中：分支 `claude/project-thread-299qaa-host-agent`，进展见
+   `handoff/host-agent-contract.md`。）agent 只在核对过 GitHub OIDC 意图令牌之后运行一次收敛或 `--rollback`。
    令牌的 audience 是规范意图 `{schema_version, epoch, repository_id, source_sha, sequence, bundle_sha256, bundle_bytes}`
    的 SHA-256；合同写明令牌只由新的可复用工作流 `vps-host.yml` 里的 `intent` job 签发，该 job 在 `production` 环境中运行，
    由 `ci.yml` 在 main 上调用。合同带规范字节的 fixture，Go 与 Python 两侧读同一份。

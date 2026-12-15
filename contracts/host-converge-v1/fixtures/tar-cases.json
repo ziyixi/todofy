@@ -1,0 +1,694 @@
+{
+  "description": "Bundle tars, described so every implementation builds the same entries. Start from base_entries; remove drops entries by name, replace swaps an entry of the same name in place, add appends entries, add_first puts entries before all others, add_many appends count regular files named prefix + index. Then bundle/manifest.json is appended (unless manifest.omit): manifest.raw is its exact body; otherwise it is the canonical JSON of {files, images: {}, profile: {}, schema_version: 1, source_sha} where files maps every regular file's path below bundle/ (but the manifest) to its SHA-256, then manifest.drop removes paths, manifest.add sets paths, manifest.set sets top-level keys. truncate_bytes cuts that many bytes from the end of the finished tar. type: file (mode default 0644), dir (mode default 0755), symlink, hardlink, char, block, fifo, pax_global (a global extended header with records). Each tar is checked against intent.json's epoch, sequence and source_sha (its own size and digest), with an installed production policy of epoch 1. want.target is T for an accepted tar.",
+  "intent": {
+    "schema_version": 1,
+    "epoch": 1,
+    "repository_id": "123456789",
+    "source_sha": "45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b",
+    "sequence": 4242,
+    "bundle_sha256": "1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121",
+    "bundle_bytes": 1048576
+  },
+  "base_entries": [
+    {
+      "name": "bundle/",
+      "type": "dir"
+    },
+    {
+      "name": "bundle/installer/",
+      "type": "dir"
+    },
+    {
+      "name": "bundle/units/",
+      "type": "dir"
+    },
+    {
+      "name": "bundle/installer/connector-upgrade",
+      "type": "file",
+      "mode": 493,
+      "body": "synthetic installer/connector-upgrade\n"
+    },
+    {
+      "name": "bundle/installer/converge.py",
+      "type": "file",
+      "mode": 420,
+      "body": "# synthetic converge\n"
+    },
+    {
+      "name": "bundle/installer/host-agent",
+      "type": "file",
+      "mode": 493,
+      "body": "synthetic installer/host-agent\n"
+    },
+    {
+      "name": "bundle/runtime.json",
+      "type": "file",
+      "mode": 420,
+      "body": "{}\n"
+    },
+    {
+      "name": "bundle/sequence.json",
+      "type": "file",
+      "mode": 420,
+      "body": "{\"epoch\":1,\"protocol\":\"host-converge-v1\",\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}\n"
+    },
+    {
+      "name": "bundle/trust-policy.json",
+      "type": "file",
+      "mode": 420,
+      "body": "{\"environment\":\"production\",\"epoch\":1,\"event_names\":[\"push\",\"workflow_dispatch\"],\"issuer\":\"https://token.actions.githubusercontent.com\",\"job_workflow_ref\":\"example-owner/example-repo/.github/workflows/vps-host.yml@refs/heads/main\",\"jwks_url\":\"https://token.actions.githubusercontent.com/.well-known/jwks\",\"kind\":\"production\",\"max_iat_ahead_seconds\":300,\"protocol\":\"host-converge-v1\",\"ref\":\"refs/heads/main\",\"ref_type\":\"branch\",\"repository\":\"example-owner/example-repo\",\"repository_id\":\"123456789\",\"runner_environment\":\"github-hosted\",\"schema_version\":1,\"workflow_ref\":\"example-owner/example-repo/.github/workflows/ci.yml@refs/heads/main\"}\n"
+    },
+    {
+      "name": "bundle/units/cloudflared-platform-upgrade.path",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/cloudflared-platform-upgrade.path\n"
+    },
+    {
+      "name": "bundle/units/cloudflared-platform-upgrade.service",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/cloudflared-platform-upgrade.service\n"
+    },
+    {
+      "name": "bundle/units/cloudflared-platform@.service",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/cloudflared-platform@.service\n"
+    },
+    {
+      "name": "bundle/units/host-converge-recover.service",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/host-converge-recover.service\n"
+    },
+    {
+      "name": "bundle/units/host-converge.path",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/host-converge.path\n"
+    },
+    {
+      "name": "bundle/units/host-converge.service",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/host-converge.service\n"
+    },
+    {
+      "name": "bundle/units/k3s-config.yaml",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/k3s-config.yaml\n"
+    },
+    {
+      "name": "bundle/units/k3s.service",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/k3s.service\n"
+    },
+    {
+      "name": "bundle/units/personal-cloud-systemd-observer-v1",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic units/personal-cloud-systemd-observer-v1\n"
+    },
+    {
+      "name": "bundle/versions.json",
+      "type": "file",
+      "mode": 420,
+      "body": "synthetic versions.json\n"
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid",
+      "want": {
+        "code": "",
+        "detail": "",
+        "target": "cb9c8058b6d9db8c52d1fac220194edab9037b7a9839b182ee4c08a6d99b88d7"
+      }
+    },
+    {
+      "name": "valid_without_directory_entries",
+      "remove": [
+        "bundle/",
+        "bundle/installer/",
+        "bundle/units/"
+      ],
+      "want": {
+        "code": "",
+        "detail": "",
+        "target": "cb9c8058b6d9db8c52d1fac220194edab9037b7a9839b182ee4c08a6d99b88d7"
+      }
+    },
+    {
+      "name": "symlink",
+      "add": [
+        {
+          "name": "bundle/installer/link",
+          "type": "symlink",
+          "linkname": "/etc/shadow"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "hard_link",
+      "add": [
+        {
+          "name": "bundle/installer/link",
+          "type": "hardlink",
+          "linkname": "bundle/runtime.json"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "char_device",
+      "add": [
+        {
+          "name": "bundle/installer/dev",
+          "type": "char"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "block_device",
+      "add": [
+        {
+          "name": "bundle/installer/dev",
+          "type": "block"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "fifo",
+      "add": [
+        {
+          "name": "bundle/installer/fifo",
+          "type": "fifo"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "pax_global_header",
+      "add_first": [
+        {
+          "name": "pax_global_header",
+          "type": "pax_global",
+          "records": {
+            "comment": "x"
+          }
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_type"
+      }
+    },
+    {
+      "name": "absolute_path",
+      "add": [
+        {
+          "name": "/bundle/extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "dot_dot",
+      "add": [
+        {
+          "name": "bundle/../extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "dot_component",
+      "add": [
+        {
+          "name": "bundle/./extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "dot_slash_prefix",
+      "add": [
+        {
+          "name": "./bundle/extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "empty_component",
+      "add": [
+        {
+          "name": "bundle//extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "outside_prefix",
+      "add": [
+        {
+          "name": "other/extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "prefix_as_file",
+      "remove": [
+        "bundle/"
+      ],
+      "add_first": [
+        {
+          "name": "bundle",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "backslash",
+      "add": [
+        {
+          "name": "bundle/a\\b",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "control_character",
+      "add": [
+        {
+          "name": "bundle/a\u0001b",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "seventeen_components",
+      "add": [
+        {
+          "name": "bundle/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "name_over_255_bytes",
+      "add": [
+        {
+          "name": "bundle/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_path"
+      }
+    },
+    {
+      "name": "duplicate_file",
+      "add": [
+        {
+          "name": "bundle/runtime.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_duplicate"
+      }
+    },
+    {
+      "name": "duplicate_directory",
+      "add": [
+        {
+          "name": "bundle/units/",
+          "type": "dir"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_duplicate"
+      }
+    },
+    {
+      "name": "setuid_file",
+      "replace": [
+        {
+          "name": "bundle/installer/host-agent",
+          "type": "file",
+          "mode": 2541,
+          "body": "synthetic installer/host-agent\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_mode"
+      }
+    },
+    {
+      "name": "sticky_directory",
+      "replace": [
+        {
+          "name": "bundle/units/",
+          "type": "dir",
+          "mode": 1005
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_mode"
+      }
+    },
+    {
+      "name": "unlisted_file",
+      "add": [
+        {
+          "name": "bundle/extra",
+          "type": "file",
+          "body": "x"
+        }
+      ],
+      "manifest": {
+        "drop": [
+          "extra"
+        ]
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_unlisted"
+      }
+    },
+    {
+      "name": "listed_file_missing",
+      "manifest": {
+        "add": {
+          "installer/absent.py": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_missing"
+      }
+    },
+    {
+      "name": "digest_mismatch",
+      "manifest": {
+        "add": {
+          "runtime.json": "7e4fa2eb8c7ac089739d5defc4489fad68a100d92082ca35c6b40a4524821f87"
+        }
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_digest"
+      }
+    },
+    {
+      "name": "empty_unlisted_directory",
+      "add": [
+        {
+          "name": "bundle/extra/",
+          "type": "dir"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_unlisted"
+      }
+    },
+    {
+      "name": "manifest_missing",
+      "manifest": {
+        "omit": true
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "manifest_missing"
+      }
+    },
+    {
+      "name": "manifest_not_json",
+      "manifest": {
+        "raw": "not json"
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "manifest_invalid"
+      }
+    },
+    {
+      "name": "manifest_schema_2",
+      "manifest": {
+        "set": {
+          "schema_version": 2
+        }
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "manifest_invalid"
+      }
+    },
+    {
+      "name": "manifest_files_not_object",
+      "manifest": {
+        "set": {
+          "files": []
+        }
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "manifest_invalid"
+      }
+    },
+    {
+      "name": "manifest_source_other",
+      "manifest": {
+        "set": {
+          "source_sha": "9d0c4a1f6e2b8c7d5a3f1e0b9c8d7a6f5e4d3c2b"
+        }
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "manifest_source_sha"
+      }
+    },
+    {
+      "name": "sequence_missing",
+      "remove": [
+        "bundle/sequence.json"
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "sequence_invalid"
+      }
+    },
+    {
+      "name": "sequence_other",
+      "replace": [
+        {
+          "name": "bundle/sequence.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"epoch\":1,\"protocol\":\"host-converge-v1\",\"sequence\":4241,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "sequence_mismatch"
+      }
+    },
+    {
+      "name": "sequence_other_source",
+      "replace": [
+        {
+          "name": "bundle/sequence.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"epoch\":1,\"protocol\":\"host-converge-v1\",\"sequence\":4242,\"source_sha\":\"9d0c4a1f6e2b8c7d5a3f1e0b9c8d7a6f5e4d3c2b\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "sequence_mismatch"
+      }
+    },
+    {
+      "name": "sequence_extra_key",
+      "replace": [
+        {
+          "name": "bundle/sequence.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"epoch\":1,\"note\":\"x\",\"protocol\":\"host-converge-v1\",\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "sequence_invalid"
+      }
+    },
+    {
+      "name": "policy_missing",
+      "remove": [
+        "bundle/trust-policy.json"
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "policy_invalid"
+      }
+    },
+    {
+      "name": "policy_invalid",
+      "replace": [
+        {
+          "name": "bundle/trust-policy.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"environment\":\"production\",\"epoch\":0,\"event_names\":[\"push\",\"workflow_dispatch\"],\"issuer\":\"https://token.actions.githubusercontent.com\",\"job_workflow_ref\":\"example-owner/example-repo/.github/workflows/vps-host.yml@refs/heads/main\",\"jwks_url\":\"https://token.actions.githubusercontent.com/.well-known/jwks\",\"kind\":\"production\",\"max_iat_ahead_seconds\":300,\"protocol\":\"host-converge-v1\",\"ref\":\"refs/heads/main\",\"ref_type\":\"branch\",\"repository\":\"example-owner/example-repo\",\"repository_id\":\"123456789\",\"runner_environment\":\"github-hosted\",\"schema_version\":1,\"workflow_ref\":\"example-owner/example-repo/.github/workflows/ci.yml@refs/heads/main\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "policy_invalid"
+      }
+    },
+    {
+      "name": "policy_drill_kind",
+      "replace": [
+        {
+          "name": "bundle/trust-policy.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"environment\":\"\",\"epoch\":1,\"event_names\":[\"push\",\"schedule\",\"workflow_dispatch\"],\"issuer\":\"https://token.actions.githubusercontent.com\",\"job_workflow_ref\":\"example-owner/example-repo/.github/workflows/vps-drill.yml@refs/heads/drill-example\",\"jwks_url\":\"https://token.actions.githubusercontent.com/.well-known/jwks\",\"kind\":\"drill\",\"max_iat_ahead_seconds\":300,\"protocol\":\"host-converge-v1\",\"ref\":\"refs/heads/drill-example\",\"ref_type\":\"branch\",\"repository\":\"example-owner/example-repo\",\"repository_id\":\"123456789\",\"runner_environment\":\"github-hosted\",\"schema_version\":1,\"workflow_ref\":\"example-owner/example-repo/.github/workflows/vps-drill.yml@refs/heads/drill-example\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "policy_kind"
+      }
+    },
+    {
+      "name": "policy_other_epoch",
+      "replace": [
+        {
+          "name": "bundle/trust-policy.json",
+          "type": "file",
+          "mode": 420,
+          "body": "{\"environment\":\"production\",\"epoch\":2,\"event_names\":[\"push\",\"workflow_dispatch\"],\"issuer\":\"https://token.actions.githubusercontent.com\",\"job_workflow_ref\":\"example-owner/example-repo/.github/workflows/vps-host.yml@refs/heads/main\",\"jwks_url\":\"https://token.actions.githubusercontent.com/.well-known/jwks\",\"kind\":\"production\",\"max_iat_ahead_seconds\":300,\"protocol\":\"host-converge-v1\",\"ref\":\"refs/heads/main\",\"ref_type\":\"branch\",\"repository\":\"example-owner/example-repo\",\"repository_id\":\"123456789\",\"runner_environment\":\"github-hosted\",\"schema_version\":1,\"workflow_ref\":\"example-owner/example-repo/.github/workflows/ci.yml@refs/heads/main\"}\n"
+        }
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "policy_epoch"
+      }
+    },
+    {
+      "name": "target_component_missing",
+      "remove": [
+        "bundle/units/k3s.service"
+      ],
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "target_component_missing"
+      }
+    },
+    {
+      "name": "too_many_entries",
+      "add_many": {
+        "prefix": "bundle/many/f",
+        "count": 4080,
+        "body": ""
+      },
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "entry_count"
+      }
+    },
+    {
+      "name": "truncated",
+      "truncate_bytes": 700,
+      "want": {
+        "code": "BUNDLE_INVALID",
+        "detail": "tar_format"
+      }
+    }
+  ]
+}

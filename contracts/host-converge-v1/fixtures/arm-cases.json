@@ -1,0 +1,1441 @@
+{
+  "description": "The arm matrix. Each case's host overrides 'host' (files override per category). files: absent, accepted (a digest arm-baseline.json accepts) or the 64-hex digest of an unknown file. agent: absent, same (the image's bytes), lower or higher (installed.json at a lower or higher (epoch, sequence) than the image), or unknown:<digest> (other bytes, no record). lock: free, held, absent, invalid. marker: absent (first arm), present (armed), invalid. floors: the agent's, the armed marker's and the converge marker's (epoch, sequence), null when absent. runs: how often the arm runs (default 1; want is the last run's). want.writes: the steps that run, in order ('refusal' writes only status/arm-refusal.json; [] writes nothing). want.floor: the floor armed.json records. refused: sorted by category. A first arm needs one connector form: legacy_unit or slot_unit.",
+  "image": {
+    "epoch": 1,
+    "sequence": 4242,
+    "source_sha": "45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b"
+  },
+  "categories": {
+    "agent_binary": {
+      "path": "/usr/local/libexec/personal-cloud/host-agent",
+      "required": false,
+      "digest_public": true
+    },
+    "connector_copy": {
+      "path": "/usr/local/libexec/personal-cloud/cloudflared",
+      "required": true,
+      "digest_public": true
+    },
+    "k3s_binary": {
+      "path": "/usr/local/bin/k3s",
+      "required": true,
+      "digest_public": true
+    },
+    "k3s_config": {
+      "path": "/etc/rancher/k3s/config.yaml",
+      "required": true,
+      "digest_public": false
+    },
+    "k3s_unit": {
+      "path": "/etc/systemd/system/k3s.service",
+      "required": true,
+      "digest_public": true
+    },
+    "legacy_unit": {
+      "path": "/etc/systemd/system/cloudflared-platform.service",
+      "required": false,
+      "digest_public": true
+    },
+    "observer_profile": {
+      "path": "/etc/apparmor.d/personal-cloud-systemd-observer-v1",
+      "required": false,
+      "digest_public": true
+    },
+    "slot_unit": {
+      "path": "/etc/systemd/system/cloudflared-platform@.service",
+      "required": false,
+      "digest_public": true
+    },
+    "upgrade_path_unit": {
+      "path": "/etc/systemd/system/cloudflared-platform-upgrade.path",
+      "required": false,
+      "digest_public": true
+    },
+    "upgrade_service_unit": {
+      "path": "/etc/systemd/system/cloudflared-platform-upgrade.service",
+      "required": false,
+      "digest_public": true
+    }
+  },
+  "host": {
+    "marker": "absent",
+    "lock": "free",
+    "os": "ubuntu-24.04",
+    "node_name": "match",
+    "completion_marker": "valid",
+    "bootstrap_state": "valid",
+    "converge_state": false,
+    "config": "match",
+    "files": {
+      "connector_copy": "accepted",
+      "k3s_binary": "accepted",
+      "k3s_config": "accepted",
+      "k3s_unit": "accepted",
+      "legacy_unit": "accepted",
+      "observer_profile": "absent",
+      "slot_unit": "absent",
+      "upgrade_path_unit": "absent",
+      "upgrade_service_unit": "absent"
+    },
+    "agent": "absent",
+    "agent_state": "absent",
+    "lockout": "",
+    "budgets_spent": false,
+    "floors": {
+      "agent": null,
+      "armed": null,
+      "converge_marker": null
+    }
+  },
+  "cases": [
+    {
+      "name": "first_pre_ab_host",
+      "host": {},
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_ab_host",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_os_unsupported",
+      "host": {
+        "os": "ubuntu-22.04"
+      },
+      "want": {
+        "code": "ARM_OS_UNSUPPORTED",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_node_mismatch",
+      "host": {
+        "node_name": "mismatch"
+      },
+      "want": {
+        "code": "ARM_NODE_MISMATCH",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_completion_marker_invalid",
+      "host": {
+        "completion_marker": "invalid"
+      },
+      "want": {
+        "code": "ARM_COMPLETION_MARKER_INVALID",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_completion_marker_missing",
+      "host": {
+        "completion_marker": "missing"
+      },
+      "want": {
+        "code": "ARM_COMPLETION_MARKER_INVALID",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_bootstrap_state_invalid",
+      "host": {
+        "bootstrap_state": "invalid"
+      },
+      "want": {
+        "code": "ARM_BOOTSTRAP_STATE_INVALID",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_converge_state_present",
+      "host": {
+        "converge_state": true
+      },
+      "want": {
+        "code": "ARM_CONVERGE_STATE_PRESENT",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_config_mismatch",
+      "host": {
+        "config": "mismatch"
+      },
+      "want": {
+        "code": "ARM_CONFIG_MISMATCH",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_baseline_unknown_binary",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "c28ab3847ca5a750dd969fb1deb345a4325e5410288df51315db9a42ff06f18e",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "k3s_binary",
+            "sha256": "c28ab3847ca5a750dd969fb1deb345a4325e5410288df51315db9a42ff06f18e"
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_baseline_unknown_several",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "accepted",
+          "observer_profile": "4d6ffdad661343afc95f33819e3ff7d83a26d59eb1cef05f55be3c7f9f008b9e",
+          "slot_unit": "22cbcfd4b388cbeba61eb80d1a2152bdccf2e4be387119a86a73a1e0de4e4cb7",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "observer_profile",
+            "sha256": "4d6ffdad661343afc95f33819e3ff7d83a26d59eb1cef05f55be3c7f9f008b9e"
+          },
+          {
+            "category": "slot_unit",
+            "sha256": "22cbcfd4b388cbeba61eb80d1a2152bdccf2e4be387119a86a73a1e0de4e4cb7"
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_required_file_absent",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "absent",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "k3s_binary",
+            "sha256": ""
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_no_connector_unit",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "legacy_unit",
+            "sha256": ""
+          },
+          {
+            "category": "slot_unit",
+            "sha256": ""
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_k3s_unit_unknown",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "86f5c1c88c35231c4685727133d53bd2f9a1035defcedfd0b00527f46e21e677",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "k3s_unit",
+            "sha256": "86f5c1c88c35231c4685727133d53bd2f9a1035defcedfd0b00527f46e21e677"
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_k3s_config_unknown_digest_withheld",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "36e087e5127d6f5373f773845e62ba757ed6da765c1b4b2c1e2aebcbe730e945",
+          "k3s_unit": "accepted",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "k3s_config",
+            "sha256": ""
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_baseline_before_node_address",
+      "host": {
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "c28ab3847ca5a750dd969fb1deb345a4325e5410288df51315db9a42ff06f18e",
+          "k3s_config": "accepted",
+          "k3s_unit": "86f5c1c88c35231c4685727133d53bd2f9a1035defcedfd0b00527f46e21e677",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        }
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "k3s_binary",
+            "sha256": "c28ab3847ca5a750dd969fb1deb345a4325e5410288df51315db9a42ff06f18e"
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_agent_same",
+      "host": {
+        "agent": "same"
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_agent_recorded_lower",
+      "host": {
+        "agent": "lower"
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_agent_recorded_higher",
+      "host": {
+        "agent": "higher",
+        "floors": {
+          "agent": null,
+          "armed": {
+            "epoch": 1,
+            "sequence": 4300
+          },
+          "converge_marker": null
+        }
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4300
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_agent_unknown",
+      "host": {
+        "agent": "unknown:042b2c1e75c75b6b784f88dfd70ac794a495f80b081d08b48bb57df34ddb16da"
+      },
+      "want": {
+        "code": "ARM_BASELINE_UNKNOWN",
+        "mode": "first",
+        "writes": [
+          "refusal"
+        ],
+        "floor": null,
+        "refused": [
+          {
+            "category": "agent_binary",
+            "sha256": "042b2c1e75c75b6b784f88dfd70ac794a495f80b081d08b48bb57df34ddb16da"
+          }
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_lock_held",
+      "host": {
+        "lock": "held"
+      },
+      "want": {
+        "code": "ARM_HOST_BUSY",
+        "mode": "first",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_lock_absent",
+      "host": {
+        "lock": "absent"
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_lock_invalid",
+      "host": {
+        "lock": "invalid"
+      },
+      "want": {
+        "code": "ARM_HOST_LOCK_INVALID",
+        "mode": "first",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "first_floor_from_converge_marker",
+      "host": {
+        "floors": {
+          "agent": null,
+          "armed": null,
+          "converge_marker": {
+            "epoch": 1,
+            "sequence": 4400
+          }
+        }
+      },
+      "want": {
+        "code": "ARMED",
+        "mode": "first",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4400
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "marker_invalid",
+      "host": {
+        "marker": "invalid"
+      },
+      "want": {
+        "code": "ARM_HOST_STATE_INVALID",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_twice_is_the_same",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      },
+      "runs": 2
+    },
+    {
+      "name": "repair_skips_first_arm_checks",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "c28ab3847ca5a750dd969fb1deb345a4325e5410288df51315db9a42ff06f18e",
+          "k3s_config": "accepted",
+          "k3s_unit": "86f5c1c88c35231c4685727133d53bd2f9a1035defcedfd0b00527f46e21e677",
+          "legacy_unit": "accepted",
+          "observer_profile": "absent",
+          "slot_unit": "absent",
+          "upgrade_path_unit": "absent",
+          "upgrade_service_unit": "absent"
+        },
+        "os": "ubuntu-22.04",
+        "node_name": "mismatch",
+        "config": "mismatch"
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_never_downgrades",
+      "host": {
+        "marker": "present",
+        "agent": "higher",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4300
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4300
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_floor_never_lowers",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 2,
+            "sequence": 7
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 2,
+          "sequence": 7
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_floor_from_converge_marker",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": {
+            "epoch": 1,
+            "sequence": 4250
+          }
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        }
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4250
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_resets_budgets",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "budgets_spent": true
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_clears_rollback_incomplete",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lockout": "CONVERGE_ROLLBACK_INCOMPLETE",
+        "converge_state": true
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "start_recover",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": [
+          "CONVERGE_ROLLBACK_INCOMPLETE"
+        ]
+      }
+    },
+    {
+      "name": "repair_clears_stage_missing",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lockout": "STAGE_MISSING",
+        "converge_state": true
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "stage",
+          "reload",
+          "enable",
+          "start_path",
+          "start_recover",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": [
+          "STAGE_MISSING"
+        ]
+      }
+    },
+    {
+      "name": "repair_clears_host_state_invalid",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "invalid",
+        "floors": {
+          "agent": null,
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": {
+            "epoch": 1,
+            "sequence": 4260
+          }
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lockout": "HOST_STATE_INVALID"
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4260
+        },
+        "refused": [],
+        "cleared": [
+          "HOST_STATE_INVALID"
+        ]
+      }
+    },
+    {
+      "name": "repair_keeps_k3s_binary_lockout",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lockout": "CONVERGE_K3S_BINARY_REVIEW_REQUIRED"
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_starts_recovery_for_state",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "converge_state": true
+      },
+      "want": {
+        "code": "REARMED",
+        "mode": "repair",
+        "writes": [
+          "directories",
+          "lock",
+          "agent",
+          "policy",
+          "units",
+          "installed",
+          "armed",
+          "agent_state",
+          "reload",
+          "enable",
+          "start_path",
+          "start_recover",
+          "report",
+          "protocol"
+        ],
+        "floor": {
+          "epoch": 1,
+          "sequence": 4242
+        },
+        "refused": [],
+        "cleared": []
+      }
+    },
+    {
+      "name": "repair_lock_held",
+      "host": {
+        "marker": "present",
+        "agent": "same",
+        "agent_state": "valid",
+        "floors": {
+          "agent": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "armed": {
+            "epoch": 1,
+            "sequence": 4242
+          },
+          "converge_marker": null
+        },
+        "files": {
+          "connector_copy": "accepted",
+          "k3s_binary": "accepted",
+          "k3s_config": "accepted",
+          "k3s_unit": "accepted",
+          "legacy_unit": "absent",
+          "observer_profile": "accepted",
+          "slot_unit": "accepted",
+          "upgrade_path_unit": "accepted",
+          "upgrade_service_unit": "accepted"
+        },
+        "lock": "held"
+      },
+      "want": {
+        "code": "ARM_HOST_BUSY",
+        "mode": "repair",
+        "writes": [],
+        "floor": null,
+        "refused": [],
+        "cleared": []
+      }
+    }
+  ]
+}

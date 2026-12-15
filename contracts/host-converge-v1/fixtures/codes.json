@@ -1,0 +1,489 @@
+{
+  "description": "The closed code set. side: who answers it (root: the agent's status.json; daemon, github, arm, selftest, verify: their own outputs). stored: kept for replay. Classes: success, counted (spends T's budget), terminal (final for this intent), lockout (every later request answers HOST_REVIEW_REQUIRED), retryable (host unchanged, send again), rejected (the daemon's file is unusable; nothing names it), locked, host (root cannot run until an install, converge or arm puts it right), stalled (the daemon sends again only for a new intent or a new sign of life from root).",
+  "classes": [
+    "counted",
+    "host",
+    "locked",
+    "lockout",
+    "rejected",
+    "retryable",
+    "stalled",
+    "success",
+    "terminal"
+  ],
+  "states": [
+    "received",
+    "echoing",
+    "converging",
+    "confirming",
+    "converged",
+    "already_converged",
+    "rolled_back",
+    "refused",
+    "failed"
+  ],
+  "codes": [
+    {
+      "code": "AGENT_CONFIG_INVALID",
+      "class": "host",
+      "side": "root",
+      "state": "failed",
+      "stored": false
+    },
+    {
+      "code": "ALREADY_CONVERGED",
+      "class": "success",
+      "side": "root",
+      "state": "already_converged",
+      "stored": true
+    },
+    {
+      "code": "ARMED",
+      "class": "success",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_BASELINE_UNKNOWN",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_BOOTSTRAP_STATE_INVALID",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_BUNDLE_INVALID",
+      "class": "host",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_COMPLETION_MARKER_INVALID",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_CONFIG_MISMATCH",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_CONVERGE_STATE_PRESENT",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_HOST_BUSY",
+      "class": "retryable",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_HOST_LOCK_INVALID",
+      "class": "host",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_HOST_STATE_INVALID",
+      "class": "host",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_NODE_MISMATCH",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_OS_UNSUPPORTED",
+      "class": "terminal",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_SYSTEMD_UNAVAILABLE",
+      "class": "retryable",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "ARM_WRITE_FAILED",
+      "class": "host",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "BINARY_DOWNLOAD_FAILED",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "BUNDLE_INCOMPLETE",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "BUNDLE_INVALID",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "BUNDLE_ROLLBACK",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGED",
+      "class": "success",
+      "side": "root",
+      "state": "converged",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_CLUSTER_UNAVAILABLE",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_CONNECTOR_HISTORY_INVALID",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_HOST_CONFIGURATION_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_K3S_BINARY_REVIEW_REQUIRED",
+      "class": "lockout",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_REFUSED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_ROLLBACK_INCOMPLETE",
+      "class": "lockout",
+      "side": "root",
+      "state": "failed",
+      "stored": true
+    },
+    {
+      "code": "CONVERGE_UPGRADE_HELPER_RUNNING",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "HOST_AGENT_UNRESPONSIVE",
+      "class": "stalled",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "HOST_BUSY",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "HOST_CONVERGE_IN_PROGRESS",
+      "class": "retryable",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "HOST_CONVERGE_STALLED",
+      "class": "stalled",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "HOST_INTENT_UNSUPPORTED",
+      "class": "terminal",
+      "side": "github",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "HOST_LOCK_INVALID",
+      "class": "host",
+      "side": "root",
+      "state": "failed",
+      "stored": false
+    },
+    {
+      "code": "HOST_REVIEW_REQUIRED",
+      "class": "locked",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "HOST_STATE_INVALID",
+      "class": "lockout",
+      "side": "root",
+      "state": "failed",
+      "stored": true
+    },
+    {
+      "code": "INTENT_INVALID",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "INTENT_KEYS_UNAVAILABLE",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "INTENT_KEY_UNKNOWN",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "INTENT_NOT_CURRENT",
+      "class": "terminal",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "NEWSLETTER_ACTIVE",
+      "class": "retryable",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "POLICY_INVALID",
+      "class": "terminal",
+      "side": "verify",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "PRIVATE_LANE_BUSY",
+      "class": "retryable",
+      "side": "github",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "REARMED",
+      "class": "success",
+      "side": "arm",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "RELEASE_ACTIVE",
+      "class": "retryable",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "REQUEST_INVALID",
+      "class": "rejected",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "REQUEST_MISSING",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "REQUEST_TOO_LARGE",
+      "class": "rejected",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "REQUEST_UNSAFE",
+      "class": "rejected",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "ROLLED_BACK_HEALTH",
+      "class": "counted",
+      "side": "root",
+      "state": "rolled_back",
+      "stored": true
+    },
+    {
+      "code": "ROLLED_BACK_INTERRUPTED",
+      "class": "counted",
+      "side": "root",
+      "state": "rolled_back",
+      "stored": true
+    },
+    {
+      "code": "ROLLED_BACK_UNCONFIRMED",
+      "class": "counted",
+      "side": "root",
+      "state": "rolled_back",
+      "stored": true
+    },
+    {
+      "code": "SELFTEST_LAYOUT_INVALID",
+      "class": "terminal",
+      "side": "selftest",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "SELFTEST_OK",
+      "class": "success",
+      "side": "selftest",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "SELFTEST_POLICY_INVALID",
+      "class": "terminal",
+      "side": "selftest",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "STAGE_MISSING",
+      "class": "lockout",
+      "side": "root",
+      "state": "failed",
+      "stored": true
+    },
+    {
+      "code": "TARGET_EXHAUSTED",
+      "class": "terminal",
+      "side": "root",
+      "state": "refused",
+      "stored": true
+    },
+    {
+      "code": "TRANSPORT_UNCONFIRMED",
+      "class": "retryable",
+      "side": "root",
+      "state": "refused",
+      "stored": false
+    },
+    {
+      "code": "UNARMED",
+      "class": "retryable",
+      "side": "daemon",
+      "state": "",
+      "stored": false
+    },
+    {
+      "code": "VERIFIED",
+      "class": "success",
+      "side": "verify",
+      "state": "",
+      "stored": false
+    }
+  ]
+}

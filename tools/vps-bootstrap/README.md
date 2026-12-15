@@ -237,6 +237,18 @@ The bounded `repair.py` compatibility path is for the original bootstrap client 
 
 Optional diagnostics use a distinct restricted reader identity. Read access does not authorize deployment, host changes or credential redistribution.
 
+## Host converge agent
+
+Not installed yet. [contracts/host-converge-v1](../../contracts/host-converge-v1/README.md) describes how GitHub will
+ask root to converge the host components without an owner session: the `intent` job of `vps-host.yml` signs an intent
+with a GitHub Actions OIDC token, the release daemon carries the intent, the token and the bundle into
+`/var/lib/personal-cloud/host-converge/request/`, and root's agent (`host-agent`, a static Go binary built by
+`//tools/vps-bootstrap/host-agent`) checks all three against the trust policy installed on the host and its own
+records before it runs the bundle's converge under the [shared host lock](#host-lock). The agent's code, its unit
+templates (`host-agent/units/`) and the contract's fixtures are here; no bundle carries the agent, nothing installs its
+units and no workflow signs an intent yet, so nothing on a host changes. Later changes add the converge interface the
+contract names, the bundle and the arm Job, the daemon's messenger and the workflows.
+
 ## Checks
 
 ```sh
@@ -267,7 +279,9 @@ and `systemctl` run by path under the fixed `PATH`; `tests/test_bootstrap.py` ho
 parser, as the helper's Go tests do through its own. `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the
 confirmed switch, each rollback and its previous binary, the attempt budget, replays, unsafe request files, each
 interrupted phase, a busy host and a lock file that is not root's) and compare its files with the contract's
-fixtures. The [clean-host drill](drill/README.md) runs it
+fixtures. `host-agent/*_test.go` read [host-converge-v1](../../contracts/host-converge-v1/README.md)'s fixtures: its
+files round-trip through the agent's types, its code table is the agent's, and its token cases are signed with the
+test-only key. The [clean-host drill](drill/README.md) runs it
 on a real host reshaped to the layout before the slots, failing it before and after the single unit stopped and killing
 one run for `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs
 (kept by a `daemon-reload`, new after a restart).

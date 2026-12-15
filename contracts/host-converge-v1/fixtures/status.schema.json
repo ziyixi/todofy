@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "host-converge-v1/status.schema.json",
+  "title": "host-converge-v1 status/status.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "detail",
+    "epoch",
+    "lockout",
+    "protocol",
+    "request_id",
+    "retry_streak",
+    "root_nonce",
+    "sequence",
+    "source_sha",
+    "state",
+    "target",
+    "updated"
+  ],
+  "properties": {
+    "code": {
+      "enum": [
+        "",
+        "AGENT_CONFIG_INVALID",
+        "ALREADY_CONVERGED",
+        "BINARY_DOWNLOAD_FAILED",
+        "BUNDLE_INCOMPLETE",
+        "BUNDLE_INVALID",
+        "BUNDLE_ROLLBACK",
+        "CONVERGED",
+        "CONVERGE_CLUSTER_UNAVAILABLE",
+        "CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED",
+        "CONVERGE_CONNECTOR_HISTORY_INVALID",
+        "CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED",
+        "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED",
+        "CONVERGE_HOST_CONFIGURATION_REVIEW_REQUIRED",
+        "CONVERGE_K3S_BINARY_REVIEW_REQUIRED",
+        "CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED",
+        "CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED",
+        "CONVERGE_REFUSED",
+        "CONVERGE_ROLLBACK_INCOMPLETE",
+        "CONVERGE_UPGRADE_HELPER_RUNNING",
+        "HOST_BUSY",
+        "HOST_LOCK_INVALID",
+        "HOST_REVIEW_REQUIRED",
+        "HOST_STATE_INVALID",
+        "INTENT_INVALID",
+        "INTENT_KEYS_UNAVAILABLE",
+        "INTENT_KEY_UNKNOWN",
+        "REQUEST_INVALID",
+        "REQUEST_MISSING",
+        "REQUEST_TOO_LARGE",
+        "REQUEST_UNSAFE",
+        "ROLLED_BACK_HEALTH",
+        "ROLLED_BACK_INTERRUPTED",
+        "ROLLED_BACK_UNCONFIRMED",
+        "STAGE_MISSING",
+        "TARGET_EXHAUSTED",
+        "TRANSPORT_UNCONFIRMED"
+      ]
+    },
+    "detail": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]{0,64}$"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "lockout": {
+      "enum": [
+        "",
+        "CONVERGE_K3S_BINARY_REVIEW_REQUIRED",
+        "CONVERGE_ROLLBACK_INCOMPLETE",
+        "HOST_STATE_INVALID",
+        "STAGE_MISSING"
+      ]
+    },
+    "protocol": {
+      "const": "host-converge-v1"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^(?:|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+    },
+    "retry_streak": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "root_nonce": {
+      "type": "string",
+      "pattern": "^(?:|[0-9a-f]{32})$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "source_sha": {
+      "type": "string",
+      "pattern": "^(?:|[0-9a-f]{40})$"
+    },
+    "state": {
+      "enum": [
+        "received",
+        "echoing",
+        "converging",
+        "confirming",
+        "converged",
+        "already_converged",
+        "rolled_back",
+        "refused",
+        "failed"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^(?:|[0-9a-f]{64})$"
+    },
+    "updated": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

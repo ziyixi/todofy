@@ -1,0 +1,275 @@
+{
+  "description": "Each daemon-written file as the agent finds it. kind: regular (size bytes), missing, symlink (to a regular file of the daemon's with size bytes), fifo, directory, hardlink (a second link to a regular file, nlink 2), device (a character device: run only as root). owner: daemon (the expected uid) or other. bundle.tar is read against bundle_bytes and, when digest is 'other', a different SHA-256 than the intent's. want: '' accepts.",
+  "limits": {
+    "bundle.tar": 134217728,
+    "echo.json": 512,
+    "request.json": 16384
+  },
+  "cases": [
+    {
+      "name": "request_regular",
+      "file": "request.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 100,
+      "want": ""
+    },
+    {
+      "name": "request_at_cap",
+      "file": "request.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 16384,
+      "want": ""
+    },
+    {
+      "name": "request_over_cap",
+      "file": "request.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 16385,
+      "want": "REQUEST_TOO_LARGE"
+    },
+    {
+      "name": "request_missing",
+      "file": "request.json",
+      "kind": "missing",
+      "want": "REQUEST_MISSING"
+    },
+    {
+      "name": "request_symlink",
+      "file": "request.json",
+      "kind": "symlink",
+      "owner": "daemon",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_fifo",
+      "file": "request.json",
+      "kind": "fifo",
+      "owner": "daemon",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_directory",
+      "file": "request.json",
+      "kind": "directory",
+      "owner": "daemon",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_hard_link",
+      "file": "request.json",
+      "kind": "hardlink",
+      "owner": "daemon",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_other_owner",
+      "file": "request.json",
+      "kind": "regular",
+      "owner": "other",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_device",
+      "file": "request.json",
+      "kind": "device",
+      "needs_root": true,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_regular",
+      "file": "echo.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 100,
+      "want": ""
+    },
+    {
+      "name": "echo_at_cap",
+      "file": "echo.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 512,
+      "want": ""
+    },
+    {
+      "name": "echo_over_cap",
+      "file": "echo.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 513,
+      "want": "REQUEST_TOO_LARGE"
+    },
+    {
+      "name": "echo_missing",
+      "file": "echo.json",
+      "kind": "missing",
+      "want": "REQUEST_MISSING"
+    },
+    {
+      "name": "echo_symlink",
+      "file": "echo.json",
+      "kind": "symlink",
+      "owner": "daemon",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_fifo",
+      "file": "echo.json",
+      "kind": "fifo",
+      "owner": "daemon",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_directory",
+      "file": "echo.json",
+      "kind": "directory",
+      "owner": "daemon",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_hard_link",
+      "file": "echo.json",
+      "kind": "hardlink",
+      "owner": "daemon",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_other_owner",
+      "file": "echo.json",
+      "kind": "regular",
+      "owner": "other",
+      "size": 100,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "echo_device",
+      "file": "echo.json",
+      "kind": "device",
+      "needs_root": true,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "request_empty",
+      "file": "request.json",
+      "kind": "regular",
+      "owner": "daemon",
+      "size": 0,
+      "want": "REQUEST_INVALID"
+    },
+    {
+      "name": "bundle_exact",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "regular",
+      "size": 1000,
+      "want": ""
+    },
+    {
+      "name": "bundle_short",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "regular",
+      "size": 999,
+      "want": "BUNDLE_INCOMPLETE"
+    },
+    {
+      "name": "bundle_empty",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "regular",
+      "size": 0,
+      "want": "BUNDLE_INCOMPLETE"
+    },
+    {
+      "name": "bundle_long",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "regular",
+      "size": 1001,
+      "want": "BUNDLE_INVALID"
+    },
+    {
+      "name": "bundle_missing",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "missing",
+      "want": "BUNDLE_INCOMPLETE"
+    },
+    {
+      "name": "bundle_digest_mismatch",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "other",
+      "kind": "regular",
+      "size": 1000,
+      "want": "BUNDLE_INVALID"
+    },
+    {
+      "name": "bundle_symlink",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "symlink",
+      "size": 1000,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "bundle_fifo",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "fifo",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "bundle_directory",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "directory",
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "bundle_hard_link",
+      "file": "bundle.tar",
+      "owner": "daemon",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "hardlink",
+      "size": 1000,
+      "want": "REQUEST_UNSAFE"
+    },
+    {
+      "name": "bundle_other_owner",
+      "file": "bundle.tar",
+      "owner": "other",
+      "bundle_bytes": 1000,
+      "digest": "match",
+      "kind": "regular",
+      "size": 1000,
+      "want": "REQUEST_UNSAFE"
+    }
+  ]
+}

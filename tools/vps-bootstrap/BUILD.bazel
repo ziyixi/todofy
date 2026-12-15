@@ -224,6 +224,7 @@ test_suite(
     name = "check",
     tests = [
         "//tools/vps-bootstrap/connector-upgrade:check",
+        "//tools/vps-bootstrap/host-agent:check",
         "//tools/vps-bootstrap/drill:check",
         "//tools/vps-bootstrap/tests:check",
     ],
@@ -231,6 +232,7 @@ test_suite(
 
 source_audit_files(deps = [
     "//tools/vps-bootstrap/connector-upgrade:source_audit_files",
+    "//tools/vps-bootstrap/host-agent:source_audit_files",
     "//tools/vps-bootstrap/drill:source_audit_files",
     "//tools/vps-bootstrap/tests:source_audit_files",
 ])

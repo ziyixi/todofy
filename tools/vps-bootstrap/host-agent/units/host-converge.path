@@ -1,0 +1,11 @@
+# host-converge-v1: start the host agent whenever the release daemon renames a new request into place.
+# TriggerLimitIntervalSec=0: a burst of requests is never refused by the trigger limit; the agent answers HOST_BUSY
+# while one runs, and the daemon sends again.
+[Unit]
+Description=Watch the personal cloud host converge request
+[Path]
+PathChanged=/var/lib/personal-cloud/host-converge/request/request.json
+Unit=host-converge.service
+TriggerLimitIntervalSec=0
+[Install]
+WantedBy=multi-user.target
