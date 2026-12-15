@@ -94,10 +94,6 @@
   line-height: 1.45;
   color: var(--muted);
 }
-.task-effort-field {
-  display: grid;
-  gap: 5px;
-}
 .task-effort-field .pc-select {
   min-width: 0;
 }

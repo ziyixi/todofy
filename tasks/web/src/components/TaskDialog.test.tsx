@@ -348,13 +348,13 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     expect(screen.queryByRole('checkbox', { name })).toBeNull();
   expect(screen.getByRole('button', { name: 'Steps' }).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Estimate(?:：|: )/u })).toBeNull();
 
   for (const [index, mode] of ['Quick', 'Standalone', 'Steps'].entries()) {
     fireEvent.click(screen.getByRole('button', { name: mode }));
     expect(screen.getByRole('switch', { name: 'Routine' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('group', { name: 'Execution' }).querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
-    expect(Boolean(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' }))).toBe(mode !== 'Steps');
+    expect(Boolean(screen.queryByRole('button', { name: /^Estimate(?:：|: )/u }))).toBe(mode !== 'Steps');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(index + 1));
     const flags = save.mock.calls[index]?.[3]?.values.planningFlags || [];
@@ -484,7 +484,8 @@ it("shows a Step's date and estimate only, not its parent's project, deadline, p
   );
   expect(screen.getByRole('dialog', { name: 'Step details' }).querySelector('.task-properties')).toBeNull();
   expect(screen.getByRole('button', { name: 'Date' })).toBeTruthy();
-  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Duration (minutes)' }).value).toBe('30');
+  // Picked from the shared list (fixtures/ui.json estimate), never typed.
+  expect(shown('Estimate')).toBe('30m');
   for (const name of ['Project', 'Deadline', 'Priority', 'Add labels'])
     expect(screen.queryByRole('button', { name: new RegExp(`^${name}`, 'u') })).toBeNull();
   expect(screen.queryByText('Start ahead')).toBeNull();
@@ -501,7 +502,7 @@ it('leaves an actual Step executable without offering an Execution mode', () => 
     }),
   );
   expect(screen.queryByRole('group', { name: 'Execution' })).toBeNull();
-  expect(screen.getByRole('spinbutton', { name: 'Duration (minutes)' })).toBeTruthy();
+  expect(selectNamed('Estimate')).toBeTruthy();
 });
 
 it.each(['step', 'standalone', 'quick'] as const)(
@@ -521,25 +522,17 @@ it.each(['step', 'standalone', 'quick'] as const)(
         Promise.resolve(create(TaskSchema, { ...current!, ...draft, etag: '2' })),
       );
     const view = editor(save, task);
-    const duration = screen.getByRole<HTMLInputElement>('spinbutton', {
-      name: 'Duration (minutes)',
-    });
-    fireEvent.change(duration, { target: { value: '47' } });
-    expect(duration.checkValidity()).toBe(true);
+    pick('Estimate', '1h 30m');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
     const saved: Task = await (save.mock.results[0]!.value as ReturnType<SaveTask>);
-    expect(saved.durationMinutes).toBe(47);
+    expect(saved.durationMinutes).toBe(90);
     for (const field of ['kind', 'parentId', 'planningFlags', 'dueDate', 'dueDatetime', 'dueTimezone'] as const)
       expect(saved[field]).toEqual(task[field]);
     view.unmount();
     editor(save, saved);
-    expect(
-      screen.getByRole<HTMLInputElement>('spinbutton', {
-        name: 'Duration (minutes)',
-      }).value,
-    ).toBe('47');
+    expect(shown('Estimate')).toBe('1h 30m');
   },
 );
 

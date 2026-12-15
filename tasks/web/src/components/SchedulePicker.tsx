@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { LinkButton, Segmented, TimeField } from '@ziyixi/ui-kit';
 import {
@@ -38,6 +38,8 @@ interface Props {
   recurrence?: string;
   onRecurrenceChange?: (value: string) => void;
   anchor?: HTMLElement;
+  /** An icon before the heading (a step's property row); the trigger then shows none. */
+  icon?: ReactNode;
 }
 
 /** Today, Tomorrow, This weekend (Saturday) and Next week (Monday), from the zone's today. */
@@ -85,6 +87,7 @@ function ScheduleTrigger({
   today,
   recurrence,
   busy,
+  bare,
   triggerRef,
 }: {
   label: Props['label'];
@@ -93,6 +96,8 @@ function ScheduleTrigger({
   today: string;
   recurrence: string | undefined;
   busy: boolean;
+  /** No icon of its own: the heading carries it (a step's property row). */
+  bare: boolean;
   triggerRef: (element: HTMLButtonElement | null) => void;
 }) {
   const isDeadline = label === 'Deadline';
@@ -104,7 +109,7 @@ function ScheduleTrigger({
       style={value ? { color: dateColor(value, today) } : undefined}
       ref={triggerRef}
     >
-      {isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />}
+      {!bare && (isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />)}
       <span className="property-value">
         {value ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}` : isDeadline ? 'Add deadline' : 'Add date'}
       </span>
@@ -401,6 +406,7 @@ export function SchedulePicker({
   recurrence,
   onRecurrenceChange,
   anchor,
+  icon,
 }: Props) {
   const [error, setError] = useState('');
   const portal = useRef<HTMLElement | null>(null);
@@ -428,7 +434,12 @@ export function SchedulePicker({
   const busy = disabled || parsing;
   return (
     <div className="task-property">
-      {!anchor && <span className="property-heading">{label}</span>}
+      {!anchor && (
+        <span className="property-heading">
+          {icon}
+          {label}
+        </span>
+      )}
       <Popover.Root open={open} onOpenChange={onOpenChange}>
         {!anchor && (
           <ScheduleTrigger
@@ -438,6 +449,7 @@ export function SchedulePicker({
             today={today}
             recurrence={recurrence}
             busy={busy}
+            bare={Boolean(icon)}
             triggerRef={(element) => {
               portal.current = element?.closest('dialog') ?? null;
             }}

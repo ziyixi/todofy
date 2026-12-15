@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "c5b4418046fa8754", "mac": "cb0544a4b0ecfeec"},
 
-  "date.panel": {"web": "21f1fbcd4a31bc2f", "mac": "c80b10c555553ec9"},
+  "date.panel": {"web": "4cd9bb9bf9fe7a7c", "mac": "c80b10c555553ec9", "one_sided": "web: web's date field takes an optional heading icon for a step's property row; the Mac draws that row with PropertyRow in task.details"},
 
   "focus": {"web": "0f07e9ec1beff8f3", "mac": "49255c83449f880b", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
 
@@ -11,7 +11,7 @@
 
   "kit": {"web": "61ae515b4545acc8", "mac": "8b95f039bb35bf49"},
 
-  "lists": {"web": "dc8a17e1d603173c", "mac": "3de151bae52bf2fe", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"},
+  "lists": {"web": "c97d5233c3c7fe38", "mac": "bfb9c320085f08b0"},
 
   "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
 
@@ -19,9 +19,9 @@
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
-  "shell": {"web": "e0e4942ac1d5b268", "mac": "406e5acc24a90865", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
+  "shell": {"web": "e0e4942ac1d5b268", "mac": "197f9faaf7976f65", "one_sided": "mac: the Mac frames a step's details at their content height here; the web does the same in task-dialog.css (task.details)"},
 
-  "task.details": {"web": "e8eed6f267c854a5", "mac": "f306292e1beab494", "one_sided": "web: web catches up with the Mac: Plan and Focus open the app's own task dialog instead of a second editor in planning-ui (the dialog swallows the rest of the double click that opened it)"},
+  "task.details": {"web": "374ffc7b82f92a6f", "mac": "2885452c36f2bc9f"},
 
   "task.menu": {"web": "ec891a00242df8da", "mac": "010389f09ed5ba46", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"}
 }
