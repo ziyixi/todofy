@@ -7,6 +7,9 @@ packages/planning-ui) and in the Mac app. ui_lock.json holds a fingerprint of ea
 screen therefore lands in both clients in the same change: when one side's files changed and the other's did not, the
 check fails until the other client follows, or until the lock records why the change belongs to one client. Every
 source file of both clients belongs to a screen, or to [only] or [shared] in ui.toml, so a new screen cannot slip by.
+What every screen shares is fingerprinted too: the app shell (screen `shell`: window, sidebar frame, dialog frame,
+notices) and the controls (screen `kit`: packages/ui-kit beside the Mac's Views/Kit). [shared] keeps only data, state
+and helpers, which draw nothing.
 
 Each screen also lists its elements (a field, a line of text, a button, a badge): both clients mark the code that
 draws one with a comment `ui: <screen>/<element>`. An element is in both clients unless it says `only` (with why) or
@@ -32,8 +35,14 @@ from pathlib import Path, PurePosixPath
 
 CLIENTS = ("web", "mac")
 NAMES = {"web": "web", "mac": "Mac"}
+# The web side includes the component library (packages/ui-kit), whose controls the Mac app's kit (Views/Kit) draws
+# again: ui.toml pairs the two as the screen `kit`, so a control changed in one library alone fails as any screen does.
 SOURCES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
-    "web": [("tasks/web/src", (".ts", ".tsx", ".css")), ("packages/planning-ui/src", (".ts", ".tsx", ".css"))],
+    "web": [
+        ("tasks/web/src", (".ts", ".tsx", ".css")),
+        ("packages/planning-ui/src", (".ts", ".tsx", ".css")),
+        ("packages/ui-kit/src", (".ts", ".tsx", ".css")),
+    ],
     "mac": [("tasks/mac/Sources/TasksApp", (".swift",))],
 }
 MANIFEST = "tasks/parity/ui.toml"
@@ -44,6 +53,8 @@ MARKER = re.compile(r"\bui: ([a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*)")
 KEYS = {"id", "title", "web", "mac", "element"}
 ELEMENT_KEYS = {"id", "title", "only", "todo", "why"}
 WRITE = "python3 tasks/parity/check_ui.py --write-lock"
+# [shared] draws nothing: a SwiftUI view, or web markup with a class or a stylesheet, belongs to a screen or [only].
+DRAWS = {"mac": re.compile(r"\bsome View\b|:\s*View\b"), "web": re.compile(r"\bclassName=")}
 
 
 def client_files(root: Path, client: str) -> list[str]:
@@ -77,6 +88,15 @@ def read(root: Path) -> tuple[list[dict[str, object]], dict[str, dict[str, list[
     lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.exists() else {}
     groups = {name: manifest.get(name, {}) for name in ("only", "shared")}
     return manifest.get("screen", []), groups, lock
+
+
+def drawing(root: Path, client: str, files: list[str]) -> list[str]:
+    """The [shared] files that draw: [shared] is not fingerprinted, so it holds only data, state and helpers."""
+    return [
+        f"{file}: in [shared] but draws (a view, markup or a stylesheet); put it in a screen of {MANIFEST} or [only]"
+        for file in files
+        if file.endswith(".css") or DRAWS[client].search((root / file).read_text(encoding="utf-8"))
+    ]
 
 
 def placement(
@@ -136,6 +156,16 @@ def coverage(
     for client in CLIENTS:
         problems += placement(client, sides, groups, files[client])
     return sides, problems
+
+
+def shared_files(
+    groups: dict[str, dict[str, list[str]]], sides: dict[str, dict[str, list[str]]], client: str, files: list[str]
+) -> list[str]:
+    """The files [shared] takes for one client: those its globs match that no screen and no [only] entry names."""
+    named = {file for side in sides.values() for file in side[client]}
+    named |= set(matches([str(item) for item in groups["only"].get(client, [])], files))
+    shared = matches([str(item) for item in groups["shared"].get(client, [])], files)
+    return [file for file in shared if file not in named]
 
 
 def listed(table: dict[str, object], key: str) -> list[object]:
@@ -249,6 +279,8 @@ def check(
     screens, groups, lock = read(root)
     files = {client: client_files(root, client) for client in CLIENTS}
     sides, problems = coverage(screens, groups, files)
+    for client in CLIENTS:
+        problems += drawing(root, client, shared_files(groups, sides, client, files[client]))
     found, todos = element_problems(screens, {client: markers(root, files[client]) for client in CLIENTS})
     problems += found
     problems += todo_problems(root, todos, baseline)

@@ -31,6 +31,17 @@ final class PlanningModel {
 
     var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 
+    /// Steps queued and not done on a day of the week Plan shows: an outcome card's "· N planned".
+    var plannedThisWeek: Set<String> {
+        let start = week.isEmpty ? plan.weekStart : week
+        let end = TaskDates.shift(start, days: 6)
+        var result = Set<String>()
+        for day in days where day.day >= start && day.day <= end {
+            result.formUnion(day.taskIds.filter { !day.doneTaskIds.contains($0) })
+        }
+        return result
+    }
+
     // MARK: Reads
 
     /// Reads again when a task was written outside Plan and Focus since the last read (the app's planRevision): Plan

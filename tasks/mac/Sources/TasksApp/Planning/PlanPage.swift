@@ -22,13 +22,13 @@ struct PlanPage: View {
                 if !model.error.isEmpty { Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Plan…") }
                 WeeklyBets(counts: counts)
+                toolbar
                 if reviewing {
                     WeeklyReviewPanel(onPlanSteps: { id in
                         tab = "week"
                         selected = id
                     }, onClose: { reviewing = false })
                 }
-                toolbar
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
             }
             .pageColumn(Theme.boardWidth)
@@ -47,32 +47,21 @@ struct PlanPage: View {
             PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
                 : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
             Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                Button {
-                    reviewing.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checklist").font(.system(size: 11.5))
-                        Text("Weekly review")
-                    }
-                }
-                .buttonStyle(.kit(reviewing ? .tint : .secondary, small: true))
-                Button {
-                    Task { await model.load(week: model.week) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.kitIcon(size: 30))
-                .help("Refresh")
-                .accessibilityLabel("Refresh")
-                .disabled(model.loading)
+            Button {
+                Task { await model.load(week: model.week) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
             }
-            .fixedSize()
+            .buttonStyle(.kitIcon(size: 30))
+            .help("Refresh")
+            .accessibilityLabel("Refresh")
+            .disabled(model.loading)
             .padding(.top, 4)
         }
     }
 
-    /// Review or Week, the area filter (Review only) and a hint on dragging.
+    /// Review or Week, the area filter (Review only), a hint on dragging and Weekly review, whose checklist opens
+    /// under the row (the web's PlanToolbar).
     private var toolbar: some View {
         HStack(spacing: 12) {
             // ui: plan/toolbar
@@ -94,6 +83,17 @@ struct PlanPage: View {
                 Text(tab == "review" ? "Drag a card to another lane, or onto Committed" : "Drag a step onto a day")
                     .font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
             }
+            // ui: plan/review-button
+            Button {
+                reviewing.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "checklist").font(.system(size: 11.5))
+                    Text("Weekly review")
+                }
+            }
+            .buttonStyle(.kit(reviewing ? .tint : .secondary, small: true))
+            .fixedSize()
         }
     }
 
@@ -264,26 +264,21 @@ struct OutcomeCard: View {
     }
 
     private var meta: some View {
-        let steps = PlanLogic.steps(of: task, in: model.tasks)
+        let steps = PlanLogic.steps(of: task, in: model.tasks).filter { !$0.completed }
+        let planned = model.plannedThisWeek
         var parts: [Text] = []
         if lane == "parked", PlanLogic.ready(task, today: model.today) {
             parts.append(Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundColor(Palette.warn))
         }
-        if !steps.isEmpty {
-            parts.append(Text("\(steps.filter(\.completed).count) of \(steps.count) steps"))
-        }
+        // The steps line both clients write (UiSpec.planCardSteps, fixtures/ui.json planCard), then the deadline.
+        parts.append(Text(UiSpec.planCardSteps(steps.count, planned: steps.filter { planned.contains($0.id) }.count,
+                                               noArea: PlanLogic.effectiveArea(task, model.byId).isEmpty)))
         if !task.deadline.isEmpty {
             parts.append(Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
                 .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted))
         }
         if !task.keyResultTitle.isEmpty { parts.append(Text(Image(systemName: "target")) + Text(" \(task.keyResultTitle)")) }
-        return Group {
-            if parts.isEmpty {
-                Text(PlanLogic.effectiveArea(task, model.byId).isEmpty ? "Area not set" : "No steps yet")
-            } else {
-                parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
-            }
-        }
+        return parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
         .font(.system(size: 12))
         .foregroundStyle(Palette.muted)
         .lineLimit(2)
@@ -525,7 +520,7 @@ struct PlanWeek: View {
             if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
             // Keyed by the commitment: choosing another one closes it and drops the draft (AddStep). A Standalone or
             // Quick commitment is one action of its own, so it takes no new steps.
-            if !PlanLogic.has(outcome, "task") { AddStepRow(outcome: outcome).id(outcome.id) }
+            if PlanLogic.takesSteps(outcome) { AddStepRow(outcome: outcome).id(outcome.id) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

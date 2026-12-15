@@ -8,7 +8,15 @@ import { addDays, displayedTitle, effectiveArea } from './domain';
 import { deadlineStatus, deadlineTitle, spokenDeadline } from './deadlines';
 import { dependencyIndex } from './dependencies';
 import { dragHandle, dragInstructions, spokenDrags } from './drag-announcements';
-import { areaColor, isParked, outcomeArea, outcomeSteps, PARKED_LABEL, reviewLanes } from './planning-outcomes';
+import {
+  areaColor,
+  isParked,
+  outcomeArea,
+  outcomeSteps,
+  outcomeStepsLine,
+  PARKED_LABEL,
+  reviewLanes,
+} from './planning-outcomes';
 import { pendingTask, predictStage, withStage } from './plan-updates';
 import { useGripRefocus, useLaneReorder } from './lane-reorder';
 import { planningSensors } from './row-drag';
@@ -160,10 +168,7 @@ function cardFacts({
 /** The parts of a card's status line. */
 type StatusParts = ReturnType<typeof cardStatus>;
 
-/**
- * A card's steps as the Mac's card says them: No steps yet (Area not set while it has no area), else how many, and
- * how many of them are planned this week once any are.
- */
+/** A card's steps line (outcomeStepsLine): an outcome with no steps of its own is its own only step. */
 function stepCounts(
   task: OutcomeCardProps['task'],
   tasks: OutcomeCardProps['tasks'],
@@ -172,16 +177,7 @@ function stepCounts(
   noArea: boolean,
 ): string {
   const steps = outcomeSteps(task, tasks);
-  const zh = language === 'zh';
-  // An outcome with nothing left to schedule; one with no steps of its own is its own only step.
-  if (steps.length === 0) {
-    if (noArea) return zh ? '未设范围' : 'Area not set';
-    return zh ? '还没有步骤' : 'No steps yet';
-  }
-  const planned = steps.filter((step) => scheduledIds.has(step.id)).length;
-  const count = zh ? `${steps.length} 个步骤` : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;
-  if (!planned) return count;
-  return zh ? `${count} · 已安排 ${planned}` : `${count} · ${planned} planned`;
+  return outcomeStepsLine(steps.length, steps.filter((step) => scheduledIds.has(step.id)).length, noArea, language);
 }
 
 /** One part of a card's status: its text, a quoted title, and the days past a deadline. */

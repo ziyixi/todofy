@@ -25,6 +25,7 @@ py_test(
 # The two clients' screens move together (rule TASKS-UI-PARITY): ui.toml names each screen's files and elements in
 # both clients, ui_lock.json their fingerprints; a screen whose files changed in one client only fails until the other
 # follows or the lock records why, and an element a client lacks is a todo that only shrinks (ui_todo_baseline.json).
+# The shell and the controls are screens too: the component library (packages/ui-kit) is the web side of `kit`.
 py_test(
     name = "check_ui_test",
     srcs = ["check_ui.py"],
@@ -33,6 +34,7 @@ py_test(
         "ui_lock.json",
         "ui_todo_baseline.json",
         "//packages/planning-ui/src:source_audit_files",
+        "//packages/ui-kit/src:source_audit_files",
         "//tasks/mac:sources",
         "//tasks/web/src:application_sources_srcs",
     ],
