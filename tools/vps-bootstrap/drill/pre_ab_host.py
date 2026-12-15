@@ -59,13 +59,15 @@ CONTROL = Path("/var/lib/personal-cloud/connector-upgrade")
 HELPER = "connector-upgrade"
 # The links `systemctl enable` and `disable` write for the connector units.
 WANTS = SYSTEMD / "multi-user.target.wants"
-# Every other host path converge.py may write: K3s, the observer profile, its own marker and kept copies.
+# Every other host path converge.py may write: K3s, the observer profile, its own marker and kept copies, and the shared
+# host lock it makes when missing (the install made it here).
 STATE = Path("/var/lib/personal-cloud/converge")
 WATCHED = (
     Path("/usr/local/bin/k3s"),
     Path("/etc/apparmor.d/personal-cloud-systemd-observer-v1"),
     Path("/etc/rancher/k3s/personal-cloud-converge.json"),
     STATE,
+    Path("/var/lib/personal-cloud/host.lock"),
 )
 LEGACY_DROP_IN = SYSTEMD / (LEGACY + ".d") / "clean-host-drill.conf"
 LEGACY_DROP_IN_TEXT = """# Clean-host drill only: a synthetic token opens no tunnel, so the unit runs a placeholder.

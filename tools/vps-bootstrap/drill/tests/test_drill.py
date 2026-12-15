@@ -5,6 +5,7 @@ machine."""
 import asyncio
 import contextlib
 import datetime as dt
+import fcntl
 import gzip
 import hashlib
 import io
@@ -357,7 +358,8 @@ class DrillTests(unittest.TestCase):
         created = [path for path in converge.directories() if path != converge.STATE.parent]
         watched = pre_ab_host.watched()
         links = [pre_ab_host.WANTS / unit for unit in converge.CONNECTOR_UNITS]
-        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, *links):
+        lock = converge.host.HOST_LOCK
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, lock, *links):
             with self.subTest(path=str(path)):
                 self.assertTrue(any(path == item or item in path.parents for item in watched))
         # The links `systemctl enable` writes for the connector units (every one installs into multi-user.target).
@@ -499,7 +501,7 @@ class DrillTests(unittest.TestCase):
         # The drill runs converge.py's own reader in the bundle's installer directory; here in this checkout's, with
         # systemd's answer simulated (an argv other than converge.py's own gets none).
         invocation = "0123456789abcdef" * 2
-        argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+        argv = ["/usr/bin/systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
         shown = f"ActiveState=active\nInvocationID={invocation}\n".encode()
         simulated = (
             "import converge, subprocess\n"
@@ -608,6 +610,86 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(fake.refused, 1)
         self.assertEqual(fake.calls.count("trigger"), burst + 2)
         self.assertEqual((fake.watch, fake.starts), ("active", 1))
+
+    def test_the_busy_host_case_holds_what_converge_and_the_helper_hold(self):
+        # The drill holds the very lock and makes the very directory the helper checks (its fixed configuration, pinned
+        # by main_test.go to the same paths host.py and converge.py name).
+        self.assertEqual(connector_bridge.HOST_LOCK, converge.host.HOST_LOCK)
+        self.assertEqual(connector_bridge.CONVERGE_STATE, converge.STATE)
+        lock, state = self.base / "host.lock", self.base / "converge"
+        lock.write_bytes(b"")
+        self.enterContext(patch.object(connector_bridge, "HOST_LOCK", lock))
+        self.enterContext(patch.object(connector_bridge, "CONVERGE_STATE", state))
+        self.enterContext(patch.object(connector_bridge, "helper_files", lambda: {"history": "unchanged"}))
+        held: list[tuple[bool, bool]] = []
+
+        def answer(trigger: Callable[[], None], done: Callable[[dict], bool], code: str) -> dict:
+            # The helper meets the lock taken, or converge's directory, and answers busy; free, it answers the request.
+            trigger()
+            taken = not self.lock_takable(lock)
+            held.append((taken, state.exists()))
+            busy = {"code": "HOST_BUSY", "request_id": "", "state": "refused"}
+            found = (
+                busy if taken or state.exists() else {"code": "ALREADY_ACTIVE", "request_id": "r", "state": "committed"}
+            )
+            self.assertTrue(done(found), code)
+            return found
+
+        self.enterContext(patch.object(connector_bridge, "answer", answer))
+        self.enterContext(patch.object(connector_bridge, "write", lambda value: None))
+        found = connector_bridge.host_busy({"request_id": "r"})
+        self.assertEqual(found["code"], "ALREADY_ACTIVE")
+        self.assertEqual(held, [(True, False), (False, True), (False, False)])
+        self.assertFalse(state.exists())
+        # A busy answer that names a request, or a helper file that changed, fails the drill.
+        with (
+            patch.object(connector_bridge, "answer", lambda *_: {"code": "HOST_BUSY", "request_id": "r"}),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_ANSWER_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
+        files = iter([{"history": "before"}, {"history": "after"}])
+        with (
+            patch.object(connector_bridge, "helper_files", lambda: next(files)),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_CHANGED_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
+        # A directory left from elsewhere is never taken over.
+        state.mkdir()
+        with self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_CONVERGE_STATE_LEFT"):
+            connector_bridge.host_busy({"request_id": "r"})
+
+    def lock_takable(self, lock: Path) -> bool:
+        descriptor = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descriptor)
+        return True
+
+    def test_the_older_pin_case_wants_converge_s_refusal_and_an_unchanged_host(self):
+        refused = {"event": "vps_host_converge", "status": "refused", "error_code": connector_bridge.OLDER_PIN}
+        self.assertEqual(converge.HISTORY_CODES["DOWNGRADE"], connector_bridge.OLDER_PIN)
+        with (
+            patch.object(pre_ab_host, "watched", list),
+            patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, {"a": 1}]),
+            patch.object(pre_ab_host, "converge", return_value=(refused, [])) as run,
+        ):
+            self.assertEqual(connector_bridge.older_pin_refused(Path("/srv/bundle")), connector_bridge.OLDER_PIN)
+        run.assert_called_once_with(Path("/srv/bundle"))
+        for result, after, code in (
+            ({**refused, "status": "converged"}, {"a": 1}, "BRIDGE_DRILL_CONVERGE_NOT_REFUSED"),
+            (refused, {"a": 2}, "BRIDGE_DRILL_CONVERGE_CHANGED_THE_HOST"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch.object(pre_ab_host, "watched", list),
+                patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, after]),
+                patch.object(pre_ab_host, "converge", return_value=(result, [])),
+                self.assertRaisesRegex(connector_bridge.BridgeDrillError, code),
+            ):
+                connector_bridge.older_pin_refused(Path("/srv/bundle"))
 
     def test_the_confirmed_case_starts_from_a_fresh_count_too(self):
         events: list[str] = []

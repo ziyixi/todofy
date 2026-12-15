@@ -15,15 +15,21 @@ connector builds from a local origin (the helper's drill-only CONNECTOR_UPGRADE_
    (SHA_CONFLICT), a repeated request (the same status again, nothing run) and one for the running build
    (ALREADY_ACTIVE) change nothing;
 6. a request file root owns, a symlink, a FIFO, a hard link and an oversized file are refused unread;
-7. the helper's start limit: the unit's StartLimitBurst starts in its window answer, the next one is refused
+7. the shared host lock: while the drill holds it (as a converge, the install or recovery would), and while converge's
+   working directory is there, a request is answered HOST_BUSY (refused, naming no request) with root's history, the
+   run state and the slots as they were; written again once the host is free, it gets its own answer;
+8. the bundle's converge refuses its own connector pin, now below the builds the helper committed
+   (CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED), before it changes anything;
+9. the helper's start limit: the unit's StartLimitBurst starts in its window answer, the next one is refused
    (start-limit-hit) and stops the watch (`failed`), and the owner's recovery (reset-failed, then the watch started)
    brings it back.
 
 The drill starts the helper far more often than releases would (each release asks once, and the daemon writes a request
 again at most twice), so every case begins from a fresh start count (`fresh`: reset-failed also resets the limit); only
-case 7 runs into the limit.
+case 9 runs into the limit.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -32,10 +38,12 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+
+import pre_ab_host
 
 SYSTEMD = Path("/etc/systemd/system")
 BASE = Path("/usr/local/libexec/personal-cloud")
@@ -52,6 +60,11 @@ INVALID = b"{}\n"
 DROP_IN = SYSTEMD / (HELPER_UNIT + ".d") / "clean-host-drill.conf"
 TIMEOUT = 120.0
 TERMINAL = frozenset({"committed", "rolled_back", "refused", "failed"})
+# The shared host lock the install made (root's) and converge's working directory: either makes the helper answer BUSY.
+HOST_LOCK = Path("/var/lib/personal-cloud/host.lock")
+CONVERGE_STATE = Path("/var/lib/personal-cloud/converge")
+BUSY = "HOST_BUSY"
+OLDER_PIN = "CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED"
 
 
 class BridgeDrillError(Exception):
@@ -312,6 +325,70 @@ def start_limit() -> dict:
     return {"burst": burst, "next": "start-limit-hit", "recovered": "reset-failed"}
 
 
+@contextmanager
+def lock_held() -> Iterator[None]:
+    """The shared host lock held as a converge, the install or recovery holds it: an exclusive flock on a read-only,
+    close-on-exec descriptor of the root file the install made, in this process for as long as the case needs."""
+    descriptor = os.open(HOST_LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def converging() -> Iterator[None]:
+    """Converge's working directory, as a run in progress (or one cut off that awaits --rollback) leaves it."""
+    require(not CONVERGE_STATE.exists(), "BRIDGE_DRILL_CONVERGE_STATE_LEFT")
+    CONVERGE_STATE.mkdir(mode=0o700)
+    try:
+        yield
+    finally:
+        CONVERGE_STATE.rmdir()
+
+
+def helper_files() -> dict[str, str | None]:
+    """What a busy helper leaves as it was: root's history and run state, the active-slot marker and both slots."""
+    paths = (
+        CONTROL / "state/committed.json",
+        CONTROL / "state/run.json",
+        BASE / "active-slot",
+        BASE / "slots/a/cloudflared",
+        BASE / "slots/b/cloudflared",
+    )
+    return {str(path): file_sha256(path) for path in paths}
+
+
+def host_busy(value: dict) -> dict:
+    """7. While another party holds the host lock, or converge's working directory is there, the request is answered
+    HOST_BUSY (refused, no request named) and the helper's own files stay as they were; written again once the host is
+    free (as the daemon's nudge writes it), it gets its own answer, which this returns."""
+    before = helper_files()
+    holders: tuple[tuple[str, Callable[[], AbstractContextManager[None]]], ...] = (
+        ("LOCK", lock_held),
+        ("CONVERGE", converging),
+    )
+    for name, hold in holders:
+        with hold():
+            found = answer(lambda: write(value), refused_with(BUSY), "BRIDGE_DRILL_NOT_BUSY_" + name)
+        require((found.get("state"), found.get("request_id")) == ("refused", ""), "BRIDGE_DRILL_BUSY_ANSWER_" + name)
+        require(helper_files() == before, "BRIDGE_DRILL_BUSY_CHANGED_" + name)
+    return answer(lambda: write(value), finished(value), "BRIDGE_DRILL_FREE_NOT_ANSWERED")
+
+
+def older_pin_refused(bundle: Path) -> str:
+    """8. Root's history now names builds above the bundle's pin: the bundle's converge refuses before any change, as
+    the helper refuses a downgrade, and every path and unit state it may change is as before."""
+    before = pre_ab_host.fingerprint(pre_ab_host.watched(), pre_ab_host.unit_state)
+    result, _ = pre_ab_host.converge(bundle)
+    refused = {"event": "vps_host_converge", "status": "refused", "error_code": OLDER_PIN}
+    require(result == refused, "BRIDGE_DRILL_CONVERGE_NOT_REFUSED")
+    after = pre_ab_host.fingerprint(pre_ab_host.watched(), pre_ab_host.unit_state)
+    require(after == before, "BRIDGE_DRILL_CONVERGE_CHANGED_THE_HOST")
+    return OLDER_PIN
+
+
 def refused_with(code: str) -> Callable[[dict], bool]:
     return lambda found: found.get("code") == code
 
@@ -347,10 +424,10 @@ def drill(bundle: Path, slot_a_drop_in: Path) -> dict:
         )
         subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
         require(is_active(WATCH) == "active", "BRIDGE_DRILL_WATCH_NOT_RUNNING")
-        return cases(builds, first, slot_a_drop_in)
+        return cases(bundle, builds, first, slot_a_drop_in)
 
 
-def cases(builds: dict[str, bytes], first: dict, slot_a_drop_in: Path) -> dict:
+def cases(bundle: Path, builds: dict[str, bytes], first: dict, slot_a_drop_in: Path) -> dict:
     good, unconfirmed, bad, newer = builds
     shas = {version: sha256(data) for version, data in builds.items()}
     # 2. Confirmed: a -> b.
@@ -389,13 +466,19 @@ def cases(builds: dict[str, bytes], first: dict, slot_a_drop_in: Path) -> dict:
     require(before == {path: file_sha256(BASE / path) for path in before}, "BRIDGE_DRILL_REFUSAL_CHANGED_THE_HOST")
     # 6. Unsafe request files.
     refused = unsafe_requests(request(newer, shas[newer]))
+    # 7. A busy host: answered HOST_BUSY, nothing read; free again, the request for the running build is answered.
+    free = host_busy(request(newer, shas[newer]))
+    expect(free, "committed", "ALREADY_ACTIVE", "BRIDGE_DRILL_FREE_NOT_ACTIVE", active="a")
     return {
         "switched": "b",
         "unconfirmed": "rolled_back",
         "health": "rolled_back_3_then_refused",
         "newer": "a",
         "refused": ["DOWNGRADE", "SHA_CONFLICT", *refused],
+        "host_busy": {"lock": BUSY, "converge_state": BUSY, "free": "ALREADY_ACTIVE"},
+        # 8. The converge refuses its pin below the committed history.
+        "converge_older_pin": older_pin_refused(bundle),
         "history": len(history()),
-        # 7. The start limit, last: the cases above each began from a fresh count.
+        # 9. The start limit, last: the cases above each began from a fresh count.
         "start_limit": start_limit(),
     }

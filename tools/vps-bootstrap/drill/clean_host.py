@@ -14,8 +14,10 @@ tunnel). Then:
    then change nothing (pre_ab_host.py);
 6. the upgrade bridge (connector_bridge.py): root's helper must switch slots on a good build only once the drill,
    standing in for the release daemon, echoes root's nonce, roll back an unconfirmed build and one failing the health
-   gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, and refuse downgrades,
-   conflicting builds and unsafe request files.
+   gate (keeping each slot's earlier binary), stop retrying a failing build after its attempts, refuse downgrades,
+   conflicting builds and unsafe request files, answer HOST_BUSY (changing nothing) while the shared host lock is held
+   or a converge is in progress, and the bundle's converge must refuse its own connector pin once the helper committed
+   later builds.
 
 Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
 that one route (fake_router.py) over HTTPS on the node address the synthetic settings name.
