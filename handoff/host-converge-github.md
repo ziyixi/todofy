@@ -60,6 +60,7 @@ Check: owner: confirm in GitHub that PRs 2 to 9 below have merged and that one a
    （已合入，归档 `docs/history/handoff/2026-12-15-host-daemon-rpc.md`；验收见
    `handoff/host-daemon-rpc-acceptance.md`。）
 7. **工作流接线。** 收敛 job 与 VPS 发布同在 `vps-production` 并发组；它运行时私有发布通道延后。
+   （进行中，暂停于分支，见 `handoff/host-wiring.md`。）
 8. **报告。** observer、Fleet 与 Home 报告主机收敛的状态与结果。
 9. **`host-arm` 操作。** Private administration 新增 `host-arm`，第一次启用主机 agent。同一 PR 把
    `docs/rebuild.md`「宿主组件收敛」与 `tools/vps-bootstrap/README.md` 恢复边界里 owner 会话的收敛路径换成 `host-arm`
