@@ -1,8 +1,9 @@
 # Rules registry: a cap and a weekly, owner-picked intake
 
 Branch: claude/project-thread-6faycw
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -23,5 +24,7 @@ Updated: 2026-12-15
 
 ## Merge order
 
-The private runbooks that carry the suggestions step get the same line in a private pull request of the same branch
-name; it is documentation only, so this branch keeps main's gitlink and the next pin carries it.
+The private runbooks that carry the suggestions step got the same line in a private pull request of the same branch
+name, merged first; it is documentation only, so this branch kept main's gitlink and the next pin carries it. The
+weekly scheduled task was replaced with one whose prompt follows the new steps (the old one is switched off). The
+first Monday run is covered by the open scheduled-audits follow-up.
