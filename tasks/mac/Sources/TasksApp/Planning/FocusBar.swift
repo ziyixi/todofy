@@ -94,6 +94,11 @@ struct FocusBar: View {
             .glass(radius: 18)
             .padding(.bottom, 18)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+            // On a page that has not read the plan, one read finds the step, its task and its Complete, as the web
+            // bar's one Plan read does.
+            .task(id: timer.taskId) {
+                if model.byId[timer.taskId] == nil, !model.loading { await model.load(week: model.week) }
+            }
         }
     }
 

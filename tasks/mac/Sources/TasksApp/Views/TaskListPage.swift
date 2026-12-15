@@ -111,7 +111,9 @@ struct TaskListPage: View {
                 }
             }
         }
-        .padding(.bottom, 10)
+        // The web's space under the header (view-header's 23 px margin), or under Upcoming's switcher row, which
+        // carries its own hairline; measured against the web pages at 1440 × 900.
+        .padding(.bottom, model.route.page == .upcoming ? 1 : 25)
     }
 
     /// Today's date and how many tasks are open, an archived project's note, or a plain count.
