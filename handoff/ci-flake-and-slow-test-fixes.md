@@ -26,7 +26,8 @@ Updated: 2026-12-15
   Storage, Links, Todofy gateway, Home x3, Newsletter console, Mail Hero x4) uses it. `run.py` reads the group's build
   events and prints `TEST_BOUND` / `TEST_BOUND_NEAR` (from 90%) for executed tests and `TEST_NEAR_TIMEOUT` for an
   attempt at 90% of its Bazel timeout; the weekly CI health runbook reads those lines. No bound changed.
-- Private flakes: fixed in the private repository's own pull request (generic title); this branch pins nothing.
+- Private flakes: fixed in the private repository (details in its own handoff archive); this branch pins that commit,
+  which also carries the private main's earlier unpinned commits.
 
 ## Remaining
 
