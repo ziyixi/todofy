@@ -40,7 +40,6 @@ tsx.tsx_test(
         "//website:node_modules/@cloudflare/workers-types",
         "//website:node_modules/@notionhq/client",
         "//website:node_modules/@playwright/test",
-        "//website:node_modules/@types/katex",
         "//website:node_modules/@types/node",
         "//website:node_modules/@types/react",
         "//website:node_modules/@types/react-dom",

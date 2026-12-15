@@ -73,14 +73,15 @@ export interface KvCopyState {
   due: number;
 }
 
+/** The R2 calls the copy makes. It reads only whether a head found the object, and never a put's answer. */
 export interface KvCopyBucket {
-  head(key: string): Promise<R2Object | null>;
+  head(key: string): Promise<object | null>;
   get(key: string): Promise<R2ObjectBody | null>;
   put(
     key: string,
     value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
     options?: R2PutOptions,
-  ): Promise<R2Object>;
+  ): Promise<unknown>;
   list(options?: R2ListOptions): Promise<R2Objects>;
   delete(keys: string | string[]): Promise<void>;
 }

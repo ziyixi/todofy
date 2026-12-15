@@ -69,6 +69,7 @@ function database(real: D1Database): D1Database {
 /** An R2 object body whose reads reject with DependencyError too (a stream that breaks, an object that is not JSON). */
 function objectBody<T extends R2ObjectBody | null>(binding: string, object: T): T {
   if (object === null || !('body' in object)) return object;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- a Proxy keeps the real object's prototype
   return new Proxy(object, {
     get(target, key) {
       if (key === 'text' || key === 'json' || key === 'arrayBuffer' || key === 'blob') {

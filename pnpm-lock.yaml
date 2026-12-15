@@ -84,9 +84,6 @@ catalogs:
     '@types/d3-shape':
       specifier: 1.3.12
       version: 1.3.12
-    '@types/katex':
-      specifier: 0.16.8
-      version: 0.16.8
     '@types/node':
       specifier: 26.6.12
       version: 26.6.12
@@ -142,8 +139,8 @@ catalogs:
       specifier: 29.1.1
       version: 29.1.1
     katex:
-      specifier: 0.18.7
-      version: 0.18.7
+      specifier: 0.19.1
+      version: 0.19.1
     lightweight-charts:
       specifier: 5.4.0
       version: 5.4.0
@@ -2031,7 +2028,7 @@ importers:
         version: link:../proto/ts
       katex:
         specifier: 'catalog:'
-        version: 0.18.7
+        version: 0.19.1
       next:
         specifier: 'catalog:'
         version: 16.5.1(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2066,9 +2063,6 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.66.0
-      '@types/katex':
-        specifier: 'catalog:'
-        version: 0.16.8
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -3498,9 +3492,6 @@ packages:
 
   '@types/json5@0.0.29':
     resolution: {integrity: sha512-dRLjCWHYg4oaA77cxO64oO+7JwCwnIzkZPdrrC71jQmQtlhM556pwKo5bUzqvZndkVbeFLIIi+9TC40JNF5hNQ==}
-
-  '@types/katex@0.16.8':
-    resolution: {integrity: sha512-trgaNyfU+Xh2Tc+ABIb44a5AYUpicB3uwirOioeOkNPPbmgRNtcWyDeeFRzjPZENO9Vq8gvVqfhaaXWLlevVwg==}
 
   '@types/mdast@4.0.4':
     resolution: {integrity: sha512-kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA==}
@@ -5068,8 +5059,8 @@ packages:
     resolution: {integrity: sha512-ZZow9HBI5O6EPgSJLUb8n2NKgmVWTwCvHGwFuJlMjvLFqlGG6pjirPhtdsseaLZjSibD8eegzmYpUZwoIlj2cQ==}
     engines: {node: '>=4.0'}
 
-  katex@0.18.7:
-    resolution: {integrity: sha512-h+UCwkZ+4Jz8WQ7MLGfj7UVFrRCizGb912fwF4luGdYsC5paYG1vx+jy+KRcC/XkpjGva/P7nAWuxNnPzRvzHw==}
+  katex@0.19.1:
+    resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
   keyv@4.5.4:
@@ -7561,8 +7552,6 @@ snapshots:
 
   '@types/json5@0.0.29': {}
 
-  '@types/katex@0.16.8': {}
-
   '@types/mdast@4.0.4':
     dependencies:
       '@types/unist': 3.0.3
@@ -9278,7 +9267,7 @@ snapshots:
       object.assign: 4.1.7
       object.values: 1.2.1
 
-  katex@0.18.7:
+  katex@0.19.1:
     dependencies:
       commander: 15.0.0
 
