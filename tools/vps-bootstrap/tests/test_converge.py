@@ -561,24 +561,78 @@ class Converge(unittest.TestCase):
 
     def test_a_running_upgrade_helper_stops_the_converge(self):
         helper = cluster.HELPER_SERVICE
-        for case in ("running", "started_after_the_check"):
+        self.ab_host(connector=OLD_CONNECTOR)
+        original = self.fingerprint()
+        self.fake.units[helper] = {"enabled": False, "active": True}
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "HELPER_RUNNING"):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual((self.fake.mutations(), self.opened), ([], []))
+        self.assertEqual(self.fingerprint(), original)
+
+    def test_a_helper_started_since_the_check_stops_the_converge_before_it_keeps_anything(self):
+        helper = cluster.HELPER_SERVICE
+        for case in ("watch_started_again", "watch_does_not_start_again"):
             with self.subTest(case=case):
                 self.reset_host()
                 self.ab_host(connector=OLD_CONNECTOR)
-                original = self.fingerprint()
-                if case == "running":
-                    self.fake.units[helper] = {"enabled": False, "active": True}
-                    with self.environment(), self.assertRaisesRegex(config.BootstrapError, "HELPER_RUNNING"):
-                        converge.converge(self.installed, self.bundle)
-                    self.assertEqual((self.fake.mutations(), self.opened), ([], []))
+                slot_b = self.connector.parent / "slots/b/cloudflared"
+                helped: list[dict[str, object]] = []
+
+                # A request the watch saw just before the converge stopped it: the helper runs, and has done what a
+                # run at its health gate has (the release's build in slot b, its pending run, slot b started).
+                def started(slot_b: Path = slot_b, helped: list[dict[str, object]] = helped) -> None:
+                    self.fake.state(helper).update(active=True)
+                    self.write(slot_b, LATER_CONNECTOR, 0o755)
+                    self.write(cluster.run_state(), (CONTRACT / "run-pending.json").read_bytes(), 0o600)
+                    self.fake.units[SLOT_B] = {"enabled": False, "active": True}
+                    state = str(converge.STATE.relative_to(self.root))
+                    helped.append({key: item for key, item in self.fingerprint()[0].items() if state not in key})
+
+                self.fake.after[("stop", WATCH)] = started
+                if case == "watch_does_not_start_again":
+                    self.fake.failing = {("start", WATCH)}
+                with self.environment(), self.assertRaises(config.BootstrapError) as raised:
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual(str(raised.exception), "CONVERGE_UPGRADE_HELPER_RUNNING")
+                # Refused before the run surveyed, downloaded or kept anything: nothing is put back under the helper,
+                # whose files and slot stay as it left them; only the watch it stopped starts again.
+                self.assertEqual(self.fingerprint()[0], helped[0])
+                self.assertFalse(converge.STATE.exists())
+                self.assertEqual(self.opened, [])
+                self.assertEqual(self.fake.units[SLOT_B], {"enabled": False, "active": True})
+                self.assertTrue(self.fake.units[helper]["active"])
+                self.assertEqual([call[:2] for call in self.fake.mutations()], [("stop", WATCH), ("start", WATCH)])
+                if case == "watch_started_again":
+                    self.assertIs(type(raised.exception), config.BootstrapError)
+                    self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
                 else:
-                    # A request the watch saw just before the converge stopped it.
-                    self.fake.after[("stop", WATCH)] = lambda: self.fake.state(helper).update(active=True)
-                    with self.environment(), self.assertRaises(converge.Undone) as raised:
-                        converge.converge(self.installed, self.bundle)
-                    self.assertEqual(str(raised.exception), "CONVERGE_UPGRADE_HELPER_RUNNING")
-                    self.assertEqual(raised.exception.remaining, [])
-                self.assertEqual(self.fingerprint(), original)
+                    self.assertEqual(raised.exception.remaining, [WATCH])
+                    with patch.object(converge, "converge", side_effect=raised.exception):
+                        result = converge.outcome(Mock(rollback=False, installed_bundle=None, bundle=None))
+                    self.assertEqual((result["status"], result["remaining"]), ("failed", [WATCH]))
+
+    def test_a_run_cut_off_while_it_downloads_leaves_rollback_the_watch_to_start(self):
+        self.ab_host(connector=OLD_CONNECTOR)
+        original = self.fingerprint()
+
+        def cut_off(versions, before):
+            raise KeyboardInterrupt
+
+        # Killed during the downloads: neither its working directory nor the watch it stopped came back.
+        with (
+            self.environment(),
+            patch.object(converge, "stage", cut_off),
+            patch.object(converge, "discard"),
+            patch.object(converge, "watch_back", return_value=[]),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": False})
+        with self.environment(), self.assertRaisesRegex(config.BootstrapError, "CONVERGE_PREVIOUS_RUN_INCOMPLETE"):
+            converge.converge(self.installed, self.bundle)
+        with self.environment():
+            self.assertEqual(converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back"})
+        self.assertEqual(self.fingerprint(), original)
 
     def test_a_watch_its_start_limit_stopped_starts_again(self):
         self.ab_host()
@@ -1431,16 +1485,22 @@ class Converge(unittest.TestCase):
         self.assertEqual(self.fingerprint(), original)
 
     def test_checksum_mismatch_refuses_before_any_host_change(self):
-        for name in ("cloudflared", "k3s"):
-            with self.subTest(download=name):
+        for kind, name in (("pre_ab", "cloudflared"), ("pre_ab", "k3s"), ("ab", "cloudflared")):
+            with self.subTest(host=kind, download=name):
                 self.reset_host()
-                self.pre_ab_host()
+                if kind == "pre_ab":
+                    self.pre_ab_host()
+                else:
+                    self.ab_host(connector=OLD_CONNECTOR)
                 self.downloads = {"cloudflared": NEW_CONNECTOR, "k3s": NEW_K3S, name: b"tampered build"}
                 original = self.fingerprint()
                 with self.environment(), self.assertRaisesRegex(config.BootstrapError, "BINARY_CHECKSUM_MISMATCH"):
                     converge.converge(self.installed, self.bundle)
                 self.assertEqual(self.fingerprint(), original)
-                self.assertEqual(self.fake.mutations(), [])
+                self.assertFalse(converge.STATE.exists())
+                # Only the upgrade watch the run stopped before its downloads, started again when it ran.
+                watch = [("stop", WATCH)] + ([("start", WATCH)] if kind == "ab" else [])
+                self.assertEqual([call[:2] for call in self.fake.mutations()], watch)
 
     def test_foreign_binaries_units_and_leftovers_stop_for_review_without_changes(self):
         def foreign_k3s():

@@ -298,8 +298,9 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
 只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
 运行之后写下 root 的已提交历史（钉住的构建）和协议标记。升级助手正在跑时收敛在改动前停下（`CONVERGE_UPGRADE_HELPER_RUNNING`，
-等它跑完再跑）；动 connector 之前先停 `.path` 并解开两个升级单元的启动上限，丢掉助手被打断时留下的 pending 运行（保留尝试次数）
-和槽位里的 `cloudflared.previous`、`.cloudflared.download`，另一个槽位留着在跑的候选也停掉。再把 connector 与 K3s 换成
+等它跑完再跑）；勘察要改什么、下载和保留原件之前先停 `.path` 并解开两个升级单元的启动上限，换好 connector 才再启动它（这之间
+才起来的助手让收敛在保留任何东西之前停下，只照原样启动 `.path`，不在助手底下放回文件）；丢掉助手被打断时留下的 pending 运行
+（保留尝试次数）和槽位里的 `cloudflared.previous`、`.cloudflared.download`，另一个槽位留着在跑的候选也停掉。再把 connector 与 K3s 换成
 `platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
 一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），
 要分几次发布一级一级升。新 K3s 用主机现有的 `k3s.service` 和 `config.yaml` 重启，收敛不改它们，所以要求二者是 bundle 渲染的内容

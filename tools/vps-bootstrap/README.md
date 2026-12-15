@@ -107,23 +107,26 @@ the host for one to restart. While the upgrade helper runs (a release's connecto
 unchanged (`CONVERGE_UPGRADE_HELPER_RUNNING`): run it again once the helper's run ended, at most its unit's
 `TimeoutStartSec` later. Otherwise it:
 
-1. downloads the pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a
-   mismatch stops it with the host unchanged), and keeps there a copy of every file it may change and the connector
-   units' states;
+1. stops the upgrade `.path` and lifts a start limit that stopped it or its service, so from here no helper run changes
+   the connector until the run starts the watch again (step 3); a helper the watch started since the check stops the
+   run (`CONVERGE_UPGRADE_HELPER_RUNNING`) before it surveys, downloads or keeps anything, so nothing is put back under
+   that helper and only the watch starts again. Then it surveys the host again for what it changes, downloads the
+   pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a mismatch stops
+   it with the host unchanged but for the watch, started again), and keeps there a copy of every file it may change
+   and the connector units' states (the watch's as it was before it stopped);
 2. loads the bundle's observer AppArmor profile when the host has an older release;
-3. stops the upgrade `.path` for the run (a helper started since the check stops the run, rolled back) and lifts a start
-   limit that stopped it or its service; drops a run the helper left pending (one its unit's timeout or a reboot cut
-   off: the helper's next run would otherwise put back the slot that run started from, over what the converge put in
-   place) with the binaries it kept in a slot (`cloudflared.previous`, `.cloudflared.download`), its attempts and recent
-   answers kept; lays down the A/B layout and the slot units with a fresh install's own steps (`cluster.py`) and moves
-   the connector new connection first: the target slot (`a` on a host installed before the slots; the other slot on an
-   A/B host whose connector is older or whose slot unit changed) restarts on the pinned build and passes the upgrade
-   helper's health check (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the
-   old unit stops; the slot must stay healthy alone (a kept slot too: a candidate left running in the other slot stops),
-   a changed upgrade `.path` restarts on its new file, an unchanged one starts again, and the single unit's file then
-   goes. The upgrade helper is the bundle's static binary (`installer/connector-upgrade`): it replaces an earlier Python
-   helper (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so the running slot
-   stays; the bridge's directories get their owners, and once the watch runs root's committed history names the pinned
+3. drops a run the helper left pending (one its unit's timeout or a reboot cut off: the helper's next run would
+   otherwise put back the slot that run started from, over what the converge put in place) with the binaries it kept
+   in a slot (`cloudflared.previous`, `.cloudflared.download`), its attempts and recent answers kept; lays down the A/B
+   layout and the slot units with a fresh install's own steps (`cluster.py`) and moves the connector new connection
+   first: the target slot (`a` on a host installed before the slots; the other slot on an A/B host whose connector is
+   older or whose slot unit changed) restarts on the pinned build and passes the upgrade helper's health check
+   (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the old unit stops; the
+   slot must stay healthy alone (a kept slot too: a candidate left running in the other slot stops), a changed upgrade
+   `.path` restarts on its new file, an unchanged one starts again, and the single unit's file then goes. The upgrade
+   helper is the bundle's static binary (`installer/connector-upgrade`): it replaces an earlier Python helper
+   (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so the running slot stays;
+   the bridge's directories get their owners, and once the watch runs again root's committed history names the pinned
    build and the protocol marker is written ([upgrade bridge](#connector-upgrade-bridge));
 4. checks that the connector has converged (the active slot and the upgrade `.path` `active`, the other slot neither
    enabled nor running, and no pending helper run or leftover: a slot restarting after it exited has not, though one
@@ -219,11 +222,13 @@ build), no rollback restarting a K3s that started on the pin (a slow API answer,
 say) but one that stopped, the K3s build taken from the binary (a failed write, a build changed during review), a later
 pin after a kept K3s, a converged host whose Node the API cannot name, converge records from other bundles or not root's
 0600, recovery's builds and when it reads the record, a rollback that reloads the observer profile, a run cut off after
-it converged, a drop of the copies cut off part-way, and a host installed before the bridge moving to it (the Python
+it converged, a drop of the copies cut off part-way, a host installed before the bridge moving to it (the Python
 helper retired, the directories' owners, the history and marker, no slot switch, and a failing move putting the earlier
-helper back). `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the confirmed switch, each
-rollback and its previous binary, the attempt budget, replays, unsafe request files and each interrupted phase) and
-compare its files with the contract's fixtures. The [clean-host drill](drill/README.md) runs it on a real host
-reshaped to the layout before the slots, failing it before and after the single unit stopped and killing one run for
-`--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs (kept by a
-`daemon-reload`, new after a restart).
+helper back), and the helper kept out of the run's way (a helper running at the check, one started since that already
+staged a build and its pending run, which stay as it left them, and a run cut off during its downloads, whose
+`--rollback` starts the watch again). `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the
+confirmed switch, each rollback and its previous binary, the attempt budget, replays, unsafe request files and each
+interrupted phase) and compare its files with the contract's fixtures. The [clean-host drill](drill/README.md) runs it
+on a real host reshaped to the layout before the slots, failing it before and after the single unit stopped and killing
+one run for `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs
+(kept by a `daemon-reload`, new after a restart).
