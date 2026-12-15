@@ -96,7 +96,10 @@ every Deploy release reads what to run.
 - **The private application** (`private`) should run the newest folded green commit: the private lane releases from
   main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
-  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it.
+  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it. What each
+  private application runs (release closures, private commits) stays out of this branch: the private repository keeps
+  it on its own `deploy-state` branch, written by Private release after a verified release
+  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's digest from the

@@ -641,19 +641,20 @@ class Workflow(unittest.TestCase):
         # Every secret the publisher requires and the optional Kubernetes API transport pair, which is all CI's
         # cluster-only Observer workload access hands it (the same values), and the optional infrastructure inputs a
         # release keeps. The optional recovery secret goes only from the operations workflow, the one caller of the
-        # operation that reads it.
+        # operation that reads it. The optional ledger key goes with every release: only that step reads it.
         declared = publisher["on"]["workflow_call"]["secrets"]
         required = {name for name, spec in declared.items() if spec["required"] == "true"}
         infrastructure = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
         transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
         self.assertEqual(
             set(declared) - required,
-            infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY"},
+            infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY", "private_ledger_key"},
         )
         self.assertEqual(
             set(release["secrets"]),
-            required | transport | infrastructure | {"FLEET_REPORT_HMAC_KEY"},
+            required | transport | infrastructure | {"FLEET_REPORT_HMAC_KEY", "private_ledger_key"},
         )
+        self.assertEqual(release["secrets"]["private_ledger_key"], "${{ secrets.TODOFY_PRIVATE_LEDGER_KEY }}")
         self.assertNotIn("PRIVATE_RECOVERY_SECRETS", release["secrets"])
         self.assertEqual(
             release["secrets"]["FLEET_REPORT_HMAC_KEY"],
@@ -662,7 +663,7 @@ class Workflow(unittest.TestCase):
         observer = self.deploy["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
         self.assertEqual({name: release["secrets"][name] for name in observer}, observer)
-        self.assertEqual(len(release["secrets"]), 11)
+        self.assertEqual(len(release["secrets"]), 12)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
         self.assertEqual(set(operations), set(declared))
         self.assertEqual(
