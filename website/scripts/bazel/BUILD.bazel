@@ -44,6 +44,7 @@ tsx.tsx_test(
         "//website:node_modules/@types/node",
         "//website:node_modules/@types/react",
         "//website:node_modules/@types/react-dom",
+        "//website:node_modules/@typescript/native",
         "//website:node_modules/katex",
         "//website:node_modules/next",
         "//website:node_modules/photoswipe",
