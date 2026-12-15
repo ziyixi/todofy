@@ -1,8 +1,9 @@
 # Pin a private application's generic-end gate and source tiers, with two review measurements
 
 Branch: claude/project-thread-y07h3j
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -18,8 +19,14 @@ Updated: 2026-12-15
 
 ## Remaining
 
-- Merge order: the private PR first, then this branch with its gitlink on the private squash commit.
+- None here. The checks after the private release are in the private repository's follow-up file.
+
+## Merge order
+
+After the private PR, which merged first; the gitlink points at its squash commit on the private main.
 
 ## Evidence
 
-- Local: Prettier on the Personal MCP and Fleet files.
+- Local: Prettier on the Personal MCP and Fleet files, the handoff checker.
+- CI on the first pin: the private plan and all three private test shards passed, and every public check that ran;
+  only the pinned-commit-on-private-main requirement and its aggregator failed, as before the private merge.
