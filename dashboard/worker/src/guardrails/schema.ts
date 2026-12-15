@@ -140,6 +140,8 @@ export type GuardRefusal =
   | 'target_missing'
   | 'no_run'
   | 'owner_question'
+  // A plan whose runtime options carry parameters their operation does not take or hours past the rule's bound.
+  | 'plan_out_of_bounds'
   // Counts.
   | 'attempts_exhausted'
   | 'cap_exhausted'

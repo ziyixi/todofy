@@ -978,6 +978,19 @@ def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
     ]
 
 
+def private_fix_roots(root: Path, entries: list[dict]) -> list[dict]:
+    """Where a code change for each of the private checkout `root`'s catalogue entries lives, for the fix scope Home
+    gives the ops round (dashboard/worker/src/repo-layout.ts): the directory of the one app that owns the entry (as
+    private_capabilities finds owners), as the parent sees it (`private/<dir>`). An entry no app owns has none."""
+    homes = {path.parent.name: path.parent.relative_to(root).as_posix() for path in private_files(root, "app.toml")}
+    rows = []
+    for entry in entries:
+        owners = [app for app in homes if entry["id"] == app or entry["id"].startswith(f"{app}-")]
+        if len(owners) == 1:
+            rows.append({"entry": entry["id"], "root": f"private/{homes[owners[0]]}"})
+    return sorted(rows, key=lambda row: row["entry"])
+
+
 def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
     """The private checkout `root`'s applications' places in the shared app switcher, for Home's private catalogue:
     each app's `[platform.switcher]` against its entries of the catalogue (as private_capabilities finds them), by

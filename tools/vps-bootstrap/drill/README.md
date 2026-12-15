@@ -15,6 +15,8 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    opens that file (its own tables appear beside the drill table).
 3. A backup Job made from the `platform-backup` CronJob writes one new complete backup whose drill rows match.
 4. A second install changes nothing (`already_initialized`).
+5. The host connector's A/B slots: slot `a` and the upgrade `.path` run and no single `cloudflared-platform.service` is
+   written; a good upgrade switches to slot `b`, and a failing one rolls back and leaves `b` active.
 
 ## Stand-ins
 

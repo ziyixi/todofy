@@ -790,6 +790,23 @@ metadata:
         with self.assertRaises(catalog.CatalogError):
             completeness.private_switcher(private, [{**entries[1], "id": "alpha-jobs"}, *entries[1:]])
 
+    def test_private_fix_roots_name_each_entry_s_app_directory(self):
+        """Home's private catalogue gets each entry's app directory, as the parent sees it, for the fix scope."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        base = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
+        fixture.write("private/alpha/app.toml", base)
+        fixture.write("private/nested/beta/app.toml", base)
+        entries = [{"id": "beta-ops"}, {"id": "alpha"}, {"id": "alpha-ops"}, {"id": "other"}]
+        self.assertEqual(
+            completeness.private_fix_roots(private, entries),
+            [
+                {"entry": "alpha", "root": "private/alpha"},
+                {"entry": "alpha-ops", "root": "private/alpha"},
+                {"entry": "beta-ops", "root": "private/nested/beta"},
+            ],
+        )
+
     def test_held_credential_already_a_worker_secret(self):
         fixture = Fixture(self)
         fixture.demo(

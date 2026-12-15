@@ -14,7 +14,10 @@ from runner import command
 from config import BootstrapError, require
 
 PROFILE = "personal-cloud-systemd-observer-v1"
-PROFILE_SHA256 = "442721016b9ea0cb43076c58205db8f1aa15879f9737905c72d4e01f98fa06c7"
+PROFILE_SHA256 = "8937cbf94e996bc6163559e2d3490c3eab946f1f202083a97c6182ab0d76bb24"
+# Earlier releases of this same profile, which an install or recovery replaces in place; any other file is foreign.
+# 4427...: before the A/B connector slots (no Properties.Get on cloudflared-platform@a/@b.service).
+SUPERSEDED_SHA256 = frozenset({"442721016b9ea0cb43076c58205db8f1aa15879f9737905c72d4e01f98fa06c7"})
 DESTINATION = Path("/etc/apparmor.d") / PROFILE
 PARSER = Path("/usr/sbin/apparmor_parser")
 ENABLED = Path("/sys/module/apparmor/parameters/enabled")
@@ -33,6 +36,16 @@ def secure_path(path: str | Path, *, directory: bool = False, mode: int | None =
         "OBSERVER_POLICY_PATH_INVALID",
     )
     return selected
+
+
+def managed(content: bytes) -> bool:
+    """This release of the profile or one it supersedes."""
+    return hashlib.sha256(content).hexdigest() in {PROFILE_SHA256, *SUPERSEDED_SHA256}
+
+
+def accepted(current: bytes, desired: bytes) -> bool:
+    """An installed bundle's profile against a newer bundle's: the same bytes, or a superseded release of this one."""
+    return current == desired or (managed(current) and hashlib.sha256(desired).hexdigest() == PROFILE_SHA256)
 
 
 def loaded() -> str | None:
@@ -69,7 +82,7 @@ def preflight(bundle: str | Path) -> bytes:
     if destination.exists():
         secure_path(destination, mode=0o644)
         require(
-            destination.stat().st_size == len(content) and destination.read_bytes() == content,
+            destination.stat().st_size <= 16384 and managed(destination.read_bytes()),
             "FOREIGN_OBSERVER_POLICY",
         )
     else:
@@ -87,6 +100,9 @@ def install(bundle: str | Path) -> None:
     content = preflight(bundle)
     if not DESTINATION.exists():
         host.write_file(DESTINATION, content, mode=0o644)
+    elif DESTINATION.read_bytes() != content:
+        # A superseded release (preflight refused anything else); --replace below loads it into the kernel.
+        host.write_file(DESTINATION, content, mode=0o644, replace=True)
     command([str(PARSER), "--replace", "--skip-cache", "--quiet", str(DESTINATION)])
     require(loaded() == PROFILE + " (enforce)", "OBSERVER_POLICY_NOT_ENFORCING")
 

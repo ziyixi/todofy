@@ -168,6 +168,7 @@ unittest_test(
     size = "small",
     srcs = ["test_systemd.py"],
     data = [
+        "//platform:apparmor/personal-cloud-systemd-observer-v1",
         "//platform:manifests",
         "//platform:pyproject.toml",
     ],

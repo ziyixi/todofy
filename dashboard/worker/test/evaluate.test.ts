@@ -850,7 +850,7 @@ describe('the attention strip', () => {
         code: 'http_status',
         severity: 'warning',
         since: null,
-        metrics: {},
+        metrics: { http_status: 503 },
         target: { view: 'home', entry: 'website' },
         observed: 'warning',
       },
@@ -866,6 +866,17 @@ describe('the attention strip', () => {
     ).toEqual([]);
   });
 
+  it("puts a failed probe's status code in its item's metrics, and none when no answer came", () => {
+    const observed = (failing: ReturnType<typeof probe>) =>
+      attentionView(
+        base({ evaluation: input({ probes: { ...input().probes, website: failing } }) }),
+      ).attention.items.map((entry) => [entry.code, entry.metrics]);
+    const reasoned = probe({ ok: false, http_status: 503, error: 'http_status', reason: 'synthetic_reason' });
+    expect(observed(reasoned)).toEqual([['synthetic_reason', { http_status: 503 }]]);
+    const silent = probe({ ok: false, http_status: null, latency_ms: null, error: 'timeout', consecutive_failures: 1 });
+    expect(observed(silent)).toEqual([['timeout', {}]]);
+  });
+
   it('raises a failing probe outside Access as one observed item on its tile, like the website (no flow repeats it)', () => {
     const redirected = probe({ ok: false, http_status: 302, error: 'http_status', consecutive_failures: 2 });
     const evaluation = input({ probes: { ...input().probes, links: redirected } });
@@ -877,7 +888,7 @@ describe('the attention strip', () => {
         code: 'http_status',
         severity: 'critical',
         since: null,
-        metrics: {},
+        metrics: { http_status: 302 },
         target: { view: 'home', entry: 'links' },
         observed: 'critical',
       },
