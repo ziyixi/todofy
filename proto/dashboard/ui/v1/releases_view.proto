@@ -8,6 +8,11 @@
 //     aip.dev/not-precedent: timestamps are strings, as in the other views. --)
 // (-- api-linter: core::0142::time-field-names=disabled
 //     aip.dev/not-precedent: the ledger's own names (verified_at, finished_at, started_at, since). --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the ledger's own names (checked_at, verified_at, since), as in the other views. --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the
+//     wire profile omit a null. --)
 
 syntax = "proto3";
 
@@ -112,6 +117,8 @@ message LedgerRead {
   ];
 
   // How Home's read of the branch stands.
+  // (-- api-linter: core::0216::synonyms=disabled
+  //     aip.dev/not-precedent: the state of a read, not a resource's lifecycle. --)
   enum Status {
     option (common.wire.v1.closed) = true;
 
@@ -128,24 +135,6 @@ message LedgerRead {
     // Read, and a file it lists changed since: the next ticks read it.
     STATUS_READING = 5;
   }
-}
-
-// How a GitHub Actions run or job ended.
-enum RunConclusion {
-  // Never sent.
-  RUN_CONCLUSION_UNSPECIFIED = 0;
-  // Succeeded.
-  RUN_CONCLUSION_SUCCESS = 1;
-  // Failed.
-  RUN_CONCLUSION_FAILURE = 2;
-  // Cancelled.
-  RUN_CONCLUSION_CANCELLED = 3;
-  // Skipped (a deploy job: this run did not release the unit).
-  RUN_CONCLUSION_SKIPPED = 4;
-  // Timed out.
-  RUN_CONCLUSION_TIMED_OUT = 5;
-  // Anything else GitHub reports.
-  RUN_CONCLUSION_OTHER = 6;
 }
 
 // main's newest decided CI run.
@@ -363,6 +352,8 @@ message InfraState {
 }
 
 // An Actions variable against config/github-variables.toml.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: `name` is the Actions variable's name, not a resource name. --)
 message SwitchState {
   // The variable.
   string name = 1 [
@@ -383,4 +374,22 @@ message SwitchState {
   ];
   // A key the file declares by its digest: the ledger keeps a SHA-256, never the value.
   bool digest_only = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// How a GitHub Actions run or job ended.
+enum RunConclusion {
+  // Never sent.
+  RUN_CONCLUSION_UNSPECIFIED = 0;
+  // Succeeded.
+  RUN_CONCLUSION_SUCCESS = 1;
+  // Failed.
+  RUN_CONCLUSION_FAILURE = 2;
+  // Cancelled.
+  RUN_CONCLUSION_CANCELLED = 3;
+  // Skipped (a deploy job: this run did not release the unit).
+  RUN_CONCLUSION_SKIPPED = 4;
+  // Timed out.
+  RUN_CONCLUSION_TIMED_OUT = 5;
+  // Anything else GitHub reports.
+  RUN_CONCLUSION_OTHER = 6;
 }

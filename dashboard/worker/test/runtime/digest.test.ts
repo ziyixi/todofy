@@ -251,6 +251,8 @@ describe('GitHub Actions on main', () => {
       'vps-drill.yml',
       'account-drill.yml',
       'code-backup.yml',
+      'infra-auto-apply.yml',
+      'deploy-state.yml',
     ])
       h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
@@ -291,9 +293,13 @@ describe('GitHub Actions on main', () => {
     await h.tick('2026-09-29T12:30:00Z');
     await h.tick('2026-09-29T13:00:00Z');
     await h.tick('2026-09-29T13:30:00Z');
+    await h.tick('2026-09-29T14:00:00Z');
+    await h.tick('2026-09-29T14:30:00Z');
     expect(github(h).slice(7)).toEqual([
       url('account-drill.yml'),
       url('code-backup.yml'),
+      url('infra-auto-apply.yml'),
+      url('deploy-state.yml'),
       `https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`,
       url('personal-cloud-reconcile.yml'),
     ]);
@@ -323,7 +329,9 @@ describe('GitHub Actions on main', () => {
       }),
     );
     await h.tick('2026-09-29T10:00:00Z');
-    expect(h.outboundLog.filter((sent) => sent.includes('/git/trees/'))).toEqual([top]);
+    // The release ledger's own tree read (src/release-ledger.ts) is not the layout's.
+    const ledger = `https://api.github.com/repos/${REPOSITORY}/git/trees/deploy-state`;
+    expect(h.outboundLog.filter((sent) => sent.includes('/git/trees/') && sent !== ledger)).toEqual([top]);
     expect(await (await h.queue()).probeDoc('repo_layout')).toMatchObject({
       configured: true,
       entries: { '': { paths: ['mail-hero'], failures: 0 } },

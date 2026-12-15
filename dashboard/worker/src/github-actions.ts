@@ -53,8 +53,9 @@ export const ACTIONS_WORKFLOWS = [
   // The automatic apply of infrastructure drift that removes nothing, after a reconcile run on main that found it
   // (infra/README.md "Apply"). A plan it holds is no failure: the reconcile keeps failing for it.
   { file: 'infra-auto-apply.yml', code: 'actions_infra_auto_apply_failed' },
-  // The record of what production runs (tools/deploy-state), every six hours and after the reconcile and both Infra
-  // apply workflows; it also fails on an Actions variable that differs from config/github-variables.toml.
+  // The record of what production runs (tools/deploy-state), every six hours and after CI, the private lane, the
+  // reconcile and both Infra apply workflows; it also fails on an Actions variable that differs from
+  // config/github-variables.toml.
   { file: 'deploy-state.yml', code: 'actions_deploy_state_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
