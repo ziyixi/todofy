@@ -57,8 +57,8 @@ class FakeApi:
         if path.startswith(BASE + "/deployments/") and path.endswith("/statuses?per_page=10"):
             identifier = int(path.split("/deployments/", 1)[1].split("/", 1)[0])
             return self.statuses.get(identifier, [{"state": "success"}])
-        if path.startswith(BASE + "/compare/") and path.endswith("?per_page=1"):
-            older, newer = path.removeprefix(BASE + "/compare/").removesuffix("?per_page=1").split("...")
+        if path.startswith(BASE + "/compare/") and path.endswith("?per_page=1&page=2"):
+            older, newer = path.removeprefix(BASE + "/compare/").removesuffix("?per_page=1&page=2").split("...")
             if (older, newer) in self.comparisons:
                 return {"status": self.comparisons[(older, newer)]}
             if older == newer:
@@ -87,7 +87,7 @@ class Released(unittest.TestCase):
         self.assertEqual(api.requests[0], BASE + "/deployments?environment=private&per_page=100")
         # The second verified record is read too, then the scan stops.
         self.assertIn(BASE + "/deployments/2/statuses?per_page=10", api.requests)
-        self.assertIn(BASE + "/compare/" + P3 + "..." + P2 + "?per_page=1", api.requests)
+        self.assertIn(BASE + "/compare/" + P3 + "..." + P2 + "?per_page=1&page=2", api.requests)
         self.assertNotIn(BASE + "/deployments/1/statuses?per_page=10", api.requests)
         # A single record is enough.
         self.assertEqual(self.released(FakeApi([record(1, P1)])), (A1, P1))
@@ -275,7 +275,7 @@ class Forward(unittest.TestCase):
         # The source is main's head: no comparison with it is needed.
         api = FakeApi([record(3, P3), record(2, P2)])
         self.forward(api)
-        self.assertNotIn(f"{BASE}/compare/{SOURCE}...{SOURCE}?per_page=1", api.requests)
+        self.assertNotIn(f"{BASE}/compare/{SOURCE}...{SOURCE}?per_page=1&page=2", api.requests)
         # Nothing released yet: any source on main goes.
         self.assertIsNone(self.forward(FakeApi([]), P1))
 

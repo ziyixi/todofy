@@ -80,6 +80,12 @@ The Changes job discovers public `:check` facades and tagged release inputs. Fix
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
 browser (two shards), workerd (three shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
 entire app because one test file changed.
+A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
+green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
+green. Releases, recipes and `main_always` leaves stay whole, so main's tree reuse below reads the same plan shape.
+Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
+catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
+`INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
@@ -217,8 +223,9 @@ changes no public file. `OPS_POLICY_AHEAD_OF_HOME` means the base's Home refuses
 script the private tree): merge the Home change on its own first, then merge main into the pin's branch; never merge
 the private pull request while it fails. The log shows only fixed codes and Bazel's output.
 
-The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
-`main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
+The private check job restores the shared repository cache and a public Bazel action cache read-only (under main's
+save path, which is part of an entry's version, then moved to an ephemeral directory) and never saves, so unchanged
+public dependencies hit the disk cache and private outputs never reach the public Actions cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
 receive the positions of the selected tests in the private test list, not their names: the plan job runs the planner's
 own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the list's size
@@ -247,7 +254,9 @@ later). The step then keeps the captured output and, because Bazel prints a test
 the logs of the test attempts that failed during the step (`test_attempts/attempt_<N>.log`), then
 `PRIVATE_DEADLINE_REACHED` and the summary, and fails; every test the interrupt stopped is listed as
 `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
-`PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
+`PRIVATE_COMMAND_KILLED`, no attempt logs. A test step that passes keeps the failed attempts' logs of every test
+that passed only on a retry (`attempts.log`, `::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), and the job seals and
+uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
 prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
 <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
 "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written
@@ -543,6 +552,15 @@ Git identities enter terminal outputs; libraries and ordinary tests remain unsta
 The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
 required producer does not pass.
 
+`main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
+superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
+cancelled through its concurrency group keeps its always() gate until a runner takes it, which with the account's 20
+concurrent jobs busy held the next push's run pending for minutes; a force-cancelled gate ends `cancelled`, never
+skipped or green. A branch run's checks hold at most 5 runners at once (`max-parallel`; main runs every group at once):
+its other groups wait inside the run rather than in the account's queue, so a `main` job queues behind fewer branch
+jobs. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
+newer push, whose plan starts from the same cumulative base.
+
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
 and decides how much of it main reuses:
@@ -644,7 +662,8 @@ python3 tools/bazel/ci/merge_ready.py <head>
 Shared files are paths that both the branch (merge base to head) and `main` (merge base to its tip) changed, also when
 Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
 lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
-branch merges after at most one extra run instead of chasing `main`.
+branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
+branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
 
 `main` itself checks the merged tree. A push whose tree no green branch run had (scope `none` in
 [Checked artifacts](#checked-artifacts)) plans its whole cumulative diff from the last green `main` commit, and only what

@@ -3,7 +3,7 @@
  * apps' CPU tests (each Worker's test/runtime/cpu.test.ts, Mail Hero's test/cpu/native-ops-cpu.test.mjs) against Workers Free's 10 ms per request.
  *
  * Test tooling only. BUILD.bazel declares its consumers and test_app_isolation.py enforces the source boundary.
- * It has no runtime imports. Its own checks run with `bazel test //tools/workerd-cpu:check`.
+ * It imports only Node's own modules. Its own checks run with `bazel test //tools/workerd-cpu:check`.
  *
  * Measuring. workerd's DevTools inspector (Miniflare's `inspectorPort`; 0 lets the OS pick a free port, which
  * connectCpuMeter reads back from Miniflare) records a sampled CPU profile of the Worker's isolate around each
@@ -34,6 +34,10 @@
  * README.md: a bound on the ratio to the same request's warm median, and a calibration by the workload's own first run
  * or by freshly compiled code.
  */
+
+import { AssertionError } from 'node:assert';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Workers Free's CPU limit per request (the apps' docs/design.md). */
 export const FREE_CPU_MS = 10;
@@ -427,6 +431,29 @@ export interface IsolatesResult {
   readonly runs: readonly IsolateRun[];
   /** Label by label, each number's median across the isolates that count, in reference milliseconds: what bounds hold. */
   readonly reference: ReadonlyMap<string, Measurement>;
+}
+
+/** The file in a Bazel test's undeclared outputs where assertBelow records each bounded number, one JSON object a line. */
+export const BOUNDS_FILE = 'bounds.jsonl';
+
+/**
+ * Fails unless `value` (reference milliseconds) is below `bound`, and first records both under `name` in the test's
+ * undeclared outputs (BOUNDS_FILE, when Bazel gives the test TEST_UNDECLARED_OUTPUTS_DIR). CI prints every recorded
+ * number with its share of the bound (tools/bazel/ci/run.py), so a number that creeps towards its bound shows in the
+ * weekly CI health run (docs/ci-health.md) before it fails a run. An unmeasured `value` fails.
+ */
+export function assertBelow(name: string, value: number | undefined, bound: number): void {
+  if (value === undefined || !Number.isFinite(value)) throw new AssertionError({ message: `${name}: not measured` });
+  const outputs = process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
+  if (outputs !== undefined && outputs !== '')
+    appendFileSync(join(outputs, BOUNDS_FILE), `${JSON.stringify({ name, value, bound, unit: 'reference ms' })}\n`);
+  if (!(value < bound))
+    throw new AssertionError({
+      message: `${name}: ${value.toFixed(2)} reference ms, not below its bound ${bound.toFixed(2)}`,
+      actual: value,
+      expected: bound,
+      operator: '<',
+    });
 }
 
 /** A measurement in reference milliseconds: each number divided by scaleFor(the speed of the isolate that measured it). */

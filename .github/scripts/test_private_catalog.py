@@ -503,7 +503,7 @@ class Records:
                 },
             ],
             base + "/deployments/7/statuses?per_page=10": [{"state": "success"}],
-            base + f"/compare/{parent}...{parent}?per_page=1": {"status": "identical"},
+            base + f"/compare/{parent}...{parent}?per_page=1&page=2": {"status": "identical"},
             base + f"/contents/private?ref={parent}": {"type": "submodule", "sha": private},
         }
         self.requests = []

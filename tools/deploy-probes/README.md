@@ -15,7 +15,8 @@ bash tools/deploy-probes/access.sh / /api/v1/homeView
 matching BUILD_SHA, and no pending D1 migration when a binding is supplied. For a
 few seconds after a deploy Cloudflare can still answer with the version it served
 before, or fail to read the one it now serves, so a BUILD_SHA mismatch or a failed
-read is read again after 5, 10 and 15 s before it fails.
+read is read again after 5, 10, 15, 30 and 30 s before it fails (on 12-11 two releases read
+the old and the new version in turn for more than the first 30 s).
 
 `access.sh` needs Bash, curl, `ACCESS_ISSUER` and `PUBLIC_HOST`. Only the Access
 login redirect for that exact host passes. Network failures, answers curl could not

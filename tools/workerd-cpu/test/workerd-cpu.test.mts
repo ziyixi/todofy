@@ -4,12 +4,17 @@
 // their Workers in workerd.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 import {
+  assertBelow,
+  BOUNDS_FILE,
   CALIBRATION_CALL,
   CALIBRATION_CHARS,
   CALIBRATION_SETUP,
@@ -424,5 +429,33 @@ test('a stuck or closed inspector fails the meter with the step it was in, never
     await assert.rejects(connectCpuMeter(empty, 'other', 200), /no inspector target for the Worker other/);
   } finally {
     empty.close();
+  }
+});
+
+test('a bound is recorded with its measured value for the CI report, then asserted', () => {
+  const previous = process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
+  const outputs = mkdtempSync(join(tmpdir(), 'bounds-'));
+  process.env['TEST_UNDECLARED_OUTPUTS_DIR'] = outputs;
+  try {
+    assertBelow('first request', 4.5, 10);
+    assert.throws(() => assertBelow('alarm', 10, 10), /alarm: 10\.00 reference ms, not below its bound 10\.00/);
+    assert.throws(() => assertBelow('never ran', undefined, 10), /never ran: not measured/);
+    assert.throws(() => assertBelow('broken', Number.NaN, 10), /broken: not measured/);
+    const lines = readFileSync(join(outputs, BOUNDS_FILE), 'utf8').trim().split('\n');
+    assert.deepEqual(
+      lines.map((line) => JSON.parse(line) as unknown),
+      [
+        { name: 'first request', value: 4.5, bound: 10, unit: 'reference ms' },
+        { name: 'alarm', value: 10, bound: 10, unit: 'reference ms' },
+      ],
+    );
+    // Outside Bazel nothing is written, and the bound still holds.
+    delete process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
+    assertBelow('first request', 4.5, 10);
+    assert.throws(() => assertBelow('alarm', 11, 10), /not below its bound/);
+  } finally {
+    if (previous === undefined) delete process.env['TEST_UNDECLARED_OUTPUTS_DIR'];
+    else process.env['TEST_UNDECLARED_OUTPUTS_DIR'] = previous;
+    rmSync(outputs, { recursive: true, force: true });
   }
 });
