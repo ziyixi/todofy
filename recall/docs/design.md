@@ -212,7 +212,9 @@ timeline and page reads retain their defined behavior when upload/search quotas 
 
 ### 5.1 The object's SQLite
 
-`worker/src/store.ts` owns schema version 6 and the incremental migrations under `blockConcurrencyWhile`.
+`worker/src/store.ts` owns schema version 6 and the incremental migrations under `blockConcurrencyWhile`. It extends
+`@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log under
+the `method`, `answer` and `time_ms` columns) and also charges every statement's rows to the day's usage.
 Meta/settings/digests, devices, sites, pages, visits, document metadata, FTS5, tombstones/purges, consumers,
 archive confirmations, usage and request-id records live in the same database. Column/index definitions stay in
 those migrations rather than a second documentation schema. Version 4 added screenshot/retention metadata;

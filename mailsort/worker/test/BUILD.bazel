@@ -161,6 +161,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":backup_kit_link",
+        ":worker_kit_link",
         ":fakes/sql.ts",
         "//mailsort/docs:backup",
         "//mailsort/worker:node_modules/vitest",
@@ -217,6 +218,13 @@ workspace_link(
 workspace_link(
     name = "ops_kit_link",
     src = "//packages/ops-kit:pkg",
+    project = "mailsort/worker",
+)
+
+# store.ts and reasons.ts build on @ziyixi/worker-kit (its store and status entry points).
+workspace_link(
+    name = "worker_kit_link",
+    src = "//packages/worker-kit:pkg",
     project = "mailsort/worker",
 )
 
@@ -351,6 +359,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":worker_kit_link",
         ":op-runs_test_model_router_client_link",
         "//mailsort:config",
         "//mailsort/worker:node_modules/smol-toml",
@@ -386,6 +395,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":worker_kit_link",
         ":ops-golden_test_model_router_client_link",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-backup-stale.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-degraded.json_data",
@@ -443,6 +453,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":worker_kit_link",
         ":replay_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -475,6 +486,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":worker_kit_link",
         ":settings_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -516,6 +528,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":fakes/sql.ts",
+        ":worker_kit_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
     ],

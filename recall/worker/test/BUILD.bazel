@@ -144,6 +144,7 @@ proto_vitest_test(
     config = "//recall/worker:test_config",
     data = [
         ":sqlite.ts",
+        ":worker_kit_link",
         "//contracts:recall-archive-v1/fixtures/ArchiveState/synced.json_data",
         "//contracts:recall-archive-v1/fixtures/Change/document.json_data",
         "//contracts:recall-archive-v1/fixtures/Change/tombstone.json_data",
@@ -213,6 +214,7 @@ proto_vitest_test(
     name = "feed_test",
     config = "//recall/worker:test_config",
     data = [
+        ":worker_kit_link",
         "//contracts:recall-archive-v1/fixtures/ArchiveState/synced.json_data",
         "//contracts:recall-archive-v1/fixtures/Change/document.json_data",
         "//contracts:recall-archive-v1/fixtures/Change/tombstone.json_data",
@@ -260,6 +262,13 @@ workspace_link(
     project = "recall/worker",
 )
 
+# store.ts and reasons.ts build on @ziyixi/worker-kit (its store and status entry points).
+workspace_link(
+    name = "worker_kit_link",
+    src = "//packages/worker-kit:pkg",
+    project = "recall/worker",
+)
+
 workspace_link(
     name = "ops-catalog_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -273,6 +282,7 @@ proto_vitest_test(
         ":ops-catalog_test_edge_auth_link",
         ":ops_kit_link",
         ":sqlite.ts",
+        ":worker_kit_link",
         "//recall:config",
         "//recall/worker:node_modules/smol-toml",
         "//recall/worker:node_modules/vitest",
@@ -307,6 +317,7 @@ proto_vitest_test(
         ":ops-golden_test_edge_auth_link",
         ":ops_kit_link",
         ":sqlite.ts",
+        ":worker_kit_link",
         "//contracts:ops-v1/fixtures/OpsStatus/recall-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
         "//contracts:ops-v1/ops-v1.schema.json_data",
@@ -338,6 +349,7 @@ proto_vitest_test(
         ":retention_test_edge_auth_link",
         ":ops_kit_link",
         ":sqlite.ts",
+        ":worker_kit_link",
         "//recall/worker:node_modules/vitest",
         "//recall/worker:package_json",
     ],
@@ -390,6 +402,7 @@ proto_vitest_test(
     name = "search_test",
     config = "//recall/worker:test_config",
     data = [
+        ":worker_kit_link",
         "//recall/worker:node_modules/vitest",
         "//recall/worker:package_json",
     ],
@@ -416,6 +429,7 @@ proto_vitest_test(
         ":sqlite.ts",
         ":tokens_test_edge_auth_link",
         ":ops_kit_link",
+        ":worker_kit_link",
         "//recall/worker:node_modules/vitest",
         "//recall/worker:package_json",
     ],
