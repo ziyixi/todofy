@@ -78,6 +78,7 @@ const PREDICATES = [
   'preceded_by',
   'supports',
   'opposes',
+  'receives_award',
 ] as const;
 
 const entityId = z
