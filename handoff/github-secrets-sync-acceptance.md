@@ -7,15 +7,16 @@ Area: ci, infra
 Check: actions: secrets-sync.yml since=2026-12-15 branch=main event=schedule
 
 The sync and rule SECRETS are on `main` ([archive](../docs/history/handoff/2026-12-15-github-secrets-sync.md)).
-Until the steps below run, every Secrets sync run fails before it reads anything (no 1Password token on GitHub) and
-changes nothing.
+The one-time setup on the owner's machine ran on 2026-12-15 ([tools/github-secrets](../tools/github-secrets/README.md)):
+the sync's GitHub token is stored, adopt copied every set secret into 1Password, the read-only service account
+replaced the adopt one, and the check and sync runs on `main` that followed succeeded (the sync removed the two
+`[retired]` names). Home watches the sync ([archive](../docs/history/handoff/2026-12-15-secrets-sync-watch.md)).
 
 ## Remaining
 
-1. On the owner's machine, from a checkout of `main` ([tools/github-secrets](../tools/github-secrets/README.md)): store
-   the sync's GitHub token (`put.py token`), `put.py root --write`, `put.py sync --mode adopt` and read its run, then
-   `put.py root` (read-only again), `put.py sync --mode check`, `put.py sync`.
-2. The next CI and deploy runs on `main` stay green with the synced copies.
+1. The next CI and deploy runs on `main` stay green with the synced copies.
+2. After Home's next release: its digest holds no `actions_secrets_sync_failed` while the newest scheduled sync run
+   succeeded.
 
 ## Done when
 
