@@ -11,7 +11,8 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
 The whole run, and `--rollback`, holds the shared host lock (host.HOST_LOCK, created if missing), which the upgrade
 helper, the install and recovery hold for theirs: held elsewhere, the run is refused before any change
 (CONVERGE_HOST_BUSY), and a helper started meanwhile answers HOST_BUSY without touching anything. The run sets PATH to
-FIXED_PATH first and calls systemctl by its absolute path.
+FIXED_PATH first, every program it runs gets that PATH alone (runner.command's fixed environment), and systemctl runs
+by its absolute path, its own calls and the observer profile's checks (observer_policy.py) alike.
 
 1. Checks that change nothing: root, the install's completion marker, the same profile, this bundle's own script, the
    accepted release's bundle (before any release, the install's own), and that each binary and unit file it would
@@ -85,15 +86,13 @@ import host
 import node_address
 import observer_policy
 import recover
-from runner import command
+from runner import FIXED_PATH, SYSTEMCTL, command
 
 from config import BootstrapError, checksum, load_bundle, read_json, require
 
 EVENT = "vps_host_converge"
-# The run's environment (main sets PATH to it first) and systemctl by its absolute path: nothing the session's own
-# environment holds chooses a program the converge runs.
-FIXED_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
-SYSTEMCTL = "/usr/bin/systemctl"
+# The run's PATH (main sets it first; runner.command gives every child that PATH alone) and systemctl by its absolute
+# path (runner.FIXED_PATH, runner.SYSTEMCTL): nothing the session's own environment holds chooses a program it runs.
 # Root-only: the downloads, and the host's original files and unit states until the run ends.
 STATE = Path("/var/lib/personal-cloud/converge")
 CONNECTOR_UNITS = (

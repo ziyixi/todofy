@@ -278,6 +278,20 @@ class HostBridge(unittest.TestCase):
         self.helper("committed")
         self.assertTrue(bridge.step(IDENTITY))
 
+    def test_a_missing_or_foreign_host_lock_is_final_not_retried(self):
+        # The lock file is gone or not root's (only a deletion or tampering does that; the next install, converge or
+        # recovery makes it again, never the helper): the helper failed without reading the request. Retrying would
+        # only spend its start limit, so the release moves on 30 s after its write, as after an unreadable request.
+        self.assertNotIn("HOST_LOCK_INVALID", connector.RETRYABLE)
+        self.assertFalse(self.bridge.step(IDENTITY))
+        value = json.loads(fixture("status-busy.json"))
+        value.update(state="failed", code="HOST_LOCK_INVALID")
+        (self.statuses / "status.json").write_bytes(connector.encode(value))
+        with patch.object(self.bridge, "_write", wraps=self.bridge._write) as write:
+            self.clock.now += connector.NUDGE_SECONDS
+            self.assertTrue(self.bridge.step(IDENTITY))
+        self.assertEqual(write.call_count, 0)
+
     def test_a_helper_that_never_answers_lets_the_release_move_on_early(self):
         # The watch hit its start limit: nothing answers the request, the first write's or a nudge's.
         self.helper("committed", request_id=str(uuid.uuid4()))

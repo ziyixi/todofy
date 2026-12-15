@@ -26,6 +26,7 @@ import node_address
 import observer_policy
 import prepare
 import recover
+import runner
 
 import config
 
@@ -453,6 +454,8 @@ class Converge(unittest.TestCase):
                 (observer_policy, "unload", lambda: self.policy_loads.append(b"")),
                 (converge, "event", lambda phase, status: None),
                 (converge, "time", self.clock),
+                # Root's committed history, read through its descriptor (fstat), is this test's user's file here.
+                (cluster, "HISTORY_UID", os.getuid()),
             ):
                 stack.enter_context(patch.object(target, name, value))
             yield
@@ -710,11 +713,19 @@ class Converge(unittest.TestCase):
         self.assertGreaterEqual(sum(self.clock.slept), converge.HELPER_IDLE_SECONDS)
 
     def test_converge_runs_systemctl_by_path_with_the_fixed_environment(self):
-        source = (ROOT / "tools/vps-bootstrap/converge.py").read_text()
-        self.assertNotIn('"systemctl"', source)
+        # Its own calls and the observer profile's checks, which it reaches before any change (reviewed) and in place.
+        for name in ("converge.py", "observer_policy.py"):
+            self.assertNotIn('"systemctl"', (ROOT / "tools/vps-bootstrap" / name).read_text(), name)
         self.assertEqual(
             (converge.SYSTEMCTL, converge.FIXED_PATH), ("/usr/bin/systemctl", "/usr/sbin:/usr/bin:/sbin:/bin")
         )
+        # Every child the run starts gets that PATH alone, whatever the run's own environment holds.
+        with (
+            patch.dict(os.environ, {"PATH": str(self.base), "SYNTHETIC": "1"}),
+            patch.object(runner.subprocess, "run", return_value=CompletedProcess([], 0, b"", b"")) as run,
+        ):
+            runner.command([converge.SYSTEMCTL, "daemon-reload"])
+        self.assertEqual(run.call_args.kwargs["env"], {"PATH": converge.FIXED_PATH, "LANG": "C.UTF-8"})
         seen: list[str] = []
 
         def outcome(args):
@@ -748,6 +759,12 @@ class Converge(unittest.TestCase):
             ),
             ("not the contract's form", b'{"committed":[],"protocol":"other"}', 0o600, "HISTORY_INVALID"),
             ("not root's 0600 file", cluster.history_bytes([pin]), 0o644, "HISTORY_INVALID"),
+            (
+                "the pin's version zero-padded, another build",
+                cluster.history_bytes([{**conflict, "version": pin["version"].replace(".9.", ".09.")}]),
+                0o600,
+                "SHA_CONFLICT_REVIEW_REQUIRED",
+            ),
         )
         for name, content, mode, code in cases:
             with self.subTest(name):

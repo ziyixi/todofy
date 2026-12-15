@@ -2,6 +2,7 @@
 cases and bytes the Go upgrade helper replays (tools/vps-bootstrap/connector-upgrade)."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -107,9 +108,68 @@ class CommittedHistory(unittest.TestCase):
                 self.assertEqual(found, case["code"])
 
     def test_no_history_on_the_host_is_no_constraint(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary, patch.object(cluster, "UPGRADE_CONTROL", Path(temporary)):
-            build = json.loads(fixture("committed.json"))["committed"][0]
-            self.assertEqual(cluster.committed_order(build), "")
+        build = json.loads(fixture("committed.json"))["committed"][-1]
+        with tempfile.TemporaryDirectory() as temporary:
+            control = Path(temporary) / "connector-upgrade"
+            with patch.object(cluster, "UPGRADE_CONTROL", control), patch.object(cluster, "HISTORY_UID", os.getuid()):
+                # No control directory, no state directory, no file: missing, as the helper's loadHistory has it.
+                self.assertEqual(cluster.committed_order(build), "")
+                control.mkdir()
+                self.assertEqual(cluster.committed_order(build), "")
+                (control / "state").mkdir()
+                self.assertEqual(cluster.committed_order(build), "")
+                (control / "state/committed.json").write_bytes(fixture("committed.json"))
+                (control / "state/committed.json").chmod(0o600)
+                self.assertEqual(cluster.committed_order(build), "")
+
+    def test_a_history_path_the_helper_cannot_read_is_invalid_not_absent(self) -> None:
+        # The helper opens state/ and then committed.json without following a link: only a missing one is no history.
+        build = json.loads(fixture("committed.json"))["committed"][0]
+        cases = {
+            "state is a file": lambda control: (control / "state").write_bytes(b""),
+            "state is a dangling link": lambda control: (control / "state").symlink_to(control / "elsewhere"),
+            "state is a link to a directory": lambda control: (control / "state").symlink_to(control / "real"),
+            "the history is a dangling link": lambda control: history(control).symlink_to(control / "elsewhere"),
+            "the history is a directory": lambda control: history(control).mkdir(),
+            "the history is a FIFO": lambda control: os.mkfifo(history(control), 0o600),
+            "the history is not 0600": lambda control: written(control, 0o644),
+            "the history is too large": lambda control: written(control, 0o600, b" " * (cluster.HISTORY_LIMIT + 1)),
+        }
+
+        def history(control: Path) -> Path:
+            (control / "state").mkdir(exist_ok=True)
+            return control / "state/committed.json"
+
+        def written(control: Path, mode: int, content: bytes = fixture("committed.json")) -> None:
+            history(control).write_bytes(content)
+            history(control).chmod(mode)
+
+        for name, spoil in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                control = Path(temporary).resolve()
+                (control / "real").mkdir()
+                with (
+                    patch.object(cluster, "UPGRADE_CONTROL", control),
+                    patch.object(cluster, "HISTORY_UID", os.getuid()),
+                ):
+                    spoil(control)
+                    self.assertEqual(cluster.committed_order(build), "HISTORY_INVALID")
+        # Another owner's file: root alone writes the history.
+        with tempfile.TemporaryDirectory() as temporary:
+            control = Path(temporary).resolve()
+            written(control, 0o600)
+            with (
+                patch.object(cluster, "UPGRADE_CONTROL", control),
+                patch.object(cluster, "HISTORY_UID", os.getuid() + 1),
+            ):
+                self.assertEqual(cluster.committed_order(build), "HISTORY_INVALID")
+
+    def test_a_history_nested_past_the_parser_s_depth_is_invalid(self) -> None:
+        # Python 3.12 (the host's) raises RecursionError where Go's decoder stops at its depth limit: HISTORY_INVALID.
+        with patch.object(cluster.json, "loads", side_effect=RecursionError):
+            self.assertIsNone(cluster.parse_history(fixture("committed.json")))
+        deep = b'{"committed":' + b"[" * 10001 + b"]" * 10001 + b',"protocol":"connector-upgrade-v1"}\n'
+        self.assertIsNone(cluster.parse_history(deep))
 
     def test_an_unreadable_history_is_replaced_not_trusted(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

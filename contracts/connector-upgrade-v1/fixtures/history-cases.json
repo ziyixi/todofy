@@ -99,6 +99,20 @@
       "version": "2026.9.1"
     },
     {
+      "code": "SHA_CONFLICT",
+      "history": "{\"committed\":[{\"sha256\":\"60d6e528e19e048709148495b122d61939dbdbba27e1a4c2bdad83688de5b58b\",\"version\":\"2026.09.1\"}],\"protocol\":\"connector-upgrade-v1\"}\n",
+      "name": "a zero-padded version is the same version",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "version": "2026.9.1"
+    },
+    {
+      "code": "",
+      "history": "{\"committed\":[{\"sha256\":\"60d6e528e19e048709148495b122d61939dbdbba27e1a4c2bdad83688de5b58b\",\"version\":\"2026.9.1\"}],\"protocol\":\"connector-upgrade-v1\"}\n",
+      "name": "the same build under a zero-padded version",
+      "sha256": "60d6e528e19e048709148495b122d61939dbdbba27e1a4c2bdad83688de5b58b",
+      "version": "2026.9.01"
+    },
+    {
       "code": "HISTORY_INVALID",
       "history": "{\n",
       "name": "not JSON",

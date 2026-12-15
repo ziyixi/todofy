@@ -86,6 +86,7 @@ unittest_test(
         "//tools/vps-bootstrap:observer_policy",
         "//tools/vps-bootstrap:prepare",
         "//tools/vps-bootstrap:recover",
+        "//tools/vps-bootstrap:runner",
     ],
 )
 

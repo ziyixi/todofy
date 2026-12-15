@@ -876,6 +876,58 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertEqual(events[-1]["status"], "complete_held")
         self.assertTrue(all(set(event) == {"event", "phase", "status"} for event in events))
 
+    def test_the_install_holds_the_host_lock_and_a_busy_host_changes_nothing(self):
+        bundle = self.bundle()
+        private_path, _ = self.private()
+        lock = self.base / "lib/personal-cloud/host.lock"
+        held: list[bool] = []
+
+        def takable() -> bool:
+            descriptor = os.open(lock, os.O_RDONLY)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            finally:
+                os.close(descriptor)
+            return True
+
+        order: list[str] = []
+        with contextlib.ExitStack() as stack:
+            for target, name, value in (
+                (os, "geteuid", lambda: 0),
+                (os, "chown", lambda *args: None),
+                (os, "fchown", lambda *args: None),
+                (host, "HOST_LOCK", lock),
+                (host, "LOCK_UID", os.getuid()),
+            ):
+                stack.enter_context(patch.object(target, name, value))
+            # The real lock, and the first change inside it notes whether another party could take it then.
+            steps = self.patch_install_steps(
+                stack, skip=("ensure_host_lock", "host_lock", "install_connector"), record_order=order
+            )
+            stack.enter_context(
+                patch.object(binaries, "install_connector", side_effect=lambda versions: held.append(takable()))
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.install(bundle, private_path)
+            # Made (root's empty 0644 file), held from the first change to the completion marker, let go after.
+            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
+            self.assertEqual((held, order), ([False], steps))
+            self.assertTrue(takable())
+            # Held elsewhere (a converge, recovery or the upgrade helper): refused once the inputs are verified, before
+            # the first change.
+            descriptor = os.open(lock, os.O_RDONLY)
+            self.addCleanup(os.close, descriptor)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            order.clear()
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_HOST_BUSY"),
+            ):
+                install.install(bundle, private_path)
+            self.assertEqual((held, order), ([False], ["bootstrap_completed", "preflight"]))
+
     def test_completed_bootstrap_is_a_noop_after_release_activation(self):
         bundle = self.bundle()
         output = io.StringIO()

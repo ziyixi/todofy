@@ -4,7 +4,9 @@ import base64
 import copy
 import itertools
 import json
+import os
 import re
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Sequence
@@ -12,7 +14,7 @@ from pathlib import Path
 from typing import TypedDict
 
 import binaries
-from host import directory, real_path, write_file
+from host import directory, write_file
 from runner import command
 
 from config import BootstrapError, fail, read_json, require
@@ -261,6 +263,8 @@ MAX_HISTORY = 8
 HISTORY_LIMIT = 64 * 1024
 HISTORY_VERSION = re.compile(r"20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}")
 HISTORY_SHA256 = re.compile(r"[0-9a-f]{64}")
+# Root, who alone writes the committed history (tests stand in their own user).
+HISTORY_UID = 0
 
 
 def protocol_marker() -> Path:
@@ -353,7 +357,8 @@ def parse_history(raw: bytes) -> list[dict[str, str]] | None:
     `version`, versions strictly rising. None for anything the helper refuses (HISTORY_INVALID)."""
     try:
         value = json.loads(raw.decode("utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError: a history nested past the parser's depth (Go's decoder stops at 10000 levels).
         return None
     if not isinstance(value, dict) or not set(value) <= {"committed", "protocol"} or value.get("protocol") != PROTOCOL:
         return None
@@ -381,29 +386,62 @@ def history_build(item: object) -> dict[str, str] | None:
 
 def history_order(committed: list[dict[str, str]], build: dict[str, str]) -> str:
     """The helper's monotonic check (Monotonic in protocol.go) on a build put in place: DOWNGRADE below the newest
-    committed version, SHA_CONFLICT at that version with another digest, "" otherwise."""
+    committed version, SHA_CONFLICT at that version with another digest, "" otherwise. Versions compare by their
+    numbers (CompareVersions), so `2026.9.01` is `2026.9.1`."""
     if not committed:
         return ""
     last = committed[-1]
-    if version_key(build["version"]) < version_key(last["version"]):
+    new, old = version_key(build["version"]), version_key(last["version"])
+    if new < old:
         return "DOWNGRADE"
-    if build["version"] == last["version"] and build["sha256"] != last["sha256"]:
+    if new == old and build["sha256"] != last["sha256"]:
         return "SHA_CONFLICT"
     return ""
 
 
-def committed_order(build: dict[str, str]) -> str:
-    """history_order against root's committed history on the host: "" when there is none; HISTORY_INVALID when it is
-    not root's 0600 regular file of at most HISTORY_LIMIT bytes in the contract's form."""
+def committed_bytes() -> bytes | None:
+    """Root's committed history read as the helper reads it (readSmall in connector-upgrade/files.go): its directory,
+    then the file in it, each opened without following a link (nor blocking on a FIFO), and read through the
+    descriptor checked. None only when one of them is missing (ENOENT); any other path that does not open raises
+    OSError, and a file that is not root's 0600 regular file of at most HISTORY_LIMIT bytes ValueError."""
     path = committed_history()
-    if not path.exists() and not path.is_symlink():
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        parent = os.open(path.parent, flags | os.O_DIRECTORY)
+    except FileNotFoundError:
+        return None
+    try:
+        descriptor = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=parent)
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(parent)
+    with os.fdopen(descriptor, "rb") as file:
+        details = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(details.st_mode)
+            or details.st_uid != HISTORY_UID
+            or stat.S_IMODE(details.st_mode) != 0o600
+            or details.st_size > HISTORY_LIMIT
+        ):
+            raise ValueError("HISTORY_INVALID")
+        raw = file.read(HISTORY_LIMIT + 1)
+    if len(raw) > HISTORY_LIMIT:
+        raise ValueError("HISTORY_INVALID")
+    return raw
+
+
+def committed_order(build: dict[str, str]) -> str:
+    """history_order against root's committed history on the host: "" when there is none (its file or directory
+    missing, as the helper's loadHistory has it); HISTORY_INVALID for anything else the helper would not read, and for
+    a history it reads but this side does not hold to be root's (committed_bytes)."""
+    try:
+        raw = committed_bytes()
+    except (OSError, ValueError):
+        return "HISTORY_INVALID"
+    if raw is None:
         return ""
-    if path.is_symlink() or not real_path(path).is_file():
-        return "HISTORY_INVALID"
-    details = path.stat()
-    if details.st_uid != 0 or details.st_mode & 0o777 != 0o600 or details.st_size > HISTORY_LIMIT:
-        return "HISTORY_INVALID"
-    committed = parse_history(path.read_bytes())
+    committed = parse_history(raw)
     return "HISTORY_INVALID" if committed is None else history_order(committed, build)
 
 
