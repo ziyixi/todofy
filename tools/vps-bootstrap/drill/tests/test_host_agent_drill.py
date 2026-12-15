@@ -1,12 +1,12 @@
-"""The clean-host drill's host agent phase, offline: its bundle tars and intents as the contract describes them
-(contracts/host-converge-v1 fixtures), the inputs agent_inputs.py makes from a bundle, the requests and echoes
-host_agent_drill.py sends to a stand-in agent and what it makes of each answer, and the workflow that signs them."""
+"""The clean-host drill's host agent phase, offline: the inputs agent_inputs.py makes from a bundle (its tars and
+intents as the contract describes them, contracts/host-converge-v1 fixtures; the tar and intent rendering itself is
+tools/vps-bootstrap/host-bundle's, tested there), the requests and echoes host_agent_drill.py sends to a stand-in agent
+and what it makes of each answer, and the workflow that signs them."""
 
 import contextlib
 import hashlib
 import io
 import json
-import os
 import shutil
 import stat
 import sys
@@ -14,12 +14,14 @@ import tarfile
 import tempfile
 import time
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/host-bundle"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/host-bundle/tests"))
 
 import agent_inputs
 import bundle_agent
@@ -28,35 +30,13 @@ import converge_agent
 import host_agent_drill
 import recover
 import yaml
+from bundle_fixture import FIXTURES, SOURCE, fixture_bundle
 
 ROOT = Path(__file__).absolute().parents[4]
-FIXTURES = ROOT / "contracts/host-converge-v1/fixtures"
-TAR_CASES = json.loads((FIXTURES / "tar-cases.json").read_text())
 REPOSITORY = "example-owner/example-repo"
 REPOSITORY_ID = "123456789"
-SOURCE = "45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b"
 BRANCH = "refs/heads/drill-example"
 TOKEN = "synthetic-header.synthetic-payload.synthetic-signature"
-
-
-def fixture_bundle(directory: Path) -> Path:
-    """The contract's base bundle (tar-cases.json base_entries) as a directory, its manifest as the cases build it."""
-    bundle = directory / "bundle"
-    for entry in TAR_CASES["base_entries"]:
-        path = directory / entry["name"]
-        if entry["type"] == "dir":
-            path.mkdir(parents=True, exist_ok=True)
-            continue
-        path.write_bytes(entry["body"].encode())
-        path.chmod(entry["mode"])
-    files = {
-        path.relative_to(bundle).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(bundle.rglob("*"))
-        if path.is_file()
-    }
-    manifest = {"files": files, "images": {}, "profile": {}, "schema_version": 1, "source_sha": SOURCE}
-    (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")))
-    return bundle
 
 
 def arguments(**changes: str) -> agent_inputs.argparse.Namespace:
@@ -80,102 +60,6 @@ def tar_files(tar: Path) -> dict[str, bytes]:
     with tarfile.open(tar) as archive:
         names = [info.name for info in archive if info.isreg()]
     return {name.removeprefix("bundle/"): bundle_tar.member(tar, name) for name in names}
-
-
-class BundleTarTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name).resolve()
-        self.bundle = fixture_bundle(self.base / "source")
-
-    def test_the_tar_holds_the_contract_s_valid_bundle_in_order_with_fixed_owners_times_and_modes(self):
-        digest, size = bundle_tar.write(self.bundle, self.base / "bundle.tar")
-        data = (self.base / "bundle.tar").read_bytes()
-        self.assertEqual((digest, size), (hashlib.sha256(data).hexdigest(), len(data)))
-        with tarfile.open(self.base / "bundle.tar") as archive:
-            members = archive.getmembers()
-        names = [member.name + ("/" if member.isdir() else "") for member in members]
-        self.assertEqual(names, sorted(names))
-        valid = [entry["name"] for entry in TAR_CASES["base_entries"]] + ["bundle/manifest.json"]
-        self.assertEqual(sorted(names), sorted(valid))
-        modes = {entry["name"]: entry.get("mode", 0o755) for entry in TAR_CASES["base_entries"]}
-        for member in members:
-            with self.subTest(member=member.name):
-                self.assertEqual((member.uid, member.gid, member.uname, member.gname, member.mtime), (0, 0, "", "", 0))
-                self.assertTrue(member.isdir() or member.isreg())
-                name = member.name + ("/" if member.isdir() else "")
-                self.assertEqual(member.mode, modes.get(name, 0o644))
-        self.assertEqual(tar_files(self.base / "bundle.tar"), tree(self.bundle))
-        self.assertEqual(
-            bundle_tar.member(self.base / "bundle.tar", "bundle/installer/host-agent"),
-            b"synthetic installer/host-agent\n",
-        )
-
-    def test_the_same_tree_gives_the_same_bytes_whatever_its_times_owners_and_order(self):
-        bundle_tar.write(self.bundle, self.base / "first.tar")
-        copy = self.base / "copy" / "bundle"
-        shutil.copytree(self.bundle, copy)
-        os.utime(copy / "runtime.json", (1, 1))
-        (copy / "versions.json").chmod(0o600)
-        (copy / "installer/host-agent").chmod(0o700)
-        bundle_tar.write(copy, self.base / "second.tar")
-        self.assertEqual((self.base / "first.tar").read_bytes(), (self.base / "second.tar").read_bytes())
-
-    def test_an_empty_directory_is_left_out(self):
-        (self.bundle / "empty/inner").mkdir(parents=True)
-        bundle_tar.write(self.bundle, self.base / "bundle.tar")
-        with tarfile.open(self.base / "bundle.tar") as archive:
-            self.assertFalse([name for name in archive.getnames() if "empty" in name])
-
-    def test_links_set_id_bits_too_many_entries_and_an_existing_target_are_refused(self):
-        def refused(prepare: Callable[[Path], None], code: str) -> None:
-            copy = self.base / code / "bundle"
-            shutil.copytree(self.bundle, copy)
-            prepare(copy)
-            with self.assertRaisesRegex(bundle_tar.BundleTarError, "^" + code + "$"):
-                bundle_tar.write(copy, self.base / code / "bundle.tar")
-            self.assertFalse((self.base / code / "bundle.tar").exists())
-
-        refused(lambda copy: (copy / "link").symlink_to("runtime.json"), "BUNDLE_TAR_ENTRY_TYPE")
-        refused(lambda copy: (copy / "runtime.json").chmod(0o4755), "BUNDLE_TAR_ENTRY_MODE")
-
-        def crowded(copy: Path) -> None:
-            many = copy / "many"
-            many.mkdir()
-            for index in range(bundle_tar.MAX_ENTRIES):
-                (many / str(index)).write_bytes(b"")
-
-        refused(crowded, "BUNDLE_TAR_ENTRY_COUNT")
-        (self.base / "taken.tar").write_bytes(b"")
-        with self.assertRaises(FileExistsError):
-            bundle_tar.write(self.bundle, self.base / "taken.tar")
-
-    def test_the_intent_and_its_audience_are_the_contract_s(self):
-        fixture = (FIXTURES / "intent.json").read_bytes()
-        value = json.loads(fixture)
-        made = bundle_tar.intent(
-            epoch=value["epoch"],
-            repository_id=value["repository_id"],
-            source_sha=value["source_sha"],
-            sequence=value["sequence"],
-            bundle_sha256=value["bundle_sha256"],
-            bundle_bytes=value["bundle_bytes"],
-        )
-        self.assertEqual(made, fixture)
-        cases = json.loads((FIXTURES / "intent-cases.json").read_text())["cases"]
-        canonical = next(case for case in cases if case["name"] == "canonical")
-        self.assertEqual(bundle_tar.audience(made), canonical["audience"])
-        for change in (
-            {"epoch": 0},
-            {"sequence": True},
-            {"repository_id": "0123"},
-            {"source_sha": "A" * 40},
-            {"bundle_bytes": bundle_tar.MAX_BUNDLE_BYTES + 1},
-        ):
-            fields = {**{key: value[key] for key in value if key != "schema_version"}, **change}
-            with self.subTest(change=change), self.assertRaisesRegex(bundle_tar.BundleTarError, "INTENT_INVALID"):
-                bundle_tar.intent(**fields)
 
 
 class AgentInputsTests(unittest.TestCase):

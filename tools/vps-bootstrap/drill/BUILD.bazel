@@ -8,7 +8,6 @@ py_library(
     name = "drill",
     srcs = [
         "admission_drill.py",
-        "bundle_tar.py",
         "clean_host.py",
         "connector_bridge.py",
         "fake_router.py",
@@ -19,7 +18,10 @@ py_library(
         "rows.py",
     ],
     imports = ["."],
-    deps = ["//platform/checks:admission"],
+    deps = [
+        "//platform/checks:admission",
+        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+    ],
 )
 
 # The host agent phase's inputs, made without root before the drill (agent_inputs.py): the bundle with a drill trust

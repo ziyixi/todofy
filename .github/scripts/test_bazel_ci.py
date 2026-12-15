@@ -3328,6 +3328,20 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertNotIn("uses", job)
                 self.assertNotIn("secrets.", json.dumps(job), "an image publisher reads a secret")
+            elif name == "vps-bundle-publish":
+                # Its token signs the bundle image's provenance only; the artifact is this run's own (no actions: read).
+                self.assertEqual(
+                    job["permissions"],
+                    {"contents": "read", "packages": "write", "attestations": "write", "id-token": "write"},
+                )
+                self.assertNotIn("uses", job)
+                self.assertNotIn("secrets.", json.dumps(job), "the bundle publisher reads a secret")
+            elif name == "vps-host":
+                # The host converge intent's token (test_vps_host_workflow.py): its job_workflow_ref is vps-host.yml,
+                # which no cluster identity rule accepts, and its audience names one intent.
+                self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
+                self.assertEqual(job["uses"], "./.github/workflows/vps-host.yml")
+                self.assertNotIn("secrets", job)
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
                 self.assertNotIn("attestations", job.get("permissions", {}), name)
@@ -3371,6 +3385,97 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertTrue({"notes-infra-plan", "notes-infra-apply", "notes-release"} <= set(choices))
         self.assertTrue({"graph-infra-plan", "graph-infra-apply", "graph-release"} <= set(choices))
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
+
+    def test_the_bundle_publisher_pushes_the_checked_tar_and_attests_its_digest(self):
+        """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact (only the bytes
+        whose digest and size the bundle job answered), without Bazel or a build cache, and attests the digest it
+        pushed before the registry logout, as publish-image does. Until the host converge job consumes the image
+        (series PR 7) it continues on error, so it never holds back the run's releases."""
+        job = self.jobs["vps-bundle-publish"]
+        self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
+        self.assertEqual(job["continue-on-error"], "true")
+        # Its `image` output only once the provenance is attested: VPS host waits on that, not on the job's result.
+        self.assertEqual(
+            job["outputs"], {"image": "${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}"}
+        )
+        self.assertEqual(
+            self.jobs["vps-bootstrap-bundle"]["outputs"],
+            {
+                "bundle_sha256": "${{ steps.package.outputs.bundle-sha256 }}",
+                "bundle_bytes": "${{ steps.package.outputs.bundle-bytes }}",
+            },
+        )
+        package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
+        self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
+        # Only when the bundle job packed a tar: its pack step continues on error until PR 7, and sets no outputs then.
+        for clause in (
+            "!cancelled()",
+            "needs.gate.result == 'success'",
+            "needs.vps-bootstrap-bundle.result == 'success'",
+            "needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''",
+            "github.ref == 'refs/heads/main'",
+        ):
+            self.assertIn(clause, job["if"])
+        self.assertEqual(job["environment"], "production")
+        self.assertEqual(job["concurrency"], {"group": "vps-bundle-production", "cancel-in-progress": "false"})
+        steps = job["steps"]
+        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
+        self.assertEqual(
+            names,
+            [
+                "actions/checkout",
+                "actions/download-artifact",
+                "Log in for the attestation",
+                "Publish the checked bundle tar",
+                "actions/attest-build-provenance",
+                "Log out",
+            ],
+        )
+        for step in steps:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"^actions/[a-z-]+@[0-9a-f]{40}$")
+        self.assertEqual(
+            steps[1]["with"], {"name": "vps-bundle-${{ github.sha }}", "path": "${{ runner.temp }}/vps-bundle"}
+        )
+        self.assertEqual(
+            steps[3]["run"],
+            'python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar" '
+            '--sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
+            '--github-output "$GITHUB_OUTPUT"',
+        )
+        self.assertEqual(
+            steps[3]["env"],
+            {
+                "GH_TOKEN": "${{ github.token }}",
+                "BUNDLE_SHA256": "${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}",
+                "BUNDLE_BYTES": "${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}",
+            },
+        )
+        self.assertEqual(steps[4]["id"], "attest")
+        self.assertEqual(
+            steps[4]["with"],
+            {
+                "subject-name": "${{ steps.publish.outputs.name }}",
+                "subject-digest": "${{ steps.publish.outputs.digest }}",
+                "push-to-registry": "true",
+            },
+        )
+        self.assertEqual(steps[5]["if"], "always()")
+        text = json.dumps(job)
+        for word in ("bazel", "setup-bazel", "cache"):
+            self.assertNotIn(word, text)
+        image = (ROOT / "tools/vps-bootstrap/host-bundle/bundle_image.py").read_text()
+        self.assertIn('for key in ("name", "digest", "image")', image)
+        caller = self.jobs["vps-host"]
+        self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
+        for clause in (
+            "!cancelled()",
+            "needs.gate.result == 'success'",
+            "needs.vps-bundle-publish.result == 'success'",
+            "needs.vps-bundle-publish.outputs.image != ''",
+            "github.ref == 'refs/heads/main'",
+        ):
+            self.assertIn(clause, caller["if"])
 
     def test_service_binding_predecessors_still_release_first(self):
         """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
