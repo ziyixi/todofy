@@ -45,6 +45,7 @@ export function LabelPicker({
           ))}
         </div>
       )}
+      {/* surface: label.picker */}
       <Popover.Root
         open={open}
         onOpenChange={(value) => {

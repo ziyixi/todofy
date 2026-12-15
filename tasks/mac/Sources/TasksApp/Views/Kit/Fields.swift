@@ -63,6 +63,7 @@ struct KitTextField: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
+        .auditControl("text", label: prompt)
         .animation(.easeOut(duration: 0.12), value: focused)
         .onAppear {
             if autofocus { DispatchQueue.main.async { focused = true } }
@@ -107,6 +108,7 @@ struct KitNumberField: View {
                 .onChange(of: focused) { _, now in if !now { commit() } }
             if !suffix.isEmpty { Text(suffix).font(.system(size: 13)).foregroundStyle(Palette.muted) }
         }
+        .auditControl("number")
         .onChange(of: value) { _, now in if !focused { text = Self.shown(now) } }
         .onChange(of: text) { _, now in
             let digits = now.filter(\.isNumber)
@@ -173,6 +175,7 @@ struct KitSelect<Value: Hashable>: View {
         }
         .buttonStyle(KitHoverFill(radius: plain ? 7 : 8, active: plain))
         .kitAnchor(anchor)
+        .auditControl("select")
     }
 
     private func open() {

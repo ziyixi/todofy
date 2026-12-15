@@ -272,6 +272,7 @@ export function CatalogEditor({
     void run(() => deleteCatalogItem(kind, input));
   }
   return (
+    // surface: catalog.editor
     <Dialog title={`${item ? 'Edit' : 'Add'} ${names[kind]}`} onClose={onClose} className="catalog-dialog">
       <form onSubmit={save} className="catalog-form">
         {error && (

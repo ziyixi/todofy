@@ -67,6 +67,7 @@ struct CompleteButton: View {
         .disabled(busy)
         .help(task.completed ? "Reopen task" : "Complete task")
         .accessibilityLabel(task.completed ? "Reopen \(task.title)" : "Complete \(task.title)")
+        .auditControl("button.icon")
     }
 }
 

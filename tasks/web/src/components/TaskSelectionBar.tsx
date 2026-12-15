@@ -215,6 +215,7 @@ export function TaskSelectionBar({
         <X size={16} />
       </button>
       {confirmDelete && (
+        // surface: confirm.delete-tasks
         <Dialog title="Delete tasks" onClose={() => setConfirmDelete(false)} className="catalog-dialog">
           <p className="task-delete-copy">
             Delete <strong>{count}</strong> selected {count === 1 ? 'task' : 'tasks'} and their subtasks?

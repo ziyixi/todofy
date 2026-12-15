@@ -22,6 +22,7 @@ struct PropertyRow<Value: View>: View {
             value()
                 .padding(.leading, -8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .auditLabel(label)
         }
         .frame(minHeight: 34)
     }
@@ -52,6 +53,7 @@ struct SideProperty<Value: View>: View {
             value()
                 .padding(.leading, -8)
                 .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .auditLabel(label)
         }
     }
 }
@@ -119,6 +121,7 @@ struct PriorityChips: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .auditControl("segmented", label: "Priority")
     }
 }
 
@@ -154,6 +157,7 @@ struct LabelsField: View {
             }
             .buttonStyle(.kitBare)
             .kitAnchor(anchor)
+            .auditControl("picker", label: chosen.isEmpty ? "Add labels" : "Add")
         }
         .padding(.leading, 8)
         .padding(.vertical, 4)
@@ -162,6 +166,7 @@ struct LabelsField: View {
     private func open() {
         let overlays = Overlays.shared
         let binding = $labelIds
+        // surface: label.picker
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             LabelChecklist(labelIds: binding.wrappedValue) { binding.wrappedValue = $0 }
         }
@@ -266,6 +271,7 @@ struct GoalField: View {
         .buttonStyle(KitHoverFill())
         .disabled(disabled)
         .kitAnchor(anchor)
+        .auditControl("picker", label: label)
         .task { await store.load() }
     }
 
@@ -273,6 +279,7 @@ struct GoalField: View {
         let overlays = Overlays.shared
         let binding = $keyResultId
         let level = level
+        // surface: goal.picker
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             GoalList(selected: binding.wrappedValue) { value in
                 binding.wrappedValue = value

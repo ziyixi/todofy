@@ -9,14 +9,16 @@ enum TaskMenu {
     static func key(_ task: TaskItem) -> String { "task-menu-\(task.id)" }
 
     static func open(_ task: TaskItem, at anchor: CGRect, quickEdit: @escaping () -> Void) {
+        // surface: task.menu
         Overlays.shared.show(key(task), at: anchor) {
-            TaskMenuPanel(task: task, quickEdit: quickEdit)
+            TaskMenuPanel(task: task, quickEdit: quickEdit).auditSurface("task.menu")
         }
     }
 
     static func confirmDelete(_ task: TaskItem, model: AppModel) {
         let step = task.kind == "step"
         // ui: task.menu/delete
+        // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
                                 message: step ? "“\(task.title)” will be deleted." : "“\(task.title)” and its subtasks will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
@@ -143,6 +145,7 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        // surface: date.panel
         overlays.replace(level: level ?? 0, key: "date-\(task.id)") {
             DatePanel(value: DateChoice(date: TaskDates.due(task)), onParsed: { result in
                 Task { await model.applyParsed(task, result) }
@@ -158,6 +161,7 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        // surface: date.panel
         overlays.replace(level: level ?? 0, key: "deadline-\(task.id)") {
             DatePanel(value: DateChoice(date: task.deadline), deadline: true) { choice, done in
                 guard done else { return }
@@ -170,6 +174,7 @@ struct TaskMenuPanel: View {
     private func openMove() {
         guard !overlays.isShowing(moveKey) else { return }
         let task = task
+        // surface: task.move
         overlays.push(moveKey, from: level ?? 0, at: overlays.rect(of: moveAnchor.view)) {
             MoveMenu(task: task)
         }

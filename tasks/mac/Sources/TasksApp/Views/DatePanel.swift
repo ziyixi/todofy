@@ -52,6 +52,7 @@ struct DateField: View {
         }
         .buttonStyle(KitHoverFill())
         .kitAnchor(anchor)
+        .auditControl("picker", label: deadline ? "Deadline" : "Date")
         .accessibilityLabel(deadline ? "Deadline" : "Date")
         .accessibilityValue(date.isEmpty ? "None" : summary)
     }
@@ -76,6 +77,7 @@ struct DateField: View {
         let recurrence = recurrence
         let level = level
         let value = DateChoice(date: date.wrappedValue, time: time?.wrappedValue ?? "", rule: recurrence?.wrappedValue ?? "")
+        // surface: date.panel
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
             DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil, onParsed: onParsed) { choice, done in
                 date.wrappedValue = choice.date
@@ -121,6 +123,8 @@ struct DatePanel: View {
     }
 
     static let presets = UiSpec.datePanelTimes
+    /// What the typed date accepts, under the field as on the web.
+    static let help = "YYYY-MM-DD, e.g. 2030-04-15, or tomorrow."
 
     var body: some View {
         // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
@@ -128,6 +132,7 @@ struct DatePanel: View {
             panel.glass()
             ScrollView(.vertical, showsIndicators: false) { panel }.frame(width: 296).glass()
         }
+        .auditSurface("date.panel")
     }
 
     private var panel: some View {
@@ -135,10 +140,11 @@ struct DatePanel: View {
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
             // ui: date.panel/input
-            KitTextField(prompt: deadline ? "Type a deadline, like Dec 18" : "Type a date, like next fri", text: $text,
-                         icon: "calendar", height: 32, autofocus: false) { parse() }
+            KitTextField(prompt: "YYYY-MM-DD or tomorrow", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
-                .padding(.bottom, 4)
+                .accessibilityHint(Self.help)
+            Text(Self.help).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 11).padding(.top, 3).padding(.bottom, 5)
             if !error.isEmpty {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +161,7 @@ struct DatePanel: View {
                 onChange(value, true)
             }
             KitMenuDivider()
-            monthHeader(shown, today: today)
+            monthHeader(shown)
             MonthGrid(month: shown, today: today, selected: value.date) { pick($0) }
                 .padding(.horizontal, 4)
             if showsTime {
@@ -194,7 +200,7 @@ struct DatePanel: View {
         ]
     }
 
-    private func monthHeader(_ shown: String, today: String) -> some View {
+    private func monthHeader(_ shown: String) -> some View {
         HStack(spacing: 2) {
             Text(TaskDates.monthYear(shown)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
             Spacer()
@@ -205,8 +211,6 @@ struct DatePanel: View {
             }
             .buttonStyle(.kitIcon(size: 26))
             .accessibilityLabel("Previous month")
-            Button("Today") { month = String(today.prefix(7)) + "-01" }
-                .buttonStyle(.kit(.quiet, small: true))
             Button {
                 month = MonthGrid.add(shown, months: 1)
             } label: {
@@ -362,14 +366,11 @@ struct MonthGrid: View {
         }
     }
 
-    /// Whole weeks covering the month.
+    /// Six whole weeks from the week of the month's first day, as the web's calendar, so the panel keeps its height.
     static func days(_ month: String) -> [String] {
         let first = String(month.prefix(7)) + "-01"
         let start = TaskDates.shift(first, days: -TaskDates.weekday(first))
-        let next = add(first, months: 1)
-        let count = TaskDates.weekday(first) + (Int(TaskDates.dayNumber(TaskDates.shift(next, days: -1))) ?? 30)
-        let weeks = (count + 6) / 7
-        return (0..<(weeks * 7)).map { TaskDates.shift(start, days: $0) }
+        return (0..<42).map { TaskDates.shift(start, days: $0) }
     }
 
     /// The first day of the month `months` away.
@@ -439,6 +440,7 @@ struct RepeatEditor: View {
                         rule = Recurrence.write(next)
                     }
                 ), options: frequencies(custom: custom), plain: true, width: 220, valueColor: Palette.accentFg)
+                .auditLabel("Repeat")
             }
             if custom {
                 Text("Your existing schedule is unchanged. Choose a frequency to replace it.")
@@ -474,6 +476,7 @@ struct RepeatEditor: View {
                     rule = Recurrence.write(next)
                 }), width: 44, range: 1...365,
                 suffix: ["daily": "days", "weekly": "weeks", "monthly": "months", "yearly": "years"][options.frequency.rawValue] ?? "")
+                .auditLabel("Repeat interval")
             }
             if !options.afterCompletion, options.frequency == .weekly {
                 HStack(spacing: 4) {
@@ -505,6 +508,7 @@ struct RepeatEditor: View {
                     rule = Recurrence.write(next)
                 }), options: (1...12).map { KitOption(value: $0, title: Calendar.current.monthSymbols[$0 - 1]) }, width: 180)
                     .frame(width: 160)
+                    .auditLabel("Month")
             }
             if !options.afterCompletion, options.frequency == .monthly || options.frequency == .yearly {
                 KitSelect(selection: Binding(get: { options.monthDay }, set: { value in
@@ -514,6 +518,7 @@ struct RepeatEditor: View {
                 }), options: (1...31).map { KitOption(value: $0, title: "Day \($0)") }
                     + (options.frequency == .monthly ? [KitOption(value: -1, title: "Last day")] : []), width: 180)
                     .frame(width: 160)
+                    .auditLabel("Day of month")
             }
             KitSwitch(isOn: Binding(get: { options.afterCompletion }, set: { value in
                 var next = options

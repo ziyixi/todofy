@@ -109,7 +109,7 @@ struct TaskEditorSheet: View {
                     }
                     .padding(.horizontal, form.isStep ? 26 : 20)
                     .padding(.top, form.isStep ? 22 : 16)
-                    .padding(.bottom, 22)
+                    .padding(.bottom, form.isStep ? 30 : 22)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .frame(maxHeight: form.isStep && contentHeight > 0 ? contentHeight : .infinity)
@@ -248,6 +248,7 @@ struct TaskEditorSheet: View {
                 }
                 .buttonStyle(.kitIcon(size: 30))
                 .kitAnchor(moreAnchor)
+                .auditControl("menu", label: "More actions")
                 .accessibilityLabel("More actions")
             }
             Button {
@@ -269,6 +270,7 @@ struct TaskEditorSheet: View {
     private func openMore(_ task: TaskItem) {
         let overlays = Overlays.shared
         let model = model
+        // surface: details.more
         overlays.show("details-more", at: overlays.rect(of: moreAnchor.view)) {
             KitMenuPanel(width: 220) {
                 KitMenuRow(title: "Duplicate", icon: "plus.square.on.square") {
@@ -527,6 +529,7 @@ struct TaskEditorSheet: View {
     private func confirmDelete() {
         guard let current else { return }
         let step = form.isStep
+        // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
                                 message: step ? "“\(current.title)” will be deleted." : "“\(current.title)” and its subtasks will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
@@ -914,7 +917,7 @@ struct TaskDependenciesSection: View {
                         }
                     }
                 }
-                .buttonStyle(.kitLink)
+                .buttonStyle(.kit(.quiet, small: true))
             }
             .frame(height: 28)
             if !error.isEmpty {

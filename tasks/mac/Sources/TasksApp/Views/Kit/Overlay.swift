@@ -432,7 +432,8 @@ private struct ConfirmDialogView: View {
                 .padding(.top, 10)
             }
             .padding(20)
-            .frame(width: 380)
+            .frame(width: 340)
+            .auditSurface("confirm", title: dialog.title)
             .glass(radius: 14)
         }
     }

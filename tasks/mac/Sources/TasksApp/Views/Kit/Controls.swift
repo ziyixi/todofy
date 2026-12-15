@@ -62,6 +62,19 @@ private struct KitButtonBody: View {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
             .onHover { hover = $0 && enabled }
+            .auditControl(audit)
+    }
+
+    /// The button's kind in the surface spec's words (the web's button classes).
+    private var audit: String {
+        switch kind {
+        case .primary: return "button.primary"
+        case .secondary: return "button.secondary"
+        case .tint: return "button.tint"
+        case .quiet: return "button.quiet"
+        case .danger: return "button.danger"
+        case .dangerQuiet: return "button.danger-quiet"
+        }
     }
 
     private var foreground: Color {
@@ -120,6 +133,7 @@ private struct KitIconBody: View {
             .contentShape(Rectangle())
             .opacity(enabled ? 1 : 0.4)
             .onHover { hover = $0 && enabled }
+            .auditControl("button.icon")
     }
 }
 
@@ -204,6 +218,7 @@ private struct KitLinkBody: View {
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.7 : 1)
             .onHover { hover = $0 && enabled }
+            .auditControl("button.link")
     }
 }
 
@@ -244,6 +259,7 @@ struct KitSegmented<Value: Hashable>: View {
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 9).fill(Palette.line))
         .fixedSize()
+        .auditControl("segmented")
     }
 }
 
@@ -273,6 +289,7 @@ struct KitTabs<Value: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.kitBare)
+                .auditControl("tab", label: option.title)
             }
             Spacer(minLength: 0)
         }
@@ -299,6 +316,7 @@ struct KitCheckbox: View {
         .buttonStyle(.kitBare)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+        .auditControl("checkbox", label: label)
     }
 }
 
@@ -345,6 +363,7 @@ struct KitSwitch: View {
         .buttonStyle(.kitBare)
         .accessibilityLabel(label)
         .accessibilityValue(isOn ? "On" : "Off")
+        .auditControl("switch", label: label)
     }
 }
 

@@ -675,6 +675,7 @@ export function TaskDialog(props: TaskDialogProps) {
     void dialog.save(true);
   }
   return (
+    // surface: task.details, step.details, new.task
     <Dialog
       title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
       onClose={onClose}

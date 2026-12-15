@@ -207,6 +207,7 @@ struct MenuBarView: View {
         let surfaces = surfaces
         let openSettings = openSettings
         let open = { (page: Page) in show(page: page) }
+        // surface: menubar.settings
         overlays.show("menu-bar-gear", at: overlays.rect(of: gearAnchor.view)) {
             KitMenuPanel(width: 210) {
                 KitMenuRow(title: "Open Tasks", icon: "macwindow") {
@@ -684,6 +685,7 @@ struct MenuAddStep: View {
 
     private func pickParent() {
         let overlays = Overlays.shared
+        // surface: menubar.step-parent
         overlays.show("menu-bar-step-parent", at: overlays.rect(of: parentAnchor.view)) {
             KitOptionList(options: options, selected: parentId, width: 280) { value in
                 chosenParent = value
@@ -694,6 +696,7 @@ struct MenuAddStep: View {
 
     private func pickMinutes() {
         let overlays = Overlays.shared
+        // surface: menubar.step-minutes
         overlays.show("menu-bar-step-minutes", at: overlays.rect(of: minutesAnchor.view)) {
             KitOptionList(options: [15, 30, 60, 90].map { KitOption(value: $0, title: "\($0) min") }, selected: minutes, width: 140) { value in
                 minutes = value
