@@ -141,7 +141,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
-  新工作流的权限逐项写注释说明用途（这条由评审把关）。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。两个仓库的每个工作流都登记在 `config/github-workflows.toml`
+  （定时、用途、谁盯着）：新增、删除或改定时的同一改动里改它并运行 `python3 .github/scripts/github_workflows.py`，
+  Home 按它读运行，失败、超时没跑和被停用都进运维事项。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
   所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。

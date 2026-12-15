@@ -58,6 +58,33 @@ export function ruleCases(): void {
       expect(scope()).toEqual({ root: 'mail-hero', paths: ['mail-hero'], truncated: false });
     });
 
+    it("carries a Home Actions item's workflow file as the root, never Home's own directory", async () => {
+      const h = await ready();
+      const top = { checked_at: ROUND, tried_at: ROUND, failures: 0, truncated: false, policy: '' };
+      h.docs.putDoc(
+        'repo_layout',
+        {
+          version: 1,
+          configured: true,
+          entries: { '': { ...top, paths: ['dashboard', 'mail-hero'] } },
+          next_read_at: 0,
+          consecutive_failures: 0,
+        },
+        ROUND,
+      );
+      const scope = (itemCode: string) => {
+        const view = h.guard.agentItem('ops', newItem(h, itemCode, { app: 'dashboard' }).id, ROUND + HOUR);
+        if (!view.ok) throw new Error(view.code);
+        return view.fix_scope;
+      };
+      expect(scope('actions_account_drill_failed')).toEqual({
+        root: '.github/workflows/account-drill.yml',
+        paths: [],
+        truncated: false,
+      });
+      expect(scope('actions_schedule_missed')).toEqual({ root: '.github/workflows', paths: [], truncated: false });
+    });
+
     it("carries a private entry's app directory as the root, whole while no guarded path touches it", async () => {
       const roots = { 'synthetic-ops': 'private/synthetic', 'synthetic-two': 'private/synthetic/guarded' };
       const h = await harness(

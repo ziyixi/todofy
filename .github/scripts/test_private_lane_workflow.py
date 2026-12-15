@@ -1198,9 +1198,10 @@ class Workflow(unittest.TestCase):
     def test_home_does_not_watch_the_lane(self):
         # Home reads the newest completed runs of its watched workflows. A failed lane run reaches it through Personal
         # cloud reconcile, which follows the lane (test_reconcile_workflow), so the lane is not one of them.
-        source = (ROOT / "dashboard/worker/src/github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        self.assertNotIn(WORKFLOW.name, table)
+        copy = json.loads((ROOT / "dashboard/worker/src/actions-workflows.json").read_text())
+        self.assertNotIn(WORKFLOW.name, [entry["file"] for entry in copy["workflows"]])
+        # It must stay enabled all the same.
+        self.assertIn(WORKFLOW.name, copy["enabled"])
 
     def test_the_new_files_use_no_private_application_name(self):
         forbidden, repository = "quan" + "t", "todofy" + "-private"

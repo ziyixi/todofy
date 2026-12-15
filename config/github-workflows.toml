@@ -1,0 +1,218 @@
+# Every GitHub Actions workflow of both repositories, one [[workflow]] each: what starts it, what it is for and who
+# notices when a run that nobody started by hand fails, or when its schedule stops running it. Keep it with the files:
+# .github/scripts/test_github_workflows.py (rule WORKFLOW) fails when a workflow file here or in the private repository
+# has no entry, an entry has no file, an entry's schedule differs from its file's cron lines, a workflow that runs by
+# itself on main has nobody watching it, or Home's copy is stale. Home bundles that copy
+# (dashboard/worker/src/actions-workflows.json, written by `python3 .github/scripts/github_workflows.py`): it reads the
+# latest runs on main of every workflow whose `watch` is "home" (dashboard/worker/src/github-actions.ts) and opens one
+# ops item per failing workflow and one while any is overdue; the ops rounds and fix runs take those items like any
+# other (private ops rule for the `actions_*` codes).
+#
+#   file           the workflow's file under .github/workflows/ of `repository`.
+#   repository     "public" (this one) or "private" (the private repository; its own test checks its files).
+#   name           lower-case letters, digits and `_`, unique: Home's item for a failed run is actions_<name>_failed and
+#                  the overdue item's metric for it is <name>_hours.
+#   purpose        one line: what goes wrong for the owner when it stops working.
+#   schedule       its cron lines exactly as the file has them, in order; [] when it has no schedule.
+#   watch          who sees a failure of a run that GitHub started by itself on main (a schedule, a push, another
+#                  workflow's run):
+#                    "home"      Home reads its runs on main and opens actions_<name>_failed while the latest failed;
+#                    "<file>"    that workflow (watched by Home) fails whenever this one did (its gate reads the result);
+#                    "dispatch"  nothing starts it but a person or an agent (workflow_dispatch), who watches that run;
+#                    "call"      only other workflows call it (workflow_call): their runs fail with it;
+#                    "none"      nobody reads it; only with `why`, and only in the private repository, whose runs Home's
+#                                read-only token cannot read.
+#   overdue_hours  with watch "home" and a schedule: Home opens actions_schedule_missed once no run that GitHub started
+#                  by itself on main has completed for this long. GitHub starts scheduled runs hours late on this
+#                  repository (14 to 20 hours in December 2026) and drops some, so allow a day beyond the interval.
+#   events         optional, with watch "home": the one event whose runs Home counts, for a workflow that agents
+#                  dispatch more often than its schedule starts it (the runs Home reads are the latest few).
+#   why            with watch "none": why nobody reads it, and what notices instead.
+
+[[workflow]]
+file = "ci.yml"
+repository = "public"
+name = "ci"
+purpose = "Checks every push; on main it also builds and releases what the checks passed."
+schedule = []
+watch = "home"
+
+[[workflow]]
+file = "deploy.yml"
+repository = "public"
+name = "deploy"
+purpose = "The release controller: releases main's green commits to production until they converge."
+schedule = ["17 * * * *"]
+watch = "home"
+overdue_hours = 24
+
+[[workflow]]
+file = "deploy-state.yml"
+repository = "public"
+name = "deploy_state"
+purpose = "Records what production runs on the deploy-state branch and checks the Actions variables."
+schedule = ["29 */6 * * *"]
+watch = "home"
+overdue_hours = 30
+
+[[workflow]]
+file = "personal-cloud-reconcile.yml"
+repository = "public"
+name = "reconcile"
+purpose = "Compares production with main (Workers, infrastructure, VPS, private lane) and repairs routine drift."
+schedule = ["41 13 * * *"]
+watch = "home"
+overdue_hours = 48
+
+[[workflow]]
+file = "infra-auto-apply.yml"
+repository = "public"
+name = "infra_auto_apply"
+purpose = "Applies infrastructure drift that removes nothing after a reconcile run found it."
+schedule = []
+watch = "home"
+
+[[workflow]]
+file = "private-deploy.yml"
+repository = "public"
+name = "private_lane"
+purpose = "The private lane: releases the pinned private sources and Home after CI, and daily."
+schedule = ["23 15 * * *"]
+watch = "personal-cloud-reconcile.yml"
+
+[[workflow]]
+file = "private-ops.yml"
+repository = "public"
+name = "private_ops"
+purpose = "Monthly off-site restore check of the private application; agents dispatch its other operations."
+schedule = ["41 19 3 * *"]
+watch = "home"
+overdue_hours = 840
+events = "schedule"
+
+[[workflow]]
+file = "content-config.yml"
+repository = "public"
+name = "content_config"
+purpose = "Releases Newsletter's content configuration after CI on main."
+schedule = []
+watch = "home"
+
+[[workflow]]
+file = "secrets-sync.yml"
+repository = "public"
+name = "secrets_sync"
+purpose = "Copies the Actions secrets from 1Password and undoes hand edits on GitHub."
+schedule = ["17 * * * *"]
+watch = "home"
+overdue_hours = 24
+
+[[workflow]]
+file = "code-backup.yml"
+repository = "public"
+name = "code_backup"
+purpose = "Daily backup of both code repositories into Dropbox, with its restore drill."
+schedule = ["47 10 * * *"]
+watch = "home"
+overdue_hours = 48
+
+[[workflow]]
+file = "dependency-audit.yml"
+repository = "public"
+name = "dependency_audit"
+purpose = "Daily OSV-Scanner check of the locked Node, Python and Go dependencies."
+schedule = ["41 7 * * *"]
+watch = "home"
+overdue_hours = 48
+
+[[workflow]]
+file = "vps-drill.yml"
+repository = "public"
+name = "vps_drill"
+purpose = "Weekly install of this commit on a clean Ubuntu runner, as on a new VPS."
+schedule = ["17 10 * * 3"]
+watch = "home"
+overdue_hours = 216
+
+[[workflow]]
+file = "account-drill.yml"
+repository = "public"
+name = "account_drill"
+purpose = "Weekly rebuild of this commit for a synthetic new Cloudflare account, then the tests it affects."
+schedule = ["41 10 * * 4"]
+watch = "home"
+overdue_hours = 216
+
+[[workflow]]
+file = "branch-cleanup.yml"
+repository = "public"
+name = "branch_cleanup"
+purpose = "Weekly deletion of this repository's finished branches."
+schedule = ["17 23 * * 1"]
+watch = "home"
+overdue_hours = 216
+
+[[workflow]]
+file = "tasks-mac.yml"
+repository = "public"
+name = "tasks_mac"
+purpose = "Builds the Tasks Mac app; on main it signs and publishes it with its update feed."
+schedule = []
+watch = "home"
+
+[[workflow]]
+file = "infra-apply.yml"
+repository = "public"
+name = "infra_apply"
+purpose = "The gated apply of infrastructure changes that remove or replace something."
+schedule = []
+watch = "dispatch"
+
+[[workflow]]
+file = "private-admin.yml"
+repository = "public"
+name = "private_admin"
+purpose = "The private cluster's administration operations."
+schedule = []
+watch = "dispatch"
+
+[[workflow]]
+file = "website-release.yml"
+repository = "public"
+name = "website_release"
+purpose = "Releases the website's Notion content (Home reports the relay's own evidence)."
+schedule = []
+watch = "dispatch"
+
+[[workflow]]
+file = "private-check.yml"
+repository = "public"
+name = "private_check"
+purpose = "The private repository's Bazel checks, called by CI."
+schedule = []
+watch = "call"
+
+[[workflow]]
+file = "private-release.yml"
+repository = "public"
+name = "private_release"
+purpose = "Runs one private release operation, called by the private lane and Private operations."
+schedule = []
+watch = "call"
+
+[[workflow]]
+file = "worker-release.yml"
+repository = "public"
+name = "worker_release"
+purpose = "The shared Worker release recipe, called by CI, Deploy and the reconcile."
+schedule = []
+watch = "call"
+
+[[workflow]]
+file = "branch-cleanup.yml"
+repository = "private"
+name = "private_branch_cleanup"
+purpose = "Weekly deletion of the private repository's finished branches."
+schedule = ["27 23 * * 1"]
+watch = "none"
+why = "Home's read-only Actions token reads this repository only; the weekly branch hygiene run checks its last run."
