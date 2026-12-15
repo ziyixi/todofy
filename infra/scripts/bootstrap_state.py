@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Legacy import-only state bootstrap. Prefer tools/cloud-bootstrap/bootstrap.py for fresh create/adopt.
 
-    export INFRA_STATE_PASSPHRASE="$(cat ~/.config/todofy-infra/state-passphrase)"   # or --passphrase-file
-    python3 infra/scripts/bootstrap_state.py --var-file ~/.config/todofy-infra/local.tfvars
+    python3 tools/github-secrets/put.py run INFRA_STATE_PASSPHRASE -- \\
+        python3 infra/scripts/bootstrap_state.py --var-file <values file outside the repository>
 
 Steps (each prints one fixed line; no value, token, key or id is ever printed):
 1. Preconditions: OpenTofu 1.12, the passphrase (encryption is enforced; no unencrypted fallback), the values

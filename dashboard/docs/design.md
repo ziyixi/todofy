@@ -125,9 +125,9 @@ of GitHub's REST API in turn: the latest completed runs on `main` of one workflo
 [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so each is read every few ticks.
 Each other workflow whose kept run failed is read on every tick as well, so a failure that a later run fixed recovers
 on the next tick instead of a whole turn (hours) later, while Duet would still report it; at most
-`ACTIONS_CALLS_PER_TICK` (nine) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
-personal cloud reconcile, the Newsletter content config, the two drills, the code backup, Infra auto apply and Deploy
-state); a dispatched one is watched by whoever dispatched it, and the
+`ACTIONS_CALLS_PER_TICK` (ten) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
+personal cloud reconcile, the Newsletter content config, the two drills, the code backup, Infra auto apply, Deploy
+state and Secrets sync); a dispatched one is watched by whoever dispatched it, and the
 website's release is the relay's evidence; so only the runs GitHub starts by itself (`push`, `schedule`, `workflow_run`)
 count, and a run of theirs that someone dispatches is neither a failure nor a recovery. The one exception is a dispatch
 by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after an apply
@@ -140,12 +140,12 @@ one kept: that run is being re-run, which keeps its id but leaves the completed 
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
 `actions_account_drill_failed`, `actions_code_backup_failed`, `actions_infra_auto_apply_failed`,
-`actions_deploy_state_failed`; warning, source `dashboard`, metrics
+`actions_deploy_state_failed`, `actions_secrets_sync_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
 keeps), until a later run succeeds. Once every workflow's runs were read, the tick's read in turn lists the repository's
 workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
-the two drills, the content release, the code backup, the automatic infrastructure apply and the record of what
-production runs are not `active` (or not listed): while one is, the digest has one
+the two drills, the content release, the code backup, the automatic infrastructure apply, the record of what
+production runs and the secrets sync are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)

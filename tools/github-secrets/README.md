@@ -32,7 +32,8 @@ edit time it had when the sync last wrote it.
 | No ledger (first run, or `mode=full`) | Writes every secret | green |
 
 So a run reads only the items that changed: a quiet hour costs two 1Password requests. The log and the job summary name
-secrets and findings, never values.
+secrets and findings, never values. Home reports a failed run on `main` that no person started
+(`actions_secrets_sync_failed`, a security item for the owner) until a later one succeeds.
 
 `gh secret set` drops a value's trailing line breaks, so the sync and `put.py` drop them too: what 1Password holds is
 what GitHub holds.
@@ -47,6 +48,7 @@ what GitHub holds.
 | See which secrets have an item | `put.py status` (reads no value) |
 | Write every secret again | `put.py sync --mode full`, or dispatch Secrets sync with `mode=full` |
 | See what a sync would do | dispatch with `mode=check` |
+| Run a local tool that needs secrets | `put.py run NAME[=VARIABLE]... -- <command>`: the values go from 1Password into the command's environment, so no plaintext copy sits in a file |
 
 Never edit a secret on GitHub's settings page: the next sync puts the 1Password value back and fails its run, naming the
 secret.
@@ -57,6 +59,10 @@ Two credentials are not copies. `OP_SERVICE_ACCOUNT_TOKEN`, a production secret,
 can only read the vault; `put.py root` creates one and puts its token straight into GitHub. The sync's GitHub token
 (fine-grained, this repository only, Secrets and Environments) is the item `token_item` names; the owner stores it with
 `put.py token`. It never becomes a GitHub secret.
+
+On the owner's machine `op` goes through the 1Password app, which asks for Touch ID: each such call waits up to 10
+minutes for the answer (with a service account's token, 60 seconds). The CLI cannot revoke a service account, so a
+`put.py root` that replaces a read-only account leaves the old one behind: revoke it in 1Password.
 
 ## Moving existing secrets into 1Password
 

@@ -332,10 +332,9 @@ export interface PlusActions {
     added?: { id: string; restart: boolean },
   ) => Promise<DependencyResult>;
   /**
-   * Adds, removes or moves one step in Tasks' day queues, each one MoveFocusStep against the
-   * queues Tasks holds, not the copy on screen.
+   * Removes or moves one step in Tasks' day queues (a step from no day is added), each one MoveFocusStep against
+   * the queues Tasks holds, not the copy on screen.
    */
-  addToDay: (taskId: string, date: string) => Promise<DayQueue[]>;
   removeFromDay: (taskId: string, date: string) => Promise<DayQueue[]>;
   moveTaskToDay: (
     taskId: string,
