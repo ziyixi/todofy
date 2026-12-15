@@ -138,6 +138,9 @@ jobs:
           # The in-cluster release agent's read-only key (the checkout key) and the runner files of the document it
           # observes and its public key, which the last step publishes with the ledger (private/agent/lane.py).
           PRIVATE_AGENT_READ_KEY: ${{ inputs.operation == 'release' && secrets.private_ssh_key || '' }}
+          # The ledger's write key, for an application the agent applies: its release publishes each phase document
+          # and waits for the agent before it goes on (private/agent/lane.py; the entry point drops it otherwise).
+          PRIVATE_LEDGER_KEY: ${{ inputs.operation == 'release' && secrets.private_ledger_key || '' }}
           PRIVATE_DESIRED_FILE: ${{ runner.temp }}/private-desired.json
           PRIVATE_RECIPIENT_FILE: ${{ runner.temp }}/private-recipient.pem
           PRIVATE_INFRA_EXPECT: ${{ inputs.expect }}
