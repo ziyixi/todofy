@@ -487,14 +487,10 @@ class ReconcileWorkflow(unittest.TestCase):
             ],
         )
         self.assertGreater(steps.index(uploads[1]), pack)
-        # Nothing consumes the tar until the host converge job does (series PR 7): until then neither step fails the
-        # bundle job, and the tar is uploaded only once it was packed.
-        self.assertEqual(steps[pack]["continue-on-error"], "true")
-        self.assertEqual(uploads[1]["continue-on-error"], "true")
-        self.assertEqual(uploads[1]["if"], "steps.pack.outcome == 'success'")
+        # Deploy's host converge job acts on the image published from the tar: a failed pack or upload fails the job.
         for step in steps:
-            if step is not steps[pack] and step is not uploads[1]:
-                self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("if", step)
 
     def test_inputs_never_reach_shell_code_and_actions_stay_pinned(self):
         in_run = False

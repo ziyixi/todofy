@@ -1,6 +1,6 @@
 """The VPS host workflow (vps-host.yml): only CI's call on main signs a host converge intent, only for the tar the
-bundle job packed, the signing job holds no more than its OIDC token and the checkout, the read-back holds no token at
-all, and until the host converge job consumes the intent (series PR 7) neither job fails the run
+bundle job packed, the signing job holds no more than its OIDC token and the checkout and hands the intent on as an
+artifact, a failed signing fails CI, and the read-back holds no token at all and never fails the run
 (contracts/host-converge-v1)."""
 
 import ast
@@ -21,6 +21,7 @@ ROOM_SECONDS = 120
 POLICY = "contracts/host-converge-v1/trust-policy-production.json"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 # Any job that calls this file, in whatever form `uses` names it (local or `<owner>/<repo>/...@ref`).
 CALLS_VPS_HOST = re.compile(r"(^|/)\.github/workflows/vps-host\.yml(@|$)")
 
@@ -47,9 +48,8 @@ class VpsHostWorkflow(unittest.TestCase):
 
     def test_only_ci_s_main_call_runs_it(self):
         # The trust policy's workflow_ref is ci.yml and its job_workflow_ref this file, so only CI's call signs an
-        # intent a host accepts. Having no trigger of its own is this PR's scope, not a rule: the design's standalone
-        # dispatch (re-send the daemon's stored intent, start the first converge after an arm) needs the daemon RPCs.
-        # When it is added, the intent job must not run on a dispatch of this file; CI must stay its only caller.
+        # intent a host accepts. The standalone re-send of the daemon's stored intent (and the first converge after an
+        # arm) is vps-host-converge.yml, which signs nothing: this file keeps no trigger of its own.
         self.assertEqual(set(self.workflow["on"]), {"workflow_call"})
         self.assertEqual(
             self.workflow["on"]["workflow_call"]["inputs"],
@@ -84,8 +84,7 @@ class VpsHostWorkflow(unittest.TestCase):
                 self.assertEqual(found, ["./.github/workflows/vps-host.yml"] if path.name == "ci.yml" else [])
         caller = self.ci["jobs"]["vps-host"]
         self.assertIn("github.ref == 'refs/heads/main'", caller["if"])
-        # Only once the bundle image was published and attested: the publish job continues on error, so its result
-        # alone says nothing.
+        # Only once the bundle image was published and attested (the `image` output is set only then).
         self.assertIn("needs.vps-bundle-publish.outputs.image != ''", caller["if"])
         self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
         self.assertEqual(
@@ -106,19 +105,19 @@ class VpsHostWorkflow(unittest.TestCase):
         job = self.jobs["intent"]
         self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["environment"], "production")
-        # Nothing consumes the intent until PR 7: a failure is a warning, never a failed run (PR 7 turns it back).
-        self.assertEqual(job["continue-on-error"], "true")
+        # Deploy's host converge job acts on the intent: a failure fails the run, and Deploy releases nothing from it.
+        self.assertNotIn("continue-on-error", job)
+        for step in job["steps"]:
+            self.assertNotIn("continue-on-error", step)
         # Room for the signer's bounded git and curl calls (host_intent.py: GIT_SECONDS, FETCH_SECONDS, CURL_SECONDS),
         # and no more: CI's run, which Deploy waits for, ends only after this job (docs/ci-cd.md).
         self.assertEqual(job["timeout-minutes"], "12")
         self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
         self.assertEqual(commented_permissions(self.text, "intent"), job["permissions"])
-        self.assertEqual(
-            job["outputs"],
-            {"intent": "${{ steps.sign.outputs.intent }}", "token": "${{ steps.sign.outputs.token }}"},
-        )
+        # No job output: GitHub drops one it takes for a secret, as it dropped the token on the first signed run.
+        self.assertNotIn("outputs", job)
         steps = job["steps"]
-        self.assertEqual(len(steps), 3)
+        self.assertEqual(len(steps), 4)
         self.assertEqual(steps[0], {"uses": CHECKOUT, "with": {"fetch-depth": "0", "persist-credentials": "false"}})
         self.assertEqual(
             steps[1],
@@ -132,7 +131,21 @@ class VpsHostWorkflow(unittest.TestCase):
             steps[2]["run"],
             'python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle "$RUNNER_TEMP/vps-bundle/bundle.tar" '
             '--bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
-            f'--policy {POLICY} --github-output "$GITHUB_OUTPUT"',
+            f'--policy {POLICY} --github-output "$GITHUB_OUTPUT" --artifact-dir "$RUNNER_TEMP/vps-host-intent"',
+        )
+        # The artifact the read-back and Deploy's host converge job read, named by this commit: the intent's bytes and
+        # the token.
+        self.assertEqual(
+            steps[3],
+            {
+                "uses": UPLOAD,
+                "with": {
+                    "name": "vps-host-intent-${{ github.sha }}",
+                    "path": "${{ runner.temp }}/vps-host-intent",
+                    "if-no-files-found": "error",
+                    "retention-days": "30",
+                },
+            },
         )
         self.assertEqual(
             steps[2]["env"],
@@ -149,11 +162,12 @@ class VpsHostWorkflow(unittest.TestCase):
     def test_the_converge_job_reads_only_and_never_fails_the_run(self):
         job = self.jobs["converge"]
         self.assertEqual(job["needs"], ["intent"])
-        # Also after a failed intent job: it reports the missing intent and token as a warning.
-        self.assertEqual(job["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' }}")
+        # Only after the intent job succeeded: a failed one has failed the run already and uploaded no artifact.
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertEqual(commented_permissions(self.text, "converge"), job["permissions"])
         self.assertEqual(job["environment"], {"name": "production", "deployment": "false"})
+        # Report-only: it reads GitHub's keys live, and the host agent runs the same verify before it acts.
         self.assertEqual(job["continue-on-error"], "true")
         # The pull and the agent end by the verifier's own deadline, inside the job's timeout.
         self.assertEqual(job["timeout-minutes"], "7")
@@ -161,12 +175,23 @@ class VpsHostWorkflow(unittest.TestCase):
             self.seconds(VERIFIER, "VERIFY_DEADLINE_SECONDS"), int(job["timeout-minutes"]) * 60 - ROOM_SECONDS
         )
         steps = job["steps"]
+        self.assertEqual(len(steps), 3)
         self.assertEqual(steps[0], {"uses": CHECKOUT, "with": {"persist-credentials": "false"}})
+        # The intent job's artifact, the files Deploy's host converge job reads too.
         self.assertEqual(
-            steps[1]["env"],
-            {"HOST_INTENT": "${{ needs.intent.outputs.intent }}", "HOST_TOKEN": "${{ needs.intent.outputs.token }}"},
+            steps[1],
+            {
+                "uses": DOWNLOAD,
+                "with": {"name": "vps-host-intent-${{ github.sha }}", "path": "${{ runner.temp }}/vps-host-intent"},
+            },
         )
-        self.assertEqual(steps[1]["run"], f"python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy {POLICY}")
+        self.assertNotIn("env", steps[2])
+        self.assertEqual(
+            steps[2]["run"],
+            f"python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy {POLICY}"
+            ' --intent-dir "$RUNNER_TEMP/vps-host-intent"',
+        )
+        self.assertNotIn("needs.intent.outputs", self.text)
         verifier = VERIFIER.read_text()
         self.assertIn("    return 0\n", verifier)
         self.assertNotIn("return 1", verifier)
@@ -178,9 +203,9 @@ class VpsHostWorkflow(unittest.TestCase):
         (value,) = re.findall(rf"^{name} = (\d+)$", script.read_text(), re.MULTILINE)
         return int(value)
 
-    def test_the_advisory_chain_holds_ci_back_only_as_long_as_its_scripts_own_deadlines(self):
-        # Until PR 7 nothing consumes these jobs, but CI's run ends only after them, and Deploy folds only finished
-        # runs: each timeout is its script's bound plus room, never a cancellation that continue-on-error may not cover.
+    def test_the_host_chain_holds_ci_back_only_as_long_as_its_scripts_own_deadlines(self):
+        # CI's run ends only after these jobs, and Deploy folds only finished runs: each timeout is its script's bound
+        # plus room, so a slow registry or token service ends as the script's code, not a cancelled job.
         publish = self.ci["jobs"]["vps-bundle-publish"]
         self.assertEqual(publish["timeout-minutes"], "10")
         self.assertLessEqual(
@@ -199,7 +224,7 @@ class VpsHostWorkflow(unittest.TestCase):
                         self.assertRegex(step["uses"], r"^actions/[a-z-]+@[0-9a-f]{40}$")
         for forbidden in ("secrets.", "vars.", "add-mask", "ACTIONS_ID_TOKEN"):
             self.assertNotIn(forbidden, self.text)
-        # The token proves only its intent; the job output carries it, so neither script masks it.
+        # The token proves only its intent; the artifact carries it, so neither script masks it.
         self.assertNotIn("add-mask", SIGNER.read_text())
         self.assertNotIn("add-mask", VERIFIER.read_text())
 

@@ -214,8 +214,8 @@ class DeployWorkflow(unittest.TestCase):
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
         # Every other job is a release: through the shared recipe or the private publisher (each holds the production
-        # environment), a VPS release in the production environment (signed, put on the ledger, then asked for), or
-        # the website's dispatch.
+        # environment), a VPS release in the production environment (signed, put on the ledger, then asked for), the
+        # host converge after it (test_vps_host_converge_workflow.py), or the website's dispatch.
         others = {
             name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
         }
@@ -233,6 +233,7 @@ class DeployWorkflow(unittest.TestCase):
                 "platform-deploy",
                 "codex-gateway-deploy",
                 "kv-store-deploy",
+                "host-converge",
                 "website-deploy",
                 "private-deploy",
                 "failed-releases",
@@ -308,7 +309,7 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
             units
-            | {"observer-access", "services-tunnel-secret", "vps-authorize"}
+            | {"observer-access", "services-tunnel-secret", "vps-authorize", "host-converge"}
             | {unit + "-rollout" for unit in vps},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
@@ -319,11 +320,12 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", self.jobs["dashboard-deploy"]["if"])
         sparse = self.jobs["record"]["steps"][0]["with"]["sparse-checkout"]
         self.assertIn("/.github/scripts/private_source.py", sparse.splitlines())
-        # The private application: Deploy only starts the private lane on main, after its own lock users, with no
-        # secret, and never while a lane run is queued or running.
+        # The private application: Deploy only starts the private lane on main, after its own lock users and its host
+        # converge, with no secret, and never while a lane run is queued or running.
         lane = self.jobs["private-deploy"]
         self.assertEqual(
-            (lane["needs"], lane["permissions"]), (["record", "services-tunnel-secret"], {"actions": "write"})
+            (lane["needs"], lane["permissions"]),
+            (["record", "services-tunnel-secret", "host-converge"], {"actions": "write"}),
         )
         self.assertIn("needs.record.outputs.private_deploy == 'true'", lane["if"])
         self.assertIn("!cancelled()", lane["if"])

@@ -1,7 +1,7 @@
 """Signs main's host converge intent (contracts/host-converge-v1 "Intent"): the `intent` job of vps-host.yml.
 
   python3 tools/vps-bootstrap/host-bundle/host_intent.py --bundle TAR --bundle-sha256 HEX --bundle-bytes N
-      --policy POLICY --github-output FILE
+      --policy POLICY --github-output FILE --artifact-dir DIR
 
 From the bundle tar package-vps packed for this commit (the `vps-bundle-<sha>` artifact, the same bytes the publish
 job pushed) and the committed production trust policy, it renders the canonical intent and asks GitHub for this job's
@@ -21,13 +21,15 @@ bundle claims, trusting nothing the build job wrote:
   epoch, the protocol, this commit and its place on main's first-parent chain, counted here.
 
 The token's audience is checked against the intent before the job answers; every other claim is the host agent's to
-check (the converge job runs its `verify`). The intent and the token are the job's outputs. The token proves only this
-intent and is not secret (the contract does not check its expiry), so it is not masked; the request token GitHub gives
-the job goes to curl on its standard input, never on a command line, and is never printed.
+check (vps-host.yml's `converge` job runs its `verify`). The intent and the token are the step's outputs, and the same
+two go to `--artifact-dir` as `intent.json` (the canonical bytes, no newline) and `token`, which the job uploads as the
+`vps-host-intent-<sha>` artifact: the read-back and Deploy's host converge job (deploy.yml `host-converge`) read them
+from there, since GitHub drops a job output it takes for a secret, as it did the token. The
+token proves only this intent and is not secret (the contract does not check its expiry), so it is not masked; the
+request token GitHub gives the job goes to curl on its standard input, never on a command line, and is never printed.
 
 Standard library, git and curl only: the runner's python3 runs it from the checkout. Any failure is one fixed code,
-also printed as a warning annotation, and fails the job (exit 1); nothing is signed then. Until the host converge job
-consumes the intent (series PR 7) the job continues on error, so a failure here never fails the run.
+also printed as an error annotation, and fails the job (exit 1) and with it CI; nothing is signed then.
 """
 
 import argparse
@@ -279,10 +281,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bundle-bytes", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--github-output", type=Path, required=True)
+    parser.add_argument("--artifact-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     result: dict[str, object]
     try:
         signed = sign(args.bundle, args.policy, packed(args.bundle_sha256, args.bundle_bytes))
+        args.artifact_dir.mkdir(parents=True, exist_ok=True)
+        (args.artifact_dir / "intent.json").write_bytes(str(signed["intent"]).encode())
+        (args.artifact_dir / "token").write_bytes(str(signed["token"]).encode())
         with args.github_output.open("a", encoding="utf-8") as outputs:
             outputs.write(f"intent={signed['intent']}\ntoken={signed['token']}\n")
         intent = json.loads(str(signed["intent"]))
@@ -297,8 +303,8 @@ def main(argv: list[str] | None = None) -> int:
     print(line, flush=True)
     if result["status"] == "signed":
         return 0
-    # The job continues on error until PR 7, so the code is also an annotation on the run.
-    print(f"::warning title={TITLE}::{line}", flush=True)
+    # The code is also an annotation on the run, which the failure turns red.
+    print(f"::error title={TITLE}::{line}", flush=True)
     return 1
 
 

@@ -40,6 +40,26 @@ unittest_test(
     ],
 )
 
+# The daemon's host methods over the same synthetic HTTP; the retryable codes are compared with the contract's table.
+unittest_test(
+    name = "test_host_converge",
+    srcs = ["test_host_converge.py"],
+    data = ["//contracts:host-converge-v1/fixtures/codes.json"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_host_converge"],
+    deps = [
+        ":test_deploy_module",
+        "//proto:python_runtime",
+        "//proto/platform/runtime/v1:python",
+        "//tools/vps-release:host_converge",
+        "//tools/vps-release:transport",
+        "@python_deps//httpx",
+    ],
+)
+
 unittest_test(
     name = "test_reconcile",
     srcs = ["test_reconcile.py"],
@@ -57,6 +77,7 @@ unittest_test(
         "//proto:python_runtime",
         "//proto/platform/runtime/v1:python",
         "//tools/vps-release:evidence",
+        "//tools/vps-release:host_converge",
         "//tools/vps-release:reconcile",
         "//tools/vps-release:transport",
         "@python_deps//httpx",
@@ -67,6 +88,7 @@ test_suite(
     name = "check",
     tests = [
         ":test_deploy",
+        ":test_host_converge",
         ":test_reconcile",
     ],
 )

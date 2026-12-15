@@ -102,6 +102,7 @@ class SignTests(unittest.TestCase):
         self.record = self.base / "curl.json"
         self.outputs = self.base / "github_output"
         self.outputs.touch()
+        self.artifact = self.base / "vps-host-intent"
         self.environment = {
             "PATH": f"{bin_directory}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_SHA": self.history.head,
@@ -152,13 +153,13 @@ class SignTests(unittest.TestCase):
         sha256, size_text = packed or (digest, str(size))
         printed = io.StringIO()
         argv = ["--bundle", str(tar), "--bundle-sha256", sha256, "--bundle-bytes", size_text]
-        argv += ["--policy", str(policy), "--github-output", str(self.outputs)]
+        argv += ["--policy", str(policy), "--github-output", str(self.outputs), "--artifact-dir", str(self.artifact)]
         with patch.dict(os.environ, {**self.environment, **environment}), contextlib.redirect_stdout(printed):
             code = host_intent.main(argv)
         lines = printed.getvalue().splitlines()
         line = json.loads(lines[0])
-        # A failure is also a warning annotation with the same line (the job continues on error until PR 7).
-        self.assertEqual(lines[1:], [] if code == 0 else [f"::warning title=VPS host::{lines[0]}"])
+        # A failure is also an error annotation with the same line.
+        self.assertEqual(lines[1:], [] if code == 0 else [f"::error title=VPS host::{lines[0]}"])
         return code, line
 
     def test_main_s_commit_gets_the_canonical_intent_and_a_token_for_exactly_it(self):
@@ -182,6 +183,10 @@ class SignTests(unittest.TestCase):
         token = outputs[1].removeprefix("token=")
         payload = token.split(".")[1]
         self.assertEqual(json.loads(base64.urlsafe_b64decode(payload + "==="))["aud"], audience)
+        # The artifact Deploy's host converge job reads: the canonical bytes, no newline, and the same token.
+        self.assertEqual(sorted(path.name for path in self.artifact.iterdir()), ["intent.json", "token"])
+        self.assertEqual((self.artifact / "intent.json").read_bytes(), intent)
+        self.assertEqual((self.artifact / "token").read_bytes(), token.encode())
         self.assertEqual(line, {"event": "host_intent", "status": "signed", "audience": audience, **json.loads(intent)})
         self.assertNotIn(token, json.dumps(line))
         request = json.loads(self.record.read_text())
@@ -195,6 +200,7 @@ class SignTests(unittest.TestCase):
         exit_code, line = self.sign(**options)
         self.assertEqual((exit_code, line), (1, {"event": "host_intent", "status": "failed", "code": code}))
         self.assertEqual(self.outputs.read_text(), "")
+        self.assertFalse(self.artifact.exists())
 
     def test_only_main_s_checked_out_commit_with_its_full_history_on_main_s_first_parent_chain_is_signed(self):
         self.assert_refused("INTENT_REF_NOT_MAIN", GITHUB_REF="refs/heads/other")

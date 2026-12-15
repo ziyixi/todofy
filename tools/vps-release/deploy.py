@@ -16,6 +16,10 @@ from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
 BINDINGS = {binding.rpc: binding for binding in service.HTTP_BINDINGS}
+# A host converge attempt holds new releases, resumes and repairs until root answers it or its deadline passes (up to
+# about an hour; contracts/host-converge-v1): the client asks again every HOLD_PAUSE_SECONDS within its budget.
+HOST_HELD = "HOST_CONVERGE_IN_PROGRESS"
+HOLD_PAUSE_SECONDS = 30
 
 
 def fresh(value: str, now: datetime) -> bool:
@@ -132,11 +136,11 @@ class Deployment:
             raise ReleaseFailure("DEPLOYMENT_RESPONSE_INVALID")
         return result
 
-    def wait(self, deadline: float) -> None:
+    def wait(self, deadline: float, seconds: float = 5) -> None:
         remaining = deadline - self.monotonic()
         if remaining <= 0:
             raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
-        self.sleep(min(5, remaining))
+        self.sleep(min(seconds, remaining))
 
     def execute(
         self,
@@ -172,17 +176,7 @@ class Deployment:
             release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
             rolled_back(release)
             targets = self.frozen_targets(release, sha, name)
-            if release.phase in {"held", "failed"}:
-                release = self.call_as(
-                    pb.Release,
-                    "ResumeRelease",
-                    service.ResumeReleaseRequest(
-                        name=name,
-                        request_id=resume_id(name, release.etag),
-                        etag=release.etag,
-                    ),
-                    deadline,
-                )
+            release = self.resume(release, name, deadline)
         else:
             targets = tuple(
                 pb.ReleaseTarget(
@@ -237,7 +231,8 @@ class Deployment:
         self, identity: str, targets: tuple[pb.ReleaseTarget, ...], expect_current: bool, deadline: float
     ) -> pb.Release:
         """Create the release. While an earlier release still holds the daemon's one slot (RELEASE_HELD), the daemon
-        is converging it by itself; the create waits for that within the operation's budget and asks again."""
+        is converging it by itself, and while a host converge holds releases (HOST_CONVERGE_IN_PROGRESS) root is
+        converging the host; the create waits for either within the operation's budget and asks again."""
         while True:
             expected = None
             if expect_current:
@@ -259,9 +254,27 @@ class Deployment:
                     deadline,
                 )
             except ReleaseFailure as failure:
-                if str(failure) != "RELEASE_HELD" or deadline - self.monotonic() <= 5:
+                pause = HOLD_PAUSE_SECONDS if str(failure) == HOST_HELD else 5
+                if str(failure) not in {"RELEASE_HELD", HOST_HELD} or deadline - self.monotonic() <= pause:
                     raise
-            self.wait(deadline)
+            self.wait(deadline, pause)
+
+    def resume(self, release: pb.Release, name: str, deadline: float) -> pb.Release:
+        """Continue a held or failed release with its current etag. While a host converge holds releases the daemon
+        refuses (HOST_CONVERGE_IN_PROGRESS): wait, read the release again, and continue it if it is still stopped."""
+        while release.phase in {"held", "failed"}:
+            request = service.ResumeReleaseRequest(
+                name=name, request_id=resume_id(name, release.etag), etag=release.etag
+            )
+            try:
+                return self.call_as(pb.Release, "ResumeRelease", request, deadline)
+            except ReleaseFailure as failure:
+                if str(failure) != HOST_HELD or deadline - self.monotonic() <= HOLD_PAUSE_SECONDS:
+                    raise
+            self.wait(deadline, HOLD_PAUSE_SECONDS)
+            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
+            rolled_back(release)
+        return release
 
     def ready_repair(
         self, node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], original_name: str, deadline: float

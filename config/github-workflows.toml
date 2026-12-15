@@ -225,9 +225,17 @@ watch = "call"
 file = "vps-host.yml"
 repository = "public"
 name = "vps_host"
-purpose = "Signs main's host intent and reads it back for CI; until series PR 7 a failure only warns, CI stays green."
+purpose = "Signs main's host intent for Deploy's host converge job and reads it back; a signing failure fails CI."
 schedule = []
 watch = "call"
+
+[[workflow]]
+file = "vps-host-converge.yml"
+repository = "public"
+name = "vps_host_converge"
+purpose = "Asks the VPS release daemon for another host converge of the intent it stores; it signs nothing."
+schedule = []
+watch = "dispatch"
 
 [[workflow]]
 file = "branch-cleanup.yml"

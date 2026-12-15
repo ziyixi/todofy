@@ -302,6 +302,9 @@ class WorkflowContract(unittest.TestCase):
         self.assertFalse({"Private deploy", metrics.HOME_ARTIFACT} & names)
         self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
+        # Deploy's host converge job is a VPS job, as is the dispatch's of the same name.
+        self.assertIn("VPS host converge", self.job_names(".github/workflows/deploy.yml"))
+        self.assertEqual(metrics.classify_job("VPS host converge"), "vps")
 
     def test_step_names_the_metrics_rely_on_exist(self):
         def steps(relative):
