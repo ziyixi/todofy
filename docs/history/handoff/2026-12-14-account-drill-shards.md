@@ -33,7 +33,7 @@ Area: ci, rebuild
 
 ## 实测证据
 
-- 本机（macOS，未跑 Bazel）：`python3 -m unittest discover -s tools/bazel/ci`（217 项，含新的 10 项，Python 3.14；
+- 本机（macOS，未跑 Bazel）：`python3 -m unittest discover -s tools/bazel/ci`（217 项，含新增的 11 项，Python 3.14；
   `test_drill_shards.py` 另在 runner 同版本的 Python 3.12 下通过）；`.github/scripts` 的 `test_account_drill_workflow`、
   `test_workflow_lint`（锁定的 actionlint 1.7.12、ShellCheck、zizmor 1.33.1，全部零问题）、`test_wrangler_configs`、
   `test_dependency_workspaces`、`test_private_checkout`、`test_rebuild_parity`、`test_rules_registry`、`test_audit_sources`
