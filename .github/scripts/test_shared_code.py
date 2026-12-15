@@ -12,7 +12,9 @@ number of its lines inside such stretches, kept apart for sources and tests. sha
 counts as they stand. With "enforce" true, an owner whose count rises more than SLACK lines above its baseline fails:
 move the code to a package (or a tools/ target for tests) rather than copy it. The slack lets an edit inside a stretch
 that is already copied, or an incidental match, pass without touching the baseline; a copied function is longer, and
-the count can never creep past baseline plus slack. A change that removes copies runs
+the count can never creep past baseline plus slack. Past the slack there is no exception, not even for an incidental
+match: AGENTS.md never lets a ledger writer pass a new problem and the ledger never records a rise, so the stretch
+moves to shared code. A change that removes copies runs
 `python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. It only lowers the ledger: each
 owner keeps the smaller of its baseline and today's count, an owner at zero leaves, and an owner without an entry
 never joins (it stays held at 0 + SLACK), so a rise within the slack is never recorded. Only a missing ledger, or one
@@ -361,8 +363,9 @@ class SharedCodeTest(unittest.TestCase):
         self.assertFalse(
             details,
             "Code copied between apps grew. Move it to packages/ (runtime) or a tools/ target (tests) instead of "
-            "copying it; the baseline only falls (`--write-baseline` never raises a count or adds an owner): "
-            + " | ".join(details),
+            "copying it. Past the slack there is no exception, not even for an incidental match: AGENTS.md never "
+            "lets a ledger writer pass a new problem, and `--write-baseline` only lowers counts (it never raises "
+            "one or adds an owner): " + " | ".join(details),
         )
 
     def test_baseline_names_only_owners(self):

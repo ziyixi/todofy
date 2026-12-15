@@ -92,7 +92,8 @@ website): the same Prettier layout, and stylelint's recommended rules plus the d
 `@ziyixi/ui-tokens` (a hex value, a named colour or a colour function only in `packages/ui-tokens/src/tokens.css`)
 and no declaration is `!important`. Older findings are frozen per file and rule in `tools/css/stylelint_baseline.json`;
 only a rise fails. `pnpm format` or `CSS_CHECK=format bazel run //tools/css:check` formats the files;
-`CSS_CHECK=baseline bazel run //tools/css:check` records lower counts after a fix.
+`CSS_CHECK=baseline bazel run //tools/css:check` rewrites the ledger with today's counts whole, so run it only after
+a fix, with nothing new found.
 
 Python has one style too: `tools/config/ruff.toml` (120 columns, a 3.13 target; the locked Ruff's own default rules plus
 all of pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, Ruff's own rules and the size ceilings). Every other

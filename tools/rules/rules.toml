@@ -37,7 +37,7 @@ id = "SHARED-CODE"
 rule = "同一语言内第二个应用要同一段代码时移进 packages/ 或 tools/（与其他应用逐词相同的代码行不超过基线 20 行以上）；跨语言实现（wire-profile、access、jobkit）由同一份共享 JSON 合同测试向量约束。"
 check = [".github/scripts/test_shared_code.py"]
 ledger = [".github/scripts/shared_code_baseline.json"]
-fix = "Move the copy into packages/ or tools/; after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline (it only lowers counts; an owner without an entry never joins and stays held at 0 + 20 lines)"
+fix = "Move the copy into packages/ or tools/ (past the 20-line slack an incidental match moves too; no rise is recorded); after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline (it only lowers counts; an owner without an entry never joins and stays held at 0 + 20 lines)"
 
 [[rule]]
 id = "VISIBILITY"
