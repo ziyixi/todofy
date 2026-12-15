@@ -1,8 +1,9 @@
 # Deploy releases the controlled Workers and Home from the desired state
 
 Branch: claude/project-thread-lzewz1
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: ci, deploy-state
 
 ## Goal
@@ -39,7 +40,7 @@ the website. Steps 2 (the VPS pulls the same desired state) and 3 (the private r
 - An archive older than 7 days (`DEPLOY_ARTIFACT_MISSING`) waits for the unit's next change or a CI dispatch.
 - Rollback holds need a pinned (non-forward) release mode.
 
-## Remaining
+## Remaining (carried by handoff/deploy-controller-acceptance.md)
 
 - Merge (tell the owner one line first). Then check the first Deploy run on `main` after a green CI: `DEPLOY_RELEASE`
   lines for the due units, their jobs green, and the next record `due=0`; a CI dispatch (`app=<unit>`) followed by
