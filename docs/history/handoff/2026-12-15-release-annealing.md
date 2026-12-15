@@ -1,8 +1,9 @@
 # Apply merged infrastructure changes on their own and show production beside main in Home
 
 Branch: claude/project-thread-lzewz1
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 
 ## Done
 
@@ -44,10 +45,8 @@ Updated: 2026-12-15
 
 ## Remaining
 
-- After merge: the first reconcile run that finds drift shows the selection line `INFRA_AUTO ...` and, for a plan that
-  removes nothing, `apply: done` and a reconcile check that passes; Home's two new codes appear only on a failure.
-- After merge: Home reaches production through the private lane; its 发布 tab shows the ledger `ok` (not `missing`)
-  within about 20 minutes once the `deploy-state` branch exists, and each unit's state matches main's newest CI.
+Moved to `handoff/release-annealing-acceptance.md`: the first automatic apply on `main`, and the 发布 tab reading the
+ledger once Home is live.
 
 ## Evidence
 
