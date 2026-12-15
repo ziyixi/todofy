@@ -237,11 +237,12 @@ def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, froz
     """Each host binary's builds recovery accepts, by name as SHA-256; recovery never installs one, so each binary on
     its own may be the bundle's pin or the build the last converge (converge.py) put in place or kept, as its record
     names it. The install's own build stays accepted for the connector (a converge whose rollback kept K3s on its new
-    pin leaves the connector on it), but for K3s only while no converge recorded a K3s build: Kubernetes supports no
-    downgrade, so once a converge moved K3s past the install's build, recovery never restarts that build. The record
-    is read only when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's:
-    a host at those builds never depends on it. A bundle whose pins are not the install's (a later release) is taken
-    only when the host's binaries are such builds."""
+    pin leaves the connector on it); for K3s only while no converge recorded a K3s build (Kubernetes supports no
+    downgrade, so once a converge moved K3s past it recovery refuses it), or when it is also this bundle's pin. The pin
+    is taken without the record, since no tool writes a build older than the recorded one over the binary: the record is
+    read only when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's,
+    and a host at those builds never depends on it. A bundle whose pins are not the install's (a later release) is
+    taken only when the host's binaries are such builds."""
     versions = read_json(Path(bundle) / "versions.json")
     original = read_json(Path(installed) / "versions.json")
     accepted = {name: {versions[name]["linux_amd64_sha256"]} for name in PINNED}
