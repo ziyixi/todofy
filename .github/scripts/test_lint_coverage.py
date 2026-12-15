@@ -9,8 +9,9 @@ root. That config is one call of a tools/config/eslint.mjs preset, and the packa
 Ratchet. lint_coverage_baseline.json lists the directories that still hold files outside every config. A file outside
 every config in any other directory fails: put the code under an app's or a package's lint, or give its directory an
 eslint.config.js that calls a preset (and a lint test that runs it). A listed directory whose files are all linted now
-passes and says so; drop it with `python3 .github/scripts/test_lint_coverage.py --write-baseline`. A stale entry does
-not fail, so two branches that each lint a different directory merge green.
+passes and says so; drop it with `python3 .github/scripts/test_lint_coverage.py --write-baseline`, which only drops
+(it never lists a new directory). A stale entry does not fail, so two branches that each lint a different directory
+merge green.
 
 Single source. An eslint.config.js imports nothing but the preset module, so a plugin or a rule pack reaches an app only
 through a preset; and only the root package.json (and the website's, whose Next.js config is its own) installs ESLint,
@@ -115,20 +116,22 @@ def unlinted_directories(files: list[PurePosixPath], root: Path = REPO) -> set[s
     return {str(path.parent) for path in files if not linted(path, root)}
 
 
-def read_baseline() -> list[str]:
-    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+def read_baseline(path: Path = BASELINE) -> list[str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
     unlinted = data.get("unlinted") if set(data) == {"unlinted"} else None
     if (
         not isinstance(unlinted, list)
         or unlinted != sorted(set(unlinted))
         or not all(isinstance(entry, str) for entry in unlinted)
     ):
-        raise ValueError(f"{BASELINE.name} holds exactly `unlinted`: sorted, distinct directories")
+        raise ValueError(f"{path.name} holds exactly `unlinted`: sorted, distinct directories")
     return unlinted
 
 
-def write_baseline(directories: set[str]) -> None:
-    BASELINE.write_text(json.dumps({"unlinted": sorted(directories)}, indent=2) + "\n", encoding="utf-8")
+def write_baseline(directories: set[str], path: Path = BASELINE) -> None:
+    """Drop the listed directories that are linted now; a directory the list does not hold never joins it."""
+    kept = sorted(directories & set(read_baseline(path)))
+    path.write_text(json.dumps({"unlinted": kept}, indent=2) + "\n", encoding="utf-8")
 
 
 def new_and_gone(directories: set[str], baseline: list[str]) -> tuple[list[str], list[str]]:
@@ -231,10 +234,20 @@ class LintCoverageTest(unittest.TestCase):
         new, gone = new_and_gone({"b", "d"}, ["a", "b", "c"])
         self.assertEqual((new, gone), (["d"], ["a", "c"]))
 
+    def test_write_baseline_only_drops_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / BASELINE.name
+            path.write_text(json.dumps({"unlinted": ["a", "b", "c"]}))
+            write_baseline({"b", "d"}, path)
+            written = path.read_text(encoding="utf-8")
+        self.assertEqual(written, json.dumps({"unlinted": ["b"]}, indent=2) + "\n")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current directories as the baseline")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="drop the listed directories that are linted now (never add one)"
+    )
     args = parser.parse_args()
     directories = unlinted_directories(source_files())
     if args.write_baseline:

@@ -96,8 +96,13 @@ and regenerates committed configuration. Do not restore the old hand-written imp
 [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) is the only drift report. Its
 Infrastructure job plans current `main` after each successful main CI (so a pushed `infra/` change is compared
 once its CI passes), daily and on a manual `check`. Its summary shows the address table; for a plan it does not
-repair, it ends with the Infra apply `expect` for that plan's actions and addresses, or says that Infra apply would
-refuse it.
+repair, it lists each address it leaves to a person with its fixed reason code (the address as the table shows it),
+then ends with the Infra apply `expect` for that plan's actions and addresses and the `gh workflow run` command that
+passes it (`expect` alone), or says that Infra apply would refuse it. When `main` moves on while the job waits for the
+infrastructure lock, it compares nothing, says so in the summary and succeeds; the reconcile after the newer `main`'s
+CI or the Private lane run that follows it compares infrastructure instead. When nothing else in that run fails, Home counts it as a successful reconcile
+and clears an earlier failure although it compared no infrastructure
+([A newer main under the lock](../docs/ci-cd.md#a-newer-main-under-the-lock)).
 These production checks are separate from account-free source tests.
 
 | Result | Meaning | Next step |
@@ -127,8 +132,9 @@ There are two write paths for these resources, both on main and under the same i
 2. [Infra apply](../.github/workflows/infra-apply.yml) applies every other change. Its `expect` input is the action
    counts and plan fingerprint that the reconcile's Infrastructure summary prints for the reviewed address table; it
    plans again and applies only a plan with the same actions on the same addresses. Attribute values and the source
-   revision are not compared, so dispatch it only while `main` is still the summary's `Source`. Its
-   destructive-confirmation input is only for an explicitly reviewed retirement.
+   revision are not compared, so dispatch it (the summary's copy-ready command) only while `main` is still the
+   summary's `Source`. Its destructive-confirmation input is only for an explicitly reviewed retirement, and the
+   copy-ready command never carries it.
 
 With `export_handoff`, Infra apply also writes each encrypted one-time handoff as an HPKE (`MLKEM768-X25519`) `.hpke`
 artifact for the recipient public key in the `production` environment variable `VPS_BOOTSTRAP_CERT`. Such a dispatch
