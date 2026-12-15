@@ -7,10 +7,13 @@
 # tools/retired.py (the copy keeps its retired elements deleted; the base without them), then buf breaking (FILE)
 # plus tools/profile_breaking.py (REQUIRED and presence, which the wire profile treats as wire, the value rules and
 # closed enums of common/wire/v1, and the HTTP APIs' bindings, signatures, resources, OUTPUT_ONLY inputs and
-# formats). Exit status 0 only when every verdict is the expected one.
+# formats). Exit status 0 only when every verdict is the expected one. Bazel runs the cases in shards (shard_count in
+# scripts/BUILD.bazel): a shard runs every TEST_TOTAL_SHARDS-th case from TEST_SHARD_INDEX, and the shards together
+# run each case once.
 set -eu
 cd "$(dirname "$0")/.."
 BUF=${PROTO_BUF:?run bazel test //proto:rules_selftest}
+SHARDS=${TEST_TOTAL_SHARDS:-1} SHARD=${TEST_SHARD_INDEX:-0}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/proto-selftest.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 INBOX=tasks/inbox/v1/task_inbox.proto
@@ -18,11 +21,14 @@ WATCH=watch/ui/v1/watch_ui_service.proto
 OPS=ops/v1/ops.proto
 REPORT=todofy/report/v1/report.proto
 MAIL=mailhero/webhook/v1/mail_received.proto
-failures=0
+failures=0 cases=0 ran=0
 "$BUF" build --exclude-source-info -o "$WORK/base.json#format=json"
 
 # case <name> <lint|breaking> <pass|fail> <perl substitution applied to the proto, or DELETE> [<file>] [<retired.json>]
 case_() {
+  cases=$((cases + 1))
+  [ $(((cases - 1) % SHARDS)) -eq "$SHARD" ] || return 0
+  ran=$((ran + 1))
   name=$1 kind=$2 want=$3 edit=$4 FILE=${5:-$INBOX}
   rm -rf "$WORK/m" && mkdir -p "$WORK/m" && cp buf.yaml buf.lock "$WORK/m/"
   if [ "$#" -ge 6 ]; then printf '%s\n' "$6" >"$WORK/m/retired.json"; else cp retired.json "$WORK/m/"; fi
@@ -156,5 +162,6 @@ case_ "enum value without its prefix (ERROR_CODE_DAILY_LIMIT -> DAILY_LIMIT)" li
 case_ "lowerCamelCase field (request_id -> requestId)" lint fail 's/string request_id = 1 \[/string requestId = 1 [/'
 case_ "undocumented field" lint fail 's/  \/\/ The task.s ID.\n//'
 
-echo "$failures unexpected verdict(s)"
+echo "$failures unexpected verdict(s) in $ran of $cases case(s) (shard $SHARD of $SHARDS)"
+if [ "$ran" -eq 0 ]; then echo "SETUP ERROR  shard $SHARD of $SHARDS ran no case"; exit 1; fi
 [ "$failures" -eq 0 ]
