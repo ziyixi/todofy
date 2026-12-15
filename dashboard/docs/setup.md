@@ -33,10 +33,11 @@ The optional `GITHUB_ACTIONS_TOKEN` lets Home read GitHub Actions on `main`, the
 infrastructure ([design §4.1](design.md#41-github-actions-on-main), [§4.2](design.md#42-ci-and-infrastructure-merges)),
 and post-merge fix commit diffs. It is a fine-grained token whose only repository is this one and whose permissions are
 Actions read and public Contents read (metadata read comes with them); it is sent only with those GETs to
-`api.github.com`. Put it in the GitHub environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, on its own like the analytics
-token, so nobody rebuilds the `DASHBOARD_WORKER_SECRETS` map for it (the deploy still takes a value from the map, but
+`api.github.com`. Put it in the environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN` through its 1Password item
+(`python3 tools/github-secrets/put.py set DASHBOARD_GITHUB_ACTIONS_TOKEN`; the Secrets sync copies it to GitHub,
+[CI/CD](../../docs/ci-cd.md#secrets-from-1password)), on its own like the analytics token, so nobody rebuilds the `DASHBOARD_WORKER_SECRETS` map for it (the deploy still takes a value from the map, but
 the scalar secret wins); the next Home release uploads it. Unset or empty, the deploy sends nothing and the Worker keeps
-what it had, so deleting the GitHub secret does not remove the Worker's: revoke the token on GitHub instead. Without it
+what it had, so retiring the secret does not remove the Worker's: revoke the token on GitHub instead. Without it
 Home reads nothing, reports nothing and the brief's `infra_changes` is `not_configured`. Its expiry is the owner's: once
 it expires the reads fail with 401 and `actions_unavailable` says so.
 

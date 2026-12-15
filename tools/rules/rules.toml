@@ -220,3 +220,10 @@ config = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
 check = [".github/scripts/test_rebuild_parity.py"]
 ledger = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
 fix = "Wire the new secret/var into tools/cloud-bootstrap (private_input.py / github_config.py / bootstrap.py), or read any certificate SHA-1 from an optional environment variable."
+
+[[rule]]
+id = "SECRETS"
+rule = "GitHub Actions secrets 是 1Password 条目的副本：config/github-secrets.toml 列出工作流读取的每个 secret 及其作用域，只有 Secrets sync（tools/github-secrets）写或删 GitHub secret，1Password 令牌只交给它的工作流。"
+config = ["config/github-secrets.toml"]
+check = [".github/scripts/test_github_secrets.py"]
+fix = "Add the name to config/github-secrets.toml (scope repository only when a job outside production reads it) and to the Adopt step of .github/workflows/secrets-sync.yml, then create its item with python3 tools/github-secrets/put.py set <NAME>. Never write a GitHub secret from other code: put the value into 1Password instead."
