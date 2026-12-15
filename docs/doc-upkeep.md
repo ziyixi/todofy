@@ -95,10 +95,10 @@ waits for checks with pull request activity, never a sleep loop.
    checkout) to archive `Branch: none` follow-ups whose machine `Check:` probe is already satisfied (`Check: owner:`
    items stay untouched). The public repository's names private work only generically (`docs_test` and `handoff_check`
    check it).
-7. **Private first.** If the private repository changed, push `claude/docs-<date>` there, open a pull request and
-   squash-merge it once the local checks pass (private pull requests have no CI of their own). Pin it in the public
-   pull request only when the parent's gitlink is the private merge's parent; otherwise someone else's private work
-   is waiting for its own pin and the next pin carries the documents along.
+7. **Private first.** If the private repository changed, push `claude/docs-<date>` there and open a pull request
+   (private pull requests have no CI of their own), pin its head in the public pull request (step 8), and squash-merge
+   it once `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m>` prints `PRIVATE_MERGE_READY`; then
+   pin its merge commit.
 8. **Public pull request.** Push `claude/docs-<date>`, open a pull request whose description lists what changed per
    area and every drift left for a code change, and squash-merge it once its head commit's `CI gate` is green, with
    the trailer `Doc-Upkeep: public=<sha> private=<sha>` (the range ends) in the squash message. A failure in the
