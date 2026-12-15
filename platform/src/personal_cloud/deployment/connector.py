@@ -19,15 +19,15 @@ from __future__ import annotations
 
 import hmac
 import json
-import os
 import re
 import secrets
-import stat
 import time
 import uuid
 from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
+
+from . import host_files
 
 PROTOCOL = "connector-upgrade-v1"
 REQUEST_DIRECTORY = Path("/run/personal-cloud/connector-upgrade/request")
@@ -97,20 +97,7 @@ def pinned() -> tuple[str, str] | None:
 
 def _read(path: Path) -> bytes | None:
     """A small regular file's bytes, or None (missing, not a regular file, a symlink, or too large)."""
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    except OSError:
-        return None
-    try:
-        details = os.fstat(descriptor)
-        if not stat.S_ISREG(details.st_mode) or details.st_size > FILE_LIMIT:
-            return None
-        data = os.read(descriptor, FILE_LIMIT + 1)
-        return data if len(data) <= FILE_LIMIT else None
-    except OSError:
-        return None
-    finally:
-        os.close(descriptor)
+    return host_files.read(path, FILE_LIMIT)
 
 
 def parse_request(raw: bytes | None) -> dict[str, str] | None:
@@ -247,12 +234,5 @@ class Bridge:
 
     def _write(self, request_id: str, data: bytes) -> None:
         """Replace request.json in one rename (the helper refuses a file with another link)."""
-        temporary = self.request_path.with_name(".request.json.tmp")
-        temporary.unlink(missing_ok=True)
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, self.request_path)
+        host_files.write(self.request_path, data)
         self.written[request_id] = self.clock()

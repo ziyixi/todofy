@@ -16,13 +16,36 @@ from ziyixi_proto.wire_json import WireJsonError, to_wire
 
 from ..status_daemon.config import Configuration
 from .admission import Client as AdmissionClient
+from .bundle_fetch import Registry
 from .connector import Bridge
 from .controller import Controller, Reads
+from .host_converge import Messenger
+from .host_store import HostLedger
 from .intent import load as load_intent
 from .kubernetes import DEFAULT_CA, DEFAULT_TOKEN, Client
-from .resources import Renderer
+from .resources import Renderer, repository
 from .rollout import Ledger
 from .store import Store
+
+# The methods this router answers; GetNodeStatus's host view goes through Router.host. A daemon from before a method
+# answers its route NOT_FOUND, which callers read as "not supported" (the host converge's HOST_INTENT_UNSUPPORTED).
+RPCS = frozenset(
+    {
+        "CreateRelease",
+        "GetRelease",
+        "ResumeRelease",
+        "GetReconcilePlan",
+        "ReconcileRelease",
+        "SetHostIntent",
+        "StartHostConverge",
+    }
+)
+# The exact body keys of the POST methods whose body is checked before decoding.
+BODIES = {
+    "CreateRelease": frozenset({"targets"}),
+    "SetHostIntent": frozenset({"intent", "token", "newsletter_image_digest", "platform_image_digest"}),
+    "StartHostConverge": frozenset({"intent_etag", "request_id"}),
+}
 
 
 def _error(code: str, reason: Enum, message: str) -> RpcError:
@@ -62,26 +85,18 @@ class Router:
                 "The release query is invalid.",
             )
         for binding in api.HTTP_BINDINGS:
-            if (
-                binding.rpc
-                not in {
-                    "CreateRelease",
-                    "GetRelease",
-                    "ResumeRelease",
-                    "GetReconcilePlan",
-                    "ReconcileRelease",
-                }
-                or binding.method != method
-            ):
+            if binding.rpc not in RPCS or binding.method != method:
                 continue
             if match_path(binding, parsed.path) is None:
                 continue
             body = read_body() if binding.method == "POST" else None
-            if binding.rpc == "CreateRelease" and (not isinstance(body, dict) or set(body) != {"targets"}):
+            if binding.rpc in BODIES and (not isinstance(body, dict) or set(body) != BODIES[binding.rpc]):
                 raise _error(
                     "INVALID_ARGUMENT",
                     CommonReason.BAD_REQUEST,
-                    "Only release targets may be supplied.",
+                    "Only release targets may be supplied."
+                    if binding.rpc == "CreateRelease"
+                    else "Only the method's own fields may be supplied.",
                 )
             try:
                 request = decode_request(
@@ -107,6 +122,8 @@ class Router:
                 "ResumeRelease": self.controller.resume,
                 "GetReconcilePlan": lambda request: self.controller.plan(),
                 "ReconcileRelease": self.controller.reconcile,
+                "SetHostIntent": self.controller.set_host_intent,
+                "StartHostConverge": self.controller.start_host_converge,
             }[binding.rpc]
             return 200, to_wire(operation(request))
         raise _error(
@@ -117,6 +134,13 @@ class Router:
 
     def summary(self) -> pb.ReleaseSummary | None:
         return self.controller.summary()
+
+    def host(self, headers: Mapping[str, str]) -> pb.HostStatus:
+        """GetNodeStatus's host view: the release credential, which also counts as the machine request root's echo
+        waits for."""
+        self.authorize(headers)
+        self.controller.authenticated()
+        return self.controller.host_status()
 
     def plan(self) -> pb.ReconcilePlan:
         return self.controller.plan()
@@ -140,21 +164,30 @@ def create_router(config: Configuration, read_service: Reads) -> Router:
         raise ValueError("invalid_state_directory")
     # Create this as the volume owner before Gateway mounts its isolated subPath.
     (state_dir / "codex-gateway").mkdir(mode=0o700, parents=True, exist_ok=True)
+    store = Store(state_dir / "releases.sqlite3")
+    admission = AdmissionClient(send_token)
+    intent = load_intent()
     controller = Controller(
         config,
-        Store(state_dir / "releases.sqlite3"),
+        store,
         Client(
             config.namespace,
             token_file=os.environ.get("KUBERNETES_TOKEN_FILE", DEFAULT_TOKEN),
             ca_file=os.environ.get("KUBERNETES_CA_FILE", DEFAULT_CA),
         ),
-        AdmissionClient(send_token),
+        admission,
         Renderer(config),
         reads=read_service,
         process_request_id=os.environ.get("PLATFORM_RELEASE_REQUEST_ID", ""),
-        intent=load_intent(),
+        intent=intent,
         connector=Bridge(),
         ledger=Ledger(config.repository, token),
+        host=Messenger(
+            HostLedger(store),
+            admission,
+            Registry(repository(config, "personal-cloud")),
+            enabled=intent.host_converge,
+        ),
     )
     controller.start()
     return Router(controller, token)
