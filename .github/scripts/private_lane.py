@@ -18,6 +18,13 @@ callers (LOCK_JOBS: Observer workload access and Data-plane tunnel secret sync, 
 operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one when another
 arrives, so admit defers a needed release (`busy`) while something else holds or waits for it: a Private operations run
 in flight, or a Deploy run in flight on main that has reached either of those jobs.
+A host converge holds the lane back too (contracts/host-converge-v1): while Deploy's `VPS host converge` job or a
+run of the converge-only dispatch (HOST_JOB, HOST_WORKFLOW) is in flight on main, admit defers a needed release (`busy`)
+and `source` refuses (PRIVATE_HOST_CONVERGE_ACTIVE). The converge job in turn asks `host-lock` before it starts an
+attempt: it waits, with HOST_LOCK_PAUSES and at most HOST_LOCK_SECONDS, while anything holds or waits for the private
+release lock (lock_busy's runs, a lane run between admit and its release, or Private administration), and otherwise
+answers PRIVATE_LANE_BUSY and lets the job skip the attempt. Nothing private waits for the converge job's
+`vps-production` group, so the two never wait on each other.
 `source` is the same choice of source for Private operations and Private administration. Both note
 (PRIVATE_LANE_QUEUED, `queued`) when main's head pins another private commit than the source's: a newer pin that waits
 behind this run for its own CI on main, so a log that releases an older pin says which one comes next.
@@ -37,6 +44,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -62,6 +70,20 @@ OPS_WORKFLOW = "private-ops.yml"
 # holds this to ci.yml's private-release.yml callers).
 LOCK_JOBS = ("Observer workload access", "Data-plane tunnel secret sync")
 LOCK_WORKFLOW = "deploy.yml"  # the workflow whose runs call LOCK_JOBS
+# A host converge: Deploy's job (in LOCK_WORKFLOW's runs, listed once the VPS releases before it finished) and the
+# converge-only dispatch, whose one job has the same name (test_deploy_state_workflow.py holds both names to this).
+HOST_JOB = "VPS host converge"
+HOST_WORKFLOW = "vps-host-converge.yml"
+ADMIN_WORKFLOW = "private-admin.yml"
+LANE_FILE = "private-deploy.yml"  # LANE_WORKFLOW's file, whose runs' admit and release jobs hold the lock
+RELEASE_JOB = "Private deploy"
+# The newest runs of a workflow read for the host checks, from the plain listing (no status filter, which can lag).
+HOST_RUNS = 30
+# How long a host converge job waits for the private release lock, and its pauses (the last one repeats); never past
+# its own deadline less the time an attempt needs (tools/vps-release/host_converge.py START_RESERVE_SECONDS).
+HOST_LOCK_SECONDS = 600
+HOST_LOCK_PAUSES = (30, 60, 120, 240)
+HOST_START_RESERVE_SECONDS = 600
 MAIN = "refs/heads/main"
 # The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
 # old run counts as much as a new one. RUNS is the page read per workflow and state.
@@ -84,7 +106,11 @@ RECEIPT_INVALID = "PRIVATE_LANE_RECEIPT_INVALID"
 HOME_INVALID = "PRIVATE_LANE_HOME_INVALID"
 NOT_SETTLED = "PRIVATE_LANE_NOT_SETTLED"
 NOT_GREEN = "PRIVATE_LANE_NOT_GREEN"
+HOST_ACTIVE = "PRIVATE_HOST_CONVERGE_ACTIVE"
+# host-lock's notice when the private release lock stayed busy (contracts/host-converge-v1's GitHub-side code).
+LANE_BUSY = "PRIVATE_LANE_BUSY"
 CODES = {
+    HOST_ACTIVE,
     INPUT_INVALID,
     EVENT_INVALID,
     SOURCE_INVALID,
@@ -299,10 +325,10 @@ def active_runs(
     return list(found.values())
 
 
-def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
-    """Whether Deploy run `run_id` has reached one of its LOCK_JOBS (or the reusable workflow's job under it) and that
-    job has not completed: it holds or waits for the private release lock. Every page is read until such a job or the
-    end; a run with more than JOB_PAGES pages of jobs fails closed."""
+def lock_job_waiting(api: private_source.Api, repository: str, run_id: int, names: Sequence[str] = LOCK_JOBS) -> bool:
+    """Whether run `run_id` has reached one of `names` (Deploy's LOCK_JOBS by default, or the reusable workflow's job
+    under one) and that job has not completed: it holds or waits for the private release lock. Every page is read until
+    such a job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
     for page in range(1, JOB_PAGES + 1):
         path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
         jobs = _list(_get(api, path), "jobs")
@@ -310,16 +336,16 @@ def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> b
             name = job.get("name")
             if not isinstance(name, str):
                 raise Refused(UNAVAILABLE)
-            if lock_job(name) and job.get("status") != "completed":
+            if lock_job(name, names) and job.get("status") != "completed":
                 return True
         if len(jobs) < JOBS_PER_PAGE:
             return False
     raise Refused(UNAVAILABLE)
 
 
-def lock_job(name: str) -> bool:
-    """Whether a listed job's name is one of LOCK_JOBS or the reusable workflow's job under one."""
-    return any(name == lock or name.startswith(lock + " / ") for lock in LOCK_JOBS)
+def lock_job(name: str, names: Sequence[str] = LOCK_JOBS) -> bool:
+    """Whether a listed job's name is one of `names` or the reusable workflow's job under one."""
+    return any(name == lock or name.startswith(lock + " / ") for lock in names)
 
 
 def lock_busy(api: private_source.Api, repository: str) -> bool:
@@ -332,6 +358,95 @@ def lock_busy(api: private_source.Api, repository: str) -> bool:
     return any(
         lock_job_waiting(api, repository, run["id"]) for run in active_runs(api, repository, LOCK_WORKFLOW, "main")
     )
+
+
+def in_flight(api: private_source.Api, repository: str, workflow: str, branch: str | None = "main") -> list[int]:
+    """The IDs of `workflow`'s runs (on `branch`) that have not completed, from the plain listing of its newest
+    HOST_RUNS runs."""
+    query = (f"branch={branch}&" if branch else "") + f"per_page={HOST_RUNS}"
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}"), "workflow_runs")
+    found = []
+    for run in runs[:HOST_RUNS]:
+        if type(run.get("id")) is not int or not isinstance(run.get("status"), str):
+            raise Refused(UNAVAILABLE)
+        if run["status"] != "completed":
+            found.append(run["id"])
+    return found
+
+
+def host_converge_active(api: private_source.Api, repository: str) -> bool:
+    """Whether a host converge is in flight on main: a run of the converge-only dispatch, or a Deploy run whose host
+    converge job is listed and has not completed."""
+    if in_flight(api, repository, HOST_WORKFLOW):
+        return True
+    return any(lock_job_waiting(api, repository, run, (HOST_JOB,)) for run in in_flight(api, repository, LOCK_WORKFLOW))
+
+
+def lane_at_lock(api: private_source.Api, repository: str, run_id: int) -> bool:
+    """Whether lane run `run_id` is at the private release lock: its admit job is listed and has not completed, its
+    release job (or the reusable workflow's job under it) is listed and has not completed, or admit succeeded and the
+    release job is not listed yet. Every page is read; more than JOB_PAGES pages fail closed."""
+    admitted = released = False
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            name = job.get("name")
+            if not isinstance(name, str):
+                raise Refused(UNAVAILABLE)
+            if lock_job(name, (ADMIT_JOB, RELEASE_JOB)) and job.get("status") != "completed":
+                return True
+            admitted = admitted or (name == ADMIT_JOB and job.get("conclusion") == "success")
+            released = released or lock_job(name, (RELEASE_JOB,))
+        if len(jobs) < JOBS_PER_PAGE:
+            return admitted and not released
+    raise Refused(UNAVAILABLE)
+
+
+def host_lock_busy(api: private_source.Api, repository: str, own_run: int) -> bool:
+    """Whether something holds or waits for the private release lock, for a host converge job (in run `own_run`):
+    a Private operations or Private administration run in flight, another Deploy run on main at its LOCK_JOBS, or a
+    lane run on main at its admit or release job (lane_at_lock)."""
+    if in_flight(api, repository, OPS_WORKFLOW, None) or in_flight(api, repository, ADMIN_WORKFLOW, None):
+        return True
+    deploys = in_flight(api, repository, LOCK_WORKFLOW)
+    if any(run != own_run and lock_job_waiting(api, repository, run) for run in deploys):
+        return True
+    return any(lane_at_lock(api, repository, run) for run in in_flight(api, repository, LANE_FILE))
+
+
+def host_lock(
+    environment: Mapping[str, str],
+    api: private_source.Api,
+    *,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Whether the private release lock is free for a host converge attempt: asked again after each of
+    HOST_LOCK_PAUSES (the last repeating) while it is busy or cannot be read, until HOST_LOCK_SECONDS have passed or
+    the job's deadline (HOST_DEADLINE, wall-clock seconds) less HOST_START_RESERVE_SECONDS is reached."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    run = environment.get("GITHUB_RUN_ID", "")
+    deadline = environment.get("HOST_DEADLINE", "")
+    if (
+        not REPOSITORY.fullmatch(repository)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", run)
+        or not re.fullmatch(r"[1-9][0-9]{0,11}", deadline)
+    ):
+        raise Refused(INPUT_INVALID)
+    until = min(clock() + HOST_LOCK_SECONDS, int(deadline) - HOST_START_RESERVE_SECONDS)
+    attempt = 0
+    while True:
+        try:
+            if not host_lock_busy(api, repository, int(run)):
+                return True
+        except (Refused, private_source.Refused):
+            pass
+        left = until - clock()
+        if left <= 0:
+            return False
+        sleep(min(HOST_LOCK_PAUSES[min(attempt, len(HOST_LOCK_PAUSES) - 1)], left))
+        attempt += 1
 
 
 def job_succeeded(api: private_source.Api, repository: str, run_id: int, name: str) -> bool:
@@ -580,13 +695,16 @@ def queued(environment: Mapping[str, str], api: private_source.Api, values: Mapp
 
 def checked_source(environment: Mapping[str, str], api: private_source.Api, git: Git) -> dict[str, str]:
     """{source, revision} for a Private operations or Private administration dispatch on main: the newest green commit
-    on the checked-out commit's history (newest_green) and its gitlink; NOT_GREEN when there is none."""
+    on the checked-out commit's history (newest_green) and its gitlink; NOT_GREEN when there is none, HOST_ACTIVE while
+    a host converge is in flight."""
     repository = environment.get("GITHUB_REPOSITORY", "")
     sha = environment.get("GITHUB_SHA", "")
     if not REPOSITORY.fullmatch(repository) or not _sha(sha) or environment.get("GITHUB_REF", "") != MAIN:
         raise Refused(INPUT_INVALID)
     if git.head() != sha:
         raise Refused(SOURCE_INVALID)
+    if host_converge_active(api, repository):
+        raise Refused(HOST_ACTIVE)
     source = newest_green(_Cached(api), repository, git, sha)
     if source is None:
         raise Refused(NOT_GREEN)
@@ -681,7 +799,8 @@ def _main_inputs(environment: Mapping[str, str]) -> tuple[str, str, str, str]:
 def admit(environment: Mapping[str, str], api: private_source.Api) -> dict[str, str]:
     """The admit job's outputs (go, reason, attempt, release_required): the run's source still on main (not asked in a
     rehearsal, whose source is its own commit), the newest completed CI run there green and, when the plan selected a
-    release, nothing at the private release lock (lock_busy). A rehearsal answers as main would."""
+    release, nothing at the private release lock (lock_busy) and no host converge in flight (host_converge_active). A
+    rehearsal answers as main would."""
     repository, sha, ref, attempt = _main_inputs(environment)
     source = environment.get("LANE_SOURCE", "")
     if not _sha(source) or (ref != MAIN and source != sha):
@@ -698,7 +817,7 @@ def admit(environment: Mapping[str, str], api: private_source.Api) -> dict[str, 
         reason = "superseded"
     elif not ci_green(api, repository, source, ref.removeprefix("refs/heads/")):
         reason = "ci_not_green"
-    elif required and lock_busy(api, repository):
+    elif required and (lock_busy(api, repository) or host_converge_active(api, repository)):
         reason = "busy"
     else:
         reason = "ready"
@@ -919,6 +1038,19 @@ def _home_inputs(environment: Mapping[str, str]) -> tuple[str, str, bool, bool]:
     return revision, environment.get("LANE_HOME_BEFORE", ""), force, owed
 
 
+def _host_lock_main(output: str, environment: Mapping[str, str], api: private_source.Api, **clock: Any) -> int:
+    """host-lock's step: `free`, and a notice PRIVATE_LANE_BUSY when the lock stayed busy. It never fails the job."""
+    try:
+        free = host_lock(environment, api, **clock)
+    except (Refused, private_source.Refused) as refused:
+        print(f"::warning title=VPS host converge::{refused}")
+        free = False
+    else:
+        print(f"PRIVATE_HOST_LOCK free={_text(free)}" if free else f"::notice title=VPS host converge::{LANE_BUSY}")
+    _write_outputs(output, {"free": _text(free)})
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -929,11 +1061,25 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "operation",
-        choices=("select", "source", "home-plan", "home-compare", "admit", "settle", "reconcile", "standing"),
+        choices=(
+            "select",
+            "source",
+            "home-plan",
+            "home-compare",
+            "admit",
+            "settle",
+            "reconcile",
+            "standing",
+            "host-lock",
+        ),
     )
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
+    if args.operation == "host-lock":
+        return _host_lock_main(
+            args.github_output, environment, api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+        )
     try:
         if args.operation == "select":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))

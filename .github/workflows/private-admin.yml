@@ -43,7 +43,7 @@ jobs:
     environment: production
     permissions:
       contents: read # main's history and the source's tree
-      actions: read # CI's completed runs on main, to select the newest green source
+      actions: read # CI's completed runs on main, to select the newest green source; host converge runs in flight
       checks: read # the source's CI gate, which the private entry point checks
       id-token: write # the token the cluster maps to its administration user
     steps:
@@ -54,7 +54,8 @@ jobs:
           persist-credentials: false
       # The newest commit on main's history (up to the dispatched one) whose CI succeeded, and its gitlink
       # (.github/scripts/private_lane.py source), so a dispatch while main moves faster than CI still finds a green
-      # source; the job then works on that commit's tree.
+      # source; the job then works on that commit's tree. It refuses (PRIVATE_HOST_CONVERGE_ACTIVE) while a host
+      # converge runs, and a host converge waits while this workflow runs.
       - name: Select the newest green commit and its private gitlink
         id: source
         env:
