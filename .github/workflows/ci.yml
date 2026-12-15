@@ -784,8 +784,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The full history: package-vps counts the commit's place on main's first-parent chain for the bundle.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Run package-vps steps
         uses: ./.github/actions/package-vps

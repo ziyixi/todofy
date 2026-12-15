@@ -38,8 +38,9 @@ go_library(
     ],
 )
 
-# Root's host converge agent (contracts/host-converge-v1), one static linux-amd64 binary whatever machine builds it.
-# Nothing carries it into a bundle or onto a host yet: the bundle and the arm Job come in later changes.
+# Root's host converge agent (contracts/host-converge-v1), one static linux-amd64 binary whatever machine builds it:
+# the bootstrap bundle (//platform:bootstrap_bundle) carries it as installer/host-agent, and a converge or an arm puts
+# it on the host.
 go_binary(
     name = "host-agent",
     embed = [":host_agent_lib"],
@@ -47,6 +48,10 @@ go_binary(
     goos = "linux",
     pure = "on",
     static = "on",
+    visibility = [
+        "//platform:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
 )
 
 _FIXTURES = [
@@ -94,10 +99,14 @@ _FIXTURES = [
     "//contracts:host-converge-v1/fixtures/token-cases.json",
 ]
 
-# The unit templates the tests pin; the bundle copies them in a later change.
+# The unit templates the tests pin; the bootstrap bundle copies them to units/.
 filegroup(
     name = "units",
     srcs = glob(["units/*"]),
+    visibility = [
+        "//platform:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
 )
 
 go_test(
@@ -119,6 +128,7 @@ go_test(
         "jwks_test.go",
         "jwt_test.go",
         "policy_test.go",
+        "production_policy_test.go",
         "recover_test.go",
         "run_e2e_test.go",
         "run_edge_test.go",
@@ -132,7 +142,10 @@ go_test(
         "units_test.go",
         "verify_test.go",
     ],
-    data = _FIXTURES + [":units"],
+    data = _FIXTURES + [
+        ":units",
+        "//contracts:host-converge-v1/trust-policy-production.json",
+    ],
     embed = [":host_agent_lib"],
     env = {"HOST_CONVERGE_FIXTURES": "$(rootpath //contracts:host-converge-v1/fixtures/protocol)"},
     deps = [

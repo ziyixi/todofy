@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/vps-release"))
+import bundle_agent
 import node_address
 from firewall import rules
 from release_identity import verified_images
@@ -16,6 +17,8 @@ from render import render
 from config import BootstrapError, checksum, require
 
 ROOT = Path(__file__).resolve().parents[2]
+# Modules that only build the bundle; every other module beside this one is the bundle's installer/.
+BUILD_ONLY = {"prepare.py", "bundle_agent.py"}
 
 CONTROLLED = {
     "NEWSLETTER_DATA_DIR",
@@ -96,9 +99,30 @@ def foundation(root: Path, profile: dict) -> dict:
     return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
-def prepare(root: Path, sha: str, images: dict[str, str], output: Path, *, helper: Path | None = None) -> None:
+def prepare(
+    root: Path,
+    sha: str,
+    images: dict[str, str],
+    output: Path,
+    *,
+    helper: Path | None = None,
+    agent: Path | None = None,
+    agent_units: Path | None = None,
+    policy: Path | None = None,
+    sequence: int = 0,
+) -> None:
     """The bundle; `helper` is the host connector's upgrade helper, the static binary Bazel builds
-    (//tools/vps-bootstrap/connector-upgrade), copied to installer/connector-upgrade."""
+    (//tools/vps-bootstrap/connector-upgrade), copied to installer/connector-upgrade. `agent`, `agent_units` and
+    `policy` are root's host converge agent (//tools/vps-bootstrap/host-agent), the directory of its three units and
+    the trust policy it installs, and `sequence` the commit's place on main's first-parent chain (0: none); all or
+    none of the agent's inputs, and a sequence only with them (bundle_agent.add_agent). Without them (tests) the
+    bundle carries no agent."""
+    agent_inputs = (agent, agent_units, policy)
+    require(
+        all(value is not None for value in agent_inputs)
+        or (all(value is None for value in agent_inputs) and sequence == 0),
+        "HOST_AGENT_INPUTS_PARTIAL",
+    )
     profile, _ = verified_images(root, sha, images)
     require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
     runtime = render(root, sha, images)
@@ -254,12 +278,22 @@ SystemCallArchitectures=native
     )
     (output / "installer").mkdir()
     for path in Path(__file__).parent.glob("*.py"):
-        if path.name != "prepare.py":
+        if path.name not in BUILD_ONLY:
             shutil.copyfile(path, output / "installer" / path.name)
     if helper is not None:
         require(helper.is_file() and helper.stat().st_size > 0, "CONNECTOR_UPGRADE_HELPER_MISSING")
         shutil.copyfile(helper, output / "installer" / "connector-upgrade")
         (output / "installer" / "connector-upgrade").chmod(0o755)
+    if agent is not None and agent_units is not None and policy is not None:
+        bundle_agent.add_agent(
+            output,
+            agent=agent,
+            units=agent_units,
+            policy=policy,
+            sequence=sequence,
+            sha=sha,
+            repository=profile["repository"],
+        )
     files = {
         path.relative_to(output).as_posix(): checksum(path) for path in sorted(output.rglob("*")) if path.is_file()
     }
@@ -288,8 +322,13 @@ def main() -> int:
     parser.add_argument("--codex-gateway-image")
     parser.add_argument("--kv-store-image")
     parser.add_argument("--output", type=Path, required=True)
-    # Required here: every bundle the CLI renders ships the upgrade bridge (prepare() without a helper is for tests).
+    # Required here: every bundle the CLI renders ships the upgrade bridge and the host converge agent (prepare()
+    # without them is for tests).
     parser.add_argument("--connector-upgrade", type=Path, required=True, help="the upgrade helper Bazel builds")
+    parser.add_argument("--host-agent", type=Path, required=True, help="the host converge agent Bazel builds")
+    parser.add_argument("--host-agent-units", type=Path, required=True, help="the directory of the agent's units")
+    parser.add_argument("--trust-policy", type=Path, required=True, help="the trust policy the agent installs")
+    parser.add_argument("--sequence", required=True, help="the commit's place on main's first-parent chain, or ''")
     args = parser.parse_args()
     try:
         prepare(
@@ -303,6 +342,10 @@ def main() -> int:
             },
             args.output,
             helper=args.connector_upgrade,
+            agent=args.host_agent,
+            agent_units=args.host_agent_units,
+            policy=args.trust_policy,
+            sequence=bundle_agent.parse_sequence(args.sequence),
         )
     except (BootstrapError, OSError, ValueError, KeyError):
         print(json.dumps({"event": "bootstrap_prepare", "status": "failed"}))
