@@ -12,6 +12,7 @@ import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { api, describeError, TASK_EDIT_FIELDS, type Task, type TaskDraft } from './api';
 import { isPlanning, type Route } from './routes';
 import { scheduledDate, scheduledTime } from './task-schedule';
+import { NOTICE_MS, UNDO_MS } from './ui-spec';
 import { taskScheduleFromText } from './task-date-actions';
 import type { planningChanges } from './task-planning';
 import { todayDate } from './dates';
@@ -41,10 +42,8 @@ const BATCH_NOTICES: Record<BatchAction, string> = {
 
 export type CompletedTask = Pick<Task, 'id' | 'name' | 'etag'>;
 
-/** How long the notice of a completion, edit or deletion stays, offering Undo. */
-export const UNDO_MS = 10_000;
-/** How long any other notice stays: long enough to read a line. A pointer or focus on it keeps it longer. */
-export const NOTICE_MS = 6_000;
+// The notice's times are shared with the Mac app (ui-spec.ts, tasks/parity/fixtures/ui.json).
+export { NOTICE_MS, UNDO_MS } from './ui-spec';
 /** The Undo a notice offers: `notice` is the text it belongs to, `run` reverses the action. */
 interface UndoOffer {
   notice: string;

@@ -245,11 +245,75 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 原安装 bundle 早于固定地址时，只接受这一处已审核的 K3s 文件差异。
 平台 connector 按主机形态恢复（[细节](../tools/vps-bootstrap/README.md#connector-on-recovery)）：A/B 之前的主机重写并重启单一的
 `cloudflared-platform.service`；A/B 主机只重启活动槽位和升级 `.path`，从不写入或启动单一单元，遗留的会被停止并停用。
-恢复不在两种形态之间迁移。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；已安装主机只经这一步拿到新版本。
-恢复只接受当前已接受发布的 bundle，所以 profile 或 `recover.py` 的改动要等其后第一次平台发布的 bundle 才能用到主机上。
+恢复不在两种形态之间迁移，迁移用下面的[收敛](#宿主组件收敛)。它同时载入 bundle 里的 observer AppArmor profile，替换它所取代的旧版本；
+已安装主机只经这一步或收敛拿到新版本。
+恢复和收敛只接受当前已接受发布的 bundle，而只有 main 上的 Newsletter 与平台发布才生成 bundle；只改安装器或 profile 不选中任何发布，
+所以这类改动要等下一次这样的发布，或 owner 为它手动触发一次（见下面的[收敛](#宿主组件收敛)）。
+恢复从不安装固定版本：bundle 的 `versions.json` 与原安装不同时，K3s 与 connector 各自须是该 bundle 的构建、
+上次收敛记录的构建（收敛之后，或回滚把 K3s 留在固定版本之后），或原安装的构建（K3s 只在没有收敛记录过 K3s 构建时：
+Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定版本时除外），否则停下待审。收敛记录必须是 root 的 0600 文件，
+否则（或读不了）恢复在改动主机之前停下（`CONVERGE_MARKER_INVALID`），收敛也一样。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
 过期时用原接受 SHA 和账本中的两个 digest，按 [固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
+
+### 宿主组件收敛
+
+已安装主机的 connector 形态与槽位单元、K3s 和平台 connector 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
+`host_component_outdated`，从不升级。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
+主机要的 bundle 来自其后第一次 Newsletter 与平台发布；没有自然发布时，owner 在合并后触发一次（它会重新发布 Newsletter
+与平台工作负载，避开 Newsletter 的每日运行）：
+
+```sh
+gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
+```
+
+`$cloud_repo` 是[第 2 步](#2-填两份配置)设的仓库名。`gh workflow run` 在 GitHub 登记这次运行之前就返回，所以等几秒再列出
+自己最近的手动运行，选 `createdAt` 晚于触发时间的那一次（没列出来就再等几秒重跑），记下它的 ID 与完整 SHA：
+
+```sh
+gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_dispatch \
+  --user "$(gh api user -q .login)" -L 3 --json databaseId,headSha,createdAt,status
+```
+
+等这次运行的 **VPS deploy** 显示 ready、`VPS bootstrap bundle` job 成功、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的
+bundle（Actions artifact 保留 30 天）：
+
+```sh
+gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目录>
+```
+
+经 owner 自己信任的通道传到 VPS，在下一次 Newsletter 或平台发布之前（之后它不再是当前接受发布，收敛回答
+`RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`，改用那次发布的 bundle），在 owner VPS bootstrap 会话里执行：
+
+```sh
+/usr/bin/python3 -E -s <新 bundle>/installer/converge.py \
+  --installed-bundle <原安装 bundle> --bundle <新 bundle>
+```
+
+成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
+通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元。再把 connector 与 K3s 换成
+`platform/versions.json` 的固定版本，每个下载都先核对 SHA-256；connector 收敛之后才换 K3s，并等 API 与节点 Ready。K3s 只前进、
+一次最多一个小版本：比节点 kubelet 旧或跳过小版本的固定版本在改动前就停下待审（`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`），
+要分几次发布一级一级升。新 K3s 用主机现有的 `k3s.service` 和 `config.yaml` 重启，收敛不改它们，所以要求二者是 bundle 渲染的内容
+（或固定节点地址之前的那一版）；否则在改动前停下待审（`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`）。节点 kubelet 不是固定版本时
+（二进制已到位但没重启）也不算已收敛；二进制已是固定版本、而 API 在期限内说不出节点的 kubelet 时，在改动前停下
+（`CONVERGE_CLUSTER_UNAVAILABLE`），不把它当成要重启的主机。connector 收敛的检查要求活动槽位与 `.path` 单元恰好是
+`active`：退出后正在重启（`activating`）的槽位不算，但改动之后的检查给它槽位健康检查的时间回到 `active`。换 K3s 之前读不到
+systemd 里 `k3s.service` 的状态时，在 K3s 改动之前停下并回滚（`CONVERGE_K3S_INVOCATION_UNKNOWN`），K3s 没变。
+主机的 kubectl 就是 K3s 自带的 `k3s kubectl`，随 K3s 一起更新；`versions.json` 里的 `kubectl` 不装到任何地方，改它不会改变主机。
+
+任一步失败或会话中断都会把原文件和单元状态放回（connector 先回）并回答 `rolled_back`。唯一的例外是 K3s：新版本一旦放到位就可能
+已经启动，而 Kubernetes 不支持降级，所以回滚从不换回原来的 K3s。K3s 留在哪个构建看它的二进制：是固定版本（可能已经启动）就留下，
+还是原来的构建（写入没发生，K3s 没变过）就不动；两者都不是时，`remaining` 里列出二进制的路径，由 owner 查看，回滚不记录也不重启它。
+留在固定版本时，回滚把它记进收敛记录（恢复因此接受它，之后的收敛会替换它）；只有 K3s 在二进制换掉之后没有再启动过（systemd 的
+invocation 还是运行在固定版本二进制放到位之后记下的那个，或者运行在记下之前就被切断，旧构建可能还在跑），或者根本没在运行时，才重启
+`k3s.service`；已经启动过的只等它，慢的 API 回答或慢的启动都不会让它再重启。然后等节点在固定版本上 Ready，结果带
+`"k3s": "kept_pinned"`；之后用同一个或更新的 bundle 再跑一次收敛即可。节点一直不 Ready，或 systemd 说不出 K3s 怎样在跑（从不凭猜测
+重启）时，回答 `failed` 且 `remaining` 里有 `k3s.service`：K3s 要 owner 在 owner VPS bootstrap 会话里查看，之后
+`converge.py --rollback` 再等它（只在上面的情形重启）并完成。其他回滚没完成时同样回答 `failed` 并保留原件，下次收敛会拒绝，直到
+`converge.py --rollback` 放回。已经收敛、只差写记录时被打断的运行不回滚：`--rollback` 只补写记录并回答 `converged`；`converged`
+结果带 `"finish": "incomplete"` 时同样用 `--rollback` 补完。细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)。
 
 ## Rebuild plan
 

@@ -43,6 +43,13 @@ SYSTEMD = Path("/etc/systemd/system")
 # A host installed before the A/B slots runs this one connector unit; an A/B host never runs it.
 LEGACY_CONNECTOR = "cloudflared-platform.service"
 UPGRADE_WATCH = "cloudflared-platform-upgrade.path"
+TOKEN = Path("/etc/cloudflared/platform-token")
+# The host binaries a bundle pins (versions.json); recovery never installs one.
+PINNED = ("k3s", "cloudflared")
+# What the owner converge (converge.py) last put in place, by name as SHA-256: the pinned builds, the slot units'
+# renderings and its bundle, or a K3s build its rollback kept on the pin. Root's, beside the completion marker.
+CONVERGE_MARKER = host.COMPLETION_MARKER.parent / "personal-cloud-converge.json"
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def accepted_release(profile: dict, public: dict) -> dict[str, str]:
@@ -187,11 +194,72 @@ def start_connector(slot: str | None) -> None:
         command(["systemctl", "disable", "--now", LEGACY_CONNECTOR], timeout=45)
 
 
-def host_services(installed: str | Path, bundle: str | Path) -> None:
+def transport_credential() -> None:
+    """The connector's token, root's and private, that every connector unit loads."""
+    token = host.real_path(TOKEN)
     require(
-        read_json(Path(installed) / "versions.json") == read_json(Path(bundle) / "versions.json"),
-        "RECOVERY_HOST_VERSION_REVIEW_REQUIRED",
+        token.is_file() and token.stat().st_uid == 0 and token.stat().st_mode & 0o077 == 0,
+        "RECOVERY_TRANSPORT_CREDENTIAL_MISSING",
     )
+
+
+def converge_record() -> dict[str, str]:
+    """The converge marker's entries but its schema, by name ({} on a host never converged). Schema 1 holds its bundle
+    and any of the names a converge records, each a SHA-256: a name it lacks (one a later bundle added) has no recorded
+    build, and a name the caller does not know (one a later bundle dropped) is the caller's to ignore. Root's and
+    0600, as the completion marker beside it."""
+    marker = host.real_path(CONVERGE_MARKER)
+    if not marker.exists():
+        return {}
+    attributes = marker.stat()
+    require(
+        marker.is_file() and attributes.st_uid == 0 and attributes.st_mode & 0o777 == 0o600,
+        "CONVERGE_MARKER_INVALID",
+    )
+    recorded = read_json(marker, private=True)
+    entries = {name: value for name, value in recorded.items() if name != "schema_version"}
+    require(
+        type(recorded.get("schema_version")) is int
+        and recorded["schema_version"] == 1
+        and "bundle_sha256" in entries
+        and all(isinstance(value, str) and SHA256.fullmatch(value) for value in entries.values()),
+        "CONVERGE_MARKER_INVALID",
+    )
+    return entries
+
+
+def host_build(path: Path) -> str | None:
+    found = host.real_path(path)
+    return checksum(found) if found.is_file() else None
+
+
+def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, frozenset[str]]:
+    """Each host binary's builds recovery accepts, by name as SHA-256; recovery never installs one, so each binary on
+    its own may be the bundle's pin or the build the last converge (converge.py) put in place or kept, as its record
+    names it. The install's own build stays accepted for the connector (a converge whose rollback kept K3s on its new
+    pin leaves the connector on it); for K3s only while no converge recorded a K3s build (Kubernetes supports no
+    downgrade, so once a converge moved K3s past it recovery refuses it), or when it is also this bundle's pin. The pin
+    is taken without the record, since no tool writes a build older than the recorded one over the binary: the record is
+    read only when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's,
+    and a host at those builds never depends on it. A bundle whose pins are not the install's (a later release) is
+    taken only when the host's binaries are such builds."""
+    versions = read_json(Path(bundle) / "versions.json")
+    original = read_json(Path(installed) / "versions.json")
+    accepted = {name: {versions[name]["linux_amd64_sha256"]} for name in PINNED}
+    accepted["cloudflared"].add(original["cloudflared"]["linux_amd64_sha256"])
+    found = {"k3s": host_build(cluster.BINARY), "cloudflared": host_build(binaries.CONNECTOR)}
+    if any(found[name] not in accepted[name] for name in PINNED):
+        recorded = converge_record()
+        accepted["k3s"].add(recorded.get("k3s", original["k3s"]["linux_amd64_sha256"]))
+        accepted["cloudflared"] |= {recorded["cloudflared"]} if "cloudflared" in recorded else set()
+    if original != versions:
+        require(all(found[name] in accepted[name] for name in PINNED), "RECOVERY_HOST_VERSION_REVIEW_REQUIRED")
+    return {name: frozenset(builds) for name, builds in accepted.items()}
+
+
+def host_services(installed: str | Path, bundle: str | Path) -> None:
+    accepted = accepted_builds(installed, bundle)
+    versions = read_json(Path(bundle) / "versions.json")
     listed = read_json(Path(installed) / "manifest.json")["files"]
     for name in (
         "k3s-config.yaml",
@@ -213,23 +281,14 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
             else node_address.accepted(name, current, desired),
             "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED",
         )
-    versions = read_json(Path(bundle) / "versions.json")
-    require(
-        checksum(cluster.BINARY) == versions["k3s"]["linux_amd64_sha256"],
-        "RECOVERY_HOST_BINARY_REVIEW_REQUIRED",
-    )
-    connector = binaries.connector_preflight(versions)
+    require(host_build(cluster.BINARY) in accepted["k3s"], "RECOVERY_HOST_BINARY_REVIEW_REQUIRED")
+    connector = binaries.connector_preflight(versions, accepted["cloudflared"])
     slot = active_slot()
-    token = host.real_path(Path("/etc/cloudflared/platform-token"))
-    require(
-        token.is_file() and token.stat().st_uid == 0 and token.stat().st_mode & 0o077 == 0,
-        "RECOVERY_TRANSPORT_CREDENTIAL_MISSING",
-    )
+    transport_credential()
     node_address.preflight(bundle, restore=True)
     node_address.install(bundle, restore=True)
     for name in ("k3s.service",) if slot else ("k3s.service", LEGACY_CONNECTOR):
-        content = (Path(bundle) / "units" / name).read_text().replace("@CLOUDFLARED@", connector).encode()
-        host.write_file(SYSTEMD / name, content, mode=0o644, replace=True)
+        host.write_file(SYSTEMD / name, cluster.unit_text(Path(bundle), name, connector), mode=0o644, replace=True)
     for name in ("k3s-config.yaml", "firewall.v4", "firewall.v6"):
         destination = "config.yaml" if name == "k3s-config.yaml" else name
         host.write_file(

@@ -99,8 +99,8 @@ final class AppModel {
     private var undoOffer: (notice: String, run: () async throws -> Void)?
     @ObservationIgnored private var noticeHeld = false
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
-    static let noticeSeconds = 6.0
-    static let undoSeconds = 10.0
+    static let noticeSeconds = UiSpec.noticeSeconds
+    static let undoSeconds = UiSpec.undoSeconds
     var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
     // Revisions other pages watch to read again
     var mutationRevision = 0

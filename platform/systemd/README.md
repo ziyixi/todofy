@@ -1,11 +1,13 @@
 # Host boundary / 宿主边界
 
 Only standard K3s and the dedicated control-plane connector units (`cloudflared-platform@.service` A/B slots `a`/`b`,
-plus `cloudflared-platform-upgrade.path` and `cloudflared-platform-upgrade.service`, alongside legacy
-`cloudflared-platform.service` on pre-A/B hosts) run as new host systemd services. The one-shot
+plus `cloudflared-platform-upgrade.path` and `cloudflared-platform-upgrade.service`, or the legacy
+`cloudflared-platform.service` on a host installed before the slots until the owner's
+[converge](../../tools/vps-bootstrap/README.md#converge) moves it to slot `a`) run as new host systemd services. The one-shot
 `personal-cloud-node-address.service` only creates K3s's
 [fixed node address](../../tools/vps-bootstrap/README.md#fixed-node-address-and-dns) before K3s starts
-and leaves no process. Bootstrap renders their public units. It leaves the existing
+and leaves no process. Bootstrap renders their public units; an installed host receives changed connector units only
+through the converge, which starts the other slot on them before the active one stops. It leaves the existing
 SSH Tunnel and other host units untouched. Daemon and observer both run from the
 same versioned platform image inside K3s; no host observer executable, Python
 runtime installation, account, long-lived Kubernetes token or timer is created.
@@ -39,7 +41,7 @@ A standard init container from the same immutable image uses the host's existing
 and GID10001 to read `/run/dbus/system_bus_socket` (Socket, read-only). D-Bus authenticates the Unix
 identity on the host; a UID present only inside an image is insufficient for the host's user policy.
 The probe uses the dedicated [AppArmor profile](../apparmor/README.md), loaded by
-bootstrap; owner recovery reloads a newer release on an installed host. It preserves the pinned containerd baseline and permits only the fixed D-Bus
+bootstrap; owner recovery or converge reloads a newer release on an installed host. It preserves the pinned containerd baseline and permits only the fixed D-Bus
 methods needed by this probe. AppArmor does not inspect method arguments; the application
 selects the four unit aliases and two properties, and the Polkit guard remains mandatory.
 The main observer retains RuntimeDefault. The probe receives only that socket and a temporary emptyDir, with no ServiceAccount token,

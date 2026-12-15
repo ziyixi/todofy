@@ -60,6 +60,7 @@ function ProgressEntry({
 
 // feature: goals.progress
 // feature: goals.progress.edit
+// ui: goals/notes
 export function GoalProgress({
   keyResultId,
   entries,

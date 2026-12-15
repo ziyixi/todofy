@@ -1,19 +1,12 @@
 import { useState, type ClipboardEvent, type ReactNode } from 'react';
-import { ChartNoAxesColumnIncreasing, Check, ChevronRight, Clock3 } from 'lucide-react';
-import { Select } from '@ziyixi/ui-kit';
+import { Check, Clock3 } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
 import { LabelPicker } from './LabelPicker';
 import { TaskDescription } from './TaskDescription';
 import { ProjectPicker } from './ProjectPicker';
-import { PriorityPicker } from './PriorityPicker';
+import { PriorityChips } from './PriorityPicker';
 import { SchedulePicker } from './SchedulePicker';
 import { StartAheadPicker } from './StartAheadPicker';
-
-const EFFORTS = [
-  { value: '', label: 'Not set' },
-  { value: 'deep', label: 'Deep work' },
-  { value: 'shallow', label: 'Shallow work' },
-];
 
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
@@ -39,7 +32,6 @@ interface Props {
   setDate: (value: string) => Promise<void>;
   setTime: (value: string) => Promise<void>;
   finish: () => Promise<void>;
-  onOpen: (id: string) => void;
   /** A paste into the name, which a new task's dialog may turn into one task per line. */
   onTitlePaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
@@ -50,34 +42,22 @@ interface GroupProps {
   propertyOpenChange: OpenChange;
 }
 
-/** The parent link, the complete button, the name and the description, then the dialog's own sections. */
+/**
+ * The complete button, the name and the description, then the dialog's own sections. The parent link is in the
+ * dialog's header (TaskDialogHeading).
+ */
 function TaskEditMain({
   task,
   draft,
   busy,
   patch,
   finish,
-  onOpen,
   onTitlePaste,
   onDescriptionDone,
   children,
-}: Pick<
-  Props,
-  'task' | 'draft' | 'busy' | 'patch' | 'finish' | 'onOpen' | 'onTitlePaste' | 'onDescriptionDone' | 'children'
->) {
+}: Pick<Props, 'task' | 'draft' | 'busy' | 'patch' | 'finish' | 'onTitlePaste' | 'onDescriptionDone' | 'children'>) {
   return (
     <div className="task-edit-main">
-      {task?.parentId && (
-        <button
-          type="button"
-          className="text-button parent-link"
-          aria-label="Open parent task"
-          onClick={() => onOpen(task.parentId)}
-        >
-          {task.parentTitle || 'Parent task'}
-          <ChevronRight size={14} />
-        </button>
-      )}
       <div className="task-title-row">
         {task && (
           <button
@@ -124,7 +104,7 @@ function TaskEditMain({
           <textarea
             id="task-description"
             className="description-input"
-            placeholder="Description"
+            placeholder="Description (Markdown)"
             value={draft.description}
             disabled={busy}
             onChange={(event) => patch('description', event.target.value)}
@@ -147,7 +127,7 @@ function draftTime(draft: TaskDraft, timeZone: string) {
   });
 }
 
-/** Date (with time and repeat), deadline and how far ahead of it to start. */
+/** Date (with time and repeat), deadline and, once there is a deadline, how far ahead of it to start. */
 function DateGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
   const { task, draft, catalog, busy, patch, dateText, preview, setDateText, setPreview, previewDate } = props;
   const { setDate, setTime, executable, leadDays, onLeadChange } = props;
@@ -192,28 +172,25 @@ function DateGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
           if (!value) onLeadChange(0);
         }}
       />
-      <StartAheadPicker
-        days={leadDays}
-        deadline={draft.deadline}
-        disabled={busy || Boolean(task?.completed) || !draft.deadline}
-        onChange={onLeadChange}
-      />
+      {draft.deadline && (
+        // ui: task.details/start-ahead
+        <StartAheadPicker
+          days={leadDays}
+          deadline={draft.deadline}
+          disabled={busy || Boolean(task?.completed)}
+          onChange={onLeadChange}
+        />
+      )}
     </div>
   );
 }
 
-/** Priority, labels, effort and, for an executable task, its estimate. */
+/** Priority, labels and, for an executable task, its estimate. Effort is a planning row. */
 function PriorityGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
   const { draft, catalog, busy, patch, executable } = props;
   return (
     <div className="task-property-group">
-      <PriorityPicker
-        value={draft.priority}
-        disabled={busy}
-        open={openProperty === 'priority'}
-        onOpenChange={propertyOpenChange('priority')}
-        onChange={(value) => patch('priority', value)}
-      />
+      <PriorityChips value={draft.priority} disabled={busy} onChange={(value) => patch('priority', value)} />
       <LabelPicker
         labels={catalog.labels}
         selectedIds={draft.labelIds}
@@ -222,25 +199,13 @@ function PriorityGroup({ props, openProperty, propertyOpenChange }: GroupProps) 
         open={openProperty === 'labels'}
         onOpenChange={propertyOpenChange('labels')}
       />
-      <div className="task-effort-field">
-        <span className="property-heading" aria-hidden="true">
-          Effort
-        </span>
-        <Select
-          label="Effort"
-          icon={<ChartNoAxesColumnIncreasing size={16} aria-hidden="true" />}
-          value={draft.effort}
-          disabled={busy}
-          options={EFFORTS}
-          onChange={(effort) => patch('effort', effort)}
-        />
-      </div>
       {executable && <EstimateField draft={draft} busy={busy} patch={patch} />}
     </div>
   );
 }
 
-/** The properties column: project, the date group and the priority group. */
+// ui: task.details/properties
+/** The properties column (the Mac app's sideProperties): project; date, deadline, start ahead; priority, labels. */
 function TaskProperties({ props }: { props: Props }) {
   const { catalog, draft, busy, setDraft } = props;
   const [openProperty, setOpenProperty] = useState<string | null>(null);
@@ -346,7 +311,6 @@ export function TaskFields(props: Props) {
         busy={props.busy}
         patch={props.patch}
         finish={props.finish}
-        onOpen={props.onOpen}
         onTitlePaste={props.onTitlePaste}
         onDescriptionDone={props.onDescriptionDone}
       >

@@ -303,6 +303,7 @@ struct TaskRowView: View {
     }
 }
 
+// ui: lists/row.meta
 /// The metadata line (TaskMetadata): due date and time, repeat, child count, duration, planning tags and labels.
 struct TaskMetadataView: View {
     @Environment(AppModel.self) private var model
@@ -348,13 +349,10 @@ struct TaskMetadataView: View {
         }
     }
 
+    // ui: lists/row.date
     /// Overdue red and today green; tomorrow violet, a cool colour that never reads as overdue; later days muted.
     private func dueColor(_ due: String) -> Color {
-        if task.completed { return Palette.muted }
-        if due < today { return Palette.tasksOverdue }
-        if due == today { return Palette.tasksGreen }
-        if due == TaskDates.shift(today, days: 1) { return Palette.tasksViolet }
-        return Palette.muted
+        Theme.tone(UiSpec.dateTone(due, today: today, place: .row, completed: task.completed))
     }
 }
 

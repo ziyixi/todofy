@@ -68,6 +68,7 @@ function useCategoryDrafts(actions: MailCategoryActions) {
   return { saved, failed, drafts, setDrafts, newKey: () => keys.current++, mounted };
 }
 
+// ui: mail/categories
 /**
  * The Mail categories dialog: each category is one existing label and a priority (at most four,
  * names generated, none at all is fine). Converting a mail with a category adds them to its task.

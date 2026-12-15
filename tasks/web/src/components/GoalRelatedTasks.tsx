@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CalendarDays, Check, ChevronDown, Circle, MoreHorizontal, Plus } from 'lucide-react';
 import { planningWeekStart } from '@ziyixi/planning-ui/domain';
+import { Tag } from '@ziyixi/ui-kit';
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import { api, type Task } from '../api';
 import { useLatestRead } from '../useLatestRead';
@@ -48,7 +49,15 @@ export function GoalRelatedTasks({
       <WeekBets plan={plan} keyResultId={keyResultId} keyResultTitle={keyResultTitle} />
       <section className="goal-related-list" aria-labelledby="goal-tasks-heading">
         <div className="goal-section-heading">
-          <h3 id="goal-tasks-heading">Tasks supporting this goal</h3>
+          <h3 id="goal-tasks-heading">
+            Tasks supporting this goal
+            {tasks.length > 0 && (
+              <>
+                {' '}
+                <span className="goal-task-count">{tasks.length}</span>
+              </>
+            )}
+          </h3>
           <button
             className="icon-button"
             aria-label="Add task for this goal"
@@ -140,7 +149,9 @@ function RelatedTask({
       setNextPage(listed.nextPageToken);
     },
   });
-  const stage = task.stage === 'committed' ? 'Committed' : task.stage === 'weekly' ? 'Weekly' : '';
+  // ui: goals/support
+  // The Review lane's stage, as the Mac labels it: a task scheduled or due within the week reads This week too.
+  const stage = task.boardStage === 'committed' ? 'Committed' : task.boardStage === 'weekly' ? 'This week' : '';
   return (
     <div className={`goal-task ${task.completed ? 'is-completed' : ''}`}>
       <div className="goal-task-row">
@@ -148,7 +159,7 @@ function RelatedTask({
         <button className="goal-task-title" onClick={() => onOpenTask(task.id)}>
           {task.title}
         </button>
-        {stage && <span className="goal-stage">{stage}</span>}
+        {stage && <Tag tone={task.boardStage === 'committed' ? 'accent' : 'outline'}>{stage}</Tag>}
         <button className="icon-button" aria-label={`Open ${task.title}`} onClick={() => onOpenTask(task.id)}>
           <MoreHorizontal size={16} />
         </button>

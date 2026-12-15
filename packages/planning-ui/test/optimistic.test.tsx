@@ -279,7 +279,7 @@ it('adds to today while a removal from today waits, keeping the removal', async 
   fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
+      name: 'Make the home desk comfortable, 1 step, Personal, No priority',
     }),
   );
   fireEvent.click(
@@ -324,7 +324,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
   ).toBe(false);
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Ship the small website refresh, 2 steps · 2 planned, Work, No priority, Updating…',
+      name: 'Ship the small website refresh, 2 steps · 2 planned · Deadline Oct 23, Work, No priority, Updating…',
     }),
   );
   const editor = () => within(screen.getByRole('region', { name: 'Steps & timing' }));

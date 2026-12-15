@@ -125,42 +125,48 @@ export function PlanningWeek(props: Props) {
         <span id={hintId} hidden>
           {dragInstructions(language)}
         </span>
-        <CommitmentHeading {...props} committed={committed} selected={selected} gridId={gridId} />
-        <div id={gridId} className="planning-commitment-grid" hidden={folded}>
-          {shown.map((task, index) => (
-            <Commitment
-              key={task.id}
-              task={task}
-              index={index}
-              position={positions.get(task.id) ?? index}
-              plan={plan}
-              scheduledIds={scheduledIds}
-              language={language}
-              busy={busy}
-              pending={pending?.has(pendingTask(task.id)) ?? false}
-              selected={selected?.id === task.id}
-              dragHint={hintId}
-              // A click (or Enter) selects, and on the selected card changes nothing, its open
-              // Add steps input included; a double-click opens it.
-              onSelect={() => {
-                if (selected?.id !== task.id) props.onSelect(task.id);
-              }}
-              editTask={editTask}
-              completeTask={completeTask}
-            />
-          ))}
+        {/* ui: plan/week.committed — as on the Mac: the Committed list on the left, the chosen one's Next steps on
+            the right. */}
+        <div className="planning-week-top">
+          <div className="planning-committed">
+            <CommitmentHeading {...props} committed={committed} selected={selected} gridId={gridId} />
+            <div id={gridId} className="planning-commitment-grid" hidden={folded}>
+              {shown.map((task, index) => (
+                <Commitment
+                  key={task.id}
+                  task={task}
+                  index={index}
+                  position={positions.get(task.id) ?? index}
+                  plan={plan}
+                  scheduledIds={scheduledIds}
+                  language={language}
+                  busy={busy}
+                  pending={pending?.has(pendingTask(task.id)) ?? false}
+                  selected={selected?.id === task.id}
+                  dragHint={hintId}
+                  // A click (or Enter) selects, and on the selected card changes nothing, its open
+                  // Add steps input included; a double-click opens it.
+                  onSelect={() => {
+                    if (selected?.id !== task.id) props.onSelect(task.id);
+                  }}
+                  editTask={editTask}
+                  completeTask={completeTask}
+                />
+              ))}
+            </div>
+          </div>
+          {selected ? (
+            <StepTray {...props} selected={selected} steps={steps} hintId={hintId} />
+          ) : (
+            <p className="planning-step-tray-empty">
+              {folded
+                ? words(language).expandToChoose
+                : language === 'zh'
+                  ? '选择左边的事项，安排它的小步骤。'
+                  : 'Choose an outcome on the left to arrange its next steps.'}
+            </p>
+          )}
         </div>
-        {selected ? (
-          <StepTray {...props} selected={selected} steps={steps} hintId={hintId} />
-        ) : (
-          <p className="planning-step-tray-empty">
-            {folded
-              ? words(language).expandToChoose
-              : language === 'zh'
-                ? '选择上面的事项，安排它的小步骤。'
-                : 'Choose an outcome above to arrange its next steps.'}
-          </p>
-        )}
         <QuickTasks
           tasks={quickTray(plan, currentDate, days, steps)}
           planTasks={plan.tasks}
@@ -686,6 +692,7 @@ function TrayStepMeta({ task, language, plannedOn }: { task: PlanningTask; langu
   );
 }
 
+// ui: plan/steps.order
 /**
  * One next step: a drag into a day plans it there, and one onto a sibling (the same parent and
  * project) puts it in that place in Todoist's order. A fixed 60px card: one line of title, whose
