@@ -47,14 +47,25 @@ def certificates(directory: Path, address: str) -> dict[str, Path]:
     config = directory / "openssl.cnf"
     config.write_text(OPENSSL_CONFIG.format(address=address))
     paths = {name: directory / name for name in ("ca.pem", "ca.key", "server.csr", "server.pem", "server.key")}
-    curve = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+    # A named curve and SHA-256 signatures throughout: the Mac's LibreSSL would otherwise write explicit curve
+    # parameters and sign the server certificate with SHA-1, both of which Python's ssl refuses.
+    new_key = [
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
+        "-nodes",
+        "-sha256",
+    ]
     for argv in (
         [
             "req",
             "-x509",
             "-config",
             config,
-            *curve,
+            *new_key,
             "-keyout",
             paths["ca.key"],
             "-out",
@@ -71,7 +82,7 @@ def certificates(directory: Path, address: str) -> dict[str, Path]:
             "-new",
             "-config",
             config,
-            *curve,
+            *new_key,
             "-keyout",
             paths["server.key"],
             "-out",
@@ -82,6 +93,7 @@ def certificates(directory: Path, address: str) -> dict[str, Path]:
         [
             "x509",
             "-req",
+            "-sha256",
             "-in",
             paths["server.csr"],
             "-CA",

@@ -47,6 +47,24 @@ A matching retry verifies existing state. The explicit rollback restores the pri
 
 A completion marker binds one exact public bundle. Repeating that completed bundle reports `already_initialized`; a different bundle uses the normal release path. An incomplete retry keeps the same input and checkpoint. Neither path forces unknown deliveries complete, deletes old state, reopens admission or starts a retired Compose stack.
 
+<a id="connector-on-recovery"></a>
+
+The platform connector has two host layouts. A fresh install writes the A/B slot units only
+(`cloudflared-platform@.service`, the upgrade `.path` and its oneshot service) and the `active-slot` marker beside
+the connector binary, and starts slot `a` with the upgrade watch; the bundle's single `cloudflared-platform.service`
+is for hosts installed before the slots. Owner recovery (`recover.py`) reads that marker, the same one the upgrade
+helper switches and the observer reads. On a host without it, recovery rewrites, enables and restarts the single unit
+as before. On an A/B host it never writes, enables or starts the single unit: it enables and restarts the active slot,
+enables and starts the upgrade watch, and then stops and disables a single unit an earlier install or recovery left
+behind, so no second connector runs the compatibility copy the observer does not hash. An unreadable marker stops
+recovery before any host change. Recovery does not move a host from one layout to the other.
+
+Recovery also loads the bundle's [observer AppArmor profile](../../platform/apparmor/README.md): it replaces a release
+that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
+owner-run recovery (or `observer_policy.py`) with a bundle that carries it. Recovery takes only the bundle of the
+currently accepted platform release, so a change to the profile or to `recover.py` reaches a host with the first
+platform release after it.
+
 <a id="initial-client-repair"></a>
 
 The bounded `repair.py` compatibility path is for the original bootstrap client and an empty API release ledger. It accepts only a reviewed replacement with unchanged host/foundation configuration, preserves queued and unknown business records, and finishes held. It is not a general second installer or an API resume. Host-address migration remains a separate operation.
