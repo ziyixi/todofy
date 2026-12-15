@@ -24,6 +24,7 @@ export async function opsCall<T>(operation: () => Promise<T>, codes: readonly st
     return await operation();
   } catch (error) {
     const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
+    // eslint-disable-next-line preserve-caught-error -- only the code crosses the binding; the cause may hold SQL or URLs
     throw new Error(code);
   }
 }

@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/cloud-bootstrap"))
 sys.path.insert(1, str(Path(__file__).absolute().parents[3] / "infra/scripts"))
 sys.path.insert(2, str(Path(__file__).absolute().parents[3] / "tools/cloud-config"))
+sys.path.insert(3, str(Path(__file__).absolute().parents[3] / "tools/github-secrets"))
 import adopt_metadata
 import bootstrap_inventory as inventory
 import cloud_api
@@ -174,17 +175,32 @@ class PrivateInput(unittest.TestCase):
 
 
 class GitHub(unittest.TestCase):
-    def test_secret_value_is_only_on_stdin(self):
-        calls = []
+    def test_secrets_go_to_1password_never_to_github(self):
+        """The values go to tools/github-secrets' store (1Password, then a sync); its own tests hold them to stdin."""
+        stored = []
 
-        def run(arguments, **kwargs):
-            calls.append((arguments, kwargs))
-            return SimpleNamespace(returncode=0)
+        def store(values, repository, run):
+            stored.append((dict(values), repository))
+            return ["PRIVATE_ONLY"]
 
-        github_secrets.set_production("owner/cloud", {"PRIVATE_KEY": "synthetic-hidden-key"}, run)
-        arguments, options = calls[0]
-        self.assertNotIn("synthetic-hidden-key", " ".join(arguments))
-        self.assertEqual(options["input"], b"synthetic-hidden-key")
+        with mock.patch.object(github_secrets, "store", store):
+            kept = github_secrets.store_production("owner/cloud", {"PRIVATE_KEY": "synthetic-hidden-key"})
+        self.assertEqual(kept, ["PRIVATE_ONLY"])
+        self.assertEqual(stored, [({"PRIVATE_KEY": "synthetic-hidden-key"}, "owner/cloud")])
+        for repository, values in (("not a repository", {}), ("owner/cloud", {"lower": "x"})):
+            with self.subTest(repository=repository), self.assertRaises(github_secrets.BootstrapError):
+                github_secrets.store_production(repository, values)
+
+    def test_a_store_failure_is_a_fixed_code(self):
+        def store(values, repository, run):
+            raise github_secrets.SecretsError("SECRETS_SYNC_TOKEN_ITEM_MISSING")
+
+        with (
+            mock.patch.object(github_secrets, "store", store),
+            self.assertRaises(github_secrets.BootstrapError) as caught,
+        ):
+            github_secrets.store_production("owner/cloud", {"PRIVATE_KEY": "synthetic-hidden-key"})
+        self.assertEqual(str(caught.exception), "GITHUB_SECRET_STORE_FAILED_SECRETS_SYNC_TOKEN_ITEM_MISSING")
 
     def test_worker_maps_require_names_and_preserve_existing_keys(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}

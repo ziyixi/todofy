@@ -227,7 +227,7 @@ async function exchange(
     await response.body?.cancel();
     return { ok: false, code: 'access_denied' };
   }
-  let value: unknown = null;
+  let value: unknown;
   try {
     const text = await boundedText(response, ANSWER_MAX_BYTES);
     value = text === null ? null : JSON.parse(text);
