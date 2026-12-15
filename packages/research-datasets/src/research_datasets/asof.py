@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from . import clocks
+from .cells import object_cells
 from .constants import FAMILY_SPECS
 
 
@@ -41,11 +42,11 @@ def asof_join(
     columns = list(columns)
     right = table[columns].reset_index(drop=True)
     for key in keys:
-        right[key] = table[key].to_numpy(dtype=object)
+        right[key] = _plain(table[key])
     right["_table_time"] = clocks.instants(table[table_time])
     clocked = right["_table_time"].to_numpy() != clocks.NAT
     right = right[clocked].sort_values("_table_time", kind="stable")
-    left = pd.DataFrame({key: samples[key].to_numpy(dtype=object) for key in keys})
+    left = pd.DataFrame({key: _plain(samples[key]) for key in keys})
     left["_time"] = clocks.instants(samples[sample_time])
     left["_position"] = np.arange(len(samples))
     timed = left[left["_time"] != clocks.NAT].sort_values("_time", kind="stable")
@@ -61,6 +62,12 @@ def asof_join(
     result = joined.set_index("_position")[columns].reindex(np.arange(len(samples))).set_axis(samples.index)
     result.attrs["unclocked_rows"] = int((~clocked).sum())
     return result
+
+
+def _plain(values: pd.Series) -> pd.Series:
+    """Key values as an object column, so both sides of a join compare plain values whatever their dtype (pandas
+    would otherwise infer a string dtype on one side only, and merge_asof refuses keys of different dtypes)."""
+    return pd.Series(object_cells(values), dtype=object)
 
 
 def step_stream(changes: pd.DataFrame, *, by: str | Sequence[str], time: str, state: Sequence[str]) -> pd.DataFrame:

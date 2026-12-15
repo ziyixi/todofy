@@ -33,6 +33,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.dataset as pads
 
+from .cells import object_cells
 from .constants import (
     API,
     DATA_FAMILIES,
@@ -961,7 +962,7 @@ def _frame(
     attrs: Mapping[str, Any],
 ) -> pd.DataFrame:
     frame = table.to_pandas()
-    frame["date"] = pd.to_datetime(frame["date"])
+    frame["date"] = pd.to_datetime(frame["date"]).dt.as_unit("ns")
     for column in ("asset_id", "symbol", "adjustment"):
         if column in frame:
             frame[column] = frame[column].astype("category")
@@ -979,7 +980,7 @@ def _frame(
 def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
     """Isolate mutable object cells and metadata as well as pandas' column buffers."""
     result = frame.copy()
-    for name in frame.select_dtypes(include="object"):
+    for name in [name for name, dtype in frame.dtypes.items() if pd.api.types.is_object_dtype(dtype)]:
         result[name] = pd.Series([deepcopy(value) for value in frame[name]], index=frame.index, dtype=object)
     result.attrs = deepcopy(frame.attrs)
     return result
@@ -1716,7 +1717,9 @@ class Dataset:
             frame = frame.assign(source="sec", event_date=frame["filing_date"])
         frame = frame.reset_index(drop=True)
         if "available_session" in frame:
-            frame["available_session"] = pd.to_datetime(frame["available_session"], format="%Y-%m-%d", errors="coerce")
+            frame["available_session"] = pd.to_datetime(
+                frame["available_session"], format="%Y-%m-%d", errors="coerce"
+            ).dt.as_unit("ns")
         elif not self._client.quiet:
             print("research_datasets · 这个版本冻结得较早，没有 available_session 列；直接用事件日期可能引入未来信息。")
         self._client._say(before, f"{self.id[:8]} 事件 {len(frame):,} 条")
@@ -1818,14 +1821,14 @@ class Dataset:
             raise DatasetError("INTEGRITY", "event_text 缺失、缺列或主键重复。")
         versions = pd.DataFrame(
             {
-                "event_uid": frame["event_uid"].to_numpy(dtype=object),
+                "event_uid": object_cells(frame["event_uid"]),
                 "observation_sequence": frame["observation_sequence"].to_numpy(dtype=np.int64),
                 "_row": np.arange(len(frame)),
             }
         )
         rows = pd.DataFrame(
             {
-                "event_uid": texts["event_uid"].to_numpy(dtype=object),
+                "event_uid": object_cells(texts["event_uid"]),
                 "observation_sequence": texts["observation_sequence"].to_numpy(dtype=np.int64),
                 "_text": np.arange(len(texts)),
             }

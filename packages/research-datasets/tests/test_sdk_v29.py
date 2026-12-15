@@ -1380,7 +1380,7 @@ class UniquenessWeightTests(unittest.TestCase):
 
 class VersionAndExportTests(unittest.TestCase):
     def test_version_and_public_names(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.10.0")
+        self.assertEqual(research_datasets.__version__, "2.11.0")
         for name in (
             "DailyReturnsPanel",
             "daily_returns_panel",

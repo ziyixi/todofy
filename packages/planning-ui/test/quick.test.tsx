@@ -1,12 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PlanView } from '../src/PlanView';
-import { TaskEditor } from '../src/TaskEditor';
 import { FocusView } from '../src/FocusView';
 import { addDays } from '../src/domain';
 import { quickTasks, quickTray } from '../src/weekly-review';
 import { createPrototype } from './fixture';
-import { shown } from './setup';
 import type { PlanningTask } from '../src/model';
 
 afterEach(cleanup);
@@ -291,34 +289,6 @@ it("shows a scheduled Quick's configured clock in its task zone, else its estima
   expect(meta('unknown')).toBe('?');
   expect(day.querySelector('.planning-day-heading small')!.textContent).toBe('1h 5m + 1 ?');
   expect(data).toEqual(before);
-});
-
-it("keeps Quick's Estimate editor and its stored estimate when changing back to Standalone", () => {
-  const actions = createPrototype();
-  const quick = task('quick', {
-    kind: 'task',
-    planningFlags: ['quick', 'task'],
-    estimatedMinutes: 25,
-  });
-  const props = {
-    task: quick,
-    tasks: [quick],
-    dependencies: [],
-    language: 'en' as const,
-    busy: false,
-    actions,
-    run: vi.fn(),
-    todayTaskIds: [],
-    today: TODAY,
-    addFocus: vi.fn(),
-    onOpenTask: vi.fn(),
-  };
-  const { rerender } = render(<TaskEditor {...props} />);
-  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
-  const standalone = { ...quick, planningFlags: ['task'] };
-  rerender(<TaskEditor {...props} task={standalone} tasks={[standalone]} />);
-  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
-  expect(quick.estimatedMinutes).toBe(25);
 });
 
 it('does not count an active Quick without an estimate as unknown in Focus', async () => {

@@ -144,7 +144,7 @@ def _pad_cik(value: Any) -> str:
 
 
 def _parse_utc(series: pd.Series) -> pd.Series:
-    return pd.to_datetime(series, utc=True, errors="coerce")
+    return pd.to_datetime(series, utc=True, errors="coerce").dt.as_unit("ns")
 
 
 def _sec_public_series(frame: pd.DataFrame) -> pd.Series:
@@ -174,7 +174,7 @@ def _sec_public_series(frame: pd.DataFrame) -> pd.Series:
         ts = clocks.sec_public_fallback(acc or None, fdate or None)
         fallback_vals.append(ts)
     return pd.Series(
-        pd.to_datetime(fallback_vals, utc=True, errors="coerce"),
+        pd.to_datetime(fallback_vals, utc=True, errors="coerce").as_unit("ns"),
         index=frame.index,
     )
 
