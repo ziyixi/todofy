@@ -640,10 +640,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("operation", deploy["with"])  # the default, release, keeps all of them
         self.assertTrue(optional <= set(deploy["secrets"]))
 
-    def test_only_the_last_step_of_a_release_holds_the_ledger_key_and_says_what_it_did(self):
+    def test_only_a_release_holds_the_ledger_key_and_its_last_step_says_what_it_did(self):
         """The private repository's ledger (private/ci/ledger.py): only `release` passes or reads the optional write
-        key, only the job's last step holds it, and the step prints a fixed code when there is no key or no
-        document; otherwise it publishes the runner file the entry point wrote, then removes it."""
+        key; the job's last step and, for the release agent's phase documents, the release itself hold it. The last
+        step prints a fixed code when there is no key or no document; otherwise it publishes the runner file the
+        entry point wrote, then removes it."""
         path = ROOT / ".github/workflows/private-release.yml"
         workflow = workflow_data(path)
         self.assertEqual(workflow["on"]["workflow_call"]["secrets"]["private_ledger_key"]["required"], "false")
@@ -654,7 +655,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(step["env"]["PRIVATE_LEDGER_KEY"], "${{ secrets.private_ledger_key }}")
         entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         self.assertEqual(entry["env"]["PRIVATE_LEDGER_FILE"], step["env"]["PRIVATE_LEDGER_FILE"])
-        self.assertEqual(path.read_text().count("secrets.private_ledger_key"), 1)
+        self.assertEqual(
+            entry["env"]["PRIVATE_LEDGER_KEY"],
+            "${{ inputs.operation == 'release' && secrets.private_ledger_key || '' }}",
+        )
+        self.assertEqual(path.read_text().count("secrets.private_ledger_key"), 2)
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
         self.assertEqual(
             ops["private_ledger_key"], "${{ inputs.operation == 'release' && secrets.TODOFY_PRIVATE_LEDGER_KEY || '' }}"
