@@ -23,11 +23,12 @@ struct WindowLayout: Equatable {
 /// details (.step-detail-dialog) are one column, up to 640 × 520 pt.
 enum DetailsDialog {
     static func size(in window: CGSize, step: Bool = false) -> CGSize {
-        CGSize(width: max(320, min(step ? 640 : 920, window.width - 36)),
-               height: max(320, min(step ? 520 : 840, window.height - 56)))
+        let most = step ? UiSpec.stepDialog : UiSpec.taskDialog
+        return CGSize(width: max(320, min(most.width, window.width - UiSpec.dialogMargin.width)),
+                      height: max(320, min(most.height, window.height - UiSpec.dialogMargin.height)))
     }
 
-    static func twoColumns(_ size: CGSize) -> Bool { size.width >= 700 }
+    static func twoColumns(_ size: CGSize) -> Bool { size.width >= UiSpec.twoColumnsFrom }
 }
 
 /// The main window: the sidebar (or its icon rail) and the current page, the glass notice toast, the task details

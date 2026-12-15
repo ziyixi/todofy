@@ -47,6 +47,13 @@
   color: var(--muted);
   stroke-width: 1.65;
 }
+.sidebar .nav-item .sidebar-project-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  margin-inline: 5.5px;
+  border-radius: 50%;
+}
 .sidebar .nav-item:hover {
   background: var(--pc-hover);
 }

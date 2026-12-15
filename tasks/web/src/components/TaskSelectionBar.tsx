@@ -151,6 +151,7 @@ function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabl
 
 // feature: task.select
 // feature: task.bulk
+// ui: lists/selection.bar
 /**
  * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
  * Each runs once over the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows,

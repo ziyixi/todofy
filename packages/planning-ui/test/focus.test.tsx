@@ -53,7 +53,9 @@ it("shows cleaned parent context, and a task Plan does not list from Tasks' read
   );
   const context = screen.getByText('Synthetic outcome', { exact: true });
   expect(context.getAttribute('title')).toBe('Synthetic outcome › Synthetic phase');
-  expect(screen.getByText('Synthetic leaf', { exact: true })).toBeTruthy();
+  expect(
+    within(screen.getByRole('list', { name: "Today's steps" })).getByText('Synthetic leaf', { exact: true }),
+  ).toBeTruthy();
   expect(screen.queryByText(/\[TASK\]|<k:/)).toBeNull();
   expect(screen.getByText('Synthetic unlisted step', { exact: true })).toBeTruthy();
   expect(screen.getByText('Synthetic other outcome', { exact: true })).toBeTruthy();
@@ -167,7 +169,7 @@ it('shows one logged time per card, ticking while its session runs, and distinct
   expect(complete).not.toHaveBeenCalled();
   rerender(<FocusView {...props} focus={{ ...focus, timer: undefined }} />);
   expect(logged()).toBe('10m logged');
-  expect(screen.getByText('Write the introduction')).toBeTruthy();
+  expect(within(screen.getByRole('list', { name: "Today's steps" })).getByText('Write the introduction')).toBeTruthy();
   // A card with nothing logged offers to log time.
   expect(
     screen.getByRole('button', {

@@ -36,6 +36,7 @@ export function StepRow({
   );
 }
 
+// ui: gtd/progress
 export function TaskRow({
   group,
   today,

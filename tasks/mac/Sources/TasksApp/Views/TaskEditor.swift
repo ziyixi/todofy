@@ -171,6 +171,7 @@ struct TaskEditorSheet: View {
                 SideProperty(label: "Date") { dateField }
                 SideProperty(label: "Deadline") { deadlineField }
                 if !form.draft.deadline.isEmpty {
+                    // ui: task.details/start-ahead
                     // feature: task.field.start-ahead
                     SideProperty(label: "Start ahead") {
                         StartAheadField(days: $form.planning.leadDays, deadline: form.draft.deadline,
@@ -200,6 +201,7 @@ struct TaskEditorSheet: View {
     /// Where the task sits (project › section, or its parent, or Back), More and Close.
     private var header: some View {
         HStack(spacing: 7) {
+            // ui: task.details/step.parent
             if let parent = current?.parentId, !parent.isEmpty {
                 Button {
                     Task { await model.openTask(parent, previous: request.previous + [current?.id ?? ""]) }
@@ -224,12 +226,14 @@ struct TaskEditorSheet: View {
             } else {
                 let project = model.catalog.projects.first { $0.id == form.draft.projectId }
                 let section = model.catalog.sections.first { $0.id == form.draft.sectionId }
+                // ui: task.details/header
                 Swatch(hex: project?.color.isEmpty == false ? project!.color : "#a1a697", size: 8)
                 Text(project?.title ?? "Inbox").lineLimit(1)
                 if let section {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.tick)
                     Text(section.title).lineLimit(1)
                 }
+                // ui: task.details/new-task
                 if current == nil { Text("· New task").foregroundStyle(Palette.tick) }
             }
             Spacer(minLength: 6)
@@ -327,6 +331,7 @@ struct TaskEditorSheet: View {
                 if !form.draft.description.isEmpty {
                     // A double-click on the text opens the editor, as Edit description does; a click still follows a
                     // link or selects.
+                    // ui: task.details/description
                     MarkdownText(text: form.draft.description, size: twoColumns && !form.isStep ? 14.5 : 13.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onDoubleClick { editingDescription = true }
@@ -345,6 +350,7 @@ struct TaskEditorSheet: View {
         }
     }
 
+    // ui: task.details/step
     /// A step's only properties: when to do it and how long it takes.
     @ViewBuilder
     private var stepProperties: some View {
@@ -354,6 +360,7 @@ struct TaskEditorSheet: View {
         }
     }
 
+    // ui: task.details/properties
     @ViewBuilder
     private var properties: some View {
         PropertyRow(icon: "number", label: "Project") {
@@ -367,6 +374,7 @@ struct TaskEditorSheet: View {
                 StartAheadField(days: $form.planning.leadDays, deadline: form.draft.deadline, disabled: current?.completed == true)
             }
         }
+        // ui: task.details/priority
         PropertyRow(icon: "flag", label: "Priority") { PriorityChips(priority: $form.draft.priority) }
         PropertyRow(icon: "tag", label: "Labels") { LabelsField(labelIds: $form.draft.labelIds) }
         if form.executable {
@@ -395,6 +403,7 @@ struct TaskEditorSheet: View {
         }), deadline: true)
     }
 
+    // ui: task.details/planning
     /// The planning fields (the web's TaskPlanningFields), open by default; the summary line folds them.
     private var planningSection: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -648,6 +657,7 @@ struct TaskChildrenSection: View {
                         if items.isEmpty {
                             Text("None").font(.system(size: 12)).foregroundStyle(Palette.subtle)
                         } else {
+                            // ui: task.details/children
                             Text("\(done) of \(items.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
                             KitProgressBar(value: Double(done) / Double(items.count)).frame(width: 72)
                         }
@@ -876,6 +886,7 @@ struct TaskDependenciesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
+                // ui: task.details/dependencies
                 Text("Depends on").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 if edges.contains(where: { !$0.done }) {
                     KitChip(title: "Blocked", icon: "lock", tone: .warn)
@@ -935,6 +946,19 @@ struct TaskDependenciesSection: View {
                 }
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty, results.isEmpty {
                     Text("No matching tasks.").font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.leading, 4)
+                }
+            }
+            // The tasks that wait for this one (the web's Dependents), only when there are any.
+            if !task.dependents.isEmpty {
+                Text("Dependents").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                    .frame(height: 28).padding(.top, 8)
+                ForEach(task.dependents, id: \.taskId) { dependent in
+                    Button(dependent.title.isEmpty ? "Referenced task" : dependent.title) {
+                        Task { await model.openTask(dependent.taskId, previous: [task.id]) }
+                    }
+                    .buttonStyle(.kitLink)
+                    .lineLimit(1)
+                    .frame(minHeight: 30, alignment: .leading)
                 }
             }
         }

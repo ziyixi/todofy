@@ -114,15 +114,15 @@ it('puts automatic Parked left of the four stage lanes and hides waiting tasks',
   expect(cards('Parked')).toEqual([
     'Quarterly report draft, 2 days late, Sun, Oct 11, Work, No priority',
     'Submit the expense claim, Deadline tomorrow, Wed, Oct 14, Work, No priority',
-    'Plan a small balcony garden, No change in 53 days, Personal, No priority',
+    'Plan a small balcony garden, 1 step, Personal, No priority',
   ]);
   // Committed work in its start window keeps that status in its own lane, as Week lists it.
   expect(cards('Committed')).toEqual([
-    'Ship the small website refresh, 2 steps · 2 planned, Work, No priority',
+    'Ship the small website refresh, 2 steps · 2 planned · Deadline Oct 23, Work, No priority',
     'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
-    'Organize the experiment notes, 1 step · 0 planned, Work, No priority',
+    'Organize the experiment notes, 1 step, Work, No priority',
     'Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority',
-    'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
+    'Make the home desk comfortable, 1 step, Personal, No priority',
   ]);
   const draft = lane('Parked').querySelector('.planning-outcome-card')!;
   expect(draft.querySelector('.planning-outcome-context')).toBeNull();
@@ -152,7 +152,9 @@ it('puts automatic Parked left of the four stage lanes and hides waiting tasks',
     [...document.querySelector('.planning-view')!.children]
       .filter((child) => !child.hasAttribute('data-dnd-overlay'))
       .map((child) => child.className);
-  expect(sections()).toEqual(['planning-toolbar', 'planning-area-filter', 'review-board', 'planning-reset-note']);
+  // The area filter sits in the toolbar's one row, as on the Mac.
+  expect(sections()).toEqual(['planning-toolbar', 'review-board', 'planning-reset-note']);
+  expect(document.querySelector('.planning-toolbar .planning-area-filter')).not.toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   expect(sections()).toEqual(['planning-toolbar', 'planning-week', 'planning-reset-note']);
   expect(document.querySelectorAll('details')).toHaveLength(0);
@@ -167,7 +169,7 @@ it("keeps the step counts on Week's commitment cards, which say nothing of waiti
   // Research and the visa are in their start windows; on the board they say so.
   for (const id of ['research', 'visa'])
     expect(overview.querySelector(`[data-outcome-id="${id}"] .planning-outcome-counts`)?.textContent).toMatch(
-      /^\d+ steps? · \d+ planned$/u,
+      /^(?:\d+ steps?(?: · \d+ planned)?|No steps yet)(?: · Deadline .+)?$/u,
     );
   expect(overview.querySelector('.planning-outcome-status')).toBeNull();
 });
@@ -190,9 +192,9 @@ it('keeps Parked before the stages and shows it empty too', async () => {
   render(<PlanView {...props} />);
   expect(laneNames()).toEqual(['Parked', 'Quarter', 'Month', 'Week', 'Committed']);
   expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('5');
-  // A parked card says how long it has been untouched in place of its step counts.
-  expect(cards('Parked')).toEqual(['Plan a small balcony garden, No change in 53 days, Personal, No priority']);
-  expect(lane('Parked').querySelector('.planning-outcome-counts')).toBeNull();
+  // A parked card says its steps as any other does, as the Mac's card does; Weekly review says how long it sat.
+  expect(cards('Parked')).toEqual(['Plan a small balcony garden, 1 step, Personal, No priority']);
+  expect(lane('Parked').querySelector('.planning-outcome-counts')!.textContent).toBe('1 step');
   // Filtered empty, it stays in place as a drop target.
   fireEvent.click(screen.getByRole('tab', { name: 'Work' }));
   expect(laneNames()).toContain('Parked');
@@ -253,16 +255,16 @@ it('surfaces ready staged tasks and date-rule candidates in Parked, keeps commit
   expect(cards('Parked')).toContain('Book the venue, 3 days left, Fri, Oct 16, Work, No priority');
   expect(cards('Week')).not.toContainEqual(expect.stringMatching(/^Book the venue/u));
   expect(cards('Committed')).toEqual([
-    'Ship the small website refresh, 2 steps · 2 planned, Work, No priority',
+    'Ship the small website refresh, 2 steps · 2 planned · Deadline Oct 23, Work, No priority',
     'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
     'Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority',
-    'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
+    'Make the home desk comfortable, 1 step, Personal, No priority',
   ]);
   // The status takes the step counts' place; other cards keep their counts.
   const committed = lane('Committed');
   expect(
     [...committed.querySelectorAll('.planning-outcome-meta')].map((meta) => meta.lastElementChild!.textContent),
-  ).toEqual(['2 steps · 2 planned', '2 days left', '5 days left', '1 step · 0 planned']);
+  ).toEqual(['2 steps · 2 planned · Deadline Oct 23', '2 days left', '5 days left', '1 step']);
   expect(screen.queryByRole('button', { name: /^Organize the experiment notes,/u })).toBeNull();
 });
 
@@ -323,7 +325,7 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
   // In progress, it leaves automatic Parked and, with no saved stage, the board.
   expect(cards('Parked')).toEqual([
     'Submit the expense claim, Deadline tomorrow, Wed, Oct 14, Work, No priority',
-    'Plan a small balcony garden, No change in 53 days, Personal, No priority',
+    'Plan a small balcony garden, 1 step, Personal, No priority',
   ]);
   // Focus moves in an effect after the commit that says so.
   await waitFor(() =>
@@ -333,7 +335,9 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
   fireEvent.click(screen.getByRole('button', { name: 'Start: Prepare the visa documents' }));
   await waitFor(() => expect(announced()).toBe('Marked in progress: Prepare the visa documents'));
   expect(cards('Committed')).toContainEqual(
-    expect.stringMatching(/^Prepare the visa documents, \d+ steps? · \d+ planned, Work, No priority$/u),
+    expect.stringMatching(
+      /^Prepare the visa documents, \d+ steps?(?: · \d+ planned)? · Deadline Oct 18, Work, No priority$/u,
+    ),
   );
   expect(screen.queryByRole('button', { name: 'Start: Prepare the visa documents' })).toBeNull();
   // Completed prerequisites offer the same Start action, which clears the status too.
@@ -343,7 +347,7 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
     }),
   );
   await waitFor(() => expect(announced()).toBe('Marked in progress: Organize the experiment notes'));
-  expect(cards('Committed')).toContain('Organize the experiment notes, 1 step · 0 planned, Work, No priority');
+  expect(cards('Committed')).toContain('Organize the experiment notes, 1 step, Work, No priority');
   expect(
     screen.queryByRole('button', {
       name: 'Start: Organize the experiment notes',

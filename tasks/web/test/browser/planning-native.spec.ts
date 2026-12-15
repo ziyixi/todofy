@@ -183,14 +183,16 @@ test('native Plan, Focus timer and Mail use the owner transport without an exten
   const step = page.locator(`.plus-focus-slot[data-task-id="${stepId}"]`);
   await expect(step).toContainText('Synthetic native next step');
   await expect(step).toContainText('Synthetic native weekly outcome');
-  await step
+  // The day's first step runs from the card above the day, as on the Mac.
+  const hero = page.locator('.plus-focus-hero');
+  await hero
     .getByRole('button', {
       name: 'Start: Synthetic native next step',
       exact: true,
     })
     .click();
   await expect(
-    step.getByRole('button', {
+    hero.getByRole('button', {
       name: 'Pause: Synthetic native next step',
       exact: true,
     }),
@@ -200,14 +202,14 @@ test('native Plan, Focus timer and Mail use the owner transport without an exten
     action: 'start',
     task_id: stepId,
   });
-  await step
+  await hero
     .getByRole('button', {
       name: 'Pause: Synthetic native next step',
       exact: true,
     })
     .click();
   await expect(
-    step.getByRole('button', {
+    hero.getByRole('button', {
       name: 'Resume: Synthetic native next step',
       exact: true,
     }),
