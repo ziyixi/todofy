@@ -5,15 +5,12 @@
  * that effect ran (a click right after a query settled, an etag arrived or a lookup confirmed a row) ran the previous
  * render's mutationFn and callbacks, with the state that render saw. Here every function option is read from a ref that
  * a layout effect updates within the commit, before the browser can deliver the next event. Every web UI imports
- * useMutation from here instead of from TanStack.
+ * useMutation from here: the `web` lint preset refuses TanStack's own.
  */
 import { useLayoutEffect, useRef } from 'react';
-import {
-  useMutation as useQueryMutation,
-  type DefaultError,
-  type UseMutationOptions,
-  type UseMutationResult,
-} from '@tanstack/react-query';
+import type { DefaultError, UseMutationOptions, UseMutationResult } from '@tanstack/react-query';
+// eslint-disable-next-line no-restricted-imports -- the one module that wraps TanStack's hook (tools/config/eslint.mjs)
+import { useMutation as useQueryMutation } from '@tanstack/react-query';
 
 type Options<TData, TError, TVariables, TContext> = UseMutationOptions<TData, TError, TVariables, TContext>;
 

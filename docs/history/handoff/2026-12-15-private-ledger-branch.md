@@ -14,8 +14,8 @@ writes a ledger document on the runner after a verified release; this change pub
 
 ## Done
 
-- Pin the private commit that adds the ledger writer (its `ci/ledger.py`, called by the release entry point when
-  `PRIVATE_LEDGER_FILE` is set).
+- The private commit that adds the ledger writer (its `ci/ledger.py`, called by the release entry point when
+  `PRIVATE_LEDGER_FILE` is set) reached `main` first through a later pin; this change pins nothing itself.
 - `.github/workflows/private-release.yml`: optional secret `private_ledger_key`; the entry point gets
   `PRIVATE_LEDGER_FILE` (a runner file); a new last step `Record the release on the private ledger` (only for
   `release`, only after it succeeded) publishes the file with the key and removes it, printing
