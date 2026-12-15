@@ -157,11 +157,11 @@
     },
     "watch": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49461128781",
-      "source": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
-      "verified_at": "2026-12-15T04:51:17Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49466420063",
+      "source": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
+      "verified_at": "2026-12-15T05:16:00Z",
       "versions": {
-        "watch": "610db760-9bb7-4bd0-93ea-9bf725b48a37"
+        "watch": "0b7d740f-3041-483f-b995-4f57b98d7bd1"
       }
     },
     "website": {
