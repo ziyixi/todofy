@@ -12,6 +12,20 @@ const JOB_MARKS: Readonly<Record<WorkloadObservation['state'], { state: string; 
   unknown: { state: 'unknown', text: '未知' },
 };
 
+/** Why the observer says a job's last failed run ended (its failed Pod's reason). */
+const FAILURES: Readonly<Record<NonNullable<WorkloadObservation['last_failure']>, string>> = {
+  oom_killed: '超出内存上限被终止',
+  deadline_exceeded: '超过运行时限',
+  evicted: '被节点驱逐',
+  error: '出错退出',
+};
+
+function failure(item: WorkloadObservation): string | null {
+  if (!item.last_failure) return null;
+  const code = item.last_exit_code == null ? '' : `（退出码 ${item.last_exit_code}）`;
+  return `失败原因 ${FAILURES[item.last_failure]}${code}`;
+}
+
 interface Row {
   readonly item: WorkloadObservation;
   readonly job: boolean;
@@ -38,6 +52,7 @@ function Details({ item, job }: Row) {
         <span>上次运行 {item.last_schedule_time ? time(item.last_schedule_time) : '从未'}</span>
         <span>上次成功 {item.last_success_time ? time(item.last_success_time) : '从未'}</span>
         {item.active_count ? <span>运行中 {item.active_count} 个</span> : null}
+        {failure(item) ? <span>{failure(item)}</span> : null}
       </>
     );
   }

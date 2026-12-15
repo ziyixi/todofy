@@ -323,6 +323,9 @@ the owner deletes it once this path has merged. To see what a run did:
   `source` is the public commit the run releases and Home deploys from, `revision` its gitlink, and `shadow_base` the
   plan's base, the released parent (the name is older than the single path). A proceeding run also has a job named
   `Private lane source <sha>`, so a later reader (the private revision check) knows which source the run worked on.
+  When `main`'s head pins another private commit than `source` (a newer pin whose CI on `main` has not succeeded yet),
+  `select` and `source` add a notice `PRIVATE_LANE_QUEUED revision=<sha> commit=<sha> source=<sha>`: that pin waits
+  behind this run, and the lane run after its own CI releases it.
 
 The lane starts when a `CI and deploy` push run on `main` succeeds (any other completion, including a pull request's
 or a fork's, skips every job), daily at 07:23 PST / 08:23 PDT, and on a manual dispatch. It runs even when `main` has
