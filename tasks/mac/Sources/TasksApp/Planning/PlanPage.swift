@@ -834,7 +834,8 @@ struct PlanDay: View {
 }
 
 // ui: plan/week.step-outcome
-/// A step planned on a day: a small white card that drags to another day; × takes it off.
+/// A step planned on a day: a small white card that drags to another day or to another place in its day; × takes
+/// it off.
 private struct DayItem: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
@@ -864,6 +865,23 @@ private struct DayItem: View {
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(id) } }
         .kitDraggableRow(id, radius: 7) { face.padding(.horizontal, 7) }
+        // A step dropped on a card goes above or below it, from this day, another day or Next steps (as on the web).
+        .kitReorderDrop(id) { _ in day >= model.today } perform: { dragged, after in
+            Task { await place(dragged, after: after) }
+        }
+    }
+
+    /// MoveFocusStep with the card it now stands before ("" = the end of the day).
+    private func place(_ dragged: String, after: Bool) async {
+        let queue = model.day(day)?.taskIds ?? []
+        var before = id
+        if after {
+            let next = (queue.firstIndex(of: id) ?? queue.count) + 1
+            before = next < queue.count ? queue[next] : ""
+        }
+        guard before != dragged else { return }
+        let source = model.days.first { $0.taskIds.contains(dragged) }?.day ?? ""
+        _ = await model.move(dragged, from: source, to: day, before: before)
     }
 
     /// Title, then a small line with the outcome it serves (several outcomes' steps share a day) and its time or

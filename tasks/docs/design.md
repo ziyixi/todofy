@@ -218,7 +218,8 @@ web asks once more over the card; the Mac deletes at once with Undo). Next steps
 which opens an input that Escape, Cancel or an empty Return closes. In task details, Steps and Subtasks drag into
 another order the same way, each among its own kind (one UpdateTask of `sort_order`). A Step on the week's calendar
 names, in a small line under its title, the outcome it serves (its area when it is its own outcome) and its time or
-estimate, on both clients, so Steps of different outcomes on one day stay apart. Review cards, the commitment
+estimate, on both clients, so Steps of different outcomes on one day stay apart; dropped on another card of a
+day, a Step goes above or below it (MoveFocusStep `before_task_id`). Review cards, the commitment
 overview, next Steps, Quick and scheduled
 Steps reuse the existing completion operation. A calendar completion supplies its own day as `focus_day`;
 the others supply Focus's day. The Tasks host reuses the generic list completion path: original etag and
