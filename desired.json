@@ -78,8 +78,8 @@
     },
     "ui": {
       "desired": "6a377fc06e202e2f9d79d27fbaa50b849d2e5a56",
-      "observed": "25516eca55b5517653beefa889dfa47a296e6c65",
-      "state": "due"
+      "observed": "6a377fc06e202e2f9d79d27fbaa50b849d2e5a56",
+      "state": "converged"
     },
     "watch": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
