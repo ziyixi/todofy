@@ -267,13 +267,21 @@ Kubernetes 不支持降级），否则停下待审。
 gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
-等这次运行的 **VPS deploy** 显示 ready、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的 bundle（Actions artifact 保留 30 天）：
+`$cloud_repo` 是[第 2 步](#2-填两份配置)设的仓库名。这次运行的 ID 与完整 SHA：
+
+```sh
+gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_dispatch -L 1 --json databaseId,headSha
+```
+
+等这次运行的 **VPS deploy** 显示 ready、`VPS bootstrap bundle` job 成功、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的
+bundle（Actions artifact 保留 30 天）：
 
 ```sh
 gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目录>
 ```
 
-经 owner 自己信任的通道传到 VPS，在 owner VPS bootstrap 会话里执行：
+经 owner 自己信任的通道传到 VPS，在下一次 Newsletter 或平台发布之前（之后它不再是当前接受发布，收敛回答
+`RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`，改用那次发布的 bundle），在 owner VPS bootstrap 会话里执行：
 
 ```sh
 /usr/bin/python3 -E -s <新 bundle>/installer/converge.py \
