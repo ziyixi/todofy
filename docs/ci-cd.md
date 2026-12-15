@@ -569,7 +569,18 @@ and decides how much of it main reuses:
 | --- | --- | --- |
 | `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility is not compared again: the branch compared the same tree with the same base |
 | `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
+| `merged` | No run of this tree (`main` moved before the merge), but a pull request squash-merged since the base has a green branch run at its head | The normal plan minus each leaf such a run checked whose inputs are the same at that head as here; `main_always` leaves and releases always run |
 | `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
+
+For `merged`, Changes reads the pull request GitHub records as merged by each of `main`'s newest four first-parent
+commits since the base (`GET /repos/{owner}/{repo}/commits/{sha}/pulls`, the one whose `merge_commit_sha` is that
+commit), proves a green branch run of its head's tree as for `full`, and fetches the head from `refs/pull/<n>/head`
+(the branch is deleted on merge); it logs `MERGED_HEADS commits=<n> heads=<n> lookup=complete` (or
+`LOOKUP_FAILED`, which keeps the heads found before it). The plan step then runs Target Determinator from each head,
+newest first, over only the leaves still selected that its run checked (`main_always` ones excepted), drops those
+whose inputs did not change, and logs one `MERGED_REUSE head=<sha> run=<id> proven=<n> dropped=<n>
+comparison=compared` line per head; a failed comparison (`comparison=failed`) keeps that head's leaves. A leaf whose
+inputs changed since every head, for example because two merged pull requests both touched it, still runs on `main`.
 
 Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that fails these
 checks fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
@@ -601,8 +612,9 @@ own run IDs (`image_artifact_run_id`, `extension_artifact_run_id`), never the Wo
 image is never fetched from the branch run. With scope `none` an exact-SHA green branch run can still supply its
 still-available artifacts. Missing or expired artifacts are built again instead of being treated as reusable.
 
-The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full` or
-`partial` the gate also requires the reused run's ID. Prepare private verification makes the same lookup (its
+The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full`,
+`partial` or `merged` the gate also requires the reused run's ID (for `merged`, the newest head's run). A `merged` run
+has another tree, so its Worker archives never fit and main builds them. Prepare private verification makes the same lookup (its
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
 exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
@@ -665,9 +677,9 @@ lockfile, the same paragraph). After one catch-up the next move of `main` rarely
 branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
 branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
 
-`main` itself checks the merged tree. A push whose tree no green branch run had (scope `none` in
-[Checked artifacts](#checked-artifacts)) plans its whole cumulative diff from the last green `main` commit, and only what
-passes is released. Changes to different files can still meet in a check that reads both; that check fails on `main`,
+`main` itself checks the merged tree. A push whose tree no green branch run had plans its cumulative diff from the last
+green `main` commit, minus the checks a merged pull request's green run already passed with the same inputs (scope
+`merged` in [Checked artifacts](#checked-artifacts)), and only what passes is released. Changes to different files can still meet in a check that reads both; that check fails on `main`,
 nothing it gates releases, and the session that merged fixes `main` at once. It reads the newest `main` run whose head
 contains its commit (`git merge-base --is-ancestor`): a newer push replaces a pending `main` run, so the run of its own
 squash SHA may never start, and pending or cancelled is not green.
@@ -675,8 +687,9 @@ squash SHA may never start, and pending or cancelled is not green.
 Why not keep each branch on `main`'s newest tree: in December 2026 `main` moved every 5 to 30 minutes while a branch run
 took 15 to 45, so catching up seldom converged (one pull request merged `main` in 13 times over three hours), and every
 catch-up spent runners from the account's 20 concurrent jobs. GitHub's merge queue is offered only to repositories that
-an organization owns. Tree reuse saved little in that traffic, because a `main` run then usually covered several merges:
-the last seven `main` pushes that logged a decision were all `NO_GREEN_TREE_RUN`.
+an organization owns. Reuse by whole tree saved little in that traffic, because a `main` run then usually covered
+several merges: the last seven `main` pushes that logged a decision were all `NO_GREEN_TREE_RUN`. Scope `merged`
+reuses each merged pull request's run check by check instead.
 
 ## Desired and observed state
 

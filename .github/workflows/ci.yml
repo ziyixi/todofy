@@ -90,7 +90,8 @@ jobs:
       recipe_check: ${{ steps.releases.outputs.recipe_check }}
       recipe_check_matrix: ${{ steps.releases.outputs.recipe_check_matrix }}
       base: ${{ steps.baseline.outputs.base }}
-      # Tree reuse: none, full or partial, and the green branch run of this tree that full or partial relies on.
+      # Tree reuse: none, full, partial or merged, and the green branch run that scope relies on (merged: the newest
+      # merged pull request's).
       reuse_scope: ${{ steps.baseline.outputs.reuse_scope }}
       reuse_run_id: ${{ steps.baseline.outputs.reuse_run_id }}
       # true only on the fast lane: full scope with nothing to run or release on main, so Changes used no Bazel.
@@ -162,7 +163,9 @@ jobs:
       # CI_REUSE_MODE picks main's reuse rule: unset means tree, sha (the rollback) restores the exact-SHA rule, and
       # any other value fails the step with REUSE_MODE_INVALID. In either mode --shadow makes this step decide tree
       # reuse on main and log one REUSE_SHADOW line, which `metrics.py reuse` reads; a failed lookup is scope none.
-      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step.
+      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step. Without
+      # a green run of this tree it looks for merged scope: the newest pull requests merged since the base whose
+      # heads have a green branch run, each fetched from its pull ref, written with their plans for the plan step.
       # It needs no Bazel, so it runs before the Bazel set-up and decides the fast lane, logging one REUSE_FAST_LANE
       # line: a main push in tree mode with full scope, the probe's exact hit and a verified plan with nothing to run
       # or release on main skip the Bazel set-up, Target Determinator and the repository cache download and save.
@@ -221,6 +224,9 @@ jobs:
       # it below, plans full as partial: Target Determinator fetches every repository, and the same leaves drop out.
       # That fallback reads the real restore, which the fast lane skips: the fast lane writes the same full-scope
       # plan without any Bazel command (plan.py --fast-lane) and refuses one with anything to run or release.
+      # merged: the usual plan without each leaf a merged pull request's green run checked whose inputs are the same
+      # at that head as here (Target Determinator from each head, over those leaves only); main_always leaves and
+      # releases stay. A failed comparison keeps that head's leaves.
       # A branch push whose recent branch commit already has a green run (the baseline step's verified_ancestor)
       # runs only the leaves also affected since that commit; releases, recipes and main_always stay whole, so main's
       # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
@@ -255,12 +261,14 @@ jobs:
                     args+=(--verified-ancestor "$VERIFIED_ANCESTOR")
                   fi ;;
             full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
+            merged) args+=(--merged-plans "$RUNNER_TEMP/verified-plan.json") ;;
             *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
           esac
           python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \
             --release-input-query 'attr(tags, "release:", //...)' "${args[@]}"
       # With a reuse run (tree mode, full or partial), Worker archives come from it all or nothing, images and the
-      # extension only when it built this commit; without one, the exact-SHA rule applies.
+      # extension only when it built this commit; without one, the exact-SHA rule applies. A merged-scope run has
+      # another tree, so it supplies no archive and main builds them all.
       - name: Select independent publications and checked artifact reuse
         id: releases
         env:
@@ -591,10 +599,11 @@ jobs:
           if [ "$HAS_CHECKS" = true ]; then test "$CHECKS" = success; fi
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
-          # Checks and archives another run proved are not selected here; full or partial reuse names that green run.
+          # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
+          # green run.
           case "$REUSE_SCOPE" in
             none) ;;
-            full|partial) test -n "$REUSE_RUN" ;;
+            full|partial|merged) test -n "$REUSE_RUN" ;;
             *) exit 1 ;;
           esac
 

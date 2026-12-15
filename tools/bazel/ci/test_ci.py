@@ -1841,5 +1841,185 @@ class IncrementalPlanTest(unittest.TestCase):
             self.assertEqual(stopped.exception.code, 2)
 
 
+class MergedPlanTest(unittest.TestCase):
+    """Merged scope on a main push: each merged pull request's green run proved its leaves at its head, so a leaf
+    whose inputs are the same there as here drops out; main_always leaves and releases always stay."""
+
+    BASE = VerifiedPlanTest.BASE
+    TREE = VerifiedPlanTest.TREE
+    NEWER = "1" * 40
+    OLDER = "2" * 40
+    SELECTED = frozenset(
+        {
+            "//tasks:unit_test",
+            "//tasks:clock_test",
+            "//tasks:bound_test",
+            "//tasks:runtime_test",
+            "//platform:image_test",
+            "//tasks:release",
+            "//platform:release",
+        }
+    )
+
+    def head(self, head, groups, run_id="71"):
+        return {"head": head, "run_id": run_id, "plan": VerifiedPlanTest().branch_plan(tree="e" * 40, groups=groups)}
+
+    def heads(self):
+        return [
+            self.head(
+                self.NEWER,
+                {
+                    "cpu": ["//tasks:bound_test"],
+                    "node": ["//tasks:clock_test", "//tasks:unit_test"],
+                    "workerd-1": ["//tasks:runtime_test"],
+                },
+            ),
+            self.head(self.OLDER, {"workerd-1": ["//tasks:runtime_test"]}, "72"),
+        ]
+
+    def run_plan(self, heads, *extra, changed=None, raised=None):
+        changed = changed or {}
+
+        def affected(base, *args, candidates, before):
+            if base == self.BASE:
+                return set(self.SELECTED), "native TD"
+            if raised is not None:
+                raise raised
+            return set(changed.get(base, set())) & candidates, "native TD"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            merged_path = Path(temporary) / "verified-plan.json"
+            merged_path.write_text(json.dumps(heads) if not isinstance(heads, str) else heads)
+            argv = [
+                "plan.py",
+                "--base",
+                self.BASE,
+                "--release-input-query",
+                "--output",
+                str(output),
+                "--merged-plans",
+                str(merged_path),
+                *extra,
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(
+                    plan,
+                    "check_scope",
+                    return_value=(["//platform:check", "//tasks:check"], "q", VerifiedPlanTest.xml()),
+                ),
+                patch.object(plan, "release_scope", return_value=VerifiedPlanTest.CATALOG),
+                patch.object(plan, "recipe_scope", return_value=VerifiedPlanTest.RECIPES),
+                patch.object(plan, "release_all", return_value=False),
+                patch.object(plan, "baseline_targets", return_value={"//tasks:unit_test"}) as before,
+                patch.object(plan, "affected_targets", side_effect=affected) as compared,
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                plan.main()
+            return json.loads(output.read_text()), compared, before, stdout.getvalue()
+
+    def test_each_head_drops_the_leaves_its_run_proved_at_unchanged_inputs(self):
+        # The newer head's run proved the unit and runtime tests; the runtime test's inputs changed since that head
+        # (an older pull request merged after it branched), but not since the older head, whose run proved it too.
+        result, compared, before, stdout = self.run_plan(
+            self.heads(), changed={self.NEWER: {"//tasks:runtime_test"}, self.OLDER: set()}
+        )
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.NEWER, self.OLDER])
+        # Each head compares only the leaves still left that its run checked, main_always ones excepted, and those
+        # labels exist at the head (its plan listed them), so no baseline query runs for it.
+        self.assertEqual(
+            [(call.kwargs["candidates"], call.kwargs["before"]) for call in compared.call_args_list[1:]],
+            [
+                ({"//tasks:unit_test", "//tasks:runtime_test"}, {"//tasks:unit_test", "//tasks:runtime_test"}),
+                ({"//tasks:runtime_test"}, {"//tasks:runtime_test"}),
+            ],
+        )
+        self.assertEqual([call.args[0] for call in before.call_args_list], [self.BASE])
+        self.assertEqual(
+            result["groups"],
+            {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+        )
+        self.assertEqual([item["app"] for item in result["releases"]], ["platform", "tasks"])
+        self.assertEqual(result["main_always"], ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"])
+        self.assertEqual(result["selector"], "native TD; " + plan.MERGED_NOTE)
+        self.assertEqual(
+            [line for line in stdout.splitlines() if line.startswith(plan.MERGED_PREFIX)],
+            [
+                f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=1 comparison=compared",
+                f"MERGED_REUSE head={self.OLDER} run=72 proven=1 dropped=1 comparison=compared",
+            ],
+        )
+
+    def test_a_failed_comparison_or_nothing_proven_keeps_the_leaves(self):
+        full = {"container", "cpu", "node", "workerd-1"}
+        result, compared, _, stdout = self.run_plan(
+            self.heads(), raised=subprocess.CalledProcessError(1, "target-determinator")
+        )
+        self.assertEqual(set(result["groups"]), full)
+        self.assertIn("//tasks:unit_test", result["groups"]["node"])
+        self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=0 comparison=failed", stdout)
+        # A head whose run checked none of the leaves left compares nothing.
+        result, compared, _, stdout = self.run_plan([self.head(self.NEWER, {"cpu": ["//tasks:bound_test"]})])
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE])
+        self.assertEqual(set(result["groups"]), full)
+        self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=0 dropped=0 comparison=compared", stdout)
+
+    def test_the_merged_heads_are_checked_before_any_bazel_work(self):
+        good = self.heads()
+        for name, heads in {
+            "not a list": json.dumps(good[0]),
+            "empty": "[]",
+            "too many": json.dumps(good * 3),
+            "short head": json.dumps([{**good[0], "head": "1" * 12}]),
+            "run not numeric": json.dumps([{**good[0], "run_id": "run"}]),
+            "extra key": json.dumps([{**good[0], "url": "u"}]),
+            "not a push plan": json.dumps([{**good[0], "plan": {"tree": "e" * 40}}]),
+        }.items():
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                self.run_plan(heads)
+
+    def test_merged_scope_is_its_own_main_push_scope(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            path.write_text(json.dumps(self.heads()))
+            for extra in (
+                ["--base", self.BASE, "--merged-plans", str(path)],
+                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--merged-plans", str(path)],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--merged-plans",
+                    str(path),
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "partial",
+                ],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--merged-plans",
+                    str(path),
+                    "--verified-ancestor",
+                    "a" * 40,
+                ],
+            ):
+                with (
+                    self.subTest(extra=extra),
+                    patch.object(sys, "argv", ["plan.py", "--output", "/dev/null", *extra]),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    plan.main()
+                self.assertEqual(stopped.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
