@@ -236,16 +236,35 @@ def host_build(path: Path) -> str | None:
     return checksum(found) if found.is_file() else None
 
 
+def committed_connectors() -> set[str]:
+    """The connector builds root's committed history names (contracts/connector-upgrade-v1): each one the upgrade
+    bridge's helper switched to once a release confirmed it, or an install or converge put in place. Only root's own
+    0600 file counts, as the helper writes it; any other, or one not in the contract's form, names none."""
+    path = cluster.committed_history()
+    if not path.exists() and not path.is_symlink():
+        return set()
+    path = host.real_path(path)
+    if not path.is_file():
+        return set()
+    attributes = path.stat()
+    if attributes.st_uid != 0 or attributes.st_mode & 0o777 != 0o600:
+        return set()
+    return {build["sha256"] for build in cluster.read_history()}
+
+
 def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, frozenset[str]]:
     """Each host binary's builds recovery accepts, by name as SHA-256; recovery never installs one, so each binary on
     its own may be the bundle's pin or the build the last converge (converge.py) put in place or kept, as its record
     names it. The install's own build stays accepted for the connector (a converge whose rollback kept K3s on its new
-    pin leaves the connector on it); for K3s only while no converge recorded a K3s build (Kubernetes supports no
-    downgrade, so once a converge moved K3s past it recovery refuses it), or when it is also this bundle's pin. The pin
-    is taken without the record, since no tool writes a build older than the recorded one over the binary: the record is
-    read only when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's,
-    and a host at those builds never depends on it. A bundle whose pins are not the install's (a later release) is
-    taken only when the host's binaries are such builds."""
+    pin leaves the connector on it), and so does each build root's committed history names: on a host the converge
+    moved to the upgrade bridge, a release's connector upgrade commits a build no converge recorded, and one that
+    rolled back or was refused leaves the host on such a build while its release still goes ready. K3s's install build
+    stays accepted only while no converge recorded a K3s build (Kubernetes supports no downgrade, so once a converge
+    moved K3s past it recovery refuses it), or when it is also this bundle's pin. The pin is taken without the record,
+    since no tool writes a build older than the recorded one over the binary: the record and the history are read only
+    when the K3s binary is not the bundle's pin or the connector is neither the bundle's nor the install's, and a host
+    at those builds never depends on them. A bundle whose pins are not the install's (a later release) is taken only
+    when the host's binaries are such builds."""
     versions = read_json(Path(bundle) / "versions.json")
     original = read_json(Path(installed) / "versions.json")
     accepted = {name: {versions[name]["linux_amd64_sha256"]} for name in PINNED}
@@ -255,6 +274,7 @@ def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, froz
         recorded = converge_record()
         accepted["k3s"].add(recorded.get("k3s", original["k3s"]["linux_amd64_sha256"]))
         accepted["cloudflared"] |= {recorded["cloudflared"]} if "cloudflared" in recorded else set()
+        accepted["cloudflared"] |= committed_connectors()
     if original != versions:
         require(all(found[name] in accepted[name] for name in PINNED), "RECOVERY_HOST_VERSION_REVIEW_REQUIRED")
     return {name: frozenset(builds) for name, builds in accepted.items()}

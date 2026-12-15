@@ -42,6 +42,8 @@ WATCH = "cloudflared-platform-upgrade.path"
 OLD_K3S, NEW_K3S, LATER_K3S = b"synthetic k3s v1.36.2", b"synthetic k3s v1.37.1", b"synthetic k3s v1.38.0"
 OLD_CONNECTOR, NEW_CONNECTOR = b"synthetic cloudflared 2026.8.2", b"synthetic cloudflared 2026.9.1"
 LATER_CONNECTOR = b"synthetic cloudflared 2026.10.1"
+# A build the upgrade bridge committed between the converge's pin and a later release's.
+BRIDGED_CONNECTOR = b"synthetic cloudflared 2026.9.4"
 KUBELET = {OLD_K3S: "v1.36.2+k3s1", NEW_K3S: "v1.37.1+k3s1", LATER_K3S: "v1.38.0+k3s1"}
 CONNECTOR_VERSION = {OLD_CONNECTOR: "2026.8.2", NEW_CONNECTOR: "2026.9.1", LATER_CONNECTOR: "2026.10.1"}
 MUTATING = {"start", "stop", "restart", "enable", "disable", "daemon-reload"}
@@ -1562,6 +1564,36 @@ class RecoveryAfterConverge(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
                             recover.accepted_builds(self.installed, bundle)
+
+    def test_recovery_takes_a_connector_the_upgrade_bridge_committed(self):
+        # The converge put the bundle's pin in place (its record); a release's upgrade then committed another build,
+        # and a later release whose upgrade rolled back went ready with the host still on it.
+        full = {"schema_version": 1, "bundle_sha256": "d" * 64, "k3s": sha(NEW_K3S), "cloudflared": sha(NEW_CONNECTOR)}
+        committed = [
+            {"sha256": sha(NEW_CONNECTOR), "version": CONNECTOR_VERSION[NEW_CONNECTOR]},
+            {"sha256": sha(BRIDGED_CONNECTOR), "version": "2026.9.4"},
+        ]
+        history = self.base / "connector-upgrade/state/committed.json"
+        history.parent.mkdir(parents=True)
+        with self.host(), patch.object(cluster, "UPGRADE_CONTROL", self.base / "connector-upgrade"):
+            self.place(NEW_K3S, BRIDGED_CONNECTOR, full)
+            with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                recover.accepted_builds(self.installed, self.later)
+            history.write_bytes(cluster.history_bytes(committed))
+            for mode, accepted in ((0o600, True), (0o644, False)):
+                with self.subTest(mode=oct(mode)):
+                    history.chmod(mode)
+                    if accepted:
+                        builds = recover.accepted_builds(self.installed, self.later)["cloudflared"]
+                        self.assertIn(sha(BRIDGED_CONNECTOR), builds)
+                    else:
+                        with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                            recover.accepted_builds(self.installed, self.later)
+            # A build the history never named stays foreign.
+            history.chmod(0o600)
+            self.place(NEW_K3S, b"synthetic cloudflared 2026.9.7", full)
+            with self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"):
+                recover.accepted_builds(self.installed, self.later)
 
     def test_recovery_reads_the_converge_marker_only_when_a_binary_needs_it(self):
         with self.host():

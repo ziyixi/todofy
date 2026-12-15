@@ -70,10 +70,14 @@ dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Reco
 whose `versions.json` differs from the install's only when each binary on the host is one the host may run: that
 bundle's, the build the last converge recorded (a converge, or a rollback that kept K3s on its pin), or the install's,
 which for K3s only while no converge recorded a K3s build (Kubernetes supports no downgrade), unless the install's K3s
-is also the bundle's pin. It reads the converge record only when K3s is not the bundle's pin or the connector neither
-the bundle's nor the install's. A record that is not root's file with mode 0600, or does not read, stops recovery
-before any host change (`CONVERGE_MARKER_INVALID`); the converge stops on it the same way, and a rollback that would
-record a kept K3s in it leaves its path in `remaining` for review.
+is also the bundle's pin. The connector may also be any build root's committed history names (the
+[upgrade bridge](#connector-upgrade-bridge)'s `state/committed.json`, root's 0600 file): a release's upgrade commits
+builds no converge recorded, and one whose upgrade rolled back or was refused still goes ready with the host on the
+build before. It reads the converge record and that history only when K3s is not the bundle's pin or the connector
+neither the bundle's nor the install's. A record that is not root's file with mode 0600, or does not read, stops
+recovery before any host change (`CONVERGE_MARKER_INVALID`); the converge stops on it the same way, and a rollback that
+would record a kept K3s in it leaves its path in `remaining` for review. A history that is not root's 0600 file, or not
+in the contract's form, names no build.
 
 <a id="converge"></a>
 

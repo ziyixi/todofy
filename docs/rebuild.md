@@ -251,7 +251,8 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 所以这类改动要等下一次这样的发布，或 owner 为它手动触发一次（见下面的[收敛](#宿主组件收敛)）。
 恢复从不安装固定版本：bundle 的 `versions.json` 与原安装不同时，K3s 与 connector 各自须是该 bundle 的构建、
 上次收敛记录的构建（收敛之后，或回滚把 K3s 留在固定版本之后），或原安装的构建（K3s 只在没有收敛记录过 K3s 构建时：
-Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定版本时除外），否则停下待审。收敛记录必须是 root 的 0600 文件，
+Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定版本时除外），否则停下待审；connector 还可以是 root 的已提交历史
+（升级桥的 `state/committed.json`，root 的 0600 文件）里的任一构建。收敛记录必须是 root 的 0600 文件，
 否则（或读不了）恢复在改动主机之前停下（`CONVERGE_MARKER_INVALID`），收敛也一样。
 宿主服务故障需要管理员操作，日常部署和运行资源修复通过 daemon HTTP API 完成。
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
