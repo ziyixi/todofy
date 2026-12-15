@@ -18,7 +18,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import binaries
 import cluster
-import connector_upgrade
+import connector_health
 import converge
 import node_address
 import observer_policy
@@ -29,6 +29,7 @@ import config
 
 # The real unload, for the rollback of a profile whose load failed (the environment otherwise simulates it).
 UNLOAD = observer_policy.unload
+UNPATCHED_BRIDGE = cluster.bridge
 ROOT = Path(__file__).absolute().parents[3]
 SHA = "a" * 40
 IMAGES = {
@@ -72,6 +73,54 @@ def with_units(path: Path, extra: bytes, names: tuple[str, ...]) -> Path:
         manifest["files"]["units/" + name] = sha(unit.read_bytes())
     (path / "manifest.json").write_text(json.dumps(manifest))
     return path
+
+
+HELPER_UNIT = "cloudflared-platform-upgrade.service"
+HELPER = b"synthetic connector-upgrade helper"
+# The upgrade units and Python helper a bundle carried before the upgrade bridge (contracts/connector-upgrade-v1).
+EARLIER_WATCH = """[Unit]
+Description=Watch personal cloud connector A/B upgrade request
+[Path]
+PathChanged=/var/lib/personal-cloud/connector-upgrade/request.json
+Unit=cloudflared-platform-upgrade.service
+[Install]
+WantedBy=multi-user.target
+"""
+EARLIER_HELPER_UNIT = """[Unit]
+Description=Personal cloud connector A/B slot upgrade
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/personal-cloud/upgrade-connector.py
+"""
+EARLIER_HELPER = b"# synthetic Python upgrade helper\n"
+
+
+def manifested(path: Path, files: dict[str, bytes]) -> Path:
+    """The bundle with these files written and its manifest checksums updated."""
+    manifest = json.loads((path / "manifest.json").read_text())
+    for name, content in files.items():
+        (path / name).write_bytes(content)
+        manifest["files"][name] = sha(content)
+    (path / "manifest.json").write_text(json.dumps(manifest))
+    return path
+
+
+def before_bridge(path: Path) -> Path:
+    """A bundle as releases before the upgrade bridge rendered it: the Python helper and its watch."""
+    return manifested(
+        path,
+        {
+            "units/" + WATCH: EARLIER_WATCH.encode(),
+            "units/" + HELPER_UNIT: EARLIER_HELPER_UNIT.encode(),
+            "installer/connector_upgrade.py": EARLIER_HELPER,
+        },
+    )
+
+
+def with_helper(path: Path) -> Path:
+    """The bundle with the static upgrade helper Bazel builds (installer/connector-upgrade)."""
+    return manifested(path, {"installer/" + cluster.HELPER: HELPER})
 
 
 class Clock:
@@ -227,7 +276,7 @@ class Converge(unittest.TestCase):
         self.var = self.root / "var/lib"
         for target, name, value in (
             (binaries, "CONNECTOR", self.connector),
-            (connector_upgrade, "ACTIVE_SLOT_FILE", self.connector.parent / "active-slot"),
+            (connector_health, "ACTIVE_SLOT_FILE", self.connector.parent / "active-slot"),
             (cluster, "SYSTEMD", self.root / "etc/systemd/system"),
             (recover, "SYSTEMD", self.root / "etc/systemd/system"),
             (cluster, "BINARY", self.root / "usr/local/bin/k3s"),
@@ -281,6 +330,16 @@ class Converge(unittest.TestCase):
             cluster.slot_units(self.installed, str(self.connector))
         unit = SLOT_A if slot == "a" else SLOT_B
         return self.systemd({unit: {"enabled": True, "active": True}, WATCH: {"enabled": True, "active": True}})
+
+    def ab_host_before_bridge(self) -> Systemd:
+        """An A/B host installed before the upgrade bridge: the Python helper beside the slots, its watch on the control
+        directory's request.json, no request, status or state directory, no marker and no history."""
+        self.installed = before_bridge(self.installed)
+        fake = self.ab_host()
+        for name, *_ in cluster.UPGRADE_DIRECTORIES:
+            shutil.rmtree(cluster.UPGRADE_CONTROL / name)
+        self.write(self.connector.parent / "upgrade-connector.py", EARLIER_HELPER, 0o755)
+        return fake
 
     def systemd(self, units: dict[str, dict[str, bool]]) -> Systemd:
         self.fake = Systemd({**units, "k3s.service": {"enabled": True, "active": True}})
@@ -370,7 +429,7 @@ class Converge(unittest.TestCase):
                 (converge.recover, "accepted_release", lambda profile, public: {}),
                 (converge, "command", self.fake),
                 (binaries.urllib.request, "build_opener", lambda *handlers: self.opener()),
-                (connector_upgrade, "wait_slot_healthy", self.healthy),
+                (connector_health, "wait_slot_healthy", self.healthy),
                 (node_address, "api_ready", lambda: True),
                 (node_address, "node_object", self.node_object),
                 (node_address, "until", self.until),
@@ -388,6 +447,84 @@ class Converge(unittest.TestCase):
             return converge.converge(self.installed, self.bundle)
 
     # Tests -------------------------------------------------------------------------------------------------------
+
+    # The upgrade bridge ---------------------------------------------------------------------------------------------
+
+    def test_a_host_installed_before_the_bridge_moves_to_it_without_a_slot_switch(self):
+        self.ab_host_before_bridge()
+        # The release that carries the bridge already ran: kubelet made the daemon's mounts, root's and 0755.
+        for name in ("request", "status"):
+            (cluster.UPGRADE_CONTROL / name).mkdir(mode=0o755)
+        self.bundle = with_helper(self.bundle)
+        with self.environment(), patch.object(cluster, "bridge", self.bridge):
+            result = converge.converge(self.installed, self.bundle)
+            owners = {call.args[0]: call.args[1:] for call in os.chown.call_args_list}
+        self.assertEqual(
+            result,
+            {
+                "event": "vps_host_converge",
+                "status": "converged",
+                "slot": "a",
+                "layout": "updated",
+                "connector": "current",
+                "k3s": "current",
+                "observer_policy": "current",
+            },
+        )
+        root = self.connector.parent
+        for name in cluster.SLOT_UNITS:
+            self.assertEqual((cluster.SYSTEMD / name).read_bytes(), converge.slot_unit_text(self.bundle, name))
+        helper = root / cluster.HELPER
+        self.assertEqual((helper.read_bytes(), helper.stat().st_mode & 0o777), (HELPER, 0o755))
+        self.assertFalse((root / "upgrade-connector.py").exists())
+        for name, uid, gid, mode in cluster.UPGRADE_DIRECTORIES:
+            path = cluster.UPGRADE_CONTROL / name
+            self.assertEqual((path.stat().st_mode & 0o777, owners[path]), (mode, (uid, gid)), name)
+        self.assertEqual(cluster.protocol_marker().read_bytes(), b"connector-upgrade-v1\n")
+        self.assertEqual(
+            json.loads(cluster.committed_history().read_text())["committed"],
+            [{"sha256": sha(NEW_CONNECTOR), "version": CONNECTOR_VERSION[NEW_CONNECTOR]}],
+        )
+        self.assertEqual(cluster.committed_history().stat().st_mode & 0o777, 0o600)
+        # Only the watch restarts, on its new file; the slot that runs keeps running (its template did not change).
+        calls = self.fake.calls
+        self.assertNotIn(SLOT_B, {call[1] for call in calls if len(call) > 2})
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": True, "active": True})
+        restarted = calls.index(("restart", WATCH, "legacy-inactive"))
+        self.assertLess(restarted, calls.index(("bridge",)))
+        recorded = json.loads(recover.CONVERGE_MARKER.read_text())
+        for name in (WATCH, HELPER_UNIT):
+            self.assertEqual(recorded[name], sha(converge.slot_unit_text(self.bundle, name)))
+        # The next run finds the host converged.
+        self.fake.calls.clear()
+        self.assertEqual(self.run_converge()["status"], "already_converged")
+        self.assertEqual(self.fake.mutations(), [])
+
+    def bridge(self, bundle: Path) -> None:
+        self.fake.calls.append(("bridge",))
+        UNPATCHED_BRIDGE(bundle)
+
+    def test_a_host_moving_to_the_bridge_gets_its_earlier_helper_back_on_failure(self):
+        for case in ("watch_does_not_restart", "watch_never_settles"):
+            with self.subTest(case=case):
+                self.reset_host()
+                self.installed = pinned_bundle(self.base / ("installed-" + case), OLD_K3S, OLD_CONNECTOR)
+                self.ab_host_before_bridge()
+                self.bundle = with_helper(pinned_bundle(self.base / ("bundle-" + case), NEW_K3S, NEW_CONNECTOR))
+                original = self.fingerprint()
+                if case == "watch_does_not_restart":
+                    self.fake.failing = {("restart", WATCH)}
+                    code = "SYSTEM_COMMAND_FAILED"
+                else:
+                    # The marker and history are written, then the converged check finds the watch still starting.
+                    self.fake.activating = {WATCH}
+                    code = "CONVERGE_INCOMPLETE"
+                with self.environment(), self.assertRaises(converge.Undone) as raised:
+                    converge.converge(self.installed, self.bundle)
+                self.assertEqual((str(raised.exception), raised.exception.remaining), (code, []))
+                self.fake.activating = set()
+                self.assertEqual(self.fingerprint(), original)
+                self.assertFalse(cluster.protocol_marker().exists())
 
     def test_pre_ab_host_moves_to_slot_a_new_connection_first_and_then_replaces_k3s(self):
         self.pre_ab_host()
@@ -1124,7 +1261,7 @@ class Converge(unittest.TestCase):
                     # its health check's time: not converged.
                     self.fake.activating, self.clock.now = {SLOT_A}, 0.0
                     self.assert_rolled_back("CONVERGE_INCOMPLETE")
-                    self.assertGreaterEqual(self.clock.now, connector_upgrade.DEFAULT_READY_TIMEOUT)
+                    self.assertGreaterEqual(self.clock.now, connector_health.DEFAULT_READY_TIMEOUT)
                 else:
                     # systemd cannot name K3s's run, so a rollback could not tell whether the pinned build started:
                     # K3s is never replaced.

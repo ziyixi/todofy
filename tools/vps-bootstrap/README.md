@@ -110,7 +110,10 @@ the host for one to restart. Otherwise it:
    whose connector is older or whose slot unit changed) restarts on the pinned build and passes the upgrade helper's
    health check (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the old
    unit stops; the slot must stay healthy alone, a changed upgrade `.path` restarts on its new file, and the single
-   unit's file then goes;
+   unit's file then goes. The upgrade helper is the bundle's static binary (`installer/connector-upgrade`): it replaces
+   an earlier Python helper (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so
+   the running slot stays; the bridge's directories get their owners, and once the watch runs root's committed history
+   names the pinned build and the protocol marker is written ([upgrade bridge](#connector-upgrade-bridge));
 4. checks that the connector has converged (the active slot and the upgrade `.path` `active`: a slot restarting after
    it exited has not, though one that is gets the slot health check's time to come back), then replaces K3s last: the
    build's SHA-256 is checked again before use, a K3s whose systemd state cannot be read stops the run before K3s
@@ -144,6 +147,33 @@ back: `--rollback` only writes the record and drops the copies, and answers `con
 `converged` answer means the same step failed and `--rollback` finishes it. Dropping the copies takes the snapshot first
 after a rollback and last after a converged run, so a drop cut off part-way still leaves `--rollback` the right end.
 
+<a id="connector-upgrade-bridge"></a>
+
+## Connector upgrade bridge
+
+On a host the install or converge moved to it, a cloudflared bump reaches the host with the next paired VPS release,
+without an owner session ([contracts/connector-upgrade-v1](../../contracts/connector-upgrade-v1/README.md)). The
+release daemon, at its release's `connector` checkpoint (after the release activated, before it is ready), writes a
+request for its image's pinned build into `/var/lib/personal-cloud/connector-upgrade/request/`, a directory its user
+owns; the `.path` watch starts root's helper (`connector-upgrade`, a static Go binary built by
+`//tools/vps-bootstrap/connector-upgrade` and copied into the bundle by `prepare.py`). The helper:
+
+- refuses a version below the last one root committed (`DOWNGRADE`), the last version with another digest
+  (`SHA_CONFLICT`), and a build that already failed the health gate three times (`ATTEMPTS_EXHAUSTED`); it reads the
+  request through `openat` and `fstat` (a regular file, one link, the daemon's user's, at most 1 KiB);
+- downloads the build into the inactive slot, keeping that slot's binary as `cloudflared.previous`, checks its
+  SHA-256, starts the slot and runs the health gate converge uses; then stops the old slot and waits for the daemon to
+  echo its root nonce, which the daemon does only after the deploy client's next authenticated poll reached it (through
+  the new connector);
+- commits on the echo (units, `active-slot`, the compatibility copy and the history), and otherwise puts the previous
+  slot back, new connection first, and gives the target slot its earlier binary back. Only health-gate rollbacks count
+  against a build's attempts; a run cut off part-way is finished by the next run (`INTERRUPTED`).
+
+The helper's unit is bounded (`TimeoutStartSec=480`, a start limit, and a sandbox that writes only the connector
+directory and the bridge's `status/` and `state/`); the daemon never holds a release on it and moves on after at most
+540 s. The daemon leaves a host without the protocol marker alone, so until the owner's converge, a host installed
+before the bridge changes its connector only through the converge. K3s always changes only through the converge.
+
 <a id="initial-client-repair"></a>
 
 The bounded `repair.py` compatibility path is for the original bootstrap client and an empty API release ledger. It accepts only a reviewed replacement with unchanged host/foundation configuration, preserves queued and unknown business records, and finishes held. It is not a general second installer or an API resume. Host-address migration remains a separate operation.
@@ -169,7 +199,11 @@ build), no rollback restarting a K3s that started on the pin (a slow API answer,
 say) but one that stopped, the K3s build taken from the binary (a failed write, a build changed during review), a later
 pin after a kept K3s, a converged host whose Node the API cannot name, converge records from other bundles or not root's
 0600, recovery's builds and when it reads the record, a rollback that reloads the observer profile, a run cut off after
-it converged, and a drop of the copies cut off part-way. The [clean-host drill](drill/README.md) runs it on a real host
+it converged, a drop of the copies cut off part-way, and a host installed before the bridge moving to it (the Python
+helper retired, the directories' owners, the history and marker, no slot switch, and a failing move putting the earlier
+helper back). `connector-upgrade/*_test.go` run the helper on a fake host (each refusal, the confirmed switch, each
+rollback and its previous binary, the attempt budget, replays, unsafe request files and each interrupted phase) and
+compare its files with the contract's fixtures. The [clean-host drill](drill/README.md) runs it on a real host
 reshaped to the layout before the slots, failing it before and after the single unit stopped and killing one run for
 `--rollback` to finish, and checks there that converge reads K3s's systemd invocation as its rollback needs (kept by a
 `daemon-reload`, new after a restart).

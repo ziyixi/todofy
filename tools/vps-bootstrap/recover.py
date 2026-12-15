@@ -11,7 +11,7 @@ from pathlib import Path
 
 import binaries
 import cluster
-import connector_upgrade
+import connector_health
 import host
 import node_address
 import observer_policy
@@ -118,7 +118,10 @@ def accepted_release(profile: dict, public: dict) -> dict[str, str]:
         "identity": row["identity"],
         "request_id": body["request_id"],
         "phase": row["phase"],
-        "activation": "activated" if row["checkpoint"] in {"resume", "unsuspend", "finish", "done"} else "applying",
+        # `connector` (the host connector's upgrade, between unsuspend and finish) comes after activation too.
+        "activation": "activated"
+        if row["checkpoint"] in {"resume", "unsuspend", "connector", "finish", "done"}
+        else "applying",
     }
 
 
@@ -165,14 +168,14 @@ def runtime_resources(bundle: str | Path, public: dict, release: dict[str, str])
 def active_slot() -> str | None:
     """The A/B host's active connector slot, or None on a host installed before the slots.
 
-    The marker is the one an A/B install writes (cluster.py), the upgrade helper switches (connector_upgrade.py) and
+    The marker is the one an A/B install writes (cluster.py), the upgrade helper switches (connector-upgrade) and
     the observer reads; an unreadable one stops recovery before any host change."""
-    marker = host.real_path(connector_upgrade.ACTIVE_SLOT_FILE)
+    marker = host.real_path(connector_health.ACTIVE_SLOT_FILE)
     if not marker.exists():
         return None
     require(marker.is_file() and marker.stat().st_size <= 8, "RECOVERY_CONNECTOR_SLOT_INVALID")
     slot = marker.read_text().strip()
-    require(slot in connector_upgrade.SLOT_PORTS, "RECOVERY_CONNECTOR_SLOT_INVALID")
+    require(slot in connector_health.SLOT_PORTS, "RECOVERY_CONNECTOR_SLOT_INVALID")
     return slot
 
 
@@ -257,6 +260,15 @@ def accepted_builds(installed: str | Path, bundle: str | Path) -> dict[str, froz
     return {name: frozenset(builds) for name, builds in accepted.items()}
 
 
+def converged_slot_unit(bundle: str | Path, name: str) -> bool:
+    """A slot unit whose file on the host is already this bundle's rendering (cluster.slot_units), as the converge puts
+    it in place: an A/B host installed with an earlier rendering is recovered once the converge moved it."""
+    if name not in cluster.SLOT_UNITS:
+        return False
+    found = host.real_path(SYSTEMD / name)
+    return found.is_file() and found.read_bytes() == cluster.unit_text(Path(bundle), name, str(binaries.CONNECTOR))
+
+
 def host_services(installed: str | Path, bundle: str | Path) -> None:
     accepted = accepted_builds(installed, bundle)
     versions = read_json(Path(bundle) / "versions.json")
@@ -274,11 +286,12 @@ def host_services(installed: str | Path, bundle: str | Path) -> None:
         current = (Path(installed) / "units" / name).read_bytes()
         desired = (Path(bundle) / "units" / name).read_bytes()
         # The fixed node address and DNS are the one reviewed change to a host's K3s files; the installed observer
-        # profile may be an earlier release that this bundle's supersedes.
+        # profile may be an earlier release that this bundle's supersedes; a slot unit the owner's converge already
+        # moved to this bundle's rendering is the host's own (recovery never rewrites a slot unit).
         require(
             observer_policy.accepted(current, desired)
             if name == observer_policy.PROFILE
-            else node_address.accepted(name, current, desired),
+            else node_address.accepted(name, current, desired) or converged_slot_unit(bundle, name),
             "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED",
         )
     require(host_build(cluster.BINARY) in accepted["k3s"], "RECOVERY_HOST_BINARY_REVIEW_REQUIRED")

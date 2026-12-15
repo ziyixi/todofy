@@ -79,7 +79,7 @@ unittest_test(
         "//tools/vps-bootstrap:binaries",
         "//tools/vps-bootstrap:cluster",
         "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:connector_upgrade",
+        "//tools/vps-bootstrap:connector_health",
         "//tools/vps-bootstrap:converge",
         "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:observer_policy",
@@ -214,14 +214,22 @@ unittest_test(
 )
 
 unittest_test(
-    name = "test_connector_upgrade",
-    srcs = ["test_connector_upgrade.py"],
+    name = "test_connector_health",
+    srcs = ["test_connector_health.py"],
+    data = [
+        "//contracts:connector-upgrade-v1/fixtures/committed.json",
+        "//contracts:connector-upgrade-v1/fixtures/health-cases.json",
+        "//contracts:connector-upgrade-v1/fixtures/protocol",
+    ],
     imports = [
         ".",
         "..",
     ],
-    modules = ["test_connector_upgrade"],
-    deps = ["//tools/vps-bootstrap:connector_upgrade"],
+    modules = ["test_connector_health"],
+    deps = [
+        "//tools/vps-bootstrap:cluster",
+        "//tools/vps-bootstrap:connector_health",
+    ],
 )
 
 test_suite(
@@ -229,7 +237,7 @@ test_suite(
     tests = [
         ":test_binaries",
         ":test_bootstrap",
-        ":test_connector_upgrade",
+        ":test_connector_health",
         ":test_converge",
         ":test_node_address",
         ":test_observer_policy",

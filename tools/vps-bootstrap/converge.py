@@ -19,8 +19,11 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
    of every file it may change and the connector units' states: the host's original state, kept to the end.
 3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), lays down the slot layout and
    units as a fresh install does (cluster.py) and moves the connector, new connection first: the target slot starts
-   with the pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot
-   marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the same way.
+   with the pinned build and passes the slot health check (connector_health.py, the upgrade helper's gate) before the
+   active-slot marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the
+   same way. The upgrade helper (a static binary) replaces an earlier Python one, its directories get their owners,
+   and once the watch runs root's committed history names the pinned build and the protocol marker tells the release
+   daemon the host runs the upgrade bridge (contracts/connector-upgrade-v1).
 4. Checks the connector is converged (the active slot and the upgrade watch `active`; a slot restarting once gets the
    health check's time to come back), then replaces K3s last, on its one node: restart, then the API and the Node Ready
    on the pinned kubelet version. A systemd that cannot say how K3s runs stops the run before K3s changes
@@ -59,7 +62,7 @@ from types import FrameType
 
 import binaries
 import cluster
-import connector_upgrade
+import connector_health
 import host
 import node_address
 import observer_policy
@@ -119,7 +122,7 @@ class Host:
     k3s: bool  # K3s is the pinned build
     connector: bool  # the connector that runs (the single unit's, or the active slot's) is the pinned build
     compat: bool  # the compatibility copy beside the slots is the pinned build
-    layout: bool  # the slots' env files and the upgrade helper are the bundle's
+    layout: bool  # the slots' env files, the upgrade helper and the bridge's marker and history are the bundle's
     outdated_units: frozenset[str]  # the slot units whose file is absent or an earlier rendering than the bundle's
     units: bool  # the active slot and the upgrade watch are enabled and running, and no single unit file is left
     policy: bool  # the observer AppArmor profile is this release's
@@ -363,8 +366,11 @@ def single_unit(run: Run) -> bool:
 
 
 def layout_current(bundle: Path) -> bool:
-    """Whether the slots' env files and the upgrade helper are the bundle's."""
-    return all(same(path, content) for path, content in cluster.slot_files(bundle, base()).items())
+    """Whether the slots' env files and the upgrade helper are the bundle's, no earlier helper is left, and the bridge's
+    marker and committed history are the bundle's (cluster.bridge_current)."""
+    files = all(same(path, content) for path, content in cluster.slot_files(bundle, base()).items())
+    retired = any(host.real_path(base() / name).exists() for name in cluster.RETIRED_HELPERS)
+    return files and not retired and cluster.bridge_current(bundle)
 
 
 def outdated_units(run: Run) -> frozenset[str]:
@@ -432,7 +438,10 @@ def changed_files(bundle: Path, before: Host) -> list[Path]:
         root / "active-slot",
         *(root / "slots" / slot / "cloudflared" for slot, _ in cluster.SLOT_PORTS),
         *cluster.slot_files(bundle, root),
+        *(root / name for name in cluster.RETIRED_HELPERS),
         *(cluster.SYSTEMD / name for name in cluster.SLOT_UNITS),
+        cluster.committed_history(),
+        cluster.protocol_marker(),
         recover.CONVERGE_MARKER,
     ]
     if not before.k3s:
@@ -445,7 +454,8 @@ def changed_files(bundle: Path, before: Host) -> list[Path]:
 def directories() -> list[Path]:
     """The directories the run may create, parents first."""
     root = base()
-    return [STATE.parent, cluster.UPGRADE_CONTROL, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
+    control = [cluster.UPGRADE_CONTROL, *(cluster.UPGRADE_CONTROL / name for name, *_ in cluster.UPGRADE_DIRECTORIES)]
+    return [STATE.parent, *control, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
 
 
 def record(snapshot: dict) -> None:
@@ -510,7 +520,7 @@ def discard(created: list[str], *, completed: bool = False) -> None:
 
 
 def healthy(slot: str, timeout: float) -> None:
-    ok, reason = connector_upgrade.wait_slot_healthy(slot, timeout=timeout, is_active_fn=running)
+    ok, reason = connector_health.wait_slot_healthy(slot, timeout=timeout, is_active_fn=running)
     require(ok, "CONVERGE_SLOT_" + reason)
 
 
@@ -567,6 +577,8 @@ def connector(run: Run, before: Host, source: Path) -> str:
     verb = "restart" if recover.UPGRADE_WATCH in before.outdated_units else "start"
     command(["systemctl", verb, recover.UPGRADE_WATCH], timeout=30)
     retire_single_unit()
+    # The pinned build runs alone and the watch runs: the bridge may take requests from here.
+    cluster.bridge(run.bundle)
     return slot
 
 
@@ -786,7 +798,7 @@ def failure(error: BaseException) -> str:
 
 
 def converge(
-    installed: str | Path, bundle: str | Path, *, timeout: float = connector_upgrade.DEFAULT_READY_TIMEOUT
+    installed: str | Path, bundle: str | Path, *, timeout: float = connector_health.DEFAULT_READY_TIMEOUT
 ) -> dict[str, object]:
     run = prepared(Path(installed), Path(bundle), timeout)
     before = survey(run, first=True)

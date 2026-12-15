@@ -88,8 +88,8 @@ class BootstrapTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
 
-    def bundle(self):
-        output = self.base / "public-bundle"
+    def bundle(self, helper: Path | None = None):
+        output = self.base / ("public-bundle" if helper is None else "public-bundle-with-helper")
         deployment = yaml.safe_load((ROOT / "platform/k3s/newsletter/deployment.yaml").read_text())
         for variable in deployment["spec"]["template"]["spec"]["containers"][0]["env"]:
             if variable["name"] == "NEWSLETTER_BOOTSTRAP_DRAIN_KEY":
@@ -107,7 +107,7 @@ class BootstrapTests(unittest.TestCase):
             ],
         }
         with patch.object(prepare, "render", return_value=runtime):
-            prepare.prepare(ROOT, SHA, IMAGES, output)
+            prepare.prepare(ROOT, SHA, IMAGES, output, helper=helper)
         return output
 
     def private(self):
@@ -1009,6 +1009,84 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 ],
             ],
         )
+        # A bundle without the upgrade helper lays down no bridge.
+        self.assertFalse(any(Path(entry.args[0]).name == "protocol" for entry in write_file.call_args_list))
+
+    def test_fresh_install_lays_down_the_upgrade_bridge_once_its_watch_runs(self):
+        helper = self.base / "connector-upgrade"
+        helper.write_bytes(b"synthetic connector-upgrade helper")
+        bundle = self.bundle(helper)
+        self.assertEqual((bundle / "installer/connector-upgrade").stat().st_mode & 0o777, 0o755)
+        self.assertEqual(
+            config.read_json(bundle / "manifest.json")["files"]["installer/connector-upgrade"],
+            config.checksum(helper),
+        )
+        _, private = self.private()
+        connector_directory = self.base / "cloudflared"
+        connector_directory.mkdir()
+        steps = []
+
+        def path(value):
+            return connector_directory if value == "/etc/cloudflared" else Path(value)
+
+        def write_file(target, content, **options):
+            steps.append(("write", str(target), options.get("mode"), content))
+
+        def directory(target, **options):
+            steps.append(("directory", str(target), options.get("uid", 0), options.get("gid", 0), options["mode"]))
+
+        with (
+            patch.object(cluster, "Path", side_effect=path),
+            patch.object(cluster, "directory", side_effect=directory),
+            patch.object(cluster, "write_file", side_effect=write_file),
+            patch.object(cluster, "command", side_effect=lambda argv, **options: steps.append(("run", *argv[1:3]))),
+        ):
+            cluster.services(bundle, private, "/usr/local/libexec/personal-cloud/cloudflared")
+        written = {step[1]: step for step in steps if step[0] == "write"}
+        helper_path = "/usr/local/libexec/personal-cloud/connector-upgrade"
+        self.assertEqual(written[helper_path][2:], (0o755, b"synthetic connector-upgrade helper"))
+        control = "/var/lib/personal-cloud/connector-upgrade"
+        self.assertIn(("directory", control + "/request", 10001, 10001, 0o700), steps)
+        self.assertIn(("directory", control + "/status", 0, 10001, 0o750), steps)
+        self.assertIn(("directory", control + "/state", 0, 0, 0o700), steps)
+        # The history and then the marker, only once the slot and its watch run.
+        enabled = steps.index(("run", "enable", "--now"))
+        self.assertEqual(
+            [step[1] for step in steps[enabled + 1 :]],
+            [control + "/state/committed.json", control + "/status/protocol"],
+        )
+        pinned = config.read_json(bundle / "versions.json")["cloudflared"]
+        self.assertEqual(
+            json.loads(written[control + "/state/committed.json"][3]),
+            {
+                "committed": [{"sha256": pinned["linux_amd64_sha256"], "version": pinned["version"]}],
+                "protocol": "connector-upgrade-v1",
+            },
+        )
+        self.assertEqual(written[control + "/status/protocol"][2:], (0o644, b"connector-upgrade-v1\n"))
+
+    def test_upgrade_units_run_the_static_helper_sandboxed_and_bounded(self):
+        bundle = self.bundle()
+        watch = (bundle / "units/cloudflared-platform-upgrade.path").read_text()
+        service = (bundle / "units/cloudflared-platform-upgrade.service").read_text()
+        self.assertIn("PathChanged=/var/lib/personal-cloud/connector-upgrade/request/request.json\n", watch)
+        for line in (
+            "ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade\n",
+            "TimeoutStartSec=480\n",
+            "StartLimitIntervalSec=600\n",
+            "StartLimitBurst=6\n",
+            "ProtectSystem=strict\n",
+            "NoNewPrivileges=true\n",
+            "ReadWritePaths=/usr/local/libexec/personal-cloud\n",
+            "ReadWritePaths="
+            + " ".join(f"/var/lib/personal-cloud/connector-upgrade/{d}" for d in ("status", "state"))
+            + "\n",
+        ):
+            self.assertIn(line, service)
+        # StartLimit belongs to [Unit]; the request directory is the daemon's and the helper only reads it.
+        self.assertLess(service.index("StartLimitBurst"), service.index("[Service]"))
+        self.assertNotIn("python3", service)
+        self.assertNotIn("connector-upgrade/request\n", service)
 
     def test_cluster_start_and_held_runtime_verify_kubeconfig_and_rollouts(self):
         bundle = self.bundle()

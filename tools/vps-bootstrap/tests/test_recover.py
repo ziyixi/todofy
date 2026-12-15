@@ -12,6 +12,7 @@ from unittest.mock import patch
 from personal_cloud.deployment.store import Store
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
+import cluster
 import prepare
 import recover
 
@@ -180,6 +181,12 @@ class CurrentRecovery(unittest.TestCase):
                 recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
             )
+            # The host connector's upgrade runs after the release activated (contracts/connector-upgrade-v1).
+            self.store.checkpoint(IDENTITY, "verifying", "connector")
+            self.assertEqual(
+                recover.accepted_release(self.public["profile"], self.public)["activation"],
+                "activated",
+            )
 
     def test_missing_runtime_is_recreated_without_scale_or_secret_mutation(self):
         commands = []
@@ -205,7 +212,7 @@ class CurrentRecovery(unittest.TestCase):
         # Resolved: host.real_path refuses a temporary directory reached through a symlink.
         base = self.base.resolve()
         marker = base / "active-slot"
-        with patch.object(recover.connector_upgrade, "ACTIVE_SLOT_FILE", marker):
+        with patch.object(recover.connector_health, "ACTIVE_SLOT_FILE", marker):
             self.assertIsNone(recover.active_slot())
             for value in ("a\n", "b\n"):
                 marker.write_text(value)
@@ -262,6 +269,22 @@ class CurrentRecovery(unittest.TestCase):
             # Stopped only after the slot runs, and never enabled, restarted or started.
             self.assertEqual(calls[3:], [["systemctl", "disable", "--now", "cloudflared-platform.service"]] * present)
             self.assertFalse(any("@a" in " ".join(argv) for argv in calls))
+
+    def test_a_slot_unit_is_accepted_only_once_the_host_runs_this_bundle_s_rendering(self):
+        systemd = self.base.resolve() / "systemd"
+        systemd.mkdir()
+        connector = str(recover.binaries.CONNECTOR)
+        with patch.object(recover, "SYSTEMD", systemd):
+            for name in cluster.SLOT_UNITS:
+                with self.subTest(unit=name):
+                    self.assertFalse(recover.converged_slot_unit(self.bundle, name))
+                    (systemd / name).write_text("# an earlier rendering\n")
+                    self.assertFalse(recover.converged_slot_unit(self.bundle, name))
+                    (systemd / name).write_bytes(cluster.unit_text(self.bundle, name, connector))
+                    self.assertTrue(recover.converged_slot_unit(self.bundle, name))
+            # Never a unit outside the slots, whatever the host holds.
+            (systemd / "k3s.service").write_bytes(cluster.unit_text(self.bundle, "k3s.service", connector))
+            self.assertFalse(recover.converged_slot_unit(self.bundle, "k3s.service"))
 
     def test_host_version_and_template_changes_require_review(self):
         other = self.base / "other"
