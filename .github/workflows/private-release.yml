@@ -214,17 +214,53 @@ jobs:
           else
             if [ -n "$http" ]; then echo "::error::PRIVATE_HTTP=$http"; fi
             if [ -n "$diagnostic" ]; then echo "::error::PRIVATE_CAUSE=$diagnostic"; fi
+            # The failed operation's log, without the secrets that reach it, for the seal below: this step holds the
+            # secrets it redacts (tools/bazel/ci/private_failure_logs.py keep), and the trap still removes the log.
+            if ! python3 tools/bazel/ci/private_failure_logs.py keep --log "$log" --directory "$RUNNER_TEMP/private-failure-logs" 2> /dev/null; then
+              echo "::notice::PRIVATE_FAILURE_LOGS_NOT_KEPT"
+            fi
             echo "::error::${outcome}_FAILED"
             exit "$status"
           fi
       # The v4 gate report leaves the runner only as CMS ciphertext for the owner's certificate (written by the
-      # operation itself, also after a failed gate run); nothing else of an operation's output is uploaded.
+      # operation itself, also after a failed gate run). The only other output that leaves it is a failed operation's
+      # sealed log, two steps below.
       - name: Preserve only the encrypted migration gate report
         if: ${{ !cancelled() && (inputs.operation == 'private-migration-gates' || inputs.operation == 'private-migration-gates-report' || inputs.operation == 'private-migration-rehearse' || inputs.operation == 'private-migration-cutover' || inputs.operation == 'private-migration-rollback') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: private-migration-gates-report
           path: ${{ runner.temp }}/private-migration-gates-report.cms
+          retention-days: 3
+          if-no-files-found: ignore
+      # A failed operation kept its log, without its secrets, in a runner directory; only its ciphertext leaves the
+      # runner, sealed with keys derived from the private checkout's tree id exactly as Private Bazel seals its
+      # failure output (private-check.yml) and kept 3 days; the private repository's ci/failure_logs.py opens it from a
+      # checkout that holds the commit.
+      - name: Seal the kept private failure output
+        if: failure()
+        env:
+          PRIVATE_REVISION: ${{ inputs.revision }}
+        run: |
+          kept="$RUNNER_TEMP/private-failure-logs"
+          if [ ! -d "$kept" ]; then exit 0; fi
+          if ! key=$(git -C private rev-parse --verify --quiet 'HEAD^{tree}' 2> /dev/null); then
+            rm -rf "$kept"
+            echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
+            exit 1
+          fi
+          salt=""
+          if [ -f private/ci/failure_logs_salt.hex ]; then
+            salt=$(tr -d '[:space:]' < private/ci/failure_logs_salt.hex)
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_SALT="$salt" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+            python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
+      - name: Preserve only the sealed private failure output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: private-failure-logs-${{ inputs.operation }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-failure-logs.bin
           retention-days: 3
           if-no-files-found: ignore
       # The private repository's own ledger of what each private application runs (private/ci/README.md,
