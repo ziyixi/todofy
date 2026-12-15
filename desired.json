@@ -57,8 +57,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
-      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "desired": "6a572d248ba58629dbeb963d630798edd627950d",
+      "observed": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
       "state": "due"
     },
     "recall": {
@@ -82,8 +82,8 @@
       "state": "converged"
     },
     "ui": {
-      "desired": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
-      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "desired": "6a572d248ba58629dbeb963d630798edd627950d",
+      "observed": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
       "state": "due"
     },
     "watch": {
@@ -106,13 +106,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 49655420574,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49655420574",
-    "source": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1",
-    "tree": "6d9fffb3cd29fb46a79cc1ddde4a211cd4e219ed"
+    "id": 49662639681,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
+    "source": "6a572d248ba58629dbeb963d630798edd627950d",
+    "tree": "b21df671dae64b9a0f2277fdc57500f88f0c0295"
   },
   "holds": [],
-  "run": 49656053921,
+  "run": 49663168713,
   "units": {
     "codex-gateway": {
       "images": {
@@ -198,8 +198,8 @@
     "private": {
       "gitlink": "07d375fc55abcfc594a713032a9bdccbf55dd03b",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49655420574",
-      "source": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
+      "source": "6a572d248ba58629dbeb963d630798edd627950d"
     },
     "recall": {
       "check": {
@@ -235,8 +235,8 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49655420574",
-      "source": "143fdcba2899b5ce06241a69a04dd7daa1d8efc1"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49662639681",
+      "source": "6a572d248ba58629dbeb963d630798edd627950d"
     },
     "watch": {
       "check": {
