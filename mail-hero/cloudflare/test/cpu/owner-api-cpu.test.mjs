@@ -48,6 +48,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import {
+  assertBelow,
   COLD_ISOLATES,
   CPU_TEST_TIMEOUT_MS,
   FREE_CPU_MS,
@@ -366,24 +367,19 @@ test(
     );
     assert.equal(reference.size, 17);
     for (const { label, first, median: warm } of reference.values()) {
-      assert.ok(
-        first < (label === FIRST ? COLD_BOUND_MS : FIRST_BOUND_MS),
-        `${label}: first run, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
+      assertBelow(
+        `${label}: first run, the median of ${COLD_ISOLATES} isolates`,
+        first,
+        label === FIRST ? COLD_BOUND_MS : FIRST_BOUND_MS,
       );
       if (label !== FIRST)
-        assert.ok(
-          warm < WARM_BOUND_MS,
-          `${label}: warm median, the median of ${COLD_ISOLATES} isolates: ${warm.toFixed(2)} reference ms`,
-        );
+        assertBelow(`${label}: warm median, the median of ${COLD_ISOLATES} isolates`, warm, WARM_BOUND_MS);
     }
     // The coordinator runs on the same machine at the same moment: its numbers are divided by the Worker isolate's speed.
     const delegated = runs.flatMap((run) => coordinatorCpu.referenceFor(run));
     console.log(
       `cpu coordinator per delegated read, reference ms, ${runs.length} isolate(s): median ${median(delegated).toFixed(2)}, max ${Math.max(...delegated).toFixed(2)}`,
     );
-    assert.ok(
-      Math.max(...delegated) < COORDINATOR_BOUND_MS,
-      `coordinator: the slowest delegated read ${Math.max(...delegated).toFixed(2)} reference ms`,
-    );
+    assertBelow('coordinator: the slowest delegated read', Math.max(...delegated), COORDINATOR_BOUND_MS);
   },
 );

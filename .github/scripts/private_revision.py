@@ -38,6 +38,7 @@ from typing import Any
 
 import private_catalog
 import private_lane
+import private_source
 
 SHA = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -206,7 +207,7 @@ def github(path: str) -> Any:
 
 def _on_history(api: Api, base: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
-    status = api(f"{base}/compare/{older}...{newer}?per_page=1")["status"]
+    status = api(f"{base}/compare/{older}...{newer}" + private_source.COMPARE_STATUS_PAGE)["status"]
     return status in ("ahead", "identical")
 
 

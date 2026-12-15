@@ -196,8 +196,8 @@ class FakeApi:
         if path.startswith(BASE + "/deployments/") and path.endswith("/statuses?per_page=10"):
             identifier = int(path.split("/deployments/", 1)[1].split("/", 1)[0])
             return self.statuses.get(identifier, [{"state": "success"}])
-        if path.startswith(BASE + "/compare/") and path.endswith("?per_page=1"):
-            older, newer = path.removeprefix(BASE + "/compare/").removesuffix("?per_page=1").split("...")
+        if path.startswith(BASE + "/compare/") and path.endswith("?per_page=1&page=2"):
+            older, newer = path.removeprefix(BASE + "/compare/").removesuffix("?per_page=1&page=2").split("...")
             if older == newer:
                 return {"status": "identical"}
             if older not in MAIN_ORDER or newer not in MAIN_ORDER:
