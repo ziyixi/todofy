@@ -17,10 +17,6 @@ struct GoalsPage: View {
     @State private var progress: [TasksApi.GoalProgress] = []
     @State private var error = ""
     @State private var showArchived = false
-    @State private var composing = false
-    @State private var note = ""
-    @State private var evidence = ""
-    @State private var editing: TasksApi.GoalProgress?
     @State private var saving = false
     @State private var planning = PlanningModel.shared
     @State private var moreAnchor = KitAnchorBox()
@@ -262,7 +258,7 @@ struct GoalsPage: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 8) {
-                    Text(result.title).font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.fg)
+                    Text(result.title).font(.type(.goalTitle, weight: .bold)).foregroundStyle(Palette.fg)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button {
@@ -351,42 +347,25 @@ struct GoalsPage: View {
 
     // feature: goals.progress
     // ui: goals/notes
+    /// Recent progress (GoalProgress): the notes, then Record progress, which opens the progress dialog as the web's
+    /// does; each note's Edit opens it with the note.
     private func progressNotes(_ result: TasksApi.KeyResult) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recent progress").font(Theme.sectionFont).foregroundStyle(Palette.fg)
-                Spacer(minLength: 8)
-                if !composing {
-                    Button {
-                        editing = nil
-                        note = ""
-                        evidence = ""
-                        composing = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus").font(.system(size: 10.5, weight: .semibold))
-                            Text("Record progress")
-                        }
-                    }
-                    .buttonStyle(.kit(.primary, small: true))
-                    .fixedSize()
-                }
-            }
-            if composing { composer(result) }
-            if progress.isEmpty, !composing {
+            Text("Recent progress").font(Theme.sectionFont).foregroundStyle(Palette.fg)
+            if progress.isEmpty {
                 Text("No progress recorded yet. Add a note when you have something to report.")
                     .font(.system(size: 13)).foregroundStyle(Palette.muted)
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(progress, id: \.name) { entry in ProgressEntryRow(entry: entry, edit: {
-                    editing = entry
-                    note = entry.note
-                    evidence = entry.evidenceUrl
-                    composing = true
-                }, delete: { confirmDelete(entry) })
+                ForEach(progress, id: \.name) { entry in
+                    ProgressEntryRow(entry: entry, edit: { recordProgress(result, entry: entry) }, delete: { confirmDelete(entry) })
                 }
             }
             .opensSurface("confirm.delete-progress") { if let entry = progress.first { confirmDelete(entry) } }
+            Button("Record progress") { recordProgress(result, entry: nil) }
+                .buttonStyle(.kit(.primary))
+                .fixedSize()
+                .opensSurface("progress.editor") { recordProgress(result, entry: nil) }
             Text("Task completion is recorded separately. Confirm results here.")
                 .font(.system(size: 12)).foregroundStyle(Palette.subtle)
         }
@@ -400,26 +379,21 @@ struct GoalsPage: View {
         }
     }
 
-    private func composer(_ result: TasksApi.KeyResult) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            KitTextField(prompt: "What happened? Markdown works here.", text: $note, axis: .vertical, lines: 3...8, autofocus: true)
-            KitTextField(prompt: "Evidence link (optional)", text: $evidence, icon: "link")
-            HStack(spacing: 6) {
-                Spacer()
-                Button("Cancel") {
-                    composing = false
-                    editing = nil
-                    note = ""
-                    evidence = ""
+    /// The progress dialog over the window (the web's ProgressEditor): a new note, or `entry` to change.
+    // feature: goals.progress.edit
+    private func recordProgress(_ result: TasksApi.KeyResult, entry: TasksApi.GoalProgress?) {
+        // surface: progress.editor
+        Overlays.shared.present("progress-editor") {
+            ProgressEditorPanel(keyResultId: result.id, entry: entry) { saved in
+                if let index = progress.firstIndex(where: { $0.name == saved.name }) {
+                    progress[index] = saved
+                } else {
+                    progress.insert(saved, at: 0)
                 }
-                .buttonStyle(.kit(.quiet, small: true))
-                Button(saving ? "Saving…" : (editing == nil ? "Add note" : "Save note")) { Task { await saveProgress(result) } }
-                    .buttonStyle(.kit(.primary, small: true))
-                    .disabled(saving || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .environment(app)
+            .auditSurface("progress.editor", title: entry == nil ? "Record progress" : "Edit progress")
         }
-        .padding(12)
-        .kitCard()
     }
 
     /// This week's bet for the result, then the tasks supporting it (GoalSupport).
@@ -458,10 +432,6 @@ struct GoalsPage: View {
 
     private func readResult(_ id: String) async {
         guard !id.isEmpty else { result = nil; return }
-        if result?.id != id {
-            composing = false
-            editing = nil
-        }
         do {
             result = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
             progress = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
@@ -480,46 +450,6 @@ struct GoalsPage: View {
                 $0.keyResult = body; $0.updateMask = paths; $0.etag = result.etag; $0.requestId = TasksConnection.requestId()
             })
             await load()
-        } catch {
-            self.error = describeError(error)
-        }
-    }
-
-    /// Adds a note, or saves the one being edited (note and evidence only, as the web's GoalProgress does).
-    // feature: goals.progress.edit
-    private func saveProgress(_ result: TasksApi.KeyResult) async {
-        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let link = evidence.trimmingCharacters(in: .whitespaces)
-        saving = true
-        defer { saving = false }
-        do {
-            if let entry = editing {
-                let saved = try await app.api.updateGoalProgress(.with {
-                    $0.goalProgress = .with {
-                        $0.name = entry.name
-                        $0.note = text
-                        $0.evidenceUrl = link
-                    }
-                    $0.updateMask = ["note", "evidence_url"]
-                    $0.etag = entry.etag
-                    $0.requestId = TasksConnection.requestId()
-                })
-                if let index = progress.firstIndex(where: { $0.name == entry.name }) { progress[index] = saved }
-            } else {
-                let saved = try await app.api.createGoalProgress(.with {
-                    $0.requestId = TasksConnection.requestId()
-                    $0.goalProgress = .with {
-                        $0.keyResultId = result.id
-                        $0.note = text
-                        $0.evidenceUrl = link
-                    }
-                })
-                progress.insert(saved, at: 0)
-            }
-            composing = false
-            editing = nil
-            note = ""
-            evidence = ""
         } catch {
             self.error = describeError(error)
         }

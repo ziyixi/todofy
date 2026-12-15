@@ -548,7 +548,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # The Kubernetes API transport's own token is optional: the transport presents the deployment token without it.
         transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
         declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
-        extra_optional = {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY"}
+        extra_optional = {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY", "private_ledger_key"}
         for name, spec in declared.items():
             with self.subTest(secret=name):
                 self.assertEqual(
@@ -623,6 +623,60 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         deploy = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]["release"]
         self.assertNotIn("operation", deploy["with"])  # the default, release, keeps all of them
         self.assertTrue(optional <= set(deploy["secrets"]))
+
+    def test_only_the_last_step_of_a_release_holds_the_ledger_key_and_says_what_it_did(self):
+        """The private repository's ledger (private/ci/ledger.py): only `release` passes or reads the optional write
+        key, only the job's last step holds it, and the step prints a fixed code when there is no key or no
+        document; otherwise it publishes the runner file the entry point wrote, then removes it."""
+        path = ROOT / ".github/workflows/private-release.yml"
+        workflow = workflow_data(path)
+        self.assertEqual(workflow["on"]["workflow_call"]["secrets"]["private_ledger_key"]["required"], "false")
+        steps = workflow["jobs"]["release"]["steps"]
+        step = steps[-1]
+        self.assertEqual(step["name"], "Record the release on the private ledger")
+        self.assertEqual(step["if"], "inputs.operation == 'release'")
+        self.assertEqual(step["env"]["PRIVATE_LEDGER_KEY"], "${{ secrets.private_ledger_key }}")
+        entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
+        self.assertEqual(entry["env"]["PRIVATE_LEDGER_FILE"], step["env"]["PRIVATE_LEDGER_FILE"])
+        self.assertEqual(path.read_text().count("secrets.private_ledger_key"), 1)
+        ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
+        self.assertEqual(
+            ops["private_ledger_key"], "${{ inputs.operation == 'release' && secrets.TODOFY_PRIVATE_LEDGER_KEY || '' }}"
+        )
+        for job in ("observer-access", "services-tunnel-secret"):
+            self.assertNotIn("private_ledger_key", self.deploy[job]["secrets"])
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            calls = temporary / "calls"
+            fake = temporary / "python3"
+            fake.write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\necho PRIVATE_LEDGER_PUBLISHED {"a" * 40}\n')
+            fake.chmod(0o755)
+            document = temporary / "private-ledger.json"
+            for key, content, output in (
+                ("", "{}", "::notice::PRIVATE_LEDGER_UNCONFIGURED\n"),
+                ("synthetic-key", "", "::notice::PRIVATE_LEDGER_NO_DOCUMENT\n"),
+                ("synthetic-key", "{}", f"PRIVATE_LEDGER_PUBLISHED {'a' * 40}\n"),
+            ):
+                with self.subTest(key=bool(key), document=bool(content)):
+                    calls.write_text("")
+                    document.write_text(content)
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        env={
+                            "PRIVATE_LEDGER_FILE": str(document),
+                            "PRIVATE_LEDGER_KEY": key,
+                            "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (0, output))
+                    self.assertFalse(document.exists())
+                    published = key and content
+                    self.assertEqual(
+                        calls.read_text(), f"private/ci/ledger.py publish --file {document}\n" if published else ""
+                    )
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"

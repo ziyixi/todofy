@@ -260,7 +260,8 @@ class Releases(unittest.TestCase):
 class Checks(unittest.TestCase):
     def runs(self, workflow: str, status: str, runs: list[dict]) -> dict[str, object]:
         page = state.RECONCILE_PAGE if workflow == "personal-cloud-reconcile.yml" else state.RUN_PAGE
-        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
+        del status  # the listing is not filtered: the record picks the completed or successful runs itself
+        path = f"{BASE}/actions/workflows/{workflow}/runs?branch=main&per_page={page}"
         return {path: {"workflow_runs": runs}}
 
     def test_main_runs_that_decided(self):
@@ -356,15 +357,15 @@ class Checks(unittest.TestCase):
         self.assertIsNone(found["infra_apply"])
         self.assertEqual((found["infra_auto_apply"]["conclusion"], found["infra_auto_apply"]["source"]), ("failure", B))
         # A workflow that is not on main yet answers 404: no run, not a failed record.
-        path = (
-            f"{BASE}/actions/workflows/infra-auto-apply.yml/runs?branch=main&status=completed&per_page={state.RUN_PAGE}"
-        )
+        path = f"{BASE}/actions/workflows/infra-auto-apply.yml/runs?branch=main&per_page={state.RUN_PAGE}"
         del api.answers[path]
         self.assertIsNone(state.checks(api, REPO)["infra_auto_apply"])
         api.answers[path] = ReleaseError("PROVIDER_HTTP_500")
         with self.assertRaisesRegex(ReleaseError, "500"):
             state.checks(api, REPO)
         self.assertNotIn(f"{BASE}/actions/runs/1/jobs?per_page=100", api.reads)
+        # GitHub's status-filtered run listing lags the runs: no listing asks for one.
+        self.assertEqual([path for path in api.reads if "status=" in path], [])
 
 
 class Publish(unittest.TestCase):

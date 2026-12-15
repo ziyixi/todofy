@@ -76,8 +76,9 @@ every Deploy release reads what to run.
   and its base is the previous green run's commit, so the plans chain. Deploy replays each plan's release selection with
   CI's own functions (`tools/bazel/ci/releases.py`: the changed units, the shared recipe's canary, `Release-All`, and the
   recipe's other users, recorded as `check`) and sets each released unit to that run's commit. Runs are folded oldest
-  first, at most 20 per record. GitHub's run list filtered by status can lag minutes behind a run, so the 10 newest
-  runs are read unfiltered too and kept when they succeeded. A run not after the folded commit is skipped; a plan whose base is not the folded commit
+  first, at most 20 per record. GitHub's run list filtered by status can lag half an hour and more behind a run, so
+  the 10 newest runs are read unfiltered too and kept when they succeeded; every other run list here, and the release
+  checks' (`control.py`, `private_lane.py`), is read unfiltered and picked by its runs' own conclusions. A run not after the folded commit is skipped; a plan whose base is not the folded commit
   or one of its ancestors leaves a gap, and every unit is then set to that run's commit
   (`DEPLOY_DESIRED_CHAIN_RESET`), which can only make a unit look behind, never ahead. A plan that has expired or cannot
   be read stops the record. The first record (or one after a format change) starts from what runs, as of the newest
@@ -96,7 +97,10 @@ every Deploy release reads what to run.
 - **The private application** (`private`) should run the newest folded green commit: the private lane releases from
   main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
-  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it.
+  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it. What each
+  private application runs (release closures, private commits) stays out of this branch: the private repository keeps
+  it on its own `deploy-state` branch, written by Private release after a verified release
+  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's digest from the

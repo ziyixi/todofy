@@ -189,7 +189,8 @@ enum OutcomeMoves {
 }
 
 // ui: plan/cards
-/// A Review card: title, area edge, steps, deadline and readiness; it drags, and its menu moves it between lanes.
+/// A Review card (planning-ui DraggableOutcome): title, area edge, steps, deadline and readiness, then Complete and,
+/// when it can start, Start. It drags between lanes; a click opens its details, where the rest is set.
 struct OutcomeCard: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
@@ -198,7 +199,6 @@ struct OutcomeCard: View {
     let laneTasks: [TaskItem]
     @State private var hover = false
     @State private var dropAbove = false
-    @State private var anchor = KitAnchorBox()
 
     var body: some View {
         let area = PlanLogic.effectiveArea(task, model.byId)
@@ -212,16 +212,18 @@ struct OutcomeCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 meta
             }
-            Button {
-                open(at: Overlays.shared.rect(of: anchor.view))
-            } label: {
-                Image(systemName: "ellipsis")
+            let busy = model.busy.contains(task.id) || app.busyIds.contains(task.id)
+            CompleteButton(task: task, busy: busy, size: 16) {
+                Task { await app.complete(task) }
             }
-            .buttonStyle(.kitIcon(size: 22))
-            .kitAnchor(anchor)
-            .opacity(hover ? 1 : 0)
-            .help("Move or open")
-            .accessibilityLabel("Actions for \(task.title)")
+            // Start marks the task in progress, as the web's card does when it is ready.
+            if PlanLogic.ready(task, today: model.today) {
+                Button("Start") { Task { await model.updatePlanning(task, flags: ["active": true]) } }
+                    .buttonStyle(.kit(.secondary, small: true))
+                    .disabled(busy)
+                    .fixedSize()
+                    .accessibilityLabel("Start: \(task.title)")
+            }
         }
         .padding(.leading, 9)
         .padding(.trailing, 6)
@@ -234,10 +236,12 @@ struct OutcomeCard: View {
             if dropAbove { Capsule().fill(Palette.accent).frame(height: 3).offset(y: -6) }
         }
         .opacity(model.busy.contains(task.id) ? 0.5 : 1)
+        // feature: plan.dependencies
+        // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
+        // loaded task, as on the web.
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(task.id) } }
-        .onRightClick { open(at: Overlays.shared.mouse()) }
         .kitDraggableRow(task.id, radius: 9) {
             HStack(alignment: .top, spacing: 9) {
                 Capsule().fill(AreaChip.color(area)).frame(width: 3).padding(.vertical, 2)
@@ -282,53 +286,6 @@ struct OutcomeCard: View {
         .font(.system(size: 12))
         .foregroundStyle(Palette.muted)
         .lineLimit(2)
-    }
-
-    private func open(at rect: CGRect) {
-        let task = task
-        let app = app
-        // surface: plan.outcome.menu
-        Overlays.shared.show("outcome-\(task.id)", at: rect) {
-            OutcomeMenu(task: task, lane: lane, app: app)
-        }
-    }
-}
-
-/// An outcome card's menu: move between lanes, set its area, waiting, dependencies, details.
-private struct OutcomeMenu: View {
-    @State private var model = PlanningModel.shared
-    let task: TaskItem
-    let lane: String
-    let app: AppModel
-
-    var body: some View {
-        let area = task.area
-        KitMenuPanel(width: 230) {
-            KitMenuCaption(title: "Move to")
-            ForEach([("quarterly", "Quarter", "calendar"), ("monthly", "Month", "calendar.badge.clock"),
-                     ("weekly", "Week", "calendar.day.timeline.left"), ("committed", "Committed", "checkmark.seal")], id: \.0) { stage in
-                KitMenuRow(title: stage.1, icon: stage.2, checked: lane == stage.0) { run { await OutcomeMoves.move(task, to: stage.0) } }
-            }
-            KitMenuRow(title: "Park", icon: "parkingsign.circle", checked: lane == "parked") { run { await OutcomeMoves.move(task, to: "parked") } }
-            KitMenuRow(title: "Not planned", icon: "minus.circle") { run { await model.updatePlanning(task, stage: "none") } }
-            KitMenuDivider()
-            KitMenuCaption(title: "Area")
-            KitMenuRow(title: "Work", swatch: "", checked: area == "work") { run { await model.updatePlanning(task, area: "work") } }
-            KitMenuRow(title: "Personal", checked: area == "personal") { run { await model.updatePlanning(task, area: "personal") } }
-            KitMenuRow(title: "Not set", checked: area != "work" && area != "personal") { run { await model.updatePlanning(task, area: "") } }
-            KitMenuDivider()
-            KitMenuRow(title: "Mark waiting", icon: "hourglass") { run { await model.updatePlanning(task, flags: ["waiting": true]) } }
-            // feature: plan.dependencies
-            // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
-            // loaded task, as on the web.
-            KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") { run { await app.openTask(task.id) } }
-            KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") { run { await app.openTask(task.id) } }
-        }
-    }
-
-    private func run(_ action: @escaping @MainActor () async -> Void) {
-        Overlays.shared.close()
-        Task { await action() }
     }
 }
 
@@ -585,7 +542,6 @@ private struct StepCard: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(step.id) } }
-        .onRightClick { StepMenu.open(step.id, app: app) }
         .help(planned ? "Already planned this week" : "Drag onto a day, or onto another step to move it there")
         // Steps already arranged this week are greyed and stay put.
         .kitDraggableRow(step.id, enabled: !planned && !busy) {
@@ -676,26 +632,6 @@ private struct AddStepRow: View {
         text = ""
         minutes = 30
         open = false
-    }
-}
-
-/// A step's small menu (Plan's Week): its dependencies and details.
-@MainActor
-enum StepMenu {
-    static func open(_ id: String, app: AppModel) {
-        // surface: plan.step.menu
-        Overlays.shared.show("step-\(id)", at: Overlays.shared.mouse()) {
-            KitMenuPanel(width: 200) {
-                KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") {
-                    Overlays.shared.close()
-                    Task { await app.openTask(id) }
-                }
-                KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") {
-                    Overlays.shared.close()
-                    Task { await app.openTask(id) }
-                }
-            }
-        }
     }
 }
 

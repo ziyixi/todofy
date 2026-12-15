@@ -7,12 +7,30 @@
  */
 /* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
    for the same element, and their order decides between them (stylelint no-descending-specificity). */
+/* The page's root keeps the browser's 16 px, so the component kit's rem sizes are its own, the ones the Mac app's
+   kit draws; Tasks' text starts at the body's 14 px. Each --type-<role> is a text role both clients draw at the same
+   size (tasks/parity/fixtures/ui.json `type`, read by ui-spec.test.ts and the Mac app's UiSpecTests). */
 :root {
   font-family: var(--pc-font-sans);
   color: var(--pc-fg);
   background: var(--pc-surface);
-  font-size: 14px;
   line-height: 1.45;
+  --type-page-title: 25px;
+  --type-page-subtitle: 12px;
+  --type-sidebar-item: 15px;
+  --type-sidebar-footer: 13px;
+  --type-sidebar-heading: 12px;
+  --type-sidebar-count: 12px;
+  --type-row-title: 14px;
+  --type-row-meta: 11px;
+  --type-group-heading: 14px;
+  --type-notice: 13px;
+  --type-details-title: 25px;
+  --type-details-title-narrow: 22px;
+  --type-step-title: 20px;
+  --type-details-text: 15px;
+  --type-details-label: 13px;
+  --type-goal-title: 22px;
   --accent: var(--pc-accent);
   --accent-fill: var(--pc-accent);
   --selected: var(--pc-accent-bg);
@@ -76,6 +94,7 @@
 body {
   margin: 0;
   min-width: 360px;
+  font-size: 14px;
 }
 button,
 input,
@@ -170,7 +189,7 @@ kbd {
   gap: 15px;
 }
 h1 {
-  font-size: 25px;
+  font-size: var(--type-page-title);
   font-weight: 700;
   letter-spacing: -0.65px;
   line-height: 1.25;
@@ -178,7 +197,7 @@ h1 {
 }
 .view-subtitle {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-page-subtitle);
   margin-top: 8px;
 }
 .view-tools {
@@ -273,7 +292,7 @@ h1 {
 }
 .task-title {
   line-height: 1.5;
-  font-size: 14px;
+  font-size: var(--type-row-title);
   overflow-wrap: anywhere;
 }
 .task-description {
@@ -291,7 +310,7 @@ h1 {
   column-gap: 10px;
   row-gap: 3px;
   color: var(--subtle);
-  font-size: 11px;
+  font-size: var(--type-row-meta);
   min-height: 1px;
 }
 .task-meta > span {
@@ -412,7 +431,7 @@ h1 {
   height: 24px;
 }
 .task-group-heading {
-  font-size: 14px;
+  font-size: var(--type-group-heading);
   padding: 14px 0 8px;
   display: flex;
   align-items: center;
@@ -553,7 +572,7 @@ h1 {
   gap: 12px;
   align-items: center;
   max-width: calc(100vw - 28px);
-  font-size: 13px;
+  font-size: var(--type-notice);
 }
 .dialog {
   padding: 0;

@@ -33,9 +33,7 @@ RUN = "4242"
 # main's linear history, oldest first; HEAD is the checkout.
 ORDER = ["a" * 40, "b" * 40, "c" * 40, "d" * 40]
 OLD, REVIEWED, GREEN, HEAD = ORDER
-GREEN_PATH = (
-    f"/repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page={private_lane.GREEN_RUNS}"
-)
+GREEN_PATH = f"/repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&per_page={private_lane.GREEN_RUNS}"
 APPLY_PATH = (
     f"/repos/{REPOSITORY}/actions/workflows/infra-apply.yml/runs?branch=main&status=success"
     f"&per_page={infra_auto.APPLY_RUNS}"

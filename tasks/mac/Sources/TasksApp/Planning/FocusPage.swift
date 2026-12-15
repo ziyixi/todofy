@@ -11,7 +11,6 @@ struct FocusPage: View {
     @State private var idle = IdleWatcher.shared
     @State private var date = ""
     @State private var showCompleted = false
-    @State private var addingRecord = false
 
     var body: some View {
         let shown = date.isEmpty ? model.today : date
@@ -55,7 +54,6 @@ struct FocusPage: View {
                         }
                     }
                 }
-                FocusRecords(day: shown, entries: dayEntries, editable: shown <= model.today, adding: $addingRecord)
             }
             .pageColumn(820)
         }
@@ -395,10 +393,18 @@ struct FocusRow: View {
             .contentShape(Rectangle())
             .onTapGesture { Task { await app.openTask(id) } }
             Spacer(minLength: 8)
-            if model.minutes(id) > 0 {
-                Text(TaskDates.minutes(model.minutes(id))).font(.system(size: 12.5)).foregroundStyle(Palette.muted)
-                    .monospacedDigit()
+            // The card's estimate, then its logged time, which opens the day's records (planning-ui CardFooter).
+            HStack(spacing: 5) {
+                Text(model.minutes(id) > 0 ? "Est. \(TaskDates.minutes(model.minutes(id)))" : "Not estimated")
+                    .foregroundStyle(Palette.muted)
+                if day <= model.today {
+                    Text("·").foregroundStyle(Palette.muted)
+                    FocusLogged(taskId: id, day: day, first: first)
+                }
             }
+            .font(.system(size: 12.5))
+            .monospacedDigit()
+            .fixedSize()
             if isToday, !done {
                 Button {
                     Task { await model.timerCommand(.start, taskId: id, target: target) }
@@ -435,139 +441,125 @@ struct FocusRow: View {
 
 // feature: focus.records
 // ui: focus/records
-/// A day's time records (FocusEntries): each with its start, task and duration; add a manual record, change, delete.
-struct FocusRecords: View {
+/// A Focus row's logged time (planning-ui FocusLogged): a quiet button that opens the task's records of the day, to
+/// change, add or delete.
+struct FocusLogged: View {
     @State private var model = PlanningModel.shared
+    let taskId: String
     let day: String
-    let entries: [TasksApi.FocusEntry]
-    let editable: Bool
-    @Binding var adding: Bool
-    @State private var taskId = ""
-    @State private var minutes = 30
-    @State private var editing = ""
-    @State private var editMinutes = 0
+    /// The first row of the day opens its records for a snapshot scene (SurfaceRequest).
+    var first = false
+    @State private var anchor = KitAnchorBox()
 
     var body: some View {
-        let total = entries.reduce(0) { $0 + $1.seconds }
+        let saved = model.entries.filter { $0.day == day && $0.taskId == taskId }.reduce(0) { $0 + $1.seconds }
+        Button(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time") { open() }
+            .buttonStyle(.kitBare)
+            .foregroundStyle(Palette.fg)
+            .kitAnchor(anchor)
+            .opensSurface(first ? "focus.entries" : "", open)
+            .accessibilityLabel("\(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time") (\(model.title(taskId)))")
+    }
+
+    private func open() {
+        let overlays = Overlays.shared
+        let taskId = taskId
+        let day = day
+        let title = "Time records · \(model.title(taskId))"
+        // surface: focus.entries
+        overlays.show("records-\(taskId)-\(day)", at: overlays.rect(of: anchor.view)) {
+            FocusRecordsPanel(taskId: taskId, day: day).auditSurface("focus.entries", title: title)
+        }
+    }
+}
+
+/// The task's records of the day (planning-ui FocusEntries' popover): its title, each record's start and minutes with
+/// Delete, then the day's total and Add time.
+struct FocusRecordsPanel: View {
+    @State private var model = PlanningModel.shared
+    let taskId: String
+    let day: String
+    @State private var adding = false
+    @State private var addMinutes = 15
+
+    var body: some View {
+        let records = model.entries.filter { $0.day == day && $0.taskId == taskId }
+        let total = records.reduce(0) { $0 + $1.seconds }
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Time records").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.fg)
-                if total > 0 { Text(TaskDates.minutes(max(1, total / 60))).font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
-                Spacer()
-                if editable {
-                    Button {
-                        adding.toggle()
-                    } label: {
-                        Label("Add record", systemImage: "plus")
+            HStack(spacing: 8) {
+                Text("Time records · \(model.title(taskId))")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                Button { Overlays.shared.close() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.kitIcon(size: 24))
+                    .accessibilityLabel("Close")
+            }
+            .padding(.bottom, 6)
+            if records.isEmpty {
+                Text("No time recorded.").font(.system(size: 13)).foregroundStyle(Palette.muted)
+            }
+            ForEach(records, id: \.name) { entry in RecordRow(entry: entry) }
+            Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8)
+            HStack(spacing: 8) {
+                Text("Total \(TaskDates.minutes(total / 60))").font(.system(size: 13)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 4)
+                if adding {
+                    KitNumberField(value: $addMinutes, width: 56, range: 1...1440, suffix: "min").auditLabel("Add time")
+                    Button("Add") {
+                        let minutes = addMinutes
+                        Task { await model.addEntry(taskId: taskId, day: day, seconds: minutes * 60) }
+                        adding = false
+                    }
+                    .buttonStyle(.kit(.secondary, small: true))
+                } else {
+                    Button { adding = true } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus").font(.system(size: 10.5, weight: .semibold))
+                            Text("Add time")
+                        }
                     }
                     .buttonStyle(.kitLink)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            Rectangle().fill(Palette.line).frame(height: 1)
-            if adding { addRow }
-            if entries.isEmpty, !adding {
-                Text("No time recorded.").font(.system(size: 13)).foregroundStyle(Palette.muted)
-                    .padding(.horizontal, 8).padding(.vertical, 14)
-            }
-            ForEach(entries, id: \.name) { entry in
-                RecordRow(entry: entry, editable: editable, editing: $editing, editMinutes: $editMinutes)
-            }
+            .frame(minHeight: 34)
+            .padding(.top, 8)
         }
-        .padding(.top, 8)
-    }
-
-    private var addRow: some View {
-        let steps = model.tasks.filter { model.schedulable($0) && !$0.completed }
-        return HStack(spacing: 8) {
-            KitSelect(selection: $taskId, options: steps.map { KitOption(value: $0.id, title: $0.title) },
-                      placeholder: "Choose a step", width: 300)
-            KitNumberField(value: $minutes, width: 52, range: 1...1440, suffix: "min")
-            Spacer()
-            Button("Cancel") { adding = false }.buttonStyle(.kit(.quiet, small: true))
-            Button("Add") {
-                Task { await model.addEntry(taskId: taskId, day: day, seconds: max(1, minutes) * 60) }
-                adding = false
-            }
-            .buttonStyle(.kit(.primary, small: true))
-            .disabled(taskId.isEmpty)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 4) }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+        .frame(width: 300)
+        .glass()
     }
 }
 
-/// One time record: when it started (or how it was made), the task, the time; change or delete it.
+/// One record: its start (a timer's) or —, its minutes, which save on Return or leaving the field, and Delete.
 private struct RecordRow: View {
     @State private var model = PlanningModel.shared
     let entry: TasksApi.FocusEntry
-    let editable: Bool
-    @Binding var editing: String
-    @Binding var editMinutes: Int
-    @State private var hover = false
+    @State private var minutes: Int
+
+    init(entry: TasksApi.FocusEntry) {
+        self.entry = entry
+        _minutes = State(initialValue: max(1, entry.seconds / 60))
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                if let start = entry.startTime {
-                    Text(start.formatted(date: .omitted, time: .shortened))
-                } else {
-                    Label(entry.source == .timer ? "Timer" : "Manual", systemImage: entry.source == .timer ? "timer" : "pencil")
-                }
+        let time = entry.source == .timer ? entry.startTime?.formatted(date: .omitted, time: .shortened) : nil
+        HStack(spacing: 6) {
+            Text(time ?? "—").font(.system(size: 13)).foregroundStyle(Palette.muted).monospacedDigit()
+                .frame(width: 40, alignment: .leading)
+            KitNumberField(value: $minutes, width: 56, range: 1...1440, suffix: "min") { value in
+                guard value * 60 != entry.seconds else { return }
+                Task { await model.updateEntry(entry, seconds: value * 60) }
             }
-            .font(.system(size: 12.5)).foregroundStyle(Palette.muted).monospacedDigit()
-            .frame(width: 78, alignment: .leading)
-            Text(model.title(entry.taskId)).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
-            Spacer(minLength: 8)
-            if editing == entry.name {
-                KitNumberField(value: $editMinutes, width: 52, range: 1...1440, suffix: "min")
-                Button("Cancel") { editing = "" }.buttonStyle(.kit(.quiet, small: true))
-                Button("Save") {
-                    Task { await model.updateEntry(entry, seconds: max(1, editMinutes) * 60) }
-                    editing = ""
-                }
-                .buttonStyle(.kit(.primary, small: true))
-            } else {
-                Text(Clock.duration(entry.seconds)).font(.system(size: 13.5, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(Palette.fg)
-                if editable {
-                    HStack(spacing: 0) {
-                        Button {
-                            editing = entry.name
-                            editMinutes = max(1, entry.seconds / 60)
-                        } label: {
-                            Image(systemName: "pencil")
-                        }
-                        .buttonStyle(.kitIcon(size: 26))
-                        .help("Change time")
-                        .accessibilityLabel("Change time")
-                        Button {
-                            Task { await model.deleteEntry(entry) }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.kitIcon(size: 26))
-                        .help("Delete record")
-                        .accessibilityLabel("Delete record")
-                    }
-                    .opacity(hover ? 1 : 0.45)
-                }
-            }
+            .auditLabel(time.map { "Minutes, \($0)" } ?? "Minutes, added")
+            Spacer(minLength: 4)
+            Button { Task { await model.deleteEntry(entry) } } label: { Image(systemName: "xmark") }
+                .buttonStyle(.kitIcon(size: 24))
+                .accessibilityLabel("Delete record")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 9).fill(hover ? Palette.hover : Color.clear))
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 4) }
-        // A click anywhere on an editable record changes its time, as its pencil does.
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard editable, editing != entry.name else { return }
-            editing = entry.name
-            editMinutes = max(1, entry.seconds / 60)
-        }
-        .onHover { hover = $0 }
+        .padding(.vertical, 4)
     }
 }
 

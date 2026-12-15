@@ -15,7 +15,7 @@ struct PropertyRow<Value: View>: View {
                 Image(systemName: icon).font(.system(size: 12)).frame(width: 15)
                 Text(label).lineLimit(1)
             }
-            .font(.system(size: 13))
+            .font(.type(.detailsLabel))
             .foregroundStyle(Palette.subtle)
             .opacity(off ? 0.5 : 1)
             .frame(width: 112, alignment: .leading)
@@ -49,7 +49,7 @@ struct SideProperty<Value: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Palette.muted)
+            Text(label).font(.type(.detailsLabel)).foregroundStyle(Palette.muted)
             value()
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                 .auditLabel(label)
@@ -94,23 +94,28 @@ struct ProjectSectionPicker: View {
     /// The borderless value of a property row; otherwise a field.
     var plain = false
 
-    var body: some View {
-        var choices = ProjectChoices.list(model.catalog, current: projectId)
+    /// Inbox, then each open project with its sections; the task's own place when it is not among them.
+    static func options(_ catalog: Catalog, projectId: String, sectionId: String) -> [KitOption<String>] {
+        var choices = ProjectChoices.list(catalog, current: projectId)
         if !choices.contains(where: { $0.projectId == projectId && $0.sectionId == sectionId }) {
             choices.append(ProjectChoice(projectId: projectId, sectionId: sectionId, title: "Current project", icon: "folder"))
         }
-        return KitSelect(selection: Binding(
+        return choices.map { choice in
+            KitOption(value: choice.id, title: choice.title, icon: choice.icon,
+                      iconColor: choice.iconColor, swatch: choice.swatch,
+                      indent: choice.indent, detail: "")
+        }
+    }
+
+    var body: some View {
+        KitSelect(selection: Binding(
             get: { "\(projectId)|\(sectionId)" },
             set: { value in
                 let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                 projectId = parts.first ?? ""
                 sectionId = parts.count > 1 ? parts[1] : ""
             }
-        ), options: choices.map { choice in
-            KitOption(value: choice.id, title: choice.title, icon: choice.icon,
-                      iconColor: choice.iconColor, swatch: choice.swatch,
-                      indent: choice.indent, detail: "")
-        }, plain: plain, width: 260, column: column)
+        ), options: Self.options(model.catalog, projectId: projectId, sectionId: sectionId), plain: plain, width: 260, column: column)
     }
 }
 
@@ -192,7 +197,7 @@ struct LabelsField: View {
                     Spacer(minLength: 4)
                     PropertyChevron()
                 }
-                .font(.system(size: 15))
+                .font(.type(.detailsText))
                 .foregroundStyle(Palette.fg2)
                 .padding(.horizontal, 7)
                 .frame(minHeight: 34)

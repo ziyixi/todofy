@@ -57,7 +57,7 @@ struct DateField: View {
                     Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
                 }
             }
-            .font(.system(size: column ? 15 : 13))
+            .font(.type(column ? .detailsText : .kitS))
             .foregroundStyle(date.isEmpty ? Palette.fg2 : color)
             .padding(.horizontal, column ? 7 : 8)
             .frame(minHeight: column ? 34 : 28)

@@ -342,8 +342,13 @@ def _run(run: dict) -> dict:
 
 
 def _runs(api: Reader, repository: str, workflow: str, status: str, page: int = RUN_PAGE) -> list[dict]:
-    path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&status={status}&per_page={page}"
-    return read_list(api, path, "workflow_runs")
+    """The completed (`status` completed) or successful (success) runs among a workflow's `page` newest on main. The
+    listing is not filtered by status: GitHub's status-filtered listing can lag the runs by half an hour and more."""
+    path = f"/repos/{repository}/actions/workflows/{workflow}/runs?branch=main&per_page={page}"
+    runs = read_list(api, path, "workflow_runs")
+    if status == "success":
+        return [run for run in runs if run.get("conclusion") == "success"]
+    return [run for run in runs if run.get("conclusion") is not None]
 
 
 def deploy_jobs(api: Reader, repository: str, run: dict, known: set[str]) -> dict[str, str]:

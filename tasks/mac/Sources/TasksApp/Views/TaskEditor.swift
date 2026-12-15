@@ -311,7 +311,7 @@ struct TaskEditorSheet: View {
             }
             VStack(alignment: .leading, spacing: form.isStep ? 10 : 8) {
                 PasteAwareTitleField(text: $form.draft.title, enabled: current == nil,
-                                     font: .system(size: twoColumns ? 24 : 20, weight: .bold)) { lines in
+                                     font: .type(form.isStep ? .stepTitle : (twoColumns ? .detailsTitle : .detailsTitleNarrow), weight: .bold)) { lines in
                     if lines.count > PastedTasks.max {
                         error = "Paste at most \(PastedTasks.max) lines at once."
                     } else {
@@ -330,7 +330,7 @@ struct TaskEditorSheet: View {
         if editingDescription {
             VStack(alignment: .leading, spacing: 6) {
                 KitTextField(prompt: "Description (Markdown)", text: $form.draft.description, axis: .vertical, lines: 3...14,
-                             font: .system(size: 13.5), autofocus: current != nil)
+                             font: .type(.detailsText), autofocus: current != nil)
                 if current != nil {
                     Button("Done") { editingDescription = false }.buttonStyle(.kitLink)
                 }
@@ -341,7 +341,7 @@ struct TaskEditorSheet: View {
                     // A double-click on the text opens the editor, as Edit description does; a click still follows a
                     // link or selects.
                     // ui: task.details/description
-                    MarkdownText(text: form.draft.description, size: twoColumns && !form.isStep ? 14.5 : 13.5)
+                    MarkdownText(text: form.draft.description, size: CGFloat(TypeRole.detailsText.size))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onDoubleClick { editingDescription = true }
                         .help("Double-click to edit")
@@ -665,7 +665,7 @@ struct TaskChildrenSection: View {
                 let done = items.filter(\.completed).count
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 10) {
-                        Text(kind == "step" ? "Steps" : "Subtasks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                        Text(kind == "step" ? "Steps" : "Subtasks").font(.type(.detailsText, weight: .semibold)).foregroundStyle(Palette.fg)
                         if items.isEmpty {
                             Text("None").font(.system(size: 12)).foregroundStyle(Palette.subtle)
                         } else {
@@ -867,7 +867,7 @@ private struct ChildRow: View {
             CompleteButton(task: child, busy: busy, size: 18, action: complete)
             Button(action: open) {
                 Text(child.title)
-                    .font(.system(size: 15))
+                    .font(.type(.detailsText))
                     .lineLimit(2)
                     .strikethrough(child.completed, color: Palette.tick)
                     .foregroundStyle(child.completed ? Palette.tick : Palette.fg)
@@ -894,7 +894,7 @@ private struct ChildRow: View {
         .kitDraggableRow(child.id, radius: 6, enabled: !busy) {
             HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
-                Text(child.title).font(.system(size: 15)).foregroundStyle(Palette.fg).lineLimit(1)
+                Text(child.title).font(.type(.detailsText)).foregroundStyle(Palette.fg).lineLimit(1)
                 Spacer(minLength: 6)
                 if child.durationMinutes > 0 {
                     Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
