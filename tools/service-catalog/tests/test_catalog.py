@@ -1269,7 +1269,7 @@ guard = false
         ):
             with self.subTest(test=test), self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
                 catalog.load_catalog(self.operations_fixture(self.OPERATION, test))
-        # A Python Worker's pytest module is its own test too.
+        # A Python service's pytest module is its own test too.
         python = 'operations_test = "demo/tests/test_ops_catalog.py"\n'
         self.assertEqual(
             [op["id"] for op in catalog.load_catalog(self.operations_fixture(self.OPERATION, python)).operations],

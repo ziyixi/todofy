@@ -1,7 +1,7 @@
 # Browser checks
 
-The toolchains provide official Playwright 1.63.0 browser archives with SHA-256 pins for macOS arm64 and Linux amd64:
-Chromium headless shell revision 1243 (Chrome 153.0.8010.12), and WebKit revision 2359 (26.6). Repository definitions
+The toolchains provide official Playwright 1.66.0 browser archives with SHA-256 pins for macOS arm64 and Linux amd64:
+Chromium headless shell revision 1259 (Chrome 160.0.8195.19), and WebKit revision 2405 (27.2). Repository definitions
 record the platform URLs and hashes. A Playwright update must update and validate the matching browser inputs.
 Tests select their own declared registry before importing Playwright; no test downloads a browser or uses an owner's
 normal browser cache/profile.

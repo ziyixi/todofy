@@ -52,13 +52,23 @@ func encodeKeyPair(priv hpke.PrivateKey) (pubPEM, privPEM []byte, fingerprint st
 	if err != nil {
 		return nil, nil, "", err
 	}
+	pubPEM, fingerprint, err = PublicKeyPEM(priv)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	privPEM = pem.EncodeToMemory(&pem.Block{Type: PrivateKeyPEMType, Bytes: privBytes})
+	return pubPEM, privPEM, fingerprint, nil
+}
+
+// PublicKeyPEM derives the PEM-encoded public key of priv and its lowercase SHA-256 fingerprint, the same one
+// ParsePublicKey returns for that PEM.
+func PublicKeyPEM(priv hpke.PrivateKey) (pubPEM []byte, fingerprint string, err error) {
 	pubBytes := priv.PublicKey().Bytes()
 	if len(pubBytes) != PublicKeyByteLen {
-		return nil, nil, "", fmt.Errorf("unexpected public key length %d", len(pubBytes))
+		return nil, "", fmt.Errorf("unexpected public key length %d", len(pubBytes))
 	}
 	pubPEM = pem.EncodeToMemory(&pem.Block{Type: PublicKeyPEMType, Bytes: pubBytes})
-	privPEM = pem.EncodeToMemory(&pem.Block{Type: PrivateKeyPEMType, Bytes: privBytes})
-	return pubPEM, privPEM, fingerprintBytes(pubBytes), nil
+	return pubPEM, fingerprintBytes(pubBytes), nil
 }
 
 func decodeStrictPEM(data []byte, expectedType string) ([]byte, error) {

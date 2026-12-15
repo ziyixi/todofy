@@ -1530,7 +1530,8 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     require_apply_context(env)  # before the values, the token or a request: a local slip does nothing at all
     from platform_export import recipient_problem
 
-    problem = recipient_problem(env)  # a handoff to an unexpected recipient refuses before anything is written
+    # A handoff that names no expected recipient fingerprint, or another recipient, refuses before anything is written.
+    problem = recipient_problem(env)
     if problem:
         raise Refused(problem)
     values = read_values_argument(args.var_file, env)
