@@ -9,7 +9,10 @@ nobody is working on it:
   days old (a branch made from `main` a moment ago is someone's new work, not a leftover);
 - `closed_pull_request`: a `claude/` or `renovate/` branch whose pull request closed unmerged at least seven days ago
   with the branch's current commit. GitHub keeps that commit as the pull request's head, so the pull request page can
-  restore the branch.
+  restore the branch;
+- `in_merged_pull_request`: another branch's pull request merged at least a day ago with every commit of it (its
+  current commit is an ancestor of that pull request's head), as when work went on in a new branch and was
+  squash-merged from there. The pull request search names the candidates and a comparison proves each one.
 
 It never deletes the default branch, a kept name, a protected branch, a branch with an open pull request, or any
 other branch with commits of its own: those are listed as kept with their reason. Without BRANCH_CLEANUP_APPLY=true
@@ -59,6 +62,7 @@ class Pull:
     head_sha: str
     merged_at: datetime | None
     closed_at: datetime | None
+    number: int = 0
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,7 @@ def read_pulls(send: Send, repository: str) -> dict[str, list[Pull]]:
             head_sha=str(head.get("sha")),
             merged_at=parse_time(item.get("merged_at")),
             closed_at=parse_time(item.get("closed_at")),
+            number=int(item.get("number") or 0),
         )
         found.setdefault(str(head.get("ref")), []).append(pull)
     return found
@@ -166,9 +171,12 @@ def decide(
     default: str,
     contained: Callable[[Branch], tuple[bool, datetime | None]],
     now: datetime,
+    *,
+    absorbed: Callable[[Branch], datetime | None] | None = None,
 ) -> tuple[str, str]:
     """(DELETE or KEEP, reason) for one branch; `contained` says whether the default branch holds all of it and when
-    its newest commit was made, and is asked only when nothing else decides."""
+    its newest commit was made, and is asked only when nothing else decides; `absorbed` says when a merged pull request
+    of another branch took all of it, and is asked only when the default branch does not hold it."""
     if branch.name == default or branch.name in KEPT_NAMES:
         return KEEP, "kept_name"
     if branch.protected:
@@ -177,9 +185,45 @@ def decide(
     if decided is not None:
         return decided
     held, committed = contained(branch)
-    if held and committed is not None and now - committed >= CONTAINED_AGE:
-        return DELETE, "in_default_branch"
-    return KEEP, "recent_branch" if held else "unmerged_work"
+    if held:
+        return (
+            (DELETE, "in_default_branch") if committed and now - committed >= CONTAINED_AGE else (KEEP, "recent_branch")
+        )
+    merged_at = absorbed(branch) if absorbed else None
+    if merged_at is None:
+        return KEEP, "unmerged_work"
+    return (DELETE, "in_merged_pull_request") if now - merged_at >= MERGED_AGE else (KEEP, "recent_pull_request")
+
+
+def absorption(send: Send, repository: str, pulls: dict[str, list[Pull]]) -> Callable[[Branch], datetime | None]:
+    """When the newest merged pull request holding every commit of a branch merged, or None. The search finds pull
+    requests that contain the branch's current commit; only one whose head has that commit as an ancestor counts."""
+    merged = {pull.number: pull for found in pulls.values() for pull in found if pull.merged_at and pull.number}
+
+    def absorbed(branch: Branch) -> datetime | None:
+        query = urllib.parse.quote(f"{branch.sha} repo:{repository} is:pr is:merged", safe=":/")
+        try:
+            found = send("GET", f"/search/issues?q={query}&per_page=10")
+        except ApiError:
+            return None  # the search is best effort: without it the branch is kept
+        times = []
+        for item in (found or {}).get("items") or []:
+            pull = merged.get(int(item.get("number") or 0))
+            if pull is not None and pull.merged_at is not None and holds(send, repository, branch.sha, pull.head_sha):
+                times.append(pull.merged_at)
+        return max(times, default=None)
+
+    return absorbed
+
+
+def holds(send: Send, repository: str, ancestor: str, head: str) -> bool:
+    try:
+        compare = send("GET", f"/repos/{repository}/compare/{ancestor}...{head}")
+    except ApiError as error:
+        if str(error) == "github_status_404":
+            return False
+        raise
+    return isinstance(compare, dict) and compare.get("status") in {"ahead", "identical"}
 
 
 def containment(send: Send, repository: str, default: str) -> Callable[[Branch], tuple[bool, datetime | None]]:
@@ -208,8 +252,9 @@ def plan(send: Send, repository: str, now: datetime) -> list[tuple[Branch, str, 
         raise ApiError("github_invalid")
     pulls = read_pulls(send, repository)
     contained = containment(send, repository, default)
+    absorbed = absorption(send, repository, pulls)
     return [
-        (branch, *decide(branch, pulls.get(branch.name, ()), default, contained, now))
+        (branch, *decide(branch, pulls.get(branch.name, ()), default, contained, now, absorbed=absorbed))
         for branch in sorted(read_branches(send, repository), key=lambda branch: branch.name)
     ]
 

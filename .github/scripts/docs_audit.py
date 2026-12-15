@@ -11,8 +11,8 @@ only test*.py, so it never loads this module. The cases moved here from the audi
 - PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown. The scan and
   shown() live in private_name_scan.py, which contracts/private-name-v1's cases test.
 - RuleCitations: AGENTS.md cites every rule of tools/rules/rules.toml and only those (test_rules_registry).
-- DocLinks, AgentIndex: rule DOCS (doc_links.py): living Markdown's links, anchors and code fences, and the root
-  AGENTS.md index of every agent's instructions with a CLAUDE.md beside each AGENTS.md.
+- DocLinks, AgentIndex: rule DOCS (doc_links.py): living Markdown's links, anchors, code fences and repository paths
+  written as code, and the root AGENTS.md index of every agent's instructions with a CLAUDE.md beside each AGENTS.md.
 
 A privacy finding names its file, line and rule only, never the text that matched, because CI logs are public.
 Every failure message passes its paths (and any document text it shows) through shown(), so a file named after the
@@ -26,7 +26,16 @@ import re
 import unittest
 from collections.abc import Callable, Iterable
 
-from doc_links import CLAUDE_TEXT, agent_index_problems, anchors, fence_problems, link_problems, markdown_problems
+from doc_links import (
+    CLAUDE_TEXT,
+    agent_index_problems,
+    anchors,
+    fence_problems,
+    git_ignored,
+    link_problems,
+    markdown_problems,
+    path_problems,
+)
 from private_name_scan import PRIVATE_NAME_RULES, PRIVATE_SUBSTRING, PRIVATE_TERM, shown
 from private_name_scan import findings as scan
 from test_doc_references import REPO, stale_references, tracked_files
@@ -153,7 +162,7 @@ class DocLinks(unittest.TestCase):
     def test_every_living_document_links_to_what_exists(self) -> None:
         files = tracked_files()
         self.assertEqual(missing(["AGENTS.md", "docs/README.md"], files), [])
-        problems = markdown_problems(files, read_file)
+        problems = markdown_problems(files, read_file, ignored=git_ignored(REPO))
         self.assertFalse(problems, "\n".join(problems))
 
     def test_a_link_must_name_a_file_and_a_heading_it_has(self) -> None:
@@ -176,6 +185,51 @@ class DocLinks(unittest.TestCase):
                 "docs/b.md:7: the link ../../outside.md names no file or directory of the repository",
                 "docs/b.md:8: the link missing.md names no file or directory of the repository",
             ],
+        )
+
+    def test_a_path_written_as_code_must_name_what_is_tracked(self) -> None:
+        known = {"tools", "tools/rules", "tools/rules/rules.toml", "docs", "docs/a.md", "app", "app/worker", "app/w.ts"}
+        text = (
+            "`tools/rules/rules.toml` `tools/rules/` `tools/rules/rules.toml:12` `docs/a.md#L3` `worker/w.ts`\n"
+            "`tools/gone.py` `docs/old.md:4` `tools/rules/gone/`\n"
+            "`tools/*.py` `handoff/<slug>.md` `python3 tools/gone.py` `other/gone.md` `w.ts` `private/x.md`\n"
+            "`tools/../docs/gone.md` `docs/ignored.env` ``tools/gone.md``\n"
+            "\n"
+            "At `4ed50919`, the record was\n"
+            "`docs/gone.md`.\n"
+            "```sh\ncat tools/gone.md `tools/gone.md`\n```\n"
+            "`docs/x/gone.md`\n"
+        )
+        tops = {"tools", "docs", "app", "handoff", "other", "private"}
+
+        def problems(document: str) -> list[str]:
+            return path_problems(document, text, known.__contains__, tops, lambda path: path.endswith(".env"))
+
+        self.assertEqual(
+            problems("app/README.md"),
+            [
+                "app/README.md:2: `tools/gone.py` names no file or directory of the repository",
+                "app/README.md:2: `docs/old.md:4` names no file or directory of the repository",
+                "app/README.md:2: `tools/rules/gone/` names no file or directory of the repository",
+                "app/README.md:3: `other/gone.md` names no file or directory of the repository",
+                "app/README.md:11: `docs/x/gone.md` names no file or directory of the repository",
+            ],
+        )
+        # A path from the document's own directory or one above it counts.
+        known.add("app/docs/x/gone.md")
+        found = problems("app/docs/README.md")
+        self.assertEqual(
+            found[-1], "app/docs/README.md:3: `other/gone.md` names no file or directory of the repository"
+        )
+        # The records of the past and the branches' working notes are not checked.
+        self.assertEqual(problems("docs/history.md"), [])
+        self.assertEqual(problems("handoff/some-branch.md"), [])
+        # Nor is a mounted checkout's Markdown, whose documents name the parent's files.
+        texts = {"docs/b.md": "`tools/gone.py`\n"}
+        self.assertEqual(markdown_problems(["docs/b.md", "tools/x.py"], texts.__getitem__, mounted=True), [])
+        self.assertEqual(
+            markdown_problems(["docs/b.md", "tools/x.py"], texts.__getitem__),
+            ["docs/b.md:1: `tools/gone.py` names no file or directory of the repository"],
         )
 
     def test_anchors_follow_github(self) -> None:
