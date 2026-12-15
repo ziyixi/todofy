@@ -67,7 +67,9 @@ test('native mail creates no task until requested, replays a lost reply and dele
   });
   await page.goto('/#/mail');
   const first = page.locator('.native-mail-item').filter({ hasText: title });
-  await expect(first.getByRole('button', { name: 'Create task', exact: true })).toBeVisible();
+  // A closed row offers quick Create task and Delete in place of its day; the full actions are in the opened card.
+  await expect(first.getByRole('button', { name: `Create task from ${title}`, exact: true })).toBeAttached();
+  await expect(first.getByRole('button', { name: 'Create task', exact: true })).toHaveCount(0);
   expect(await search(request, title)).toEqual([]);
   await first.getByRole('button', { name: /^Synthetic native mail without a task/ }).click();
   await expect(first).toContainText('The full synthetic email summary.');
@@ -140,6 +142,7 @@ test('a definite mail conflict permits a fresh request after refresh, with the s
   await page.getByRole('option', { name: 'P2', exact: true }).click();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(settings).not.toBeVisible();
+  await page.getByRole('button', { name: /^Synthetic conflicting email/u }).click();
   const shortcut = page.getByRole('button', {
     name: `${labelTitle} · P2`,
     exact: true,

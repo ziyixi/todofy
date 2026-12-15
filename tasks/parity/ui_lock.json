@@ -11,7 +11,7 @@
 
   "lists": {"web": "dc8a17e1d603173c", "mac": "3de151bae52bf2fe", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"},
 
-  "mail": {"web": "3cdf94fe2dcb4660", "mac": "3699b6cf04684fed"},
+  "mail": {"web": "eac5996e2b1ddf9e", "mac": "f74c2121550c741c"},
 
   "plan": {"web": "5c38281732697bc0", "mac": "bba416cd7659cf2d", "one_sided": "mac: Mac catches up with the web: a step reorders within its day on the week calendar (web already passes before_task_id)"},
 

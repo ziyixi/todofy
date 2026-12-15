@@ -902,9 +902,12 @@ js_library(
     name = "src__components__MailRow",
     srcs = [":components/MailRow.tsx"],
     deps = [
+        ":src__ui-spec",
         "//proto/tasks/ui/v1:ts",
         "//proto/todofy/mail/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
     ],
 )
 

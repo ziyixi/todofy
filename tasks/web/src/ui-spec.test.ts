@@ -14,6 +14,7 @@ import {
   TASK_MENU_ITEMS,
   UNDO_MS,
   dateTone,
+  mailReceivedLabel,
   minutesLabel,
 } from './ui-spec';
 
@@ -27,6 +28,7 @@ interface UiFixture {
   dateTones: { today: string; cases: { date: string; completed: boolean; row: string; field: string }[] };
   clock: { cases: { datetime: string; zone: string; expect: string }[] };
   minutes: { cases: { minutes: number; expect: string }[] };
+  mailReceived: { now: string; zone: string; cases: { received: string; expect: string }[] };
 }
 const ui = JSON.parse(readFileSync(join(import.meta.dirname, '../../parity/fixtures/ui.json'), 'utf8')) as UiFixture;
 
@@ -63,4 +65,12 @@ it('colours dates and writes times as the fixture says', () => {
     expect(scheduledTime(item.datetime, item.zone), item.datetime).toBe(item.expect);
   }
   for (const item of ui.minutes.cases) expect(minutesLabel(item.minutes), String(item.minutes)).toBe(item.expect);
+});
+
+it('writes when a mail came as the fixture says', () => {
+  const { now, zone, cases } = ui.mailReceived;
+  for (const item of cases) {
+    const seconds = Date.parse(item.received) / 1000;
+    expect(mailReceivedLabel(seconds, new Date(now), zone), item.received).toBe(item.expect);
+  }
 });

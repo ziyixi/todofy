@@ -62,4 +62,16 @@ final class UiSpecTests: XCTestCase {
             XCTAssertEqual(TaskDates.minutes(try XCTUnwrap(item["minutes"] as? Int)), item["expect"] as? String)
         }
     }
+
+    func testMailReceived() throws {
+        let ui = try fixture()
+        let mail = try XCTUnwrap(ui["mailReceived"] as? [String: Any])
+        let parse = ISO8601DateFormatter()
+        let now = try XCTUnwrap(parse.date(from: try XCTUnwrap(mail["now"] as? String)))
+        let zone = try XCTUnwrap(TimeZone(identifier: try XCTUnwrap(mail["zone"] as? String)))
+        for item in try XCTUnwrap(mail["cases"] as? [[String: Any]]) {
+            let received = try XCTUnwrap(parse.date(from: try XCTUnwrap(item["received"] as? String)))
+            XCTAssertEqual(UiSpec.mailReceived(received, now: now, zone: zone), item["expect"] as? String)
+        }
+    }
 }

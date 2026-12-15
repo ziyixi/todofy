@@ -51,4 +51,23 @@ public enum UiSpec {
         if date == TaskDates.shift(today, days: 1) { return .tomorrow }
         return place == .row ? .quiet : .later
     }
+
+    // ui: mail/row
+    /// When a mail came, as both clients write it on its row (the web's mailReceivedLabel): today its time on 24
+    /// hours, this year its day (Dec 13), older its day and year (Dec 31, 2025), all in `zone`.
+    public static func mailReceived(_ time: Date, now: Date, zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = zone
+        if calendar.isDate(time, inSameDayAs: now) {
+            format.dateFormat = "HH:mm"
+        } else if calendar.component(.year, from: time) == calendar.component(.year, from: now) {
+            format.dateFormat = "MMM d"
+        } else {
+            format.dateFormat = "MMM d, yyyy"
+        }
+        return format.string(from: time)
+    }
 }

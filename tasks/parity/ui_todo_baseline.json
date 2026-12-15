@@ -5,8 +5,6 @@
   "goals/support:web",
   "goals/year:web",
   "gtd/metrics:web",
-  "mail/open:web",
-  "mail/row:web",
   "plan/bets:web",
   "plan/cards:web",
   "plan/toolbar:web",

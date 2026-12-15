@@ -107,3 +107,21 @@ export function minutesLabel(minutes: number): string {
   const rest = minutes % 60;
   return rest ? `${String(hours)}h ${String(rest)}m` : `${String(hours)}h`;
 }
+
+// ui: mail/row
+/**
+ * When a mail came, as both clients write it on its row (Mac UiSpec.mailReceived): today its time on 24 hours, this
+ * year its day (Dec 13), older its day and year (Dec 31, 2025), all in `timeZone` (the browser's when omitted).
+ */
+export function mailReceivedLabel(seconds: number, now: Date, timeZone?: string): string {
+  const time = new Date(seconds * 1000);
+  const day = (date: Date) => date.toLocaleDateString('en-CA', { timeZone });
+  if (day(time) === day(now))
+    return time.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
+  return time.toLocaleDateString('en', {
+    month: 'short',
+    day: 'numeric',
+    year: day(time).slice(0, 4) === day(now).slice(0, 4) ? undefined : 'numeric',
+    timeZone,
+  });
+}

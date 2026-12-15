@@ -275,12 +275,7 @@ struct MailPage: View {
     }
 
     static func received(_ time: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(time) { return time.formatted(date: .omitted, time: .shortened) }
-        if calendar.component(.year, from: time) == calendar.component(.year, from: Date()) {
-            return time.formatted(.dateTime.month(.abbreviated).day())
-        }
-        return time.formatted(date: .abbreviated, time: .omitted)
+        UiSpec.mailReceived(time, now: Date(), zone: .current)
     }
 
     // MARK: Actions

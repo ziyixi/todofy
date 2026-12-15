@@ -410,15 +410,11 @@ mac = ["tasks/mac/Sources/TasksApp/Planning/MailPage.swift"]
 
 [[screen.element]]
 id = "row"
-title = "A summary row: envelope icon, title, brief, and the day only"
-todo = "web"
-why = "web rows show the time too and carry Create task and Delete on every row"
+title = "A summary row: envelope or check tile, title, brief, received time (fixture mailReceived); quick Create task and Delete take the time's place on hover"
 
 [[screen.element]]
 id = "open"
-title = "An opened mail as a card; Create task and Delete only there"
-todo = "web"
-why = "the web opens the mail under its row with the buttons still on the row"
+title = "An opened mail as a card: summary, Make it a task with one button per category, Delete"
 
 [[screen.element]]
 id = "categories"
