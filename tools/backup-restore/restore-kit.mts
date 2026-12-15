@@ -2,8 +2,9 @@
  * The steps that the apps' owner-run backup tools (`<app>/tools/backup-restore.ts`) take in the same way: reading
  * options, running the app's own wrangler against R2 or a restore target's D1, keeping downloads and outputs owner-only
  * and outside the repository, choosing the backup to fetch, checking a download's gzip NDJSON parts against the
- * manifest, writing D1 INSERT values, and the restore target's wrangler config. Each tool keeps what is its own: its
- * manifest's shape and format, the order and rules of its restore, and its commands.
+ * manifest, writing D1 INSERT values, the restore target's wrangler config, and the `download` and `config` commands
+ * of the D1 apps' tools. Each tool keeps what is its own: its manifest's shape and format, the order and rules of its
+ * restore, and its other commands.
  *
  * Errors the owner should read are `RestoreError`s: their message is printed after `FAIL:`. Nothing here prints row
  * content. wrangler's own output is echoed only when a command against a local target (`--local`, a rehearsal or a
@@ -147,6 +148,11 @@ export function bucketThrough(app: string, args: readonly string[], name: string
     }
   };
   return { name, get, put, has };
+}
+
+/** The app a tool belongs to: the parent of the tool's directory (`url` is its import.meta.url, `<app>/tools/`). */
+export function appDirectory(url: string): string {
+  return resolve(dirname(fileURLToPath(url)), '..');
 }
 
 /** Whether `path` (resolved) is the repository that holds `app`, or inside it. */
@@ -361,6 +367,66 @@ export function d1Query(app: string, args: readonly string[], sql: string): Reco
   }
   if (!Array.isArray(rows)) throw new RestoreError('wrangler returned an unexpected result shape');
   return rows as Record<string, unknown>[];
+}
+
+/** A D1 app's section of its manifest as `download` reads it: each table's name, rows and parts. */
+export interface D1Section {
+  tables: readonly { name: string; rows: number; parts: readonly PartEntry[] }[];
+}
+
+/** What a D1 app's tool (the links app, Tasks) gives for the `download` and `config` commands they share. */
+export interface D1Tool {
+  /** The app's directory (`appDirectory`). */
+  app: string;
+  /** The app's backup bucket, which `--bucket` replaces. */
+  bucket: string;
+  /** The manifest's key that holds the app's tables. */
+  section: string;
+  /** The app's backup prefixes that `--backup` and latest.json may name: BACKUP_PREFIX when not given. */
+  pattern?: RegExp;
+  /** One of those prefixes, which a refusal shows. */
+  example: string;
+  /** The download's section with every part checked against the manifest: the tool's own reading. */
+  read(root: string): { section: D1Section };
+}
+
+/**
+ * The backup's manifest and parts from R2 into `root` (manifest.json and parts/<key>), each object owner-only: the
+ * newest one (latest.json) unless `--backup` names a prefix. Every part is then checked against the manifest.
+ */
+function downloadD1(tool: D1Tool, root: string, args: readonly string[]): string[] {
+  const bucket = bucketThrough(tool.app, args, bucketOf(args, tool.bucket));
+  const backup = chosenBackup(args, root, bucket, tool.pattern, tool.example);
+  bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
+  const manifest = readManifestFile(root) as Record<string, Partial<D1Section> | undefined>;
+  const keys = (manifest[tool.section]?.tables ?? []).flatMap((table) => table.parts.map((part) => part.key));
+  fetchParts(bucket, root, backup, keys);
+  const { section } = tool.read(root);
+  return [
+    `backup ${backup}`,
+    ...section.tables.map(
+      (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
+    ),
+  ];
+}
+
+/**
+ * A D1 app's `download` and `config` commands for `runTool`: `download --out <dir>` fetches and checks a backup into
+ * a private directory (`downloadD1`); `config --database-name --database-id --out <file>` writes the restore target's
+ * config (`restoreConfig`) into a new owner-only file.
+ */
+export function d1Commands(
+  tool: D1Tool,
+): Record<'download' | 'config', (args: string[]) => Outcome | Promise<Outcome>> {
+  return {
+    download: (args) => downloadD1(tool, privateDirectory(tool.app, required(args, 'download', '--out')), args),
+    config: async (args) => {
+      const out = required(args, 'config', '--out');
+      const [name, id] = [required(args, 'config', '--database-name'), required(args, 'config', '--database-id')];
+      await privateText(tool.app, out, restoreConfig(tool.app, name, id));
+      return [`wrote ${out}`];
+    },
+  };
 }
 
 /** What a command gives: its lines (passed), or whether it passed and its lines. */
