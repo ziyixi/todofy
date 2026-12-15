@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFocus, readTimer, stubPlanning, tasksToday, type Json, type SeedTask } from './planning-stub';
+import { readFocus, readTimer, stopTimer, stubPlanning, tasksToday, type Json, type SeedTask } from './planning-stub';
 
 // Document Picture-in-Picture is real in headless Chromium: the mini timer's window is a Playwright page of
 // this context. Only its size is set by the test: headless Chrome opens it at the context's viewport, not at
@@ -7,6 +7,8 @@ import { readFocus, readTimer, stubPlanning, tasksToday, type Json, type SeedTas
 test.use({ serviceWorkers: 'block' });
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
+  // No session outlives its test (stopTimer).
+  await stopTimer();
 });
 
 const OUTCOME = crypto.randomUUID();

@@ -556,15 +556,7 @@ function focusActions({
   once,
 }: ActionContext): Pick<
   PlusActions,
-  | 'addToDay'
-  | 'removeFromDay'
-  | 'moveTaskToDay'
-  | 'readTimer'
-  | 'timer'
-  | 'readFocus'
-  | 'addEntry'
-  | 'updateEntry'
-  | 'deleteEntry'
+  'removeFromDay' | 'moveTaskToDay' | 'readTimer' | 'timer' | 'readFocus' | 'addEntry' | 'updateEntry' | 'deleteEntry'
 > {
   async function moveStep(
     taskId: string,
@@ -584,9 +576,6 @@ function focusActions({
     return result.days.map(dayQueue);
   }
   return {
-    async addToDay(taskId, date) {
-      return moveStep(taskId, '', date);
-    },
     async removeFromDay(taskId, date) {
       return moveStep(taskId, date, '');
     },

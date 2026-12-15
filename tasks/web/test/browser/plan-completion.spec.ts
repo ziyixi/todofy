@@ -5,6 +5,7 @@ import {
   readFocus,
   readTimer,
   startTimer,
+  stopTimer,
   stubPlanning,
   tasksToday,
   type SeedTask,
@@ -20,6 +21,8 @@ interface WireCompletion {
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
+  // No session outlives its test (stopTimer).
+  await stopTimer();
 });
 
 test("Plan completes an outcome in real D1, which stops its descendant's running timer and marks its queued step done", async ({
