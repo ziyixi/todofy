@@ -22,11 +22,11 @@
     },
     "fleet": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:10:20Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:15:34Z",
       "versions": {
-        "fleet": "538f3118-262b-4647-b016-b8b21b676d8e"
+        "fleet": "c6e5a3eb-68f2-4cd9-8463-bdb0ace459b6"
       }
     },
     "kv-store": {
@@ -41,38 +41,38 @@
     },
     "links": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:11:13Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:16:38Z",
       "versions": {
-        "links": "b20abcb3-28bf-4e4b-b30c-8d786f2f3afe"
+        "links": "de6b5b83-8d5f-45dd-b058-54922a51cc6a"
       }
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:12:27Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:16:24Z",
       "versions": {
-        "mail-hero": "eaaa546c-f2b6-44ff-b0d8-566913e87a4d"
+        "mail-hero": "fc76ccae-2fe2-4b9e-bb70-7104eeb004a4"
       }
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:21:22Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:18:39Z",
       "versions": {
-        "mailsort": "e151f65b-c51e-4299-b763-c900c278260a"
+        "mailsort": "e9b542f0-459d-4976-9789-4382771be7fd"
       }
     },
     "model-router": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:16:43Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:17:15Z",
       "versions": {
-        "model-router": "427dfc19-6981-42b6-b58a-ac90c7d6b810"
+        "model-router": "ccc91a45-d374-4385-b6fc-2d7c4c6a65ba"
       }
     },
     "newsletter-console": {
@@ -120,11 +120,11 @@
     },
     "storage": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:09:55Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:15:28Z",
       "versions": {
-        "storage": "0a029142-5fb6-4ce9-8c6f-97a4dc1112d9"
+        "storage": "d5bafba1-0b44-45df-9ade-88208a86a764"
       }
     },
     "tasks": {
@@ -174,11 +174,11 @@
     },
     "website-relay": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49431630807",
-      "source": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
-      "verified_at": "2026-12-15T02:10:24Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49446610058",
+      "source": "ccdf07caa81a63edf493809ed66006e72eff9f56",
+      "verified_at": "2026-12-15T03:15:41Z",
       "versions": {
-        "ziyixi-notion-publish": "51ace70b-9cae-4f3d-a4e7-00899177a8a2"
+        "ziyixi-notion-publish": "c44abcb0-d3ed-481c-aba2-66d635a9c86f"
       }
     }
   }
