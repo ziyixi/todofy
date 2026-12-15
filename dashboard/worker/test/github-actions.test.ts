@@ -319,6 +319,7 @@ describe('a failed run', () => {
       'actions_code_backup_failed',
       'actions_infra_auto_apply_failed',
       'actions_deploy_state_failed',
+      'actions_secrets_sync_failed',
     ]);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);
     expect(actionsResolved(recovered, 'actions_reconcile_failed')).toBe(false);
