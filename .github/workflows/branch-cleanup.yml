@@ -1,0 +1,42 @@
+name: Branch cleanup
+
+# Deletes this repository's finished branches (tools/branch-cleanup/cleanup.py, docs/branch-hygiene.md): a branch whose
+# pull request merged with its current commit, one whose every commit main already holds, and an agent's or
+# Renovate's branch whose pull request closed unmerged a week ago (the pull request page can restore it). Nothing with
+# commits of its own, an open pull request or a kept name is touched. Agent sessions cannot delete refs from their
+# sandbox, so the weekly branch hygiene run reads this run's summary and may dispatch it.
+on:
+  schedule:
+    - cron: '17 23 * * 1'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete the finished branches (off lists them only)
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete finished branches
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # read the branches and delete the finished ones' refs
+      pull-requests: read # match each branch with its pull requests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/branch-cleanup
+      - name: Delete finished branches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH_CLEANUP_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: python3 tools/branch-cleanup/cleanup.py

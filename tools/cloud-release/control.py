@@ -309,8 +309,9 @@ def _recorded_private_sha(app: str, saved: dict) -> str:
 
 
 class SelectedSource(TypedDict):
-    """select_source's answer: the release's source commit, Home's recorded private commit (or empty), and for a
-    forward release that a newer commit already runs, `superseded`."""
+    """select_source's answer: the release's source commit, Home's recorded private commit (or empty), and
+    `superseded` for a forward release that a newer commit already runs or a reconcile comparison that main moved
+    past."""
 
     source_sha: str
     private_sha: str
@@ -333,7 +334,10 @@ def select_source(
     commit for a repair or a receipt (empty when the receipt has none, so the release reads the source's gitlink
     instead), and empty for a normal release, which reads the newest released private source. A forward release (the
     Private lane's Home deploy) may name a source older than the caller's commit: it must be on main, and it is
-    `superseded` (released by nothing) when the app already runs a newer commit."""
+    `superseded` (released by nothing) when the app already runs a newer commit. Reconcile's comparison (a repair,
+    check-only or not, for `expected_main_sha`) is `superseded` when main moved on to another commit while it waited
+    for the app's lock: it compares nothing, as reconcile passes over a newer main before any lock, and its source is
+    that reviewed main revision, which nothing releases."""
     repository = os.environ["GITHUB_REPOSITORY"]
     if require_ci_success and (repair or record_only):
         raise ReleaseError("RELEASE_MODE_INVALID")
@@ -342,8 +346,13 @@ def select_source(
     if expected_main_sha:
         identity(repository, app, expected_main_sha)
         current = github.call("/repos/" + repository + "/git/ref/heads/main")
-        if not isinstance(current, dict) or current.get("object", {}).get("sha") != expected_main_sha:
-            raise ReleaseError("RECONCILE_MAIN_CHANGED")
+        ref = current.get("object") if isinstance(current, dict) else None
+        head = ref.get("sha") if isinstance(ref, dict) else None
+        if head != expected_main_sha:
+            # A receipt completion the owner asked for, or an answer that names no commit, still stops.
+            if not repair or record_only or not isinstance(head, str) or not SHA.fullmatch(head):
+                raise ReleaseError("RECONCILE_MAIN_CHANGED")
+            return {"source_sha": expected_main_sha, "private_sha": "", "superseded": True}
     if record_only:
         if repair or not expected_main_sha or os.environ.get("GITHUB_SHA") != expected_main_sha:
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
@@ -567,10 +576,11 @@ def main() -> int:
             output = {"source_sha": selected["source_sha"]}
             if args.app == PRIVATE_SOURCE_APP:
                 output["private_sha"] = selected["private_sha"]
-            if args.forward:
+            if args.forward or (args.repair and args.expected_main_sha):
                 output["superseded"] = str(selected.get("superseded", False)).lower()
                 if selected.get("superseded"):
-                    print(json.dumps({"event": "release_superseded", "app": args.app}))
+                    event = "release_superseded" if args.forward else "reconcile_superseded"
+                    print(json.dumps({"event": event, "app": args.app}))
         else:
             identity(os.environ["GITHUB_REPOSITORY"], args.app, args.source_sha)
             cloud = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))

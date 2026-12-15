@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/hpke"
 	"encoding/base64"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,9 +148,13 @@ func TestCLISubcommands(t *testing.T) {
 	privPath := filepath.Join(dir, "recipient.priv.pem")
 	outPath := filepath.Join(dir, "handoff.hpke")
 
-	var keygenOut bytes.Buffer
-	if err := run([]string{"keygen", "--pub", pubPath, "--priv", privPath}, bytes.NewReader(nil), &keygenOut); err != nil {
+	var keygenOut, keygenErr bytes.Buffer
+	if err := run([]string{"keygen", "--pub", pubPath, "--priv", privPath}, bytes.NewReader(nil), &keygenOut, &keygenErr); err != nil {
 		t.Fatalf("keygen: %v", err)
+	}
+	// File mode keeps its output: the fingerprint line on stdout and nothing on stderr.
+	if keygenErr.Len() != 0 {
+		t.Fatalf("file-mode keygen wrote to stderr: %q", keygenErr.String())
 	}
 	fpLine := strings.TrimSpace(keygenOut.String())
 	if !strings.HasPrefix(fpLine, "fingerprint=") || len(fpLine) != len("fingerprint=")+64 {
@@ -166,12 +171,12 @@ func TestCLISubcommands(t *testing.T) {
 	}
 
 	// Overwriting existing files must fail closed.
-	if err := run([]string{"keygen", "--pub", pubPath, "--priv", privPath}, bytes.NewReader(nil), &bytes.Buffer{}); err == nil {
+	if err := run([]string{"keygen", "--pub", pubPath, "--priv", privPath}, bytes.NewReader(nil), &bytes.Buffer{}, io.Discard); err == nil {
 		t.Fatalf("expected keygen overwrite to fail")
 	}
 
 	var fpOut bytes.Buffer
-	if err := run([]string{"fingerprint", "--pub", pubPath}, bytes.NewReader(nil), &fpOut); err != nil {
+	if err := run([]string{"fingerprint", "--pub", pubPath}, bytes.NewReader(nil), &fpOut, io.Discard); err != nil {
 		t.Fatalf("fingerprint: %v", err)
 	}
 	if strings.TrimSpace(fpOut.String()) != wantFP {
@@ -179,11 +184,11 @@ func TestCLISubcommands(t *testing.T) {
 	}
 
 	secret := []byte(`{"client_id":"id-123","client_secret":"sec-456","version":1}`)
-	if err := run([]string{"encrypt", "--pub", pubPath, "--out", outPath}, bytes.NewReader(secret), &bytes.Buffer{}); err != nil {
+	if err := run([]string{"encrypt", "--pub", pubPath, "--out", outPath}, bytes.NewReader(secret), &bytes.Buffer{}, io.Discard); err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
 	var decOut bytes.Buffer
-	if err := run([]string{"decrypt", "--priv", privPath, "--in", outPath}, bytes.NewReader(nil), &decOut); err != nil {
+	if err := run([]string{"decrypt", "--priv", privPath, "--in", outPath}, bytes.NewReader(nil), &decOut, io.Discard); err != nil {
 		t.Fatalf("decrypt: %v", err)
 	}
 	if !bytes.Equal(decOut.Bytes(), secret) {

@@ -4,7 +4,7 @@ Mail Hero 通过 `/hooks/mail` 发送冻结的 `mail.received.v1`。Todofy 是�
 
 ## 接管边界
 
-Todofy 的 TypeScript 网关先验证主机、机器 Bearer、维护和正文头部，再把请求交给 Python core。core 持久保存来源、event_id 和 bytes 摘要后返回204；真正摘要由自己的账本与 Alarm 推进。模型调用经 Router；Tasks 再从 Todofy 的私有 Mail 入口读取摘要并处理任务。
+Todofy 的 TypeScript 网关先验证主机、机器 Bearer、维护和正文头部，再把请求交给 TypeScript core（Durable Object）。core 持久保存来源、event_id 和 bytes 摘要后返回204；真正摘要由自己的账本与 Alarm 推进。模型调用经 Router；Tasks 再从 Todofy 的私有 Mail 入口读取摘要并处理任务。
 
 | 响应 | Mail Hero 的处理 |
 | --- | --- |

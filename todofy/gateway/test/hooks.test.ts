@@ -198,7 +198,7 @@ const basic = (credential: string): string => `Basic ${btoa(credential)}`;
 describe('newsletter reports', () => {
   // A fresh module per test: the lockout hour is per isolate.
   let lockedCalls = 0;
-  // The core serialises with Python's json.dumps separators; the gateway keeps its bytes.
+  // Spaces after the separators, unlike JSON.stringify: the gateway keeps the core's bytes as they are.
   const REPORT = '{"status": "ok", "summary": "今日"}';
   const reply = (call: CoreCall): CoreResult => {
     if (call.method === 'newsletter_auth_failure') {
