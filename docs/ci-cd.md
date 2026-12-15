@@ -158,8 +158,9 @@ change merges. The private release, the private catalogue step and a `main` run 
 production restores) check out a private commit only when it is already on that `main` and otherwise stop with
 `PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
 same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
-Land the private change, then re-run the failed jobs; on a `main` run that already failed this way, land it or merge a
-re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
+Land the private change once every other job is green, `Private order` included ([public half
+first](#public-half-first)), then re-run the failed jobs; on a `main` run that already failed this way, land it or
+merge a re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.
@@ -205,23 +206,13 @@ fixed code (`OPS_INVENTORY_MISSING` with a count, `OPS_INVENTORY_CHECK_FAILED`),
 skipped. So a pull request that declares a new status code pins a private commit that lists it, with its rule, in the
 same pull request; run the script with `--list` against your checkout to see which codes are missing.
 
-Home changes before the private ops policy that needs them. Every branch checks the policy of the private commit it
-pins with its own Home, so a policy that needs a Home change passes on the pull request that carries both; but once
-its private pull request merges, every other branch that pins the private main checks it with main's Home and fails
-`OPS_POLICY_INVALID` until the Home change reaches main. On branch pushes the plan job therefore also checks the pinned
-policy with the Home of the merge base (the private `ops/check_order.py`): it checks out the base's public files in
-place (the private checkout stays), writes the private catalogue and builds Home's parser from them, checks the policy,
-and puts the branch's files back, requiring a clean tree. It skips a pin the base already has and a branch that
-changes no public file. `OPS_POLICY_AHEAD_OF_HOME` means the base's Home refuses the policy (or the base's catalogue
-script the private tree): merge the Home change on its own first, then merge main into the pin's branch; never merge
-the private pull request while it fails. The log shows only fixed codes and Bazel's output.
-
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
 receive the positions of the selected tests in the private test list, not their names: the plan job runs the planner's
 own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the list's size
-and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-index-<sha>`, kept 1 day). The list's
+and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-index-<sha>`, kept 1 day;
+`-order` follows the SHA in the order run). The list's
 order and digest are keyed (HMAC-SHA256) with the pinned private checkout's tree id, which only the index script sees,
 so the positions mean nothing without a private checkout. Each shard runs the same query, refuses a list with another
 digest and takes its share of the selection in the planner's order, the same round robin as before. The query's output
@@ -234,7 +225,7 @@ build, the tests and the pinned rollback drill write their output to a runner fi
 prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
 one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
-artifact `private-failure-logs-<job>-<index>-<attempt>`, kept 3 days. Its keys are derived from the pinned private
+artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
 checkout that holds the pinned commit (the helper refuses to run in Actions; see the private repository's
 `ci/README.md`). The target list, progress lines, result paths and per-test summary are also switched off. Each shard
@@ -336,6 +327,40 @@ private application's `/healthz/backup` probe reads (stale after 35 days); like 
 Private lane.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.
+
+### Public half first
+
+A branch that moves the `private` gitlink and changes public files carries two halves, and the private half merges
+first, into the private `main` (the branch's pin job waits for that). From then on every other branch that pins the
+private `main` checks it with that branch's own public files, which lack this branch's public half until the parent
+change merges. When the private half needs the public one, every other pin fails meanwhile: on 2026-12-15 an ops
+policy merged an hour ahead of the Home parser it needed (`OPS_POLICY_INVALID`), and later a locked environment ahead
+of the dependency group it read. So a private change merges only once it passes with the parent `main`'s public
+files. The public half it needs merges first, in its own parent PR that does not move the gitlink and that works with
+the private `main` as it is; then the private PR and the pin.
+
+CI holds pins to that order with the `Private order` run. `Prepare private verification` decides it
+(`tools/bazel/ci/private_order.py required`, which prints `PRIVATE_ORDER required=<bool> reason=<code>`): a branch
+push whose merge base pins a private revision that the branch moves, and that changes a public file outside
+`handoff/` and `docs/history/handoff/`. The run calls this same workflow with `order: true`. Each of its jobs, right
+after its checkouts, commits the merge base's tree with the branch's gitlink and checks that commit out
+(`private_order.py tree`, which prints `PRIVATE_ORDER_TREE base=<sha> head=<sha>`), so every later step reads the
+base's public files, the scripts and actions it runs included: the guarded-path, deny-list, inventory, bindings and
+platform checks, the ops policy gate (with the base's Home and catalogue script) and the planner. The planner
+(`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
+private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
+run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
+ends with the plan job's checks. It skips the fix-run gate, the on-main pin job and the rollback drill, which judge
+the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
+did.
+
+A red `Private order` means the private change needs the public half: do not merge the private PR. Move the public
+files it needs into their own parent PR without the gitlink, merge that, then merge `main` into the pin's branch and
+wait for its CI (the base is the branch's merge base with `main`, so the run then checks against the newest public
+files). A branch that changes the private check's own scripts together with the steps that run them can fail the
+order run, whose steps run the base's scripts; land such a change before the pin too. The reverse order, a public
+change that stops taking something the private `main` still uses, is the branch's own run's job: it checks the pinned
+revision with the branch's public files.
 
 ## Private lane
 

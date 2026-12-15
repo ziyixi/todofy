@@ -31,6 +31,7 @@ test_suite(
         ":metrics_test",
         ":private_diagnostics_test",
         ":private_failure_logs_test",
+        ":private_order_test",
         ":private_target_index_test",
         ":private_test_summary_test",
         ":release_tests",
@@ -131,6 +132,23 @@ py_test(
     legacy_create_init = False,
     main = "test_private_target_index.py",
     deps = [":private_target_index"],
+)
+
+# CI's private preparation decides whether a pin needs the Private order run (`python3 tools/bazel/ci/private_order.py
+# required`) and each of that run's jobs checks out the merge base's tree with the branch's gitlink (`... tree`); it
+# prints fixed codes and parent commits only.
+py_library(
+    name = "private_order",
+    srcs = ["private_order.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "private_order_test",
+    srcs = ["test_private_order.py"],
+    legacy_create_init = False,
+    main = "test_private_order.py",
+    deps = [":private_order"],
 )
 
 # A failing Private Bazel job seals the output its steps kept (`python3 tools/bazel/ci/private_failure_logs.py seal`)

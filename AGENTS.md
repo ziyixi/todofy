@@ -211,6 +211,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
 - 本地只用本地绑定与各应用 `.dev.vars`；D1 命令显式 `--local`，开发不得使用 `--remote`。
 - 更新 `private/` gitlink 的父 PR 合并前，私有提交须已合入私有仓库的 `main`；生产作业拒绝不在其 `main` 上的私有提交。
+  私有 PR 只在钉住它的父 PR 除 pin 任务外全绿后合并，含 `Private order`（用合并基点的公开文件检查这次私有提交）；它红了
+  说明私有改动依赖本 PR 的公开部分，先把公开部分不带 gitlink 单独合进 main（[公开部分先合](docs/ci-cd.md#public-half-first)）。
 - 代理不以 owner 身份批准 PR、部署审核或保护规则，也不改仓库规则集、分支保护和环境保护；这些只由 owner 本人操作。
 - 分支完整通过 `CI gate` 后合并；main 的代码树须与该绿色分支运行相同。main 在代码树相同、分支运行与其 `CI gate` 成功、
   且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划。
