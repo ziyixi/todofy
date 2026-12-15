@@ -1,0 +1,18 @@
+{
+  "ci": {
+    "conclusion": "success",
+    "event": "push",
+    "finished_at": "2026-12-15T00:45:16Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49421872177",
+    "source": "5f3de305592d39fef480c8bfb87023b84f97553a"
+  },
+  "format": "deploy-state-v1",
+  "infra_apply": {
+    "conclusion": "success",
+    "event": "workflow_dispatch",
+    "finished_at": "2026-12-14T12:56:16Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49291103857",
+    "source": "7b89a4e10ca3219cdfefb0bd063225c517f8d0f6"
+  },
+  "reconcile": null
+}

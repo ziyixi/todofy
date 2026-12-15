@@ -1,0 +1,96 @@
+{
+  "format": "deploy-state-v1",
+  "variables": {
+    "CI_REUSE_MODE": {
+      "scope": "repository",
+      "state": "match",
+      "value": ""
+    },
+    "DASHBOARD_CANARY_ENABLED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "true"
+    },
+    "DASHBOARD_PASSKEY_RECOVERY": {
+      "scope": "repository",
+      "state": "match",
+      "value": ""
+    },
+    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": {
+      "scope": "environment",
+      "state": "match",
+      "value": "closed"
+    },
+    "KV_STORE_DEPLOY_ENABLED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "true"
+    },
+    "MAILSORT_MODE": {
+      "expected": "",
+      "scope": "repository",
+      "state": "drift",
+      "value": "live"
+    },
+    "MAIL_HERO_FORCE_SEND_PAUSED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "false"
+    },
+    "MAIL_HERO_MAINTENANCE_MODE": {
+      "scope": "repository",
+      "state": "match",
+      "value": "false"
+    },
+    "MAIL_HERO_NATIVE_BACKUP_ENABLED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "true"
+    },
+    "MODEL_ROUTER_MAINTENANCE_MODE": {
+      "scope": "repository",
+      "state": "match",
+      "value": "false"
+    },
+    "OPS_FIX_GRANT_PUBLIC_KEY": {
+      "scope": "repository",
+      "sha256": "1f1315a2f43f4f5d342ac54c09be4e4950fcbaf7a3ddd5d7cd2324031c52bde0",
+      "state": "match"
+    },
+    "PERSONAL_CLOUD_AUTO_REPAIR": {
+      "scope": "repository",
+      "state": "match",
+      "value": "true"
+    },
+    "TODOFY_MAINTENANCE_MODE": {
+      "scope": "repository",
+      "state": "match",
+      "value": "false"
+    },
+    "TODOFY_PROCESSING_PAUSED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "false"
+    },
+    "VPS_BOOTSTRAP_CERT": {
+      "scope": "environment",
+      "sha256": "166165a7bc735c390e54838f930564420269101aec338d2703c320133932d0fc",
+      "state": "match"
+    },
+    "VPS_DEPLOY_ENABLED": {
+      "scope": "repository",
+      "state": "match",
+      "value": "true"
+    },
+    "WEBSITE_BOOTSTRAP_APPROVAL": {
+      "scope": "repository",
+      "state": "match",
+      "value": ""
+    },
+    "WEBSITE_LEGACY_REPOSITORY": {
+      "scope": "repository",
+      "state": "match",
+      "value": ""
+    }
+  }
+}
