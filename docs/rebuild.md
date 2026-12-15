@@ -275,50 +275,40 @@ Kubernetes 不支持降级；原安装的 K3s 同时也是该 bundle 的固定�
 
 ### 宿主组件收敛
 
-已安装主机的 connector 形态与槽位单元、升级助手和 K3s 只在 owner VPS bootstrap 会话里经收敛脚本更新；Fleet 只报告
-`host_component_outdated`，从不升级。平台 connector 在收敛把主机迁到[升级桥](../tools/vps-bootstrap/README.md#connector-upgrade-bridge)
-之后，随下一次 Newsletter 与平台发布换成镜像钉住的构建（root 的助手先起新槽位、过健康门，发布的轮询经新 connector 到达后才确认，
-否则自己回滚）；还没收敛到升级桥的主机（没有协议标记）只经收敛更新 connector。用与恢复相同的当前接受发布 bundle。改了安装器、profile 或 `versions.json` 之后，
-主机要的 bundle 来自其后第一次 Newsletter 与平台发布；没有自然发布时，owner 在合并后触发一次（它会重新发布 Newsletter
-与平台工作负载，避开 Newsletter 的每日运行）：
+已安装主机的 connector 形态与槽位单元、升级助手、主机 agent 与 K3s 由 GitHub 工作流经 root 的主机 agent（`contracts/host-converge-v1`）收敛，不要求在 VPS 上登录执行；Fleet 只报告 `host_component_outdated` 与收敛状态，从不升级。平台 connector 在收敛把主机迁到[升级桥](../tools/vps-bootstrap/README.md#connector-upgrade-bridge)之后，随下一次 Newsletter 与平台发布换成镜像钉住的构建（root 的助手先起新槽位、过健康门，发布的轮询经新 connector 到达后才确认，否则自己回滚）；还没收敛到升级桥的主机（没有协议标记）随第一次收敛迁移。
+
+- **常规收敛（Deploy 自动驱动）：** `main` 上每次包含 Newsletter 与平台发布的 `CI and deploy` 构建并发布带 attestation 的 `vps-bundle-<SHA>` 镜像，并由 `vps-host.yml` 签发绑定该规范意图的 OIDC 令牌（产物 `vps-host-intent-<SHA>`）；随后的 `Deploy`（`VPS host converge` job，与 VPS 发布共用 `vps-production` 并发组）将意图存入发布守护进程（`SetHostIntent`）并触发 `StartHostConverge`。只改安装器、AppArmor profile 或 `versions.json` 不自动选中平台发布，如需立即生成新 bundle，可手动派发一次 `CI and deploy`（会重新发布 Newsletter 与平台工作负载，避开 Newsletter 每日运行）：
 
 ```sh
 gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
-`$cloud_repo` 是[第 2 步](#2-填两份配置)设的仓库名。`gh workflow run` 在 GitHub 登记这次运行之前就返回，所以等几秒再列出
-自己最近的手动运行，选 `createdAt` 晚于触发时间的那一次（没列出来就再等几秒重跑），记下它的 ID 与完整 SHA：
+- **首次启用或破窗修复（`host-arm`）：** 没有启用主机 agent 的主机（或被锁定需要清理并触发恢复的主机）不登录 VPS，而是由具有权限的操作者或 agent 在 GitHub 上派发一次 `Private administration` 的 `host-arm` 操作：
 
 ```sh
-gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_dispatch \
-  --user "$(gh api user -q .login)" -L 3 --json databaseId,headSha,createdAt,status
+gh workflow run private-admin.yml --ref main -R "$cloud_repo" -f operation=host-arm
 ```
 
-等这次运行的 `VPS bootstrap bundle` job 成功、它之后的 Deploy 运行里 **VPS deploy** 显示 ready、同 SHA 的 `Personal cloud reconcile` 通过，再下载它的
-bundle（Actions artifact 保留 30 天）：
+`host-arm` 在 GitHub 一侧选出 `main` 上最近一次签发成功的 `vps-bundle-<SHA>` 镜像并核对签名意图与 attestation（`tools/deploy-state/host_input.py --latest-bundle`），以集群管理身份在临时命名空间运行一次性按摘要固定的 Job（`host-agent arm`，`finally` 中必然清理命名空间）写入/修复 agent、信任策略、systemd 单元与不回退的下限，并启用 `host-converge.path`；成功后自动派发一次 `vps-host-converge.yml` 对守护进程已存的意图发起收敛。该操作幂等，在已启用主机上不会降低下限。
+
+- **单独重跑已存意图的收敛：** 不触发新平台发布时，可直接派发 `VPS host converge`（`vps-host-converge.yml`，复用守护进程已保存的意图，不重新签名）：
 
 ```sh
-gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目录>
+gh workflow run vps-host-converge.yml --ref main -R "$cloud_repo"
 ```
 
-经 owner 自己信任的通道传到 VPS，在下一次 Newsletter 或平台发布之前（之后它不再是当前接受发布，收敛回答
-`RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`，改用那次发布的 bundle），在 owner VPS bootstrap 会话里执行：
+结果只从 GitHub job 日志（`HOST_CONVERGED` / `HOST_ALREADY_CONVERGED` / 固定错误码）、发布守护进程的 `GetNodeStatus.host` 与 Fleet/Home 读取：
 
-```sh
-/usr/bin/python3 -E -s <新 bundle>/installer/converge.py \
-  --installed-bundle <原安装 bundle> --bundle <新 bundle>
-```
-
-成功结果：`converged`；已经收敛的主机回答 `already_converged`，什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
+成功结果：`CONVERGED`（对应脚本 `converged`）；已经收敛的主机回答 `ALREADY_CONVERGED`（`already_converged`），什么都不改。它把 A/B 之前的主机迁到槽位 `a`：新连接先起来、
 通过升级助手同样的健康检查后才停旧单元；槽位单元变了的 A/B 主机同样经另一个槽位换上新单元（只有升级 `.path` 和它的服务变了时
 只重启 `.path`，运行中的槽位不动）。它同时放上 bundle 的静态升级助手、删掉旧的 Python 助手、给升级桥的目录设好属主，`.path`
 运行之后写下 root 的已提交历史（钉住的构建）和协议标记。它还按 arm 的规则放上主机 agent 的文件和目录（agent、信任
-策略、三个单元、`state/installed.json` 与主机缺的 `host-converge/` 目录），从不启用、停用或启动 agent 的单元（只有 arm
+策略、三个单元、`state/installed.json` 与主机缺的 `host-converge/` 目录），从不启用、停用或启动 agent 的单元（只有 `host-arm`
 启用），所以要用 main 上带 agent、序号不小于 1 的 bundle，并可能回答 `CONVERGE_AGENT_*`、`CONVERGE_BUNDLE_*` 或
 `CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`（见 [VPS bootstrap 的收敛一节](../tools/vps-bootstrap/README.md#converge)）。
 收敛整个运行（`--rollback` 也是）持有
 [共享主机锁](../tools/vps-bootstrap/README.md#host-lock) `/var/lib/personal-cloud/host.lock`（没有就先建：root、0644、空文件；
-恢复同样会建并持有它），升级助手和安装也各自持有它：
+恢复同样会建并持有它），升级助手、安装和 `host-arm` 也各自持有它：
 锁被别人持有时（例如升级助手正在跑）收敛在改动前停下（`CONVERGE_HOST_BUSY`，等对方跑完再跑），锁文件不是 root 的普通文件时
 停下（`HOST_LOCK_INVALID`）。root 的已提交历史里有比 bundle 的 connector 固定版本更新的构建时在改动前停下待审
 （`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`），同一版本另一个摘要也一样（`CONVERGE_CONNECTOR_SHA_CONFLICT_REVIEW_REQUIRED`）；
@@ -337,17 +327,13 @@ gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目
 systemd 里 `k3s.service` 的状态时，在 K3s 改动之前停下并回滚（`CONVERGE_K3S_INVOCATION_UNKNOWN`），K3s 没变。
 主机的 kubectl 就是 K3s 自带的 `k3s kubectl`，随 K3s 一起更新；`versions.json` 里的 `kubectl` 不装到任何地方，改它不会改变主机。
 
-任一步失败或会话中断都会把原文件和单元状态放回（connector 先回）并回答 `rolled_back`。唯一的例外是 K3s：新版本一旦放到位就可能
+任一步失败或中断都会由主机 agent 自动把原文件和单元状态放回（connector 先回）并报告 `ROLLED_BACK_*`（脚本 `rolled_back`）。唯一的例外是 K3s：新版本一旦放到位就可能
 已经启动，而 Kubernetes 不支持降级，所以回滚从不换回原来的 K3s。K3s 留在哪个构建看它的二进制：是固定版本（可能已经启动）就留下，
-还是原来的构建（写入没发生，K3s 没变过）就不动；两者都不是时，`remaining` 里列出二进制的路径，由 owner 查看，回滚不记录也不重启它。
+还是原来的构建（写入没发生，K3s 没变过）就不动；两者都不是时，主机进入 `CONVERGE_K3S_BINARY_REVIEW_REQUIRED` 锁定，由 owner 审查，回滚不记录也不重启它。
 留在固定版本时，回滚把它记进收敛记录（恢复因此接受它，之后的收敛会替换它）；只有 K3s 在二进制换掉之后没有再启动过（systemd 的
 invocation 还是运行在固定版本二进制放到位之后记下的那个，或者运行在记下之前就被切断，旧构建可能还在跑），或者根本没在运行时，才重启
 `k3s.service`；已经启动过的只等它，慢的 API 回答或慢的启动都不会让它再重启。然后等节点在固定版本上 Ready，结果带
-`"k3s": "kept_pinned"`；之后用同一个或更新的 bundle 再跑一次收敛即可。节点一直不 Ready，或 systemd 说不出 K3s 怎样在跑（从不凭猜测
-重启）时，回答 `failed` 且 `remaining` 里有 `k3s.service`：K3s 要 owner 在 owner VPS bootstrap 会话里查看，之后
-`converge.py --rollback` 再等它（只在上面的情形重启）并完成。其他回滚没完成时同样回答 `failed` 并保留原件，下次收敛会拒绝，直到
-`converge.py --rollback` 放回。已经收敛、只差写记录时被打断的运行不回滚：`--rollback` 只补写记录并回答 `converged`；`converged`
-结果带 `"finish": "incomplete"` 时同样用 `--rollback` 补完。细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)。
+`"k3s": "kept_pinned"`；之后再派发一次收敛即可。如果回滚未完成或阶段文件缺失导致锁定（`CONVERGE_ROLLBACK_INCOMPLETE`、`STAGE_MISSING`、`HOST_STATE_INVALID`），派发一次 `Private administration` `host-arm` 可在 GitHub 侧幂等修复状态并排队一次 `host-converge-recover.service` 回滚收尾（仅当锁定码为 `CONVERGE_K3S_BINARY_REVIEW_REQUIRED` 或集群不可达时才需人工介入）。细节见 [VPS bootstrap](../tools/vps-bootstrap/README.md#converge) 与 [host-converge-v1](../contracts/host-converge-v1/README.md)。
 
 ## Rebuild plan
 

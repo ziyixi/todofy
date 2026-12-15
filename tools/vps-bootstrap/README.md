@@ -91,13 +91,13 @@ recovery while it puts the host's services back answer `BOOTSTRAP_HOST_BUSY` and
 party holds it, and change nothing; a lock file that is not root's regular file stops them (`HOST_LOCK_INVALID`).
 
 Recovery also loads the bundle's [observer AppArmor profile](../../platform/apparmor/README.md): it replaces a release
-that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
-owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery and the converge take
-only the bundle of the currently accepted platform release, and only a Newsletter and platform release on `main` builds
-one (the `vps-bootstrap-<sha>` artifact of the `VPS bootstrap bundle` job, kept 30 days; the same job also uploads it
-as one tar, `vps-bundle-<sha>`, which CI publishes as the tag of that name in the platform package); a change to the
-installer or the profile alone selects no release, so it reaches a host with the next such release, or with the one
-the owner dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Recovery never installs a pin: it takes a bundle
+that profile supersedes and refuses any other file, so an installed host receives a changed profile through the
+GitHub-driven converge (`Private administration` `host-arm` + `Deploy` / `vps-host-converge.yml`) or an owner-run
+recovery with a bundle that carries it. Recovery takes only the bundle of the currently accepted platform release, and
+only a Newsletter and platform release on `main` builds one (the `vps-bootstrap-<sha>` artifact of the `VPS bootstrap
+bundle` job, kept 30 days; the same job also uploads it as one tar, `vps-bundle-<sha>`, which CI publishes as the tag
+of that name in the platform package); a change to the installer or the profile alone selects no release, so it reaches
+a host with the next such release, or with one dispatched for it ([GitHub-driven converge](../../docs/rebuild.md#宿主组件收敛)). Recovery never installs a pin: it takes a bundle
 whose `versions.json` differs from the install's only when each binary on the host is one the host may run: that
 bundle's, the build the last converge recorded (a converge, or a rollback that kept K3s on its pin), or the install's,
 which for K3s only while no converge recorded a K3s build (Kubernetes supports no downgrade), unless the install's K3s

@@ -18,6 +18,7 @@ on:
           - k3s-apply
           - k3s-restart
           - k3s-enable-kv-store
+          - host-arm
       workload:
         description: For k3s-restart only, the workload to restart (the private code refuses any other)
         type: choice
@@ -43,7 +44,8 @@ jobs:
     environment: production
     permissions:
       contents: read # main's history and the source's tree
-      actions: read # CI's completed runs on main, to select the newest green source; host converge runs in flight
+      actions: write # CI's completed runs on main, host converge runs in flight, and dispatching vps-host-converge.yml after host-arm
+      attestations: read # the host bundle image's build provenance for host-arm
       checks: read # the source's CI gate, which the private entry point checks
       id-token: write # the token the cluster maps to its administration user
     steps:
@@ -72,7 +74,19 @@ jobs:
           ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           history: commit
           branch: main
+      - name: Select and verify the signed host bundle image
+        id: bundle
+        if: inputs.operation == 'host-arm'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIVATE_PARENT_SHA: ${{ steps.source.outputs.source }}
+          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-bootstrap/host-bundle
+        run: >-
+          python3 tools/deploy-state/host_input.py --latest-bundle --head "$PRIVATE_PARENT_SHA"
+          --github-output "$GITHUB_OUTPUT"
       - name: Run the pinned private entry point as the administration user
+        id: administer
         env:
           PRIVATE_PARENT_SHA: ${{ steps.source.outputs.source }}
           PRIVATE_REVISION: ${{ steps.source.outputs.revision }}
@@ -80,6 +94,7 @@ jobs:
           # The administration user plans and applies only this directory; the private code refuses any other.
           PRIVATE_K3S_MANIFESTS: private/k3s/release-identity
           PRIVATE_K3S_WORKLOAD: ${{ inputs.workload }}
+          PRIVATE_HOST_ARM_IMAGE: ${{ steps.bundle.outputs.image }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
@@ -90,7 +105,7 @@ jobs:
         # the public log shows the exit status, fixed codes and the bounded plan result.
         run: |
           case "$PRIVATE_RELEASE_OPERATION" in
-            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-enable-kv-store) ;;
+            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-enable-kv-store|host-arm) ;;
             *) echo "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID"; exit 1 ;;
           esac
           log="$RUNNER_TEMP/private-operation.log"
@@ -103,6 +118,15 @@ jobs:
             case "$status:$changed" in
               0:true) echo "::notice::PRIVATE_K3S_PLAN_CHANGED" ;;
               0:false) echo "::notice::PRIVATE_K3S_PLAN_UNCHANGED" ;;
+            esac
+          fi
+          if [ "$PRIVATE_RELEASE_OPERATION" = host-arm ]; then
+            arm_code=$(sed -n -E 's/^\{"event":"k3s_operation","operation":"host_arm","code":"(ARMED|REARMED)",.*\}$/\1/p' "$log" | tail -n 1)
+            case "$status:$arm_code" in
+              0:ARMED|0:REARMED)
+                echo "::notice::PRIVATE_HOST_ARM=$arm_code"
+                if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "armed=true" >> "$GITHUB_OUTPUT"; fi
+                ;;
             esac
           fi
           if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then
@@ -147,3 +171,11 @@ jobs:
           path: ${{ runner.temp }}/private-failure-logs.bin
           retention-days: 3
           if-no-files-found: ignore
+      # Once host-arm succeeded, dispatch the converge-only workflow on main (it waits in host-lock until this run ends).
+      - name: Dispatch VPS host converge after arm
+        if: inputs.operation == 'host-arm' && steps.administer.outputs.armed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/vps-host-converge.yml/dispatches" -f ref=main
+          echo "::notice::VPS_HOST_CONVERGE_DISPATCHED"
