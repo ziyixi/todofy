@@ -31,6 +31,9 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
   row's full measured size. SwiftUI centres a drag preview on the source view's centre, so a smaller preview sat
   mirrored around the cursor (grab left, card shows right); a same-size copy keeps the grab point under the cursor.
   Only list rows (`TaskRows`) keep the default preview.
+- Mac week calendar: each Step (and each done one) shows a small line with the outcome it serves, as the web's
+  calendar already did (`PlanLogic.outcome(of:)` = outcomeForTask, `PlanningModel.dayMeta` = stepMeta), plus its
+  time or estimate.
 
 ## Remaining
 

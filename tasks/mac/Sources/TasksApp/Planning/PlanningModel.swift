@@ -122,6 +122,23 @@ final class PlanningModel {
 
     func minutes(_ id: String) -> Int { byId[id]?.durationMinutes ?? focusTasks[id]?.durationMinutes ?? 0 }
 
+    /// What a day card says under its title (the web's stepMeta): the outcome it serves (its area when it is its own
+    /// outcome; for a task Plan does not list, the parent the Focus read names), then its time, estimate or Quick.
+    func dayMeta(_ id: String, timeZone: String) -> (parent: String, amount: String) {
+        let index = byId
+        guard let task = index[id] else {
+            let minutes = focusTasks[id]?.durationMinutes ?? 0
+            return (PlanLogic.displayedTitle(focusTasks[id]?.parentTitle ?? ""), minutes > 0 ? TaskDates.minutes(minutes) : "?")
+        }
+        let outcome = PlanLogic.outcome(of: task, index)
+        let parent = outcome.id == id
+            ? AreaChip.title(PlanLogic.effectiveArea(task, index)) : PlanLogic.displayedTitle(outcome.title)
+        let time = TaskDates.clock(task.dueDatetime, task.dueTimezone.isEmpty ? timeZone : task.dueTimezone)
+        if !time.isEmpty { return (parent, time) }
+        if task.durationMinutes > 0 { return (parent, TaskDates.minutes(task.durationMinutes)) }
+        return (parent, PlanLogic.has(task, "quick") ? "Quick" : "?")
+    }
+
     /// Steps and standalone actions that can go on a day (isSchedulable).
     func schedulable(_ task: TaskItem) -> Bool {
         task.kind == "step" || task.planningFlags.contains("task") || task.planningFlags.contains("quick")

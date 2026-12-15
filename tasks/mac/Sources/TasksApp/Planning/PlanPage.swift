@@ -789,9 +789,13 @@ struct PlanDay: View {
                 DayItem(id: id, day: day)
             }
             ForEach(done, id: \.self) { id in
-                HStack(spacing: 5) {
+                let parent = model.dayMeta(id, timeZone: app.timeZone).parent
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold))
-                    Text(model.title(id)).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(PlanLogic.displayedTitle(model.title(id))).lineLimit(1)
+                        if !parent.isEmpty { Text(parent).font(.system(size: 10.5)).lineLimit(1).help(parent) }
+                    }
                 }
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.subtle)
@@ -830,8 +834,7 @@ private struct DayItem: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
-            Text(model.title(id)).font(.system(size: 12)).foregroundStyle(Palette.fg).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            face
             if day >= model.today, hover {
                 Button {
                     Task { await model.move(id, from: day, to: "") }
@@ -850,11 +853,25 @@ private struct DayItem: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(id) } }
-        .kitDraggableRow(id, radius: 7) {
-            Text(model.title(id)).font(.system(size: 12)).foregroundStyle(Palette.fg).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 7)
+        .kitDraggableRow(id, radius: 7) { face.padding(.horizontal, 7) }
+    }
+
+    /// Title, then a small line with the outcome it serves (several outcomes' steps share a day) and its time or
+    /// estimate, as on the web's calendar.
+    private var face: some View {
+        let meta = model.dayMeta(id, timeZone: app.timeZone)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(PlanLogic.displayedTitle(model.title(id))).font(.system(size: 12)).foregroundStyle(Palette.fg)
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Text(meta.parent).lineLimit(1).truncationMode(.tail).help(meta.parent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(meta.amount).monospacedDigit().fixedSize()
+            }
+            .font(.system(size: 10.5))
+            .foregroundStyle(Palette.muted)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -871,13 +888,22 @@ struct AreaChip: View {
         }
     }
 
-    var body: some View {
-        let (title, fg, bg): (String, Color, Color) = switch area {
-        case "work": ("Work", Palette.hueBlueFg, Palette.hueBlueBg)
-        case "personal": ("Personal", Palette.hueGreenFg, Palette.hueGreenBg)
-        default: ("Not set", Palette.muted, Palette.line)
+    /// The area's name, also used where a day card is its own outcome.
+    static func title(_ area: String) -> String {
+        switch area {
+        case "work": "Work"
+        case "personal": "Personal"
+        default: "Not set"
         }
-        Text(title)
+    }
+
+    var body: some View {
+        let (fg, bg): (Color, Color) = switch area {
+        case "work": (Palette.hueBlueFg, Palette.hueBlueBg)
+        case "personal": (Palette.hueGreenFg, Palette.hueGreenBg)
+        default: (Palette.muted, Palette.line)
+        }
+        Text(Self.title(area))
             .font(.system(size: 11.5))
             .foregroundStyle(fg)
             .padding(.horizontal, 7)
