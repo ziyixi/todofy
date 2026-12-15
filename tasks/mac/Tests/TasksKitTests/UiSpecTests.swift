@@ -70,6 +70,21 @@ final class UiSpecTests: XCTestCase {
         }
     }
 
+    /// The GTD and Goals pages size their text only through roles, as their web stylesheets do (ui-spec.test.ts): a
+    /// point size there sizes an icon, on the line that draws it.
+    func testRolePagesSizeTextByRole() throws {
+        let planning = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/TasksApp/Planning")
+        for name in ["GtdPage", "GtdTime", "GoalsPage", "GoalSupport", "GoalEditor"] {
+            let source = try String(contentsOf: planning.appendingPathComponent("\(name).swift"), encoding: .utf8)
+            for (index, line) in source.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+            where line.contains(".system(size:") || line.contains("Theme.sectionFont") {
+                XCTAssertTrue(line.contains("Image("), "\(name).swift:\(index + 1) sizes text outside the type roles")
+            }
+        }
+    }
+
     func testPlanCardSteps() throws {
         let card = try XCTUnwrap(try fixture()["planCard"] as? [String: Any])
         for item in try XCTUnwrap(card["cases"] as? [[String: Any]]) {

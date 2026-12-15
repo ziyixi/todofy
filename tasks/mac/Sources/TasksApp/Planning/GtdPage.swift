@@ -163,7 +163,6 @@ struct GtdPage: View {
                     VStack(spacing: 0) {
                         ForEach(groups.prefix(4)) { GtdTaskRow(group: $0, today: report.today, compact: true) }
                     }
-                    .padding(.top, 10)
                 }
                 if groups.count > 4 {
                     Button("See all \(groups.count) related Tasks") { picked = "completion" }
@@ -182,8 +181,8 @@ struct GtdPage: View {
 
     /// Recorded time by area, each with its share of the period's total.
     private func allocation(_ report: TasksApi.GtdReport) -> some View {
-        var rows: [(String, Int32)] = [("Work", report.workSeconds), ("Personal", report.personalSeconds)]
-        if report.unassignedSeconds > 0 { rows.append(("No area", report.unassignedSeconds)) }
+        var rows: [(String, Int)] = [("Work", Int(report.workSeconds)), ("Personal", Int(report.personalSeconds))]
+        if report.unassignedSeconds > 0 { rows.append(("No area", Int(report.unassignedSeconds))) }
         return VStack(alignment: .leading, spacing: 18) {
             GtdHeading(title: "Time allocation", bottom: 0) {
                 Button("Explore time →") { picked = "time" }.buttonStyle(.pageLink).font(.type(.pageNote))
@@ -191,9 +190,9 @@ struct GtdPage: View {
             ForEach(rows, id: \.0) { title, seconds in
                 HStack(spacing: 10) {
                     Text(title).font(.type(.pageNote)).foregroundStyle(Palette.fg).lineLimit(1).frame(width: 70, alignment: .leading)
-                    Text(TaskDates.minutes(Int(seconds) / 60)).font(.type(.pageNote, weight: .medium)).monospacedDigit()
+                    Text(TaskDates.minutes(seconds / 60)).font(.type(.pageNote, weight: .medium)).monospacedDigit()
                         .foregroundStyle(Palette.fg).lineLimit(1).frame(width: 85, alignment: .leading)
-                    PageBar(value: Double(seconds) / Double(max(report.recordedSeconds, 1)))
+                    PageBar(value: Double(seconds) / Double(max(Int(report.recordedSeconds), 1)))
                         .accessibilityLabel("\(title) recorded time")
                 }
             }
@@ -218,7 +217,7 @@ struct GtdPage: View {
                         KitOption(value: "task", title: "Tasks"),
                         KitOption(value: "step", title: "Steps"),
                     ], width: 160, small: true)
-                    .frame(width: 118)
+                    .frame(width: 132)
                     .auditLabel("Completion item type")
                 }
                 GtdNote(text: "Step progress shows current children; completion dates refer to this period.")
@@ -237,6 +236,7 @@ struct GtdPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 CompletionBars(report: report, month: month)
                 GtdNote(text: "\(report.taskCompletionCount) Task completions · \(report.stepCompletionCount) Step completions")
+                    .padding(.top, 8)
                 Button("Open completion history →") { app.route = Route(page: .completed) }
                     .buttonStyle(.pageLink).font(.type(.pageLabel)).padding(.top, 18)
             }
@@ -374,6 +374,8 @@ struct GtdColumns<Main: View, Side: View>: View {
 /// Two columns sharing the width three to two with a gap, both as tall as the taller (a grid of 3fr and 2fr).
 struct RatioColumns: Layout {
     var gap: CGFloat = 24
+    /// The two columns' shares of the width left after the gap (web grid fr units).
+    var weights: (CGFloat, CGFloat) = (3, 2)
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 900
@@ -391,7 +393,8 @@ struct RatioColumns: Layout {
 
     private func widths(_ width: CGFloat) -> [CGFloat] {
         let free = max(0, width - gap)
-        return [free * 3 / 5, free * 2 / 5]
+        let total = max(weights.0 + weights.1, 0.01)
+        return [free * weights.0 / total, free * weights.1 / total]
     }
 }
 
@@ -593,8 +596,7 @@ struct CompletionBars: View {
                     .accessibilityLabel("\(bucket.label): \(bucket.tasks) Tasks and \(bucket.steps) Steps completed")
                 }
             }
-            .padding(.top, 53)
-            .padding(.bottom, 8)
+            .padding(.top, 35)
         }
     }
 
@@ -651,6 +653,8 @@ struct PageTabs<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
     var spacing: CGFloat = 30
+    var top: CGFloat = 10
+    var bottom: CGFloat = 13
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -662,8 +666,8 @@ struct PageTabs<Value: Hashable>: View {
                     Text(option.title)
                         .font(.type(.pageTab, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Palette.accent : Palette.muted)
-                        .padding(.top, 10)
-                        .padding(.bottom, 13)
+                        .padding(.top, top)
+                        .padding(.bottom, bottom)
                         .overlay(alignment: .bottom) { Rectangle().fill(on ? Palette.accent : .clear).frame(height: 3) }
                         .contentShape(Rectangle())
                 }

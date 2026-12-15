@@ -4,8 +4,8 @@ import XCTest
 /// The GTD report's grouping and wording, the cases of the web's gtd/model.test.ts.
 final class GtdLogicTests: XCTestCase {
     private func item(_ id: String, _ title: String, kind: String = "task", parent: (String, String)? = nil,
-                      planned: Bool = false, completed: Bool = false, completions: Int32 = 0, routine: Bool = false,
-                      seconds: Int32 = 0, estimate: Int32 = 0, parentEstimate: Int32 = 0) -> GtdLogic.Progress {
+                      planned: Bool = false, completed: Bool = false, completions: Int = 0, routine: Bool = false,
+                      seconds: Int = 0, estimate: Int = 0, parentEstimate: Int = 0) -> GtdLogic.Progress {
         .with {
             $0.taskId = id
             $0.title = title
@@ -14,11 +14,11 @@ final class GtdLogicTests: XCTestCase {
             $0.parentTitle = parent?.1 ?? ""
             $0.planned = planned
             $0.completed = completed
-            $0.completionCount = completions
+            $0.completionCount = .init(completions)
             $0.routine = routine
-            $0.recordedSeconds = seconds
-            $0.durationMinutes = estimate
-            $0.parentDurationMinutes = parentEstimate
+            $0.recordedSeconds = .init(seconds)
+            $0.durationMinutes = .init(estimate)
+            $0.parentDurationMinutes = .init(parentEstimate)
         }
     }
 
@@ -77,7 +77,7 @@ final class GtdLogicTests: XCTestCase {
         let days: [TasksApi.GtdReportDay] = ["2026-12-06", "2026-12-07", "2026-12-13"].enumerated().map { index, day in
             .with {
                 $0.day = day
-                $0.taskCompletionCount = Int32(index + 1)
+                $0.taskCompletionCount = .init(index + 1)
                 $0.stepCompletionCount = 1
             }
         }

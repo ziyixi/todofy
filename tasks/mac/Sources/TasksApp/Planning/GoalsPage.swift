@@ -3,9 +3,10 @@ import SwiftUI
 import TasksKit
 
 // feature: goals.view
-/// Goals (GoalsPage): a year's objectives as tabs, their key results as cards, and the chosen result with its focus
-/// period, definition, milestones, progress notes and the tasks that support it. Task completion never writes goal
-/// progress. Drawn with the app's own controls; editors open as glass panels beside the control that asked.
+/// Goals (GoalsPage, laid out as the web's): a year's objectives as tabs, their key results as cards, and the chosen
+/// result with its focus period, then its definition, milestones and progress notes beside this week's bets and the
+/// tasks that support it. Task completion never writes goal progress. Every text is a shared role (fixture ui.json
+/// `type`); editors open over the window as the web's dialogs.
 struct GoalsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.pageWidth) private var pageWidth
@@ -29,29 +30,31 @@ struct GoalsPage: View {
     private var shownResultId: String {
         results.contains { $0.id == resultId } ? resultId : (results.first?.id ?? "")
     }
-    private var twoColumns: Bool { pageWidth >= 860 }
+    /// Definition and support side by side, 1.3 to 1 (the web's from an 850 px window).
+    private var twoColumns: Bool { pageWidth >= 640 }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
+            VStack(alignment: .leading, spacing: 0) {
+                header.padding(.bottom, 23)
                 if !error.isEmpty {
                     HStack(spacing: 8) {
-                        Text(error).font(.system(size: 13)).foregroundStyle(Palette.danger)
-                        Button("Refresh") { Task { await load() } }.buttonStyle(.kitLink)
+                        Text(error).font(.type(.pageNote)).foregroundStyle(Palette.danger)
+                        Button("Retry") { Task { await load() } }.buttonStyle(.pageLink).font(.type(.pageCaption))
                     }
+                    .padding(.bottom, 12)
                 }
                 if !objectives.isEmpty {
-                    KitTabs(selection: Binding(get: { objective?.id ?? "" }, set: { value in
+                    PageTabs(selection: Binding(get: { objective?.id ?? "" }, set: { value in
                         objectiveId = value
                         resultId = (catalog?.keyResults ?? []).first { $0.objectiveId == value && (showArchived || !$0.archived) }?.id ?? ""
-                    }), options: objectives.map { ($0.id, $0.archived ? "\($0.title) · Archived" : $0.title, nil) })
+                    }), options: objectives.map { ($0.id, $0.archived ? "\($0.title) · Archived" : $0.title) }, spacing: 29, top: 6, bottom: 11)
                 }
-                if !results.isEmpty { resultCards }
+                if !results.isEmpty { resultCards.padding(.vertical, 16) }
                 if objectives.isEmpty || results.isEmpty { empty }
                 if let result, result.id == shownResultId { detail(result) }
             }
-            .pageColumn(1080)
+            .pageColumn(1160)
         }
         .background(Palette.surface)
         .task(id: year) { await load() }
@@ -70,7 +73,7 @@ struct GoalsPage: View {
                     .buttonStyle(.kitIcon(size: 28))
                     .help("Previous year")
                     .accessibilityLabel("Previous year")
-                Text(String(year)).font(.system(size: 14, weight: .semibold)).monospacedDigit().padding(.horizontal, 6)
+                Text(String(year)).font(.type(.pageLabel, weight: .semibold)).monospacedDigit().padding(.horizontal, 6)
                 Button { year += 1 } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.kitIcon(size: 28))
                     .help("Next year")
@@ -158,7 +161,7 @@ struct GoalsPage: View {
                     HStack(spacing: 10) {
                         GoalRing(summary: summary)
                         Text(summary.title)
-                            .font(.system(size: 13.5, weight: on ? .semibold : .regular))
+                            .font(.type(.pageLabel, weight: on ? .semibold : .regular))
                             .foregroundStyle(on ? Palette.accentFg : Palette.fg)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -184,10 +187,10 @@ struct GoalsPage: View {
         VStack(spacing: 8) {
             Image(systemName: "target").font(.system(size: 28, weight: .light)).foregroundStyle(Palette.subtle)
             Text(objectives.isEmpty ? "No goals for this year" : "No key results yet")
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                .font(.type(.pageText, weight: .semibold)).foregroundStyle(Palette.fg)
             Text(objectives.isEmpty ? "Add an annual objective, then the results you want to work toward."
                 : "Add a result, routine or exploration under this objective.")
-                .font(.system(size: 13)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                .font(.type(.pageNote)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             Button(objective == nil ? "Add objective" : "Add key result") {
                 edit(GoalEditorRequest(kind: objective == nil ? .objective : .keyResult, year: year, objective: objective))
             }
@@ -202,31 +205,43 @@ struct GoalsPage: View {
 
     @ViewBuilder
     private func detail(_ result: TasksApi.KeyResult) -> some View {
-        focusBand(result)
-        let columns = twoColumns ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 30))
-        columns {
-            definition(result).frame(maxWidth: .infinity, alignment: .leading)
-            support(result).frame(width: twoColumns ? 340 : nil, alignment: .leading)
-                .frame(maxWidth: twoColumns ? nil : .infinity, alignment: .leading)
+        focusBand(result).padding(.bottom, 25)
+        if twoColumns {
+            RatioColumns(gap: 26, weights: (1.3, 1)) {
+                definition(result)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.trailing, 24)
+                    .overlay(alignment: .trailing) { Rectangle().fill(Palette.line).frame(width: 1) }
+                support(result).frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 30) {
+                definition(result).frame(maxWidth: .infinity, alignment: .leading)
+                support(result)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 24)
+                    .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+            }
         }
-        .padding(.top, 6)
     }
 
+    /// The result's focus period and line, tinted while it has one, with Set or Adjust focus.
     private func focusBand(_ result: TasksApi.KeyResult) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 20) {
             Text(GoalMonths.period(result.focusStartMonth, result.focusEndMonth))
-                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.accentFg).lineLimit(1).fixedSize()
-            Text(result.focusText.isEmpty ? "No focus set for now" : result.focusText)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(result.focusText.isEmpty ? Palette.muted : Palette.fg)
-                .lineLimit(2)
-            Spacer(minLength: 8)
+                .font(.type(.pageLabel)).foregroundStyle(Palette.fg).lineLimit(1).fixedSize()
+                .padding(.trailing, 20)
+                .overlay(alignment: .trailing) { Rectangle().fill(Palette.border).frame(width: 1) }
+            Text(result.focusText.isEmpty ? "No focus period set" : result.focusText)
+                .font(.type(.pageEmphasis, weight: .bold))
+                .foregroundStyle(Palette.fg)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 edit(GoalEditorRequest(kind: .focus, year: year, keyResult: result))
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "pencil").font(.system(size: 11))
+                HStack(spacing: 7) {
+                    Image(systemName: "pencil").font(.system(size: 12))
                     Text(result.focusText.isEmpty ? "Set focus" : "Adjust focus")
                 }
             }
@@ -236,138 +251,176 @@ struct GoalsPage: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.accentBg))
+        .frame(minHeight: 72)
+        .background(RoundedRectangle(cornerRadius: 5).fill(result.focusText.isEmpty ? Palette.surface2 : Palette.accentBg))
     }
 
+    /// The objective above the result's title, Edit key result beside it, its floor and ceiling, notes, milestones and
+    /// progress notes (web GoalDefinition).
     private func definition(_ result: TasksApi.KeyResult) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text("Key result · \(result.kind.capitalized)").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
-                    if result.archived || result.objectiveArchived { KitChip(title: "Archived", tone: .outline).fixedSize() }
-                    if let url = URL(string: result.sourceUrl), !result.sourceUrl.isEmpty {
-                        Button {
-                            NSWorkspace.shared.open(url)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up.right.square").font(.system(size: 10.5))
-                                Text("Source")
-                            }
-                        }
-                        .buttonStyle(.kitLink)
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(objective?.title ?? "").font(.type(.pageLabel)).foregroundStyle(Palette.muted)
+                if result.archived || result.objectiveArchived { KitChip(title: "Archived", tone: .outline).fixedSize() }
+                if let url = URL(string: result.sourceUrl), !result.sourceUrl.isEmpty {
+                    GoalLink(title: "Source") { NSWorkspace.shared.open(url) }
                 }
-                HStack(alignment: .top, spacing: 8) {
-                    Text(result.title).font(.type(.goalTitle, weight: .bold)).foregroundStyle(Palette.fg)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Button {
-                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .buttonStyle(.kitIcon())
-                    .opensSurface("goal.editor") {
-                        edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
-                    }
-                    .help("Edit key result")
-                    .accessibilityLabel("Edit key result")
+            }
+            .padding(.top, 3)
+            .padding(.bottom, 9)
+            HStack(alignment: .top, spacing: 8) {
+                Text(result.title).font(.type(.goalTitle, weight: .bold)).tracking(-0.3).foregroundStyle(Palette.fg)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
+                } label: {
+                    Image(systemName: "square.and.pencil")
                 }
+                .buttonStyle(.kitIcon())
+                .opensSurface("goal.editor") {
+                    edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result))
+                }
+                .help("Edit key result")
+                .accessibilityLabel("Edit key result")
             }
             if result.kind != "exploration", !result.floorText.isEmpty || !result.targetText.isEmpty {
-                HStack(alignment: .top, spacing: 28) {
-                    if !result.floorText.isEmpty { bound("Floor", result.floorText) }
-                    if !result.targetText.isEmpty { bound("Ceiling", result.targetText) }
+                HStack(alignment: .top, spacing: 0) {
+                    if !result.floorText.isEmpty {
+                        bound("Floor", result.floorText).padding(.trailing, result.targetText.isEmpty ? 0 : 22)
+                    }
+                    if !result.targetText.isEmpty {
+                        bound("Ceiling", result.targetText)
+                            .padding(.leading, result.floorText.isEmpty ? 0 : 22)
+                            .overlay(alignment: .leading) {
+                                if !result.floorText.isEmpty { Rectangle().fill(Palette.line).frame(width: 1) }
+                            }
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 25)
             }
             // feature: goals.notes.markdown
-            if !result.notes.isEmpty { MarkdownText(text: result.notes, size: 13.5) }
-            Rectangle().fill(Palette.line).frame(height: 1)
-            if result.kind == "outcome" {
-                milestones(result)
-                Rectangle().fill(Palette.line).frame(height: 1)
+            if !result.notes.isEmpty {
+                MarkdownText(text: result.notes, size: TypeRole.pageText.size).padding(.top, 22)
             }
-            progressNotes(result)
+            Group {
+                if result.kind == "outcome" {
+                    milestones(result)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        GoalHeading(title: result.kind == "routine" ? "Routine" : "Exploration")
+                        Text(result.kind == "routine" ? "Record how this routine is going and what needs adjustment."
+                            : "Keep notes on what you tried, learned and want to explore next.")
+                            .font(.type(.pageNote)).foregroundStyle(Palette.muted)
+                    }
+                }
+            }
+            .goalSection()
+            progressNotes(result).goalSection()
         }
     }
 
     private func bound(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.muted)
-            Text(text).font(.system(size: 13.5)).foregroundStyle(Palette.fg).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.type(.pageText, weight: .semibold)).foregroundStyle(Palette.fg)
+            Text(text).font(.type(.pageText)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: 320, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // feature: goals.milestones
     // ui: goals/milestones
+    /// Result progress: the milestones confirmed so far, each confirmed or reopened from its mark, the day it was
+    /// confirmed, and the result's own Result confirmed complete.
     private func milestones(_ result: TasksApi.KeyResult) -> some View {
         let confirmed = result.milestones.filter(\.completed).count
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Text("Result progress").font(Theme.sectionFont).foregroundStyle(Palette.fg)
-                Text("\(confirmed) of \(result.milestones.count) \(result.milestones.count == 1 ? "milestone" : "milestones")")
-                    .font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
-                if !result.milestones.isEmpty {
-                    KitProgressBar(value: Double(confirmed) / Double(result.milestones.count)).frame(width: 110)
-                }
+            GoalHeading(title: "Result progress") {
+                Text("\(confirmed) \(confirmed == 1 ? "milestone" : "milestones") confirmed")
+                    .font(.type(.pageNote)).foregroundStyle(Palette.muted).lineLimit(1)
             }
-            .padding(.bottom, 6)
+            Text("Confirm milestones from actual results.").font(.type(.pageNote)).foregroundStyle(Palette.muted)
             if result.milestones.isEmpty {
-                Text("No milestones yet. Add them when you edit the key result.")
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.vertical, 6)
-            }
-            ForEach(result.milestones, id: \.id) { milestone in
-                HStack(spacing: 10) {
-                    KitCheckbox(isOn: Binding(get: { milestone.completed }, set: { value in
-                        Task {
-                            var updated = result
-                            updated.milestones = result.milestones.map { item in
-                                var item = item
-                                if item.id == milestone.id { item.completed = value }
-                                return item
+                Text("No milestones defined.").font(.type(.pageNote)).foregroundStyle(Palette.muted).padding(.top, 14)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(result.milestones, id: \.id) { milestone in
+                        HStack(spacing: 13) {
+                            Button {
+                                Task {
+                                    var updated = result
+                                    updated.milestones = result.milestones.map { item in
+                                        var item = item
+                                        if item.id == milestone.id { item.completed.toggle() }
+                                        return item
+                                    }
+                                    await saveResult(result, values: updated, paths: ["milestones"])
+                                }
+                            } label: {
+                                GoalMark(done: milestone.completed)
                             }
-                            await saveResult(result, values: updated, paths: ["milestones"])
+                            .buttonStyle(.kitBare)
+                            .disabled(saving)
+                            .accessibilityLabel("\(milestone.completed ? "Reopen" : "Confirm") milestone \(milestone.title)")
+                            Text(milestone.title).font(.type(.pageText)).foregroundStyle(Palette.fg)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(milestone.completeTime.map(day) ?? "—").font(.type(.pageNote)).foregroundStyle(Palette.muted)
                         }
-                    }), label: milestone.title)
-                    .disabled(saving)
-                    .accessibilityLabel("\(milestone.completed ? "Reopen" : "Confirm") milestone \(milestone.title)")
-                    Spacer(minLength: 8)
-                    if milestone.completed, let time = milestone.completeTime {
-                        Text(time.formatted(.dateTime.month(.abbreviated).day()))
-                            .font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                        .frame(minHeight: 48)
+                        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                     }
                 }
-                .padding(.vertical, 8)
-                .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                .padding(.vertical, 12)
             }
-            Text("Confirm milestones from actual results.").font(.system(size: 12)).foregroundStyle(Palette.subtle).padding(.top, 8)
+            KitCheckbox(isOn: Binding(get: { result.completed }, set: { value in
+                Task {
+                    var updated = result
+                    updated.completed = value
+                    await saveResult(result, values: updated, paths: ["completed"])
+                }
+            }), label: "Result confirmed complete", fontSize: TypeRole.pageCaption.size)
+            .disabled(saving)
+            .padding(.top, 12)
         }
+    }
+
+    /// A moment as the day it fell on in the goals' zone: "Today", "Dec 8" or "Dec 8, 2025" (web goalDate).
+    private func day(_ time: Date) -> String {
+        let zone = catalog?.timeZone.isEmpty == false ? catalog?.timeZone ?? app.timeZone : app.timeZone
+        return TaskDates.label(TaskDates.today(zone, now: time), today: TaskDates.today(zone))
     }
 
     // feature: goals.progress
     // ui: goals/notes
-    /// Recent progress (GoalProgress): the notes, then Record progress, which opens the progress dialog as the web's
-    /// does; each note's Edit opens it with the note.
+    /// Recent progress (GoalProgress): the notes, each with its day, Edit and Delete, then Record progress, which opens
+    /// the progress dialog as the web's does.
     private func progressNotes(_ result: TasksApi.KeyResult) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent progress").font(Theme.sectionFont).foregroundStyle(Palette.fg)
+        VStack(alignment: .leading, spacing: 0) {
+            GoalHeading(title: "Recent progress")
             if progress.isEmpty {
                 Text("No progress recorded yet. Add a note when you have something to report.")
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    .font(.type(.pageNote)).foregroundStyle(Palette.muted)
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(progress, id: \.name) { entry in
-                    ProgressEntryRow(entry: entry, edit: { recordProgress(result, entry: entry) }, delete: { confirmDelete(entry) })
+                ForEach(Array(progress.enumerated()), id: \.element.name) { index, entry in
+                    ProgressEntryRow(entry: entry, date: entry.createTime.map(day) ?? "",
+                                     edit: { recordProgress(result, entry: entry) }, delete: { confirmDelete(entry) })
+                        .padding(.top, index == 0 ? 0 : 12)
+                        .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) } }
+                        .padding(.top, index == 0 ? 0 : 14)
                 }
             }
+            .padding(.top, progress.isEmpty ? 0 : 12)
             .opensSurface("confirm.delete-progress") { if let entry = progress.first { confirmDelete(entry) } }
             Button("Record progress") { recordProgress(result, entry: nil) }
                 .buttonStyle(.kit(.primary))
                 .fixedSize()
+                .padding(.top, 18)
                 .opensSurface("progress.editor") { recordProgress(result, entry: nil) }
             Text("Task completion is recorded separately. Confirm results here.")
-                .font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                .font(.type(.pageCaption)).foregroundStyle(Palette.muted).lineSpacing(3).padding(.top, 17)
         }
     }
 
@@ -396,24 +449,10 @@ struct GoalsPage: View {
         }
     }
 
-    /// This week's bet for the result, then the tasks supporting it (GoalSupport).
+    /// This week's bets for the result, then the tasks supporting it (web GoalRelatedTasks).
     private func support(_ result: TasksApi.KeyResult) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if let bet = planning.plan.weeklyBets.first(where: { $0.keyResultId == result.id && $0.weekStart == planning.plan.weekStart }),
-               !bet.text.isEmpty
-            {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("This week's bet").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(bet.text).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.fg).lineLimit(2)
-                        Spacer(minLength: 8)
-                        Button("Open Plan") { app.route = Route(page: .plan) }.buttonStyle(.kitLink).fixedSize()
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
-            }
+        VStack(alignment: .leading, spacing: 26) {
+            GoalWeek(plan: planning.plan, result: result)
             GoalSupport(result: result)
         }
     }
@@ -465,57 +504,104 @@ struct GoalsPage: View {
     }
 }
 
-/// One progress note on the timeline: a dot, its date, the note as Markdown and its evidence link; edit and delete
-/// show while the mouse is over it.
+/// One progress note: its day with Edit and Delete, the note as Markdown, and its evidence link (web ProgressEntry).
 private struct ProgressEntryRow: View {
     let entry: TasksApi.GoalProgress
+    let date: String
     let edit: () -> Void
     let delete: () -> Void
-    @State private var hover = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Circle().fill(Palette.accent).frame(width: 7, height: 7)
-                .overlay(Circle().stroke(Palette.accentBg, lineWidth: 3))
-                .padding(.top, 5)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if let time = entry.createTime {
-                        Text(time.formatted(.dateTime.month(.abbreviated).day().year()))
-                            .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    }
-                    Spacer(minLength: 6)
-                    HStack(spacing: 0) {
-                        Button(action: edit) { Image(systemName: "pencil") }
-                            .buttonStyle(.kitIcon(size: 24))
-                            .help("Edit note")
-                            .accessibilityLabel("Edit note")
-                        Button(action: delete) { Image(systemName: "trash") }
-                            .buttonStyle(.kitIcon(size: 24))
-                            .help("Delete note")
-                            .accessibilityLabel("Delete note")
-                    }
-                    .opacity(hover ? 1 : 0)
-                }
-                .frame(height: 22)
-                MarkdownText(text: entry.note, size: 13.5)
-                if let url = URL(string: entry.evidenceUrl), !entry.evidenceUrl.isEmpty {
-                    Button {
-                        NSWorkspace.shared.open(url)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "link").font(.system(size: 10.5))
-                            Text("View evidence")
-                        }
-                    }
-                    .buttonStyle(.kitLink)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(date).font(.type(.pageLabel)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 6)
+                HStack(spacing: 0) {
+                    Button(action: edit) { Image(systemName: "pencil") }
+                        .buttonStyle(.kitIcon(size: 25))
+                        .help("Edit progress")
+                        .accessibilityLabel("Edit progress from \(date)")
+                    Button(action: delete) { Image(systemName: "trash") }
+                        .buttonStyle(.kitIcon(size: 25))
+                        .help("Delete progress")
+                        .accessibilityLabel("Delete progress from \(date)")
                 }
             }
+            .padding(.bottom, 4)
+            MarkdownText(text: entry.note, size: TypeRole.pageText.size)
+            if let url = URL(string: entry.evidenceUrl), !entry.evidenceUrl.isEmpty {
+                GoalLink(title: "View evidence") { NSWorkspace.shared.open(url) }.padding(.top, 7)
+            }
         }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-        // hit-area: no fill; the hover only shows the note's Edit and Delete
-        .onHover { hover = $0 }
+    }
+}
+
+/// A link out of the page (a result's Source, a note's evidence): the accent, an out-arrow, the note's size.
+struct GoalLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.up.right.square").font(.system(size: 12))
+                Text(title)
+            }
+            .font(.type(.pageNote))
+            .foregroundStyle(Palette.accent)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.kitBare)
+    }
+}
+
+/// A milestone's or supporting task's mark: an open ring, or the accent with a check.
+struct GoalMark: View {
+    let done: Bool
+    var size: CGFloat = 21
+
+    var body: some View {
+        ZStack {
+            if done {
+                Circle().fill(Palette.accent)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.onAccent)
+            } else {
+                Circle().strokeBorder(Palette.muted, lineWidth: 1.5)
+            }
+        }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
+    }
+}
+
+/// A section title of the Goals page (web .goal-section-heading h3), with what goes at its far end.
+struct GoalHeading<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).font(.type(.sectionTitle, weight: .semibold)).foregroundStyle(Palette.fg)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+extension GoalHeading where Trailing == EmptyView {
+    init(title: String) {
+        self.init(title: title) { EmptyView() }
+    }
+}
+
+extension View {
+    /// A part of the definition under a hairline (web .goal-outcomes, .goal-progress).
+    func goalSection() -> some View {
+        padding(.top, 24)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+            .padding(.top, 22)
     }
 }
 
@@ -534,10 +620,10 @@ private struct GoalRing: View {
                     .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(Int((fraction * 100).rounded()))")
-                    .font(.system(size: 9.5, weight: .bold)).monospacedDigit().foregroundStyle(Palette.fg)
+                    .font(.type(.ringValue, weight: .bold)).monospacedDigit().foregroundStyle(Palette.fg)
             } else {
-                Image(systemName: summary.kind == "routine" ? "repeat" : (summary.kind == "exploration" ? "sparkle" : "flag"))
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
+                let icon = summary.kind == "routine" ? "repeat" : (summary.kind == "exploration" ? "sparkles" : "flag")
+                Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
             }
         }
         .frame(width: 30, height: 30)

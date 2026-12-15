@@ -59,11 +59,10 @@ struct GtdTime: View {
                 Text("Time by task").font(.type(.sectionTitle, weight: .semibold)).foregroundStyle(Palette.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Recorded").frame(width: 70, alignment: .trailing)
-                Text("Current estimate").frame(width: 100, alignment: .trailing)
+                Text("Current estimate").multilineTextAlignment(.trailing).frame(width: 100, alignment: .trailing)
             }
             .font(.type(.pageNote))
             .foregroundStyle(Palette.muted)
-            .lineLimit(1)
             .padding(.bottom, 12)
             if groups.isEmpty { GtdNote(text: "No task time recorded.") }
             ForEach(groups) { group in
@@ -186,6 +185,7 @@ private struct TimeWeek: View {
                     .padding(.vertical, 8)
                     .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
+                    .opacity(day.day > report.today ? 0.48 : 1)
                 }
             }
         }

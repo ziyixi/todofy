@@ -76,6 +76,8 @@ public enum TaskDates {
     public static func weekdayName(_ value: String) -> String { display(value, "EEEE") }
     public static func longDate(_ value: String) -> String { display(value, "EEEEMMMMd") }
     public static func monthYear(_ value: String) -> String { display(value, "MMMMy") }
+    /// "Dec 6" (the web's month short, day numeric).
+    public static func monthDay(_ value: String) -> String { display(value, "MMMd") }
     public static func shortWeekday(_ value: String) -> String { display(value, "EEE") }
     public static func dayNumber(_ value: String) -> String { display(value, "d") }
 
