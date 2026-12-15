@@ -969,8 +969,24 @@ class ReferenceTest(unittest.TestCase):
                 ):
                     self.assertEqual(summary[name], daily.attrs["provenance"][name])
 
-    def test_vectorized_events_and_coverage_match_reference(self) -> None:
-        seen = dict.fromkeys(["inverted", "sec_results", "news_typed", *research_datasets.POLICIES], 0)
+    # One case per time policy, so the target's shards (shard_count in BUILD.bazel) run them side by side: together
+    # they took most of the module's minute on a loaded runner.
+    def test_vectorized_events_and_coverage_match_reference_public_reconstructed(self) -> None:
+        self.check_vectorized_events_and_coverage_match_reference("public_reconstructed")
+
+    def test_vectorized_events_and_coverage_match_reference_observed_content(self) -> None:
+        self.check_vectorized_events_and_coverage_match_reference("observed_content")
+
+    def test_every_policy_is_compared_with_the_reference(self) -> None:
+        compared = {
+            name.removeprefix("test_vectorized_events_and_coverage_match_reference_")
+            for name in dir(self)
+            if name.startswith("test_vectorized_events_and_coverage_match_reference_")
+        }
+        self.assertEqual(compared, set(research_datasets.POLICIES))
+
+    def check_vectorized_events_and_coverage_match_reference(self, policy: str) -> None:
+        seen = dict.fromkeys(["inverted", "sec_results", "news_typed", policy], 0)
         for seed in range(50):
             material, selection, first = random_material(seed)
             checks = material["source_checks"]
@@ -980,46 +996,45 @@ class ReferenceTest(unittest.TestCase):
                 "start": material["calendar"][first],
                 "end": material["calendar"][-1],
             }
-            for policy in research_datasets.POLICIES:
-                with self.subTest(seed=seed, policy=policy):
-                    features = research_datasets.daily_features(
-                        MaterialVersion(material),
-                        selection,
-                        time_policy=policy,
-                        benchmark=BENCHMARK,
-                        specs=RANDOM_SPECS,
-                        **options,
-                    )
-                    record = features.attrs["provenance"]
-                    expected, summary = reference.features(
-                        material,
-                        asset_ids=selection,
-                        population=[ASSET, OTHER, THIRD],
-                        policy=policy,
-                        specs=RANDOM_SPECS,
-                        **options,
-                    )
-                    actual = features[list(expected.columns)].copy()
-                    for name in actual:
-                        if isinstance(actual[name].dtype, pd.CategoricalDtype):
-                            actual[name] = actual[name].astype(str)
-                    assert_frame_equal(actual, expected)
-                    self.assertEqual(record["skipped_sources"], summary["skipped_sources"])
-                    self.assertEqual(record["undatable_events"], summary["undatable_events"])
-                    seen[policy] += int(features["sec_events_63d"].notna().sum())
-                    for name in ("sec_results", "news_typed"):
-                        seen[name] += int(features[f"{name}_observed_events_1d"].sum())
-                    shuffled = material["event_observations"].sample(frac=1, random_state=seed)
-                    again = research_datasets.daily_features(
-                        MaterialVersion({**material, "event_observations": shuffled}),
-                        selection,
-                        time_policy=policy,
-                        benchmark=BENCHMARK,
-                        specs=RANDOM_SPECS,
-                        **options,
-                    )
-                    assert_frame_equal(again, features)
-        # The comparison is not vacuous: long sums, malformed windows and filters occur.
+            with self.subTest(seed=seed, policy=policy):
+                features = research_datasets.daily_features(
+                    MaterialVersion(material),
+                    selection,
+                    time_policy=policy,
+                    benchmark=BENCHMARK,
+                    specs=RANDOM_SPECS,
+                    **options,
+                )
+                record = features.attrs["provenance"]
+                expected, summary = reference.features(
+                    material,
+                    asset_ids=selection,
+                    population=[ASSET, OTHER, THIRD],
+                    policy=policy,
+                    specs=RANDOM_SPECS,
+                    **options,
+                )
+                actual = features[list(expected.columns)].copy()
+                for name in actual:
+                    if isinstance(actual[name].dtype, pd.CategoricalDtype):
+                        actual[name] = actual[name].astype(str)
+                assert_frame_equal(actual, expected)
+                self.assertEqual(record["skipped_sources"], summary["skipped_sources"])
+                self.assertEqual(record["undatable_events"], summary["undatable_events"])
+                seen[policy] += int(features["sec_events_63d"].notna().sum())
+                for name in ("sec_results", "news_typed"):
+                    seen[name] += int(features[f"{name}_observed_events_1d"].sum())
+                shuffled = material["event_observations"].sample(frac=1, random_state=seed)
+                again = research_datasets.daily_features(
+                    MaterialVersion({**material, "event_observations": shuffled}),
+                    selection,
+                    time_policy=policy,
+                    benchmark=BENCHMARK,
+                    specs=RANDOM_SPECS,
+                    **options,
+                )
+                assert_frame_equal(again, features)
+        # The comparison is not vacuous for this policy: long sums, malformed windows and filters occur.
         self.assertTrue(all(seen.values()), seen)
 
 
