@@ -62,6 +62,10 @@ interrupted() {
 	say '"status":"rolled_back","error_code":"CONVERGE_INTERRUPTED"'
 	exit 0
 }
+stopped() {
+	say '"status":"refused","error_code":"CONVERGE_INTERRUPTED"'
+	exit 1
+}
 if [ "$kind" = rollback ]; then
 	if [ "$mode" = stuck ]; then
 		say '"status":"failed","error_code":"CONVERGE_ROLLBACK_INCOMPLETE"'
@@ -97,6 +101,16 @@ signal)
 	mkdir -p "$state"
 	trap interrupted TERM
 	say '"phase":"k3s","status":"waiting"'
+	: >"$e2e/waiting"
+	n=0
+	while [ "$n" -lt 600 ]; do
+		sleep 0.05
+		n=$((n + 1))
+	done
+	exit 1
+	;;
+early)
+	trap stopped TERM
 	: >"$e2e/waiting"
 	n=0
 	while [ "$n" -lt 600 ]; do
@@ -427,8 +441,9 @@ func signalWhenWaiting(h *e2eHost, held *atomic.Bool) func() {
 
 // TestE2ERun answers a sequence of requests on one armed host: a converge confirmed through the daemon's echo (and the
 // connector fallback after it), its replay, ALREADY_CONVERGED, an old sequence, a busy host, a key set that does not
-// answer, a daemon that does not echo, two health rollbacks (one a SIGTERM forwarded to converge) and the T they
-// exhaust, then a rollback that leaves STATE and locks the host out.
+// answer, a daemon that does not echo, a SIGTERM forwarded to converge before it changed anything (retryable, never
+// stored), two health rollbacks (one a SIGTERM forwarded to converge) and the T they exhaust, then a rollback that
+// leaves STATE and locks the host out.
 func TestE2ERun(t *testing.T) {
 	h := newE2EHost(t)
 	var convergedRaw []byte
@@ -466,6 +481,19 @@ func TestE2ERun(t *testing.T) {
 				h.deaf.Store(true)
 				h.config.EchoTimeout = 200 * time.Millisecond
 				return func() { h.deaf.Store(false); h.config.EchoTimeout = 10 * time.Second }
+			}},
+		{name: "sigterm_before_change", sequence: 4243, mode: "early",
+			want: want{Code: CodeTransportUnconfirmed, Detail: DetailInterrupted}, exit: exitRetryable,
+			calls: []string{"forward early lock echo"},
+			setup: func(h *e2eHost) func() { return signalWhenWaiting(h, &lockHeld) },
+			check: func(h *e2eHost, _ Status, _ []byte) {
+				state := h.state()
+				_, stored := state.Lookup(h.request.RequestID, Audience(h.intentRaw))
+				if budget := h.budget(h.target()); stored || state.Pending != nil || budget.Health != 0 ||
+					!lockHeld.Load() {
+					h.t.Fatalf("stored %v, pending %+v, budget %+v, converge held the lock: %v", stored,
+						state.Pending, budget, lockHeld.Load())
+				}
 			}},
 		{name: "health_rollback", sequence: 4243, mode: "health",
 			want: want{Code: CodeRolledBackHealth, Detail: "CONVERGE_SLOT_READY_NOT_200"}, exit: exitRefused,

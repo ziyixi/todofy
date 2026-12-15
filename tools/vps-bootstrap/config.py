@@ -54,6 +54,10 @@ def checksum(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+# The largest file the installer reads from a bundle; the bundle build refuses a larger host agent.
+BUNDLE_FILE_BYTES = 16777216
+
+
 def load_bundle(directory: str | Path) -> dict:
     directory = Path(directory)
     value = read_json(directory / "manifest.json")
@@ -103,7 +107,9 @@ def load_bundle(directory: str | Path) -> dict:
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
-    require(isinstance(files, dict) and 10 <= len(files) <= 40, "BUNDLE_FILES_INVALID")
+    # The installer's modules, the units, the pins and, since host-converge-v1, the host agent with its units, trust
+    # policy, sequence and arm baseline: well under the cap, which only bounds what the installer reads.
+    require(isinstance(files, dict) and 10 <= len(files) <= 64, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
             isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_@.-]+", relative),
@@ -119,7 +125,7 @@ def load_bundle(directory: str | Path) -> dict:
             "BUNDLE_FILE_INVALID",
         )
         require(
-            path.stat().st_size <= 16777216 and checksum(path) == expected,
+            path.stat().st_size <= BUNDLE_FILE_BYTES and checksum(path) == expected,
             "BUNDLE_HASH_MISMATCH",
         )
     required = {

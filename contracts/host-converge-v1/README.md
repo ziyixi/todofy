@@ -10,9 +10,11 @@ carries the intent, the token and the bundle into a request directory; root's **
 the trust policy installed on the host and its own records, then runs the bundle's converge with the shared host lock
 held, and writes the answer where the daemon and the observer read it.
 
-Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`), and later the bundle's converge
-([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), the intent script, the
-daemon's messenger and the `host-arm` Job. Until those land, nothing installs the agent or its units.
+Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`), the bundle's converge
+([converge.py](../../tools/vps-bootstrap/converge.py), the interface in [Converge](#converge)), and later the intent
+script, the daemon's messenger and the `host-arm` Job. The bootstrap bundle carries the agent, and every converge
+installs its files; only an arm enables its units, so until the `host-arm` Job lands no host runs it (the clean-host
+drill arms its own disposable host).
 
 ## Files
 
@@ -20,16 +22,16 @@ Under `/var/lib/personal-cloud/host-converge/` on the host:
 
 | Path | Owner, mode | Written by | Read by |
 | --- | --- | --- | --- |
-| `request/` | the daemon's user (10001), 0700 | the arm | the daemon (mounted read-write) |
+| `request/` | the daemon's user (10001), 0700 | the arm; converge, when absent | the daemon (mounted read-write) |
 | `request/bundle.tar` | the daemon's user, 0600 | the daemon, before `request.json` | the agent |
 | `request/request.json` | the daemon's user, 0600 | the daemon, in one rename | the agent |
 | `request/echo.json` | the daemon's user, 0600 | the daemon, in one rename | the agent |
-| `status/` | root, the daemon's group, 0750 | the arm | the daemon and the observer (mounted read-only) |
+| `status/` | root, the daemon's group, 0750 | the arm; converge, when absent | the daemon and the observer (mounted read-only) |
 | `status/protocol` | root, 0644 | the arm, as its last write | the daemon, the observer |
 | `status/status.json` | root, 0644 | the agent | the daemon, the observer |
 | `status/arm.json` | root, 0644 | the arm | the observer |
 | `status/arm-refusal.json` | root, 0644 | a refused arm only | the observer |
-| `state/` | root, 0700 | the arm | root only |
+| `state/` | root, 0700 | the arm; converge, when absent | root only |
 | `state/agent.json` | root, 0600 | the agent (the arm resets parts of it) | the agent |
 | `state/armed.json` | root, 0600 | the arm | the agent, converge |
 | `state/installed.json` | root, 0600 | the arm, converge | the arm, converge |
@@ -125,8 +127,10 @@ After staging, the bundle's `manifest.json` names the same `source_sha` (`BUNDLE
 intent, not a bearer credential that grants access: its audience is unique to one intent, so no other relying party
 takes it, and holding it gives nothing but the request it already names. Its freshness and order come from the
 intent's `(epoch, sequence)` and root's floor ([Order](#order)), not from its lifetime, so a request that waited for a
-busy host still runs. A token is therefore public data: nothing masks it, and a copy of it can only repeat its own
-intent, which the floor and the replay record answer.
+busy host still runs. A token is therefore public data: nothing in the protocol masks it (the `intent` job passes it
+on as a job output, which a masked value cannot be), and a copy of it can only repeat its own intent, which the floor
+and the replay record answer. A job that only hands its tokens to its own host, as the clean-host drill does, may
+mask them in its log; that changes nothing here.
 
 ## Trust policy
 
@@ -150,9 +154,21 @@ The kind fixes the rest, so a policy of one kind can never accept the other kind
 | `event_names` | `["push", "workflow_dispatch"]` | a non-empty subset of `push`, `schedule`, `workflow_dispatch` |
 
 A policy file that breaks any of this is `POLICY_INVALID`; installed on the host, the agent answers
-`HOST_STATE_INVALID`. The production policy is generated from the contract's configuration and carried in the bundle
-as `trust-policy.json`; the drill renders a drill policy for its own branch. The installed policy's `kind` never changes
-on a host, and it is replaced only by a higher `(epoch, sequence)`. The fixtures' repository and ID are synthetic.
+`HOST_STATE_INVALID`. The production policy is the committed
+[trust-policy-production.json](trust-policy-production.json), in root's canonical bytes, the one reviewed home of the
+repository's numeric ID and the policy's epoch. `tools/vps-bootstrap/bundle_agent.py --repository-id <id>` writes it for
+the repository `config/cloud.toml` names, keeping the committed epoch unless `--epoch` raises it (a lower one is
+refused); `tools/vps-bootstrap/tests/test_bundle_agent.py` checks the committed bytes are that rendering, and the
+agent's own parser reads them (`host-agent/production_policy_test.go`). A move to another repository rewrites it
+([rebuild step 2](../../docs/rebuild.md#2-填两份配置)). The bundle carries it as `trust-policy.json`, and the bundle
+build itself refuses a policy of any other kind (`TRUST_POLICY_NOT_PRODUCTION`) or of another repository than
+`config/cloud.toml`'s (`TRUST_POLICY_REPOSITORY_MISMATCH`), so no bundle ships a drill policy. The ID, which no offline
+check knows, is checked against the running repository's on every clean-host drill run
+(`DRILL_REPOSITORY_ID_MISMATCH`). The clean-host drill renders a drill policy for its own repository, branch and event
+and puts it in its copy of the bundle in place of the production one
+([agent_inputs.py](../../tools/vps-bootstrap/drill/agent_inputs.py)), so no production policy is ever installed on its
+runner. The installed policy's `kind` never changes on a host, and it is replaced only by a higher `(epoch, sequence)`.
+The fixtures' repository and ID are synthetic.
 
 ## Bundle
 
@@ -227,7 +243,9 @@ Order is `(epoch, sequence)`, compared as a pair (`fixtures/floor-cases.json`):
     ([Converge](#converge)). A converge that cannot start (its interpreter or its pipe) ran nothing: the answer is
     `HOST_STATE_INVALID` (`converge_start`), the pending run is cleared and no budget is spent.
 13. A SIGTERM to the agent (the unit's `TimeoutStartSec` or a stop) is forwarded to converge once; the agent keeps
-    waiting for converge's final line, which a rollback still prints.
+    waiting for converge's final line, which a rollback still prints. One that reaches converge before it changed
+    anything answers `TRANSPORT_UNCONFIRMED` (`interrupted`) as in step 6 ([Answers](#answers)); one that reaches it
+    once its outcome is decided changes nothing on that line.
 14. Map converge's final line to an answer ([Answers](#answers)); update the floor, the budgets, `seen`, the stages, the
     replay record and the retry streak; end the pending run; publish the answer. Only the answer that finishes a
     pending run ends it: one that ends `CONVERGE_ROLLBACK_INCOMPLETE` with STATE still there stays recorded for the
@@ -277,6 +295,28 @@ The agent runs, with exactly the environment `PATH=/usr/sbin:/usr/bin:/sbin:/bin
   the last three. Every converge of this contract writes and reads its STATE snapshot as `schema_version` 1.
 - Converge on this path never opens the release daemon's ledger, and writes only the paths the service unit leaves
   writable ([Units](#units)).
+- Every converge, on this path or run by hand, installs the agent's files from its bundle as the arm writes them (the
+  agent, its policy and its three units, `state/installed.json`, and `host-converge/` itself, root's 0755, with
+  `request/`, `status/` and `state/` when absent; one already there with another owner or mode stops the run,
+  `CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`), reloads systemd when a unit changed and checks the agent it installed; it
+  never enables, disables or starts a unit of the agent. Only an arm does, so a host a converge put the agent on stays
+  unarmed (no `status/protocol`) until an arm.
+- What it installs follows the bundle's `(epoch, sequence)` against `installed.json`'s, as the arm's rule: a higher
+  bundle replaces the recorded files (and `installed.json` only when they differ, so a newer bundle with the same agent
+  still answers `already_converged`), a lower one keeps them, and the same point must name the same files
+  (`CONVERGE_AGENT_POINT_CONFLICT`); without a record, a file already there must be the bundle's
+  (`CONVERGE_AGENT_REVIEW_REQUIRED`). The installed policy keeps its kind and never goes to a lower epoch
+  (`CONVERGE_POLICY_KIND_CHANGED`, `CONVERGE_POLICY_EPOCH_LOWER`). A new agent build answers `selftest` with the
+  bundle's policy before it replaces the installed one; after a run that changed the host the installed agent answers
+  `selftest` with the installed policy and, on an armed host, `host-converge.path` is enabled and active and
+  `host-converge-recover.service` enabled. A failed check (`CONVERGE_AGENT_SELFTEST_FAILED`, `CONVERGE_AGENT_INACTIVE`)
+  rolls the run back, the agent's files with the rest.
+- The converge marker (`/etc/rancher/k3s/personal-cloud-converge.json`) records the bundle's point: `epoch` and
+  `sequence` (positive integers) and `source_sha`, the floor an arm takes when it rebuilds the agent's state
+  ([Arm](#arm)).
+- A bundle whose `sequence.json` carries the sentinel sequence 0 (a build without the sequence) is refused: converge
+  answers `CONVERGE_BUNDLE_UNSEQUENCED`, and the agent refuses the bundle (`BUNDLE_INVALID`, `sequence_invalid`), as
+  the arm refuses such an image (`ARM_BUNDLE_INVALID`, `sequence_invalid`).
 
 ## Answers
 
@@ -307,7 +347,10 @@ The daemon's and GitHub's own codes (`NEWSLETTER_ACTIVE`, `RELEASE_ACTIVE`, `UNA
 Converge's result maps to an answer (`fixtures/converge-results.json`, mode `run`): `converged` and
 `already_converged` to their codes; `rolled_back` with `CONVERGE_UNCONFIRMED` to `ROLLED_BACK_UNCONFIRMED`, with
 `CONVERGE_INTERRUPTED` to `ROLLED_BACK_INTERRUPTED`, with any other code to `ROLLED_BACK_HEALTH`; `refused` with a
-code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with any other to `CONVERGE_REFUSED`.
+code the table holds to that code (`CONVERGE_HOST_BUSY` to `HOST_BUSY`) and with any other to `CONVERGE_REFUSED`,
+except `refused` with `CONVERGE_INTERRUPTED`: a stop that reached converge before it changed anything (once it has,
+converge answers `rolled_back`) is step 6's answer for a stop, `TRANSPORT_UNCONFIRMED` with the detail `interrupted`,
+retryable and never stored.
 When STATE is still there after the forward run, whatever its result line (or with none), the agent runs one
 retained-stage `--rollback` in the same run: if it prints `rolled_back` or `converged` and STATE is gone, the answer
 is the forward line's own (`CONVERGED`, `ALREADY_CONVERGED`, the `rolled_back` or `refused` mapping above),
@@ -316,7 +359,7 @@ is the forward line's own (`CONVERGED`, `ALREADY_CONVERGED`, the `rolled_back` o
 rollback that prints no result line but leaves STATE gone keeps that success; one that prints `failed` does not.
 `failed` with STATE gone is `CONVERGE_ROLLBACK_INCOMPLETE` too (nothing is left to roll back with), and no result
 line with STATE gone is `ROLLED_BACK_INTERRUPTED` (nothing was left half-done). Converge's code is the `detail`
-(`CONVERGE_RESULT_MISSING` without a result line).
+(`CONVERGE_RESULT_MISSING` without a result line; `interrupted` for `TRANSPORT_UNCONFIRMED`).
 
 ### Replay
 
@@ -351,7 +394,10 @@ or audience starts again at 1. At three, reports show the host blocked on that c
   the K3s configuration are an accepted rendering, the bundle's or its form before the fixed node address
   (`ARM_NODE_ADDRESS_REVIEW_REQUIRED`); an agent already in place is the image's bytes or the agent
   `installed.json` records (`ARM_BASELINE_UNKNOWN`, `agent_binary`); one recorded at a higher `(epoch, sequence)` is
-  kept.
+  kept. The bundle's `arm-baseline.json` (`fixtures/arm-baseline.json`; the bundle build renders it) accepts, for every
+  category but `agent_binary`, the digests of this bundle's own pins and renderings, the K3s files' forms before the
+  fixed node address and the observer profile's superseded releases; a host file from an older build is unknown until a
+  reviewed change adds its digest.
 - **Armed host** (marker present): no rendering checks; root's records are the baseline. A marker that is not exactly
   the protocol line, or records that do not parse, are `ARM_HOST_STATE_INVALID`; an image whose own bundle fails the
   [bundle rules](#bundle) is `ARM_BUNDLE_INVALID`; a failed write `ARM_WRITE_FAILED`; systemd unreachable
@@ -360,16 +406,16 @@ or audience starts again at 1. At three, reports show the host blocked on that c
   a lower epoch (`ARM_BUNDLE_INVALID`, `policy_kind` or `policy_epoch`), so no arm turns a production host into one
   that trusts drill tokens, or the reverse; an installed policy that does not read as root's valid policy is
   `ARM_HOST_STATE_INVALID` (`policy`). Neither refusal writes anything.
-- **Writes**, in order, each idempotent: the three directories; the lock file; the agent and its policy (temporary
-  file and rename); the three units; `state/installed.json`; `state/armed.json` (floor as in [Order](#order)); on an
-  armed host, `state/agent.json` with budgets reset and these lockouts cleared: `CONVERGE_ROLLBACK_INCOMPLETE` (one
-  more retained-stage rollback), `STAGE_MISSING` (the image's bundle staged for one rollback, its converge reading
-  snapshot schema 1), `HOST_STATE_INVALID` (state rebuilt, its floor from the converge marker: a JSON object whose
-  `epoch` and `sequence` are positive integers, with an optional `source_sha`; a marker without them names no floor);
-  with STATE there and no pending run of the agent's to roll it back (a rebuilt state included), the image's bundle
-  staged for the recovery's one rollback; then systemd's `Reload`, `EnableUnitFiles` and `StartUnit`
-  (`host-converge.path`, and on an armed host with STATE `host-converge-recover.service`); `status/arm.json`; and last
-  `status/protocol`.
+- **Writes**, in order, each idempotent: `host-converge/` and its three directories; the lock file; the agent and its
+  policy (temporary file and rename); the three units; `state/installed.json`; `state/armed.json` (floor as in
+  [Order](#order)); on an armed host, `state/agent.json` with budgets reset and these lockouts cleared:
+  `CONVERGE_ROLLBACK_INCOMPLETE` (one more retained-stage rollback), `STAGE_MISSING` (the image's bundle staged for one
+  rollback, its converge reading snapshot schema 1), `HOST_STATE_INVALID` (state rebuilt, its floor from the converge
+  marker: a JSON object whose `epoch` and `sequence` are positive integers, with an optional `source_sha`; a marker
+  without them names no floor); with STATE there and no pending run of the agent's to roll it back (a rebuilt state
+  included), the image's bundle staged for the recovery's one rollback; then systemd's `Reload`, `EnableUnitFiles` and
+  `StartUnit` (`host-converge.path`, and on an armed host with STATE `host-converge-recover.service`);
+  `status/arm.json`; and last `status/protocol`.
 - It never replaces an agent, policy or unit recorded at a higher `(epoch, sequence)`, never lowers the floor and never
   clears `CONVERGE_K3S_BINARY_REVIEW_REQUIRED`.
 - A refused arm writes only `status/arm-refusal.json` (`fixtures/arm-refusal.json`): its code and, for files rendered

@@ -39,6 +39,7 @@ import cluster
 import connector_bridge
 import connector_health
 import converge
+import converge_agent
 import fake_router
 import fake_storage
 import jobkit
@@ -598,9 +599,22 @@ class DrillTests(unittest.TestCase):
         watched = pre_ab_host.watched()
         links = [pre_ab_host.WANTS / unit for unit in converge.CONNECTOR_UNITS]
         lock = converge.host.HOST_LOCK
-        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, lock, *links):
+        # The host agent's files and directories, which a converge installs and a failing one takes back, and the
+        # links the arm (never converge) writes for its units.
+        agent = [*converge_agent.AGENT_FILES, *(path for path, *_ in converge_agent.LAYOUT)]
+        agent_links = [pre_ab_host.WANTS / unit for unit in pre_ab_host.AGENT_ENABLED]
+        for path in (*changed, *created, converge.recover.CONVERGE_MARKER, converge.STATE, lock, *links, *agent):
             with self.subTest(path=str(path)):
                 self.assertTrue(any(path == item or item in path.parents for item in watched))
+        for path in agent_links:
+            self.assertIn(path, watched)
+        self.assertEqual(pre_ab_host.AGENT_CONTROL, converge_agent.CONTROL)
+        self.assertEqual(pre_ab_host.AGENT_UNITS, converge_agent.UNITS)
+        for unit in converge_agent.UNITS:
+            installs = (
+                "\nWantedBy=multi-user.target\n" in (ROOT / "tools/vps-bootstrap/host-agent/units" / unit).read_text()
+            )
+            self.assertEqual(installs, unit in pre_ab_host.AGENT_ENABLED, unit)
         # The links `systemctl enable` writes for the connector units (every one installs into multi-user.target).
         self.assertEqual(pre_ab_host.WANTS, cluster.SYSTEMD / "multi-user.target.wants")
         for name in (pre_ab_host.LEGACY, *pre_ab_host.SLOT_UNITS[:2]):
@@ -1057,6 +1071,21 @@ class DrillTests(unittest.TestCase):
         second = self.base / "second"
         prepare_drill.prepare(second, layouts["newsletter"], layouts["platform"], ROOT)
         self.assertNotEqual((second / "storage.key").read_text(), (work / "storage.key").read_text())
+
+
+class FailureReportTests(unittest.TestCase):
+    def test_an_input_or_host_error_names_its_class_and_frames_but_not_its_message(self) -> None:
+        def read_input() -> None:
+            raise KeyError("a-secret-looking-value")
+
+        try:
+            read_input()
+        except KeyError as error:
+            report = clean_host.where(error)
+        self.assertEqual(report["error"], "KeyError")
+        self.assertTrue(report["at"][-1].startswith("test_drill.py:"))
+        self.assertTrue(report["at"][-1].endswith(":read_input"))
+        self.assertNotIn("a-secret-looking-value", json.dumps(report))
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ const (
 	CodePolicyInvalid        = "POLICY_INVALID"
 	CodeConvergeHostBusy     = "CONVERGE_HOST_BUSY"      // converge's, answered as HOST_BUSY
 	CodeConvergeUnconfirmed  = "CONVERGE_UNCONFIRMED"    // converge v2's post-change rollback
-	CodeConvergeInterrupted  = "CONVERGE_INTERRUPTED"    // converge's interrupted rollback
+	CodeConvergeInterrupted  = "CONVERGE_INTERRUPTED"    // converge stopped: rolled back, or refused before any change
 	DetailConvergeNoResult   = "CONVERGE_RESULT_MISSING" // detail when converge printed no valid result line
 	CodeConvergeSelftestFail = "CONVERGE_AGENT_SELFTEST_FAILED"
 )

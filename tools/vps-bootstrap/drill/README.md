@@ -49,8 +49,31 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    already run the bundle's pins here, so the drill moves the layout only; the unit tests cover replacing them and
    K3s's rollback.
    The converged host also carries the [upgrade bridge](../README.md#connector-upgrade-bridge): the bundle's helper
-   binary and the protocol marker.
-7. The [upgrade bridge](../README.md#connector-upgrade-bridge) ([connector_bridge.py](connector_bridge.py)), with
+   binary and the protocol marker. Every run also installs the [host agent](../README.md#host-converge-agent)'s files
+   (the agent, its trust policy, its three units, `installed.json` and its directories), and each failing run takes
+   them back with the rest; no run enables one of its units.
+7. Root's [host agent](../README.md#host-converge-agent) ([host_agent_drill.py](host_agent_drill.py),
+   [contract](../../../contracts/host-converge-v1/README.md)), right after that converge and before the bridge's case
+   (its builds rise above the bundle's pin, which any later converge refuses). The agent's files are the bundle's,
+   with their owners and modes, and nothing is enabled or armed. A root-only drill drop-in shortens the agent's echo
+   wait (`HOST_AGENT_ECHO_TIMEOUT=30`, read every 0.2 s) and its unit's run time, and the installed agent arms the host
+   from the drill's bundle (`host-agent arm`, a first arm over systemd's private socket): `arm.json`, the protocol
+   marker, and the `.path` watch enabled and running. The drill then writes the release daemon's requests as its user
+   (a temporary file, then one rename into the request directory), each carrying an OIDC token this job minted for
+   that request's intent, which only the drill trust policy rendered for this repository, branch and event accepts:
+   - a bundle one sequence later whose recover unit is one comment line longer is answered `CONVERGED` only after the
+     drill echoed root's nonce before the change (`echoing`) and after it (`confirming`, converge's `--echo-fd`); the
+     converge, run by the agent under its unit's sandbox, installed the new unit and recorded the new point in
+     `installed.json` and its marker;
+   - the same request again gets the same status, byte for byte, and nothing runs;
+   - the bundle at the arm's sequence is refused below the floor (`BUNDLE_ROLLBACK`, `below_floor`);
+   - while the drill holds the shared host lock, a request is answered `HOST_BUSY` (refused, naming no request);
+   - with the lock free, the same intent under a new request ID is `ALREADY_CONVERGED` after one echo.
+
+   The last four change none of the files the converge installs or records. The tokens come from a workflow step with
+   the job's `id-token: write`: one per intent, its audience naming that intent's bytes, masked in the log and read
+   only by root.
+8. The [upgrade bridge](../README.md#connector-upgrade-bridge) ([connector_bridge.py](connector_bridge.py)), with
    root's real helper started by its own `.path` watch and the drill writing the release daemon's requests as its
    user. The host is the bridge's (the marker, root's history naming the pin, each directory's owner and mode). A good
    build switches to slot `b` only once the drill echoes root's nonce; a good build left unconfirmed goes back to `b`
@@ -89,19 +112,29 @@ Everything is synthetic and nothing reaches production:
 - The connector unit runs a placeholder (a synthetic token opens no tunnel), the converge's slot `a` a mock that
   answers the slot health check, and the upgrade bridge's builds are mocks from a local origin; the drill stands in
   for the release daemon, which runs no release here.
+- [agent_inputs.py](agent_inputs.py) runs before the root step without root: it swaps the bundle's production trust
+  policy for a drill policy of this repository, branch and event (no production policy is ever installed on the
+  runner), and writes the two bundle tars ([bundle_tar.py](bundle_tar.py)) the host agent phase sends and their
+  canonical intents. The bundle's sequence is the workflow's constant 100 (any positive point does on a new host); a
+  build without the define carries the sentinel 0, which the drill refuses (`DRILL_BUNDLE_UNSEQUENCED`) as the agent
+  does. When this repository is the one the bundle's production policy names, its numeric ID must be that policy's,
+  so every drill run checks the committed policy's ID. The tokens are real GitHub OIDC tokens; the agent checks them
+  against GitHub's published keys.
 
-The drill's copy of the bundle differs in `runtime.json` and `foundation.json` only: every CronJob is suspended
-(nothing backs up or reports on a schedule), the observer's report URL is a reserved `.invalid` name instead of the
-Fleet host (the admission phase starts one observer Job, whose report reaches nothing), the backup pod's Storage origin
-is the fake on the node address, and Newsletter's and the backup pod trust the run's CA file (`SSL_CERT_FILE`, from a
-ConfigMap the foundation adds, mounted read-only) instead of the public roots. Every pod keeps the settings the
-admission policy requires: no host network and no host directory beyond the policy's list. Restore and backup use the
-same pod spec, as in production.
+Beside the drill trust policy, the drill's copy of the bundle differs in `runtime.json` and `foundation.json` only:
+every CronJob is suspended (nothing backs up or reports on a schedule), the observer's report URL is a reserved
+`.invalid` name instead of the Fleet host (the admission phase starts one observer Job, whose report reaches nothing),
+the backup pod's Storage origin is the fake on the node address, and Newsletter's and the backup pod trust the run's CA
+file (`SSL_CERT_FILE`, from a ConfigMap the foundation adds, mounted read-only) instead of the public roots. Every pod
+keeps the settings the admission policy requires: no host network and no host directory beyond the policy's list.
+Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 
-The tunnel and its public routes, the real Storage and Dropbox, Fleet reports, the release daemon's releases, the
-owner's private inputs and a migration from an old host (`old_paths`). [rebuild](../../../docs/rebuild.md) lists the
+The tunnel and its public routes, the real Storage and Dropbox, Fleet reports, the release daemon's releases (and so
+its own side of the host agent: the drill writes its requests and echoes), the production trust policy on a host, the
+`intent` job that signs production intents, the owner's private inputs and a migration from an old host
+(`old_paths`). [rebuild](../../../docs/rebuild.md) lists the
 remaining manual steps.
 
 ## Run it

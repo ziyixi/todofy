@@ -151,6 +151,33 @@ def host_lock(busy: str) -> Iterator[int]:
         os.close(descriptor)
 
 
+@contextlib.contextmanager
+def inherited_lock(descriptor: int, busy: str, invalid: str) -> Iterator[int]:
+    """The host lock on a descriptor the caller's parent opened and already holds (the host agent's, for converge): it
+    must be root's regular file and the same file (device and inode) as HOST_LOCK, else `invalid`. It is flock'd
+    exclusively without waiting, which the open file the parent holds always gets again; another holder of a lock on
+    that path refuses the run with `busy`. HOST_LOCK is never opened and the descriptor never closed: the lock lasts
+    while either process keeps its descriptor."""
+    try:
+        held = os.fstat(descriptor)
+        named = os.lstat(real_path(HOST_LOCK))
+    except (OSError, BootstrapError):
+        raise BootstrapError(invalid) from None
+    require(
+        stat.S_ISREG(held.st_mode)
+        and held.st_uid == LOCK_UID
+        and (held.st_dev, held.st_ino) == (named.st_dev, named.st_ino),
+        invalid,
+    )
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise BootstrapError(busy) from None
+    except OSError:
+        raise BootstrapError(invalid) from None
+    yield descriptor
+
+
 def stopped_sources(sources: Collection[Path]) -> None:
     if not sources or shutil.which("docker") is None:
         return

@@ -16,6 +16,11 @@ parser.add_argument("--images", type=Path, required=True)
 parser.add_argument("--status", type=Path, required=True)
 parser.add_argument("--kubectl", type=Path, required=True)
 parser.add_argument("--connector-upgrade", type=Path, required=True)
+parser.add_argument("--host-agent", type=Path, required=True)
+parser.add_argument("--host-agent-unit", type=Path, action="append", required=True)
+parser.add_argument("--trust-policy", type=Path, required=True)
+# The define's value as given: "" (none) is the sentinel; bundle_agent.parse_sequence checks the rest.
+parser.add_argument("--sequence", required=True)
 parser.add_argument("--out", type=Path, required=True)
 args = parser.parse_args()
 status = dict(line.split(" ", 1) for line in args.status.read_text().splitlines())
@@ -38,6 +43,25 @@ with tempfile.TemporaryDirectory(prefix="bootstrap-bundle-") as temporary:
     os.environ["PATH"] = str(binaries) + os.pathsep + os.defpath
     sys.path[:0] = [str(root / folder) for folder in ("tools/vps-bootstrap", "tools/vps-release", "tools/cloud-config")]
     prepare = importlib.import_module("prepare")
+    bundle_agent = importlib.import_module("bundle_agent")
+    sequence = bundle_agent.parse_sequence(args.sequence)
+    # The agent's units, by name, in one directory of their own.
+    units = Path(temporary) / "host-agent-units"
+    units.mkdir()
+    for unit in args.host_agent_unit:
+        if (units / unit.name).exists():
+            raise ValueError("Host agent units must have distinct names")
+        shutil.copyfile(unit, units / unit.name)
     bundle = Path(temporary) / "bundle"
-    prepare.prepare(root, sha, images, bundle, helper=args.connector_upgrade.absolute())
+    prepare.prepare(
+        root,
+        sha,
+        images,
+        bundle,
+        helper=args.connector_upgrade.absolute(),
+        agent=args.host_agent.absolute(),
+        agent_units=units,
+        policy=args.trust_policy.absolute(),
+        sequence=sequence,
+    )
     shutil.copytree(bundle, args.out, dirs_exist_ok=True)

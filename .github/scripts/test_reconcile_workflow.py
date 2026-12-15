@@ -408,6 +408,33 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("needs.record.outputs.platform_deploy == 'true'", deploy)
         self.assertIn("newsletter-image: ${{ needs.record.outputs.newsletter_image }}", deploy)
 
+    def test_the_recovery_bundle_carries_the_commits_place_on_main(self):
+        """The bundle's sequence.json is the commit's place on main's first-parent chain (contracts/host-converge-v1
+        "Intent"), counted in the full history the bundle job checks out; another ref passes an empty define, the
+        sentinel no host agent accepts. The commit must be on the first-parent chain of main's live tip, fetched into
+        its own ref: actions/checkout points origin/main at the commit itself, so a check against it always passes."""
+        checkout = workflow_data(REPO / ".github/workflows/ci.yml")["jobs"]["vps-bootstrap-bundle"]["steps"][0]
+        self.assertEqual(checkout["uses"], CHECKOUT)
+        self.assertEqual(checkout["with"], {"fetch-depth": "0", "persist-credentials": "false"})
+        action = (REPO / ".github/actions/package-vps/action.yml").read_text()
+        counted = action.index('if [ "$GITHUB_REF" = refs/heads/main ]; then')
+        for line in (
+            'test "$(git rev-parse --is-shallow-repository)" = false',
+            "git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main-tip",
+            'git rev-list --first-parent refs/remotes/origin/main-tip > "$RUNNER_TEMP/main-first-parent"',
+            'grep -qxF "$GITHUB_SHA" "$RUNNER_TEMP/main-first-parent"',
+            "sequence=$(git rev-list --count --first-parent HEAD)",
+        ):
+            self.assertGreater(action.index(line), counted)
+            counted = action.index(line)
+        # Never the ref actions/checkout reset to this commit.
+        self.assertNotIn("--first-parent origin/main ", action)
+        self.assertGreater(action.index('"--define=TODOFY_BUNDLE_SEQUENCE=$sequence"'), counted)
+        self.assertIn(
+            'ctx.var.get("TODOFY_BUNDLE_SEQUENCE", "")',
+            (REPO / "tools/bazel/python/bootstrap_bundle.bzl").read_text(),
+        )
+
     def test_inputs_never_reach_shell_code_and_actions_stay_pinned(self):
         in_run = False
         for line in self.text.splitlines():

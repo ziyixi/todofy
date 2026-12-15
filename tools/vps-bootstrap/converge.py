@@ -1,12 +1,26 @@
-"""Owner-run converge of an installed host to its bundle's A/B connector slots and pinned host binaries.
+"""Converge of an installed host to its bundle's A/B connector slots and pinned host binaries.
 
 A host installed before the A/B slots runs one connector unit, `cloudflared-platform.service`, and install.py refuses a
 second bundle on an installed host, so only a new disk gets the slots. This moves such a host to them, and on any
 installed host puts the bundle's slot units, pinned connector and pinned K3s (platform/versions.json) in place. The
 host's kubectl is K3s's own `k3s kubectl`, so it comes with K3s; the `kubectl` entry in versions.json is installed
-nowhere. Run it in the owner VPS bootstrap session with the bundle of the currently accepted platform release:
+nowhere. Its first form takes the install bundle and the bundle of the currently accepted platform release (the drill
+runs it on its own disposable host):
 
   /usr/bin/python3 -E -s <bundle>/installer/converge.py --installed-bundle <install bundle> --bundle <bundle>
+
+The host converge agent (contracts/host-converge-v1) runs it from the bundle it staged, with the arm marker in place of
+the install bundle and the release ledger, the signed intent, the host lock it already holds and its confirmation pipe:
+
+  converge.py --arm <state>/armed.json --intent <stage>/intent.json --bundle <stage>/bundle --lock-fd 3 --echo-fd 4
+  converge.py --rollback --arm <state>/armed.json --lock-fd 3
+
+Both paths put the bundle's host agent, its trust policy and units in place as the arm does (converge_agent.py; only
+the arm enables them), and need a bundle that carries them at a sequence of 1 or more (CONVERGE_BUNDLE_INCOMPLETE,
+CONVERGE_BUNDLE_UNSEQUENCED). The converge marker records that sequence. On the agent's path, after a change and every
+gate, the run asks the agent for the release daemon's echo through the new connection and rolls back without it
+(converge_confirm.py, CONVERGE_UNCONFIRMED). Arguments that do not parse answer CONVERGE_ARGUMENTS_INVALID on the
+result line, which stays within 4 KiB.
 
 The whole run, and `--rollback`, holds the shared host lock (host.HOST_LOCK, created if missing), which the upgrade
 helper, the install and recovery hold for theirs: held elsewhere, the run is refused before any change
@@ -34,7 +48,8 @@ by its absolute path, its own calls and the observer profile's checks (observer_
    SHA-256, and keeps there a copy of every file it may change and the connector units' states (the watch's as it was
    before it stopped): the host's original state, kept to the end. A refusal or a failure before the copies are kept
    only starts the watch again if it ran.
-3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), drops a run the helper left
+3. Loads the bundle's observer AppArmor profile (the observer reads the slot units), puts the agent's files in place
+   (a new agent build only once it answers its selftest), drops a run the helper left
    pending with the binaries it kept in a slot (its next run would otherwise put back the slot that run started from),
    lays down the slot layout and units as a fresh install does (cluster.py) and moves the connector, new connection
    first: the target slot starts with the pinned build and passes the slot health check (connector_health.py, the
@@ -47,8 +62,9 @@ by its absolute path, its own calls and the observer profile's checks (observer_
    restarting once gets the health check's time to come back), then replaces K3s last, on its one node: restart, then
    the API and the Node Ready on the pinned kubelet version. A systemd that cannot say how K3s runs stops the run
    before K3s changes (CONVERGE_K3S_INVOCATION_UNKNOWN).
-5. Checks the host is converged, records the pins and slot units it now runs (the converge marker), then drops the
-   kept copies.
+5. Checks the host is converged, the installed agent answers its selftest (on an armed host, with its units enabled
+   and watching) and, on the agent's path, the echo came back; then records the pins and slot units it now runs and the
+   bundle's sequence (the converge marker), then drops the kept copies.
 
 A failure or an interrupt puts every kept file and unit state back, connector first (the original unit starts before
 the new slot stops). K3s goes back only while its new build is not yet in place: once that build may have started,
@@ -59,7 +75,9 @@ pin and says so (`"k3s": "kept_pinned"`; a Node that never gets Ready, or a syst
 started, leaves `k3s.service` for owner review, and each `--rollback` waits again). Which build K3s stays on comes
 from its binary: the pin, or the build it was before (the write never happened); any other leaves the binary's path
 for review. A run cut off before its rollback finished keeps its copies and stops the next run until `--rollback` puts
-them back; one cut off after it converged only has its record finished by `--rollback`.
+them back; one cut off after it converged only has its record finished by `--rollback`. An interrupt before the run
+changed anything answers `refused`/CONVERGE_INTERRUPTED with the host as it was (the agent's TRANSPORT_UNCONFIRMED),
+and one that comes once the outcome is decided is ignored: it never changes the result line.
 """
 
 import argparse
@@ -78,10 +96,14 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from types import FrameType
+from typing import NoReturn
 
 import binaries
 import cluster
 import connector_health
+import converge_agent
+import converge_confirm
+import converge_inputs
 import host
 import node_address
 import observer_policy
@@ -121,6 +143,8 @@ TEMPLATE = cluster.SLOT_UNITS[0]
 # A K3s version as versions.json and the Node's kubelet give it (the Fleet observer reads the same form).
 K3S_VERSION = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})\+k3s(\d{1,4})")
 K3S_KEPT = {"k3s": "kept_pinned"}
+# The paths and units a failed rollback lists on the result line, which the contract caps at 4 KiB.
+MAX_REMAINING = 16
 
 
 class Undone(BootstrapError):
@@ -135,12 +159,14 @@ class Undone(BootstrapError):
 
 @dataclass(frozen=True)
 class Run:
-    installed: Path
     bundle: Path
     earlier: dict[str, frozenset[str]]  # by name (RECORDED), what the host may have and the run replaces, as SHA-256
+    legacy_units: frozenset[str]  # the single connector unit's files the run accepts, as SHA-256
     versions: dict  # the bundle's pins
     node: str
     timeout: float  # each slot health check
+    agent: converge_agent.Bundled  # the host agent as the bundle carries it
+    echo: int | None = None  # the agent's confirmation pipe (--echo-fd); None: no confirmation
 
 
 @dataclass(frozen=True)
@@ -155,13 +181,14 @@ class Host:
     outdated_units: frozenset[str]  # the slot units whose file is absent or an earlier rendering than the bundle's
     units: bool  # the active slot and the upgrade watch are enabled and running, and no single unit file is left
     policy: bool  # the observer AppArmor profile is this release's
+    agent: bool = True  # the host agent's files, record and directories are the bundle's (or a kept later build)
 
     def connector_converged(self) -> bool:
         flags = (self.connector, self.compat, self.layout, self.units, self.policy)
         return self.slot is not None and not self.outdated_units and all(flags)
 
     def converged(self) -> bool:
-        return self.k3s and self.connector_converged()
+        return self.k3s and self.agent and self.connector_converged()
 
 
 def event(phase: str, status: str) -> None:
@@ -273,34 +300,43 @@ def current_release(installed: Path, bundle: Path, public: dict) -> None:
         require(own and str(error).startswith("no such table"), "RECOVERY_LEDGER_INVALID")
 
 
-def earlier_builds(installed: Path) -> dict[str, frozenset[str]]:
-    """What a run may replace, by name (RECORDED), as SHA-256: the install's pins and slot units (an install before the
-    slots wrote none), and those the last converge put in place or kept (the converge marker). A marker from a bundle
-    with other slot units still reads: a unit it does not name has nothing recorded, and one it names that this bundle
-    no longer has is never replaced by name."""
+def install_builds(installed: Path) -> dict[str, set[str]]:
+    """The install's pins and slot units, by name (RECORDED), as SHA-256; an install before the slots wrote none."""
     versions = read_json(installed / "versions.json")
     found = {name: {pin(versions, name)} for name in PINNED}
     for name in cluster.SLOT_UNITS:
         written = (installed / "units" / name).is_file()
         found[name] = {digest(slot_unit_text(installed, name))} if written else set()
+    return found
+
+
+def earlier_builds(found: dict[str, set[str]]) -> dict[str, frozenset[str]]:
+    """What a run may replace, by name (RECORDED), as SHA-256: `found` (the install's builds, or on the agent's path
+    what the host had when it was first armed), and those the last converge put in place or kept (the converge
+    marker). A marker from a bundle with other slot units still reads: a unit it does not name has nothing recorded,
+    and one it names that this bundle no longer has is never replaced by name."""
+    builds = {name: set(found.get(name, set())) for name in RECORDED}
     for name, value in recover.converge_record().items():
-        if name in found:
-            found[name].add(value)
-    return {name: frozenset(values) for name, values in found.items()}
+        if name in builds:
+            builds[name].add(value)
+    return {name: frozenset(values) for name, values in builds.items()}
 
 
-def prepared(installed: Path, bundle: Path, timeout: float) -> Run:
-    """Every refusal that needs no survey of the connector, before any host change."""
-    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
-    node_address.supported()
-    original, public = load_bundle(installed), load_bundle(bundle)
-    require(host.bootstrap_completed(checksum(installed / "manifest.json")), "CONVERGE_BOOTSTRAP_MARKER_MISSING")
-    require(
-        all(original["profile"][key] == public["profile"][key] for key in recover.PROFILE_FIELDS),
-        "CONVERGE_PROFILE_CHANGED",
-    )
-    require(Path(__file__).resolve() == (bundle / "installer/converge.py").resolve(), "CONVERGE_SCRIPT_NOT_IN_BUNDLE")
-    current_release(installed, bundle, public)
+def legacy_renderings(*bundles: Path) -> set[str]:
+    """The single connector unit as each bundle renders it on the host, as SHA-256 (one without it renders none)."""
+    return {
+        digest(cluster.unit_text(source, recover.LEGACY_CONNECTOR, str(binaries.CONNECTOR)))
+        for source in bundles
+        if (source / "units" / recover.LEGACY_CONNECTOR).is_file()
+    }
+
+
+def checked(
+    public: dict, agent: converge_agent.Bundled, found: tuple[dict, set[str]], timeout: float, echo: int | None
+) -> Run:
+    """The refusals both paths share, last before any host change: no run left part-way, no upgrade helper running,
+    a connector pin the upgrade bridge's history allows, the connector's token, and the confirmation pipe."""
+    bundle = agent.directory
     require(not host.real_path(STATE).exists(), "CONVERGE_PREVIOUS_RUN_INCOMPLETE")
     # The upgrade helper moves the connector too and holds the host lock for its whole run, so a run of its own finds
     # the lock taken (CONVERGE_HOST_BUSY); one running now holds no lock (an earlier helper's run). The watch stops
@@ -311,14 +347,55 @@ def prepared(installed: Path, bundle: Path, timeout: float) -> Run:
     order = cluster.committed_order(cluster.pinned_build(bundle))
     require(not order, HISTORY_CODES.get(order, "CONVERGE_CONNECTOR_HISTORY_INVALID"))
     recover.transport_credential()
+    if echo is not None:
+        converge_confirm.channel(echo)
+    builds, legacy = found
     return Run(
-        installed=installed,
         bundle=bundle,
-        earlier=earlier_builds(installed),
+        earlier=earlier_builds(builds),
+        legacy_units=frozenset(legacy | legacy_renderings(bundle)),
         versions=read_json(bundle / "versions.json"),
         node=public["profile"]["observer_node_key"],
         timeout=timeout,
+        agent=agent,
+        echo=echo,
     )
+
+
+def own_script(bundle: Path) -> None:
+    require(Path(__file__).resolve() == (bundle / "installer/converge.py").resolve(), "CONVERGE_SCRIPT_NOT_IN_BUNDLE")
+
+
+def prepared(installed: Path, bundle: Path, timeout: float, echo: int | None = None) -> Run:
+    """The owner's path (--installed-bundle): every refusal that needs no survey of the connector, before any host
+    change."""
+    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    node_address.supported()
+    original, public = load_bundle(installed), load_bundle(bundle)
+    require(host.bootstrap_completed(checksum(installed / "manifest.json")), "CONVERGE_BOOTSTRAP_MARKER_MISSING")
+    require(
+        all(original["profile"][key] == public["profile"][key] for key in recover.PROFILE_FIELDS),
+        "CONVERGE_PROFILE_CHANGED",
+    )
+    own_script(bundle)
+    agent = converge_agent.bundled(bundle, public)
+    current_release(installed, bundle, public)
+    found = (install_builds(installed), legacy_renderings(installed))
+    return checked(public, agent, found, timeout, echo)
+
+
+def prepared_armed(arm: Path, intent: Path, bundle: Path, timeout: float, echo: int | None) -> Run:
+    """The host agent's path (--arm, --intent): the same refusals with the arm marker in place of the install bundle
+    and the ledger, which this path never opens; the intent must name this bundle (converge_inputs)."""
+    require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    node_address.supported()
+    public = load_bundle(bundle)
+    marker = converge_inputs.armed(arm)
+    converge_inputs.same_host(marker, public["profile"])
+    own_script(bundle)
+    agent = converge_agent.bundled(bundle, public)
+    converge_inputs.agrees(converge_inputs.intent(intent), agent)
+    return checked(public, agent, converge_inputs.baseline_builds(marker), timeout, echo)
 
 
 def kubelet(node: str) -> object:
@@ -410,15 +487,12 @@ def connector_current(run: Run, slot: str | None) -> tuple[bool, bool]:
 
 
 def single_unit(run: Run) -> bool:
-    """Whether the single connector unit's file is there; only the install's or the bundle's rendering is accepted."""
+    """Whether the single connector unit's file is there; only the install's (on the agent's path, the one the first
+    arm saw) or the bundle's rendering is accepted."""
     path = host.real_path(single_unit_path())
     if not path.exists():
         return False
-    rendered = {
-        cluster.unit_text(source, recover.LEGACY_CONNECTOR, str(binaries.CONNECTOR))
-        for source in (run.installed, run.bundle)
-    }
-    require(path.is_file() and path.read_bytes() in rendered, "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED")
+    require(path.is_file() and checksum(path) in run.legacy_units, "CONVERGE_CONNECTOR_UNIT_REVIEW_REQUIRED")
     return True
 
 
@@ -487,6 +561,7 @@ def survey(run: Run, *, first: bool = False) -> Host:
         outdated_units=outdated_units(run),
         units=units_current(slot, single, 0 if first else run.timeout),
         policy=policy_current(),
+        agent=converge_agent.survey(run.agent).current(),
     )
 
 
@@ -514,6 +589,8 @@ def changed_files(bundle: Path, before: Host) -> list[Path]:
         paths.append(cluster.BINARY)
     if not before.policy:
         paths.append(observer_policy.DESTINATION)
+    if not before.agent:
+        paths.extend(converge_agent.agent_files())
     return paths
 
 
@@ -521,7 +598,8 @@ def directories() -> list[Path]:
     """The directories the run may create, parents first."""
     root = base()
     control = [cluster.UPGRADE_CONTROL, *(cluster.UPGRADE_CONTROL / name for name, *_ in cluster.UPGRADE_DIRECTORIES)]
-    return [STATE.parent, *control, root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
+    slots = [root / "slots", *(root / "slots" / s for s, _ in cluster.SLOT_PORTS)]
+    return [STATE.parent, *control, *slots, *(path for path, *_ in converge_agent.layout())]
 
 
 def record(snapshot: dict) -> None:
@@ -715,20 +793,37 @@ def replace_k3s(run: Run, staged: Path, snapshot: dict) -> None:
 
 
 def recorded(run: Run) -> dict[str, object]:
-    """The converge marker's content: what this run put in place."""
+    """The converge marker's content: what this run put in place, and the bundle's place in `main`'s order, which the
+    agent's arm reads as its floor when it rebuilds its state (recover.converge_point)."""
     units = {name: digest(slot_unit_text(run.bundle, name)) for name in cluster.SLOT_UNITS}
     pins = {name: pin(run.versions, name) for name in PINNED}
-    return {"schema_version": 1, "bundle_sha256": checksum(run.bundle / "manifest.json"), **pins, **units}
+    bundle = {"schema_version": 1, "bundle_sha256": checksum(run.bundle / "manifest.json")}
+    return {**bundle, **pins, **units, **run.agent.marker()}
 
 
 def write_marker(content: dict[str, object]) -> None:
     host.write_file(recover.CONVERGE_MARKER, json.dumps(content, sort_keys=True).encode(), replace=True)
 
 
+def confirm(run: Run) -> None:
+    """The host as the run left it, checked last: the installed agent answers selftest and, on an armed host, its
+    units still watch for requests; then, with the agent's confirmation pipe (--echo-fd), the release daemon's echo
+    through the new connection (converge_confirm). A failure rolls the run back."""
+    converge_agent.gate()
+    if run.echo is not None:
+        # The agent starts its echo wait on this line alone: no other line names the confirming phase.
+        event("confirming", "waiting")
+        converge_confirm.confirmed(run.echo)
+
+
 def apply(run: Run, before: Host, staged: dict[str, Path], snapshot: dict) -> dict[str, object]:
     if not before.policy:
         observer_policy.install(run.bundle)
         event("observer_policy", "enforcing")
+    if not before.agent:
+        # The agent before the connector and K3s: a build that fails its selftest stops the run before either moves.
+        converge_agent.install(run.agent, converge_agent.survey(run.agent))
+        event("agent", "installed")
     default = binaries.CONNECTOR if before.slot is None else base() / "slots" / before.slot / "cloudflared"
     slot = connector(run, before, staged.get("cloudflared", default))
     event("connector", "slot_" + slot)
@@ -738,6 +833,7 @@ def apply(run: Run, before: Host, staged: dict[str, Path], snapshot: dict) -> di
         replace_k3s(run, staged["k3s"], snapshot)
         event("k3s", "ready")
     require(survey(run).converged(), "CONVERGE_INCOMPLETE")
+    confirm(run)
     # Converged: from here a hangup no longer turns the run into a rollback, and a --rollback after a run cut off from
     # here on only finishes its record (finish).
     quiet()
@@ -751,6 +847,7 @@ def apply(run: Run, before: Host, staged: dict[str, Path], snapshot: dict) -> di
         "connector": "current" if before.connector else "replaced",
         "k3s": "current" if before.k3s else "replaced",
         "observer_policy": "current" if before.policy else "replaced",
+        "agent": "current" if before.agent else "replaced",
     }
 
 
@@ -836,10 +933,11 @@ def pinned_k3s(snapshot: dict) -> None:
 def record_kept_k3s(snapshot: dict) -> None:
     """The kept K3s build (the binary is that build: k3s_kept) in the converge marker, beside what the marker recorded
     before the run (restore leaves it as it was), so a later converge replaces that build and recovery accepts it
-    (recover.accepted_builds)."""
+    (recover.accepted_builds). The marker's point stays the last converged run's: this run did not converge."""
     write_marker(
         {
             **recover.converge_record(),
+            **(recover.converge_point() or {}),
             "schema_version": 1,
             "bundle_sha256": snapshot["bundle_sha256"],
             "k3s": snapshot["k3s_sha256"],
@@ -892,9 +990,29 @@ def failure(error: BaseException) -> str:
 
 
 def converge(
-    installed: str | Path, bundle: str | Path, *, timeout: float = connector_health.DEFAULT_READY_TIMEOUT
+    installed: str | Path,
+    bundle: str | Path,
+    *,
+    timeout: float = connector_health.DEFAULT_READY_TIMEOUT,
+    echo: int | None = None,
 ) -> dict[str, object]:
-    run = prepared(Path(installed), Path(bundle), timeout)
+    """The owner's path: the install bundle and the ledger say what the host may have."""
+    return changed(prepared(Path(installed), Path(bundle), timeout, echo))
+
+
+def converge_armed(
+    arm: str | Path,
+    intent: str | Path,
+    bundle: str | Path,
+    *,
+    echo: int,
+    timeout: float = connector_health.DEFAULT_READY_TIMEOUT,
+) -> dict[str, object]:
+    """The host agent's path: the arm marker and the intent say what the host may have and what the bundle is."""
+    return changed(prepared_armed(Path(arm), Path(intent), Path(bundle), timeout, echo))
+
+
+def changed(run: Run) -> dict[str, object]:
     # Read only: a converged host answers with nothing changed, its upgrade watch included.
     first = survey(run, first=True)
     if first.converged():
@@ -959,10 +1077,13 @@ def finish(snapshot: dict, created: list[str]) -> None:
     discard(created, completed=True)
 
 
-def rollback() -> dict[str, object]:
+def rollback(arm: Path | None = None) -> dict[str, object]:
     """`--rollback`: an interrupted run's kept copies and unit states back in place; for a run cut off after it
-    converged, only its record finished (`converged`)."""
+    converged, only its record finished (`converged`). The agent's form names the arm marker, which must still be
+    valid (converge_inputs.armed)."""
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    if arm is not None:
+        converge_inputs.armed(arm)
     require(host.real_path(STATE).is_dir(), "CONVERGE_NOTHING_TO_ROLL_BACK")
     path = STATE / "snapshot.json"
     # Without a snapshot the run stopped before it changed anything but this directory, or its rollback finished and
@@ -980,7 +1101,8 @@ def rollback() -> dict[str, object]:
 
 
 def quiet() -> None:
-    """A rollback runs to its end: the signals that would interrupt the run are ignored from here."""
+    """A rollback runs to its end, and a decided outcome reaches the result line: the signals that would interrupt the
+    run are ignored from here (a no-op unless main put `interrupted` in place)."""
     for number in SIGNALS:
         if signal.getsignal(number) is interrupted:
             signal.signal(number, signal.SIG_IGN)
@@ -993,27 +1115,47 @@ def interrupted(signum: int, frame: FrameType | None) -> None:
 
 
 @contextlib.contextmanager
-def held() -> Iterator[None]:
-    """The shared host lock (host.HOST_LOCK) for the whole run, a rollback's too, created first if the host has none.
-    The upgrade helper, the install and recovery hold it for theirs, so none of them changes the connector or K3s while
-    this run does; held elsewhere, the run is refused before any change (CONVERGE_HOST_BUSY). The helper never waits
-    for the lock (it answers HOST_BUSY at once) and the run waits at most HELPER_IDLE_SECONDS for a helper to exit, so
-    neither can wait on the other for good."""
+def held(lock_fd: int | None = None) -> Iterator[None]:
+    """The shared host lock (host.HOST_LOCK) for the whole run, a rollback's too. The upgrade helper, the install and
+    recovery hold it for theirs, so none of them changes the connector or K3s while this run does; held elsewhere, the
+    run is refused before any change (CONVERGE_HOST_BUSY). The helper never waits for the lock (it answers HOST_BUSY at
+    once) and the run waits at most HELPER_IDLE_SECONDS for a helper to exit, so neither can wait on the other for
+    good. The owner's run opens it (created first if the host has none); the agent's passes its own, already held
+    (`--lock-fd`), which must be that file (CONVERGE_LOCK_FD_INVALID) and is never opened again or closed here."""
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_CONVERGE")
+    if lock_fd is not None:
+        with host.inherited_lock(lock_fd, "CONVERGE_HOST_BUSY", "CONVERGE_LOCK_FD_INVALID"):
+            yield
+        return
     host.ensure_host_lock()
     with host.host_lock("CONVERGE_HOST_BUSY"):
         yield
 
 
+def chosen(args: argparse.Namespace) -> dict[str, object]:
+    if args.rollback:
+        return rollback(args.arm)
+    if args.arm is not None:
+        return converge_armed(args.arm, args.intent, args.bundle, echo=args.echo_fd)
+    return converge(args.installed_bundle, args.bundle, echo=args.echo_fd)
+
+
 def outcome(args: argparse.Namespace) -> dict[str, object]:
+    """The run's result line. Once chosen returns or raises, the outcome is decided: a signal from then on (while the
+    lock is let go or the line is printed) is ignored, so an `already_converged`, a refusal or a rollback's answer is
+    never turned into CONVERGE_INTERRUPTED or a traceback without a line. A signal before that is the run's interrupt:
+    before any change it answers `refused`/CONVERGE_INTERRUPTED with the host unchanged."""
     try:
-        with held():
-            return rollback() if args.rollback else converge(args.installed_bundle, args.bundle)
+        with held(args.lock_fd):
+            try:
+                return chosen(args)
+            finally:
+                quiet()
     except Undone as error:
         k3s = K3S_KEPT if error.k3s_kept else {}
         if not error.remaining:
             return {"event": EVENT, "status": "rolled_back", "error_code": str(error), **k3s}
-        incomplete = {"rollback": "incomplete", "remaining": error.remaining}
+        incomplete = {"rollback": "incomplete", **listed(error.remaining)}
         return {"event": EVENT, "status": "failed", "error_code": str(error), **incomplete, **k3s}
     except BootstrapError as error:
         return {"event": EVENT, "status": "refused", "error_code": str(error)}
@@ -1021,18 +1163,60 @@ def outcome(args: argparse.Namespace) -> dict[str, object]:
         return {"event": EVENT, "status": "refused", "error_code": "CONVERGE_INPUT_OR_STATE_INVALID"}
 
 
-def main() -> int:
-    os.environ["PATH"] = FIXED_PATH
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def listed(remaining: list[str]) -> dict[str, object]:
+    """What a rollback left, at most MAX_REMAINING paths and units and the count of the rest, so the result line stays
+    within the contract's 4 KiB."""
+    shown = {"remaining": remaining[:MAX_REMAINING]}
+    return shown | ({"remaining_more": len(remaining) - MAX_REMAINING} if len(remaining) > MAX_REMAINING else {})
+
+
+class Arguments(argparse.ArgumentParser):
+    """Arguments that do not parse are a refusal on the result line, never argparse's usage and exit status 2."""
+
+    def error(self, message: str) -> NoReturn:
+        raise BootstrapError("CONVERGE_ARGUMENTS_INVALID")
+
+
+def arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """One of three forms: the owner's (--installed-bundle, --bundle; --lock-fd and --echo-fd optional), the agent's
+    (--arm, --intent, --bundle, --lock-fd, --echo-fd), or --rollback (with --arm and --lock-fd in the agent's form).
+    A descriptor is 3 or more, and the two differ."""
+    parser = Arguments(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--installed-bundle", type=Path)
     parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--arm", type=Path, help="the host agent's arm marker")
+    parser.add_argument("--intent", type=Path, help="the signed intent's bytes")
+    parser.add_argument("--lock-fd", type=int, help="the host lock, already held by the caller")
+    parser.add_argument("--echo-fd", type=int, help="the read end of the caller's confirmation pipe")
     parser.add_argument("--rollback", action="store_true", help="put back what an interrupted run kept")
-    args = parser.parse_args()
-    if not args.rollback and (args.installed_bundle is None or args.bundle is None):
-        parser.error("--installed-bundle and --bundle are required")
-    for number in SIGNALS:
-        signal.signal(number, interrupted)
-    result = outcome(args)
+    args = parser.parse_args(argv)
+    given = {name for name, value in vars(args).items() if value is not None and value is not False}
+    if args.rollback:
+        allowed, required = {"rollback", "arm", "lock_fd"}, {"rollback"} | ({"lock_fd"} if args.arm else set())
+    elif args.arm is not None:
+        allowed = required = {"arm", "intent", "bundle", "lock_fd", "echo_fd"}
+    else:
+        allowed, required = {"installed_bundle", "bundle", "lock_fd", "echo_fd"}, {"installed_bundle", "bundle"}
+    descriptors = [value for value in (args.lock_fd, args.echo_fd) if value is not None]
+    require(
+        required <= given <= allowed
+        and all(value >= 3 for value in descriptors)
+        and len(set(descriptors)) == len(descriptors),
+        "CONVERGE_ARGUMENTS_INVALID",
+    )
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    os.environ["PATH"] = FIXED_PATH
+    try:
+        args = arguments(argv)
+    except BootstrapError as error:
+        result: dict[str, object] = {"event": EVENT, "status": "refused", "error_code": str(error)}
+    else:
+        for number in SIGNALS:
+            signal.signal(number, interrupted)
+        result = outcome(args)
     print(json.dumps(result), flush=True)
     return 1 if "error_code" in result else 0
 
