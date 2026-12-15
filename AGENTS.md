@@ -218,7 +218,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   [CI/CD](docs/ci-cd.md#what-runs)），必须带该 trailer，且写在落到 `main` 的提交（squash 合并即 squash 提交信息）的
   trailer 块里。更新 reachability 时同步守卫。Tasks 等待 Todofy；Watch 与 Home 等待 Tasks（Home 也等待其绑定的其他 Ops 服务）。
   Worker 配置变更前运行 hostname guard；显式、精确审核主机移除/接管，不覆盖其他 Worker 或 DNS。
-- `infra/` 管理其声明范围内的 Access 与 D1/R2 存在性，变更走 gated Infra apply，不手改 dashboard。
+- `infra/` 管理其声明范围内的 Access 与 D1/R2 存在性，不手改 dashboard。合入 main 的变更在 CI 通过、对账发现差异后由
+  Infra auto apply 自动应用；删除、替换、移除或重建已在外部消失的对象时它停下，改由带 expect 的 gated Infra apply 处理。
   新增工作流 secret/variable 或应用个人/手工 secret 须同步接入 `tools/cloud-bootstrap --mode fresh`，shell 脚本不得硬编码个人证书 SHA-1 指纹，保持 0→1 自动重建一致 [规则 REBUILD-PARITY]。
   完整配置、CI 门禁和回退见 [CI/CD](docs/ci-cd.md)、[infra README](infra/README.md)。
 
