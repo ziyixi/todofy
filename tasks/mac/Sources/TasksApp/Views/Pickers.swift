@@ -5,6 +5,8 @@ import TasksKit
 struct PropertyRow<Value: View>: View {
     let icon: String
     let label: String
+    /// A property that does not apply now: its label is greyed out like its disabled value.
+    var off = false
     @ViewBuilder var value: () -> Value
 
     var body: some View {
@@ -15,6 +17,7 @@ struct PropertyRow<Value: View>: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Palette.subtle)
+            .opacity(off ? 0.5 : 1)
             .frame(width: 112, alignment: .leading)
             value()
                 .padding(.leading, -8)
@@ -74,7 +77,8 @@ struct ProjectSectionPicker: View {
     }
 }
 
-/// Priority as four flags, the chosen one filled and tinted (the web dialog's priority row).
+/// Priority as four flags, each in its own colour as the web's PriorityPicker lists them (red, orange, blue, grey);
+/// the chosen one is filled, bold and tinted.
 struct PriorityChips: View {
     @Binding var priority: Int
 
@@ -87,9 +91,10 @@ struct PriorityChips: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: selected && value < 4 ? "flag.fill" : "flag").font(.system(size: 11))
+                            .foregroundStyle(Theme.priority(value))
                         Text("P\(value)").font(.system(size: 12, weight: selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Theme.priority(value) : Palette.muted)
                     }
-                    .foregroundStyle(selected ? Theme.priority(value) : Palette.subtle)
                     .padding(.horizontal, 7)
                     .frame(height: 26)
                     .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.priority(value).opacity(0.12) : Color.clear))

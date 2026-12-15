@@ -61,10 +61,10 @@ struct FocusPage: View {
         }
         .background(Palette.surface)
         .task {
-            if model.today.isEmpty || model.tasks.isEmpty { await model.load() }
+            await model.follow(app.planRevision)
             if !app.route.id.isEmpty, app.route.id.count == 10 { navigate(app.route.id) }
         }
-        .onChange(of: app.planRevision) { Task { await model.load(week: model.week) } }
+        .onChange(of: app.planRevision) { _, revision in Task { await model.follow(revision) } }
     }
 
     private func header(shown: String, isToday: Bool, queue: [String], entries: [TasksApi.FocusEntry]) -> some View {

@@ -34,8 +34,8 @@ struct PlanPage: View {
             .pageColumn(Theme.boardWidth)
         }
         .background(Palette.surface)
-        .task { if model.tasks.isEmpty { await model.load() } }
-        .onChange(of: app.planRevision) { Task { await model.load(week: model.week) } }
+        .task { await model.follow(app.planRevision) }
+        .onChange(of: app.planRevision) { _, revision in Task { await model.follow(revision) } }
     }
 
     private var laneOrders: [String: [String]] {

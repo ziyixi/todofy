@@ -134,6 +134,9 @@ struct NoticeBar: View {
             .padding(.trailing, 6)
             .frame(minHeight: 42)
             .glass(radius: 12)
+            // It goes by itself after a few seconds (AppModel.notice); the pointer on it keeps it.
+            // hit-area: the hover lights nothing up; it only holds the notice while the pointer is on it
+            .onHover { model.holdNotice($0) }
             .padding(.bottom, 22)
             .padding(.horizontal, 20)
             .transition(.move(edge: .bottom).combined(with: .opacity))

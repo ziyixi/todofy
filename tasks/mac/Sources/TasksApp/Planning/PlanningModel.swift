@@ -22,6 +22,8 @@ final class PlanningModel {
     var error = ""
     var busy: Set<String> = []
     private var requests: [String: String] = [:]
+    /// The app's planRevision this model last read for (follow).
+    @ObservationIgnored private var readRevision = 0
     /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
     var timerTarget: Int = UserDefaults.standard.object(forKey: "focus.timer-target") as? Int ?? 25 * 60 {
         didSet { UserDefaults.standard.set(timerTarget, forKey: "focus.timer-target") }
@@ -30,6 +32,16 @@ final class PlanningModel {
     var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 
     // MARK: Reads
+
+    /// Reads again when a task was written outside Plan and Focus since the last read (the app's planRevision): Plan
+    /// and Focus call it as they appear and when the revision moves while they show, so a task made Committed, Week,
+    /// Waiting and so on from its details or a list shows in Plan without a manual refresh. Nothing written means no
+    /// read: there is no polling.
+    func follow(_ revision: Int) async {
+        guard revision != readRevision || tasks.isEmpty || today.isEmpty else { return }
+        readRevision = revision
+        await load(week: tasks.isEmpty ? "" : week)
+    }
 
     /// GetPlan, every open task (at most 20 pages of 100), the timer and the week's days, together.
     func load(week requested: String = "") async {

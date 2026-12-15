@@ -29,7 +29,8 @@ IDs survived the cutover.
 
 The [approved desktop visual](images/task-interface-approved.png) defines the task dialog and sidebar layout.
 Colours and type come from the shared `--pc-*` tokens (`@ziyixi/ui-tokens`, since 2026-12-07): the other apps'
-paper, ink and blue accent, with Todoist's priority and date colours kept. Tasks' own names (`--accent`,
+paper, ink and blue accent, with Todoist's priority and date colours kept, except that days ahead take cool colours
+(tomorrow violet, later purple) so none reads as overdue red. Every priority choice shows its flag in its colour. Tasks' own names (`--accent`,
 `--sidebar`, the `--product-library-*` tokens planning-ui reads) are aliases of them at the top of
 `web/src/styles.css`. The sidebar's logo spot holds the shared app switcher (`@ziyixi/ui-shell`); layout,
 shortcuts and the English interface are unchanged. The synthetic references below predate this and show the old
@@ -39,10 +40,15 @@ Task and Subtask share `kind=task`; their hierarchy describes outcomes. An execu
 resource with `kind=step` and a Task/Subtask parent. A Step cannot contain children. Only Steps and Tasks
 set to Standalone or Quick enter the day calendar. Adding an ordinary Subtask does not make it a Step.
 The editor shows Steps before Subtasks, with completion, reopening, deletion and Step estimates in each list.
+A Step's own details are a narrow one-column dialog: title, description, its date (with a time) and estimate, the goal
+it takes from its parent and its dependencies. It keeps its parent's project, deadline, priority and labels, so it
+shows none of them, nor planning.
 Each list's header opens its own compact Add step or Add subtask input; Escape closes it and returns focus to the header action.
 It reads a task's children only when its GetTask reply counts some (`child_count`).
 Native task details and Plan's task editor share an Execution choice: Steps clears `task` and `quick`, Standalone
-sets `task` and clears `quick`, and Quick sets both. The choice does not change `kind`. Routine has its own switch. Existing
+sets `task` and clears `quick`, and Quick sets both. The choice does not change `kind`. A Quick action is never planned
+by stage: choosing Quick clears the stage and greys the stage choice out; in details, leaving Quick before saving brings
+back the saved stage (`parity/fixtures/execution.json`). Routine has its own switch. Existing
 Quick state is projected as standalone without a database backfill. Steps, Standalone and Quick share the
 same execution panel in Plan and Focus, with estimate presets and custom whole minutes. Task details expose
 the optional estimate for all three. Quick keeps clock-time editing; calendar cards carry its existing
@@ -109,7 +115,8 @@ sends the same one etag-checked write as task details. Enter in the name saves, 
 full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
-leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values over
+leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Every notice goes by itself: after
+ten seconds with Undo (the Undo with it), six without, longer while the pointer (or, on the web, focus) is on it. Undo writes the earlier values over
 the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
 closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
 dates back (the occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps
@@ -147,7 +154,8 @@ Completed children remain visible. Moving an existing timed date retains its clo
 timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
 and points to task details for explicit executable timing; Steps retain the entered time.
 
-Existing descriptions render Markdown and bare links immediately. Edit description opens the draft; Done
+Existing descriptions render Markdown and bare links immediately. Edit description, or a double-click on the
+rendered text (not on a link), opens the draft; Done
 saves the current task draft, including planning changes, and returns to the preview after confirmation.
 A failed save keeps the description editor open with its draft. The editor, Plan, Focus and description
 renderer load with the app, so their first open waits for no chunk or Suspense reveal. The renderer omits

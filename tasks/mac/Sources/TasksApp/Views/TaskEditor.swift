@@ -38,8 +38,10 @@ struct TaskForm {
 /// web's centred dialog: where the task sits; on the left the title with its rendered Markdown description, folded
 /// planning, steps and subtasks with progress and dependencies; on the right a tinted column of properties (project,
 /// dates, priority, labels, estimate) with kit controls; Delete / Close / Save at the foot. A narrow dialog stacks the
-/// properties under the title. A paste of several lines into a new task's title offers one task per line. A step
-/// shows its parent's goal.
+/// properties under the title. A paste of several lines into a new task's title offers one task per line. A step is
+/// a small one-column dialog: its title and description, its date with a time and its estimate, the goal it takes
+/// from its parent and what it depends on; it keeps its parent's project, deadline, priority and labels, so it shows
+/// none of them.
 struct TaskEditorSheet: View {
     @Environment(AppModel.self) private var model
     let request: EditorRequest
@@ -73,7 +75,7 @@ struct TaskEditorSheet: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Palette.line).frame(height: 1)
-            if twoColumns {
+            if twoColumns, !form.isStep {
                 HStack(alignment: .top, spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
@@ -99,12 +101,12 @@ struct TaskEditorSheet: View {
                     VStack(alignment: .leading, spacing: 0) {
                         lead
                         Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 16).padding(.bottom, 6)
-                        properties
+                        if form.isStep { stepProperties } else { properties }
                         planning
                         related
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, form.isStep ? 26 : 20)
+                    .padding(.top, form.isStep ? 22 : 16)
                     .padding(.bottom, 22)
                 }
             }
@@ -308,7 +310,8 @@ struct TaskEditorSheet: View {
         }
     }
 
-    /// The description: rendered Markdown with "Edit description" (TaskDescription), or the editor.
+    /// The description: rendered Markdown with "Edit description" (TaskDescription), or the editor. A double-click on
+    /// the rendered text opens the editor too.
     @ViewBuilder
     private var description: some View {
         if editingDescription {
@@ -322,8 +325,12 @@ struct TaskEditorSheet: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if !form.draft.description.isEmpty {
-                    MarkdownText(text: form.draft.description, size: twoColumns ? 14.5 : 13.5)
+                    // A double-click on the text opens the editor, as Edit description does; a click still follows a
+                    // link or selects.
+                    MarkdownText(text: form.draft.description, size: twoColumns && !form.isStep ? 14.5 : 13.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onDoubleClick { editingDescription = true }
+                        .help("Double-click to edit")
                 }
                 Button {
                     editingDescription = true
@@ -335,6 +342,15 @@ struct TaskEditorSheet: View {
                 }
                 .buttonStyle(.kitLink)
             }
+        }
+    }
+
+    /// A step's only properties: when to do it and how long it takes.
+    @ViewBuilder
+    private var stepProperties: some View {
+        PropertyRow(icon: "calendar", label: "Date") { dateField }
+        PropertyRow(icon: "timer", label: "Estimate") {
+            KitNumberField(value: $form.draft.durationMinutes, width: 56, range: 0...1440, suffix: "min").padding(.leading, 8)
         }
     }
 
@@ -420,10 +436,13 @@ struct TaskEditorSheet: View {
     @ViewBuilder
     private var planningFields: some View {
         // feature: task.planning
-        PropertyRow(icon: "calendar.day.timeline.left", label: "Stage") {
+        // A Quick action goes straight to a day and is never planned by stage: its stage is cleared and greyed out.
+        PropertyRow(icon: "calendar.day.timeline.left", label: "Stage", off: form.planning.quick) {
             KitSelect(selection: Binding(get: { form.planning.stage }, set: { form.planning.set(\.stage, $0) }),
                       options: Vocabulary.stages.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
+                .disabled(form.planning.quick)
         }
+        .help(form.planning.quick ? "A Quick action has no planning stage." : "")
         PropertyRow(icon: "briefcase", label: "Context") {
             KitSelect(selection: Binding(get: { form.planning.area }, set: { form.planning.set(\.area, $0) }),
                       options: Vocabulary.areas.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
@@ -446,7 +465,7 @@ struct TaskEditorSheet: View {
                       plain: true, width: 200)
         }
         PropertyRow(icon: "play.circle", label: "Execution") {
-            KitSegmented(selection: Binding(get: { form.planning.execution }, set: { form.planning.execution = $0 }),
+            KitSegmented(selection: Binding(get: { form.planning.execution }, set: { form.planning.choose($0, base: base) }),
                          options: ExecutionMode.allCases.map { ($0, $0.title) }, small: true)
                 .help(form.planning.execution.hint)
                 .padding(.leading, 8)
