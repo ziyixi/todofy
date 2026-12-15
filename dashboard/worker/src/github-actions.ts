@@ -5,10 +5,12 @@
  * one, read through GitHub's REST API with the optional read-only GITHUB_ACTIONS_TOKEN (Actions read on this repository
  * only).
  *
- * - Cost: one request per tick in turn, for the workflow read least recently (or the states listing), so each is read
- *   every few ticks, plus one for each of at most ACTIONS_REREADS_MAX other workflows whose kept run failed (those read
- *   least recently), so that a recovery shows within a tick or two instead of a whole turn later: at most
- *   ACTIONS_CALLS_PER_TICK; GitHub's limit for a token is far above it. A failed read ends the tick's reads and waits
+ * - Cost: ACTIONS_READS_PER_TICK requests per tick at most (api-types.ts ACTIONS_CALLS_PER_TICK): the read in turn, for
+ *   the workflow read least recently (or the states listing), then one for each of at most ACTIONS_REREADS_MAX other
+ *   workflows whose kept run failed (those read least recently), so that a recovery shows within a tick or two, then
+ *   the next workflows in turn with the reads left, so that a new failure or a missed schedule shows within a few
+ *   ticks (the whole list every ceil(workflows / ACTIONS_READS_PER_TICK) ticks while none fails); GitHub's limit for a
+ *   token is far above it. A failed read ends the tick's reads and waits
  *   longer before the next one (doubling from one tick to ACTIONS_BACKOFF_MAX_MS), and a rate limit at least as long as
  *   GitHub asks.
  * - What is kept: per workflow its id, the run id, the conclusion code and the run's time, never a title, a log, a URL or
@@ -19,11 +21,12 @@
  *   ACTIONS_OVERDUE_CODE warning while a scheduled workflow's last run that GitHub started by itself is older than its
  *   `overdue_hours` (GitHub starts scheduled runs late and drops some; a workflow never seen to run counts from when
  *   Home first read it); one ACTIONS_DISABLED_CODE warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled
- *   (the tick's one read lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were
+ *   (the tick's read in turn lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were
  *   read); and one ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or
  *   reported.
- * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and the reconcile check that Infra auto apply
- *   dispatches with its job token (selfStarted); a run someone dispatches is neither a failure nor a recovery. A workflow
+ * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and those a workflow dispatches with its job
+ *   token (selfStarted): the reconcile check after Infra auto apply, and a scheduled workflow Deploy dispatches when
+ *   GitHub skipped its schedule; a run someone dispatches is neither a failure nor a recovery. A workflow
  *   whose list entry names one `event` is read for that event's runs only.
  *
  * Pure functions and one fetch: HomeState's tick runs pollActions (state.ts) and the digest reads actionsConditions.
@@ -78,7 +81,7 @@ export const ACTIONS_WORKFLOWS: readonly ActionsWorkflow[] = WORKFLOWS_COPY.work
 export const ACTIONS_ENABLED_WORKFLOWS: readonly string[] = WORKFLOWS_COPY.enabled;
 /** The warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled. */
 export const ACTIONS_DISABLED_CODE = 'actions_workflow_disabled';
-/** The workflows' states are listed again once their last read is this old (it takes that tick's one read). */
+/** The workflows' states are listed again once their last read is this old (it takes that tick's read in turn). */
 export const ACTIONS_STATES_INTERVAL_MS = 6 * HOUR_MS;
 /** Workflows asked for in the states listing; a fuller answer is a failed read. */
 export const ACTIONS_WORKFLOWS_PER_PAGE = 100;
@@ -96,8 +99,10 @@ export const ACTIONS_CODES: readonly string[] = [
   ACTIONS_DISABLED_CODE,
   ACTIONS_UNAVAILABLE_CODE,
 ];
-/** Workflows whose kept run failed that a tick reads again besides the read in turn (those read least recently). */
+/** Workflows whose kept run failed that a tick reads again right after the read in turn (those read least recently). */
 export const ACTIONS_REREADS_MAX = 5;
+/** Reads a tick makes at most: the read in turn and the failing workflows again, then more workflows in turn. */
+export const ACTIONS_READS_PER_TICK = ACTIONS_REREADS_MAX + 1;
 /** Reads failed this many times in a row before the warning. */
 export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
@@ -135,8 +140,9 @@ const CONCLUSIONS: ReadonlySet<string> = new Set([
 const SELF_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_run']);
 /**
  * The account a workflow's own job token acts as. Infra auto apply dispatches the reconcile as a check after an apply
- * that changed something (.github/workflows/infra-auto-apply.yml); no person starts that run, and its result is the
- * evidence that the account converged, so it counts like a run GitHub started.
+ * that changed something (.github/workflows/infra-auto-apply.yml), and Deploy dispatches a scheduled workflow whose
+ * schedule GitHub skipped (`redispatch_hours`, .github/scripts/redispatch.py); no person starts those runs, so they
+ * count like a run GitHub started.
  */
 const JOB_TOKEN_ACTOR = 'github-actions[bot]';
 
@@ -238,18 +244,17 @@ export function storedActions(doc: unknown): ActionsDoc {
   return { ...NO_ACTIONS, ...(doc as Partial<ActionsDoc>) };
 }
 
+/** The workflows, those read least recently first (never read first), in ACTIONS_WORKFLOWS order between equals. */
+export function workflowsInTurn(doc: ActionsDoc): ActionsWorkflowFile[] {
+  const checked = (file: string): number => doc.workflows[file]?.checked_at ?? -Infinity;
+  const order = (a: ActionsWorkflowFile, b: ActionsWorkflowFile): number =>
+    checked(a) === checked(b) ? 0 : checked(a) < checked(b) ? -1 : 1;
+  return ACTIONS_WORKFLOWS.map(({ file }) => file).sort(order);
+}
+
 /** The workflow the next read is for: the one read least recently (never read first), in ACTIONS_WORKFLOWS order. */
 export function nextWorkflow(doc: ActionsDoc): ActionsWorkflowFile {
-  let next: ActionsWorkflowFile = ACTIONS_WORKFLOWS[0]?.file ?? 'ci.yml';
-  let oldest = Infinity;
-  for (const { file } of ACTIONS_WORKFLOWS) {
-    const checked = doc.workflows[file]?.checked_at ?? -Infinity;
-    if (checked < oldest) {
-      oldest = checked;
-      next = file;
-    }
-  }
-  return next;
+  return workflowsInTurn(doc)[0] ?? 'ci.yml';
 }
 
 /**
@@ -366,17 +371,20 @@ export function failingWorkflows(doc: ActionsDoc): ActionsWorkflowFile[] {
 /**
  * Every read of a tick, in order: the one in turn (nextRead), then up to ACTIONS_REREADS_MAX other workflows whose kept
  * run failed, those read least recently first, so that a workflow fixed by a later run is seen recovered within a tick
- * or two and not only once its turn comes round again (a turn is ACTIONS_WORKFLOWS.length ticks and a states listing:
- * hours, during which a recovered failure was still reported). At most ACTIONS_CALLS_PER_TICK reads.
+ * or two, then the next workflows in turn (workflowsInTurn) with the reads left, so that a whole turn takes a few ticks
+ * and not one tick per workflow (hours, during which a new failure or a missed schedule went unseen). At most
+ * ACTIONS_READS_PER_TICK reads, each workflow once.
  */
 export function tickReads(doc: ActionsDoc, now: number): (ActionsWorkflowFile | typeof STATES_READ)[] {
   const next = nextRead(doc, now);
-  return [
-    next,
-    ...failingWorkflows(doc)
-      .filter((file) => file !== next)
-      .slice(0, ACTIONS_REREADS_MAX),
-  ];
+  const again = failingWorkflows(doc)
+    .filter((file) => file !== next)
+    .slice(0, ACTIONS_REREADS_MAX);
+  const taken = new Set<string>([next, ...again]);
+  const more = workflowsInTurn(doc)
+    .filter((file) => !taken.has(file))
+    .slice(0, ACTIONS_READS_PER_TICK - taken.size);
+  return [next, ...again, ...more];
 }
 
 /**
@@ -604,9 +612,9 @@ function applyRead(
 }
 
 /**
- * The tick's reads (at most ACTIONS_CALLS_PER_TICK requests): nothing without the token (the document is reset, so
+ * The tick's reads (at most ACTIONS_READS_PER_TICK requests): nothing without the token (the document is reset, so
  * nothing stale is reported), nothing before `next_read_at`, else what tickReads picks, in order: the read in turn (the
- * workflows' states or a workflow's runs), then every other failing workflow's runs. A failed read ends the tick's
+ * workflows' states or a workflow's runs), the other failing workflows' runs, then more in turn. A failed read ends the tick's
  * reads: what the reads before it found is kept, and the backoff applies to the next tick. Never throws.
  */
 export async function pollActions(

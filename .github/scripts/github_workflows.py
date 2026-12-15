@@ -7,7 +7,9 @@
 
 problems() names what is wrong with the list (rule WORKFLOW): a workflow file of a repository it covers without an
 entry, an entry without a file, a schedule that differs from the file's cron lines, a workflow that runs on main by
-itself (a schedule, a push, another workflow's run) without a watcher, or a field the entry's `watch` rules out. Home
+itself (a schedule, a push, another workflow's run) without a watcher, a field the entry's `watch` rules out, or a
+`redispatch_hours` that Deploy could not act on (redispatch.py starts such a workflow when GitHub skipped its schedule).
+Home
 bundles home_copy() (dashboard/worker/src/actions-workflows.json): the workflows it reads, each with its item code, how
 long it may go without a run and the one event it counts, and the workflows that must stay enabled. The private
 repository's entries name only its workflow files; its own test applies problems() to its checkout. Standard library
@@ -39,7 +41,24 @@ FILE = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}\.yml$")
 # GitHub starts scheduled runs late on this repository, so an overdue bound under a day would report its delays.
 OVERDUE_MIN_HOURS = 24
 OVERDUE_MAX_HOURS = 24 * 62
-FIELDS = {"file", "repository", "name", "purpose", "schedule", "watch", "overdue_hours", "events", "why"}
+FIELDS = {
+    "file",
+    "repository",
+    "name",
+    "purpose",
+    "schedule",
+    "watch",
+    "overdue_hours",
+    "events",
+    "why",
+    "redispatch_hours",
+}
+# Deploy runs on main after every CI run there and hourly; its job `schedules` (redispatch.py) dispatches a workflow
+# whose newest scheduled or job-token run is older than its redispatch_hours. The bounds keep an hourly schedule's own
+# delays from starting a second run, and leave the dispatched run time to finish before Home's overdue_hours.
+REDISPATCHER = "deploy.yml"
+REDISPATCH_MIN_HOURS = 6
+REDISPATCH_HEADROOM_HOURS = 6
 
 
 def entries(path: Path = LIST) -> list[dict[str, Any]]:
@@ -127,6 +146,41 @@ def _entry_problems(entry: dict[str, Any], on: dict[str, Any] | None) -> list[st
     return out
 
 
+def _redispatch_problems(entry: dict[str, Any], on: dict[str, Any] | None) -> list[str]:
+    """redispatch_hours: only where Home counts the dispatched run, within bounds, for a file a bare dispatch runs."""
+    hours = entry.get("redispatch_hours")
+    if hours is None:
+        return []
+    where = f"{entry.get('repository')}:{entry.get('file')}"
+    overdue = entry.get("overdue_hours")
+    if (
+        entry.get("repository") != "public"
+        or entry.get("watch") != "home"
+        or not isinstance(overdue, int)
+        or entry.get("events") is not None
+        or entry.get("file") == REDISPATCHER
+    ):
+        # With `events` Home would count only that event's runs, never the dispatched one.
+        return [f"{where}: redispatch_hours only with overdue_hours, without events, and not for {REDISPATCHER}"]
+    out = []
+    if not isinstance(hours, int) or not REDISPATCH_MIN_HOURS <= hours <= overdue - REDISPATCH_HEADROOM_HOURS:
+        bounds = f"{REDISPATCH_MIN_HOURS} to overdue_hours - {REDISPATCH_HEADROOM_HOURS}"
+        out.append(f"{where}: redispatch_hours must be {bounds}")
+    if on is None:
+        return out
+    if "workflow_dispatch" not in on:
+        return [*out, f"{where}: redispatch_hours without workflow_dispatch"]
+    inputs = on["workflow_dispatch"].get("inputs") if isinstance(on["workflow_dispatch"], dict) else None
+    required = [
+        name
+        for name, spec in (inputs if isinstance(inputs, dict) else {}).items()
+        if isinstance(spec, dict) and spec.get("required") and "default" not in spec
+    ]
+    if required:
+        out.append(f"{where}: redispatch_hours dispatches with no inputs, but {', '.join(required)} is required")
+    return out
+
+
 def _watcher_problems(entry: dict[str, Any], by_file: dict[str, dict[str, Any]], root: Path) -> list[str]:
     """A workflow watched by another: that one is this repository's, read by Home, and runs after this one."""
     watch = entry["watch"]
@@ -161,9 +215,10 @@ def problems(listed: list[dict[str, Any]], root: Path, repository: str) -> list[
         path = workflows / str(entry.get("file"))
         if not path.is_file():
             out.append(f"{repository}:{entry.get('file')}: entry without a workflow file")
-            out += _entry_problems(entry, None)
+            out += _entry_problems(entry, None) + _redispatch_problems(entry, None)
             continue
-        found = _entry_problems(entry, triggers(path))
+        on = triggers(path)
+        found = _entry_problems(entry, on) + _redispatch_problems(entry, on)
         out += found
         watch = entry.get("watch")
         if not found and isinstance(watch, str) and FILE.match(watch):

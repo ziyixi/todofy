@@ -28,6 +28,12 @@
 #   events         optional, with watch "home": the one event whose runs Home counts, for a workflow that agents
 #                  dispatch more often than its schedule starts it (the runs Home reads are the latest few).
 #   why            with watch "none": why nobody reads it, and what notices instead.
+#   redispatch_hours  optional, with overdue_hours and without events: once the workflow's newest run on main that a
+#                  schedule started, or a workflow's job token dispatched, is older than this, Deploy's job `schedules`
+#                  (.github/scripts/redispatch.py, after every CI run on main and hourly) dispatches it on main, so a
+#                  schedule GitHub skipped still runs and Home counts that run like a scheduled one. At least 6 hours
+#                  and at most overdue_hours - 6; only for a workflow whose dispatch without inputs does what its
+#                  schedule does (not the reconcile, whose scheduled run also repairs).
 
 [[workflow]]
 file = "ci.yml"
@@ -54,6 +60,7 @@ purpose = "Records what production runs on the deploy-state branch and checks th
 schedule = ["29 */6 * * *"]
 watch = "home"
 overdue_hours = 30
+redispatch_hours = 12
 
 [[workflow]]
 file = "personal-cloud-reconcile.yml"
@@ -106,6 +113,7 @@ purpose = "Copies the Actions secrets from 1Password and undoes hand edits on Gi
 schedule = ["17 * * * *"]
 watch = "home"
 overdue_hours = 24
+redispatch_hours = 6
 
 [[workflow]]
 file = "code-backup.yml"
@@ -115,6 +123,7 @@ purpose = "Daily backup of both code repositories into Dropbox, with its restore
 schedule = ["47 10 * * *"]
 watch = "home"
 overdue_hours = 48
+redispatch_hours = 40
 
 [[workflow]]
 file = "dependency-audit.yml"
@@ -124,6 +133,7 @@ purpose = "Daily OSV-Scanner check of the locked Node, Python and Go dependencie
 schedule = ["41 7 * * *"]
 watch = "home"
 overdue_hours = 48
+redispatch_hours = 40
 
 [[workflow]]
 file = "vps-drill.yml"
@@ -133,6 +143,7 @@ purpose = "Weekly install of this commit on a clean Ubuntu runner, as on a new V
 schedule = ["17 10 * * 3"]
 watch = "home"
 overdue_hours = 216
+redispatch_hours = 192
 
 [[workflow]]
 file = "account-drill.yml"
@@ -142,6 +153,7 @@ purpose = "Weekly rebuild of this commit for a synthetic new Cloudflare account,
 schedule = ["41 10 * * 4"]
 watch = "home"
 overdue_hours = 216
+redispatch_hours = 192
 
 [[workflow]]
 file = "branch-cleanup.yml"
@@ -151,6 +163,7 @@ purpose = "Weekly deletion of this repository's finished branches."
 schedule = ["17 23 * * 1"]
 watch = "home"
 overdue_hours = 216
+redispatch_hours = 192
 
 [[workflow]]
 file = "tasks-mac.yml"
