@@ -52,6 +52,8 @@ type host struct {
 	confirm  bool
 	// What each slot's process runs: the binary its unit found when it last started.
 	running map[string][]byte
+	// Slots whose process answers nothing (a unit restarting in a crash loop, which systemd reports as running).
+	down map[string]bool
 }
 
 type unitState struct{ enabled, active bool }
@@ -103,6 +105,9 @@ func (h *host) Get(url string) (int, string) {
 	if strings.Contains(url, ":2002/") {
 		slot = "b"
 	}
+	if h.down[slot] {
+		return 0, ""
+	}
 	if strings.HasSuffix(url, "/ready") {
 		return 200, ""
 	}
@@ -144,6 +149,7 @@ func newHost(t *testing.T) *host {
 		clock:   &testClock{},
 		confirm: true,
 		running: map[string][]byte{},
+		down:    map[string]bool{},
 	}
 	for _, dir := range []string{"slots/a", "slots/b"} {
 		h.mkdir(filepath.Join(h.base, dir))
@@ -507,23 +513,35 @@ func TestATargetSlotLeftRunningNeverAnswersTheGateForTheNewBuild(t *testing.T) {
 	}
 }
 
-func TestATargetSlotRunningAloneIsRefusedUntouched(t *testing.T) {
-	h := newHost(t)
-	h.installed("a", "2026.8.2")
-	// The marker names slot a, but only slot b runs: stopping b would leave no connector.
-	h.write(filepath.Join(h.base, "slots", "b", "cloudflared"), build("2026.7.1"), 0o755)
-	h.Run("stop", SlotUnit("a"))
-	h.Run("start", SlotUnit("b"))
-	h.calls = nil
-	h.request("2026.9.1", "")
-	if status := h.run(); status.State != StateFailed || status.Code != "TARGET_SLOT_RUNNING" {
-		t.Fatalf("status %+v", status)
-	}
-	if len(h.calls) != 0 || len(h.fetched) != 0 || !h.Active(SlotUnit("b")) || h.slot("b") != string(build("2026.7.1")) {
-		t.Fatalf("the host changed: calls %q, fetched %q", h.calls, h.fetched)
-	}
-	if state, err := loadState(filepath.Join(h.control, "state", "run.json")); err != nil || state.Pending != nil {
-		t.Fatalf("state %+v %v", state, err)
+func TestATargetSlotServingAloneIsRefusedUntouched(t *testing.T) {
+	// The marker names slot a, but only slot b serves: stopping b would leave no connector. Slot a is stopped, or
+	// restarts in a crash loop: systemd reports it activating, which counts as running, but it answers nothing.
+	for _, previous := range []string{"stopped", "crash_looping"} {
+		t.Run(previous, func(t *testing.T) {
+			h := newHost(t)
+			h.installed("a", "2026.8.2")
+			h.write(filepath.Join(h.base, "slots", "b", "cloudflared"), build("2026.7.1"), 0o755)
+			if previous == "stopped" {
+				h.Run("stop", SlotUnit("a"))
+			} else {
+				h.down["a"] = true
+			}
+			h.Run("start", SlotUnit("b"))
+			h.calls = nil
+			h.request("2026.9.1", "")
+			if status := h.run(); status.State != StateFailed || status.Code != "TARGET_SLOT_RUNNING" {
+				t.Fatalf("status %+v", status)
+			}
+			if len(h.calls) != 0 || len(h.fetched) != 0 || !h.Active(SlotUnit("b")) {
+				t.Fatalf("the host changed: calls %q, fetched %q", h.calls, h.fetched)
+			}
+			if h.slot("b") != string(build("2026.7.1")) {
+				t.Fatalf("slot b %q", h.slot("b"))
+			}
+			if state, err := loadState(filepath.Join(h.control, "state", "run.json")); err != nil || state.Pending != nil {
+				t.Fatalf("state %+v %v", state, err)
+			}
+		})
 	}
 }
 

@@ -60,7 +60,7 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
 | `committed` | | `SWITCHED`, or `ALREADY_ACTIVE` when the active slot already runs the build |
 | `rolled_back` | | back on the previous slot: `HEALTH_<reason>`, `UNCONFIRMED`, `UNCONFIRMED_PREVIOUS_UNHEALTHY`, `INTERRUPTED` |
 | `refused` | | nothing ran: `DOWNGRADE`, `SHA_CONFLICT`, `ATTEMPTS_EXHAUSTED`, a request or history problem |
-| `failed` | | the helper could not finish (download, checksum, staging, its own state), or `TARGET_SLOT_RUNNING`: the inactive slot's unit runs alone, the active slot's does not |
+| `failed` | | the helper could not finish (download, checksum, staging, its own state), or `TARGET_SLOT_RUNNING`: the inactive slot's unit runs while the active slot fails one look of the health gate (stopped, or restarting in a crash loop) |
 
 ## Rules
 
@@ -76,9 +76,10 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
    `ATTEMPTS_EXHAUSTED`. An unconfirmed rollback does not count; a newer build has its own budget.
 4. **Previous good binary.** Staging renames the slot's binary to `cloudflared.previous` before the new one takes its
    place, and every rollback renames it back; a commit removes it, the previous slot keeping the last good build. The
-   slot runs nothing then: a unit left running there is stopped first while the active slot runs, and the run is
-   `failed`/`TARGET_SLOT_RUNNING` when it runs alone; the candidate restarts, so only the staged binary answers the
-   health gate.
+   slot runs nothing then: a unit left running there is stopped first only while the active slot passes one look of
+   the health gate, and otherwise (the active slot stopped, or restarting in a crash loop, which systemd reports as
+   running) the run is `failed`/`TARGET_SLOT_RUNNING`, since the target may be the only connector that serves; the
+   candidate restarts, so only the staged binary answers the health gate.
 5. **Replays.** A request whose `request_id` the helper already answered republishes that answer and runs nothing.
 6. **Interruptions.** A run cut off while pending is finished by the next run before it reads a request: forward when it
    was `committing`, otherwise back to the previous slot (`INTERRUPTED`).

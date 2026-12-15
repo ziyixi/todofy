@@ -178,13 +178,15 @@ func (u *Upgrader) upgrade(state *runState, request Request, status Status) Stat
 // vacate makes sure the target slot runs nothing before its binary is replaced: a unit left running there (a put-back
 // whose stop failed, a reboot between a commit's steps, a hand start) would answer the health gate with the process
 // it already ran, and the commit would record a build that does not serve. It is stopped only while the active slot
-// runs too; alone it is the connector that serves, and the run is refused (the owner's converge settles the host).
+// passes one look of the health gate; otherwise (stopped, or restarting in a crash loop, which systemd also reports
+// as running) the target may be the only connector that serves, and the run is refused (the owner's converge settles
+// the host).
 func (u *Upgrader) vacate(run pendingRun) string {
 	target := SlotUnit(run.Target)
 	if !u.Units.Active(target) {
 		return ""
 	}
-	if !u.Units.Active(SlotUnit(run.Previous)) {
+	if u.gate().Check(run.Previous) != ReasonOK {
 		return "TARGET_SLOT_RUNNING"
 	}
 	_ = u.Units.Run("stop", target)
