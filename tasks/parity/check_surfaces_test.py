@@ -67,9 +67,9 @@ class CheckSurfacesTest(unittest.TestCase):
     def spec(self, spec: dict[str, object]) -> None:
         self.write(check_surfaces.SPEC, json.dumps(spec))
 
-    def check(self, **options: object) -> list[str]:
+    def check(self, write_baseline: bool = False) -> list[str]:
         with contextlib.redirect_stdout(io.StringIO()):
-            return check_surfaces.check(self.root, **options)
+            return check_surfaces.check(self.root, write_baseline)
 
     def test_a_marked_tree_passes_and_frames_need_no_marker(self) -> None:
         self.assertEqual(self.check(), [])
