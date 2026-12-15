@@ -1311,12 +1311,12 @@ SHADOW_FIELDS = {
     "mode": re.compile(r"sha|tree"),
     "tree": OPTIONAL_HEX40,
     "base": OPTIONAL_HEX40,
-    "scope": re.compile(r"full|partial|none"),
+    "scope": re.compile(r"full|partial|merged|none"),
     "reason": re.compile(r"[A-Z][A-Z_]{0,63}"),
     "run_id": re.compile(r"[0-9]{0,20}"),
     "branch_head_sha": OPTIONAL_HEX40,
 }
-SCOPES = ("full", "partial", "none")
+SCOPES = ("full", "partial", "merged", "none")
 # The step logs an empty tree only when it could not read its own, and then the lookup failed.
 LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # With full scope main would still run these check groups (their leaves are main_always), its images, the extension
@@ -1536,7 +1536,7 @@ def render_reuse(report: dict) -> str:
         "  modes: " + (", ".join(f"{mode} {count}" for mode, count in report["modes"].items()) or "none"),
         (
             f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
-            f"none {scopes['none']}"
+            f"merged {scopes['merged']}, none {scopes['none']}"
         ),
         "  reasons: " + (", ".join(f"{reason} {count}" for reason, count in report["reasons"].items()) or "none"),
         (

@@ -104,6 +104,13 @@ spec:
               readOnly: true
             - name: state
               mountPath: /var/lib/personal-cloud
+            # The host connector's upgrade bridge (deployment/connector.py, contracts/connector-upgrade-v1): the
+            # request directory the daemon owns on the host, and root's status directory, read-only.
+            - name: connector-request
+              mountPath: /run/personal-cloud/connector-upgrade/request
+            - name: connector-status
+              mountPath: /run/personal-cloud/connector-upgrade/status
+              readOnly: true
       volumes:
         - name: config
           configMap:
@@ -111,6 +118,16 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: platform-state
+        # Created by the host's install or converge with their owners (tools/vps-bootstrap/cluster.py); on a host the
+        # converge has not reached, kubelet creates them root's and the daemon finds no protocol marker.
+        - name: connector-request
+          hostPath:
+            path: /var/lib/personal-cloud/connector-upgrade/request
+            type: DirectoryOrCreate
+        - name: connector-status
+          hostPath:
+            path: /var/lib/personal-cloud/connector-upgrade/status
+            type: DirectoryOrCreate
 ---
 apiVersion: v1
 kind: Service

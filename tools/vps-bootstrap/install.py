@@ -90,8 +90,17 @@ def install(bundle: str | Path, private_file: str | Path) -> None:
     allowed = read_json(Path(bundle) / "allowedkeys.json")
     private = credentials(private_file, allowed)
     cloudflared = preflight(bundle)
-    profile = public["profile"]
     event("inputs", "verified")
+    # The shared host lock for every change from here (contracts/connector-upgrade-v1): the upgrade helper, the converge
+    # and recovery hold it for theirs, so none of them runs while the install lays the host down.
+    host.ensure_host_lock()
+    with host.host_lock("BOOTSTRAP_HOST_BUSY"):
+        install_host(bundle, public, private, cloudflared, bundle_sha256)
+
+
+def install_host(bundle: str | Path, public: dict, private: dict, cloudflared: str, bundle_sha256: str) -> None:
+    """The install's changes, in order, once its inputs are verified."""
+    profile = public["profile"]
     binaries.install_connector(read_json(Path(bundle) / "versions.json"))
     event("connector_binary", "verified")
     host.migrate(profile["state_root"], private["old_paths"], public["source_sha"])

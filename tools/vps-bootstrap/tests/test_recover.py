@@ -1,6 +1,8 @@
 """Current-version owner recovery with synthetic ledgers and no system operations."""
 
+import fcntl
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from unittest.mock import patch
 from personal_cloud.deployment.store import Store
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
+import cluster
 import prepare
 import recover
 
@@ -45,7 +48,7 @@ class CurrentRecovery(unittest.TestCase):
             },
         )
         self.store.checkpoint(gateway_id, "ready", "done")
-        with patch.object(recover.host, "real_path", return_value=self.ledger):
+        with self.ledger_path():
             accepted = recover.accepted_release(self.public["profile"], self.public)
         self.assertEqual(accepted["identity"], IDENTITY)
         self.assertEqual(self.store.latest().identity, gateway_id)
@@ -73,6 +76,63 @@ class CurrentRecovery(unittest.TestCase):
         }
         self.store.create(IDENTITY, self.body)
         self.store.checkpoint(IDENTITY, "ready", "done")
+        # The shared host lock in this test's directory, this test's user standing in for root.
+        self.lock = self.base.resolve() / "host.lock"
+        for name, value in (("HOST_LOCK", self.lock), ("LOCK_UID", os.getuid())):
+            self.enterContext(patch.object(recover.host, name, value))
+        self.enterContext(patch.object(recover.host.os, "fchown"))
+        self.locked: list[bool] = []
+
+    def ledger_path(self):
+        """The host's release ledger in this test's directory; every other host path as host.real_path takes it."""
+        real = recover.host.real_path
+
+        def path(value: str | Path) -> Path:
+            return self.ledger if Path(value).name == "releases.sqlite3" else real(value)
+
+        return patch.object(recover.host, "real_path", side_effect=path)
+
+    def lock_takable(self) -> bool:
+        descriptor = os.open(self.lock, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(descriptor)
+        return True
+
+    def test_host_changes_hold_the_host_lock_and_a_busy_host_stops_recovery_first(self):
+        commands = []
+        with (
+            patch.object(recover.os, "geteuid", return_value=0),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
+            patch.object(recover.host, "bootstrap_completed", return_value=True),
+            patch.object(recover, "accepted_release", return_value={"identity": IDENTITY}),
+            patch.object(recover, "host_services", side_effect=lambda *_: self.locked.append(self.lock_takable())),
+            patch.object(recover.cluster, "kubectl", side_effect=config.BootstrapError("SYNTHETIC_STOP")),
+            self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_STOP"),
+        ):
+            recover.recover(self.bundle, self.bundle)
+        # The lock was created and held while recovery changed the host, and let go after.
+        self.assertEqual((self.locked, self.lock.read_bytes(), self.lock.stat().st_mode & 0o777), ([False], b"", 0o644))
+        self.assertTrue(self.lock_takable())
+        descriptor = os.open(self.lock, os.O_RDONLY)
+        self.addCleanup(os.close, descriptor)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        commands.clear()
+        with (
+            patch.object(recover.os, "geteuid", return_value=0),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
+            patch.object(recover.host, "bootstrap_completed", return_value=True),
+            patch.object(recover, "accepted_release", return_value={"identity": IDENTITY}),
+            patch.object(recover, "host_services") as services,
+            patch.object(recover.cluster, "kubectl", side_effect=lambda argv, **_: commands.append(argv)),
+            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_BUSY"),
+        ):
+            recover.recover(self.bundle, self.bundle)
+        services.assert_not_called()
+        self.assertEqual(commands, [])
 
     def test_restore_only_current_daemon_and_control_fields_preserving_private_state(
         self,
@@ -91,7 +151,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "host_services") as services,
             patch.object(recover.cluster, "kubectl", side_effect=kubectl),
             patch.object(
@@ -145,7 +205,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "load_bundle", side_effect=[self.public, foreign]),
             patch.object(recover, "host_services") as services,
             patch.object(recover.cluster, "kubectl") as kubectl,
@@ -159,13 +219,13 @@ class CurrentRecovery(unittest.TestCase):
         with self.store.transaction() as database:
             database.execute("DELETE FROM releases")
         with (
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             self.assertRaisesRegex(config.BootstrapError, "RECOVERY_RELEASE_MISSING"),
         ):
             recover.accepted_release(self.public["profile"], self.public)
 
     def test_ready_and_inflight_activation_are_derived_from_the_ledger(self):
-        with patch.object(recover.host, "real_path", return_value=self.ledger):
+        with self.ledger_path():
             self.assertEqual(
                 recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
@@ -176,6 +236,12 @@ class CurrentRecovery(unittest.TestCase):
                 "applying",
             )
             self.store.checkpoint(IDENTITY, "held", "resume")
+            self.assertEqual(
+                recover.accepted_release(self.public["profile"], self.public)["activation"],
+                "activated",
+            )
+            # The host connector's upgrade runs after the release activated (contracts/connector-upgrade-v1).
+            self.store.checkpoint(IDENTITY, "verifying", "connector")
             self.assertEqual(
                 recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
@@ -192,7 +258,7 @@ class CurrentRecovery(unittest.TestCase):
             patch.object(recover.os, "geteuid", return_value=0),
             patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
-            patch.object(recover.host, "real_path", return_value=self.ledger),
+            self.ledger_path(),
             patch.object(recover, "host_services"),
             patch.object(recover.cluster, "kubectl", side_effect=kubectl),
             patch.object(recover.cluster, "apply") as apply,
@@ -205,7 +271,7 @@ class CurrentRecovery(unittest.TestCase):
         # Resolved: host.real_path refuses a temporary directory reached through a symlink.
         base = self.base.resolve()
         marker = base / "active-slot"
-        with patch.object(recover.connector_upgrade, "ACTIVE_SLOT_FILE", marker):
+        with patch.object(recover.connector_health, "ACTIVE_SLOT_FILE", marker):
             self.assertIsNone(recover.active_slot())
             for value in ("a\n", "b\n"):
                 marker.write_text(value)
@@ -262,6 +328,22 @@ class CurrentRecovery(unittest.TestCase):
             # Stopped only after the slot runs, and never enabled, restarted or started.
             self.assertEqual(calls[3:], [["systemctl", "disable", "--now", "cloudflared-platform.service"]] * present)
             self.assertFalse(any("@a" in " ".join(argv) for argv in calls))
+
+    def test_a_slot_unit_is_accepted_only_once_the_host_runs_this_bundle_s_rendering(self):
+        systemd = self.base.resolve() / "systemd"
+        systemd.mkdir()
+        connector = str(recover.binaries.CONNECTOR)
+        with patch.object(recover, "SYSTEMD", systemd):
+            for name in cluster.SLOT_UNITS:
+                with self.subTest(unit=name):
+                    self.assertFalse(recover.converged_slot_unit(self.bundle, name))
+                    (systemd / name).write_text("# an earlier rendering\n")
+                    self.assertFalse(recover.converged_slot_unit(self.bundle, name))
+                    (systemd / name).write_bytes(cluster.unit_text(self.bundle, name, connector))
+                    self.assertTrue(recover.converged_slot_unit(self.bundle, name))
+            # Never a unit outside the slots, whatever the host holds.
+            (systemd / "k3s.service").write_bytes(cluster.unit_text(self.bundle, "k3s.service", connector))
+            self.assertFalse(recover.converged_slot_unit(self.bundle, "k3s.service"))
 
     def test_host_version_and_template_changes_require_review(self):
         other = self.base / "other"

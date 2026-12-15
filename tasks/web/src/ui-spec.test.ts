@@ -15,7 +15,9 @@ import {
   TASK_MENU_DATES,
   TASK_MENU_ITEMS,
   UNDO_MS,
+  ESTIMATE_MINUTES,
   dateTone,
+  estimateOptions,
   mailReceivedLabel,
   minutesLabel,
 } from './ui-spec';
@@ -30,6 +32,7 @@ interface UiFixture {
   dateTones: { today: string; cases: { date: string; completed: boolean; row: string; field: string }[] };
   clock: { cases: { datetime: string; zone: string; expect: string }[] };
   minutes: { cases: { minutes: number; expect: string }[] };
+  estimate: { options: number[]; cases: { minutes: number; expect: number[] }[] };
   mailReceived: { now: string; zone: string; cases: { received: string; expect: string }[] };
   gtdMetrics: Record<'overview' | 'completion' | 'time', string[]> & { titles: Record<string, string> };
 }
@@ -55,7 +58,7 @@ it('draws the dialogs at the shared sizes', () => {
   expect(css).toContain(`width: min(${task.width}px, calc(100vw - ${margin.x}px))`);
   expect(css).toContain(`height: min(${task.height}px, calc(100dvh - ${margin.y}px))`);
   expect(css).toContain(`width: min(${step.width}px, calc(100vw - ${margin.x}px))`);
-  expect(css).toContain(`height: min(${step.height}px, calc(100dvh - ${margin.y}px))`);
+  expect(css).toContain(`max-height: min(${step.height}px, calc(100dvh - ${margin.y}px))`);
 });
 
 it('colours dates and writes times as the fixture says', () => {
@@ -68,6 +71,13 @@ it('colours dates and writes times as the fixture says', () => {
     expect(scheduledTime(item.datetime, item.zone), item.datetime).toBe(item.expect);
   }
   for (const item of ui.minutes.cases) expect(minutesLabel(item.minutes), String(item.minutes)).toBe(item.expect);
+});
+
+it('offers the shared estimate list', () => {
+  expect(ESTIMATE_MINUTES).toEqual(ui.estimate.options);
+  for (const item of ui.estimate.cases) {
+    expect(estimateOptions(item.minutes), String(item.minutes)).toEqual(item.expect);
+  }
 });
 
 it('writes when a mail came as the fixture says', () => {

@@ -51,7 +51,11 @@ The premise the ledger cannot check: only the controller writes checkpoints, and
 names and 300 traces (about 7,300 calls): three in four with every kind of call (retries, stale etags, reused
 identities, holds and failures mid-path), one in four that lets releases finish one after another and reconciles
 between them. The controller's calls follow its real checkpoint path (paired: `begin` … `finish`; Codex gateway:
-`apply` … `finish`). After each call a trace gives the answer (`ok` and the release, or the error reason), every
+`apply` … `finish`). The paired path's `connector` checkpoint (the connector upgrade bridge's, between `unsuspend` and
+`finish`; [connector-upgrade-v1](../connector-upgrade-v1/README.md)) is not in the traces, which go from `unsuspend`
+straight to `finish`. That is safe for the ledger: like every checkpoint it is written only to the active release (the
+premise above), in phase `verifying` like `unsuspend`, and it changes no deployed source; only the revision advances,
+as with any checkpoint. After each call a trace gives the answer (`ok` and the release, or the error reason), every
 release as `[id, phase, checkpoint, revision, base]`, the active and newest release and each workload's deployed
 source.
 

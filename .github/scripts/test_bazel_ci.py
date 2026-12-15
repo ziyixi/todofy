@@ -397,13 +397,13 @@ class BazelCI(unittest.TestCase):
         return subprocess.run(["bash", "-e", "-c", script], env=environment, check=False).returncode
 
     def test_the_gate_requires_the_reused_run_and_still_every_selected_producer(self):
-        """Full or partial reuse leaves the checks and archives that run proved unselected here, so the gate also
-        requires its run ID; every producer main still selects (main_always or remaining checks, rebuilt artifacts,
-        the private check) must still succeed, and any other scope, empty included, fails closed."""
+        """Full, partial or merged reuse leaves the checks and archives that run proved unselected here, so the gate
+        also requires its run ID; every producer main still selects (main_always or remaining checks, rebuilt
+        artifacts, the private check) must still succeed, and any other scope, empty included, fails closed."""
         gate = self.jobs["gate"]["steps"][0]
         self.assertEqual(gate["env"]["REUSE_SCOPE"], "${{ needs.changes.outputs.reuse_scope }}")
         self.assertEqual(gate["env"]["REUSE_RUN"], "${{ needs.changes.outputs.reuse_run_id }}")
-        for scope in ("none", "full", "partial"):
+        for scope in ("none", "full", "partial", "merged"):
             with self.subTest(scope=scope):
                 run = "" if scope == "none" else "41234"
                 self.assertEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run), 0)
@@ -432,7 +432,7 @@ class BazelCI(unittest.TestCase):
                         )
                 for upstream in ("CHANGES", "PRIVATE_PREP"):
                     self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{upstream: "failure"}), 0)
-        for scope in ("full", "partial"):
+        for scope in ("full", "partial", "merged"):
             with self.subTest(scope=scope, run="missing"):
                 self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=""), 0)
                 self.assertNotEqual(
@@ -510,7 +510,7 @@ class BazelCI(unittest.TestCase):
             'attr(tags, "release:", //...)',
         ]
         # The repository cache was restored exactly (see the cache-miss test below).
-        for scope in ("none", "full", "partial"):
+        for scope in ("none", "full", "partial", "merged"):
             with self.subTest(scope=scope):
                 result, arguments, runner_temp = self.run_with_stub_python(
                     script,
@@ -523,18 +523,18 @@ class BazelCI(unittest.TestCase):
                     },
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                verified = (
-                    []
-                    if scope == "none"
-                    else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope]
-                )
+                verified = {
+                    "none": [],
+                    # Merged scope's heads, each with its run and plan, are in the same file.
+                    "merged": ["--merged-plans", runner_temp + "/verified-plan.json"],
+                }.get(scope, ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope])
                 self.assertEqual(arguments, plain + verified)
         # A dispatch is never a main push: its scope is none and its arguments are unchanged.
         result, arguments, _ = self.run_with_stub_python(
             script, {"BASE": base, "REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}
         )
         self.assertEqual(arguments, [*plain, "--app", "tasks"])
-        for scope in ("", "FULL", "sha", "full; true"):
+        for scope in ("", "FULL", "sha", "full; true", "MERGED", "merged "):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
                     script, {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
@@ -632,17 +632,19 @@ class BazelCI(unittest.TestCase):
         ]
         # A restore-key match is "false"; a complete miss leaves the output empty or unset.
         for hit in ("false", "", None):
-            for scope, planned in (("full", "partial"), ("partial", "partial"), ("none", None)):
+            for scope, planned in (("full", "partial"), ("partial", "partial"), ("merged", "merged"), ("none", None)):
                 with self.subTest(hit=hit, scope=scope):
                     environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
                     if hit is not None:
                         environment["REPOSITORY_CACHE_HIT"] = hit
                     result, arguments, runner_temp = self.run_with_stub_python(script, environment)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    verified = (
-                        []
-                        if planned is None
-                        else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    verified = {
+                        None: [],
+                        # Merged scope plans with Target Determinator anyway, so a cache miss changes nothing.
+                        "merged": ["--merged-plans", runner_temp + "/verified-plan.json"],
+                    }.get(
+                        planned, ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
                     )
                     self.assertEqual(arguments, plain + verified)
                     self.assertEqual("REUSE_FULL_PLANS_PARTIAL" in result.stdout, scope == "full")
@@ -901,7 +903,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 )
                 self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
         # The fast lane is full scope only; anything else stops before plan.py.
-        for scope in ("none", "partial", "", "FULL"):
+        for scope in ("none", "partial", "merged", "", "FULL"):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
                     script,

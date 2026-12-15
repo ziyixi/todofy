@@ -5,6 +5,12 @@ from collections.abc import Sequence
 
 from config import BootstrapError
 
+# Every child's whole environment (with LANG): the host's own programs only, nothing under /usr/local, and nothing the
+# caller's environment holds. contracts/connector-upgrade-v1 rule 9 fixes the same PATH for the upgrade helper.
+FIXED_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+# systemctl by its absolute path (Ubuntu 24.04), for callers that name it so.
+SYSTEMCTL = "/usr/bin/systemctl"
+
 
 def command(
     argv: Sequence[str], *, data: bytes | None = None, timeout: float = 60, check: bool = True
@@ -16,10 +22,7 @@ def command(
             capture_output=True,
             timeout=timeout,
             check=False,
-            env={
-                "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "LANG": "C.UTF-8",
-            },
+            env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"},
         )
     except (OSError, subprocess.SubprocessError):
         raise BootstrapError("SYSTEM_COMMAND_UNAVAILABLE") from None

@@ -323,6 +323,41 @@ unittest_test(
 )
 
 unittest_test(
+    name = "deployment_test_connector",
+    size = "small",
+    srcs = ["test_connector.py"],
+    data = [
+        "//contracts:connector-upgrade-v1/fixtures/protocol",
+        "//contracts:connector-upgrade-v1/fixtures/request.json",
+        "//contracts:connector-upgrade-v1/fixtures/request-confirm.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-busy.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-committed.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-confirming.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-refused.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-rolled-back.json",
+        "//contracts:connector-upgrade-v1/fixtures/status-staging.json",
+        "//platform:manifests",
+        "//platform:pyproject.toml",
+    ],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+        "../status_daemon",
+    ],
+    modules = ["tests.deployment.test_connector"],
+    deps = [
+        ":fixtures",
+        ":package",
+        "//platform/src/personal_cloud/deployment:connector",
+        "//platform/src/personal_cloud/deployment:controller",
+        "//platform/src/personal_cloud/deployment:router",
+        "//proto:python_runtime",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
+unittest_test(
     name = "deployment_test_router",
     size = "small",
     srcs = ["test_router.py"],
@@ -348,6 +383,7 @@ test_suite(
     name = "tests",
     tests = [
         ":deployment_test_codex_gateway",
+        ":deployment_test_connector",
         ":deployment_test_convergence",
         ":deployment_test_k3s_acceptance",
         ":deployment_test_kubernetes",
