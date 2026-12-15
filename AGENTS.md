@@ -114,8 +114,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
   再登记，再在这里引用编号。每周的[规则巡检](docs/rules-audit.md)补检查还抓不到的漏，不代替检查。
 - 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
-  两个各自改进的分支合并后 main 仍是绿的。不用 `--write-baseline`、`ESLINT_SUPPRESSIONS=all` 或 `CSS_CHECK=baseline`
-  放过新问题；`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用。
+  两个各自改进的分支合并后 main 仍是绿的。登记的台账写入命令（`--write-baseline`、`ESLINT_SUPPRESSIONS=prune`）只降低
+  计数、删去条目，从不升高或新增；`ESLINT_SUPPRESSIONS=all` 与 Ruff 的 `--write-baseline --all` 冻结全部现有问题，只在新开
+  规则或新接入包时用；`CSS_CHECK=baseline` 仍整份重写，只在修完、没有新问题时用。这些命令都不用来放过新问题；规则允许的
+  升高（私有仓库引用的 public 标签，[规则 VISIBILITY]）手改台账并在 PR 里写原因。
 - 各工具的共享配置只在 `tools/config/`。应用的 tsconfig 用 `extends` 继承基础配置、只写自己的 include/exclude，
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
@@ -191,7 +193,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
-  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入。
+  运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入；开关的生产值声明在
+  `config/github-variables.toml`，在 GitHub 上改开关时同一改动里改它。线上实际运行的版本与开关由 Deploy state 记在
+  `deploy-state` 分支，只由该工作流写（[期望与实际状态](docs/ci-cd.md#desired-and-observed-state)）。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。

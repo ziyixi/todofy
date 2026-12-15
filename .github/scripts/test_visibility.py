@@ -11,8 +11,10 @@ for what other packages truly all use.
 Ratchet. Every BUILD and .bzl file's `//visibility:public` strings (comments aside) are counted per owner: each app,
 `proto`, each `packages/<name>` and `tools/<name>`, and the rest by its first directory. visibility_baseline.json holds
 each owner's ceiling. A count above its ceiling fails: grant the packages that need the target instead, or, for a
-label the private repository names, rewrite the baseline and say why in the PR. A count below its ceiling passes and
-says so; lower the ceiling with `python3 .github/scripts/test_visibility.py --write-baseline` so the gain is kept.
+label the private repository names, raise that owner's ceiling in the file by hand and say why in the PR. A count
+below its ceiling passes and says so; lower the ceiling with `python3 .github/scripts/test_visibility.py
+--write-baseline` so the gain is kept. The writer only lowers: each owner keeps the smaller of its ceiling and today's
+count, an owner at zero leaves and no owner joins, so it never records a rise.
 A fall does not fail, because two branches that each narrow the same owner and each lower its ceiling by one merge
 cleanly into a tree that is two below: an exact match would turn main red although neither branch did anything wrong.
 
@@ -71,20 +73,30 @@ def count_public(files: list[PurePosixPath], root: Path = REPO) -> Counter:
     return counts
 
 
-def read_baseline() -> dict[str, int]:
-    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+def read_baseline(path: Path = BASELINE) -> dict[str, int]:
+    data = json.loads(path.read_text(encoding="utf-8"))
     public = data.get("public") if set(data) == {"public"} else None
     if (
         not isinstance(public, dict)
         or list(public) != sorted(public)
         or not all(isinstance(n, int) and n > 0 for n in public.values())
     ):
-        raise ValueError(f"{BASELINE.name} holds exactly `public`: sorted owners with positive counts")
+        raise ValueError(f"{path.name} holds exactly `public`: sorted owners with positive counts")
     return public
 
 
-def write_baseline(counts: Counter) -> None:
-    BASELINE.write_text(json.dumps({"public": dict(sorted(counts.items()))}, indent=2) + "\n", encoding="utf-8")
+def lowered(counts: Counter, baseline: dict[str, int]) -> dict[str, int]:
+    """Each owner's ceiling lowered to today's count: none rises, an owner at zero leaves, and no owner joins."""
+    return {
+        owner: min(ceiling, counts.get(owner, 0))
+        for owner, ceiling in sorted(baseline.items())
+        if counts.get(owner, 0) > 0
+    }
+
+
+def write_baseline(counts: Counter, path: Path = BASELINE) -> None:
+    """Keep the gain of narrowed grants; a rise the rule allows is a hand edit with its reason in the PR."""
+    path.write_text(json.dumps({"public": lowered(counts, read_baseline(path))}, indent=2) + "\n", encoding="utf-8")
 
 
 def differences(counts: Counter, baseline: dict[str, int]) -> list[tuple[str, int, int]]:
@@ -117,8 +129,9 @@ class VisibilityTest(unittest.TestCase):
         self.assertFalse(
             rises,
             "More targets are //visibility:public. Grant the packages that need them (//<app>:__subpackages__, "
-            "//packages:__subpackages__, :__pkg__); for a label the private repository names, run "
-            "`python3 .github/scripts/test_visibility.py --write-baseline` and say why in the PR: " + " | ".join(rises),
+            "//packages:__subpackages__, :__pkg__); for a label the private repository names, raise that owner's "
+            "ceiling in .github/scripts/visibility_baseline.json by hand (`--write-baseline` only lowers ceilings) "
+            "and say why in the PR: " + " | ".join(rises),
         )
 
     def test_counts_strings_not_comments_per_owner(self):
@@ -153,10 +166,21 @@ class VisibilityTest(unittest.TestCase):
         rises, falls = rises_and_falls(Counter({"proto": 40, "mailsort": 3}), {"proto": 41, "mailsort": 2})
         self.assertEqual((rises, falls), (["mailsort 2 -> 3"], ["proto 41 -> 40"]))
 
+    def test_write_baseline_only_lowers(self):
+        # A narrowed owner falls and one narrowed to zero leaves; a rise and a new owner are not recorded.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / BASELINE.name
+            path.write_text(json.dumps({"public": {"mailsort": 2, "proto": 42, "todofy": 3}}))
+            write_baseline(Counter({"mailsort": 3, "packages/new": 1, "proto": 40}), path)
+            written = path.read_text(encoding="utf-8")
+        self.assertEqual(written, json.dumps({"public": {"mailsort": 2, "proto": 40}}, indent=2) + "\n")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current counts as the baseline")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="lower the ceilings to today's counts (never raise or add one)"
+    )
     args = parser.parse_args()
     counts = count_public(build_files())
     if args.write_baseline:

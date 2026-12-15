@@ -434,11 +434,20 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 | `ops_items` | One row per identity: app, signal code and object (a plan or resource id, `''` for an app-wide condition, never one run's id). Its number is the `M-<n>` the owner names; AUTOINCREMENT never hands one out twice, and a restore skips 10,000 past the backup's. Severity (and when it became critical), state, etag, condition signature, first and last sighting, attempts, verdict times, evidence, fix plan, approval, the owner's relayed note, expected signals and their link. At most 1,024 rows |
 | `ops_audit` | One row per write through a connection, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
 | `brief_reads` (`state`) | Only the brief's last read time |
+| `item_sightings` (`state`) | The conditions ticks saw without an open item, waiting to open one (below): first and last such tick and how many saw it, at most 256, each dropped once it was not seen for the policy's sighting window |
 
 **Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
 and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
 item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
-invalid (§13). A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
+invalid (§13). A condition without an open item, a new identity or the return of a closed item whose condition had
+recovered, opens it only once it persisted: under the policy's `debounce` (§13) that many later ticks must see it
+again (one by default, so a condition a tick saw and the next found gone never opens an item; a code may have its own
+number, 0 for at once). Only ticks count, each once: a refresh may read again what the tick read. The sightings add up
+while each comes within the policy's sighting window of the one before, so a condition that keeps coming back between
+ticks still opens its item, and they wait in `item_sightings`; meanwhile a closed item stays as it was, and a new item
+records its first sighting as `first_seen`. A closed item whose condition is still present but changed its signature
+opens again at once. Without a valid policy, or under one without `debounce`, every item opens at its first sighting.
+A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
 last sighting, at most hourly (rows written are a daily quota). An error rate's evidence is its Workers' numbers of the
 UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percent, the errors split into
 `script_exception`, `client_disconnected` and `exceeded_resources`, and the same for their Durable Objects as `do_*`),
@@ -664,8 +673,10 @@ the agent at `read_only`; the owner's tightening commands work as their switch a
 Home's synthetic self-test item (`dashboard`/`ops_selftest`, §16; an app's signal of that code is not one), any other
 is `policy_draft`.
 
-**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
-per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
+**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound,
+when a condition opens its item (`debounce`, optional: the ticks that must see it again after the first, the window
+its sightings add up in, and other numbers for some codes of a source, `*`'s for the public registry's apps after
+their own; §11; its sources are named like the rules') and, per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
 Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones
 (which cover the public registry's apps only: a private catalog's entry or a reserved app keeps its own rules, so its
 items reach the owner unless the private policy names them),
