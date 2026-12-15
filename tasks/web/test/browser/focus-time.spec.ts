@@ -1,10 +1,21 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addDays, addRecord, readFocus, stubPlanning, tasksToday, type Json, type SeedTask } from './planning-stub';
+import {
+  addDays,
+  addRecord,
+  readFocus,
+  stopTimer,
+  stubPlanning,
+  tasksToday,
+  type Json,
+  type SeedTask,
+} from './planning-stub';
 
 // Focus runs on Tasks' own today in the dev server's D1, so the page keeps the real clock.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
+  // No session outlives its test (stopTimer).
+  await stopTimer();
 });
 
 /**

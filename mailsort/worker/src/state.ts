@@ -24,7 +24,6 @@ import { DurableObject } from 'cloudflare:workers';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { HttpTranscoder, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { backupHandlers, handlers, type ApiContext } from './api.ts';
@@ -42,7 +41,8 @@ import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetc
 import type { DrillState } from '@ziyixi/backup-kit';
 import type { AccessToken } from './gmail.ts';
 import { ALARM_ERROR_RETRY_MS, ALARM_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
-import { InvalidInput, LedgerFull, OpRunStore, parseRunId } from './op-runs.ts';
+import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
+import { OpRunStore } from './op-runs.ts';
 import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
 import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
@@ -82,8 +82,7 @@ const api = new HttpTranscoder(MailsortUiService, handlers, API_OPTIONS);
 const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
 /** An ops.catalog.v1 answer of MailsortState to Ops (ops.ts): the run, or the code Ops rejects with. */
-export type OpRunOutcome =
-  { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+export type { OpRunOutcome };
 
 export class MailsortState extends DurableObject<Env> {
   private readonly store: Store;
@@ -422,18 +421,13 @@ export class MailsortState extends DurableObject<Env> {
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
     if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
-    let run: catalog.OpRun;
-    try {
-      run = this.runs.run(input, this.now());
-    } catch (error) {
-      if (error instanceof InvalidInput) return { error: 'invalid_input' };
-      if (error instanceof LedgerFull) return { error: 'unavailable' };
-      throw error;
-    }
+    const outcome = runOutcome(() => this.runs.run(input, this.now()));
+    if (!('ok' in outcome)) return outcome;
+    const run = outcome.ok;
     if (run.state === 'queued' || run.state === 'running') await this.ensureAlarm();
     // A mode operation changed the owner's mode: the next pass runs under it soon, as after UpdateSettings.
     else if (run.state === 'succeeded' && run.counters.changed === 1) await this.wake();
-    return { ok: run };
+    return outcome;
   }
 
   /**
@@ -442,15 +436,7 @@ export class MailsortState extends DurableObject<Env> {
    */
   opsGetOpRun(runId: unknown): OpRunOutcome {
     if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
-    let id: string;
-    try {
-      id = parseRunId(runId);
-    } catch (error) {
-      if (error instanceof InvalidInput) return { error: 'invalid_input' };
-      throw error;
-    }
-    const run = this.runs.read(id, this.now());
-    return run === null ? { error: 'not_found' } : { ok: run };
+    return readOutcome(runId, (id) => this.runs.read(id, this.now()));
   }
 
   // ---- the owner API --------------------------------------------------------------------------------------------------

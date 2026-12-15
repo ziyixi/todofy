@@ -1,9 +1,9 @@
 # @ziyixi/ops-kit
 
 The ops.catalog.v1 run ledger ([contracts/ops-v1](../../contracts/ops-v1/README.md),
-`proto/ops/catalog/v1/op_catalog.proto`) and the operation rules every app's `Ops` entrypoint shares, compiled into
-each app that answers `runOp` and `getOpRun`. It is a library, not a service: each app keeps its own `op_runs` table in
-its own SQLite and its own operations.
+`proto/ops/catalog/v1/op_catalog.proto`), the operation rules and the ops-v1 answers every app's `Ops` entrypoint
+shares, compiled into each app that answers `runOp` and `getOpRun`. It is a library, not a service: each app keeps its
+own `op_runs` table in its own SQLite, its own operations and its own signals.
 
 ## What it holds
 
@@ -20,6 +20,25 @@ its own SQLite and its own operations.
   and the app's transaction. One `OpHost` per operation decides `refusal`, does `start` (counters when it is done at
   once), reports `progress` for a job-backed run and, for a pause, `effectUntil`. `finish` records a job's end once.
   `OP_RUNS_SCHEMA` is the table the app creates in its own migrations.
+- **Jobs** (`src/jobs.ts`): the `OpHost` of an operation a job carries on (`backup_now`, `backup_verify`). `JobHost`
+  is the app's side (its `facts` at the moment of the decision, `start` inside the ledger's transaction, the job's
+  `progress`, and optionally why a run whose job is gone ended, `run_lost` without it); `jobOpHost` asks them in the
+  ledger's order. `BackupNowFacts` (`configured`, `empty`, `active`, `lastComplete`) and `backupNowFactsRefusal(perUtcDay)`
+  give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`).
+- **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
+  Worker before the object is reached. `answerRunOp` and `answerGetOpRun` serve an object that throws its rejection
+  (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` in the object and `answerOutcome` in
+  the entrypoint serve one that answers an `OpRunOutcome` (InvalidInput is `invalid_input`, LedgerFull and an object
+  that fails are `unavailable`).
+- **Status** (`src/status.ts`): ops-v1 `status()` and `setGuard()` for an app whose state lives in one SQLite object.
+  `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, `bySeverity`, at most as many
+  as it allows), counters and last backup, its health from the worst signal, and a down status with the frame's known
+  modes and `status_unavailable` when the read throws or breaks the contract; `statusTime`, `statusSignal` and `uiUrl`
+  are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input, now, shed, write)` reads the
+  input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may lie, contracts/ops-v1
+  `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`) a shed is
+  `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and `normalGuard` read
+  it.
 
 - **Credentials** (`src/credentials.ts`): OpsStatus.credentials, the fingerprints of the credentials an app holds
   that its app.toml marks for the offline copy (`VAULT_CREDENTIALS`, generated into the app's status source by
@@ -31,9 +50,11 @@ its own SQLite and its own operations.
 
 ## What stays in the app
 
-The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job,
-the transaction, the table's migration step, and the `Ops` entrypoint. An app's `op-runs.ts` builds an `OpLedger`
-from its hosts and keeps the names its tests and callers import.
+The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job
+and the facts it reads, the transaction, the table's migration step, and the `Ops` entrypoint with what it forwards to.
+Its status keeps its own signals, counters and modes, and what a shed defers; its restore, ids, auth and HTTP stay
+too. An app's `op-runs.ts` builds an `OpLedger` from its hosts and keeps the names its tests and callers import, as its
+`ops-status.ts` keeps `iso`, `uiUrl`, `setGuard` and `guardState`.
 
 ## Users
 
@@ -43,7 +64,17 @@ passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`, Links' and Mod
 and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
 from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
 
+Mailsort, Watch and Personal MCP build their backup_now (and Personal MCP's backup_verify) with `jobOpHost`. Mailsort
+and Watch answer runOp and getOpRun with `runOutcome`/`readOutcome` and `answerOutcome`; Personal MCP, Tasks, Storage,
+Links, Recall and Model Router with `answerRunOp`/`answerGetOpRun` (Mail Hero's coordinator and Todofy's core answer
+over HTTP and keep their own). Mailsort, Watch and Recall write status with `writeStatus`; Watch's guard sheds
+(`scheduled_checks`, `daily_sweep`), Mailsort's has no shed support, Recall refuses setGuard in its entrypoint.
+Personal MCP's guard (a KV key) and the other apps' status stay their own. Home and Todofy take only the credentials'
+fingerprints.
+
 ## Checks
 
 `bazel test //packages/ops-kit:check`: the ledger on real SQLite (`node:sqlite`) with synthetic operations, the
-refusal orders, the pause rows, the strict wire reading and the credentials' fingerprints against the contract's cases.
+refusal orders, the pause rows, the strict wire reading, the job host in a ledger, the entrypoint answers in both
+shapes, the status writer and the guard with and without shed support, and the credentials' fingerprints against the
+contract's cases. Each app's own tests (its ops-golden fixtures among them) still hold its answers byte for byte.

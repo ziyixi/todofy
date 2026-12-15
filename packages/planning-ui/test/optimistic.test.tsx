@@ -54,7 +54,7 @@ vi.mock('@dnd-kit/react/sortable', () => ({
 afterEach(cleanup);
 
 /** Holds one action's calls until the test answers them. */
-function hold<Name extends 'updateTask' | 'moveTaskToDay' | 'addToDay' | 'removeFromDay' | 'reorderTasks'>(
+function hold<Name extends 'updateTask' | 'moveTaskToDay' | 'removeFromDay' | 'reorderTasks'>(
   actions: PlusActions,
   name: Name,
 ) {
@@ -275,7 +275,7 @@ it('keeps a step another tab added to a shown day when a step is removed from it
   await mountPlan(actions);
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   // Another tab queues a step; this board has not read the day again.
-  await actions.addToDay('layout', '2026-10-13');
+  await actions.moveTaskToDay('layout', undefined, { date: '2026-10-13', taskIds: [], completedTaskIds: [] });
   fireEvent.click(removeFrom('2026-10-13', 'Write the introduction'));
   await waitFor(() => expect(ids('2026-10-13')).toEqual(['outline', 'receipt', 'layout']));
   expect(await serverDay(actions, '2026-10-13')).toEqual(['outline', 'receipt', 'layout']);

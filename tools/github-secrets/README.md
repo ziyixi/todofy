@@ -32,7 +32,8 @@ edit time it had when the sync last wrote it.
 | No ledger (first run, or `mode=full`) | Writes every secret | green |
 
 So a run reads only the items that changed: a quiet hour costs two 1Password requests. The log and the job summary name
-secrets and findings, never values.
+secrets and findings, never values. Home reports a failed run on `main` that no person started
+(`actions_secrets_sync_failed`, a security item for the owner) until a later one succeeds.
 
 `gh secret set` drops a value's trailing line breaks, so the sync and `put.py` drop them too: what 1Password holds is
 what GitHub holds.

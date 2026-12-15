@@ -38,6 +38,7 @@ credentials, production locks, deployment ordering and live verification.
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
+| Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence"). To continue it at once: CI and deploy, `app=platform` (`codex-gateway` or `kv-store` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); then resume the held release as above |
@@ -650,6 +651,39 @@ that snapshot explicitly; an unconfigured build cannot silently produce an empty
 skip publication. Artifact verification, live route/identity verification, release records and rollback remain in
 that workflow. Its component code SHA follows the source/build closure declared by Bazel.
 
+## Merging a green branch
+
+A branch is squash-merged once its head commit's `CI gate` passed. When `main` moved after that run, the merging session
+fetches both (`git fetch origin main <branch>`) and asks Git alone, without reading GitHub:
+
+```sh
+python3 tools/bazel/ci/merge_ready.py <head>
+```
+
+| Answer | Then |
+| --- | --- |
+| `MERGE_READY reason=UP_TO_DATE` or `NO_SHARED_FILES` (exit 0) | Squash-merge that head now (`sha=<head>`); do not merge `main` in and wait for CI again |
+| `MERGE_MAIN_FIRST reason=CONFLICT` or `SHARED_FILES` (exit 1, the shared paths listed) | Merge `origin/main` into the branch once (never rebase), wait for its `CI gate`, then ask again |
+| `MERGE_MAIN_FIRST reason=ALREADY_ON_MAIN` | Nothing to merge: `main` already contains the head |
+
+Shared files are paths that both the branch (merge base to head) and `main` (merge base to its tip) changed, also when
+Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
+lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
+branch merges after at most one extra run instead of chasing `main`.
+
+`main` itself checks the merged tree. A push whose tree no green branch run had (scope `none` in
+[Checked artifacts](#checked-artifacts)) plans its whole cumulative diff from the last green `main` commit, and only what
+passes is released. Changes to different files can still meet in a check that reads both; that check fails on `main`,
+nothing it gates releases, and the session that merged fixes `main` at once. It reads the newest `main` run whose head
+contains its commit (`git merge-base --is-ancestor`): a newer push replaces a pending `main` run, so the run of its own
+squash SHA may never start, and pending or cancelled is not green.
+
+Why not keep each branch on `main`'s newest tree: in December 2026 `main` moved every 5 to 30 minutes while a branch run
+took 15 to 45, so catching up seldom converged (one pull request merged `main` in 13 times over three hours), and every
+catch-up spent runners from the account's 20 concurrent jobs. GitHub's merge queue is offered only to repositories that
+an organization owns. Tree reuse saved little in that traffic, because a `main` run then usually covered several merges:
+the last seven `main` pushes that logged a decision were all `NO_GREEN_TREE_RUN`.
+
 ## Desired and observed state
 
 Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, `platform/intent.toml` and
@@ -766,7 +800,7 @@ reaches its runner. The deploy token's exact permissions are in
 Explicit VPS resume continues the daemon's held immutable release. It never builds or publishes replacement images.
 The existing bootstrap, draining, admission and persistence rules continue to apply.
 
-After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
+After merging a green branch ([Merging a green branch](#merging-a-green-branch)), wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
 production is running the revision or that drift is resolved.
 The reconcile after a CI dispatch, or after a Private lane run that CI or a dispatch started, does not compare
