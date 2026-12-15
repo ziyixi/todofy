@@ -31,19 +31,16 @@
  *
  * A download directory holds manifest.json and parts/<key>. `--local --persist-to <dir>` in place of `--remote`
  * works on a local copy. Files are written owner-only and row contents are never printed. Node only, no dependencies;
- * the steps every app's tool takes alike (wrangler, owner-only files, part checks) are tools/backup-restore's.
+ * the steps every app's tool takes alike (wrangler, owner-only files, part checks) are tools/backup-restore's, and
+ * so are `download` and `config`, which the D1 apps' tools share (d1Commands); this file gives them its bucket,
+ * its manifest section and its readBackup.
  */
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
-  bucketOf,
-  bucketThrough,
-  chosenBackup,
+  appDirectory,
+  d1Commands,
   d1Query,
   familyRows,
-  fetchParts,
   MAX_STATEMENT_BYTES,
-  privateDirectory,
   privateText,
   readManifestFile,
   required,
@@ -55,7 +52,7 @@ import {
 
 export { MAX_STATEMENT_BYTES, RestoreError };
 
-const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const APP = appDirectory(import.meta.url);
 /** Tasks' own backups, and the ones Todofy made of Tasks before (their `tasks` section). */
 const FORMATS = ['tasks-d1-backup-v1', 'todofy-d1-backup-v1'];
 const BUCKET = 'tasks-backups';
@@ -323,37 +320,15 @@ function verify(root: string, args: string[]): { ok: boolean; lines: string[] } 
   return verifyLines(section, found);
 }
 
-/**
- * The backup's manifest and parts from R2 into `root` (manifest.json and parts/<key>), each object owner-only: the
- * newest one (latest.json) unless `--backup` names a prefix. Every part is then checked against the manifest.
- */
-function download(root: string, args: string[]): string[] {
-  const bucket = bucketThrough(APP, args, bucketOf(args, BUCKET));
-  const backup = chosenBackup(args, root, bucket, PREFIX, 'backups/2026-10-25T100000Z/');
-  bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
-  const manifest = readManifestFile(root) as { tasks?: TasksSection };
-  const keys = (manifest.tasks?.tables ?? []).flatMap((table) => table.parts.map((part) => part.key));
-  fetchParts(bucket, root, backup, keys);
-  const { section } = readBackup(root);
-  return [
-    `backup ${backup}`,
-    ...section.tables.map(
-      (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
-    ),
-  ];
-}
-
 runTool(import.meta.url, {
-  download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
-  config: async (args) => {
-    const out = required(args, 'config', '--out');
-    await privateText(
-      APP,
-      out,
-      restoreConfig(required(args, 'config', '--database-name'), required(args, 'config', '--database-id')),
-    );
-    return [`wrote ${out}`];
-  },
+  ...d1Commands({
+    app: APP,
+    bucket: BUCKET,
+    section: 'tasks',
+    pattern: PREFIX,
+    example: 'backups/2026-10-25T100000Z/',
+    read: readBackup,
+  }),
   sql: async (args) => {
     const backup = readBackup(required(args, 'sql', '--in'));
     const { sql, statements } = restoreSql(backup);
