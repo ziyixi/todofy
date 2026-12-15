@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -91,14 +92,24 @@ class VerifyTests(unittest.TestCase):
         }
 
     def run_main(self, registry: bundle_image.Registry | None = None, **environment: str) -> tuple[int, str]:
+        """main with the intent job's artifact downloaded: HOST_INTENT and HOST_TOKEN become its two files (an empty
+        one is left out)."""
         printed = io.StringIO()
         registry = registry or bundle_image.Registry(NAME, base=self.fake.registry.base, sleep=lambda seconds: None)
+        values = {**self.environment, **environment}
+        artifact = self.base / "vps-host-intent"
+        shutil.rmtree(artifact, ignore_errors=True)
+        artifact.mkdir()
+        for name, key in (("intent.json", "HOST_INTENT"), ("token", "HOST_TOKEN")):
+            value = values.pop(key)
+            if value:
+                (artifact / name).write_text(value)
         with (
-            patch.dict(os.environ, {**self.environment, **environment}),
+            patch.dict(os.environ, values),
             patch.object(bundle_image, "Registry", return_value=registry),
             contextlib.redirect_stdout(printed),
         ):
-            code = host_verify.main(["--policy", str(POLICY)])
+            code = host_verify.main(["--policy", str(POLICY), "--intent-dir", str(artifact)])
         return code, printed.getvalue()
 
     def test_a_verified_answer_is_a_notice_and_the_agent_got_the_intent_token_and_policy_byte_for_byte(self):
@@ -173,6 +184,8 @@ class VerifyTests(unittest.TestCase):
         cases = (
             ({"HOST_TOKEN": ""}, "HOST_VERIFY_INTENT_MISSING"),
             ({"HOST_INTENT": "not json"}, "HOST_VERIFY_INTENT_MISSING"),
+            ({"HOST_TOKEN": "x" * (host_verify.MAX_INPUT_BYTES + 1)}, "HOST_VERIFY_INTENT_MISSING"),
+            ({"HOST_TOKEN": "t\u00f6ken"}, "HOST_VERIFY_INTENT_MISSING"),
             ({"GITHUB_SHA": "c" * 40}, "HOST_VERIFY_OTHER_COMMIT"),
         )
         for environment, expected in cases:

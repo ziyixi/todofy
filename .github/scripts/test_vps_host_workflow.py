@@ -114,10 +114,8 @@ class VpsHostWorkflow(unittest.TestCase):
         self.assertEqual(job["timeout-minutes"], "12")
         self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
         self.assertEqual(commented_permissions(self.text, "intent"), job["permissions"])
-        self.assertEqual(
-            job["outputs"],
-            {"intent": "${{ steps.sign.outputs.intent }}", "token": "${{ steps.sign.outputs.token }}"},
-        )
+        # No job output: GitHub drops one it takes for a secret, as it dropped the token on the first signed run.
+        self.assertNotIn("outputs", job)
         steps = job["steps"]
         self.assertEqual(len(steps), 4)
         self.assertEqual(steps[0], {"uses": CHECKOUT, "with": {"fetch-depth": "0", "persist-credentials": "false"}})
@@ -135,7 +133,8 @@ class VpsHostWorkflow(unittest.TestCase):
             '--bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
             f'--policy {POLICY} --github-output "$GITHUB_OUTPUT" --artifact-dir "$RUNNER_TEMP/vps-host-intent"',
         )
-        # The artifact Deploy's host converge job reads, named by this commit: the intent's bytes and the token.
+        # The artifact the read-back and Deploy's host converge job read, named by this commit: the intent's bytes and
+        # the token.
         self.assertEqual(
             steps[3],
             {
@@ -163,8 +162,8 @@ class VpsHostWorkflow(unittest.TestCase):
     def test_the_converge_job_reads_only_and_never_fails_the_run(self):
         job = self.jobs["converge"]
         self.assertEqual(job["needs"], ["intent"])
-        # Also after a failed intent job: it reports the missing intent and token as a warning.
-        self.assertEqual(job["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' }}")
+        # Only after the intent job succeeded: a failed one has failed the run already and uploaded no artifact.
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertEqual(commented_permissions(self.text, "converge"), job["permissions"])
         self.assertEqual(job["environment"], {"name": "production", "deployment": "false"})
@@ -176,12 +175,23 @@ class VpsHostWorkflow(unittest.TestCase):
             self.seconds(VERIFIER, "VERIFY_DEADLINE_SECONDS"), int(job["timeout-minutes"]) * 60 - ROOM_SECONDS
         )
         steps = job["steps"]
+        self.assertEqual(len(steps), 3)
         self.assertEqual(steps[0], {"uses": CHECKOUT, "with": {"persist-credentials": "false"}})
+        # The intent job's artifact, the files Deploy's host converge job reads too.
         self.assertEqual(
-            steps[1]["env"],
-            {"HOST_INTENT": "${{ needs.intent.outputs.intent }}", "HOST_TOKEN": "${{ needs.intent.outputs.token }}"},
+            steps[1],
+            {
+                "uses": DOWNLOAD,
+                "with": {"name": "vps-host-intent-${{ github.sha }}", "path": "${{ runner.temp }}/vps-host-intent"},
+            },
         )
-        self.assertEqual(steps[1]["run"], f"python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy {POLICY}")
+        self.assertNotIn("env", steps[2])
+        self.assertEqual(
+            steps[2]["run"],
+            f"python3 tools/vps-bootstrap/host-bundle/host_verify.py --policy {POLICY}"
+            ' --intent-dir "$RUNNER_TEMP/vps-host-intent"',
+        )
+        self.assertNotIn("needs.intent.outputs", self.text)
         verifier = VERIFIER.read_text()
         self.assertIn("    return 0\n", verifier)
         self.assertNotIn("return 1", verifier)
@@ -214,7 +224,7 @@ class VpsHostWorkflow(unittest.TestCase):
                         self.assertRegex(step["uses"], r"^actions/[a-z-]+@[0-9a-f]{40}$")
         for forbidden in ("secrets.", "vars.", "add-mask", "ACTIONS_ID_TOKEN"):
             self.assertNotIn(forbidden, self.text)
-        # The token proves only its intent; the job output and the artifact carry it, so neither script masks it.
+        # The token proves only its intent; the artifact carries it, so neither script masks it.
         self.assertNotIn("add-mask", SIGNER.read_text())
         self.assertNotIn("add-mask", VERIFIER.read_text())
 

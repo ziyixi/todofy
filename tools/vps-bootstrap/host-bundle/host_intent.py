@@ -21,9 +21,10 @@ bundle claims, trusting nothing the build job wrote:
   epoch, the protocol, this commit and its place on main's first-parent chain, counted here.
 
 The token's audience is checked against the intent before the job answers; every other claim is the host agent's to
-check (vps-host.yml's `converge` job runs its `verify`). The intent and the token are the job's outputs, and the same
+check (vps-host.yml's `converge` job runs its `verify`). The intent and the token are the step's outputs, and the same
 two go to `--artifact-dir` as `intent.json` (the canonical bytes, no newline) and `token`, which the job uploads as the
-`vps-host-intent-<sha>` artifact: Deploy's host converge job reads them from there (deploy.yml `host-converge`). The
+`vps-host-intent-<sha>` artifact: the read-back and Deploy's host converge job (deploy.yml `host-converge`) read them
+from there, since GitHub drops a job output it takes for a secret, as it did the token. The
 token proves only this intent and is not secret (the contract does not check its expiry), so it is not masked; the
 request token GitHub gives the job goes to curl on its standard input, never on a command line, and is never printed.
 
