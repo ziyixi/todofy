@@ -10,13 +10,22 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, Check, Pause, PictureInPicture2, Play, RefreshCw, Square } from 'lucide-react';
+import {
+  CalendarDays,
+  Check,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RefreshCw,
+  Square,
+  SquareArrowOutUpRight,
+} from 'lucide-react';
 import { Checkbox } from '@ziyixi/ui-kit';
-import { displayedTitle, isSchedulable, planningWeekStart } from './domain';
+import { displayedTitle, duration, elapsed, isSchedulable, planningWeekStart } from './domain';
 import { words } from './i18n';
 import { readableDate, weekLabel } from './PlanningCalendar';
 import { pendingTask } from './plan-updates';
-import { Elapsed } from './StatusMarks';
+import { ringProgress, TimerArcs, useTick } from './StatusMarks';
 import { PlanView } from './PlanView';
 import { FocusView } from './FocusView';
 import { StepEditor } from './StepEditor';
@@ -145,6 +154,7 @@ export function App(props: PlanningAppProps) {
       onTimer={commandTimer}
       onComplete={(task) => void complete(task)}
       onToggleMini={() => void toggleMini()}
+      onOpenFocus={background || props.view !== 'focus' ? () => props.onViewChange?.('focus') : undefined}
     />
   );
   const shell = { ...store, props, views, text, refresh, complete, commandTimer, away };
@@ -154,8 +164,8 @@ export function App(props: PlanningAppProps) {
       <p className="plus-sr-only" role="status">
         {spoken}
       </p>
-      {/* Behind another page, only the away question's timer bar shows. */}
-      {background && question && (
+      {/* Behind another page only the session's timer bar shows, as the Mac's bar on every page. */}
+      {background && timerBar && (
         <div className="plus-root plus-root-background" ref={root}>
           {timerBar}
         </div>
@@ -544,7 +554,25 @@ interface SessionProps {
   onComplete: (task: PlanningTask) => void;
 }
 
-/** The session's bar under the page: its step and time, Pause or Resume, Stop, Complete and the mini timer. */
+/** The step the session runs: its title, and the task it belongs to when it is a step. */
+function sessionNames(
+  data: PlusData,
+  timer: SessionProps['timer'],
+  timerTask: PlanningTask | undefined,
+  focus: string,
+) {
+  const known = data.focus.tasks[timer.taskId];
+  const title = timerTask ? displayedTitle(timerTask.title) : known ? displayedTitle(known.title) : focus;
+  const outcome = timerTask && outcomeForTask(timerTask, data.plan.tasks);
+  return { title, parent: outcome && outcome.id !== timer.taskId ? displayedTitle(outcome.title) : '' };
+}
+
+// feature: focus.timer
+// ui: focus/mini-timer
+/**
+ * The session's bar under the page, as the Mac's glass pill: a ring, the step over its status and task, the clock
+ * counting up, Pause or Resume, Stop, Complete, Open Focus away from Focus, and the mini timer.
+ */
 function TimerBar({
   data,
   timer,
@@ -556,21 +584,72 @@ function TimerBar({
   onTimer,
   onComplete,
   onToggleMini,
-}: SessionProps & { miniOpen: boolean; onToggleMini: () => void }) {
+  onOpenFocus,
+}: SessionProps & { miniOpen: boolean; onToggleMini: () => void; onOpenFocus?: () => void }) {
   const text = words(language);
   const running = timer.status === 'running';
+  useTick(running);
+  const seconds = elapsed(data.focus);
+  const target = timer.mode === 'pomodoro' ? (timer.targetSeconds ?? 0) : 0;
+  const { title, parent } = sessionNames(data, timer, timerTask, text.focus);
   return (
-    <aside className={question ? 'plus-timer-bar is-asking' : 'plus-timer-bar'} aria-label={text.focus}>
+    <aside
+      className={question ? 'plus-timer-bar is-asking' : 'plus-timer-bar'}
+      aria-label={text.focus}
+      data-status={timer.status}
+    >
       {question && <small className="plus-away-question">{text.away(question.minutes)}</small>}
+      <span className="plus-timer-ring">
+        <TimerArcs progress={ringProgress(seconds, target)} />
+      </span>
       <div>
-        {!question && <small>{running ? text.focus : text.paused}</small>}
-        <strong>
-          {timerTask ? displayedTitle(timerTask.title) : (data.focus.tasks[timer.taskId]?.title ?? text.focus)}
-        </strong>
+        <strong>{title}</strong>
+        {!question && (
+          <span className="plus-timer-line">
+            <small>{running ? text.inFocus : text.paused}</small>
+            {parent && <span> · {parent}</span>}
+          </span>
+        )}
       </div>
-      <output>
-        <Elapsed focus={data.focus} />
-      </output>
+      <output>{duration(seconds)}</output>
+      <TimerBarActions
+        timer={timer}
+        timerTask={timerTask}
+        question={question}
+        text={text}
+        busy={busy}
+        miniOpen={miniOpen}
+        onTimer={onTimer}
+        onComplete={onComplete}
+        onToggleMini={onToggleMini}
+        onOpenFocus={onOpenFocus}
+      />
+    </aside>
+  );
+}
+
+/** The bar's buttons: the away question's answers or Pause/Resume (the accent circle), then Stop, Complete, Open
+ *  Focus and the mini timer. */
+function TimerBarActions({
+  timer,
+  timerTask,
+  question,
+  text,
+  busy,
+  miniOpen,
+  onTimer,
+  onComplete,
+  onToggleMini,
+  onOpenFocus,
+}: Pick<SessionProps, 'timer' | 'timerTask' | 'question' | 'busy' | 'onTimer' | 'onComplete'> & {
+  text: ReturnType<typeof words>;
+  miniOpen: boolean;
+  onToggleMini: () => void;
+  onOpenFocus?: () => void;
+}) {
+  const running = timer.status === 'running';
+  return (
+    <>
       {question ? (
         <span className="plus-away-answers">
           <button disabled={busy} onClick={question.keep}>
@@ -582,13 +661,13 @@ function TimerBar({
         </span>
       ) : (
         <button
-          className="plus-icon"
+          className="plus-icon plus-timer-play"
           disabled={busy}
           aria-label={running ? text.pause : text.resume}
           title={running ? text.pause : text.resume}
           onClick={() => onTimer(running ? 'pause' : 'resume', timer.taskId)}
         >
-          {running ? <Pause size={17} /> : <Play size={17} />}
+          {running ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
         </button>
       )}
       <button
@@ -611,6 +690,11 @@ function TimerBar({
           <Check size={18} />
         </button>
       )}
+      {onOpenFocus && (
+        <button className="plus-icon" aria-label={text.openFocus} title={text.openFocus} onClick={onOpenFocus}>
+          <SquareArrowOutUpRight size={16} />
+        </button>
+      )}
       {canOpenMiniWindow() && (
         <button
           className="plus-icon plus-pip-toggle"
@@ -622,7 +706,7 @@ function TimerBar({
           <PictureInPicture2 size={17} />
         </button>
       )}
-    </aside>
+    </>
   );
 }
 

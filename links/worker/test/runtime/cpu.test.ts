@@ -36,7 +36,7 @@ import {
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { STATE, type BackupState } from '../../src/backup-runner.ts';
 import { EXPORT_PAGE, IMPORT_LINES_MAX, LINKS_MAX, LIST_PAGE } from '../../src/limits.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { op, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
 
 /**

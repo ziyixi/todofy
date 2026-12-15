@@ -8,6 +8,7 @@ import { RowDrops, TaskDayColumn } from './TaskDrag';
 import './upcoming-board.css';
 
 // feature: view.upcoming.board
+// ui: lists/upcoming.board
 /**
  * Upcoming as a week board: one column per day from `start`, each with that day's tasks in the view's order.
  * Dragging a task to another column changes only its date (a timed task keeps its clock time); rows keep their

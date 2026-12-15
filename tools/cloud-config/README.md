@@ -106,6 +106,14 @@ as data. A change to either selects those tests and the recipe, so CI really rel
 runs every other Worker's check-only preflight before its deploys ([CI/CD](../../docs/ci-cd.md#what-runs)). Compiled
 artifacts and real provider readback remain separate release gates.
 
+What every app's wrapper and committed config are checked for the same way lives in `tests/`, beside the core's own
+tests: `deploy-vars-cases.mjs` (the input marker, the build commit, the owner's secrets file, the committed-resource
+guard, the refused commands, the command line end to end and owner-machine secrets) and `wrangler-config-cases.mjs`
+(known top-level keys, observability, entry and assets, public vars, the development config and settings, and the
+workerd compatibility date). Each app's `deploy/test/deploy-vars.test.mjs` and `wrangler-config.test.mjs` call the
+cases with their own facts and keep the rest, so each app's check still proves its own wrapper and config. They are
+test data only (`//tools/cloud-config/tests:app_cases`), never part of the release recipe.
+
 A Worker whose owner is another Worker's declares `identity_from = "<worker>"` and only `ACCESS_OWNER` (and optional
 `ACCESS_OWNER_ALIASES`). It has no map of its own: its spec names the source's map and `identity_from`, the deploy
 validates that map against the source's declared names, which its own manifest carries as `source`, and takes only

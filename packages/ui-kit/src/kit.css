@@ -286,6 +286,32 @@
   font-size: var(--pc-text-xs);
 }
 
+/* Chips with no track (<div class="pc-seg" data-plain>, a priority's P1–P4): each option may carry
+   style="--pc-seg-color: var(--…)"; the pressed one takes a soft ground of it and its text. */
+.pc-seg[data-plain] {
+  padding: 0;
+  background: transparent;
+}
+
+.pc-seg[data-plain] .pc-seg-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: var(--pc-text-xs);
+}
+
+.pc-seg[data-plain] .pc-seg-option:hover {
+  background: var(--pc-hover);
+}
+
+.pc-seg[data-plain] .pc-seg-option[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--pc-seg-color, var(--pc-accent)) 12%, transparent);
+  color: var(--pc-seg-color, var(--pc-fg));
+  box-shadow: none;
+}
+
 /* Several short on/off choices, any number on (a weekly repeat's days): <div class="pc-pills" role="group"> of
    <button class="pc-pill" aria-pressed aria-label="Monday">M</button>. */
 .pc-pills {
@@ -817,6 +843,26 @@
   padding: 0 7px 0 9px;
   border-radius: 7px;
   font-size: var(--pc-text-xs);
+}
+
+/* The value alone with its chevron (<button class="pc-select" data-plain>): no field box, a fill on hover. */
+.pc-select[data-plain] {
+  min-height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+}
+
+.pc-select[data-plain] .pc-select-chevron {
+  margin-left: 0;
+}
+
+.pc-select[data-plain]:hover,
+.pc-select[data-plain][aria-expanded='true'] {
+  border-color: transparent;
+  background: var(--pc-hover);
+  box-shadow: none;
 }
 
 /* ---- Glass, popovers and menus ----------------------------------------------------------------------------- */

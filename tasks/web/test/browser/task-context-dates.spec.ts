@@ -8,7 +8,7 @@ async function openDateMenu(page: Page, title: string, property: 'date' | 'deadl
   await row.click({ button: 'right' });
   await page
     .getByRole('menuitem', {
-      name: property === 'deadline' ? 'Deadline' : 'More dates',
+      name: property === 'deadline' ? /^(Deadline|Add deadline…)/ : 'More dates',
       exact: true,
     })
     .click();

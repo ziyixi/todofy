@@ -50,7 +50,7 @@ import './styles.css';
 // The dialog and Plan load with the app: a part loaded on demand shows only after React's 300ms Suspense
 // reveal throttle when it first opens. Mail, GTD and the catalog editor are rarely opened and still load on demand.
 import { TaskDialog } from './components/TaskDialog';
-import PlanningPage, { readIdlePause } from './PlanningPage';
+import PlanningPage from './PlanningPage';
 // The phone layout comes last: at phone widths it overrides the dialog's and Plan's own sizes.
 import './phone.css';
 const MailPage = lazy(() => import('./MailPage'));
@@ -163,16 +163,16 @@ function usePlanningSession(route: Route) {
   const [focusSession, setFocusSession] = useState(false);
   const [lastPlanningPage, setLastPlanningPage] = useState<'plan' | 'focus'>(planningPage ?? 'focus');
   if (planningPage && planningPage !== lastPlanningPage) setLastPlanningPage(planningPage);
-  // Pause when away watches from PlanningPage, which nothing mounts on another page after a reload or relaunch, or
-  // for a session started on another device. With the setting on, one timer read on load and on each return finds
-  // such a session; PlanningPage then mounts behind the page, watches, and follows the session itself.
+  // A session's timer bar (and Pause when away) come from PlanningPage, which nothing mounts on another page after a
+  // reload or relaunch, or for a session started on another device. One timer read on load and on each return finds
+  // such a session; PlanningPage then mounts behind the page, shows its bar, watches, and follows the session itself.
   const planningMounted = useRef(false);
   const mounted = Boolean(planningPage || focusSession);
   useLayoutEffect(() => {
     planningMounted.current = mounted;
   }, [mounted]);
   const findSession = useCallback(() => {
-    if (planningMounted.current || !readIdlePause()) return;
+    if (planningMounted.current) return;
     api.getFocusTimer({ name: 'focusTimer' }).then(
       (timer) => {
         if (timer.taskId && (timer.state === FocusTimer_State.RUNNING || timer.state === FocusTimer_State.PAUSED))
@@ -661,6 +661,13 @@ function EditorDialog({
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
+        onBack={
+          state.previous?.length
+            ? () => void opening.openTask(state.previous?.at(-1) ?? '', false, state.previous?.slice(0, -1))
+            : undefined
+        }
+        onDuplicate={(task) => void actions.duplicateTask(task)}
+        onCopyLink={(task) => void actions.copyTaskLink(task)}
       />
     </ErrorBoundary>
   );

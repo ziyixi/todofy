@@ -38,6 +38,23 @@ py_library(
 )
 
 py_library(
+    name = "converge",
+    srcs = ["converge.py"],
+    imports = ["."],
+    deps = [
+        ":binaries",
+        ":cluster",
+        ":config",
+        ":connector_upgrade",
+        ":host",
+        ":node_address",
+        ":observer_policy",
+        ":recover",
+        ":runner",
+    ],
+)
+
+py_library(
     name = "firewall",
     srcs = ["firewall.py"],
     imports = ["."],

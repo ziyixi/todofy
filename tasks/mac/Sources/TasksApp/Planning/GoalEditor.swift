@@ -1,6 +1,7 @@
 import SwiftUI
 import TasksKit
 
+// ui: goals/editor
 struct GoalEditorRequest: Identifiable {
     enum Kind { case objective, keyResult, focus }
     let id = UUID()

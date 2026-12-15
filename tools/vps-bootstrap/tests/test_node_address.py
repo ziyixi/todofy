@@ -891,9 +891,14 @@ class NodeAddressTests(unittest.TestCase):
         token.stat.return_value = Mock(st_uid=0, st_mode=0o100600)
         legacy = Mock()
         legacy.exists.return_value = legacy_unit
+        # A host the owner converge never ran on: no converge record.
+        unconverged = Mock()
+        unconverged.exists.return_value = False
         versions = config.read_json(self.bundle / "versions.json")
 
         def real_path(path):
+            if Path(path) == recover.CONVERGE_MARKER:
+                return unconverged
             return legacy if Path(path) == recover.SYSTEMD / recover.LEGACY_CONNECTOR else token
 
         def record(name, result=None):

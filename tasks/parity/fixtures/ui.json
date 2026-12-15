@@ -1,0 +1,105 @@
+{
+  "about": "Facts of the two clients' screens that both must use (rule TASKS-UI-PARITY; web ui-spec.ts with ui-spec.test.ts, Mac TasksKit UiSpec with UiSpecTests). Change a value here and in both clients together.",
+  "notice": {
+    "about": "The notice at the foot of the window goes by itself after these seconds (longer while it offers Undo); the pointer on it holds it.",
+    "undoSeconds": 10,
+    "plainSeconds": 6
+  },
+  "dialog": {
+    "about": "Task details and a new task open in a centred dialog this size at most, a step's details in a narrower one; the window keeps these margins around it. Two columns from this width.",
+    "task": { "width": 920, "height": 840 },
+    "step": { "width": 640, "height": 520 },
+    "margin": { "x": 36, "y": 56 },
+    "twoColumnsFrom": 700
+  },
+  "taskMenu": {
+    "about": "A task's menu, top to bottom: the date icons, the priority flags, then the items; - is a divider.",
+    "dates": ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"],
+    "items": [
+      "edit",
+      "open-details",
+      "deadline",
+      "complete",
+      "-",
+      "move",
+      "duplicate",
+      "copy-link",
+      "go-to-project",
+      "-",
+      "select",
+      "-",
+      "delete"
+    ]
+  },
+  "details": {
+    "about": "The details dialog: the side column's properties in order (Start ahead only with a deadline, Estimate only for a task that runs on its own), the Planning group's rows, and a step's rows.",
+    "properties": ["project", "date", "deadline", "start-ahead", "priority", "labels", "estimate"],
+    "planning": ["stage", "context", "goal", "effort", "execution", "routine"],
+    "step": ["date", "estimate"]
+  },
+  "datePanel": {
+    "about": "The date panel: its shortcuts, and the times it offers under the month.",
+    "shortcuts": ["today", "tomorrow", "this-weekend", "next-week", "no-date"],
+    "times": ["09:00", "12:00", "14:00", "18:00"]
+  },
+  "dateTones": {
+    "about": "The colour of a date, by its day against today. A row shows later days quietly; a date field or chooser shows them purple. A completed task's date is always quiet.",
+    "today": "2026-12-14",
+    "cases": [
+      { "date": "2026-12-13", "completed": false, "row": "overdue", "field": "overdue" },
+      { "date": "2026-12-14", "completed": false, "row": "today", "field": "today" },
+      { "date": "2026-12-15", "completed": false, "row": "tomorrow", "field": "tomorrow" },
+      { "date": "2026-12-16", "completed": false, "row": "quiet", "field": "later" },
+      { "date": "2027-01-04", "completed": false, "row": "quiet", "field": "later" },
+      { "date": "2026-12-13", "completed": true, "row": "quiet", "field": "overdue" }
+    ]
+  },
+  "clock": {
+    "about": "A timed task's time, in its own zone, on 24 hours.",
+    "cases": [
+      { "datetime": "2026-12-11T22:00:00Z", "zone": "America/Los_Angeles", "expect": "14:00" },
+      { "datetime": "2026-12-12T17:30:00Z", "zone": "America/Los_Angeles", "expect": "09:30" },
+      { "datetime": "2026-12-12T07:05:00Z", "zone": "America/Los_Angeles", "expect": "23:05" },
+      { "datetime": "2026-12-12T07:05:00Z", "zone": "Asia/Shanghai", "expect": "15:05" }
+    ]
+  },
+  "minutes": {
+    "about": "An estimate as both clients write it (a step row, a child row).",
+    "cases": [
+      { "minutes": 5, "expect": "5m" },
+      { "minutes": 45, "expect": "45m" },
+      { "minutes": 60, "expect": "1h" },
+      { "minutes": 90, "expect": "1h 30m" },
+      { "minutes": 150, "expect": "2h 30m" }
+    ]
+  },
+  "mailReceived": {
+    "about": "When a mail came, on its row: today its time (24 hours), this year its day, older its day and year.",
+    "now": "2026-12-15T02:30:00Z",
+    "zone": "America/Los_Angeles",
+    "cases": [
+      { "received": "2026-12-14T17:05:00Z", "expect": "09:05" },
+      { "received": "2026-12-15T07:59:00Z", "expect": "23:59" },
+      { "received": "2026-12-14T07:59:00Z", "expect": "Dec 13" },
+      { "received": "2026-01-02T20:00:00Z", "expect": "Jan 2" },
+      { "received": "2025-12-31T20:00:00Z", "expect": "Dec 31, 2025" }
+    ]
+  },
+  "gtdMetrics": {
+    "about": "The GTD metric strip of each view, in order, and each figure's title.",
+    "overview": ["planned-tasks", "planned-steps", "tasks-completed", "steps-completed", "routines"],
+    "completion": ["tasks-completed", "steps-completed", "routines"],
+    "time": ["recorded", "routine-time", "work", "personal"],
+    "titles": {
+      "planned-tasks": "Planned tasks",
+      "planned-steps": "Planned steps",
+      "tasks-completed": "Tasks completed",
+      "steps-completed": "Steps completed",
+      "routines": "Routines",
+      "recorded": "Recorded",
+      "routine-time": "Routines",
+      "work": "Work",
+      "personal": "Personal"
+    }
+  }
+}

@@ -27,7 +27,7 @@ import {
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import * as fixtures from './fixtures.ts';
 import { ORIGIN, OWNER, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
-import { accessClaims, testIssuer } from './jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 
 /**
  * The isolate's first API request (the service status, what every page asks first), in reference milliseconds: the

@@ -1,0 +1,51 @@
+/* The task dialog's header (the Mac app's DetailsDialog header): where the task sits, More, Close. */
+.dialog-place,
+.dialog-place-button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--subtle);
+}
+.dialog-place-button {
+  flex: 0 1 auto;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.dialog-place-button:hover {
+  background: var(--pc-hover);
+  color: var(--pc-fg);
+}
+.dialog-place-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+.dialog-place-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog-place-chevron {
+  flex: none;
+  color: var(--pc-tick);
+}
+.dialog-place-new {
+  flex: none;
+  color: var(--pc-tick);
+}
+.dialog-header .dialog-place + .pc-icon-btn,
+.dialog-header .dialog-place-button + .pc-icon-btn {
+  margin-left: auto;
+}

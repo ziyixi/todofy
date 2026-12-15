@@ -75,7 +75,11 @@ test('counting up and completing a step saves its session as one record, which C
   const step = card(page, counted);
   // Counting up is the default.
   await expect(page.getByRole('button', { name: 'Timer duration' })).toHaveAccessibleName('Timer duration: Count up');
-  await step.getByRole('button', { name: 'Start: Synthetic counted step' }).click();
+  // The day's first step starts from the card above the day, as on the Mac; its own card then ticks.
+  await page
+    .getByRole('region', { name: 'Up first' })
+    .getByRole('button', { name: 'Start: Synthetic counted step' })
+    .click();
   // The card's one time number ticks as a clock; there is no second one.
   const logged = step.locator('.plus-focus-logged');
   await expect(logged).toHaveText(/^00:0\d logged/u);
@@ -256,7 +260,7 @@ test('Focus statistics open GTD Time, and its calendar returns to editable daily
   await expect(page.getByRole('tab', { name: 'Time', exact: true })).toHaveAttribute('aria-selected', 'true');
   const stats = page.locator('dl[aria-label="Recorded time totals"]');
   const totals = stats.locator(':scope > div > dd:first-of-type');
-  await expect(totals).toHaveText(['1h 5m', '45m', '20m']);
+  await expect(totals).toHaveText(['1h 5m', '0m', '45m', '20m']);
   const bars = page.locator('.gtd-time .gtd-time-bars > button');
   await expect(bars).toHaveCount(7);
   await expect(bars.first()).toHaveAccessibleName(/^Sun,/u);
