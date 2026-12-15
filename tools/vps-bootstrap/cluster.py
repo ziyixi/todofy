@@ -366,6 +366,56 @@ def bridge(bundle: Path) -> None:
     write_file(protocol_marker(), (PROTOCOL + "\n").encode(), mode=0o644, replace=True)
 
 
+# The helper's own run state (its pending run, the builds' attempts and recent answers) and what a run cut off part-way
+# leaves in a slot: the slot's earlier binary and a download.
+HELPER_SERVICE = SLOT_UNITS[2]
+RUN_STATE_KEYS = ("attempts", "pending", "recent")
+HELPER_LEFTOVERS = ("cloudflared.previous", ".cloudflared.download")
+
+
+def run_state() -> Path:
+    return UPGRADE_CONTROL / "state" / "run.json"
+
+
+def helper_leftovers(base: Path) -> list[Path]:
+    return [base / "slots" / slot / name for slot, _ in SLOT_PORTS for name in HELPER_LEFTOVERS]
+
+
+def read_run_state() -> dict[str, object] | None:
+    """The helper's run state ({} when there is none); None when it is not one the helper reads, which it refuses
+    (STATE_INVALID) until it is replaced."""
+    path = run_state()
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        regular = path.is_file() and not path.is_symlink() and path.stat().st_size <= 64 * 1024
+        value = json.loads(path.read_bytes()) if regular else None
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) and set(value) <= set(RUN_STATE_KEYS) else None
+
+
+def helper_settled(base: Path) -> bool:
+    """No run the helper left pending (one its unit's timeout or a reboot cut off) and none of its leftovers in a slot:
+    nothing its next run would put back."""
+    state = read_run_state()
+    left = any(path.exists() or path.is_symlink() for path in helper_leftovers(base))
+    return state is not None and state.get("pending") is None and not left
+
+
+def settle_helper(base: Path) -> None:
+    """The helper's pending run dropped, its attempts and recent answers kept (a state it cannot read starts over), and
+    its leftovers removed: otherwise its next run would undo the slot the converge put in place, putting back the
+    slot that run started from and a kept binary over the one the converge wrote. Only while the helper does not run."""
+    state = read_run_state()
+    if state is None or state.get("pending") is not None:
+        settled = {key: (state or {}).get(key) for key in RUN_STATE_KEYS} | {"pending": None}
+        content = json.dumps(settled, sort_keys=True, separators=(",", ":")) + "\n"
+        write_file(run_state(), content.encode(), mode=0o600, replace=True)
+    for path in helper_leftovers(base):
+        path.unlink(missing_ok=True)
+
+
 def slot_binary(base: Path, slot: str, content: bytes) -> None:
     write_file(base / "slots" / slot / "cloudflared", content, mode=0o755, replace=True)
 

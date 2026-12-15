@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock, patch
@@ -31,6 +31,7 @@ import config
 UNLOAD = observer_policy.unload
 UNPATCHED_BRIDGE = cluster.bridge
 ROOT = Path(__file__).absolute().parents[3]
+CONTRACT = ROOT / "contracts/connector-upgrade-v1/fixtures"
 SHA = "a" * 40
 IMAGES = {
     "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:" + "b" * 64,
@@ -155,6 +156,8 @@ class Systemd:
         # Calls that fail every time until cleared, and calls cut off before they do anything (a closed session).
         self.broken: set[tuple[str, str]] = set()
         self.interrupts: set[tuple[str, str]] = set()
+        # What else happens right after a call (a helper the watch started just before it stopped).
+        self.after: dict[tuple[str, str], Callable[[], None]] = {}
         self.stays_inactive: set[str] = set()
         # Running units that answer `activating` (restarting after they exited), always or for their next answers.
         self.activating: set[str] = set()
@@ -239,8 +242,10 @@ class Systemd:
         self.failing.discard((verb, unit))
         if verb in {"start", "restart", "enable"} and not self.known(unit):
             failed = True
-        if not failed and verb != "daemon-reload":
+        if not failed and verb not in {"daemon-reload", "reset-failed"}:
             self.change(verb, "--now" in rest, unit)
+        if (verb, unit) in self.after:
+            self.after.pop((verb, unit))()
         if failed and check:
             raise config.BootstrapError("SYSTEM_COMMAND_FAILED")
         return CompletedProcess(argv, 1 if failed else 0, b"", b"")
@@ -505,6 +510,87 @@ class Converge(unittest.TestCase):
     def bridge(self, bundle: Path) -> None:
         self.fake.calls.append(("bridge",))
         UNPATCHED_BRIDGE(bundle)
+
+    def cut_off_helper_run(self) -> tuple[Path, list[Path]]:
+        """A bridged, converged host whose upgrade helper was cut off (its unit's timeout, a reboot) while it waited for
+        confirmation: slot a, the pin, stopped; a later candidate runs in slot b, whose earlier binary and a download
+        are kept aside; the helper's state names the pending run (the contract's run-pending.json)."""
+        self.bundle = with_helper(self.bundle)
+        self.ab_host()
+        self.assertEqual(self.run_converge()["status"], "converged")
+        slot_b = self.connector.parent / "slots/b"
+        self.write(slot_b / "cloudflared", LATER_CONNECTOR, 0o755)
+        leftovers = [slot_b / "cloudflared.previous", slot_b / ".cloudflared.download"]
+        self.write(leftovers[0], OLD_CONNECTOR, 0o755)
+        self.write(leftovers[1], LATER_CONNECTOR[:9], 0o755)
+        state = cluster.run_state()
+        self.write(state, (CONTRACT / "run-pending.json").read_bytes(), 0o600)
+        self.fake.units[SLOT_A] = {"enabled": True, "active": False}
+        self.fake.units[SLOT_B] = {"enabled": False, "active": True}
+        self.fake.calls.clear()
+        return state, leftovers
+
+    def test_a_run_the_helper_left_pending_is_settled_so_its_next_run_moves_nothing(self):
+        state, leftovers = self.cut_off_helper_run()
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["slot"], result["connector"]), ("converged", "a", "current"))
+        # The pending run is dropped, its attempts and answers kept: the helper's next run puts nothing back
+        # (connector-upgrade's TestARunStateTheConvergeSettledPutsNothingBack reads the same bytes).
+        self.assertEqual(state.read_bytes(), (CONTRACT / "run-settled.json").read_bytes())
+        self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([path.exists() for path in leftovers], [False, False])
+        self.assertEqual(self.fake.units[SLOT_A], {"enabled": True, "active": True})
+        self.assertEqual(self.fake.units[SLOT_B], {"enabled": False, "active": False})
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
+        # No helper run while the converge moved the connector: the watch stopped first, and started last.
+        calls = [call[:2] for call in self.fake.calls]
+        self.assertEqual(calls[:2], [("stop", WATCH), ("reset-failed", cluster.HELPER_SERVICE)])
+        self.assertLess(calls.index(("disable", "--now")), calls.index(("start", WATCH)))
+        self.assertEqual(self.run_converge()["status"], "already_converged")
+
+    def test_a_rollback_puts_the_helper_s_pending_run_back_as_it_was(self):
+        state, leftovers = self.cut_off_helper_run()
+        original = self.fingerprint()
+        self.health["a"] = [False]
+        with self.environment(), self.assertRaises(converge.Undone) as raised:
+            converge.converge(self.installed, self.bundle)
+        self.assertEqual((str(raised.exception), raised.exception.remaining), ("CONVERGE_SLOT_READY_NOT_200", []))
+        self.assertEqual(self.fingerprint(), original)
+        self.assertEqual(state.read_bytes(), (CONTRACT / "run-pending.json").read_bytes())
+        self.assertEqual([path.exists() for path in leftovers], [True, True])
+
+    def test_a_running_upgrade_helper_stops_the_converge(self):
+        helper = cluster.HELPER_SERVICE
+        for case in ("running", "started_after_the_check"):
+            with self.subTest(case=case):
+                self.reset_host()
+                self.ab_host(connector=OLD_CONNECTOR)
+                original = self.fingerprint()
+                if case == "running":
+                    self.fake.units[helper] = {"enabled": False, "active": True}
+                    with self.environment(), self.assertRaisesRegex(config.BootstrapError, "HELPER_RUNNING"):
+                        converge.converge(self.installed, self.bundle)
+                    self.assertEqual((self.fake.mutations(), self.opened), ([], []))
+                else:
+                    # A request the watch saw just before the converge stopped it.
+                    self.fake.after[("stop", WATCH)] = lambda: self.fake.state(helper).update(active=True)
+                    with self.environment(), self.assertRaises(converge.Undone) as raised:
+                        converge.converge(self.installed, self.bundle)
+                    self.assertEqual(str(raised.exception), "CONVERGE_UPGRADE_HELPER_RUNNING")
+                    self.assertEqual(raised.exception.remaining, [])
+                self.assertEqual(self.fingerprint(), original)
+
+    def test_a_watch_its_start_limit_stopped_starts_again(self):
+        self.ab_host()
+        self.fake.units[WATCH] = {"enabled": True, "active": False}
+        result = self.run_converge()
+        self.assertEqual((result["status"], result["layout"]), ("converged", "kept"))
+        calls = [call[:3] for call in self.fake.calls]
+        self.assertLess(
+            calls.index(("reset-failed", cluster.HELPER_SERVICE, WATCH)),
+            calls.index(("start", WATCH, "legacy-inactive")),
+        )
+        self.assertEqual(self.fake.units[WATCH], {"enabled": True, "active": True})
 
     def test_a_host_moving_to_the_bridge_gets_its_earlier_helper_back_on_failure(self):
         for case in ("watch_does_not_restart", "watch_never_settles"):

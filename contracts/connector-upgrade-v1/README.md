@@ -24,7 +24,7 @@ Under `/var/lib/personal-cloud/connector-upgrade/` on the host:
 | `status/status.json` | root, 0644 | the helper | the daemon |
 | `state/` | root, 0700 | the installer or converge | root only |
 | `state/committed.json` | root, 0600 | the installer, converge and helper | the helper |
-| `state/run.json` | root, 0600 | the helper | the helper |
+| `state/run.json` | root, 0600 | the helper; the converge drops its pending run | the helper, the converge |
 
 Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Python's
 `json.dumps(sort_keys=True, separators=(",", ":"))`, Go's encoder over fields in key order).
@@ -42,7 +42,12 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
   `nonce`, `phase`, `protocol`, `request_id`, `root_nonce`, `sha256`, `state`, `version`); `attempts` is a number, the
   rest strings. `nonce` echoes the request's; `root_nonce` is set only while the helper waits for confirmation.
 - **History** (`state/committed.json`): `{"committed": [{"sha256", "version"}, ...], "protocol"}`, oldest first,
-  versions strictly rising, at most eight. The installer and converge write the build they put in place.
+  versions strictly rising, at most eight. The installer and converge write the build they put in place; recovery also
+  accepts every build it names.
+- **Run state** (`state/run.json`): `{"attempts": [{"count", "sha256", "version"}, ...], "pending", "recent": [status,
+  ...]}`; `pending` is `null` or the run in progress (`phase`, `previous` and `target` slot, the `request`). The owner's
+  converge, which stops the watch first, sets a pending run to `null` and keeps the rest: it put its own connector in
+  place, and the next run must not put back the slot that run started from.
 
 ## States
 
@@ -83,7 +88,8 @@ Every JSON file is canonical: keys sorted, no spaces, one trailing newline (Pyth
 ## Fixtures
 
 `fixtures/` holds the canonical bytes: two requests (`request.json`, and `request-confirm.json` with the echo), one
-status per kind (`status-*.json`), a history (`committed.json`), the marker (`protocol`) and the health gate's
+status per kind (`status-*.json`), a history (`committed.json`), run states (`run-pending.json` while confirming, and
+`run-settled.json`, the same after the converge dropped the pending run), the marker (`protocol`) and the health gate's
 vectors (`health-cases.json`: how tunnel connections are counted, and what one look at a slot answers). The digests are
 of synthetic strings, never a real build's. The helper's Go tests compare the bytes it writes with these; the
 daemon's tests (`//platform/tests/deployment:deployment_test_connector`) and the installer's

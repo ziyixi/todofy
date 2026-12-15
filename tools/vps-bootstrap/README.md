@@ -103,23 +103,31 @@ rendering (or that rendering before the fixed node address, which the node-addre
 stops for review (`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`) with the host unchanged. A host already on the bundle's
 layout and pins, whose Node runs the pinned kubelet, answers `already_converged` and changes nothing; with a pinned K3s
 binary whose Node the API cannot name within its deadline, it stops (`CONVERGE_CLUSTER_UNAVAILABLE`) rather than take
-the host for one to restart. Otherwise it:
+the host for one to restart. While the upgrade helper runs (a release's connector upgrade) it stops with the host
+unchanged (`CONVERGE_UPGRADE_HELPER_RUNNING`): run it again once the helper's run ended, at most its unit's
+`TimeoutStartSec` later. Otherwise it:
 
 1. downloads the pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a
    mismatch stops it with the host unchanged), and keeps there a copy of every file it may change and the connector
    units' states;
 2. loads the bundle's observer AppArmor profile when the host has an older release;
-3. lays down the A/B layout and the slot units with a fresh install's own steps (`cluster.py`) and moves the connector
-   new connection first: the target slot (`a` on a host installed before the slots; the other slot on an A/B host
-   whose connector is older or whose slot unit changed) restarts on the pinned build and passes the upgrade helper's
-   health check (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the old
-   unit stops; the slot must stay healthy alone, a changed upgrade `.path` restarts on its new file, and the single
-   unit's file then goes. The upgrade helper is the bundle's static binary (`installer/connector-upgrade`): it replaces
-   an earlier Python helper (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so
-   the running slot stays; the bridge's directories get their owners, and once the watch runs root's committed history
-   names the pinned build and the protocol marker is written ([upgrade bridge](#connector-upgrade-bridge));
-4. checks that the connector has converged (the active slot and the upgrade `.path` `active`: a slot restarting after
-   it exited has not, though one that is gets the slot health check's time to come back), then replaces K3s last: the
+3. stops the upgrade `.path` for the run (a helper started since the check stops the run, rolled back) and lifts a start
+   limit that stopped it or its service; drops a run the helper left pending (one its unit's timeout or a reboot cut
+   off: the helper's next run would otherwise put back the slot that run started from, over what the converge put in
+   place) with the binaries it kept in a slot (`cloudflared.previous`, `.cloudflared.download`), its attempts and recent
+   answers kept; lays down the A/B layout and the slot units with a fresh install's own steps (`cluster.py`) and moves
+   the connector new connection first: the target slot (`a` on a host installed before the slots; the other slot on an
+   A/B host whose connector is older or whose slot unit changed) restarts on the pinned build and passes the upgrade
+   helper's health check (`/ready` and at least two tunnel connections) before the `active-slot` marker names it and the
+   old unit stops; the slot must stay healthy alone (a kept slot too: a candidate left running in the other slot stops),
+   a changed upgrade `.path` restarts on its new file, an unchanged one starts again, and the single unit's file then
+   goes. The upgrade helper is the bundle's static binary (`installer/connector-upgrade`): it replaces an earlier Python
+   helper (`upgrade-connector.py`), whose units change only the upgrade `.path` and its service, so the running slot
+   stays; the bridge's directories get their owners, and once the watch runs root's committed history names the pinned
+   build and the protocol marker is written ([upgrade bridge](#connector-upgrade-bridge));
+4. checks that the connector has converged (the active slot and the upgrade `.path` `active`, the other slot neither
+   enabled nor running, and no pending helper run or leftover: a slot restarting after it exited has not, though one
+   that is gets the slot health check's time to come back), then replaces K3s last: the
    build's SHA-256 is checked again before use, a K3s whose systemd state cannot be read stops the run before K3s
    changes (`CONVERGE_K3S_INVOCATION_UNKNOWN`, rolled back), the run notes K3s's systemd invocation once the pinned
    binary is in place, K3s restarts on its one node (containers keep running) and the run waits for the API and the

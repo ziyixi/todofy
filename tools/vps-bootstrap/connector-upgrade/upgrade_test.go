@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -559,5 +560,52 @@ func TestAnInterruptedRunIsUndoneOrFinishedFirst(t *testing.T) {
 				t.Fatalf("slot b %q", h.slot("b"))
 			}
 		})
+	}
+}
+
+// The run state a cut-off run leaves (run-pending.json, the helper's own bytes) and what the owner's converge makes of
+// it (run-settled.json: the pending run dropped, the attempts and answers kept; cluster.settle_helper writes it).
+func TestARunStateTheConvergeSettledPutsNothingBack(t *testing.T) {
+	request, err := ParseRequest(fixture(t, "request.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, err := ParseStatus(fixture(t, "status-refused.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent.RequestID = "6f9a7c3e-2b1d-5e8f-9a4b-000000000002"
+	pending := runState{
+		Attempts: []attemptCount{{Count: 1, SHA256: recent.SHA256, Version: recent.Version}},
+		Pending:  &pendingRun{Phase: PhaseConfirming, Previous: "a", Request: request, Target: "b"},
+		Recent:   []Status{recent},
+	}
+	path := filepath.Join(t.TempDir(), "run.json")
+	if err = saveState(path, pending); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, fixture(t, "run-pending.json")) {
+		t.Fatalf("pending state %s", got)
+	}
+	if err = os.WriteFile(path, fixture(t, "run-settled.json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := loadState(path)
+	if err != nil || settled.Pending != nil || !reflect.DeepEqual(settled.Attempts, pending.Attempts) ||
+		!reflect.DeepEqual(settled.Recent, pending.Recent) {
+		t.Fatalf("settled %+v %v", settled, err)
+	}
+	// The converge put the pinned build in slot b. Its settled state leaves the next run nothing to undo; the pending
+	// one would first put slot a back (and take slot b's binary for the interrupted candidate).
+	for _, name := range []string{"run-settled.json", "run-pending.json"} {
+		h := newHost(t)
+		h.installed("b", "2026.9.1")
+		h.write(filepath.Join(h.control, "state", "run.json"), fixture(t, name), 0o600)
+		h.request("2026.9.1", "6f9a7c3e-2b1d-5e8f-9a4b-000000000003")
+		status := h.run()
+		untouched := len(h.calls) == 0 && status.Code == "ALREADY_ACTIVE" && status.ActiveSlot == "b"
+		if untouched != (name == "run-settled.json") {
+			t.Fatalf("%s: %+v, calls %q", name, status, h.calls)
+		}
 	}
 }

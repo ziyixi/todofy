@@ -38,6 +38,8 @@ _FIXTURES = [
     "//contracts:connector-upgrade-v1/fixtures/protocol",
     "//contracts:connector-upgrade-v1/fixtures/request.json",
     "//contracts:connector-upgrade-v1/fixtures/request-confirm.json",
+    "//contracts:connector-upgrade-v1/fixtures/run-pending.json",
+    "//contracts:connector-upgrade-v1/fixtures/run-settled.json",
     "//contracts:connector-upgrade-v1/fixtures/status-committed.json",
     "//contracts:connector-upgrade-v1/fixtures/status-confirming.json",
     "//contracts:connector-upgrade-v1/fixtures/status-refused.json",

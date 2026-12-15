@@ -80,6 +80,7 @@ job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vp
      `CONVERGE_CLUSTER_UNAVAILABLE`（K3s 二进制已是固定版本，但 API 在期限内说不出节点：先查看 K3s 再跑）、
      其他 `CONVERGE_*_REVIEW_REQUIRED`（二进制或单元文件既不是原安装的、上次收敛的，也不是 bundle 的）、
      `CONVERGE_MARKER_INVALID`（收敛记录不是 root 的 0600 文件或读不了）、
+     `CONVERGE_UPGRADE_HELPER_RUNNING`（升级助手正在跑：等它跑完，最多它单元的 `TimeoutStartSec`，再跑）、
      `RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`（不是当前已接受发布的 bundle：回到第 2 步核对）。都不要手改主机，带着错误码回来修。
 5. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
    `host_component_outdated`。再跑一次收敛应回答 `already_converged`。
