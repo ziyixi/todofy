@@ -7,6 +7,8 @@ is listed in todo_baseline.json, which only shrinks; every TasksUiService and Ma
 or to [unused]. Run from the repository root (Bazel runs it as //tasks/parity:check_features_test):
 
     python3 tasks/parity/check_features.py [--write-baseline]
+
+--write-baseline drops the todos that are done from the list; it never adds one (a new todo still fails).
 """
 
 import argparse
@@ -127,10 +129,10 @@ def check(root: Path, write_baseline: bool = False) -> list[str]:
             if marker not in ids:
                 problems.append(f"{where[0]}: `feature: {marker}` is not in {MANIFEST}")
     baseline_path = root / BASELINE
-    if write_baseline:
-        baseline_path.write_text(json.dumps(sorted(todos), indent=2) + "\n", encoding="utf-8")
-        return problems
     baseline = set(json.loads(baseline_path.read_text(encoding="utf-8")))
+    if write_baseline:
+        baseline &= set(todos)
+        baseline_path.write_text(json.dumps(sorted(baseline), indent=2) + "\n", encoding="utf-8")
     for todo in sorted(set(todos) - baseline):
         problems.append(f"{todo}: a new todo; port the feature instead (the todo list only shrinks)")
     for done in sorted(baseline - set(todos)):

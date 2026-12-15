@@ -13,7 +13,8 @@ so module names never collide across apps.
 
 Ratchet. Findings that predate the check are frozen in python_types_baseline.json, counted per file and error code: a
 count that rises fails, one that falls passes and says so; `python3 .github/scripts/test_python_types.py
---write-baseline` records the current counts (after a fix, never to let new code through).
+--write-baseline` records the counts that fell after a fix (it only lowers: a count never rises and a new file or code
+never joins).
 
 mypy is the version pinned in the root pyproject.toml (Bazel's @python_deps//mypy in audit_test); with another version
 or none the test is skipped outside Bazel and fails under it.
@@ -145,7 +146,13 @@ def read_baseline(path: Path = BASELINE) -> Counter[tuple[str, str]]:
     return Counter({(file_path, code): count for file_path, codes in data.items() for code, count in codes.items()})
 
 
+def pruned(counts: Counter[tuple[str, str]], baseline: Counter[tuple[str, str]]) -> Counter[tuple[str, str]]:
+    """The baseline with every count lowered to today's: nothing rises and nothing new joins."""
+    return Counter({key: min(count, counts[key]) for key, count in baseline.items() if counts[key] > 0})
+
+
 def write_baseline(counts: Counter[tuple[str, str]], path: Path = BASELINE) -> None:
+    """Write `counts` as the ledger at `path`, as given (main prunes first; the private checkout's CLI reuses this)."""
     data: dict[str, dict[str, int]] = {}
     for (file_path, code), count in sorted(counts.items()):
         data.setdefault(file_path, {})[code] = count
@@ -225,17 +232,24 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(up, ["c.py attr-defined: 0 -> 1"])
         self.assertEqual(down, ["a.py no-untyped-def: 2 -> 1", "b.py arg-type: 1 -> 0"])
 
+    def test_pruning_only_lowers(self) -> None:
+        baseline = Counter({("a.py", "no-untyped-def"): 2, ("b.py", "arg-type"): 1, ("d.py", "union-attr"): 1})
+        today = Counter({("a.py", "no-untyped-def"): 1, ("c.py", "attr-defined"): 1, ("d.py", "union-attr"): 2})
+        self.assertEqual(pruned(today, baseline), Counter({("a.py", "no-untyped-def"): 1, ("d.py", "union-attr"): 1}))
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current finding counts")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="lower the frozen counts to today's (never raise or add one)"
+    )
     args = parser.parse_args()
     api = mypy_api()
     if api is None:
         raise SystemExit(f"no mypy {pinned_mypy()} (pip install mypy=={pinned_mypy()})")
     counts = findings(api, tracked())
     if args.write_baseline:
-        write_baseline(counts)
+        write_baseline(pruned(counts, read_baseline()))
     print(f"mypy findings: {sum(counts.values())} in {len({path for path, _ in counts})} files")
 
 

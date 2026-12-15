@@ -12,7 +12,9 @@ Formatting. `ruff format` leaves every tracked Python file unchanged: run `ruff 
 
 Ratchet. Findings that predate a rule are frozen in python_lint_baseline.json, counted per file and rule: a count that
 rises fails, one that falls passes and says so; `python3 .github/scripts/test_python_lint.py --write-baseline` records
-the current counts (after a fix, or when a rule is first turned on, never to let new code through).
+the counts that fell after a fix (it only lowers: a count never rises and a new file or rule never joins).
+`--write-baseline --all` freezes every current finding, only when a rule is first turned on, never to let new code
+through.
 
 Ruff comes from the RUFF environment variable (Bazel's locked binary in audit_test) or PATH; without either the test is
 skipped. Standard library only.
@@ -150,6 +152,11 @@ def read_baseline() -> Counter[tuple[str, str]]:
     return Counter({(path, code): count for path, rules in data.items() for code, count in rules.items()})
 
 
+def pruned(counts: Counter[tuple[str, str]], baseline: Counter[tuple[str, str]]) -> Counter[tuple[str, str]]:
+    """The baseline with every count lowered to today's: nothing rises and nothing new joins."""
+    return Counter({key: min(count, counts[key]) for key, count in baseline.items() if counts[key] > 0})
+
+
 def write_baseline(counts: Counter[tuple[str, str]]) -> None:
     data: dict[str, dict[str, int]] = {}
     for (path, code), count in sorted(counts.items()):
@@ -203,6 +210,11 @@ class RatchetLogicTest(unittest.TestCase):
         self.assertEqual(up, ["c.py F401: 0 -> 1"])
         self.assertEqual(down, ["a.py E501: 2 -> 1", "b.py B905: 1 -> 0"])
 
+    def test_pruning_only_lowers(self):
+        baseline = Counter({("a.py", "E501"): 2, ("b.py", "B905"): 1, ("d.py", "C901"): 1})
+        today = Counter({("a.py", "E501"): 1, ("c.py", "F401"): 1, ("d.py", "C901"): 3})
+        self.assertEqual(pruned(today, baseline), Counter({("a.py", "E501"): 1, ("d.py", "C901"): 1}))
+
     def test_a_configuration_must_extend_the_shared_one_and_pin_its_target(self):
         configs = {
             PurePosixPath("tools/config/ruff.toml"): {"ruff": {"line-length": 120}, "requires-python": None},
@@ -232,14 +244,21 @@ class RatchetLogicTest(unittest.TestCase):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--write-baseline", action="store_true", help="record the current finding counts")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="lower the frozen counts to today's (never raise or add one)"
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="with --write-baseline: freeze every current finding (a new rule only)"
+    )
     args = parser.parse_args()
+    if args.all and not args.write_baseline:
+        parser.error("--all goes with --write-baseline")
     executable = ruff()
     if executable is None:
         raise SystemExit("no ruff (set RUFF or put it on PATH)")
     counts = findings(executable, python_files())
     if args.write_baseline:
-        write_baseline(counts)
+        write_baseline(counts if args.all else pruned(counts, read_baseline()))
     print(
         f"Ruff findings: {sum(counts.values())} in {len({path for path, _ in counts})} files "
         f"(baseline {sum(read_baseline().values())})"
