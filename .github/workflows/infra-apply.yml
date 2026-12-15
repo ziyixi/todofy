@@ -28,12 +28,12 @@ on:
         default: ''
         type: string
       export_handoff:
-        description: Export the encrypted credential handoff for the HPKE MLKEM768-X25519 recipient public key in VPS_BOOTSTRAP_CERT
+        description: Export the encrypted credential handoff for the HPKE MLKEM768-X25519 recipient public key in the production environment variable VPS_BOOTSTRAP_CERT; needs export_recipient_sha256
         required: false
         default: false
         type: boolean
       export_recipient_sha256:
-        description: With export_handoff, the recipient HPKE public key's SHA-256 fingerprint you expect; a key with another one is refused before the apply
+        description: Required with export_handoff. The SHA-256 fingerprint (hpke-tool fingerprint or public prints it) of the recipient public key you expect; without one, with VPS_BOOTSTRAP_CERT empty, or for a key with another one, the dispatch is refused before the apply
         required: false
         default: ''
         type: string
@@ -83,7 +83,9 @@ jobs:
           INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
           INFRA_APPLY_EXPECT: ${{ inputs.expect }}
           INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}
-          # The handoff is exported only when this dispatch asks for it.
+          # The handoff is exported only when this dispatch asks for it. The flag itself goes too, so an export asked
+          # for while the variable is empty is refused rather than skipped.
+          INFRA_EXPORT_HANDOFF: ${{ inputs.export_handoff }}
           VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}
           VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}
         run: python3 infra/scripts/infra_state.py apply --environment production
