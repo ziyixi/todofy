@@ -49,7 +49,23 @@ option (common.wire.v1.formats) = {
   pattern: "[0-9a-f]{64}"
   description: "Exact bounded comparison digest returned by GetReconcilePlan."
 };
-
+option (common.wire.v1.formats) = {
+  name: "HostIntentBytes"
+  pattern: "[!-~]{2,1024}"
+  max_length: 1024
+  description: "A host-converge-v1 intent's canonical JSON bytes: printable ASCII, no space."
+};
+option (common.wire.v1.formats) = {
+  name: "HostIntentToken"
+  pattern: "[A-Za-z0-9._-]{1,8192}"
+  max_length: 8192
+  description: "The compact token GitHub signed the intent with."
+};
+option (common.wire.v1.formats) = {
+  name: "HostImageDigest"
+  pattern: "sha256:[0-9a-f]{64}"
+  description: "Immutable image digest, with no registry, repository or mutable tag."
+};
 // Observes configured workloads and requests constrained deployments. No shell or provider proxy method.
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: Callers inspect their exact release ID; this bounded machine API does not enumerate historical operations. --)
@@ -121,6 +137,33 @@ service RuntimeService {
     };
     option (google.api.method_signature) = "name,etag,fingerprint,request_id";
   }
+  // Stores the intent GitHub signed for the host's components (contracts/host-converge-v1), its token and the images
+  // of the release that signed it, replacing the stored ones whole: the four are one signed statement, so there is no
+  // update mask. The same input again answers the same etag; an intent ordered before the stored one (its epoch, then
+  // its sequence) is FAILED_PRECONDITION HOST_INTENT_STALE. A daemon without this method answers NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: The intent, its token and its images are one signed statement, replaced whole; no mask applies. --)
+  rpc SetHostIntent(SetHostIntentRequest) returns (HostIntent) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=hostIntent}:set"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,intent,token,newsletter_image_digest,platform_image_digest";
+  }
+  // Starts one attempt to have root converge the host to the stored intent, and answers it at once: `refused` with the
+  // contract's code when it cannot start (UNARMED, RELEASE_ACTIVE, INTENT_NOT_CURRENT, HOST_CONVERGE_IN_PROGRESS, or
+  // the last attempt's HOST_AGENT_UNRESPONSIVE or HOST_CONVERGE_STALLED while neither the intent nor root's status
+  // changed since), else `draining`. GetNodeStatus's host view follows it. The same request ID answers the same
+  // attempt; with another intent etag it is ALREADY_EXISTS. A daemon without this method answers NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc StartHostConverge(StartHostConvergeRequest) returns (HostConverge) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=hostConverge}:start"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,intent_etag,request_id";
+  }
 }
 // The singleton node query.
 message GetNodeStatusRequest {
@@ -129,6 +172,13 @@ message GetNodeStatusRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "platform.ziyixi.science/NodeStatus",
     (common.wire.v1.field).allowed = "nodeStatus"
+  ];
+  // `host` adds NodeStatus.host, and needs the release credential like a release method (the poll is the machine
+  // request root's echo waits for). Absent: the unauthenticated snapshot, unchanged. A daemon without the view refuses
+  // the parameter (INVALID_ARGUMENT).
+  optional string view = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).allowed = "host"
   ];
 }
 // The bounded configured workload query.
@@ -263,6 +313,60 @@ message ReconcileReleaseRequest {
   ];
   // New UUID4 for this repair; repeats must have the exact same source/etag/fingerprint.
   string request_id = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "ReleaseUuid"
+  ];
+}
+
+// Stores the host intent (SetHostIntent).
+message SetHostIntentRequest {
+  // Always hostIntent.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "platform.ziyixi.science/HostIntent",
+    (common.wire.v1.field).allowed = "hostIntent"
+  ];
+  // The intent's canonical bytes (contracts/host-converge-v1 "Intent"); anything the agent's strict decoder refuses is
+  // INVALID_ARGUMENT.
+  string intent = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostIntentBytes"
+  ];
+  // The compact token whose audience is the intent's; the daemon only carries it to root, which checks it.
+  string token = 3 [
+    (google.api.field_behavior) = INPUT_ONLY,
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostIntentToken"
+  ];
+  // The Newsletter image of the release that signed the intent.
+  string newsletter_image_digest = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostImageDigest"
+  ];
+  // The platform-runtime image of the release that signed the intent.
+  string platform_image_digest = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostImageDigest"
+  ];
+}
+
+// Starts a host converge attempt (StartHostConverge).
+message StartHostConvergeRequest {
+  // Always hostConverge.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "platform.ziyixi.science/HostConverge",
+    (common.wire.v1.field).allowed = "hostConverge"
+  ];
+  // The stored intent's etag (SetHostIntent's answer, or the host view's): another is ABORTED (ETAG_MISMATCH), so an
+  // attempt carries the intent its caller read.
+  string intent_etag = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ResumeEtag"
+  ];
+  // UUID4 for this attempt, stable across retries of the call; root answers with it.
+  string request_id = 3 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_info).format = UUID4,
     (common.wire.v1.field).format = "ReleaseUuid"
