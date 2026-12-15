@@ -142,9 +142,10 @@ The Changes job also holds the platform namespace's [workload admission policy](
 to the workloads of the commit it compares with: `bazel run //platform/checks:admission_history -- "$BASE"` renders
 that commit's `platform/k3s` and fails when this commit's policy refuses one of its workloads, so a relaxation lands
 with or before the change that needs it and a tightening only after the use is gone from `main`. A branch that changes
-neither `platform/k3s` nor `platform/checks` skips it; `main` always runs it (an empty base, a manual dispatch, means
-`HEAD~1`), and only a branch whose checkout has no merge base skips for want of history. A base older than the policy
-is skipped, saying so.
+neither `platform/k3s` nor `platform/checks` skips it. `main` runs it on every push except one that reuses a green
+branch run in full, whose branch compared the same tree with the same base ([checked artifacts](#checked-artifacts)).
+On `main` an empty base (a manual dispatch) means `HEAD~1`. Only a branch whose checkout has no merge base skips for want
+of history. A base older than the policy is skipped, saying so.
 
 A branch compares with its merge base against `origin/main`. A `main` push compares with the newest successful main
 workflow ancestor, so a failed publication remains in the next cumulative release diff. A manual dispatch checks the requested applications plus shared contract/tool/infrastructure roots, then selects
