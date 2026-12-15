@@ -58,6 +58,8 @@ CA_VOLUME = "clean-host-drill-ca"
 K3S = Path("/etc/rancher/k3s")
 KUBECTL = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig", str(K3S / "k3s.yaml")]
 CONNECTOR_UNIT = "cloudflared-platform@a.service"
+# The single unit of hosts installed before the A/B slots; a fresh install never writes it.
+LEGACY_CONNECTOR = Path("/etc/systemd/system/cloudflared-platform.service")
 DROP_IN = Path("/etc/systemd/system") / (CONNECTOR_UNIT + ".d") / "clean-host-drill.conf"
 TEMPLATE_DROP_IN = Path("/etc/systemd/system/cloudflared-platform@.service.d/clean-host-drill.conf")
 UPGRADE_DROP_IN = Path("/etc/systemd/system/cloudflared-platform-upgrade.service.d/clean-host-drill.conf")
@@ -412,6 +414,9 @@ def connector_ab_upgrade_drill() -> dict:
         subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
         require(_unit_active("cloudflared-platform@a.service"), "CONNECTOR_SLOT_A_NOT_ACTIVE")
         require(_unit_active("cloudflared-platform-upgrade.path"), "CONNECTOR_UPGRADE_PATH_NOT_ACTIVE")
+        require(
+            not LEGACY_CONNECTOR.exists() and not _unit_active(LEGACY_CONNECTOR.name), "CONNECTOR_LEGACY_UNIT_PRESENT"
+        )
 
         # 1. Good upgrade: a -> b via .path trigger.
         request_file.write_text(json.dumps({"version": "2026.9.1", "sha256": good_sha}) + "\n", encoding="utf-8")

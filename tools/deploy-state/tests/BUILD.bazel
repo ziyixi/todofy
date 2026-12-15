@@ -1,0 +1,23 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//tools/deploy-state:__subpackages__"])
+
+# A fake GitHub API answers the reads and the Git Data API writes; the declared variables are the repository's file.
+unittest_test(
+    name = "test_state",
+    srcs = ["test_state.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_state"],
+    deps = ["//tools/deploy-state:state"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_state"],
+)
+
+source_audit_files(patterns = ["*"])

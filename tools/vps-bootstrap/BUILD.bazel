@@ -130,6 +130,7 @@ py_library(
         ":binaries",
         ":cluster",
         ":config",
+        ":connector_upgrade",
         ":host",
         ":node_address",
         ":observer_policy",

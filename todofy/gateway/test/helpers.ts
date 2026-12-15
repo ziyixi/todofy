@@ -34,7 +34,7 @@ export type CoreReply = (call: CoreCall) => unknown;
 
 export const NO_CONTENT: CoreResult = { status: 204, body: null, error: null, retry_after: null };
 
-/** A 200 whose JSON text is `text` (the core serialises with Python's separators). */
+/** A 200 whose JSON text is `text`: the core's bytes, which the gateway passes on unchanged. */
 export function ok(data: unknown, text = JSON.stringify(data)): CoreResult {
   return { status: 200, body: text, error: null, retry_after: null };
 }

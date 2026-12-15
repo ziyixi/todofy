@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+# The weekly Branch cleanup workflow runs cleanup.py with the runner's own Python (docs/branch-hygiene.md); no build or
+# release depends on it.
+py_library(
+    name = "cleanup",
+    srcs = ["cleanup.py"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "cleanup_test",
+    srcs = ["test_cleanup.py"],
+    imports = ["."],
+    modules = ["test_cleanup"],
+    deps = [":cleanup"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":cleanup_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

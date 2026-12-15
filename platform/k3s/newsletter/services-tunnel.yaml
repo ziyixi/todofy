@@ -31,7 +31,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cloudflared
-          # Digest-pinned official image; version kept aligned with platform/versions.json.
+          # Digest-pinned official image. Renovate moves this tag and digest on its own (.github/renovate.json group
+          # "Data-plane cloudflared image"); the host connector pin in platform/versions.json is a separate weekly-run
+          # upgrade (docs/dependency-upgrades.md), so the two versions may differ.
           image: docker.io/cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
           imagePullPolicy: IfNotPresent
           args:
