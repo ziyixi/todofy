@@ -2,6 +2,7 @@ import SwiftUI
 import TasksKit
 
 // feature: task.quick-edit
+// ui: lists/row.quick-edit
 /// A row swapped for an inline card (TaskQuickEdit): name, description, then date, deadline, priority, labels and
 /// project as compact kit controls, with Details opening the full panel. It reads the full task first; what the owner
 /// already typed stays.

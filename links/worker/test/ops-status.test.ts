@@ -18,6 +18,25 @@ const CONTRACT = decodeURIComponent(new URL('../../../contracts/ops-v1/', import
 const SCHEMA = JSON.parse(readFileSync(`${CONTRACT}ops-v1.schema.json`, 'utf8')) as { $defs: Record<string, unknown> };
 const fixture = (name: string): unknown => JSON.parse(readFileSync(`${CONTRACT}fixtures/OpsStatus/${name}`, 'utf8'));
 
+/** A binding these auth paths never use: reading any of its members fails the test. */
+function unused(binding: string): unknown {
+  return new Proxy(
+    {},
+    {
+      get(_target, key) {
+        if (typeof key === 'symbol' || key === 'then') return undefined;
+        throw new Error(`${binding}.${key} is not used here`);
+      },
+    },
+  );
+}
+
+/** The Worker's two bindings, neither of them used by the auth paths below. */
+const unusedBindings = (): Pick<Env, 'DB' | 'ASSETS'> => ({
+  DB: unused('DB') as D1Database,
+  ASSETS: unused('ASSETS') as Fetcher,
+});
+
 const NOW = Date.parse('2026-10-28T06:00:00Z');
 const HOUR = 3_600_000;
 const host = 's.example.org';
@@ -64,7 +83,7 @@ test('before the first backup, without the bucket, and without the database', ()
 });
 
 test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypass CSRF enforces the public origin', async () => {
-  const unconfiguredEnv: Env = { DB: {} as D1Database, ASSETS: {} as Fetcher, PUBLIC_HOST: host };
+  const unconfiguredEnv: Env = { ...unusedBindings(), PUBLIC_HOST: host };
   expect(await authenticate(new Request('https://s.example.org/_/api/v1/links'), unconfiguredEnv)).toEqual({
     ok: false,
     failure: 'not_configured',
@@ -76,13 +95,7 @@ test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypa
   expect(allowedOrigins(unconfiguredEnv, new URL('http://127.0.0.1/_/api/v1/links'), false)).toEqual([
     'https://s.example.org',
   ]);
-  expect(
-    allowedOrigins(
-      { DB: {} as D1Database, ASSETS: {} as Fetcher },
-      new URL('https://s.example.org/_/api/v1/links'),
-      false,
-    ),
-  ).toEqual([]);
+  expect(allowedOrigins(unusedBindings(), new URL('https://s.example.org/_/api/v1/links'), false)).toEqual([]);
 
   const validCsrfRequest = new Request('https://s.example.org/_/api/v1/links', {
     method: 'POST',
@@ -97,7 +110,7 @@ test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypa
     body: '{}',
   });
   expect(await checkCsrf(loopbackOriginRequest, unconfiguredEnv, false)).toBe('failed');
-  expect(await checkCsrf(validCsrfRequest, { DB: {} as D1Database, ASSETS: {} as Fetcher }, false)).toBe('failed');
+  expect(await checkCsrf(validCsrfRequest, unusedBindings(), false)).toBe('failed');
 
   const bypassEnv: Env = { ...unconfiguredEnv, DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: 'owner@example.org' };
   const csrfGet = await handleRequest(new Request('http://127.0.0.1/_/api/csrf'), bypassEnv);

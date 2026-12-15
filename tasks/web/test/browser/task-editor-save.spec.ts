@@ -438,7 +438,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
       exact: true,
     })
     .click();
-  await page.getByRole('menuitem', { name: 'Deadline', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^(Deadline|Add deadline…)/ }).click();
   const contextDeadlineInput = await describedDateInput(deadlinePicker, 'Deadline text');
   await contextDeadlineInput.fill('2030-04-30');
   await contextDeadlineInput.press('Enter');
@@ -453,7 +453,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
       exact: true,
     })
     .click();
-  await page.getByRole('menuitem', { name: 'Deadline', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^(Deadline|Add deadline…)/ }).click();
   await describedDateInput(deadlinePicker, 'Deadline text');
 });
 

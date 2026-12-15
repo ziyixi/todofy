@@ -115,6 +115,7 @@ final class Overlays {
         if dialog == nil { stopKeys() }
     }
 
+    // ui: task.menu/confirm
     /// A confirmation over the window (the web's confirm dialogs): Cancel and one action, optionally a second one.
     func confirm(_ title: String, message: String = "", action confirm: String, destructive: Bool = true,
                  other: (title: String, action: () -> Void)? = nil, _ action: @escaping () -> Void)
@@ -321,6 +322,42 @@ extension View {
     /// Calls `action` on a right-click over this view, without AppKit's context menu.
     func onRightClick(_ action: @escaping () -> Void) -> some View {
         overlay(RightClickCatcher(action: action))
+    }
+
+    /// Calls `action` on a double-click over this view. Single clicks, drags and selections pass through, so a link or
+    /// selectable text inside keeps working.
+    func onDoubleClick(_ action: @escaping () -> Void) -> some View {
+        overlay(DoubleClickCatcher(action: action))
+    }
+}
+
+/// A transparent AppKit view that takes only the second press of a double-click; every other event passes through.
+private struct DoubleClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.action = action
+    }
+
+    final class CatcherView: NSView {
+        var action: () -> Void = {}
+
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, event.type == .leftMouseDown, event.clickCount == 2,
+                  !event.modifierFlags.contains(.control)
+            else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) { action() }
     }
 }
 

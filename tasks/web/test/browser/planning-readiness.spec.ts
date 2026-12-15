@@ -100,7 +100,8 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   expect(saved.dependencies).toEqual(savedBefore.dependencies);
   expect(await readFocus(today, addDays(today, 6))).toEqual(queue);
   await page.goto('/#/focus');
-  await expect(page.getByText('Synthetic waiting action', { exact: true })).toBeVisible();
+  // The day's step shows on its own card (and, first up, on the card above the day).
+  await expect(page.getByRole('button', { name: 'Synthetic waiting action', exact: true })).toBeVisible();
   const hint = page.getByRole('button', {
     name: '1 in its start window, not planned this week',
   });

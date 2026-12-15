@@ -1,4 +1,5 @@
-import { Checkbox, Pills, Select } from '@ziyixi/ui-kit';
+import { Pills, Select, Switch } from '@ziyixi/ui-kit';
+import { Repeat2 } from 'lucide-react';
 import { REPEAT_DAYS, readRepeat, writeRepeat, type RepeatOptions, type RepeatFrequency } from '../recurrence-controls';
 import './recurrence-picker.css';
 
@@ -11,13 +12,27 @@ const FREQUENCIES: { value: RepeatFrequency; label: string }[] = [
   { value: 'yearly', label: 'Yearly' },
 ];
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 type Update = (change: Partial<RepeatOptions>) => void;
 
 /** A weekly repeat's days; the last chosen day cannot be cleared. */
 function RepeatDays({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
   return (
     <div className="repeat-row">
-      <span aria-hidden="true">On</span>
       <Pills
         label="On"
         options={REPEAT_DAYS.map((day, index) => ({
@@ -38,15 +53,12 @@ function RepeatDays({ repeat, disabled, update }: { repeat: RepeatOptions; disab
 function RepeatMonth({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
   return (
     <div className="repeat-row">
-      <span aria-hidden="true">Month</span>
       <Select
         label="Repeat month"
         size="s"
         value={repeat.month}
         disabled={disabled}
-        options={['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(
-          (label, index) => ({ value: index + 1, label }),
-        )}
+        options={MONTHS.map((label, index) => ({ value: index + 1, label }))}
         onChange={(month) =>
           update({
             month,
@@ -59,6 +71,11 @@ function RepeatMonth({ repeat, disabled, update }: { repeat: RepeatOptions; disa
 }
 
 // feature: task.field.recurrence
+// ui: date.panel/repeat
+/**
+ * Repeat, open under the time as on the Mac: the frequency on its own line, then every N days, weeks, months or
+ * years, the weekdays, the month and day, and counting from completion, indented under it.
+ */
 export function RecurrencePicker({
   value,
   date,
@@ -75,11 +92,14 @@ export function RecurrencePicker({
   const custom = Boolean(repeat.preserved);
   return (
     <div className="repeat-controls">
-      <div className="repeat-row">
-        <span aria-hidden="true">Repeat</span>
+      <div className="schedule-section-head">
+        <Repeat2 size={13} aria-hidden="true" />
+        <span className="schedule-section-title" aria-hidden="true">
+          Repeat
+        </span>
         <Select<RepeatFrequency | 'custom'>
           label="Repeat"
-          size="s"
+          plain
           value={custom ? 'custom' : repeat.frequency}
           disabled={disabled}
           options={[
@@ -91,74 +111,81 @@ export function RecurrencePicker({
           }}
         />
       </div>
-      {custom && <p className="muted">Your existing schedule is unchanged. Choose a frequency to replace it.</p>}
-      {!custom && !['none', 'weekdays'].includes(repeat.frequency) && (
-        <>
-          <label className="repeat-interval">
-            <span>Every</span>
-            <input
-              aria-label="Repeat interval"
-              type="number"
-              min={1}
-              max={365}
-              value={repeat.interval}
-              disabled={disabled}
-              onChange={(event) =>
-                update({
-                  interval: Math.max(1, Math.min(365, Number(event.target.value) || 1)),
-                })
-              }
-            />
-            <span>
-              {
-                {
-                  daily: 'days',
-                  weekly: 'weeks',
-                  monthly: 'months',
-                  yearly: 'years',
-                }[repeat.frequency as 'daily' | 'weekly' | 'monthly' | 'yearly']
-              }
-            </span>
-          </label>
-          {!repeat.afterCompletion && repeat.frequency === 'weekly' && (
-            <RepeatDays repeat={repeat} disabled={disabled} update={update} />
-          )}
-          {!repeat.afterCompletion && repeat.frequency === 'yearly' && (
-            <RepeatMonth repeat={repeat} disabled={disabled} update={update} />
-          )}
-          {!repeat.afterCompletion && ['monthly', 'yearly'].includes(repeat.frequency) && (
-            <div className="repeat-row">
-              <span aria-hidden="true">Day</span>
-              <Select
-                label="Day of month"
-                size="s"
-                value={repeat.monthDay}
-                disabled={disabled}
-                options={[
-                  ...Array.from(
-                    {
-                      length:
-                        repeat.frequency === 'yearly' ? new Date(Date.UTC(2000, repeat.month, 0)).getUTCDate() : 31,
-                    },
-                    (_, index) => ({ value: index + 1, label: String(index + 1) }),
-                  ),
-                  ...(repeat.frequency === 'monthly' ? [{ value: -1, label: 'Last day' }] : []),
-                ]}
-                onChange={(monthDay) => update({ monthDay })}
-              />
-            </div>
-          )}
-          <div className="repeat-anchor">
-            <Checkbox
-              checked={repeat.afterCompletion}
-              disabled={disabled}
-              onChange={(afterCompletion) => update({ afterCompletion })}
-            >
-              Count from completion
-            </Checkbox>
-          </div>
-        </>
+      {custom && (
+        <p className="repeat-details muted">Your existing schedule is unchanged. Choose a frequency to replace it.</p>
       )}
+      {!custom && !['none', 'weekdays'].includes(repeat.frequency) && (
+        <RepeatDetails repeat={repeat} disabled={disabled} update={update} />
+      )}
+    </div>
+  );
+}
+
+/** Every N, the weekdays, the month and day, and Count from completion, indented under the frequency. */
+function RepeatDetails({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
+  return (
+    <div className="repeat-details">
+      <label className="repeat-interval">
+        <span>Every</span>
+        <input
+          aria-label="Repeat interval"
+          type="number"
+          min={1}
+          max={365}
+          value={repeat.interval}
+          disabled={disabled}
+          onChange={(event) =>
+            update({
+              interval: Math.max(1, Math.min(365, Number(event.target.value) || 1)),
+            })
+          }
+        />
+        <span>
+          {
+            {
+              daily: 'days',
+              weekly: 'weeks',
+              monthly: 'months',
+              yearly: 'years',
+            }[repeat.frequency as 'daily' | 'weekly' | 'monthly' | 'yearly']
+          }
+        </span>
+      </label>
+      {!repeat.afterCompletion && repeat.frequency === 'weekly' && (
+        <RepeatDays repeat={repeat} disabled={disabled} update={update} />
+      )}
+      {!repeat.afterCompletion && repeat.frequency === 'yearly' && (
+        <RepeatMonth repeat={repeat} disabled={disabled} update={update} />
+      )}
+      {!repeat.afterCompletion && ['monthly', 'yearly'].includes(repeat.frequency) && (
+        <div className="repeat-row">
+          <Select
+            label="Day of month"
+            size="s"
+            value={repeat.monthDay}
+            disabled={disabled}
+            options={[
+              ...Array.from(
+                {
+                  length: repeat.frequency === 'yearly' ? new Date(Date.UTC(2000, repeat.month, 0)).getUTCDate() : 31,
+                },
+                (_, index) => ({ value: index + 1, label: `Day ${String(index + 1)}` }),
+              ),
+              ...(repeat.frequency === 'monthly' ? [{ value: -1, label: 'Last day' }] : []),
+            ]}
+            onChange={(monthDay) => update({ monthDay })}
+          />
+        </div>
+      )}
+      <div className="repeat-anchor">
+        <Switch
+          checked={repeat.afterCompletion}
+          disabled={disabled}
+          onChange={(afterCompletion) => update({ afterCompletion })}
+        >
+          Count from completion
+        </Switch>
+      </div>
     </div>
   );
 }

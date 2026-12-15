@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link2, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { api, describeError, type Task } from '../api';
 
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
@@ -71,29 +71,25 @@ function DependencyPicker({
   );
 }
 
-/** The tasks that wait for this one. */
+/** The tasks that wait for this one, when there are any (the Mac app lists them the same way). */
 function Dependents({ task, onOpen }: { task: Task; onOpen: (id: string) => void }) {
+  if (!task.dependents.length) return null;
   return (
     <div className="task-dependents" aria-label="Dependent tasks">
-      <h3>
-        <Link2 size={13} /> Dependents
-      </h3>
-      {task.dependents.length ? (
-        task.dependents.map((dependent) => (
-          <div className="task-dependency-row" key={dependent.taskId}>
-            <button type="button" className="text-button" onClick={() => onOpen(dependent.taskId)}>
-              {dependent.title || 'Referenced task'}
-            </button>
-          </div>
-        ))
-      ) : (
-        <p className="muted child-empty">No tasks depend on this task.</p>
-      )}
+      <h3>Dependents</h3>
+      {task.dependents.map((dependent) => (
+        <div className="task-dependency-row" key={dependent.taskId}>
+          <button type="button" className="text-button" onClick={() => onOpen(dependent.taskId)}>
+            {dependent.title || 'Referenced task'}
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
 
 // feature: task.dependencies
+// ui: task.details/dependencies
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
   task,
@@ -164,7 +160,22 @@ export function TaskDependencyFields({
   return (
     <section className="task-dependencies" aria-label="Task dependencies">
       <h3>
-        <Link2 size={13} /> Depends on {blocked && <span className="dependency-blocked">Blocked</span>}
+        Depends on {blocked && <span className="dependency-blocked">Blocked</span>}
+        {!dependencies.length && <span className="task-dependencies-none">Nothing</span>}
+        {!picking && (
+          <button
+            type="button"
+            className="text-button task-dependency-add"
+            aria-label="Add dependency"
+            disabled={busy || saving || task.completed}
+            onClick={() => {
+              setError('');
+              setPicking(true);
+            }}
+          >
+            <Plus size={13} /> Add
+          </button>
+        )}
       </h3>
       {dependencies.map((edge) => (
         <div className={`task-dependency-row ${edge.done ? 'is-done' : ''}`} key={edge.prerequisiteId}>
@@ -188,7 +199,7 @@ export function TaskDependencyFields({
           {error}
         </p>
       )}
-      {picking ? (
+      {picking && (
         <DependencyPicker
           query={query}
           setQuery={setQuery}
@@ -197,18 +208,6 @@ export function TaskDependencyFields({
           close={() => setPicking(false)}
           choose={(id) => void change(id, true)}
         />
-      ) : (
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy || saving || task.completed}
-          onClick={() => {
-            setError('');
-            setPicking(true);
-          }}
-        >
-          <Plus size={13} /> Add dependency
-        </button>
       )}
       <Dependents task={task} onOpen={onOpen} />
     </section>

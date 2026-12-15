@@ -107,7 +107,8 @@ test('subtasks start folded and load only on expansion, with nested steps, editi
   await list.getByRole('button', { name: `Complete ${sibling.title}`, exact: true }).click();
   await expect(list.getByText(sibling.title, { exact: true })).toHaveCount(0);
   expect((await readTask(request, sibling.id)).completed).toBe(true);
-  await page.getByRole('checkbox', { name: 'Completed', exact: true }).check();
+  await page.getByRole('button', { name: 'Display', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Show completed tasks', exact: true }).click();
   await expect(list.getByText(sibling.title, { exact: true })).toBeVisible();
   await expect(list.getByRole('button', { name: `Reopen ${sibling.title}`, exact: true })).toBeVisible();
   // A reload keeps the branch the owner opened.
@@ -247,7 +248,8 @@ test('task details reorder both subtasks and steps by dragging and keep the save
     sort_order: 4,
   });
   await page.goto('/#/inbox');
-  await pick(page, 'Sort tasks', 'Name');
+  await page.getByRole('button', { name: 'Display', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Name', exact: true }).click();
   await page.getByText(parent.title, { exact: true }).click();
   const dialog = page.getByRole('dialog', {
     name: 'Task details',

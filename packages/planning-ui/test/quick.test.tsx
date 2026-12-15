@@ -171,20 +171,18 @@ it("shows Week's quick tasks as a quiet line of equal one-line cards under Next 
   );
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   const line = screen.getByRole('region', { name: 'Quick tasks' });
-  // After the steps tray and before the calendar.
+  // After Committed and the steps tray, and before the calendar.
   const week = document.querySelector('.planning-week')!;
   expect(
     [...week.children]
       // The drag instructions, which only the handles' description reads.
       .filter((child) => !(child as HTMLElement).hidden)
       .map((child) => child.className.split(' ')[0]),
-  ).toEqual([
-    'planning-commitment-heading',
-    'planning-commitment-grid',
-    'planning-step-tray',
-    'planning-quick',
-    'planning-calendar',
-  ]);
+  ).toEqual(['planning-week-top', 'planning-quick', 'planning-calendar']);
+  // Committed and the steps tray share the top row, as on the Mac.
+  expect([...week.querySelector('.planning-week-top')!.children].map((child) => child.className.split(' ')[0])).toEqual(
+    ['planning-committed', 'planning-step-tray'],
+  );
   // Today's queued receipt is in the calendar, not here.
   expect(within(line).getByRole('heading').textContent).toBe('Quick tasks8');
   const cards = line.querySelectorAll('.planning-quick-card');
@@ -202,6 +200,8 @@ it("shows Week's quick tasks as a quiet line of equal one-line cards under Next 
   // The full title floats from FullTitle on hover or focus, not from a second, native tooltip.
   expect(title.hasAttribute('title')).toBe(false);
   expect(title.querySelector('.planning-full-title-text')?.textContent).toBe('Synthetic quick task 1');
+  // Its own estimate in small type; the day columns show only totals.
+  expect(cards[0]!.querySelector('.planning-quick-amount')?.textContent).toBe('15m');
   fireEvent.click(title);
   expect(editTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'quick-1' }));
   // "N more" follows the heading's count, so it never takes a card's cell.

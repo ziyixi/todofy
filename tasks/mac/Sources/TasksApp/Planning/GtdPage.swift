@@ -145,20 +145,39 @@ struct GtdPage: View {
         }
     }
 
+    // MARK: Metrics
+
+    /// A view's metric strip, its figures in the order both clients share (UiSpec.gtdMetrics).
+    private func metrics(_ view: String, _ report: TasksApi.GtdReport) -> MetricStrip {
+        MetricStrip(metrics: UiSpec.gtdMetrics[view, default: []].map { metric($0, report) })
+    }
+
+    private func metric(_ key: String, _ report: TasksApi.GtdReport) -> Metric {
+        var metric = Metric(key: key, value: "")
+        switch key {
+        case "planned-tasks":
+            // Without the period's plan history there is no count to show, not a zero.
+            guard let planned = report.plannedTaskCount else { metric.value = "—"; break }
+            metric.planned(report.completedPlannedTaskCount ?? 0, of: planned)
+        case "planned-steps":
+            metric.planned(report.completedPlannedStepCount, of: report.plannedStepCount)
+        case "tasks-completed": metric.value = "\(report.taskCompletionCount)"
+        case "steps-completed": metric.value = "\(report.stepCompletionCount)"
+        case "routines": metric.value = "\(report.routineCompletionCount)"
+        case "recorded": metric.value = TaskDates.minutes(report.recordedSeconds / 60)
+        case "routine-time": metric.value = TaskDates.minutes(report.routineRecordedSeconds / 60)
+        case "work": metric.value = TaskDates.minutes(report.workSeconds / 60)
+        case "personal": metric.value = TaskDates.minutes(report.personalSeconds / 60)
+        default: break
+        }
+        return metric
+    }
+
     // MARK: Overview
 
     @ViewBuilder
     private func overview(_ report: TasksApi.GtdReport) -> some View {
-        MetricStrip(metrics: [
-            Metric(title: "Planned tasks", value: "\(report.completedPlannedTaskCount ?? 0)",
-                   total: report.plannedTaskCount.map { "of \($0)" },
-                   fraction: report.plannedTaskCount.map { Double(report.completedPlannedTaskCount ?? 0) / Double(max($0, 1)) }),
-            Metric(title: "Planned steps", value: "\(report.completedPlannedStepCount)", total: "of \(report.plannedStepCount)",
-                   fraction: Double(report.completedPlannedStepCount) / Double(max(report.plannedStepCount, 1))),
-            Metric(title: "Tasks completed", value: "\(report.taskCompletionCount)"),
-            Metric(title: "Steps completed", value: "\(report.stepCompletionCount)"),
-            Metric(title: "Routines", value: "\(report.routineCompletionCount)"),
-        ])
+        metrics("overview", report)
         let columns = twoColumns ? AnyLayout(HStackLayout(alignment: .top, spacing: 36)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 26))
         columns {
             allocation(report).frame(maxWidth: .infinity, alignment: .leading)
@@ -186,13 +205,10 @@ struct GtdPage: View {
 
     // MARK: Completion
 
+    // ui: gtd/completion
     @ViewBuilder
     private func completion(_ report: TasksApi.GtdReport) -> some View {
-        MetricStrip(metrics: [
-            Metric(title: "Tasks completed", value: "\(report.taskCompletionCount)"),
-            Metric(title: "Steps completed", value: "\(report.stepCompletionCount)"),
-            Metric(title: "Routines", value: "\(report.routineCompletionCount)"),
-        ])
+        metrics("completion", report)
         ChartCard(title: "Completed per day", legend: [("Tasks", Palette.series1), ("Steps", Palette.series2)]) {
             Chart(report.days, id: \.day) { day in
                 BarMark(x: .value("Day", dayLabel(day.day)), y: .value("Tasks", day.taskCompletionCount))
@@ -213,14 +229,10 @@ struct GtdPage: View {
 
     // MARK: Time
 
+    // ui: gtd/time
     @ViewBuilder
     private func time(_ report: TasksApi.GtdReport) -> some View {
-        MetricStrip(metrics: [
-            Metric(title: "Recorded", value: TaskDates.minutes(report.recordedSeconds / 60)),
-            Metric(title: "Routines", value: TaskDates.minutes(report.routineRecordedSeconds / 60)),
-            Metric(title: "Work", value: TaskDates.minutes(report.workSeconds / 60)),
-            Metric(title: "Personal", value: TaskDates.minutes(report.personalSeconds / 60)),
-        ])
+        metrics("time", report)
         ChartCard(title: "Minutes per day", legend: []) {
             Chart(report.days, id: \.day) { day in
                 BarMark(x: .value("Day", dayLabel(day.day)), y: .value("Minutes", day.recordedSeconds / 60))
@@ -304,6 +316,7 @@ struct GtdPage: View {
         .padding(.bottom, 6)
     }
 
+    // ui: gtd/progress
     private func progressList(_ tasks: [TasksApi.GtdTaskProgress], title: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading(title, count: tasks.isEmpty ? nil : tasks.count)
@@ -338,13 +351,22 @@ struct GtdPage: View {
 
 /// One figure of a metric strip: a caption, a big value, an optional "of N" and an optional bar.
 struct Metric: Identifiable {
-    var title: String
+    var key: String
     var value: String
     var total: String?
     var fraction: Double?
-    var id: String { title }
+    var id: String { key }
+    var title: String { UiSpec.gtdMetricTitles[key] ?? key }
+
+    /// A planned count reads "n of m", with a bar when anything was planned.
+    mutating func planned<Count: BinaryInteger>(_ done: Count, of total: Count) {
+        value = "\(done)"
+        self.total = "of \(total)"
+        fraction = total > 0 ? Double(done) / Double(total) : nil
+    }
 }
 
+// ui: gtd/metrics
 /// The report's figures in one paper card with hairlines between them; they wrap onto more rows in a narrow page.
 struct MetricStrip: View {
     let metrics: [Metric]

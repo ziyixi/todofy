@@ -580,12 +580,16 @@ test('GetTask filters stale reverse edges by dependent state and seeks the exist
   }
   expect((await read(prerequisite)).dependents).toEqual([{ task_id: waiter.id, title: waiter.title }]);
   let statement = '';
-  const traced = {
-    prepare(sql: string) {
-      statement = sql;
-      return harness.db.prepare(sql);
+  // The real binding, recording the one statement getTask prepares.
+  const traced = new Proxy(harness.db, {
+    get(target, key) {
+      if (key !== 'prepare') return Reflect.get(target, key) as unknown;
+      return (sql: string) => {
+        statement = sql;
+        return target.prepare(sql);
+      };
     },
-  } as D1Database;
+  });
   await getTask(traced, prerequisite.id);
   const plan = await harness.db
     .prepare(`EXPLAIN QUERY PLAN ${statement}`)

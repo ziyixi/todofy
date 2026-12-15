@@ -14,23 +14,27 @@
 }
 .planning-commitment-heading {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0 6px 0 10px;
 }
 .planning-commitment-heading > div:where(:first-child) {
   display: flex;
-  gap: 12px;
+  gap: 4px 10px;
   align-items: baseline;
   flex-wrap: wrap;
 }
 .plus-root .planning-commitment-heading .planning-runway {
+  flex: 1 1 100%;
+  min-width: 0;
   margin: 0;
+  white-space: normal;
 }
 .planning-commitment-heading h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
 }
 /* The chevron sits in the gutter, as in Todoist's sections, so the title stays on the cards' edge. */
@@ -60,33 +64,50 @@
   font-size: 12px;
   color: var(--plus-muted);
 }
+/* In Committed's narrow column the filters wrap rather than squeeze a label under its dot. */
 .planning-area-filter {
   display: flex;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 2px;
   flex-shrink: 0;
 }
 .planning-area-filter button {
-  padding: 5px 9px;
+  padding: 4px 8px;
   font-size: 12px;
   border-radius: 5px;
   color: var(--plus-muted);
+  white-space: nowrap;
 }
 .planning-area-filter button[aria-selected='true'] {
   color: var(--plus-selected-text);
   background: var(--plus-selected);
 }
-/* Every commitment shows, in as many rows as it takes; a narrow board has fewer, wider cards. */
+/* Every commitment is a row of the list: its area dot and title, the chosen one in the accent tint. */
 .planning-commitment-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+/* ui: plan/week.committed — the Committed list (a tinted column) beside the chosen one's Next steps (a paper card). */
+.planning-week-top {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.planning-committed {
+  min-width: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--plus-surface);
 }
 .planning-step-tray {
-  border-top: 1px solid var(--plus-line);
-  border-bottom: 1px solid var(--plus-line);
-  padding: 8px 0;
-  margin-bottom: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--plus-line);
+  border-radius: 12px;
+  background: var(--plus-bg);
 }
 .planning-step-tray > header {
   display: flex;
@@ -111,10 +132,11 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* One whole-width card per step, as on the Mac. */
 .planning-tray-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 /* A fixed 60px: 9 + 9 padding, 2 border, a 20px title line, 4 gap and a 16px meta line. The
    14px left padding holds the grip. */
@@ -181,6 +203,35 @@
   font-weight: 400;
   color: var(--plus-muted);
 }
+/* Delete shows on the card's hover or focus, by opacity alone, so no text moves; its question covers the card. */
+.plus-root .planning-tray-step .planning-step-delete {
+  flex: none;
+  color: var(--plus-muted);
+  opacity: 0;
+}
+.plus-root .planning-tray-step:is(:hover, :focus-within) .planning-step-delete {
+  opacity: 1;
+}
+.planning-step-delete-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  background: var(--plus-surface);
+  border-radius: inherit;
+  cursor: default;
+}
+.planning-step-delete-confirm > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
 /* Two hours or more: the estimate in the warning colour is the whole cue. */
 .planning-step-long {
   color: var(--plus-warning);
@@ -240,24 +291,27 @@
 .planning-step-tray > .planning-step-tray-empty {
   margin-bottom: 10px;
 }
-/* Where a step moved among its siblings will land: the task list's 2px line, in the middle of
-   the 10px gap, on the card's leading or trailing edge here, above or below it in the one-column
-   tray. */
+/* With no outcome chosen, the hint takes the tray's place beside Committed. */
+.planning-week-top > .planning-step-tray-empty {
+  margin: 0;
+  padding: 12px;
+}
+/* Where a step moved among its siblings will land: the task list's 2px line, in the middle of the gap above or below
+   it in the one-column tray. */
 .planning-tray-step:is(.is-insert-before, .is-insert-after)::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
+  left: 0;
+  right: 0;
+  height: 2px;
   border-radius: 2px;
   background: var(--plus-accent);
 }
-/* Measured from inside the 3px area edge on the left and the 1px border on the right. */
 .planning-tray-step.is-insert-before::before {
-  left: -9px;
+  top: -6px;
 }
 .planning-tray-step.is-insert-after::before {
-  right: -7px;
+  bottom: -6px;
 }
 /* Next steps' last cell: Todoist's own "Add task" row, and the input that takes its place at the
    same 32px, so opening and closing never change the row. */
@@ -357,6 +411,14 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--plus-text);
+}
+/* Its own time or estimate; the day columns show only totals. */
+.planning-week .planning-quick-amount {
+  flex: none;
+  margin: 0 4px;
+  font-size: 11px;
+  color: var(--plus-muted);
+  font-variant-numeric: tabular-nums;
 }
 .planning-week .planning-quick-more {
   padding: 0;
@@ -652,22 +714,8 @@
   color: var(--plus-selected-text);
 }
 @container planning-week (max-width:680px) {
-  .planning-tray-steps {
+  .planning-week-top {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .planning-tray-step:is(.is-insert-before, .is-insert-after)::before {
-    top: auto;
-    bottom: auto;
-    left: 0;
-    right: 0;
-    width: auto;
-    height: 2px;
-  }
-  .planning-tray-step.is-insert-before::before {
-    top: -7px;
-  }
-  .planning-tray-step.is-insert-after::before {
-    bottom: -7px;
   }
 }
 @container planning-calendar (max-width:960px) {

@@ -18,6 +18,7 @@ tsx.tsx_test(
         "//mailsort:config",
         "//mailsort/worker:package_metadata",
         "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/tests:app_cases",
     ],
 )
 
@@ -66,6 +67,7 @@ tsx.tsx_test(
         "//mailsort/worker/src:entry_metadata",
         "//mailsort/worker/test:runtime_metadata",
         "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/tests:app_cases",
     ],
 )
 

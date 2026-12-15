@@ -76,7 +76,10 @@ export interface VpsCopyState {
 }
 
 type Kv = Pick<DurableObjectStorage['kv'], 'get' | 'put'>;
-export type CopyBucket = Pick<R2Bucket, 'put' | 'list' | 'delete'>;
+/** The R2 calls the copy makes; it never reads a put's answer. */
+export type CopyBucket = Pick<R2Bucket, 'list' | 'delete'> & {
+  put(key: string, value: Parameters<R2Bucket['put']>[1], options?: R2PutOptions): Promise<unknown>;
+};
 
 const log = (fields: Record<string, unknown>) => {
   console.log(JSON.stringify({ event: 'vps_copy', ...fields }));

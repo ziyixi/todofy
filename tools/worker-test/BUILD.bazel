@@ -6,6 +6,7 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 exports_files(
     [
+        "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
     ],
@@ -15,6 +16,7 @@ exports_files(
 js_library(
     name = "lib",
     srcs = [
+        "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
     ],
@@ -24,6 +26,7 @@ js_library(
 ts_project(
     name = "types",
     srcs = [
+        "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
     ],
@@ -53,9 +56,11 @@ tsx.tsx_test(
     name = "worker-test_test",
     args = [
         "--test",
+        "tools/worker-test/test/jwt.test.mts",
         "tools/worker-test/test/worker-test.test.mts",
     ],
     data = [
+        "test/jwt.test.mts",
         "test/worker-test.test.mts",
         ":lib",
     ],

@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
 import { moveIndex } from './keys.ts';
 import { useKitWords } from './words.ts';
@@ -6,6 +6,10 @@ import { useKitWords } from './words.ts';
 export interface Choice<T> {
   value: T;
   label: ReactNode;
+  /** The option's own colour as a CSS colour value (a priority's red): a plain segment's pressed ground and text. */
+  color?: string;
+  /** Its full name, read out and shown on hover, when the label is short (P1 for Priority 1). */
+  name?: string;
 }
 
 export interface SegmentedProps<T> {
@@ -17,9 +21,14 @@ export interface SegmentedProps<T> {
   size?: 'm' | 's';
   /** Every option at once, while a save runs. */
   disabled?: boolean;
+  /** Chips with no track (a priority's P1–P4): the pressed one takes a soft ground of its colour. */
+  plain?: boolean;
 }
 
-/** One choice of two to four short options (Review / Week, List / Board): a sunken track and a raised pill. */
+/**
+ * One choice of two to four short options (Review / Week, List / Board): a sunken track and a raised pill, or with
+ * `plain` a row of chips whose pressed one is tinted with its own colour.
+ */
 export function Segmented<T extends string | number>({
   label,
   options,
@@ -27,15 +36,25 @@ export function Segmented<T extends string | number>({
   onChange,
   size = 'm',
   disabled,
+  plain,
 }: SegmentedProps<T>) {
   return (
-    <div className="pc-seg" role="group" aria-label={label} data-size={size === 's' ? 's' : undefined}>
+    <div
+      className="pc-seg"
+      role="group"
+      aria-label={label}
+      data-size={size === 's' ? 's' : undefined}
+      data-plain={plain ? '' : undefined}
+    >
       {options.map((option) => (
         <button
           key={String(option.value)}
           type="button"
           className="pc-seg-option"
           aria-pressed={option.value === value}
+          aria-label={option.name}
+          title={option.name}
+          style={option.color === undefined ? undefined : ({ '--pc-seg-color': option.color } as CSSProperties)}
           disabled={disabled}
           onClick={() => onChange(option.value)}
         >

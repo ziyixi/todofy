@@ -40,7 +40,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Go modules (minor and patch) | Root `go.mod` | Renovate |
 | GitHub Actions | Digest-pinned actions outside the Worker release recipe | Renovate |
 | Formatters and linters | Prettier, ESLint and plugins, Stylelint, Ruff, mypy, zizmor | Renovate, after the weekly run reformats |
-| TypeScript | The catalog and `typescript.deps` in `MODULE.bazel` together | Renovate |
+| TypeScript | TypeScript 7 (catalog `@typescript/native`, `typescript.deps` in `MODULE.bazel`) and the 6.0 API alias (`typescript`) together | Renovate |
 | Lock file maintenance | `pnpm-lock.yaml` and `uv.lock` transitive versions, Mondays | Renovate |
 | Majors; minors of 0.x packages | One dashboard entry per package or monorepo | Weekly run |
 | Cloudflare toolchain | wrangler, workerd, Miniflare, Workers types, esbuild | Weekly run |
@@ -50,7 +50,7 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Mac app packages | `tasks/mac/project.yml` (built outside the CI gate) | Weekly run |
 | Cloudflare provider | `infra/versions.tf`; waits for approval on the dashboard | Weekly run, only with a zero-diff plan |
 | Data-plane cloudflared image | `platform/k3s/newsletter/services-tunnel.yaml` tag + digest; `VPS deploy` rolls with `maxUnavailable: 0` | Renovate |
-| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together. Not approved until the host has run the A/B converge (follow-up `handoff/vps-host-ab-converge.md`): before it the host has no upgrade path, so Fleet's `host_component_outdated` could not clear | Weekly run |
+| VPS host binaries | `platform/versions.json` (`k3s`, `kubectl`, host `cloudflared`); waits for dashboard approval so checksums and `Clean VPS drill` run together. A merged `k3s` or `cloudflared` bump reaches the host only when the owner runs the [converge](../tools/vps-bootstrap/README.md#converge) with that release's bundle; the converge moves K3s forward one minor at a time and never back, and stops a pin that skips a minor (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), so a bump that skips a minor needs a release and a converge in between. Renovate proposes each K3s minor as its own `k3s-io/k3s` dashboard entry, apart from the host binaries group (`groupName: null` with `separateMultipleMinor`, branch `renovate/k3s-io-k3s-1.N.x`; inside the group `separateMultipleMinor` would also split each minor, as `minor-1.N-vps-host-binaries`), and the weekly run approves only the next minor. The host's kubectl is K3s's own (`k3s kubectl`): the `kubectl` entry is installed nowhere, so its bump changes nothing on the host. Neither the group nor a K3s entry is approved until production has run its first converge (follow-up `handoff/vps-host-ab-converge.md`) | Weekly run |
 
 Renovate does not touch the private submodule's gitlink, the private repository's container image pins, the notebook
 library's compatibility floors (`packages/research-datasets`), `requires-python`, the Python image base digest or the
@@ -126,9 +126,13 @@ push to it.
      moves every `requires-python`: treat it as a major.
    - **Bazel and rules:** `.bazelversion` or `bazel_dep`, then the module lock (a Bazel bump also re-resolves
      protobuf's Rust crates).
+   - **TypeScript:** `@typescript/native` in the catalog and `typescript.deps` in `MODULE.bazel` move together;
+     `typescript` stays the 6.0 API alias until typescript-eslint reads TypeScript 7's API
+     ([Workspace dependencies](dependencies.md)).
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
-   - **googleapis:** Go's genproto with `proto/buf.lock` (`//proto:api_lint_test`).
+   - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
+     (`//proto:api_lint_test`).
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
    - **Release recipe actions:** add `Release-All: true` to the squash message when the change alters what other
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).
@@ -158,7 +162,9 @@ push to it.
    fix, a Renovate rule or grouping that keeps causing work, a flaky check, a gap in this runbook. When there is at
    least one and this session can message the Claude project's coordinator (`message_coordinator`), send it the list
    (each: the suggestion, the evidence, why this run did not do it); without that tool, post it as the run thread's
-   one message. This is not asking the owner, and it widens nothing the run may change.
+   one message. This is not asking the owner, and it widens nothing the run may change. After the suggestions comes
+   the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
+   is not 「无」 also in the message to the coordinator, sent even with no suggestions.
 
 ### Never
 

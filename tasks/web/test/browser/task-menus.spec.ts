@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settledBox } from './kit';
 import { createResource, readTask, jsonBody, type WireTask, type WireTaskList, csrfToken } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
@@ -33,25 +34,27 @@ test('right click and More share actions and contextual dates stay at the clicke
   expect(labels).toEqual([
     'Today',
     'Tomorrow',
-    'Next week',
     'Next weekend',
+    'Next week',
+    'No date',
     'More dates',
     'Priority 1',
     'Priority 2',
     'Priority 3',
     'Priority 4',
     'Edit',
-    'Go to project',
-    'Deadline',
+    'Open details',
+    'Add deadline…',
     'Complete',
     'Move to',
     'Duplicate',
     'Copy link to task',
+    'Go to project',
     'Select task',
     'Delete',
   ]);
-  const menuBounds = await menu.boundingBox();
-  for (const label of labels.slice(0, 9)) {
+  const menuBounds = await settledBox(menu);
+  for (const label of labels.slice(0, 10)) {
     await menu.getByRole('menuitem', { name: label, exact: true }).hover();
     await expect(page.getByRole('tooltip')).toHaveText(label);
     expect(await menu.boundingBox()).toEqual(menuBounds);
@@ -61,8 +64,8 @@ test('right click and More share actions and contextual dates stay at the clicke
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('textbox', { name: 'Schedule', exact: true })).toBeFocused();
   expect(await page.getByRole('dialog', { name: 'Task details', exact: true }).count()).toBe(0);
-  const dateBounds = await picker.boundingBox();
-  expect(Math.abs(dateBounds!.x - pointer.x)).toBeLessThan(40);
+  const dateBounds = await settledBox(picker);
+  expect(Math.abs(dateBounds.x - pointer.x)).toBeLessThan(40);
   await picker.locator('[data-date="2044-04-08"]').click();
   await expect(picker).not.toBeVisible();
   let result = await request.get(`/api/tasks/v1/tasks/${task.id}`);
@@ -71,7 +74,7 @@ test('right click and More share actions and contextual dates stay at the clicke
   expect(saved.due_datetime?.slice(11, 16)).toBe('21:15');
   expect(saved.due_timezone).toBe('America/Los_Angeles');
   expect(saved.recurrence).toBe('every week');
-  await expect(row.locator('.task-meta')).toContainText('02:15 PM');
+  await expect(row.locator('.task-meta')).toContainText('14:15');
   await row
     .getByRole('button', {
       name: `More actions for ${task.title}`,
@@ -263,7 +266,7 @@ test('contextual deadline and move choosers persist narrow changes without openi
       exact: true,
     })
     .click();
-  await page.getByRole('menuitem', { name: 'Deadline', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^(Deadline|Add deadline…)/ }).click();
   const deadline = page.getByRole('dialog', {
     name: 'Deadline picker',
     exact: true,

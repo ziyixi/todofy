@@ -2,6 +2,7 @@ import SwiftUI
 import TasksKit
 
 // feature: plan.weekly-review
+// ui: plan/review
 /// Plan's weekly review (planning-ui WeeklyReview): mail still to clarify, deadlines without a start-ahead, commitments
 /// with nothing planned, the someday list, and on Saturday next week's commitments and bets (on Sunday this week's
 /// bets). It only guides: every write is one of the existing single-task actions, made when clicked. Ticked lines

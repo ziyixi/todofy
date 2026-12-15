@@ -115,6 +115,10 @@ function boxes(page: Page, selector: string) {
 function borderLeft(locator: Locator) {
   return locator.evaluate((element) => getComputedStyle(element).borderLeftColor);
 }
+/** An outcome card's area mark, as on the Mac: a bar inside its left edge (a dot in Week's Committed list). */
+function areaMark(locator: Locator) {
+  return locator.evaluate((element) => getComputedStyle(element, '::before').backgroundColor);
+}
 /** What a colour token resolves to inside the planning UI. */
 function token(page: Page, name: string) {
   return page.locator('.planning-ui').evaluate((root, name) => {
@@ -136,7 +140,9 @@ function bubble(host: Locator) {
 }
 
 for (const width of WIDTHS)
-  test(`outcome cards are one height with a left-aligned line at ${width}px`, async ({ page }, testInfo) => {
+  test(`outcome cards hug a title of one or two lines and a left-aligned line at ${width}px`, async ({
+    page,
+  }, testInfo) => {
     await openPlan(page, width);
     await expect(page.locator('.review-board')).toBeVisible();
     for (const view of ['review', 'week'] as const) {
@@ -148,7 +154,12 @@ for (const width of WIDTHS)
         path: testInfo.outputPath(`plan-${view}-${width}.png`),
         fullPage: true,
       });
-      for (const card of await boxes(page, cards)) expect(Math.abs(card.height - 77)).toBeLessThanOrEqual(1);
+      // As on the Mac: a Review card is its title (one or two lines) over one line; a Week commitment is a row of
+      // its title alone. A one-line title never takes a two-line card's height.
+      const [low, high] = view === 'review' ? [58, 76] : [32, 50];
+      const heights = (await boxes(page, cards)).map((card) => card.height);
+      expect(heights.filter((height) => Math.abs(height - low) > 1 && Math.abs(height - high) > 1)).toEqual([]);
+      expect(heights.filter((height) => Math.abs(height - low) <= 1).length).toBeGreaterThan(heights.length / 2);
       // The meta line is left-aligned and never wraps or overflows.
       const meta = await page.locator('.planning-outcome-counts, .planning-outcome-status').evaluateAll((elements) =>
         elements.map((element) => ({
@@ -161,19 +172,22 @@ for (const width of WIDTHS)
       expect(meta.filter((line) => !['left', 'start'].includes(line.align))).toEqual([]);
       expect(meta.filter((line) => line.counts && line.overflows)).toEqual([]);
     }
-    // Every commitment shows, each card at least 220px wide.
+    // Every commitment shows, one per row of Committed's column, each at least 220px wide.
     const commitments = await boxes(page, '.planning-commitment');
     expect(commitments).toHaveLength(11);
     expect(commitments.filter((card) => card.width < 220)).toEqual([]);
-    if (width === 1440) expect(new Set(commitments.map((card) => card.top)).size).toBe(3);
+    expect(new Set(commitments.map((card) => card.top)).size).toBe(11);
   });
 
-test('waiting tasks stay outside Plan even when overdue, and Parked status stays on one line', async ({ page }) => {
+test("waiting tasks stay outside Plan even when overdue, and a Parked card's line stays on one line", async ({
+  page,
+}) => {
   await openPlan(page, 1440);
   await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
   for (const id of ['venue', 'visa']) await expect(page.locator(`[data-outcome-id="${id}"]`)).toHaveCount(0);
-  const status = page.getByRole('region', { name: 'Parked', exact: true }).locator('.planning-outcome-status');
-  await expect(status).toHaveText(/^No change in \d+ days$/u);
+  // As on the Mac, a parked card says its steps; how long it sat is the weekly review's to say.
+  const status = page.getByRole('region', { name: 'Parked', exact: true }).locator('.planning-outcome-meta');
+  await expect(status).toHaveText('No steps yet');
   expect(
     await status.evaluate(
       (element) =>
@@ -278,7 +292,7 @@ test('a cut Next step or Quick title floats in full on hover and on keyboard foc
   );
 });
 
-test("every Plan card's left edge is its area's colour", async ({ page }, testInfo) => {
+test("every Plan card shows its area's colour at its left", async ({ page }, testInfo) => {
   await openPlan(page, 1440);
   const work = await token(page, '--plus-area-work');
   const personal = await token(page, '--plus-area-personal');
@@ -287,15 +301,15 @@ test("every Plan card's left edge is its area's colour", async ({ page }, testIn
   expect(personal).toBe('rgb(169, 131, 105)');
   const outcome = (id: string, scope = '.review-board') =>
     page.locator(`${scope} .planning-outcome-card[data-outcome-id="${id}"]`);
-  expect(await borderLeft(outcome('w5'))).toBe(work);
-  expect(await borderLeft(outcome('p1'))).toBe(personal);
-  expect(await borderLeft(outcome('u1'))).toBe(none);
+  expect(await areaMark(outcome('w5'))).toBe(work);
+  expect(await areaMark(outcome('p1'))).toBe(personal);
+  expect(await areaMark(outcome('u1'))).toBe(none);
   await week(page).click();
   const selected = page.locator('.planning-commitment .planning-outcome-card.is-selected');
   await expect(selected).toHaveAttribute('data-outcome-id', 'w1');
-  expect(await borderLeft(selected)).toBe(work);
-  expect(await borderLeft(outcome('p2', '.planning-commitment-grid'))).toBe(personal);
-  expect(await borderLeft(outcome('u1', '.planning-commitment-grid'))).toBe(none);
+  expect(await areaMark(selected)).toBe(work);
+  expect(await areaMark(outcome('p2', '.planning-commitment-grid'))).toBe(personal);
+  expect(await areaMark(outcome('u1', '.planning-commitment-grid'))).toBe(none);
   expect(await borderLeft(page.locator('.planning-tray-step[data-task-id="s1"]'))).toBe(work);
   expect(await borderLeft(page.locator('.planning-quick-card').filter({ hasText: LONG_QUICK }))).toBe(personal);
   expect(await borderLeft(page.locator('.planning-calendar-step[data-task-id="s1"]'))).toBe(work);

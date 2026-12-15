@@ -1,0 +1,86 @@
+import Foundation
+import XCTest
+
+@testable import TasksKit
+
+/// tasks/parity/fixtures/ui.json, which the web's ui-spec.test.ts reads too (rule TASKS-UI-PARITY): the screens'
+/// shared facts fail here until both clients agree.
+final class UiSpecTests: XCTestCase {
+    private func fixture() throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("parity/fixtures/ui.json")
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    private func size(_ value: Any?) throws -> UiSpec.Size {
+        let box = try XCTUnwrap(value as? [String: Double])
+        return UiSpec.Size(width: try XCTUnwrap(box["width"] ?? box["x"]), height: try XCTUnwrap(box["height"] ?? box["y"]))
+    }
+
+    func testNoticesDialogsAndOrders() throws {
+        let ui = try fixture()
+        let notice = try XCTUnwrap(ui["notice"] as? [String: Any])
+        XCTAssertEqual(UiSpec.undoSeconds, notice["undoSeconds"] as? Double)
+        XCTAssertEqual(UiSpec.noticeSeconds, notice["plainSeconds"] as? Double)
+        let dialog = try XCTUnwrap(ui["dialog"] as? [String: Any])
+        XCTAssertEqual(UiSpec.taskDialog, try size(dialog["task"]))
+        XCTAssertEqual(UiSpec.stepDialog, try size(dialog["step"]))
+        XCTAssertEqual(UiSpec.dialogMargin, try size(dialog["margin"]))
+        XCTAssertEqual(UiSpec.twoColumnsFrom, dialog["twoColumnsFrom"] as? Double)
+        let menu = try XCTUnwrap(ui["taskMenu"] as? [String: Any])
+        XCTAssertEqual(UiSpec.taskMenuDates, menu["dates"] as? [String])
+        XCTAssertEqual(UiSpec.taskMenuItems, menu["items"] as? [String])
+        let details = try XCTUnwrap(ui["details"] as? [String: Any])
+        XCTAssertEqual(UiSpec.detailsProperties, details["properties"] as? [String])
+        XCTAssertEqual(UiSpec.planningRows, details["planning"] as? [String])
+        XCTAssertEqual(UiSpec.stepRows, details["step"] as? [String])
+        let panel = try XCTUnwrap(ui["datePanel"] as? [String: Any])
+        XCTAssertEqual(UiSpec.datePanelShortcuts, panel["shortcuts"] as? [String])
+        XCTAssertEqual(UiSpec.datePanelTimes, panel["times"] as? [String])
+    }
+
+    func testDateTonesAndClock() throws {
+        let ui = try fixture()
+        let tones = try XCTUnwrap(ui["dateTones"] as? [String: Any])
+        let today = try XCTUnwrap(tones["today"] as? String)
+        for item in try XCTUnwrap(tones["cases"] as? [[String: Any]]) {
+            let date = try XCTUnwrap(item["date"] as? String)
+            let completed = item["completed"] as? Bool ?? false
+            XCTAssertEqual(UiSpec.dateTone(date, today: today, place: .row, completed: completed).rawValue,
+                           item["row"] as? String, "row \(date)")
+            XCTAssertEqual(UiSpec.dateTone(date, today: today, place: .field, completed: completed).rawValue,
+                           item["field"] as? String, "field \(date)")
+        }
+        let clock = try XCTUnwrap(ui["clock"] as? [String: Any])
+        for item in try XCTUnwrap(clock["cases"] as? [[String: Any]]) {
+            XCTAssertEqual(TaskDates.clock(try XCTUnwrap(item["datetime"] as? String), try XCTUnwrap(item["zone"] as? String)),
+                           item["expect"] as? String)
+        }
+        let minutes = try XCTUnwrap(ui["minutes"] as? [String: Any])
+        for item in try XCTUnwrap(minutes["cases"] as? [[String: Any]]) {
+            XCTAssertEqual(TaskDates.minutes(try XCTUnwrap(item["minutes"] as? Int)), item["expect"] as? String)
+        }
+    }
+
+    func testMailReceived() throws {
+        let ui = try fixture()
+        let mail = try XCTUnwrap(ui["mailReceived"] as? [String: Any])
+        let parse = ISO8601DateFormatter()
+        let now = try XCTUnwrap(parse.date(from: try XCTUnwrap(mail["now"] as? String)))
+        let zone = try XCTUnwrap(TimeZone(identifier: try XCTUnwrap(mail["zone"] as? String)))
+        for item in try XCTUnwrap(mail["cases"] as? [[String: Any]]) {
+            let received = try XCTUnwrap(parse.date(from: try XCTUnwrap(item["received"] as? String)))
+            XCTAssertEqual(UiSpec.mailReceived(received, now: now, zone: zone), item["expect"] as? String)
+        }
+    }
+
+    func testGtdMetrics() throws {
+        let ui = try fixture()
+        let gtd = try XCTUnwrap(ui["gtdMetrics"] as? [String: Any])
+        for view in ["overview", "completion", "time"] {
+            XCTAssertEqual(UiSpec.gtdMetrics[view], gtd[view] as? [String], view)
+        }
+        XCTAssertEqual(UiSpec.gtdMetricTitles, gtd["titles"] as? [String: String])
+    }
+}
