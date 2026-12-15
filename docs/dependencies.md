@@ -23,6 +23,12 @@ The installable `packages/research-datasets` library supports notebook consumers
 Its package metadata declares minimum compatible dependency versions; repository builds and tests still use
 Python 3.14 and the root constraints/lock. Other workspace members retain their Python 3.14 requirement.
 
+The root dependency group `notebook` is the private notebooks' training environment. A hosted notebook run uses none
+of the host's preinstalled packages: it installs exactly these locked wheels, hash-checked, on the CPython build that
+`MODULE.bazel` pins, and the private tests check the same versions on Bazel's Python. So a Python upgrade here is
+also the notebooks' upgrade; nothing is held back for the host image. JAX's `tpu` extra keeps `jax`, `jaxlib` and
+`libtpu` together.
+
 Go packages share the root module `github.com/ziyixi/todofy`. Each package's BUILD declares its libraries, binaries
 and tests; the root Bazel module imports the shared dependency manifest with `go_deps.from_file`.
 
