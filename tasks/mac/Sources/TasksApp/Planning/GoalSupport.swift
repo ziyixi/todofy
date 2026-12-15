@@ -208,10 +208,12 @@ private struct GoalSupportRow: View {
                     expanded.toggle()
                     if !expanded { adding = false }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: "chevron.down").imageScale(.small).rotationEffect(.degrees(expanded ? 0 : -90))
                         Text(expanded ? "Steps · inherit this goal" : "Steps").font(.type(.pageNote))
                     }
+                    .padding(.vertical, 5)
+                    .padding(.trailing, 7)
                 }
                 .buttonStyle(.pageLink)
                 .padding(.leading, 30)

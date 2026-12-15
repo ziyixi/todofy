@@ -86,6 +86,10 @@ id = "selection.bar"
 title = "The selection bar: count, date, priority, move, complete and delete for the selected tasks"
 
 [[screen.element]]
+id = "upcoming.switcher"
+title = "Upcoming's own row under the title: the month, List or Board, then previous week, Today and next week"
+
+[[screen.element]]
 id = "upcoming.board"
 title = "Upcoming as a board of day columns, a week at a time"
 
