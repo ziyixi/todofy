@@ -4,21 +4,17 @@
  * OpsService of proto/ops/v1 (ops_wire.ts) and, with capability `op_catalog`, OpCatalogService of
  * proto/ops/catalog/v1 (op_catalog_wire.ts): runOp() and getOpRun(), whose runs WatchState keeps (op-runs.ts). Each
  * forwards to WatchState, which reads the input strictly and writes every answer with the wire codec (ops-status.ts,
- * op-runs.ts); runOp's and getOpRun's input is read strictly here too, before the object is reached. A method rejects
- * only with `new Error(code)`: code in invalid_input / unavailable, and not_found for a run getOpRun does not know.
+ * op-runs.ts); runOp's and getOpRun's input is read strictly here too, before the object is reached (@ziyixi/ops-kit
+ * `answerOutcome`). A method rejects only with `new Error(code)`: code in invalid_input / unavailable, and not_found for
+ * a run getOpRun does not know.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { answerOutcome } from '@ziyixi/ops-kit';
 import { WATCH_OBJECT, type Env } from './env.ts';
-import { InvalidInput, parseRunId, parseRunOpInput } from './op-runs.ts';
-import type { OpRunOutcome, WatchState } from './state.ts';
-
-/** The answer, or the rejection Home reads (its code crosses RPC as the message). */
-function settle(result: OpRunOutcome): catalog.OpRun {
-  if ('error' in result) throw new Error(result.error);
-  return result.ok;
-}
+import { parseRunId, parseRunOpInput } from './op-runs.ts';
+import type { WatchState } from './state.ts';
 
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   private watch(): DurableObjectStub<WatchState> {
@@ -44,34 +40,17 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     return result.ok;
   }
 
-  async runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    strict(() => parseRunOpInput(input));
-    let result: OpRunOutcome;
-    try {
-      result = await this.watch().opsRunOp(input);
-    } catch {
-      throw new Error('unavailable');
-    }
-    return settle(result);
+  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
+    return answerOutcome(
+      () => parseRunOpInput(input),
+      async () => await this.watch().opsRunOp(input),
+    );
   }
 
-  async getOpRun(runId: string): Promise<catalog.OpRun> {
-    strict(() => parseRunId(runId));
-    let result: OpRunOutcome;
-    try {
-      result = await this.watch().opsGetOpRun(runId);
-    } catch {
-      throw new Error('unavailable');
-    }
-    return settle(result);
-  }
-}
-
-/** Runs a strict read: an input the contract refuses rejects with invalid_input, anything else with unavailable. */
-function strict(parse: () => unknown): void {
-  try {
-    parse();
-  } catch (error) {
-    throw new Error(error instanceof InvalidInput ? 'invalid_input' : 'unavailable');
+  getOpRun(runId: string): Promise<catalog.OpRun> {
+    return answerOutcome(
+      () => parseRunId(runId),
+      async () => await this.watch().opsGetOpRun(runId),
+    );
   }
 }

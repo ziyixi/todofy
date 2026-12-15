@@ -107,7 +107,11 @@ day (both pruned on the next new run); a repeated `run_id` within that time answ
 started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 These rules, the strict input reading and the answer's codec are the shared ledger's (`packages/ops-kit`), which
-every app's ledger below uses.
+every app's ledger below uses. So is the entrypoint's result of runOp and getOpRun (`answers.ts`: the input read before
+the ledger's object is reached, every rejection an ops-v1 code or `not_found`) for every app but Mail Hero and Todofy,
+which answer over HTTP; the backup_now host whose run queues the daily backup's job (`jobs.ts`: Mailsort, Watch and
+Personal MCP); and the status writer and meta-row guard of the apps whose state is one SQLite object (`status.ts`:
+Mailsort, Watch and Recall, shed support a parameter that only Watch passes, with its 36-hour bound).
 
 `mail-hero/app.toml` declares `backup_now` and `retry_failed_deliveries` as `ops-catalog.ts`'s `OPERATION_TABLE` holds
 them (both T1, idempotent, no target or until, any caller; once and four times a UTC day), and `pause_sending` (T2,
