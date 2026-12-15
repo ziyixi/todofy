@@ -341,6 +341,33 @@ it('keeps Add steps under the hint when every child of a commitment has a stage 
   ).toBe('添加步骤');
 });
 
+it('offers no Add steps for a Standalone or Quick commitment, which is one action of its own', async () => {
+  const actions = createPrototype();
+  const load = actions.load.bind(actions);
+  vi.spyOn(actions, 'load').mockImplementation(async (week) => {
+    const data = await load(week);
+    data.plan.tasks.find((task) => task.id === 'notes')!.planningFlags = ['task'];
+    data.plan.tasks.find((task) => task.id === 'desk')!.planningFlags = ['quick'];
+    return data;
+  });
+  await week(actions);
+  for (const title of ['Organize the experiment notes', 'Make the home desk comfortable']) {
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>('.planning-commitment-grid')!).getByRole('button', {
+        name: new RegExp(`^${title}`, 'u'),
+      }),
+    );
+    expect(tray(title).queryByRole('button', { name: `Add steps to “${title}”` })).toBeNull();
+  }
+  // A commitment planned in steps keeps it.
+  fireEvent.click(
+    within(document.querySelector<HTMLElement>('.planning-commitment-grid')!).getByRole('button', {
+      name: new RegExp(`^${RELEASE}`, 'u'),
+    }),
+  );
+  expect(tray().getByRole('button', { name: `Add steps to “${RELEASE}”` })).toBeTruthy();
+});
+
 it('deletes a next step after asking once more over its card; Escape keeps it', async () => {
   const actions = createPrototype();
   const remove = vi.spyOn(actions, 'deleteTask');

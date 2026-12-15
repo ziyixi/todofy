@@ -215,7 +215,9 @@ spans the row below, with horizontal cards aligned to those columns; narrow layo
 paired/single-column behavior. A next Step drags as a lifted copy of its whole card, onto a day or onto a sibling
 Step to take its place (a line shows where; the card left behind is a dashed origin), and its bin deletes it (the
 web asks once more over the card; the Mac deletes at once with Undo). Next steps ends in Todoist's Add steps row,
-which opens an input that Escape, Cancel or an empty Return closes. In task details, Steps and Subtasks drag into
+which opens an input that Escape, Cancel or an empty Return closes; a Standalone or Quick commitment is one action of its
+own and has no Add steps row (nor is it offered as a parent in the Mac menu bar's Add step). Quick cards show their
+clock time or estimate in small type, as calendar cards do, since day columns show only totals. In task details, Steps and Subtasks drag into
 another order the same way, each among its own kind (one UpdateTask of `sort_order`). A Step on the week's calendar
 names, in a small line under its title, the outcome it serves (its area when it is its own outcome) and its time or
 estimate, on both clients, so Steps of different outcomes on one day stay apart; dropped on another card of a

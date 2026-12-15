@@ -35,6 +35,8 @@ Owner feedback on the Mac app, applied to the web wherever the same thing exists
   calendar already did (`PlanLogic.outcome(of:)` = outcomeForTask, `PlanningModel.dayMeta` = stepMeta), plus its
   time or estimate. A step dropped on a day's card goes above or below it (MoveFocusStep `before_task_id`), so a
   day's order can be changed by dragging, as on the web (feature `plan.day-queue`).
+- A Standalone or Quick commitment has no Add steps row in Next steps (both clients) and is not offered as a parent
+  in the Mac menu bar's Add step. Quick cards show their own clock time or estimate in small type (both clients).
 
 ## Remaining
 
