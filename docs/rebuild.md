@@ -337,8 +337,8 @@ workerd 证据。其余 DO 的完整历史恢复也未完成。
 （安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：
 为合成账户改写配置、用示例私有输入跑 `prepare`/`check`、从空状态离线计划 bootstrap HCL（只许 create）、导出“已应用”的结果并
-生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（重建路径变更时和每周；不连 Cloudflare 或
-GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。改写只做一次：计划 job 按 CI 的分组
+生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（main 上重建路径变更时、每周和手动触发；分支推送
+不跑，要核对分支就在该分支手动触发；不连 Cloudflare 或 GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。改写只做一次：计划 job 按 CI 的分组
 （[drill_shards.py](../tools/bazel/ci/drill_shards.py) 复用 `plan.target_groups`，workerd 与浏览器测试各分进自己的分片）把测试
 分给并行的 job，各分组的并集不等于查出的全部测试就失败；每个 job 应用计划 job 的改写补丁，核对补丁、改动清单和整份差异的摘要后
 才跑，某个目标构建失败也继续构建并测试本组其余目标（`--keep_going`；测试失败本来就不会中断本组）。没有测试读到改动的文件时算通过。

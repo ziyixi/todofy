@@ -4,8 +4,9 @@ name: New account drill
 # regenerated for it as docs/rebuild.md steps 2 to 4 do (profile, private input, bootstrap HCL planned from empty state
 # with a local backend, the applied plan's export, the VPS private file), then every test whose inputs that changed runs
 # on the result, as CI would on the new owner's first pull request. Every value is synthetic and nothing reaches
-# Cloudflare or GitHub: no secret, no state, no provider call. It runs when the rebuild path changes, weekly, and on
-# demand; Home reports a failed run on main.
+# Cloudflare or GitHub: no secret, no state, no provider call. It runs on main when the rebuild path changes, weekly, and on
+# demand (a branch is checked by dispatching it there); branch pushes do not start it, so it never takes CI's runners
+# from pull requests. Home reports a failed run on main.
 #
 # The plan job rebuilds the checkout once and groups the tests as CI does (tools/bazel/ci/drill_shards.py over
 # plan.target_groups: workerd and browser leaves in their shards); each group runs in its own job on the plan job's
@@ -13,7 +14,7 @@ name: New account drill
 # passed, or when no test reads a changed file.
 on:
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - .github/workflows/account-drill.yml
       - .opentofu-version

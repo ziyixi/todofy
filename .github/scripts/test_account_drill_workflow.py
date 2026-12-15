@@ -182,6 +182,15 @@ class AccountDrillWorkflow(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, passes)
 
+    def test_only_main_pushes_start_it_besides_the_schedule_and_dispatch(self):
+        """Branch pushes never start the drill (it would take CI's runners from pull requests); a branch is checked by
+        dispatching the drill there."""
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertIn("schedule", on)
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("pull_request", on)
+
     def test_the_planner_files_the_drill_runs_trigger_it(self):
         paths = self.workflow["on"]["push"]["paths"]
         for path in ("tools/bazel/ci/drill_shards.py", "tools/bazel/ci/plan.py", "tools/bazel/ci/run.py"):

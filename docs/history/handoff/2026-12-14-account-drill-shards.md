@@ -25,6 +25,9 @@ Area: ci, rebuild
 - `tools/bazel/ci/run.py` 加 `--keep-going`（给 Bazel 加 `--keep_going`：某个目标构建失败时仍构建并测试本组其余目标；测试
   失败本来就不中断一组，Bazel 的 `--test_keep_going` 默认开启；CI 的组不传，行为不变），主体移进可测的 `main()`。
 - push 触发路径加上演练实际执行的 `tools/bazel/ci/drill_shards.py`、`plan.py`、`run.py`。
+- 触发收窄为只在 `main` 的 push（重建路径变更时）、每周定时和手动触发时运行，分支推送不再启动它：它不在 `CI gate` 里，
+  却在每个碰到宽路径的分支推送上占 CI 的并发额度（2026-12-15 01:38Z 有 7 个在跑、4 个排队）。要核对分支就在该分支手动触发。
+  `test_account_drill_workflow.py` 新增一项断言 push 只认 `main`、保留定时与手动触发。
 - 测试：`tools/bazel/ci/test_drill_shards.py`（新 `//tools/bazel/ci:drill_shards_test`，进 `:check`）用真实 git 仓库覆盖
   分组覆盖断言、丢测试即失败、空查询即无工作、补丁往返（含二进制与新文件）、摘要不符、另一 code tree、不干净的 checkout、
   被忽略的新文件导致整份差异不符；`test_ci.py` 覆盖 `--keep_going` 只在 `--keep-going` 时出现；
