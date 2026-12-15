@@ -637,10 +637,17 @@ class DrillTests(unittest.TestCase):
 
         self.enterContext(patch.object(connector_bridge, "answer", answer))
         self.enterContext(patch.object(connector_bridge, "write", lambda value: None))
+        self.enterContext(patch.object(connector_bridge, "unit_result", lambda unit: "success"))
         found = connector_bridge.host_busy({"request_id": "r"})
         self.assertEqual(found["code"], "ALREADY_ACTIVE")
         self.assertEqual(held, [(True, False), (False, True), (False, False)])
         self.assertFalse(state.exists())
+        # A busy answer is a quiet refusal: a helper unit that ended `failed` (exit-code) fails the drill.
+        with (
+            patch.object(connector_bridge, "unit_result", lambda unit: "exit-code"),
+            self.assertRaisesRegex(connector_bridge.BridgeDrillError, "BRIDGE_DRILL_BUSY_UNIT_FAILED_LOCK"),
+        ):
+            connector_bridge.host_busy({"request_id": "r"})
         # A busy answer that names a request, or a helper file that changed, fails the drill.
         with (
             patch.object(connector_bridge, "answer", lambda *_: {"code": "HOST_BUSY", "request_id": "r"}),
@@ -667,6 +674,42 @@ class DrillTests(unittest.TestCase):
         finally:
             os.close(descriptor)
         return True
+
+    def test_the_busy_converge_case_runs_converge_while_the_drill_holds_the_lock(self):
+        # The code converge answers when another party holds the lock (converge.held).
+        self.assertIn(f'"{connector_bridge.CONVERGE_BUSY}"', Path(converge.__file__).read_text())
+        lock = self.base / "host.lock"
+        lock.write_bytes(b"")
+        self.enterContext(patch.object(connector_bridge, "HOST_LOCK", lock))
+        refused = {"event": "vps_host_converge", "status": "refused", "error_code": "CONVERGE_HOST_BUSY"}
+        taken: list[bool] = []
+
+        def run(bundle: Path) -> tuple[dict, list[str]]:
+            taken.append(not self.lock_takable(lock))
+            return refused, []
+
+        with (
+            patch.object(pre_ab_host, "watched", list),
+            patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, {"a": 1}]),
+            patch.object(pre_ab_host, "converge", side_effect=run),
+        ):
+            self.assertEqual(connector_bridge.converge_busy(Path("/srv/bundle")), "CONVERGE_HOST_BUSY")
+        # Converge ran while the lock was held, and the drill let it go after.
+        self.assertEqual(taken, [True])
+        self.assertTrue(self.lock_takable(lock))
+        for result, after, code in (
+            ({**refused, "status": "converged"}, {"a": 1}, "BRIDGE_DRILL_CONVERGE_BUSY_NOT_REFUSED"),
+            (refused, {"a": 2}, "BRIDGE_DRILL_CONVERGE_BUSY_CHANGED_THE_HOST"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch.object(pre_ab_host, "watched", list),
+                patch.object(pre_ab_host, "fingerprint", side_effect=[{"a": 1}, after]),
+                patch.object(pre_ab_host, "converge", return_value=(result, [])),
+                self.assertRaisesRegex(connector_bridge.BridgeDrillError, code),
+            ):
+                connector_bridge.converge_busy(Path("/srv/bundle"))
+        self.assertTrue(self.lock_takable(lock))
 
     def test_the_older_pin_case_wants_converge_s_refusal_and_an_unchanged_host(self):
         refused = {"event": "vps_host_converge", "status": "refused", "error_code": connector_bridge.OLDER_PIN}

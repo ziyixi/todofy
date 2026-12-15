@@ -45,10 +45,12 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
    run) and a request for the running build change nothing, and a request file root owns, a symlink, a FIFO, a hard
    link and an oversized file are refused unread. While the drill holds the shared host lock (as a converge, the
    install or recovery holds it), and again while converge's working directory is there, a request is answered
-   `HOST_BUSY` (refused, naming no request) with root's history, the run state and both slots as they were; written
-   again once the host is free, it gets its own answer. Root's history then names builds above the bundle's pin, so the
-   bundle's converge refuses (`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`) with every path and unit state it may
-   change as before. The phase's summary line names both (`host_busy`, `converge_older_pin`). Every version is above
+   `HOST_BUSY` (refused, naming no request, the helper's unit ending in `success`) with root's history, the run state
+   and both slots as they were; written again once the host is free, it gets its own answer. The bundle's converge,
+   run while the drill holds the lock, is refused (`CONVERGE_HOST_BUSY`); with the lock free, root's history now names
+   builds above the bundle's pin, so it refuses again (`CONVERGE_CONNECTOR_DOWNGRADE_REVIEW_REQUIRED`); each time every
+   path and unit state it may change is as before. The phase's summary line names all three (`host_busy`,
+   `converge_busy`, `converge_older_pin`). Every version is above
    the bundle's pin, from a local origin (the helper's drill-only `CONNECTOR_UPGRADE_SOURCE_ORIGIN`, loopback only),
    with short waits in a drill drop-in. The unit keeps its real start limit: each case starts from a fresh count (`systemctl reset-failed`), and the last
    one runs into it on purpose: the limit's starts answer, the next is refused (`start-limit-hit`) and fails the
