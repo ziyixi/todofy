@@ -19,6 +19,7 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 
 from ..status_daemon.adapters import baked_source_sha
 from ..status_daemon.config import Configuration, Workload
+from . import connector as host_connector
 from .admission import Admission, AdmissionBusy, AdmissionConflict, AdmissionUnavailable
 from .intent import Intent
 from .kubernetes import DependencyUnavailable, Kube
@@ -34,6 +35,13 @@ CONTINUATION = uuid.UUID("0d6f6c2e-55b4-4c8b-9a51-7f4b2c1e9a37")
 
 class _Invalidates(Protocol):
     def invalidate(self) -> None: ...
+
+
+class Connector(Protocol):
+    """The host connector's upgrade bridge (connector.Bridge)."""
+
+    def authenticated(self) -> None: ...
+    def step(self, identity: str) -> bool: ...
 
 
 class Reads(Protocol):
@@ -93,6 +101,7 @@ class Controller:
         process_request_id: str = "",
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         intent: Intent | None = None,
+        connector: Connector | None = None,
     ) -> None:
         self.config, self.store, self.kube, self.admission, self.renderer = (
             config,
@@ -116,6 +125,8 @@ class Controller:
         self.plan_observed = 0.0
         # The declared intent; without one (tests of the bare state machine) nothing continues or restarts by itself.
         self.intent = intent
+        # The host connector's upgrade bridge; without one the `connector` checkpoint only moves on.
+        self.connector = connector
         # Per release: when its drain first saw only leftover activity, and when a remedy last restarted Deployments.
         self.stale_since: dict[str, datetime] = {}
         self.restarted: dict[str, datetime] = {}
@@ -177,6 +188,11 @@ class Controller:
 
     def get(self, request: api.GetReleaseRequest) -> pb.Release:
         return self.release(self.store.get(request.name.split("/", 1)[1]))
+
+    def authenticated(self) -> None:
+        """An authenticated machine request reached the daemon: what the connector bridge confirms a new build by."""
+        if self.connector is not None:
+            self.connector.authenticated()
 
     def resume(self, request: api.ResumeReleaseRequest) -> pb.Release:
         record = self.store.resume(request.name.split("/", 1)[1], request.etag, request.request_id)
@@ -288,7 +304,7 @@ class Controller:
         self.store.checkpoint(record.identity, phase, checkpoint, observed=observed)
 
     def _hold(self, record: Record, reason: Enum, *, failed: bool = False, observed: tuple[dict, ...] = ()) -> None:
-        if record.checkpoint in {"resume", "unsuspend", "finish"} and any(
+        if record.checkpoint in {"resume", "unsuspend", "connector", "finish"} and any(
             target["workload_key"] == self.workloads["newsletter"].key for target in record.body["targets"]
         ):
             # A lost resume acknowledgement may have reopened admission. Do not invent a closed gate
@@ -430,6 +446,7 @@ class Controller:
             "activate": self._at_activate,
             "resume": self._at_resume,
             "unsuspend": self._at_unsuspend,
+            "connector": self._at_connector,
             "finish": self._at_finish,
         }
         handler = checkpoints.get(record.checkpoint)
@@ -597,6 +614,19 @@ class Controller:
 
     def _at_unsuspend(self, step: _Step) -> bool:
         self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": False}})
+        self._next(step.record, "verifying", "connector")
+        return True
+
+    def _at_connector(self, step: _Step) -> bool:
+        """The host connector's upgrade to the image's pinned build (connector.py), while the deploy client still
+        polls: it never holds the release, which moves on once the host's helper answered or the wait is over."""
+        if self.connector is not None and not self._timed_out(step.record, host_connector.WAIT_SECONDS):
+            try:
+                if not self.connector.step(step.record.identity):
+                    return False
+            except OSError:
+                # The bridge's directories are the host's; a failure there is the helper's to report, not a release's.
+                return False
         self._next(step.record, "verifying", "finish")
         return True
 
