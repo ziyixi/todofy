@@ -27,6 +27,7 @@ web_package(
         "//contracts:ops-v1/fixtures/OpsStatus/todofy-ok.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
+        "//dashboard/worker/src:actions-workflows_json",
         "//dashboard/worker/src:api_types_web",
         "//dashboard/worker/src:attention_rollup_web",
         "//dashboard/worker/src:registry_web",

@@ -77,8 +77,17 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_infra_auto_apply_failed: ACTIONS_RUN_FAILED,
   actions_deploy_state_failed: ACTIONS_RUN_FAILED,
   actions_secrets_sync_failed: ACTIONS_RUN_FAILED,
+  actions_deploy_failed: ACTIONS_RUN_FAILED,
+  actions_private_ops_failed: ACTIONS_RUN_FAILED,
+  actions_dependency_audit_failed: ACTIONS_RUN_FAILED,
+  actions_branch_cleanup_failed: ACTIONS_RUN_FAILED,
+  actions_tasks_mac_failed: ACTIONS_RUN_FAILED,
+  actions_schedule_missed: guide(
+    'config/github-workflows.toml 登记的定时工作流里，有的超过登记的间隔没有一次由 GitHub 自己启动的运行（手动运行不算）。GitHub 的定时触发会晚到几个小时、偶尔整次丢掉；超过间隔仍没有运行，靠它的备份、同步、核对或演练就停了。',
+    '指标里每个工作流后的数字是距它上次自己启动的小时数。运维修复运行会读它的定时配置与最近运行，修不了的交给项目处理；它再次由 GitHub 自己启动后自动恢复。',
+  ),
   actions_workflow_disabled: guide(
-    'CI、每日核对、私有发布与运维、干净 VPS 演练、内容配置、代码备份、基础设施自动应用、线上状态记账或密钥同步中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
+    'config/github-workflows.toml 里在 main 上自己运行的工作流（CI、发布、核对、私有发布与运维、演练、备份、审计、同步等）有一个在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
     '在 GitHub Actions 的工作流列表里找到它并重新启用；Home 下一次读取工作流状态时自动恢复。',
   ),
   actions_unavailable: guide(

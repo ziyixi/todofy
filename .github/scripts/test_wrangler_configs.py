@@ -1792,65 +1792,6 @@ class Workflow(unittest.TestCase):
                 self.assertIn(job, needs(home))
                 self.assertIn(f"needs.{job}.result == 'success'", home)
 
-    def test_homes_github_actions_allowlist_names_workflows_that_run_on_main_by_themselves(self):
-        """dashboard/worker/src/github-actions.ts reads the latest completed runs on main of ACTIONS_WORKFLOWS, one a
-        tick: each must be a workflow of this repository that starts on main without a person (a push, a schedule or
-        another workflow's run on main). A missing file would answer 404 every tick, and a dispatched-only one has no
-        runs to read unless someone starts it."""
-        source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        entries = re.findall(r"\{ file: '([a-z0-9-]+\.yml)', code: '(actions_[a-z0-9_]+_failed)' \}", table)
-        self.assertEqual(len(entries), table.count("file:"))
-        self.assertEqual(
-            {file for file, _ in entries},
-            {
-                "ci.yml",
-                "personal-cloud-reconcile.yml",
-                "content-config.yml",
-                "vps-drill.yml",
-                "account-drill.yml",
-                "code-backup.yml",
-                "infra-auto-apply.yml",
-                "deploy-state.yml",
-                "secrets-sync.yml",
-            },
-        )
-        self.assertEqual(len({code for _, code in entries}), len(entries))
-        for file, _ in entries:
-            with self.subTest(file=file):
-                on = workflow_data(REPO / ".github" / "workflows" / file)["on"]
-                push = on.get("push")
-                pushed = isinstance(push, dict) and bool({"main", "**"} & set(push.get("branches", ["**"])))
-                after = isinstance(on.get("workflow_run"), dict) and "main" in on["workflow_run"].get("branches", [])
-                self.assertTrue(pushed or "schedule" in on or after, on)
-
-    def test_homes_enabled_workflows_list_names_workflows_of_this_repository(self):
-        """github-actions.ts reports a workflow of ACTIONS_ENABLED_WORKFLOWS that the states listing finds not active or
-        does not list: each must be a workflow file here, or Home would report it every listing."""
-        source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
-        table = source.split("export const ACTIONS_ENABLED_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
-        files = re.findall(r"'([a-z0-9-]+\.yml)'", table)
-        self.assertEqual(len(files), table.count("'") // 2)
-        self.assertEqual(
-            set(files),
-            {
-                "ci.yml",
-                "personal-cloud-reconcile.yml",
-                "private-deploy.yml",
-                "private-ops.yml",
-                "vps-drill.yml",
-                "account-drill.yml",
-                "content-config.yml",
-                "code-backup.yml",
-                "infra-auto-apply.yml",
-                "deploy-state.yml",
-                "secrets-sync.yml",
-            },
-        )
-        for file in files:
-            with self.subTest(file=file):
-                self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
-
     def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
         """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the
         wrapper filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version,

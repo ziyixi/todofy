@@ -27,6 +27,16 @@ credentials, production locks, deployment ordering and live verification.
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
+Every workflow of both repositories has an entry in [`config/github-workflows.toml`](../config/github-workflows.toml):
+its file, its schedule exactly as the file's cron lines, what breaks for the owner when it stops, and who watches it
+(rule WORKFLOW, `.github/scripts/test_github_workflows.py`; the private repository's test checks its own files against
+it). A workflow that runs on `main` by itself is read by Home (`watch = "home"`, with `overdue_hours` when it has a
+schedule) or by a workflow Home reads that runs after it; Home's bundled copy is generated from the list
+([Home design §4.1](../dashboard/docs/design.md#41-github-actions-on-main)). A failed run, a schedule GitHub has not
+started for longer than `overdue_hours` and a disabled workflow each become an item of Home's inbox, which the
+unattended ops rounds and fix runs pick up; GitHub starts scheduled runs on this repository hours late and sometimes
+drops one, so no bound is under a day.
+
 | I want to | Use |
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
@@ -37,6 +47,7 @@ credentials, production locks, deployment ordering and live verification.
 | Keep a release unit where it runs | A `[[hold]]` in `config/deploy.toml` (any unit but Home, `until` at most 30 days ahead, `why`); remove it once it expires. Rolling back (`source`) is refused while the controller is on |
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
+| Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
@@ -517,9 +528,11 @@ succeed) fails `Private lane settled` and so fails the reconcile as well. Make t
 failed jobs of its push run, whose success starts the lane again, or dispatch CI there successfully), then dispatch
 the lane on `main`.
 
-Home watches Personal cloud reconcile, not the lane: a failed lane run raises `actions_reconcile_failed`. Home reads
-one watched workflow per 30-minute refresh, so the alert comes up to about 90 minutes after the lane run ends, and the
-next successful reconcile clears it (once a lane run settled or deferred). Every completed `CI and deploy` run on
+Home watches Personal cloud reconcile, not the lane (`watch = "personal-cloud-reconcile.yml"` in
+`config/github-workflows.toml`): a failed lane run raises `actions_reconcile_failed`. Home reads one watched workflow
+per 30-minute refresh in turn, so the alert comes up to one turn (about seven hours with fourteen watched workflows)
+after the lane run ends, and the next successful reconcile clears it within a tick or two (once a lane run settled or
+deferred). Every completed `CI and deploy` run on
 `main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of the two
 starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and passes
 over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on `main`

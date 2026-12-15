@@ -5,7 +5,13 @@
  * item read carries. Synthetic repository, directories and guarded paths.
  */
 import { describe, expect, it } from 'vitest';
-import type { ActionsFetch } from '../src/github-actions.ts';
+import {
+  ACTIONS_DISABLED_CODE,
+  ACTIONS_OVERDUE_CODE,
+  ACTIONS_UNAVAILABLE_CODE,
+  ACTIONS_WORKFLOWS,
+  type ActionsFetch,
+} from '../src/github-actions.ts';
 import type { OpsPolicy } from '../src/ops-policy.ts';
 import {
   LAYOUT_CALLS_PER_TICK,
@@ -14,6 +20,7 @@ import {
   LAYOUT_STALE_MS,
   NO_LAYOUT,
   TOP,
+  actionsFixScope,
   fixScopeOf,
   listedTree,
   pollLayout,
@@ -345,6 +352,17 @@ describe('the fix scope', () => {
     const newer = policyOf([...GUARDED, 'alpha/worker/test/drill.test.ts'], undefined, 'c');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).not.toContain('alpha/worker/test');
     expect(fixScopeOf(newer, doc, 'alpha', NOW + HOUR)?.paths).toContain('alpha/worker/src/drill.ts');
+  });
+
+  it("names a workflow item's workflow file, and the workflows' directory for the schedule and state warnings", () => {
+    // Guarded (.github/**): nothing Home approves itself, so the fix run reads the run and explains or hands it on.
+    for (const { file, code } of ACTIONS_WORKFLOWS)
+      expect(actionsFixScope(code)).toEqual({ root: `.github/workflows/${file}`, paths: [], truncated: false });
+    for (const code of [ACTIONS_OVERDUE_CODE, ACTIONS_DISABLED_CODE])
+      expect(actionsFixScope(code)).toEqual({ root: '.github/workflows', paths: [], truncated: false });
+    // Reads that fail are Home's own: its directory's scope as before.
+    expect(actionsFixScope(ACTIONS_UNAVAILABLE_CODE)).toBeNull();
+    expect(actionsFixScope('backup_missing')).toBeNull();
   });
 
   it("names a private entry's app directory whole, nothing when guarded whole, else the catalogue's split", () => {
