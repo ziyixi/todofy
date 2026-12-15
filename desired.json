@@ -23,18 +23,18 @@
     },
     "links": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "model-router": {
       "desired": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
@@ -48,8 +48,8 @@
     },
     "personal-mcp": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "platform": {
       "desired": "ccdf07caa81a63edf493809ed66006e72eff9f56",
@@ -68,13 +68,13 @@
     },
     "tasks": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "todofy": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "24a45742d2b2ba6971bbf8caea4f58baa2559600",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "ui": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
@@ -83,8 +83,8 @@
     },
     "watch": {
       "desired": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
-      "observed": "be7412d93d002a5389462d56c4921fc374b04e25",
-      "state": "due"
+      "observed": "56c0c86aab11a21657236e3c795f3bec3ce087b6",
+      "state": "converged"
     },
     "website": {
       "desired": "4cd6bb5188a1e2eb5153bc6a784a22b4c1bde536",
