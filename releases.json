@@ -77,11 +77,11 @@
     },
     "newsletter-console": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/49493438743",
-      "source": "7c16000bc6cdd1c29c777bfdfb900ae678c0d44c",
-      "verified_at": "2026-12-15T08:31:52Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/49505227007",
+      "source": "f47df6d00d196a6224a25c1491bda895dda18351",
+      "verified_at": "2026-12-15T09:22:35Z",
       "versions": {
-        "newsletter-console": "d5004cbc-43f5-425e-825c-1ec81f0b5da8"
+        "newsletter-console": "3785048b-dbb8-4758-8852-79f97a4a9774"
       }
     },
     "personal-mcp": {
