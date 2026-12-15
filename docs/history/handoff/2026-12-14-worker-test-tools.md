@@ -20,11 +20,12 @@ Area: tools, ci
 - 已提交配置测试：`wrangler-config-cases.mjs` 收录顶层键、observability、入口与 assets、公开 vars、开发配置与
   开发设置、workerd 兼容日期；dashboard、fleet、links（保留自己的后备 TOML 读取）、mailsort、newsletter-console、
   recall、watch 采用。mail-hero 结构不同，未动。
-- 两个 cases 文件是 `//tools/cloud-config/tests:app_cases`（继承包默认可见性，不新增公开字符串），只在采用它的
-  部署测试 data 里。
+- 两个 cases 文件是 `//tools/cloud-config/tests:app_cases`，可见性只列采用它的 7 个应用的 `deploy` 包，只在这些
+  部署测试的 data 里。Kelvin 符号用 `\u212A` 转义写出，不会被当成普通大写 K 改掉。
 - cases 取各应用原断言的并集，部分应用因此多了检查（owner 值的 Kelvin 符号、前导空格、换行、9 个与超长别名，
   `BUILD_SOURCE_SHA`，`-e`、`versions deploy`、`d1` 命令，exec 的 `--keep-vars` 拒绝与密钥文件内容，vars 必须有
-  真实 AUD）。放宽两处：mailsort 的 `owner_machine_secrets` 由整行比对改为集合比对（同 recall）；fleet 与
+  真实 AUD；mailsort 与 recall 的 deploy-vars 命令和守卫用例也因此要求已提交的配置带 `ACCESS_AUDIENCE` 行，
+  这两个应用现在都已提交真实 AUD）。放宽两处：mailsort 的 `owner_machine_secrets` 由整行比对改为集合比对（同 recall）；fleet 与
   newsletter-console 的兼容日期正则也认 `COMPATIBILITY_DATE`。
 - `.github/scripts/shared_code_baseline.json` 只下调计数下降的 9 个 owner 的 test 台账（见下表）。
 - 文档：`tools/worker-test/README.md`、`tools/cloud-config/README.md`、`docs/bazel.md`，及
@@ -58,7 +59,7 @@ SHARED-CODE 报告（`python3.14 .github/scripts/test_shared_code.py`，同一�
 
 其余 owner 与 source 计数不变；tools/ 下没有 owner 出现。
 
-本地运行（全部通过，未跑 Bazel）：
+本地运行（未跑 Bazel；除下面说明的一处 `tsc` 报错外都通过）：
 
 - `node --test`（tsx）：`tools/worker-test/test/*.test.mts`；dashboard、links、mailsort、recall、watch、fleet、
   newsletter-console 的 `deploy-vars` 与 `wrangler-config` 测试。
@@ -67,7 +68,7 @@ SHARED-CODE 报告（`python3.14 .github/scripts/test_shared_code.py`，同一�
   recall、watch、todofy gateway 的 `cpu`。本地 vitest 用另一份同基点检出生成的 proto TS（gitignored，未提交）。
 - `tsc --noEmit`：各改动 Worker 的单元与运行时 tsconfig、todofy gateway 两份、以 `:types` 的设置检查
   `tools/worker-test`。links 运行时 tsconfig 在本地报 `tools/backup-restore/restore-kit.mts` 的 TextDecoder 类型错，
-  与本分支无关（该文件与引用它的测试都未改）。
+  本分支没有改这个文件，也没有改引用它的测试；没有在基点上复跑确认。
 - ESLint（各目录自己的配置）与 `prettier --check` 覆盖改动文件；`test_shared_code`、`test_visibility`、
   `test_app_isolation`、`test_wrangler_configs`（借用同基点检出的 PyYAML）、`test_lint_coverage`、
   `test_doc_references`、`test_audit_sources`、`test_tsconfig_strictness`、`test_rules_registry`、handoff 与文档检查。
