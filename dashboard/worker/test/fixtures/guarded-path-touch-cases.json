@@ -1,0 +1,26 @@
+{
+  "description": "Synthetic cases of Home's touchesPath (src/guardrails/rules.ts): whether a scope entry is covered by a guarded-path entry or is a directory on the way to its fixed start (the segments before its first `**`). guardrails.test.ts and the parent's Python port that splits private app directories for the private catalogue (tools/service-catalog/fix_splits.py) both read this file; a change to the semantics changes it and both sides together.",
+  "cases": [
+    { "pattern": "synthetic/guarded/**", "path": "synthetic", "touched": true },
+    { "pattern": "synthetic/guarded/**", "path": "synthetic/guarded", "touched": true },
+    { "pattern": "synthetic/guarded/**", "path": "synthetic/app", "touched": false },
+    { "pattern": "synthetic/guarded/**", "path": "synthetic/guarded/deep/step.ts", "touched": true },
+    { "pattern": "synthetic/guarded/**", "path": "other", "touched": false },
+    { "pattern": "alpha/beta/gamma.ts", "path": "alpha", "touched": true },
+    { "pattern": "alpha/beta/gamma.ts", "path": "alpha/beta", "touched": true },
+    { "pattern": "alpha/beta/gamma.ts", "path": "alpha/beta/delta.ts", "touched": false },
+    { "pattern": "synthetic/*/deep/**", "path": "synthetic/x", "touched": true },
+    { "pattern": "synthetic/*/deep/**", "path": "synthetic/x/shallow", "touched": false },
+    { "pattern": "synthetic/**/deep/*", "path": "synthetic", "touched": true },
+    { "pattern": "synthetic/**/deep/*", "path": "synthetic/app/step.ts", "touched": false },
+    { "pattern": "**/SYNTH.md", "path": "synthetic", "touched": false },
+    { "pattern": "**/SYNTH.md", "path": "synthetic/SYNTH.md", "touched": true },
+    { "pattern": "synthetic/*-keys.ts", "path": "synthetic", "touched": true },
+    { "pattern": "synthetic/*-keys.ts", "path": "synthetic/read-keys.ts", "touched": true },
+    { "pattern": "synthetic/*-keys.ts", "path": "synthetic/keys.ts", "touched": false },
+    { "pattern": "synthetic/.*", "path": "synthetic/.hidden/settings.json", "touched": true },
+    { "pattern": "synthetic/.*", "path": "synthetic/visible", "touched": false },
+    { "pattern": "synthetic/*/BUILD.bazel", "path": "synthetic/app", "touched": true },
+    { "pattern": "synthetic/*/BUILD.bazel", "path": "synthetic/app/src", "touched": false }
+  ]
+}

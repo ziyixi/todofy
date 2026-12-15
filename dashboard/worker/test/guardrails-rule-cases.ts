@@ -16,6 +16,7 @@ import {
   checkIn,
   DAY,
   draft,
+  harness,
   HOUR,
   MINUTE,
   newItem,
@@ -55,6 +56,51 @@ export function ruleCases(): void {
         ROUND,
       );
       expect(scope()).toEqual({ root: 'mail-hero', paths: ['mail-hero'], truncated: false });
+    });
+
+    it("carries a private entry's app directory as the root, whole while no guarded path touches it", async () => {
+      const roots = { 'synthetic-ops': 'private/synthetic', 'synthetic-two': 'private/synthetic/guarded' };
+      const h = await harness(
+        (value) => {
+          at(at(value, 'policy'), 'home_only').guarded_paths = ['private/synthetic/guarded/**'];
+        },
+        undefined,
+        { fixRoots: roots },
+      );
+      const scope = (app: string) => {
+        const view = h.guard.agentItem('ops', newItem(h, 'synthetic_backup_late', { app }).id, ROUND + HOUR);
+        if (!view.ok) throw new Error(view.code);
+        return view.fix_scope;
+      };
+      // No tree of the private repository is read: a directory a guarded path touches is left to the owner whole
+      // unless the private catalogue carries its split.
+      expect(scope('synthetic-ops')).toEqual({ root: 'private/synthetic', paths: [], truncated: false });
+      expect(scope('synthetic-two')).toEqual({ root: 'private/synthetic/guarded', paths: [], truncated: false });
+      const split = { paths: ['private/synthetic/README.md', 'private/synthetic/web'], truncated: false };
+      const splitted = await harness(
+        (value) => {
+          at(at(value, 'policy'), 'home_only').guarded_paths = ['private/synthetic/guarded/**'];
+        },
+        undefined,
+        { fixRoots: roots, fixSplits: { 'private/synthetic': split } },
+      );
+      const view = splitted.guard.agentItem(
+        'ops',
+        newItem(splitted, 'synthetic_backup_late', { app: 'synthetic-ops' }).id,
+        ROUND + HOUR,
+      );
+      expect(view.ok && view.fix_scope).toEqual({ root: 'private/synthetic', ...split });
+      const open = await harness(undefined, undefined, { fixRoots: roots });
+      const whole = open.guard.agentItem(
+        'ops',
+        newItem(open, 'synthetic_backup_late', { app: 'synthetic-ops' }).id,
+        ROUND,
+      );
+      expect(whole.ok && whole.fix_scope).toEqual({
+        root: 'private/synthetic',
+        paths: ['private/synthetic'],
+        truncated: false,
+      });
     });
 
     it("runs the t1_op rule's operation on the item and waits for its verification", async () => {
@@ -367,7 +413,7 @@ export function ruleCases(): void {
             plan: draft({}, [pause({ hours: 20 })]),
           }),
         ),
-      ).toBe('invalid_input');
+      ).toBe('plan_out_of_bounds');
       const item = newItem(h, 'synthetic_stuck');
       expect(
         code(
@@ -395,7 +441,7 @@ export function ruleCases(): void {
         );
       };
       // Through ops_item_update: within the rule's hours, and an attempt of the rule and an operation of the round.
-      expect(await escalate(draft(pause({ hours: 20 })), ROUND + MINUTE)).toBe('invalid_input');
+      expect(await escalate(draft(pause({ hours: 20 })), ROUND + MINUTE)).toBe('plan_out_of_bounds');
       expect(await escalate(draft(pause({})), ROUND + MINUTE)).toBe('ok');
       expect(h.readRows('SELECT kind, rule_id, lease_id, state FROM ops_runs')).toEqual([
         { kind: 'proposal', rule_id: 'R-mail-hero-45', lease_id: lease.lease_id, state: 'proposed' },
@@ -500,8 +546,8 @@ export function ruleCases(): void {
           draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 21 } }),
           'R-mail-hero-47',
         ),
-      ).toBe('invalid_input');
-      expect(await update(started, draft({ params: { hours: 2 } }), 'R-mail-hero-47')).toBe('invalid_input');
+      ).toBe('plan_out_of_bounds');
+      expect(await update(started, draft({ params: { hours: 2 } }), 'R-mail-hero-47')).toBe('plan_out_of_bounds');
       expect(
         await update(
           started,

@@ -77,9 +77,14 @@ describe('OpsCalls', () => {
     const round = await lease(c);
     const write = (event: JsonObject) =>
       call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event });
-    expect(outcome(await write({ kind: 'start', reason: 'synthetic' }))).toBe('invalid_input');
-    expect(outcome(await write({ kind: 'harmless' }))).toBe('invalid_input');
-    expect(outcome(await write({ kind: 'escalate', reason: 'synthetic', plan: PLAN }))).toBe('invalid_input');
+    // An item event names the field that does not fit its kind.
+    expect(outcome(await write({ kind: 'start', reason: 'synthetic' }))).toBe('reason_not_allowed');
+    expect(outcome(await write({ kind: 'verified', reason: 'synthetic' }))).toBe('reason_not_allowed');
+    expect(outcome(await write({ kind: 'verify_failed', plan: PLAN }))).toBe('plan_not_allowed');
+    expect(outcome(await write({ kind: 'harmless' }))).toBe('reason_missing');
+    expect(outcome(await write({ kind: 'harmless', reason: 'synthetic', plan: PLAN }))).toBe('plan_not_allowed');
+    expect(outcome(await write({ kind: 'escalate' }))).toBe('plan_missing');
+    expect(outcome(await write({ kind: 'escalate', reason: 'synthetic', plan: PLAN }))).toBe('reason_not_allowed');
   });
 
   it('marks a plan the agent drafted as its own, and fills what a draft leaves out', async () => {
