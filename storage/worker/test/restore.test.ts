@@ -94,7 +94,7 @@ describe('a restore', () => {
     expect(target.store.get('cursor_key')).toBe(own);
     expect(target.store.connection()).toBeNull();
     expect(target.store.get('pending')).toBeNull();
-    expect(target.quota.tier('quant')).toBe('a');
+    expect(target.quota.tier('sample')).toBe('a');
     expect(target.quota.limit()).toBe(400 * 10 ** 9);
     // No backup state: the store backs itself up at once.
     expect(target.kv.has(BACKUP_KEY)).toBe(false);
@@ -135,7 +135,7 @@ describe('a restore', () => {
       cleanup_batches: [],
       cleanup_entries: [],
     });
-    expect(target.quota.row('quant')).toMatchObject({ tier: 'a', cleanup: 0 });
+    expect(target.quota.row('sample')).toMatchObject({ tier: 'a', cleanup: 0 });
     expect(target.quota.row('home')).toMatchObject({ tier: 'b', cleanup: 0 });
   });
 
