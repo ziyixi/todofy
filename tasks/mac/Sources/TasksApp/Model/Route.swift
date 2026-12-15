@@ -28,4 +28,10 @@ struct Route: Hashable, Sendable {
         self.page = page
         self.id = id
     }
+
+    /// The sidebar entry `item` is this route's: the same route, or the same planning or catalog page whatever it
+    /// opened inside (GTD's Time view, a key result, a Focus day), as the web marks its sidebar by the page.
+    func shows(_ item: Route) -> Bool {
+        self == item || (item.id.isEmpty && !item.page.isList && page == item.page)
+    }
 }

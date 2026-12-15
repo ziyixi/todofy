@@ -4,13 +4,7 @@
 .gtd-page {
   width: min(100%, 1200px);
   margin: 0 auto;
-  font-size: 15px;
-}
-.gtd-page h1 {
-  font-size: 30px;
-}
-.gtd-page .view-subtitle {
-  font-size: 14px;
+  font-size: var(--type-page-text);
 }
 .gtd-tabs {
   display: flex;
@@ -20,7 +14,7 @@
 .gtd-tabs > a {
   padding: 10px 0 13px;
   border-bottom: 3px solid transparent;
-  font-size: 16px;
+  font-size: var(--type-page-tab);
   color: var(--muted);
 }
 .gtd-tabs > a[aria-selected='true'] {
@@ -46,7 +40,7 @@
 .gtd-date-nav {
   gap: 8px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .gtd-date-nav > span {
   font-variant-numeric: tabular-nums;
@@ -62,7 +56,7 @@
 .gtd-period > button {
   padding: 7px 17px;
   border-radius: 0;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .gtd-period > button + button {
   border-left: 1px solid var(--line);
@@ -78,13 +72,13 @@
 }
 .gtd-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
   font-weight: 400;
 }
 .gtd-empty {
   padding: 24px 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 /* ui: gtd/metrics */
 .gtd-metrics {
@@ -107,13 +101,13 @@
 .gtd-metric dt {
   overflow: hidden;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-page-note);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .gtd-metric dd {
   margin: 6px 0 0;
-  font-size: 24px;
+  font-size: var(--type-metric-value);
   line-height: 1.25;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -122,7 +116,7 @@
 .gtd-metric :where(dd) > span {
   margin-left: 5px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-page-note);
   font-weight: 400;
 }
 .gtd-page progress {
@@ -173,12 +167,12 @@
   margin-bottom: 18px;
 }
 .gtd-section-heading h2 {
-  font-size: 20px;
+  font-size: var(--type-section-title);
   letter-spacing: -0.3px;
 }
 .gtd-section-heading .text-button {
   padding: 0;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .gtd-progress-list {
   margin-top: 10px;
@@ -206,7 +200,7 @@
   padding: 0;
   text-align: left;
   line-height: 1.4;
-  font-size: 15px;
+  font-size: var(--type-page-text);
   overflow-wrap: anywhere;
 }
 .gtd-task-title:hover,
@@ -219,12 +213,12 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   color: var(--muted);
 }
 .gtd-completed-date {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-page-caption);
 }
 .gtd-completion-mark {
   display: inline-grid;
@@ -275,18 +269,18 @@
   border-bottom: 1px solid var(--line);
 }
 .gtd-step-row .gtd-task-title {
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .gtd-more {
   display: inline-block;
   margin-top: 18px;
   padding: 0;
-  font-size: 14px;
+  font-size: var(--type-page-label);
 }
 .gtd-legend {
   display: flex;
   gap: 14px;
-  font-size: 12px;
+  font-size: var(--type-page-caption);
   color: var(--muted);
 }
 .gtd-legend > span {
@@ -319,7 +313,7 @@
   text-align: center;
 }
 .gtd-completion-column > .gtd-note {
-  font-size: 11px;
+  font-size: var(--type-chart-label);
 }
 .gtd-completion-pair {
   display: flex;
@@ -346,7 +340,7 @@
   bottom: 100%;
   margin-bottom: 5px;
   transform: translateX(-50%);
-  font-size: 11px;
+  font-size: var(--type-chart-label);
   color: var(--muted);
 }
 .gtd-time-allocation {
@@ -360,7 +354,7 @@
   align-items: center;
   gap: 10px;
   margin: 18px 0;
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .gtd-allocation-row strong {
   font-weight: 500;
@@ -383,7 +377,7 @@
 }
 .gtd-routine > summary > span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-page-note);
 }
 .gtd-routine[open] > summary > svg {
   transform: rotate(90deg);

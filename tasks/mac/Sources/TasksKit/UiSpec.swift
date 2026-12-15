@@ -129,6 +129,18 @@ public enum TypeRole: String, CaseIterable, Sendable {
     case detailsText = "details-text"
     case detailsLabel = "details-label"
     case goalTitle = "goal-title"
+    /// The GTD and Goals pages' text: section titles, the Goals focus line, the pages' tabs, body text, labels, notes,
+    /// captions, chart labels, metric figures and the goal ring's percentage.
+    case sectionTitle = "section-title"
+    case pageEmphasis = "page-emphasis"
+    case pageTab = "page-tab"
+    case pageText = "page-text"
+    case pageLabel = "page-label"
+    case pageNote = "page-note"
+    case pageCaption = "page-caption"
+    case chartLabel = "chart-label"
+    case metricValue = "metric-value"
+    case ringValue = "ring-value"
     /// The component kit's text sizes: the smallest marks, small controls, controls, and dialog titles.
     case kit2xs = "kit-2xs"
     case kitXs = "kit-xs"
@@ -138,14 +150,18 @@ public enum TypeRole: String, CaseIterable, Sendable {
     public var size: Double {
         switch self {
         case .pageTitle, .detailsTitle: 25
+        case .metricValue: 24
         case .detailsTitleNarrow, .goalTitle: 22
-        case .stepTitle: 20
-        case .sidebarItem, .detailsText, .kitM: 15
-        case .rowTitle, .groupHeading: 14
-        case .sidebarFooter, .notice, .detailsLabel, .kitS: 13
-        case .pageSubtitle, .sidebarHeading, .sidebarCount, .kitXs: 12
+        case .stepTitle, .sectionTitle: 20
+        case .pageEmphasis: 18
+        case .pageTab: 16
+        case .sidebarItem, .detailsText, .kitM, .pageText: 15
+        case .rowTitle, .groupHeading, .pageLabel: 14
+        case .sidebarFooter, .notice, .detailsLabel, .kitS, .pageNote: 13
+        case .pageSubtitle, .sidebarHeading, .sidebarCount, .kitXs, .pageCaption: 12
         case .kit2xs: 11.5
-        case .rowMeta: 11
+        case .rowMeta, .chartLabel: 11
+        case .ringValue: 9.5
         }
     }
 }

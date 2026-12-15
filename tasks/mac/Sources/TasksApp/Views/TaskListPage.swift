@@ -25,14 +25,6 @@ struct TaskListPage: View {
                     }
                     .pageColumn(Theme.boardWidth)
                 }
-            } else if model.route.page == .upcoming {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        top
-                        UpcomingAgenda(start: model.effectiveUpcomingDate, context: context)
-                    }
-                    .pageColumn()
-                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -103,9 +95,10 @@ struct TaskListPage: View {
                 // ui: lists/header.subtitle
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
-                if model.route.page == .upcoming { weekSwitcher.fixedSize().padding(.top, 4) }
                 actions.fixedSize().padding(.top, 4)
             }
+            // ui: lists/upcoming.switcher
+            if model.route.page == .upcoming { weekSwitcher.padding(.top, 11) }
             if model.route.page == .search {
                 KitTextField(prompt: "Search tasks", text: $model.search, icon: "magnifyingglass", font: .system(size: 14), height: 36,
                              autofocus: true)
@@ -118,7 +111,9 @@ struct TaskListPage: View {
                 }
             }
         }
-        .padding(.bottom, 10)
+        // The web's space under the header (view-header's 23 px margin), or under Upcoming's switcher row, which
+        // carries its own hairline; measured against the web pages at 1440 × 900.
+        .padding(.bottom, model.route.page == .upcoming ? 1 : 25)
     }
 
     /// Today's date and how many tasks are open, an archived project's note, or a plain count.
@@ -150,9 +145,13 @@ struct TaskListPage: View {
                 openDisplay()
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
                     // ui: lists/header.display
-                    if !compactPage { Text("Display") }
+                    if compactPage {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
+                    } else {
+                        Text("Display")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
                 }
             }
             .buttonStyle(.kit(.quiet, small: true))
@@ -213,31 +212,43 @@ struct TaskListPage: View {
         }
     }
 
+    /// Upcoming's month, its List or Board layout and the previous, current and next week, on a row of their own under
+    /// the title with a hairline below (the web's WeekSwitcher).
     private var weekSwitcher: some View {
         @Bindable var model = model
         return HStack(spacing: 4) {
-            KitSegmented(selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 }),
-                         options: [("list", "List"), ("board", "Board")], small: true)
-                .padding(.trailing, 6)
+            HStack(spacing: 7) {
+                Image(systemName: "calendar")
+                Text(TaskDates.monthYear(model.effectiveUpcomingDate))
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Palette.muted)
+            Spacer(minLength: 8)
+            LayoutSwitch(selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 }))
+            Spacer(minLength: 8)
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: -7)
             } label: {
                 Image(systemName: "chevron.left")
             }
-            .buttonStyle(.kitIcon(size: 28))
+            .buttonStyle(.kitIcon(size: 29))
             .help("Previous week")
             .accessibilityLabel("Previous week")
-            Button("Today") { model.upcomingDate = model.today }
-                .buttonStyle(.kit(.secondary, small: true))
+            Button { model.upcomingDate = model.today } label: {
+                Text("Today").font(.system(size: 12)).padding(.vertical, 5).padding(.horizontal, 7)
+            }
+            .buttonStyle(.pageLink)
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: 7)
             } label: {
                 Image(systemName: "chevron.right")
             }
-            .buttonStyle(.kitIcon(size: 28))
+            .buttonStyle(.kitIcon(size: 29))
             .help("Next week")
             .accessibilityLabel("Next week")
         }
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 
     /// Rows grouped as TaskList does: by date on Upcoming ("Overdue · …", "… · Weekday", No date last), by section in
@@ -325,186 +336,28 @@ enum TaskGrouping {
     }
 }
 
-/// Upcoming's list layout on the Mac: a row of seven day cards (each with its first task and a count); the chosen day,
-/// today at first, opens below in full rows; the rest of the week follows as one line per task. A card or the open
-/// day takes dropped tasks.
-struct UpcomingAgenda: View {
-    @Environment(AppModel.self) private var model
-    let start: String
-    let context: RowContext
-    @State private var chosen = ""
+/// Upcoming's List or Board: two joined buttons in a hairline frame, the chosen one tinted (the web's .upcoming-layout).
+private struct LayoutSwitch: View {
+    @Binding var selection: String
 
     var body: some View {
-        let days = (0..<7).map { TaskDates.shift(start, days: $0) }
-        let byDay = Dictionary(grouping: model.tasks) { TaskDates.due($0) }
-        let open = days.contains(chosen) ? chosen : (days.contains(model.today) ? model.today : start)
-        let openItems = byDay[open] ?? []
-        let rest = days.filter { $0 != open }.flatMap { byDay[$0] ?? [] }
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(days, id: \.self) { day in
-                    WeekDayCard(day: day, items: byDay[day] ?? [], selected: day == open) { chosen = day }
+        HStack(spacing: 0) {
+            ForEach([("list", "List"), ("board", "Board")], id: \.0) { value, title in
+                Button { selection = value } label: {
+                    Text(title).font(.system(size: 12)).foregroundStyle(selection == value ? Palette.fg : Palette.muted)
+                        .padding(.vertical, 3).padding(.horizontal, 9)
+                        .background(selection == value ? Palette.accentBg : .clear)
+                        .contentShape(Rectangle())
                 }
-            }
-            .padding(.top, 4)
-            if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
-                Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
-            }
-            heading(TaskDates.longDate(open),
-                    note: open == model.today ? "Today" : "", count: openItems.count)
-                .padding(.top, 22)
-            ForEach(openItems, id: \.id) { task in
-                TaskTreeRow(task: task, peers: openItems, context: dayContext)
-            }
-            if openItems.isEmpty, !model.loading {
-                Text("Nothing planned").font(.system(size: 13)).foregroundStyle(Palette.subtle).padding(.vertical, 10).padding(.leading, 24)
-            }
-            Button { model.addTask(on: open) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent)
-                        .frame(width: 18)
-                    Text("Add task").foregroundStyle(Palette.muted)
-                }
-                .font(.system(size: 13))
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.kitBare)
-            .padding(.leading, 24)
-            .accessibilityLabel("Add task on \(TaskDates.longDate(open))")
-            .dropDestination(for: String.self) { ids, _ in drop(ids, on: open) }
-            if !rest.isEmpty {
-                heading("Rest of the week", note: "", count: rest.count).padding(.top, 18)
-                ForEach(rest, id: \.id) { task in
-                    LaterRow(task: task, peers: rest, context: laterContext)
-                }
-            }
-            Button {
-                model.upcomingDate = TaskDates.shift(start, days: 7)
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Next week")
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.muted)
-                .padding(.vertical, 14)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.kitBare)
-        }
-    }
-
-    private var dayContext: RowContext {
-        var rows = context
-        rows.dayKnown = true
-        return rows
-    }
-
-    private var laterContext: RowContext {
-        var rows = context
-        rows.compact = true
-        rows.hairline = false
-        return rows
-    }
-
-    private func heading(_ title: String, note: String, count: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.system(size: 14, weight: .semibold))
-            if !note.isEmpty { Text(note).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.accent) }
-            if count > 0 { Text("\(count)").font(.system(size: 11.5)).foregroundStyle(Palette.subtle) }
-            Spacer()
-        }
-        .padding(.bottom, 7)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.border).frame(height: 1) }
-    }
-
-    private func drop(_ ids: [String], on day: String) -> Bool {
-        Task {
-            for id in ids {
-                if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                .buttonStyle(.kitBare)
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }
-        return !ids.isEmpty
-    }
-}
-
-/// A day card in Upcoming's week row: weekday and date, the first task, how many; the chosen day is filled.
-private struct WeekDayCard: View {
-    @Environment(AppModel.self) private var model
-    let day: String
-    let items: [TaskItem]
-    let selected: Bool
-    let choose: () -> Void
-    @State private var hover = false
-    @State private var dropping = false
-
-    var body: some View {
-        let today = day == model.today
-        Button(action: choose) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(today ? "Today" : TaskDates.shortWeekday(day))
-                        .font(.system(size: 11.5, weight: today || selected ? .semibold : .regular))
-                        .foregroundStyle(selected || today ? Palette.accent : Palette.muted)
-                    Spacer(minLength: 2)
-                    Text(TaskDates.dayNumber(day)).font(.system(size: 18, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(selected ? Palette.accent : Palette.fg)
-                }
-                Text(items.first?.title ?? "—")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(items.isEmpty ? Palette.subtle : (selected ? Palette.accentFg : Palette.fg2))
-                    .lineLimit(1)
-                    .padding(.top, 6)
-                Text(items.isEmpty ? "Free" : (items.count == 1 ? "1 task" : "\(items.count) tasks"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.subtle)
-                    .padding(.top, 2)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(selected || dropping ? Palette.accentBg : (hover ? Palette.surface2 : Color.clear))
-            )
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.clear : Palette.line))
-            .contentShape(RoundedRectangle(cornerRadius: 9))
-        }
-        .buttonStyle(.kitBare)
-        .onHover { hover = $0 }
-        .help(TaskDates.longDate(day))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .dropDestination(for: String.self) { ids, _ in
-            Task {
-                for id in ids {
-                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
-                }
-            }
-            return !ids.isEmpty
-        } isTargeted: { dropping = $0 }
-    }
-}
-
-/// One line in "Rest of the week": its day (and time) on the left, then the compact row.
-private struct LaterRow: View {
-    @Environment(AppModel.self) private var model
-    let task: TaskItem
-    let peers: [TaskItem]
-    let context: RowContext
-
-    var body: some View {
-        let due = TaskDates.due(task)
-        let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
-        let time = task.dueDatetime.isEmpty ? "" : " · " + TaskDates.clock(task.dueDatetime, zone)
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("\(TaskDates.shortWeekday(due)) \(TaskDates.dayNumber(due))\(time)")
-                .font(.system(size: 12)).monospacedDigit()
-                .foregroundStyle(Palette.muted)
-                .frame(width: 96, alignment: .leading)
-            TaskTreeRow(task: task, peers: peers, context: context)
-        }
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .fixedSize()
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Upcoming layout")
     }
 }
 
