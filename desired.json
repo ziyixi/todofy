@@ -68,8 +68,8 @@
     },
     "tasks": {
       "desired": "766d5a7a0347ebc26357eca603444e2fc4330756",
-      "observed": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
-      "state": "due"
+      "observed": "766d5a7a0347ebc26357eca603444e2fc4330756",
+      "state": "converged"
     },
     "todofy": {
       "desired": "2ccf2d2cf2a96b127341cf2c5edefa3252bef060",
