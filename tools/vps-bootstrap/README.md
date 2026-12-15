@@ -110,10 +110,11 @@ unchanged (`CONVERGE_UPGRADE_HELPER_RUNNING`): run it again once the helper's ru
 1. stops the upgrade `.path` and lifts a start limit that stopped it or its service, so from here no helper run changes
    the connector until the run starts the watch again (step 3); a helper the watch started since the check stops the
    run (`CONVERGE_UPGRADE_HELPER_RUNNING`) before it surveys, downloads or keeps anything, so nothing is put back under
-   that helper and only the watch starts again. Then it surveys the host again for what it changes, downloads the
-   pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a mismatch stops
-   it with the host unchanged but for the watch, started again), and keeps there a copy of every file it may change
-   and the connector units' states (the watch's as it was before it stopped);
+   that helper and only the watch starts again (a watch that does not start answers `failed` with it in `remaining`).
+   Then it surveys the host again for what it changes, downloads the pinned builds the host lacks into its private
+   working directory, each checked against its SHA-256 (a mismatch stops it with the host unchanged but for the watch,
+   started again), and keeps there a copy of every file it may change and the connector units' states (the watch's as
+   it was before it stopped);
 2. loads the bundle's observer AppArmor profile when the host has an older release;
 3. drops a run the helper left pending (one its unit's timeout or a reboot cut off: the helper's next run would
    otherwise put back the slot that run started from, over what the converge put in place) with the binaries it kept

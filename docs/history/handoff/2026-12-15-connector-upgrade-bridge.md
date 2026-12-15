@@ -49,11 +49,13 @@ Area: platform, vps
 
 ### 评审后的修正
 
-8. **候选只由新构建回答健康门。** 助手开始前先腾空目标槽位：它的单元还在跑（被打断的旧运行留下的候选）而活动槽位也在跑时
-   先停掉它，活动槽位没跑时答 `failed`/`TARGET_SLOT_RUNNING`、什么都不动；候选改用 `restart` 启动，所以旧进程不能替新
-   构建过门。合同的 `failed` 行与规则 4 写明，Go 测试用“进程记住启动时的二进制”的假主机证明。
-9. **收敛与助手协调。** 助手在跑时收敛直接拒绝（`CONVERGE_UPGRADE_HELPER_RUNNING`，主机不变）；动 connector 前先停
-   `.path`、`reset-failed` 两个单元（解开启动上限），检查之后才起来的助手让这次收敛回滚；把助手留下的 pending 运行置空
+8. **候选只由新构建回答健康门。** 助手开始前先腾空目标槽位：它的单元还在跑（被打断的旧运行留下的候选）而活动槽位过得了
+   一次健康门时先停掉它（第二轮改的，见第 15 项），否则答 `failed`/`TARGET_SLOT_RUNNING`、什么都不动；候选改用 `restart`
+   启动，所以旧进程不能替新构建过门。合同的 `failed` 行与规则 4 写明，Go 测试用“进程记住启动时的二进制”的假主机证明。
+9. **收敛与助手协调。** 助手在跑时收敛直接拒绝（`CONVERGE_UPGRADE_HELPER_RUNNING`，主机不变）；只读勘察回答
+   `already_converged` 之外，勘察要改什么、下载和保留原件之前先停 `.path`、`reset-failed` 两个单元（解开启动上限），
+   检查之后才起来的助手让收敛在保留任何东西之前拒绝，不在它底下放回文件，只把 `.path` 照原样启动（第一轮写的是停在
+   换 connector 时、让收敛回滚，那个回滚正好会删改助手的文件；第二轮改的，见第 14 项）；把助手留下的 pending 运行置空
    （保留尝试次数与最近答复，否则下次运行会把收敛放好的槽位换回去），删掉槽位里的 `cloudflared.previous` 与
    `.cloudflared.download`；另一个槽位还在跑或已启用时停掉。这些文件都进 `changed_files`，失败时原样放回。`run.json` 的
    形状写进合同，新增 fixture `run-pending.json`、`run-settled.json`，Go 测试证明置空后的状态让下次运行什么都不动。
@@ -61,19 +63,61 @@ Area: platform, vps
     （`state/committed.json`，root 所有、0600 才算），其中每个构建都可接受；不是 root 的 0600 文件或不合合同形状时不认任何
     构建。README 的 “Recovery boundaries” 写明。
 11. **daemon 少催。** 同一请求最多重写两次（`MAX_NUDGES`），助手对读不了的请求或自己的状态答 `refused`/`failed`（不带
-    `request_id`）时不再重写；重启后的 daemon 不再重写同一请求。两个连续发布最多启动助手六次，不超过单元的启动上限。
-    超过上限时 `.path` 变 `failed`，此后发布不换 connector，Fleet 的 `host_component_outdated` 在下一次报告时提示；
-    恢复是收敛或 `systemctl reset-failed` 两个单元再启动 `.path`（README 与 `prepare.py` 的注释写明）。
+    `request_id`）时不再重写；重启后的 daemon 不再重写同一请求。一个请求最多启动助手三次（确认回写另算，见第 17 项），
+    两个连续发布不超过单元的启动上限。超过上限时 `.path` 变 `failed`，此后发布不换 connector，在检查点约 90 s 后放行
+    （第 16 项）；钉住的构建与活动槽位不同时 Fleet 的 `host_component_outdated` 才提示，相同时只有主机上看得出（第二轮
+    改正了“下一次报告就提示”的说法）。恢复是收敛或 `systemctl reset-failed` 两个单元再启动 `.path`（README 与
+    `prepare.py` 的注释写明）。
 12. **演练不再撞启动上限。** 每个触发助手的用例开始前 `reset-failed`（同时清零启动计数）并确认 `.path` 在跑；新增第 7 项
     故意撞上限：上限内的启动都有答复，下一次被拒（`start-limit-hit`）、`.path` 变 `failed`、没有答复，`reset-failed`
     加启动 `.path` 后恢复。离线测试用带启动上限的假 systemd 跑这一项，并核对每个用例都从清零的计数开始。
 13. **小项。** `prepare.py` 的命令行必须给 `--connector-upgrade`（库函数仍可不给，供测试）；
     `contracts/release-ledger-v1/README.md` 写明 `connector` 检查点不在 v1 的轨迹里及为什么不影响账本。
 
+### 第二轮评审后的修正
+
+14. **收敛在勘察之前就让助手安静（should）。** 上一轮只在换 connector 时停 `.path`，勘察、下载和保留原件期间它一直在跑：
+    这期间被发布请求起来的助手会让收敛拒绝并走通用回滚，`put_back`/`remove` 改写或删掉助手的槽位二进制、`run.json`、
+    遗留文件和 `active-slot`，`units_back` 还停掉它正在过健康门的候选；跑完的助手则让勘察结果过时。本轮在临时测试里复现
+    了评审的情形（槽位 b 的二进制与 `run.json` 被删、槽位 b 被停，助手仍在跑）。现在先做只读勘察，已收敛就原样回答
+    `already_converged`（什么都不动，`.path` 也不停）；否则先读 K3s 与观察器策略的只读拒绝，再建工作目录、记下 `.path`
+    停之前的状态（快照里第一份记录就有它，任何回滚、含下载时被打断后的 `--rollback` 都照它重启），然后停 `.path`、
+    `reset-failed` 两个单元、确认助手没在跑，之后才重新勘察要改什么、下载、保留原件。这之间起来的助手让收敛拒绝
+    （`refused`，`.path` 照原样启动；启动不了则 `failed`，`remaining` 里是它），工作目录删掉，助手的文件与单元一概不碰。
+    换 connector 时不再检查助手（`.path` 从那之前一直停着）。测试：助手在检查之后起来、已放好构建与 pending 运行时，
+    它的文件、槽位 b 与助手都原样，只有 `.path` 停了又启动；下载时被打断后 `--rollback` 让 `.path` 回到在跑；校验和
+    不符的拒绝只停过 `.path`（原来就在跑的再启动）。反证：旧代码下前一个测试失败（文件被删），快照不先记 `.path` 时
+    6 个测试失败。README 第 1、3 步、`converge.py` 说明与 `docs/rebuild.md` 写明。
+15. **目标槽位只在活动槽位健康时才停（nit）。** `vacate` 原来用 `Units.Active` 判断活动槽位在跑，而 `Restart=on-failure`
+    下崩溃重启中的单元报 `activating`，也算在跑：这时停掉目标槽位，就停掉了唯一在服务的 connector，候选再过不了门就一个
+    connector 都没有。现在活动槽位要过一次健康门（`Gate.Check` 为 OK）才停目标槽位，否则答 `failed`/
+    `TARGET_SLOT_RUNNING`、什么都不动。假主机加了“进程什么都不答”的槽位，拒绝测试分活动槽位已停和崩溃重启两种；旧代码
+    下崩溃重启的一种失败（它停掉了槽位 b）。合同的 `failed` 行与规则 4 改了措辞。
+16. **助手不再回答时发布提前放行（nit）。** 撞了启动上限后 `.path` 停着，没有谁回答发布的请求，每次发布都在检查点等满
+    540 s，直到 owner 收敛。现在两次催促用完、空闲的助手 30 s 后仍没回答（约在首次写入 90 s 后），或助手答复读不了请求
+    文件 30 s 后，daemon 放行；重启后的 daemon 与正在跑的助手照旧等回答或 540 s。观察器只报槽位单元、不报 `.path`
+    （`platform/src/personal_cloud/observer/systemd.py` 的 `UNIT_CANDIDATES`），所以 README 改写成：钉住的构建与活动槽位
+    不同时 Fleet 的 `host_component_outdated` 才提示，相同时只有主机上看得出（助手状态仍是更早发布的请求，`systemctl
+    is-failed` 答 `failed`）。没有改观察器（那要动它只许读列出单元的 AppArmor 配置和 Fleet 报告）。新 daemon 测试在旧代码下失败。
+17. **启动上限的措辞（nit）。** 文档说 daemon 对一个发布的请求最多写三次，但确认回写也是一次写：助手已结束确认等待时它会
+    再启动助手一次，那次只重发答复。上限其实是启动次数：一个请求最多启动助手三次（首次写入与两次催促，只有空闲的助手
+    听得到）；确认回写在助手等确认时写，只在等待刚结束时再启动它，而这样的请求之前只启动过一次。合同规则 7、
+    `connector.py`、`prepare.py` 的单元注释与 README 改了；新 daemon 测试核对回写不算催促、助手重发的答复让发布放行。
+18. **小项。** 部署 README 第 6 步原说桥的目录出错时“放行”，实际是不 hold、等满 540 s，改正了。
+
 ## 实测证据
 
 全部是本地检查，没有生产操作，没有跑 Bazel：
 
+- 第二轮评审后这一轮：`go test -count=1 -race`（connector-upgrade，含新的拒绝子测试）、`go vet`、shadow 与 nilness
+  （x/tools v0.50.0）、`gofmt -l`、`goclean --mode all`、linux/amd64 静态构建通过；Python 3.14 下 test_converge（43）、
+  test_recover（11）、test_bootstrap（36）、test_connector_health（6）、test_drill（17）、platform deployment 的
+  connector（19）、release、convergence、reconcile、ops_commands、router、kubernetes、ownership 与 bootstrap 边界测试
+  通过；`ruff format --check`、`ruff check`（0.17.7）、test_python_lint、test_python_types（mypy 2.4.1）、
+  test_doc_references、test_audit_sources、test_rules_registry、test_lint_coverage、test_app_isolation、test_visibility、
+  test_shared_code（本分支与它的基点计数相同）、docs_audit、`doc_links.py`、`handoff_check.py` 通过。这一轮没能导入
+  test_codex_gateway（它要的 `deploy` 模块只在 Bazel 里有）和 `deployment_test_release_ledger_contract`（要 Bazel
+  生成的 Lean 用例）。反证见第 14 到 16 项。
 - 评审后这一轮：`go test -count=1 ./tools/vps-bootstrap/connector-upgrade/`、`go vet`（含 shadow 与 nilness）、
   `gofmt -l`、`goclean --mode all`、linux/amd64 静态构建通过；Python 3.14 下 test_converge（41）、test_recover（11）、
   test_bootstrap（36）、test_connector_health（6）、test_drill（17）、platform deployment 的 connector（17）、release、
