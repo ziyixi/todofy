@@ -22,8 +22,9 @@ def branch(name, sha, protected=False):
     return {"name": name, "commit": {"sha": sha}, "protected": protected}
 
 
-def pull(ref, sha, *, state="closed", merged=None, closed=None, repo=REPO):
+def pull(ref, sha, *, state="closed", merged=None, closed=None, repo=REPO, number=0):
     return {
+        "number": number,
         "state": state,
         "merged_at": merged,
         "closed_at": closed,
@@ -34,8 +35,12 @@ def pull(ref, sha, *, state="closed", merged=None, closed=None, repo=REPO):
 class Fake:
     """GitHub's REST API for one synthetic repository."""
 
-    def __init__(self, branches, pulls, *, contained=(), commit_days=None, refuse=(), orphans=()):
+    def __init__(
+        self, branches, pulls, *, contained=(), commit_days=None, refuse=(), orphans=(), search=None, ancestors=()
+    ):
         self.branches = branches
+        self.search = search or {}
+        self.ancestors = set(ancestors)
         self.pulls = pulls
         self.contained = set(contained)
         self.orphans = set(orphans)
@@ -63,6 +68,12 @@ class Fake:
             if sha in self.orphans:
                 raise cleanup.ApiError("github_status_404")
             return {"ahead_by": 0 if sha in self.contained else 3}
+        if path.startswith("/search/issues?q="):
+            sha = path.split("q=", 1)[1].split("%20", 1)[0]
+            return {"items": [{"number": number} for number in self.search.get(sha, ())]}
+        if path.startswith(f"/repos/{REPO}/compare/"):
+            ancestor, head = path.rsplit("/", 1)[1].split("...")
+            return {"status": "ahead" if (ancestor, head) in self.ancestors else "diverged"}
         if path.startswith(f"/repos/{REPO}/commits/"):
             sha = path.rsplit("/", 1)[1]
             return {"commit": {"committer": {"date": at(self.commit_days.get(sha, 30))}}}
@@ -122,6 +133,40 @@ class Decide(unittest.TestCase):
         self.assertIn("| `deploy-state` | keep | kept_name |", out)
         self.assertIn("BRANCH_CLEANUP deleted=3 to_delete=0 kept=10", out)
         self.assertFalse(any("5" * 40 in path for _, path in fake.calls))
+
+    def test_deletes_a_branch_a_merged_pull_request_took(self):
+        fake = Fake(
+            [
+                branch("agent/continued", "7" * 40),
+                branch("agent/mentioned", "9" * 40),
+                branch("agent/just-taken", "8" * 40),
+            ],
+            [
+                pull("claude/next", "a" * 40, merged=at(3), closed=at(3), number=5),
+                pull("claude/other", "b" * 40, merged=at(4), closed=at(4), number=6),
+                pull("claude/fresh", "c" * 40, merged=at(0.2), closed=at(0.2), number=7),
+            ],
+            search={"7" * 40: [6, 5], "9" * 40: [6, 99], "8" * 40: [7]},
+            ancestors=[("7" * 40, "a" * 40), ("8" * 40, "c" * 40)],
+        )
+        code, out = run(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.deleted, ["agent/continued"])
+        self.assertIn("| `agent/continued` | deleted | in_merged_pull_request |", out)
+        self.assertIn("| `agent/mentioned` | keep | unmerged_work |", out)
+        self.assertIn("| `agent/just-taken` | keep | recent_pull_request |", out)
+
+    def test_a_failed_search_keeps_the_branch(self):
+        fake = Fake([branch("agent/continued", "7" * 40)], [pull("claude/next", "a" * 40, merged=at(3), number=5)])
+
+        def no_search(method, path):
+            if path.startswith("/search/"):
+                raise cleanup.ApiError("github_status_403")
+            return Fake.__call__(fake, method, path)
+
+        code, out = run(no_search)
+        self.assertEqual((code, fake.deleted), (0, []))
+        self.assertIn("| `agent/continued` | keep | unmerged_work |", out)
 
     def test_keeps_a_branch_with_no_shared_history(self):
         fake = Fake(
