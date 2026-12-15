@@ -2889,11 +2889,14 @@ exec "$SYNTHETIC_GIT" "$@"
         }
         changed = {**dependencies, "uv.lock": b"changed dependency graph"}
 
-        def render(template, *, sha, family="", shard="0", files=dependencies, runner="Linux", week="2026-W48"):
+        def render(
+            template, *, sha, family="", group=None, shard="0", files=dependencies, runner="Linux", week="2026-W48"
+        ):
             values = {
                 "runner.os": runner,
                 "github.sha": sha,
                 "matrix.cache": family,
+                "matrix.group": family if group is None else group,
                 "matrix.shard": shard,
                 "steps.cache-bucket.outputs.week": week,
             }
@@ -2907,14 +2910,16 @@ exec "$SYNTHETIC_GIT" "$@"
 
             return re.sub(r"\$\{\{(.*?)\}\}", expression, template)
 
-        def first_match(consumer, published, *, family="", files=dependencies, runner="Linux", week="2026-W48"):
+        def first_match(
+            consumer, published, *, family="", group=None, files=dependencies, runner="Linux", week="2026-W48"
+        ):
             requested = [consumer["key"], *consumer["restore-keys"].splitlines()]
             return next(
                 (
                     index
                     for index, key in enumerate(requested)
                     if published.startswith(
-                        render(key, sha="next", family=family, files=files, runner=runner, week=week)
+                        render(key, sha="next", family=family, group=group, files=files, runner=runner, week=week)
                     )
                 ),
                 None,
@@ -2950,12 +2955,23 @@ exec "$SYNTHETIC_GIT" "$@"
         for family in ("node", "python", "workerd", "check"):
             published = render(producer["key"], sha="previous", family=family, week="2026-W47")
             with self.subTest(consumer="checks", family=family):
-                # Same week hits primary key (0); next week restores via lockfile prefix (1);
-                # changed lockfiles fall back to family prefix (2).
+                # Same week hits primary key (0); next week restores via lockfile prefix (2);
+                # changed lockfiles fall back to family prefix (3).
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W47"), 0)
-                self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
-                self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
+                self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 2)
+                self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 3)
                 self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
+        # Shards of a family run at once: each saves an entry of its own (a shared key took only the first save), and
+        # a shard without one starts from another shard's entry of the same week.
+        shards = ("workerd-1", "workerd-2", "workerd-3")
+        keys = {render(producer["key"], sha="next", family="workerd", group=shard) for shard in shards}
+        self.assertEqual(len(keys), len(shards))
+        published = render(producer["key"], sha="previous", family="workerd", group="workerd-2", week="2026-W47")
+        with self.subTest(consumer="checks", shards="workerd"):
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-2", week="2026-W47"), 0)
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-1", week="2026-W47"), 1)
+            self.assertEqual(first_match(producer, published, family="workerd", group="workerd-1", week="2026-W48"), 2)
+            self.assertIsNone(first_match(producer, published, family="browser", group="browser-1", week="2026-W47"))
         # An entry's version includes its path, so a private restore names main's save path (another one never
         # matched: every private restore missed) and then moves the outputs to its ephemeral directory.
         private_jobs = {
