@@ -58,8 +58,8 @@
     },
     "private": {
       "desired": "4f92e1ff4a2c5ef3987a569a24e9528a5fe70d6a",
-      "observed": "49b2072b8122aa2312b09fdc282016d30630b317",
-      "state": "due"
+      "observed": "4f92e1ff4a2c5ef3987a569a24e9528a5fe70d6a",
+      "state": "converged"
     },
     "recall": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -83,8 +83,8 @@
     },
     "ui": {
       "desired": "4f92e1ff4a2c5ef3987a569a24e9528a5fe70d6a",
-      "observed": "49b2072b8122aa2312b09fdc282016d30630b317",
-      "state": "due"
+      "observed": "4f92e1ff4a2c5ef3987a569a24e9528a5fe70d6a",
+      "state": "converged"
     },
     "watch": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -112,7 +112,6 @@
     "tree": "fd7a330c4200990d6b088972d674d4a1c33f82ab"
   },
   "holds": [],
-  "run": 49568496708,
   "units": {
     "codex-gateway": {
       "images": {
