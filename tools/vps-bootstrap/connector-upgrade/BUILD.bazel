@@ -35,11 +35,13 @@ go_binary(
 _FIXTURES = [
     "//contracts:connector-upgrade-v1/fixtures/committed.json",
     "//contracts:connector-upgrade-v1/fixtures/health-cases.json",
+    "//contracts:connector-upgrade-v1/fixtures/history-cases.json",
     "//contracts:connector-upgrade-v1/fixtures/protocol",
     "//contracts:connector-upgrade-v1/fixtures/request.json",
     "//contracts:connector-upgrade-v1/fixtures/request-confirm.json",
     "//contracts:connector-upgrade-v1/fixtures/run-pending.json",
     "//contracts:connector-upgrade-v1/fixtures/run-settled.json",
+    "//contracts:connector-upgrade-v1/fixtures/status-busy.json",
     "//contracts:connector-upgrade-v1/fixtures/status-committed.json",
     "//contracts:connector-upgrade-v1/fixtures/status-confirming.json",
     "//contracts:connector-upgrade-v1/fixtures/status-refused.json",
@@ -52,6 +54,7 @@ go_test(
     srcs = [
         "files_test.go",
         "health_test.go",
+        "main_test.go",
         "protocol_test.go",
         "upgrade_test.go",
     ],

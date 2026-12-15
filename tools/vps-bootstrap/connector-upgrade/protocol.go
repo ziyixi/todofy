@@ -44,6 +44,10 @@ const (
 	errRequestLarge   = codeError("REQUEST_TOO_LARGE")
 	errRequestInvalid = codeError("REQUEST_INVALID")
 	errHistory        = codeError("HISTORY_INVALID")
+	// Another party holds the host lock, or converge's working directory is there: retryable, nothing read.
+	errHostBusy = codeError("HOST_BUSY")
+	// The host lock is missing or not root's regular file.
+	errHostLock = codeError("HOST_LOCK_INVALID")
 )
 
 // Request is what the release daemon writes to request/request.json: one pinned build, the request's identity and
@@ -196,7 +200,8 @@ func (h History) Last() (Build, bool) {
 }
 
 // With is the history once build is committed: every older version kept, then build, at most maxHistory entries.
-// The installer and converge (cluster.py) apply the same rule to the build they put in place.
+// The installer and converge (cluster.py) apply the same rule to the build they put in place (converge refuses a pin
+// below the newest committed version before it changes anything).
 func (h History) With(build Build) History {
 	kept := make([]Build, 0, len(h.Committed)+1)
 	for _, entry := range h.Committed {
@@ -209,6 +214,23 @@ func (h History) With(build Build) History {
 		kept = kept[len(kept)-maxHistory:]
 	}
 	return History{Committed: kept, Protocol: Protocol}
+}
+
+// Monotonic is the history's order check on a build put in place: DOWNGRADE below the newest committed version,
+// SHA_CONFLICT at that version with another digest, "" otherwise (and for an empty history). converge.py applies the
+// same check to its pin (cluster.history_order); contracts/connector-upgrade-v1's history-cases.json holds both to it.
+func Monotonic(history History, build Build) string {
+	last, ok := history.Last()
+	if !ok {
+		return ""
+	}
+	switch order := CompareVersions(build.Version, last.Version); {
+	case order < 0:
+		return "DOWNGRADE"
+	case order == 0 && build.SHA256 != last.SHA256:
+		return "SHA_CONFLICT"
+	}
+	return ""
 }
 
 // CompareVersions orders two valid versions (YYYY.M.P) by their numbers: -1, 0 or 1.

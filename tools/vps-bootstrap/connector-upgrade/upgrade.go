@@ -24,6 +24,9 @@ type Config struct {
 	ConfirmTimeout time.Duration // how long a switched connector waits for the daemon's confirmation
 	Deadline       time.Duration // the whole run, below the unit's TimeoutStartSec
 	MaxAttempts    int           // health-gate rollbacks of one build before its requests are refused
+	HostLock       string        // the shared host lock: held for the whole run, or the run answers HOST_BUSY
+	LockUID        int           // the host lock's owner (root)
+	ConvergeState  string        // converge's working directory: while it is there the host is busy too
 }
 
 // Fetcher downloads a connector build's linux-amd64 binary.
@@ -45,10 +48,21 @@ type Upgrader struct {
 	until  time.Time
 }
 
-// Run answers the request on disk once: the status it writes is also its result.
+// Run answers the request on disk once: the status it writes is also its result. It first takes the shared host lock
+// for the whole run; a host another party holds (converge, the install, recovery) or one converge's working directory
+// is on is answered HOST_BUSY before anything is read, so the request waits for a later run.
 func (u *Upgrader) Run() Status {
 	u.paths = pathsUnder(u.Config.Control)
 	u.until = u.Clock.Now().Add(u.Config.Deadline)
+	lock, err := lockHost(u.Config.HostLock, u.Config.LockUID)
+	if err == nil && converging(u.Config.ConvergeState) {
+		lock.Close()
+		err = errHostBusy
+	}
+	if err != nil {
+		return u.publish(unheld(err))
+	}
+	defer lock.Close()
 	state, err := loadState(u.paths.run)
 	if err != nil {
 		return u.publish(Status{Protocol: Protocol, State: StateFailed, Code: "STATE_INVALID"})
@@ -112,14 +126,8 @@ func (u *Upgrader) handle(state *runState, request Request) Status {
 
 // admit is the monotonic check against root's committed history and the build's attempt budget.
 func (u *Upgrader) admit(state *runState, history History, build Build) string {
-	if last, ok := history.Last(); ok {
-		order := CompareVersions(build.Version, last.Version)
-		if order < 0 {
-			return "DOWNGRADE"
-		}
-		if order == 0 && build.SHA256 != last.SHA256 {
-			return "SHA_CONFLICT"
-		}
+	if code := Monotonic(history, build); code != "" {
+		return code
 	}
 	if state.attempts(build) >= u.Config.MaxAttempts {
 		return "ATTEMPTS_EXHAUSTED"
@@ -424,6 +432,16 @@ func other(slot string) string {
 		return "b"
 	}
 	return "a"
+}
+
+// unheld is the answer of a run that did not get the host: refused HOST_BUSY (retryable) or failed
+// HOST_LOCK_INVALID. It names no request and the run read none of the helper's own state, so a later run answers the
+// request.
+func unheld(err error) Status {
+	if errors.Is(err, errHostBusy) {
+		return Status{Protocol: Protocol, State: StateRefused, Code: errHostBusy.Error()}
+	}
+	return Status{Protocol: Protocol, State: StateFailed, Code: errHostLock.Error()}
 }
 
 func final(status Status, state, code string) Status {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,7 +45,7 @@ func TestFixturesRoundTripByteForByte(t *testing.T) {
 	}
 	for _, name := range []string{
 		"status-staging.json", "status-confirming.json", "status-committed.json",
-		"status-rolled-back.json", "status-refused.json",
+		"status-rolled-back.json", "status-refused.json", "status-busy.json",
 	} {
 		raw := fixture(t, name)
 		status, err := ParseStatus(raw)
@@ -116,5 +117,44 @@ func TestHistoryIsRisingAndBounded(t *testing.T) {
 	}
 	if CompareVersions("2026.10.1", "2026.9.1") != 1 || CompareVersions("2026.9.1", "2026.9.1") != 0 {
 		t.Fatal("versions compare by number")
+	}
+}
+
+// TestHistoryCasesAnswerAsTheContractSays replays the contract's history cases (converge.py's tests read the same
+// file): each history (none: no file) loaded as the helper loads it, then the monotonic check on the case's build.
+func TestHistoryCasesAnswerAsTheContractSays(t *testing.T) {
+	var cases struct {
+		Cases []struct {
+			Code    string  `json:"code"`
+			History *string `json:"history"`
+			Name    string  `json:"name"`
+			SHA256  string  `json:"sha256"`
+			Version string  `json:"version"`
+		} `json:"cases"`
+		Protocol string `json:"protocol"`
+	}
+	if err := json.Unmarshal(fixture(t, "history-cases.json"), &cases); err != nil || cases.Protocol != Protocol {
+		t.Fatalf("history cases: %v", err)
+	}
+	for _, item := range cases.Cases {
+		t.Run(item.Name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "committed.json")
+			if item.History != nil {
+				if err := os.WriteFile(path, []byte(*item.History), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			build := Build{SHA256: item.SHA256, Version: item.Version}
+			if !build.valid() {
+				t.Fatalf("the case's build is not one a request may name: %+v", build)
+			}
+			got := errHistory.Error()
+			if history, err := loadHistory(path); err == nil {
+				got = Monotonic(history, build)
+			}
+			if got != item.Code {
+				t.Fatalf("got %q, want %q", got, item.Code)
+			}
+		})
 	}
 }

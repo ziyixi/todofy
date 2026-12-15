@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const rootNonce = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -54,12 +57,18 @@ type host struct {
 	running map[string][]byte
 	// Slots whose process answers nothing (a unit restarting in a crash loop, which systemd reports as running).
 	down map[string]bool
+	// The shared host lock, its owner as the run checks it, converge's working directory, and whether another party
+	// could take the lock at each systemctl call (it never may: the run holds it).
+	lock, convergeState string
+	lockUID             int
+	lockFree            []bool
 }
 
 type unitState struct{ enabled, active bool }
 
 func (h *host) Run(verb, unit string) error {
 	h.calls = append(h.calls, verb+" "+unit)
+	h.lockFree = append(h.lockFree, h.lockTakable())
 	state := h.unit(unit)
 	switch verb {
 	case "start":
@@ -140,17 +149,21 @@ func newHost(t *testing.T) *host {
 	t.Helper()
 	root := t.TempDir()
 	h := &host{
-		t:       t,
-		base:    filepath.Join(root, "libexec"),
-		control: filepath.Join(root, "connector-upgrade"),
-		units:   map[string]*unitState{},
-		weak:    map[string]bool{},
-		builds:  map[string][]byte{},
-		clock:   &testClock{},
-		confirm: true,
-		running: map[string][]byte{},
-		down:    map[string]bool{},
+		t:             t,
+		base:          filepath.Join(root, "libexec"),
+		control:       filepath.Join(root, "connector-upgrade"),
+		units:         map[string]*unitState{},
+		weak:          map[string]bool{},
+		builds:        map[string][]byte{},
+		clock:         &testClock{},
+		confirm:       true,
+		running:       map[string][]byte{},
+		down:          map[string]bool{},
+		lock:          filepath.Join(root, "host.lock"),
+		convergeState: filepath.Join(root, "converge"),
+		lockUID:       os.Getuid(),
 	}
+	h.write(h.lock, nil, 0o644)
 	for _, dir := range []string{"slots/a", "slots/b"} {
 		h.mkdir(filepath.Join(h.base, dir))
 	}
@@ -236,6 +249,9 @@ func (h *host) run() Status {
 			ConfirmTimeout: 60 * time.Second,
 			Deadline:       420 * time.Second,
 			MaxAttempts:    3,
+			HostLock:       h.lock,
+			LockUID:        h.lockUID,
+			ConvergeState:  h.convergeState,
 		},
 		Units: h,
 		Probe: h,
@@ -625,5 +641,144 @@ func TestARunStateTheConvergeSettledPutsNothingBack(t *testing.T) {
 		if untouched != (name == "run-settled.json") {
 			t.Fatalf("%s: %+v, calls %q", name, status, h.calls)
 		}
+	}
+}
+
+// holdLock takes the host lock as another party (converge, the install, recovery) holds it; the func lets go.
+func (h *host) holdLock() func() {
+	h.t.Helper()
+	file, err := os.Open(h.lock)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		h.t.Fatal(err)
+	}
+	return func() { file.Close() }
+}
+
+// lockTakable is whether another party could take the host lock now.
+func (h *host) lockTakable() bool {
+	file, err := os.Open(h.lock)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	return unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
+}
+
+// files is every file of the connector and control directories with its content, the published status aside.
+func (h *host) files() map[string]string {
+	found := map[string]string{}
+	for _, dir := range []string{h.base, h.control} {
+		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() && filepath.Dir(path) != filepath.Join(h.control, "status") {
+				raw, _ := os.ReadFile(path)
+				found[path] = string(raw)
+			}
+			return nil
+		})
+	}
+	return found
+}
+
+func TestABusyHostIsAnsweredRetryablyWithNothingRead(t *testing.T) {
+	h := newHost(t)
+	h.installed("a", "2026.8.2")
+	h.request("2026.9.1", "")
+	if status := h.run(); status.Code != "SWITCHED" {
+		t.Fatalf("first %+v", status)
+	}
+	h.request("2026.10.1", "6f9a7c3e-2b1d-5e8f-9a4b-00000000000b")
+	before, calls := h.files(), len(h.calls)
+	release := h.holdLock()
+	held := h.run()
+	release()
+	if err := os.Mkdir(h.convergeState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	converging := h.run()
+	want := Status{Protocol: Protocol, State: StateRefused, Code: "HOST_BUSY"}
+	for name, status := range map[string]Status{"lock held": held, "converge's working directory": converging} {
+		if status != want {
+			t.Errorf("%s: %+v", name, status)
+		}
+	}
+	if got := h.status(); got != string(fixture(t, "status-busy.json")) {
+		t.Fatalf("published %s", got)
+	}
+	// Nothing read or changed: no unit call, no download; the run state, history, slots and request as they were.
+	if len(h.calls) != calls || len(h.fetched) != 1 || !reflect.DeepEqual(h.files(), before) {
+		t.Fatalf("a busy run touched the host: %q %q", h.calls[calls:], h.fetched)
+	}
+	// Free again, the same request is answered.
+	if err := os.Remove(h.convergeState); err != nil {
+		t.Fatal(err)
+	}
+	if status := h.run(); status.Code != "SWITCHED" || status.Version != "2026.10.1" {
+		t.Fatalf("after %+v", status)
+	}
+}
+
+func TestTheRunHoldsTheHostLockAndLetsGoAtItsEnd(t *testing.T) {
+	h := newHost(t)
+	h.installed("a", "2026.8.2")
+	h.request("2026.9.1", "")
+	if status := h.run(); status.Code != "SWITCHED" || len(h.lockFree) == 0 {
+		t.Fatalf("run %+v (%d calls)", status, len(h.lockFree))
+	}
+	for index, free := range h.lockFree {
+		if free {
+			t.Fatalf("the lock was free at %s", h.calls[index])
+		}
+	}
+	if !h.lockTakable() {
+		t.Fatal("the lock outlived the run")
+	}
+}
+
+func TestAHostLockThatIsNotRootsRegularFileFailsTheRun(t *testing.T) {
+	spoil := map[string]func(h *host) error{
+		"missing": func(h *host) error { return os.Remove(h.lock) },
+		"symlink": func(h *host) error {
+			if err := os.Remove(h.lock); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(h.control, "state", "committed.json"), h.lock)
+		},
+		"fifo": func(h *host) error {
+			if err := os.Remove(h.lock); err != nil {
+				return err
+			}
+			return unix.Mkfifo(h.lock, 0o644)
+		},
+		"directory": func(h *host) error {
+			if err := os.Remove(h.lock); err != nil {
+				return err
+			}
+			return os.Mkdir(h.lock, 0o755)
+		},
+		"another owner": func(h *host) error {
+			h.lockUID = os.Getuid() + 1
+			return nil
+		},
+	}
+	for name, change := range spoil {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.installed("a", "2026.8.2")
+			h.request("2026.9.1", "")
+			if err := change(h); err != nil {
+				t.Fatal(err)
+			}
+			before := h.files()
+			status := h.run()
+			if status != (Status{Protocol: Protocol, State: StateFailed, Code: "HOST_LOCK_INVALID"}) {
+				t.Fatalf("status %+v", status)
+			}
+			if len(h.calls) != 0 || !reflect.DeepEqual(h.files(), before) {
+				t.Fatalf("calls %q", h.calls)
+			}
+		})
 	}
 }

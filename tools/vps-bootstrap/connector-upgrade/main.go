@@ -24,6 +24,13 @@ import (
 // The release daemon's UID (platform-runtime's runAsUser; cluster.py's DAEMON_UID).
 const daemonUID = 10001
 
+// Every child the helper starts is systemctl, by its absolute path, with this environment alone: nothing the unit's
+// environment holds reaches it.
+const (
+	systemctlPath = "/usr/bin/systemctl"
+	childPath     = "PATH=/usr/sbin:/usr/bin:/sbin:/bin"
+)
+
 var loopbackOrigin = regexp.MustCompile(`^http://127\.0\.0\.1:\d{1,5}$`)
 
 func main() {
@@ -58,6 +65,9 @@ func configFromEnv(getenv func(string) string) (Config, string, error) {
 		ConfirmTimeout: 180 * time.Second,
 		Deadline:       420 * time.Second,
 		MaxAttempts:    3,
+		HostLock:       "/var/lib/personal-cloud/host.lock",
+		LockUID:        0,
+		ConvergeState:  "/var/lib/personal-cloud/converge",
 	}
 	durations := []struct {
 		name     string
@@ -107,16 +117,23 @@ func logLine(status Status) {
 
 type systemctl struct{}
 
+// systemctlCommand is a systemctl run by its absolute path with the fixed environment.
+func systemctlCommand(ctx context.Context, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, systemctlPath, args...)
+	command.Env = []string{childPath}
+	return command
+}
+
 func (systemctl) Run(verb, unit string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "systemctl", verb, unit).Run()
+	return systemctlCommand(ctx, verb, unit).Run()
 }
 
 func (systemctl) Active(unit string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, "systemctl", "is-active", unit).Output()
+	out, _ := systemctlCommand(ctx, "is-active", unit).Output()
 	switch strings.TrimSpace(string(out)) {
 	case "active", "activating", "reloading":
 		return true

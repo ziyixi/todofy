@@ -29,6 +29,36 @@ func openNoFollow(dir, name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), filepath.Join(dir, name)), nil
 }
 
+// lockHost takes the shared host lock for the rest of the run: root's regular file (owned by uid), opened read-only
+// through openNoFollow (no symlink, no blocking on a FIFO, close-on-exec, so no child the run starts holds it) and
+// flock'd exclusively without waiting. Another holder answers errHostBusy; anything else errHostLock. Closing the file
+// releases the lock.
+func lockHost(path string, uid int) (*os.File, error) {
+	file, err := openNoFollow(filepath.Dir(path), filepath.Base(path))
+	if err != nil {
+		return nil, errHostLock
+	}
+	if stat, ok := regular(file); !ok || int(stat.Uid) != uid {
+		file.Close()
+		return nil, errHostLock
+	}
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errHostBusy
+		}
+		return nil, errHostLock
+	}
+	return file, nil
+}
+
+// converging is whether converge's working directory is there (a run in progress, or one cut off that awaits its
+// --rollback): anything but its plain absence counts.
+func converging(path string) bool {
+	var stat unix.Stat_t
+	return !errors.Is(unix.Lstat(path, &stat), unix.ENOENT)
+}
+
 // regular reports a regular file's size from fstat on the open descriptor, so the file checked is the file read.
 func regular(file *os.File) (unix.Stat_t, bool) {
 	var stat unix.Stat_t
