@@ -1,5 +1,5 @@
 {
-  "controller": "shadow",
+  "controller": "on",
   "convergence": {
     "codex-gateway": {
       "desired": "81f5018bfba047e4be05088eb0f6eb794d32a9a7",
@@ -97,6 +97,7 @@
       "state": "converged"
     }
   },
+  "dispatch": 49093795751,
   "format": "deploy-desired-v1",
   "green": {
     "id": 49471581325,
