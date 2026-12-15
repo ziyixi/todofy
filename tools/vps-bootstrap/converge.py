@@ -22,16 +22,18 @@ nowhere. Run it in the owner VPS bootstrap session with the bundle of the curren
    with the pinned build and passes the upgrade helper's health check (connector_upgrade.py) before the active-slot
    marker names it and the old unit stops. A changed slot unit moves the connector to the other slot the same way.
 4. Checks the connector is converged (the active slot and the upgrade watch `active`, not restarting), then replaces
-   K3s last, on its one node: restart, then the API and the Node Ready on the pinned kubelet version.
+   K3s last, on its one node: restart, then the API and the Node Ready on the pinned kubelet version. A systemd that
+   cannot say how K3s runs stops the run before K3s changes (CONVERGE_K3S_INVOCATION_UNKNOWN).
 5. Checks the host is converged, records the pins and slot units it now runs (the converge marker), then drops the
    kept copies.
 
 A failure or an interrupt puts every kept file and unit state back, connector first (the original unit starts before
 the new slot stops). K3s goes back only while its new build is not yet in place: once that build may have started,
 Kubernetes supports no downgrade, so K3s stays on the pin and the converge marker records it; the rollback restarts
-K3s only when it has not started since its binary was replaced (the same systemd invocation: the earlier build may
-still run) or does not run, waits for the Node Ready on the pin and says so (`"k3s": "kept_pinned"`; a Node that never
-gets Ready leaves `k3s.service` for owner review, and each `--rollback` waits again). Which build K3s stays on comes
+K3s only when it has not started since its binary was replaced (the systemd invocation the run read once the pinned
+binary was in place, or none read: the earlier build may still run) or does not run, waits for the Node Ready on the
+pin and says so (`"k3s": "kept_pinned"`; a Node that never gets Ready, or a systemd that cannot say whether K3s
+started, leaves `k3s.service` for owner review, and each `--rollback` waits again). Which build K3s stays on comes
 from its binary: the pin, or the build it was before (the write never happened); any other leaves the binary's path
 for review. A run cut off before its rollback finished keeps its copies and stops the next run until `--rollback` puts
 them back; one cut off after it converged only has its record finished by `--rollback`.
@@ -172,10 +174,21 @@ def unit_state(unit: str) -> dict[str, bool]:
     return {"enabled": answer("is-enabled", unit) == "enabled", "active": running(unit)}
 
 
-def invocation(unit: str) -> str:
-    """systemd's ID of the unit's current run, new at each start ("" when it never started or systemd cannot say)."""
-    argv = ["systemctl", "show", "--property=InvocationID", "--value", unit]
-    return command(argv, timeout=30, check=False).stdout.decode(errors="replace").strip()
+def k3s_run() -> tuple[str, str]:
+    """K3s's current run as systemd names it: its InvocationID, new at each start ("" before the first), and its
+    ActiveState. A systemd that does not answer stops the caller (CONVERGE_K3S_INVOCATION_UNKNOWN): no step guesses
+    whether K3s started."""
+    argv = ["systemctl", "show", "--property=InvocationID", "--property=ActiveState", "k3s.service"]
+    try:
+        output = command(argv, timeout=30).stdout.decode(errors="replace")
+    except BootstrapError:
+        raise BootstrapError("CONVERGE_K3S_INVOCATION_UNKNOWN") from None
+    found: dict[str, str] = {}
+    for line in output.splitlines():
+        name, _, value = line.partition("=")
+        found[name] = value.strip()
+    require(found.get("ActiveState") and "InvocationID" in found, "CONVERGE_K3S_INVOCATION_UNKNOWN")
+    return found["InvocationID"], found["ActiveState"]
 
 
 def same(path: Path, content: bytes) -> bool:
@@ -557,22 +570,24 @@ def k3s_ready(node: str, version: str) -> None:
 
 def replace_k3s(run: Run, staged: Path, snapshot: dict) -> None:
     """One node: the pinned K3s restarts (its containers keep running, KillMode=process), and the run goes on only once
-    the API answers and the Node is Ready on the pinned kubelet. The snapshot says first that from here the rollback
-    never puts the original K3s back, which build it keeps instead, the build the binary was until now, and K3s's
-    systemd invocation before its binary changes: a K3s started since runs the pinned build (restore)."""
+    the API answers and the Node is Ready on the pinned kubelet. A systemd that cannot say how K3s runs stops the run
+    before K3s changes. The snapshot says first that from here the rollback never puts the original K3s back, which
+    build it keeps instead and the build the binary was until now; then, read once the pinned binary is in place, K3s's
+    systemd invocation: any start since runs the pinned build, and a K3s still on that invocation (or a run cut off
+    before it was noted) may run the earlier one (restore)."""
     content = pinned(staged, pin(run.versions, "k3s"))
-    before = invocation("k3s.service")
-    require(before, "CONVERGE_K3S_INVOCATION_UNKNOWN")
+    k3s_run()
     snapshot.update(
         k3s_started=True,
         k3s_version=run.versions["k3s"]["version"],
         k3s_sha256=pin(run.versions, "k3s"),
         k3s_original=recover.host_build(cluster.BINARY),
-        k3s_invocation=before,
         bundle_sha256=checksum(run.bundle / "manifest.json"),
     )
     record(snapshot)
     host.write_file(cluster.BINARY, content, mode=0o755, replace=True)
+    snapshot["k3s_invocation"] = k3s_run()[0]
+    record(snapshot)
     command(["systemctl", "restart", "k3s.service"], timeout=120)
     k3s_ready(run.node, run.versions["k3s"]["version"])
 
@@ -672,15 +687,26 @@ def k3s_kept(snapshot: dict) -> bool:
     return False
 
 
+def started_since(noted: str | None) -> bool:
+    """Whether K3s runs and started since the run noted its invocation with the pinned binary in place, so it runs the
+    pinned build. None: the run was cut off before it noted one, so it may not have. A systemd that cannot say stops
+    (k3s_run): never a restart on a guess."""
+    if noted is None:
+        return False
+    found, state = k3s_run()
+    return found not in {"", noted} and state in RUNNING
+
+
 def pinned_k3s(snapshot: dict) -> None:
     """K3s running the pinned build, then the API and the Node Ready on it. Restarted only when it has not started
-    since the run replaced its binary (its systemd invocation is still the one from before: a restart that failed
-    before systemd queued it, or a run cut off before it), since the earlier build may still run, or when it does not
-    run at all; the pinned build is the only one that may run now, so that restart is safe. A K3s started since runs
-    the pinned build, perhaps still starting: it only gets time, so neither a slow API answer nor a slow start
-    restarts it, and each --rollback waits for it again."""
+    since the run replaced its binary (its systemd invocation is still the one the run noted then, or the run noted
+    none: a restart that failed before systemd queued it, or a run cut off before it), since the earlier build may
+    still run, or when it does not run at all; the pinned build is the only one that may run now, so that restart is
+    safe. A K3s started since runs the pinned build, perhaps still starting: it only gets time, so neither a slow API
+    answer nor a slow start restarts it, and each --rollback waits for it again. When systemd cannot say, K3s is left
+    for review as it is."""
     node, version = snapshot["node"], snapshot["k3s_version"]
-    if invocation("k3s.service") in {"", snapshot["k3s_invocation"]} or not running("k3s.service"):
+    if not started_since(snapshot.get("k3s_invocation")):
         command(["systemctl", "restart", "k3s.service"], timeout=120, check=False)
     k3s_ready(node, version)
 

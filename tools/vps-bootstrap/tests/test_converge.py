@@ -96,7 +96,7 @@ class Systemd:
         self.k3s: bytes | None = None
         self.restarted: list[bytes] = []
         self.stopped_by_k3s: set[str] = set()
-        # K3s's starts since boot, its systemd invocation (each start a new one), and whether systemd cannot say.
+        # K3s's starts since boot (each start a new systemd invocation), and whether systemd cannot say how it runs.
         self.k3s_starts = 1
         self.invocation_unknown = False
 
@@ -117,12 +117,24 @@ class Systemd:
         state = self.state(unit)
         if verb == "is-enabled":
             answer = ("enabled" if state["enabled"] else "disabled") if self.known(unit) else ""
-        elif verb == "show":
-            known = unit == "k3s.service" and not self.invocation_unknown
-            answer = format(self.k3s_starts, "032x") if known else ""
+        elif not state["active"]:
+            answer = "inactive"
+        elif unit in self.activating:
+            answer = "activating"
         else:
-            answer = ("activating" if unit in self.activating else "active") if state["active"] else "inactive"
+            answer = "active"
         return CompletedProcess([], 0 if answer in {"enabled", "active"} else 3, answer.encode() + b"\n", b"")
+
+    def show(self, argv, check):
+        """K3s's InvocationID and ActiveState, as `systemctl show` prints them; a systemd that cannot say fails."""
+        if self.invocation_unknown:
+            if check:
+                raise config.BootstrapError("SYSTEM_COMMAND_FAILED")
+            return CompletedProcess(argv, 1, b"", b"")
+        active = self.state(argv[-1])["active"]
+        values = {"ActiveState": "active" if active else "inactive", "InvocationID": format(self.k3s_starts, "032x")}
+        properties = [item.removeprefix("--property=") for item in argv if item.startswith("--property=")]
+        return CompletedProcess(argv, 0, "".join(f"{name}={values[name]}\n" for name in properties).encode(), b"")
 
     def change(self, verb: str, now: bool, unit: str) -> None:
         state = self.state(unit)
@@ -143,8 +155,10 @@ class Systemd:
 
     def __call__(self, argv, *, data=None, timeout=60, check=True):
         verb, *rest = argv[1:]
-        if verb in {"is-active", "is-enabled", "show"}:
+        if verb in {"is-active", "is-enabled"}:
             return self.query(verb, rest[-1])
+        if verb == "show":
+            return self.show(argv, check)
         unit = rest[-1] if rest else ""
         if (verb, unit) in self.interrupts:
             self.interrupts.discard((verb, unit))
@@ -609,6 +623,13 @@ class Converge(unittest.TestCase):
             "interrupted_before_restart": ("interrupts", "CONVERGE_INTERRUPTED", []),
             # A run cut off there with no rollback at all (SIGKILL): --rollback restarts it.
             "cut_off_before_restart": ("cut_off", "CONVERGE_INTERRUPTED", ["cut off"]),
+            # Cut off right after the binary write, before the run noted K3s's invocation: none noted, so --rollback
+            # restarts it.
+            "cut_off_before_noted": ("unnoted", "CONVERGE_INTERRUPTED", ["cut off"]),
+            # The earlier build starts again just before the binary write (its own restart after it exited) and the
+            # run's restart fails before systemd queues it: the invocation the run noted once the pinned binary was in
+            # place is that start's, so the rollback restarts K3s, and --rollback does once the restart works.
+            "started_before_write": ("started", "SYSTEM_COMMAND_FAILED", ["k3s.service"]),
         }
         for name, (how, code, remaining) in cases.items():
             with self.subTest(step=name):
@@ -617,9 +638,23 @@ class Converge(unittest.TestCase):
                 original = self.fingerprint()
                 with contextlib.ExitStack() as stack:
                     stack.enter_context(self.environment())
+                    if how in {"cut_off", "unnoted"}:
+                        stack.enter_context(patch.object(converge, "restore", return_value=(["cut off"], False)))
                     if how == "cut_off":
                         self.fake.interrupts = {("restart", "k3s.service")}
-                        stack.enter_context(patch.object(converge, "restore", return_value=(["cut off"], False)))
+                    elif how == "unnoted":
+                        reads = iter((converge.k3s_run, Mock(side_effect=KeyboardInterrupt)))
+                        stack.enter_context(patch.object(converge, "k3s_run", lambda reads=reads: next(reads)()))
+                    elif how == "started":
+                        self.fake.broken = {("restart", "k3s.service")}
+                        write = converge.host.write_file
+
+                        def started_then_written(path, content, write=write, **options):
+                            if Path(path) == cluster.BINARY:
+                                self.fake.k3s_starts += 1
+                            return write(path, content, **options)
+
+                        stack.enter_context(patch.object(converge.host, "write_file", started_then_written))
                     else:
                         setattr(self.fake, how, {("restart", "k3s.service")})
                     with self.assertRaises(converge.Undone) as raised:
@@ -738,6 +773,60 @@ class Converge(unittest.TestCase):
         with self.environment():
             self.assertEqual(converge.rollback()["status"], "rolled_back")
         self.assertEqual(self.fake.restarted, [NEW_K3S] * 2)
+
+    def test_a_systemd_that_cannot_say_how_k3s_runs_never_has_it_restarted_on_a_guess(self):
+        # K3s got Ready on the pin, the connector fails after it, and systemd stops answering during the rollback (a
+        # bus that times out): K3s is left for review as it runs, never restarted; --rollback finishes once systemd
+        # answers, still without a restart.
+        self.pre_ab_host()
+        self.fake.stopped_by_k3s = {SLOT_A}
+        record = converge.record_kept_k3s
+
+        def recorded_then_unknown(snapshot):
+            record(snapshot)
+            self.fake.invocation_unknown = True
+
+        with (
+            self.environment(),
+            patch.object(converge, "record_kept_k3s", recorded_then_unknown),
+            self.assertRaises(converge.Undone) as raised,
+        ):
+            converge.converge(self.installed, self.bundle)
+        undone = raised.exception
+        self.assertEqual(
+            (str(undone), undone.remaining, undone.k3s_kept), ("CONVERGE_INCOMPLETE", ["k3s.service"], True)
+        )
+        self.assertEqual((self.fake.restarted, converge.STATE.exists()), ([NEW_K3S], True))
+        self.fake.stopped_by_k3s, self.fake.invocation_unknown = set(), False
+        with self.environment():
+            self.assertEqual(
+                converge.rollback(), {"event": "vps_host_converge", "status": "rolled_back", **converge.K3S_KEPT}
+            )
+        self.assertEqual(self.fake.restarted, [NEW_K3S])
+
+        # Unreadable once the pinned binary is in place, before the run noted K3s's invocation: K3s stays on the pin,
+        # and with no invocation noted the rollback restarts it, the pinned build being the only one on disk.
+        self.reset_host()
+        self.pre_ab_host()
+        write = converge.host.write_file
+
+        def written_then_unknown(path, content, **options):
+            write(path, content, **options)
+            if Path(path) == cluster.BINARY:
+                self.fake.invocation_unknown = True
+
+        with (
+            self.environment(),
+            patch.object(converge.host, "write_file", written_then_unknown),
+            self.assertRaises(converge.Undone) as raised,
+        ):
+            converge.converge(self.installed, self.bundle)
+        undone = raised.exception
+        self.assertEqual(
+            (str(undone), undone.remaining, undone.k3s_kept), ("CONVERGE_K3S_INVOCATION_UNKNOWN", [], True)
+        )
+        self.assertEqual((self.fake.k3s, self.fake.restarted), (NEW_K3S, [NEW_K3S]))
+        self.assertEqual(self.kept_marker(), {"k3s": sha(NEW_K3S)})
 
     def test_the_rollback_takes_k3s_s_build_from_its_binary(self):
         # The pinned build's write fails (a full disk): the binary is still the one before, so K3s never changed and
