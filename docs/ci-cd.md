@@ -662,7 +662,8 @@ python3 tools/bazel/ci/merge_ready.py <head>
 Shared files are paths that both the branch (merge base to head) and `main` (merge base to its tip) changed, also when
 Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
 lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
-branch merges after at most one extra run instead of chasing `main`.
+branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
+branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
 
 `main` itself checks the merged tree. A push whose tree no green branch run had (scope `none` in
 [Checked artifacts](#checked-artifacts)) plans its whole cumulative diff from the last green `main` commit, and only what
