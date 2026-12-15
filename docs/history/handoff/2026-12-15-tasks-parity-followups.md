@@ -1,8 +1,9 @@
 # Tasks web and Mac: the follow-ups after the screen-by-screen check
 
 Branch: claude/project-thread-3wxfzh
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: tasks
 
 ## Done
@@ -30,11 +31,13 @@ Area: tasks
 
 ## Left
 
-- Next on this branch after this PR merges: Plan and Focus open the app's task dialog instead of planning-ui's own
-  editor (web), as the Mac already does.
+- Next on this branch after this PR merges (its own handoff file): Plan and Focus open the app's task dialog instead
+  of planning-ui's own editor (web), as the Mac already does.
 
 ## Release and checks
 
 - Migration 0012 runs with the Tasks release (`d1 migrations apply`). Restore point: D1 Time Travel to just before
   that release, or the daily backup (`docs/backup.md`). It only touches Quick tasks with a stage or committed week.
 - Mac build and tests: the macOS runner of `tasks-mac.yml` on this branch.
+- Browser spec `task-details-layout` checks the stage shown with the dialog on a Standalone task, since a Quick task
+  has none.
