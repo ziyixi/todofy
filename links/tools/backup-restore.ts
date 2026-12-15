@@ -21,19 +21,16 @@
  *
  * A download directory holds manifest.json and parts/<key>. `--local --persist-to <dir>` in place of `--remote` works
  * on a local copy. Files are written owner-only and row contents are never printed. Node only, no dependencies;
- * the steps every app's tool takes alike (wrangler, owner-only files, part checks) are tools/backup-restore's.
+ * the steps every app's tool takes alike (wrangler, owner-only files, part checks) are tools/backup-restore's, and
+ * so are `download` and `config`, which the D1 apps' tools share (d1Commands); this file gives them its bucket,
+ * its manifest section and its readBackup.
  */
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
-  bucketOf,
-  bucketThrough,
-  chosenBackup,
+  appDirectory,
+  d1Commands,
   d1Query,
   familyRows,
-  fetchParts,
   MAX_STATEMENT_BYTES,
-  privateDirectory,
   privateText,
   readManifestFile,
   required,
@@ -45,7 +42,7 @@ import {
 
 export { MAX_STATEMENT_BYTES, RestoreError };
 
-const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const APP = appDirectory(import.meta.url);
 const FORMAT = 'links-backup-v1';
 const BUCKET = 'links-backups';
 const NAME = /^[a-z_][a-z0-9_]*$/;
@@ -200,34 +197,14 @@ export function verifyRestore(
   return { ok, lines };
 }
 
-/**
- * The backup's manifest and parts from R2 into `root` (manifest.json and parts/<key>), each object owner-only: the
- * newest one (latest.json) unless `--backup` names a prefix. Every part is then checked against the manifest.
- */
-function download(root: string, args: string[]): string[] {
-  const bucket = bucketThrough(APP, args, bucketOf(args, BUCKET));
-  const backup = chosenBackup(args, root, bucket, undefined, 'backups/2026-10-28T052500Z/');
-  bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
-  const manifest = readManifestFile(root) as { links?: LinksSection };
-  const keys = (manifest.links?.tables ?? []).flatMap((table) => table.parts.map((part) => part.key));
-  fetchParts(bucket, root, backup, keys);
-  const { section } = readBackup(root);
-  return [
-    `backup ${backup}`,
-    ...section.tables.map(
-      (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
-    ),
-  ];
-}
-
 runTool(import.meta.url, {
-  download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
-  config: async (args) => {
-    const out = required(args, 'config', '--out');
-    const [name, id] = [required(args, 'config', '--database-name'), required(args, 'config', '--database-id')];
-    await privateText(APP, out, restoreConfig(name, id));
-    return [`wrote ${out}`];
-  },
+  ...d1Commands({
+    app: APP,
+    bucket: BUCKET,
+    section: 'links',
+    example: 'backups/2026-10-28T052500Z/',
+    read: readBackup,
+  }),
   sql: async (args) => {
     const backup = readBackup(required(args, 'sql', '--in'));
     const { sql, statements, dropped } = restoreSql(backup);
