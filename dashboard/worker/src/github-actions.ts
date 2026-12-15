@@ -24,8 +24,9 @@
  *   (the tick's read in turn lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were
  *   read); and one ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or
  *   reported.
- * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and the reconcile check that Infra auto apply
- *   dispatches with its job token (selfStarted); a run someone dispatches is neither a failure nor a recovery. A workflow
+ * - Which runs count: only those GitHub starts by itself (SELF_EVENTS) and those a workflow dispatches with its job
+ *   token (selfStarted): the reconcile check after Infra auto apply, and a scheduled workflow Deploy dispatches when
+ *   GitHub skipped its schedule; a run someone dispatches is neither a failure nor a recovery. A workflow
  *   whose list entry names one `event` is read for that event's runs only.
  *
  * Pure functions and one fetch: HomeState's tick runs pollActions (state.ts) and the digest reads actionsConditions.
@@ -138,8 +139,9 @@ const CONCLUSIONS: ReadonlySet<string> = new Set([
 const SELF_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_run']);
 /**
  * The account a workflow's own job token acts as. Infra auto apply dispatches the reconcile as a check after an apply
- * that changed something (.github/workflows/infra-auto-apply.yml); no person starts that run, and its result is the
- * evidence that the account converged, so it counts like a run GitHub started.
+ * that changed something (.github/workflows/infra-auto-apply.yml), and Deploy dispatches a scheduled workflow whose
+ * schedule GitHub skipped (`redispatch_hours`, .github/scripts/redispatch.py); no person starts those runs, so they
+ * count like a run GitHub started.
  */
 const JOB_TOKEN_ACTOR = 'github-actions[bot]';
 

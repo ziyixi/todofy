@@ -23,7 +23,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded), retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded), retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -35,7 +35,12 @@ schedule) or by a workflow Home reads that runs after it; Home's bundled copy is
 ([Home design §4.1](../dashboard/docs/design.md#41-github-actions-on-main)). A failed run, a schedule GitHub has not
 started for longer than `overdue_hours` and a disabled workflow each become an item of Home's inbox, which the
 unattended ops rounds and fix runs pick up; GitHub starts scheduled runs on this repository hours late and sometimes
-drops one, so no bound is under a day.
+drops one, so no bound is under a day. A scheduled workflow whose dispatch without inputs does what its schedule does
+also has `redispatch_hours`: once its newest run on `main` that a schedule started, or a workflow's job token
+dispatched, is older than that, Deploy's job `schedules` (`.github/scripts/redispatch.py`, after every CI run on `main`
+and hourly) dispatches it on `main` and logs `REDISPATCH_STARTED`. Home counts that run like a scheduled one, so a
+skipped schedule runs within a few hours of its bound instead of waiting for the next one, and `overdue_hours` remains
+the alarm when even that does not happen (at least six hours after `redispatch_hours`).
 
 | I want to | Use |
 | --- | --- |

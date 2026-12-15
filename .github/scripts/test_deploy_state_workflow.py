@@ -230,6 +230,7 @@ class DeployWorkflow(unittest.TestCase):
                 "kv-store-deploy",
                 "website-deploy",
                 "failed-releases",
+                "schedules",
             },
         )
         # The run fails while a unit waits after a failed release, with nothing but the unit names it is given.
@@ -299,7 +300,7 @@ class DeployWorkflow(unittest.TestCase):
         for key in keys:
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
-            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases"},
+            {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
             units
             | {"observer-access", "services-tunnel-secret", "vps-authorize"}
             | {unit + "-rollout" for unit in vps},

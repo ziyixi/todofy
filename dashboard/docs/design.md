@@ -147,8 +147,9 @@ completed runs until it ends.
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 `actions_<name>_failed` (`name` from the list; warning, source `dashboard`, metrics the conclusion as 1, `run_id`,
 `workflow_id`; `since` the first failure after the last success, which a failed re-run keeps), until a later run
-succeeds. A scheduled workflow whose last run that GitHub started by itself (or, never seen to run, Home's first read of
-it) is older than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflows_overdue` and each one's
+succeeds. A scheduled workflow whose last run that GitHub started by itself (or that Deploy dispatched with its job token after
+GitHub skipped the schedule, [CI/CD](../../docs/ci-cd.md); or, never seen to run, Home's first read of it) is older
+than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflows_overdue` and each one's
 `<name>_hours`; `since` when the first became overdue) until reads find each started again: GitHub starts scheduled runs
 hours late on this repository and drops some, so the bounds are at least a day. Once every workflow's runs were read,
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
