@@ -7,6 +7,7 @@ package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
 py_library(
     name = "drill",
     srcs = [
+        "admission_drill.py",
         "clean_host.py",
         "fake_router.py",
         "fake_storage.py",
@@ -15,6 +16,7 @@ py_library(
         "rows.py",
     ],
     imports = ["."],
+    deps = ["//platform/checks:admission"],
 )
 
 py_library(

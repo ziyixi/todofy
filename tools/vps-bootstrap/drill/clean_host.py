@@ -14,15 +14,21 @@ tunnel). Then:
    then change nothing (pre_ab_host.py);
 6. the connector's A/B upgrade must switch slots on a good build and roll back a failing one.
 
-Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
-that one route (fake_router.py) over HTTPS on the node address the synthetic settings name.
+After the backup round trip, the admission phase (admission_drill.py) checks that the platform namespace's admission
+policy, which the install applied with the foundation and bound with Deny, admitted every workload above and refuses
+the crafted cases.
 
-The drill's copy of the bundle differs in runtime.json only: every CronJob suspended (nothing reports to the real
-Fleet or backs up on a schedule), the backup pod on the host network, so its Storage origin can be the fake on
-127.0.0.1 (the only plain-HTTP origin the backup code accepts), and Newsletter's pod trusting the run's own CA file
-(SSL_CERT_FILE, from a read-only host directory) instead of the public roots. Run it only on a disposable machine: it
-installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a
-new VPS.
+Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
+that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage answers
+over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate from
+the same CA made for the run.
+
+The drill's copy of the bundle differs in runtime.json and foundation.json only: every CronJob suspended (nothing
+reports to the real Fleet or backs up on a schedule), the backup pod's Storage origin the fake on the node address, and
+Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the foundation adds)
+instead of the public roots. Every pod keeps the security settings the admission policy requires. Run it only on a
+disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as
+the installer does on a new VPS.
 
   sudo python3 -E -s clean_host.py --work DIR --bundle DIR
 
@@ -48,6 +54,7 @@ from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import admission_drill
 import fake_router
 import fake_storage
 import pre_ab_host
@@ -55,9 +62,10 @@ import registry
 import rows
 
 REGISTRY_PORT = 5055
-STORAGE_PORT = 8790
-# Newsletter's pod reads the run's CA from this host directory, mounted read-only at CA_MOUNT.
-CA_DIRECTORY = Path("/var/lib/clean-host-drill")
+# The fake Storage's HTTPS port on the node address: the backup code accepts an https origin only without a port.
+STORAGE_PORT = 443
+# Newsletter's and the backup pod read the run's CA from this ConfigMap (in the drill's foundation), at CA_MOUNT.
+CA_CONFIG_MAP = "clean-host-drill-ca"
 CA_MOUNT = "/etc/clean-host-drill"
 CA_VOLUME = "clean-host-drill-ca"
 K3S = Path("/etc/rancher/k3s")
@@ -101,11 +109,14 @@ def log(value: dict) -> None:
     print(json.dumps({"event": "clean_host_drill", **value}, separators=(",", ":")), flush=True)
 
 
-def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
-    """The drill's copy of the bundle: runtime.json changed as the module says, its checksum updated in the manifest."""
+def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> dict:
+    """The drill's copy of the bundle: runtime.json and foundation.json changed as the module says, their checksums
+    updated in the manifest. `ca` is the run's CA certificate (PEM)."""
     shutil.copytree(source, target)
     for path in (target, *target.rglob("*")):
         path.chmod(0o755 if path.is_dir() else 0o644)
+    manifest = json.loads((target / "manifest.json").read_text())
+    require({"runtime.json", "foundation.json"} <= set(manifest["files"]), "BUNDLE_FILES_CHANGED")
     runtime = json.loads((target / "runtime.json").read_text())
     cronjobs = {item["metadata"]["name"]: item for item in runtime["items"] if item["kind"] == "CronJob"}
     require({"platform-backup", "newsletter-daily"} <= set(cronjobs), "BUNDLE_CRONJOBS_CHANGED")
@@ -120,15 +131,23 @@ def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
     require(len(pod["containers"]) == 1, "BUNDLE_BACKUP_POD_CHANGED")
     origins = [item for item in pod["containers"][0]["env"] if item["name"] == "STORAGE_ORIGIN"]
     require(len(origins) == 1 and "value" in origins[0], "BUNDLE_BACKUP_POD_CHANGED")
-    origins[0]["value"] = "http://127.0.0.1:" + str(storage_port)
-    pod["hostNetwork"] = True
-    pod["dnsPolicy"] = "ClusterFirstWithHostNet"
-    trust_drill_ca(newsletter_pod(runtime))
-    text = json.dumps(runtime, indent=2, sort_keys=True) + "\n"
-    (target / "runtime.json").write_text(text)
-    manifest = json.loads((target / "manifest.json").read_text())
-    require("runtime.json" in manifest["files"], "BUNDLE_FILES_CHANGED")
-    manifest["files"]["runtime.json"] = hashlib.sha256(text.encode()).hexdigest()
+    origins[0]["value"] = storage_origin
+    trust_drill_ca(pod, "BUNDLE_BACKUP_POD_CHANGED")
+    trust_drill_ca(newsletter_pod(runtime), "BUNDLE_NEWSLETTER_CHANGED")
+    foundation = json.loads((target / "foundation.json").read_text())
+    namespace = manifest["profile"]["namespace"]
+    foundation["items"].append(
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": CA_CONFIG_MAP, "namespace": namespace},
+            "data": {"ca.pem": ca},
+        }
+    )
+    for name, value in (("runtime.json", runtime), ("foundation.json", foundation)):
+        text = json.dumps(value, indent=2, sort_keys=True) + "\n"
+        (target / name).write_text(text)
+        manifest["files"][name] = hashlib.sha256(text.encode()).hexdigest()
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
 
@@ -143,15 +162,16 @@ def newsletter_pod(runtime: dict) -> dict:
     return pod
 
 
-def trust_drill_ca(pod: dict) -> None:
-    """Newsletter's container trusts the run's CA file only (its Router client reads SSL_CERT_FILE)."""
+def trust_drill_ca(pod: dict, code: str) -> None:
+    """The pod's one container trusts the run's CA file only (its HTTPS clients read SSL_CERT_FILE), from the CA
+    ConfigMap mounted read-only: a volume kind the admission policy allows."""
+    require(len(pod["containers"]) == 1, code)
     container = pod["containers"][0]
-    require(all(item["name"] != "SSL_CERT_FILE" for item in container.get("env", [])), "BUNDLE_NEWSLETTER_CHANGED")
+    require(all(item["name"] != "SSL_CERT_FILE" for item in container.get("env", [])), code)
+    require(all(item["name"] != CA_VOLUME for item in pod.get("volumes", [])), code)
     container.setdefault("env", []).append({"name": "SSL_CERT_FILE", "value": CA_MOUNT + "/ca.pem"})
     container.setdefault("volumeMounts", []).append({"name": CA_VOLUME, "mountPath": CA_MOUNT, "readOnly": True})
-    pod.setdefault("volumes", []).append(
-        {"name": CA_VOLUME, "hostPath": {"path": str(CA_DIRECTORY), "type": "Directory"}}
-    )
+    pod.setdefault("volumes", []).append({"name": CA_VOLUME, "configMap": {"name": CA_CONFIG_MAP}})
 
 
 def router_models(runtime: dict) -> list[str]:
@@ -171,14 +191,11 @@ def router_origin(url: str) -> tuple[str, int]:
     return parts.hostname, parts.port
 
 
-def start_router(work: Path, runtime: dict, settings: dict) -> tuple[fake_router.Router, ThreadingHTTPServer]:
-    """The run's CA and certificate, the CA in Newsletter's host directory, and the Router on every address."""
-    address, port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
-    paths = fake_router.certificates(work / "router", address)
-    CA_DIRECTORY.mkdir(mode=0o755, parents=True, exist_ok=True)
-    CA_DIRECTORY.chmod(0o755)
-    shutil.copyfile(paths["ca"], CA_DIRECTORY / "ca.pem")
-    (CA_DIRECTORY / "ca.pem").chmod(0o644)
+def start_router(
+    paths: dict[str, Path], runtime: dict, settings: dict
+) -> tuple[fake_router.Router, ThreadingHTTPServer]:
+    """The Router on every address with the run's certificate (`paths`, fake_router.certificates)."""
+    _address, port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
     router = fake_router.Router(settings["NEWSLETTER_MODEL_ROUTER_TOKEN"], router_models(runtime))
     # Newsletter's pod reaches the node address, which the installer creates; listening on every address covers it.
     return router, fake_router.serve(router, "0.0.0.0", port, paths["certificate"], paths["key"])
@@ -481,6 +498,7 @@ def diagnostics(namespace: str) -> None:
     """Cluster state and logs after a failure; every value in them is synthetic."""
     commands = [
         [*KUBECTL, "get", "nodes", "-o", "wide"],
+        [*KUBECTL, "get", "validatingadmissionpolicies,validatingadmissionpolicybindings", "-o", "yaml"],
         [*KUBECTL, "get", "pods", "-A", "-o", "wide"],
         [*KUBECTL, "-n", namespace, "get", "events", "--sort-by=.lastTimestamp"],
         [*KUBECTL, "-n", namespace, "describe", "pods"],
@@ -515,13 +533,36 @@ def diagnostics(namespace: str) -> None:
         print("::endgroup::", flush=True)
 
 
+def run_kubectl(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
+    """kubectl for the admission phase: its answer whatever it is (a refusal is an answer there)."""
+    return subprocess.run([*KUBECTL, *args], input=stdin, capture_output=True, timeout=120, check=False)
+
+
+class Phases:
+    """Each phase's seconds since the previous one, for the phase lines and the final line's summary."""
+
+    def __init__(self) -> None:
+        self.started = self.last = time.monotonic()
+        self.seconds: dict[str, int] = {}
+
+    def log(self, name: str, value: dict) -> None:
+        now = time.monotonic()
+        self.seconds[name] = round(now - self.last)
+        self.last = now
+        log({"phase": name, **value, "seconds": self.seconds[name]})
+
+
 def drill(work: Path, source_bundle: Path) -> dict:
     require(os.geteuid() == 0, "ROOT_REQUIRED")
-    started = time.monotonic()
+    phases = Phases()
     expected = json.loads((work / "expected.json").read_text())
     images = json.loads((work / "images.json").read_text())
+    settings = json.loads((work / "credentials.json").read_text())["newsletter_env"]
+    address, _port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
+    # One CA for the run: the Router's and the fake Storage's certificates for the node address.
+    paths = fake_router.certificates(work / "router", address)
     bundle = work / "bundle"
-    manifest = patch_bundle(source_bundle, bundle, STORAGE_PORT)
+    manifest = patch_bundle(source_bundle, bundle, "https://" + address, paths["ca"].read_text())
     references = {service: item["reference"] for service, item in images.items()}
     require(
         {service: manifest["images"].get(service) for service in references} == references,
@@ -535,33 +576,32 @@ def drill(work: Path, source_bundle: Path) -> dict:
     pulls: dict[str, int] = {}
     layouts = registry.Layouts({item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()})
     runtime = json.loads((bundle / "runtime.json").read_text())
-    settings = json.loads(credentials.read_text())["newsletter_env"]
-    router, router_server = start_router(work, runtime, settings)
-    servers = [registry.serve(layouts, REGISTRY_PORT, pulls), fake_storage.serve(storage, STORAGE_PORT), router_server]
+    router, router_server = start_router(paths, runtime, settings)
+    servers = [
+        registry.serve(layouts, REGISTRY_PORT, pulls),
+        fake_storage.serve(storage, STORAGE_PORT, (paths["certificate"], paths["key"])),
+        router_server,
+    ]
     namespace = manifest["profile"]["namespace"]
     try:
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "complete_held", "INSTALL_FAILED")
         require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
         require(router.counts["lists"] >= 1, "NEWSLETTER_DID_NOT_ASK_ITS_ROUTER")
-        log(
-            {
-                "phase": "installed",
-                "restore": "restored",
-                "pulls": pulls,
-                "storage": dict(storage.counts),
-                "router": dict(router.counts),
-            }
+        phases.log(
+            "installed",
+            {"restore": "restored", "pulls": pulls, "storage": dict(storage.counts), "router": dict(router.counts)},
         )
         restored_rows(Path(manifest["profile"]["state_root"]), expected)
-        log({"phase": "restored_rows", "rows": expected["rows"]})
-        round_trip = backup_round_trip(storage, namespace, expected)
-        log({"phase": "backup_round_trip", **round_trip})
+        phases.log("restored_rows", {"rows": expected["rows"]})
+        phases.log("backup_round_trip", backup_round_trip(storage, namespace, expected))
+        image = manifest["images"]["platform"]
+        phases.log("admission", admission_drill.run(run_kubectl, bundle, namespace, image, runtime["items"]))
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
-        log({"phase": "pre_ab_converge", **converge_drill(bundle)})
-        connector_drill = connector_ab_upgrade_drill()
-        log({"phase": "connector_ab_upgrade", **connector_drill})
+        phases.log("reinstall", {"bootstrap": "already_initialized"})
+        phases.log("pre_ab_converge", converge_drill(bundle))
+        phases.log("connector_ab_upgrade", connector_ab_upgrade_drill())
     except BaseException:
         diagnostics(namespace)
         raise
@@ -575,7 +615,8 @@ def drill(work: Path, source_bundle: Path) -> dict:
         "pulls": pulls,
         "storage": dict(storage.counts),
         "router": dict(router.counts),
-        "seconds": round(time.monotonic() - started),
+        "phases": phases.seconds,
+        "seconds": round(time.monotonic() - phases.started),
     }
 
 
@@ -586,7 +627,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         log(drill(args.work, args.bundle))
-    except (DrillError, pre_ab_host.ConvergeDrillError) as error:
+    except (DrillError, pre_ab_host.ConvergeDrillError, admission_drill.AdmissionDrillError) as error:
         log({"status": "failed", "code": str(error)})
         return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
