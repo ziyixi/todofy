@@ -1,7 +1,8 @@
 """A stand-in Tasks API with synthetic data, for looking at the Mac app without the real Worker.
 
 Run it, then start a development build with `TASKS_API_URL=http://127.0.0.1:8799` (and `TASKS_SNAPSHOT_DIR=<dir>` to
-have the app write window pictures there and quit). Writes answer an empty message; nothing is stored.
+have the app write window pictures there and quit). Writes answer an empty message; nothing is stored. Reads that
+depend on the request (a GTD report's days, a date preview) follow it.
 """
 
 from __future__ import annotations
@@ -138,11 +139,13 @@ def outcome(task_id: str, title: str, lane: str, area: str, **fields: Any) -> Ta
 
 
 def plan_tasks() -> list[Task]:
-    """Every task the Plan page reads: the board's outcomes."""
+    """Every task the Plan page reads: the board's outcomes, and the steps Focus queues with the task they serve."""
     return [
+        *steps(),
+        outcome("review", "Draft the quarterly review", "committed", "work", child_count=3, key_result_id="ship"),
         outcome("watercolor", "Learn watercolor basics", "parked", "personal"),
         outcome("shelf", "Refinish the bookshelf", "parked", "personal"),
-        outcome("mac", "Ship the Mac app redesign", "quarterly", "work", deadline="2026-12-31"),
+        outcome("mac", "Ship the Mac app redesign", "quarterly", "work", deadline="2026-12-31", key_result_id="ship"),
         outcome("marathon", "Run a half marathon", "quarterly", "personal"),
         outcome("photos", "Move photo backups to one place", "quarterly", "personal"),
         outcome("annual", "Write the annual review", "monthly", "work", deadline="2026-12-20"),
@@ -388,11 +391,24 @@ def mail_answer(name: str) -> dict[str, Any]:
     return {}
 
 
-def gtd_report() -> dict[str, Any]:
-    """Two weeks of completions and recorded time (GtdReport)."""
+def report_range(query: dict[str, list[str]]) -> list[datetime]:
+    """The days GetGtdReport asks for: start_day to end_day (at most 31), else the Sunday-to-Saturday week of TODAY."""
+    start, end = query.get("start_day", [""])[0], query.get("end_day", [""])[0]
+    if start and end:
+        first, last = (datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=UTC) for day in (start, end))
+    else:
+        today = datetime.strptime(TODAY, "%Y-%m-%d").replace(tzinfo=UTC)
+        first = today - timedelta(days=(today.weekday() + 1) % 7)
+        last = first + timedelta(days=6)
+    return [first + timedelta(days=index) for index in range(min((last - first).days + 1, 31))]
+
+
+def gtd_report(query: dict[str, list[str]]) -> dict[str, Any]:
+    """Completions and recorded time for the asked days (GtdReport); the numbers repeat by weekday."""
     days = []
-    for offset in range(13, -1, -1):
-        day = (datetime(2026, 12, 11, tzinfo=UTC) - timedelta(days=offset)).strftime("%Y-%m-%d")
+    for date in report_range(query):
+        day = date.strftime("%Y-%m-%d")
+        offset = date.weekday()
         work = [5400, 7200, 3600, 0, 0, 6300, 8100][offset % 7]
         personal = [1800, 0, 2700, 3600, 1800, 0, 900][offset % 7]
         days.append(
@@ -416,7 +432,7 @@ def gtd_report() -> dict[str, Any]:
     return {
         "name": "gtdReport",
         "start_day": days[0]["day"],
-        "end_day": TODAY,
+        "end_day": days[-1]["day"],
         "today": TODAY,
         "time_zone": ZONE,
         "task_completion_count": sum(day["task_completion_count"] for day in days),
@@ -517,6 +533,29 @@ def completions() -> dict[str, Any]:
     }
 
 
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def preview_date(body: dict[str, Any]) -> dict[str, Any]:
+    """PreviewDate for a few phrases: today, tomorrow, next week, a weekday, YYYY-MM-DD and "every …"."""
+    text = str(body.get("text", "")).strip().lower()
+    reference = datetime.strptime(str(body.get("reference_date") or TODAY), "%Y-%m-%d").replace(tzinfo=UTC)
+    zone = str(body.get("time_zone") or ZONE)
+    shifts = {"today": 0, "tomorrow": 1, "next week": 7}
+    if text in shifts:
+        day = reference + timedelta(days=shifts[text])
+    elif text in WEEKDAYS:
+        day = reference + timedelta(days=(WEEKDAYS.index(text) - reference.weekday() - 1) % 7 + 1)
+    elif text.startswith("every "):
+        return {"due_date": reference.strftime("%Y-%m-%d"), "due_timezone": zone, "recurrence": text}
+    else:
+        try:
+            day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+        except ValueError:
+            return {}
+    return {"due_date": day.strftime("%Y-%m-%d"), "due_timezone": zone}
+
+
 def every_task() -> dict[str, Task]:
     """Each task by id, for GetTask."""
     found: dict[str, Task] = {}
@@ -526,10 +565,13 @@ def every_task() -> dict[str, Task]:
 
 
 def list_answer(query: dict[str, list[str]]) -> dict[str, Any]:
-    """ListTasks by view, or a task's children."""
+    """ListTasks by view, a task's children, or a key result's supporting tasks."""
     parent = query.get("parent_id", [""])[0]
     if parent:
         return {"tasks": [item for item in steps() if item["parent_id"] == parent]}
+    result = query.get("key_result_id", [""])[0]
+    if result:
+        return {"tasks": [item for item in plan_tasks() if item.get("key_result_id") == result]}
     views = {
         "today": today_tasks,
         "inbox": inbox_tasks,
@@ -555,12 +597,13 @@ def answer(path: str, query: dict[str, list[str]]) -> dict[str, Any]:
         "catalog": catalog,
         "goalCatalog": goals,
         "goalProgress": goal_progress,
-        "gtdReport": gtd_report,
         "focusDays": focus_days,
         "completions": completions,
     }
     if name in reads:
         return reads[name]()
+    if name == "gtdReport":
+        return gtd_report(query)
     if name.startswith("keyResults/"):
         return key_result(name.removeprefix("keyResults/"))
     if name == "tasks":
@@ -586,7 +629,12 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(answer(url.path, parse_qs(url.query, keep_blank_values=True)))
 
     def do_POST(self) -> None:
-        self.reply({})
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if urlparse(self.path).path == "/api/tasks/v1/dates:previewDate":
+            self.reply(preview_date(body))
+        else:
+            self.reply({})
 
     def do_PATCH(self) -> None:
         self.reply({})

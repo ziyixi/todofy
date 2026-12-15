@@ -54,7 +54,7 @@ export function rolledStage(row: Pick<PlanningRow, 'stage' | 'committed_week'>, 
 /** A task's planning fields as Task answers them on `today`, with its flags read once. */
 export interface PlanningView {
   flags: string[];
-  /** The rolled stage, except that a Quick task is never weekly or monthly. */
+  /** The rolled stage, except that a Quick task has none: it is one action of its own, kept in Plan's Quick tray. */
   stage: string;
   /**
    * The Review lane: the stage, or weekly for an unstaged task scheduled, or else with a deadline, before seven days
@@ -85,8 +85,7 @@ export function planningView(row: PlanningRow, today: string): PlanningView {
   const { week, horizon } = planningDay(today);
   const flags = flagsOf(row);
   const has = (flag: string) => flags.includes(flag);
-  let stage = rolledStage(row, week);
-  if ((stage === 'weekly' || stage === 'monthly') && has('quick')) stage = 'none';
+  const stage = has('quick') ? 'none' : rolledStage(row, week);
   const date = row.due_date || row.deadline;
   const dated = Boolean(date) && !['task', 'quick', 'onhold', 'routine'].some(has) && date < horizon;
   const resting = has('active') || has('parked');
@@ -114,9 +113,9 @@ export function checkedFlags(flags: readonly string[]): string[] {
 /**
  * A write's planning columns (apply_plan, apply_lead): `next` holds the written values over `old`, the stored row,
  * and `stageWritten` says whether the write named the stage. A stage it did not name takes the rollover, so the next
- * write of a commitment for an ended week stores it as weekly. Newly setting parked clears the stage and active, and
- * no deadline leaves no lead days. A commitment is for membershipWeek's week, which never moves back; any other stage
- * keeps no week.
+ * write of a commitment for an ended week stores it as weekly. Newly setting parked clears the stage and active, a
+ * Quick task stores no stage (whatever the write names), and no deadline leaves no lead days. A commitment is for
+ * membershipWeek's week, which never moves back; any other stage keeps no week.
  */
 export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, today: string, stageWritten: boolean): T {
   if (!(STAGES as readonly string[]).includes(next.stage)) invalid('Choose a planning stage');
@@ -130,6 +129,7 @@ export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, tod
     stage = 'none';
     flags = flags.filter((flag) => flag !== 'active');
   }
+  if (flags.includes('quick')) stage = 'none';
   let committedWeek = '';
   if (stage === 'committed') {
     const chosen = stageWritten ? membershipWeek(today, week) : '';

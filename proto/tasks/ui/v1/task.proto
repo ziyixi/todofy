@@ -84,7 +84,7 @@ message Task {
   // deep or shallow; empty means no effort preference.
   string effort = 30 [(google.api.field_behavior) = OPTIONAL];
   // Planning stage: none, quarterly, monthly, weekly or committed; empty on create means none. A commitment for a
-  // week that has ended reads as weekly, and a Quick task's weekly or monthly stage reads as none.
+  // week that has ended reads as weekly. A Quick task has none: a write stores none whatever it names.
   string stage = 31 [(google.api.field_behavior) = OPTIONAL];
   // work, personal or unassigned; empty on create means unassigned.
   string area = 32 [(google.api.field_behavior) = OPTIONAL];

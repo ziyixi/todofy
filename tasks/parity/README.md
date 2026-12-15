@@ -28,7 +28,13 @@ the same things and look and behave the same way. Three machine checks keep them
   `python3 tasks/parity/check_ui.py --write-baseline`.
 - **An element only one client can have** (the menu bar, the phone tab bar): `only = "mac"` (or `"web"`) and `why`.
 - **A new source file** goes into a screen's file list, `[only]` (draws nothing the other client has) or `[shared]`
-  (shell, data, helpers) of `ui.toml`; the check fails until it does.
+  (data, models, helpers) of `ui.toml`; the check fails until it does. `[shared]` is not fingerprinted, so it holds
+  only files that draw nothing: a `.css` file, a web file with `className=` or a Mac file with a `View` there fails.
+- **The frame and the controls are screens too.** `shell` is the window around every page (web `App.tsx`,
+  `styles.css`, the dialog frame; Mac `RootView.swift`, `Theme.swift`) and `kit` is the controls every page uses
+  (`packages/ui-kit` on the web, `Views/Kit` on the Mac). A change to a shared control shows on every page, so it
+  goes to both clients like any other screen, or records why with `--screen kit`. Other apps change `packages/ui-kit`
+  too: their change still fails the Tasks check until the Mac follows or the why is recorded.
 - **A shared value** (a size, a time, an order): put it in `fixtures/ui.json`, the web's `src/ui-spec.ts` and the Mac's
   `TasksKit/UiSpec.swift`, and read it from there in both clients' views.
 
@@ -49,3 +55,12 @@ Both clients run against the same synthetic stand-in, `tasks/mac/scripts/preview
 
 Put the pairs next to each other before calling a screen done; anything that differs is either fixed in the same PR
 or listed as a todo element.
+
+The stand-in answers what the request asks where the screen depends on it: a GTD report covers the days asked
+(default: the Sunday-to-Saturday week of its fixed today, 2026-12-11), `dates:previewDate` reads today, tomorrow,
+next week, a weekday, `YYYY-MM-DD` and `every …`, and a key result's supporting tasks are the ones linked to it.
+Plan's tasks include the steps Focus queues, so the Focus card shows the task a step serves.
+
+Playwright in the repository can be newer than the Chromium a container ships (`/opt/pw-browsers/chromium`). Run the
+browser specs there through an uncommitted config that spreads `playwright.config.ts` and sets
+`use.launchOptions.executablePath` to that browser, with `-c <that file>`.

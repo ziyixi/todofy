@@ -92,8 +92,10 @@ class RecallExtensionRelease(unittest.TestCase):
             ),
             [("contents", "write"), ("actions", "read"), ("id-token", "write"), ("attestations", "write")],
         )
+        # In CI; the Deploy workflow's record job commits desired.json (test_deploy_state_workflow.py).
+        ci = (REPO / ".github/workflows/ci.yml").read_text().split("\njobs:\n", 1)[1]
         self.assertEqual(
-            [name for name, other in blocks.items() if "contents: write" in other],
+            [name for name, other in blocks.items() if "contents: write" in other and f"\n  {name}:\n" in "\n" + ci],
             [self.JOB],
         )
         self.assertRegex(effective_ci(), r"\npermissions:\n  contents: read\n")

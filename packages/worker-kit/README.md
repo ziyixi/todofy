@@ -1,8 +1,9 @@
 # @ziyixi/worker-kit
 
-The front door of an owner-app Worker whose owner API is answered by one Durable Object, compiled into each app that
-uses it. It is a library, not a service: each app passes its own reason table, Status response, object, assets and
-extra routes.
+The shared code of an owner-app Worker whose owner API is answered by one Durable Object, compiled into each app that
+uses it: its front door, the Status responses of its own refusals and the metered SQLite store its object's store
+extends. It is a library, not a service: each app passes its own reason table, Status response, object, assets, extra
+routes, schema and request-log columns.
 
 ## What it holds
 
@@ -25,18 +26,43 @@ extra routes.
 `frontDoorError` builds the RpcError of a front-door reason from the app's table; `newRequestId` is the 16-hex request
 ID the apps' service entrypoints use too.
 
+`@ziyixi/worker-kit/status` (`src/status.ts`): `statusResponses(domain, reasons)` returns the app's `localize` (a
+reason's zh-CN LocalizedMessage from its table, which the app also gives its transcoder) and `errorResponse`, the
+google.rpc.Status response of a refusal the Worker writes itself (the front door's, its service entrypoint's):
+ErrorInfo with the API's domain, the request ID and the LocalizedMessage, `no-store` and `nosniff`, the error's own
+headers (Allow, Retry-After), no body for HEAD.
+
+`@ziyixi/worker-kit/store` (`src/store.ts`): `MeteredStore`, the base of the object's `Store`:
+
+- the row meter: every statement through `all`, `one`, `run` and `count` runs to its end and its cursor's rows read and
+  written are counted (`takeMeter`, `addMeter`: the workerd tests' row budgets); a store that also charges the rows
+  elsewhere overrides `counted` (Recall's daily row budget);
+- the `meta` key-value table (`getMeta`, `setMeta`, `deleteMeta`);
+- the newest error codes, newest first and each once, in meta's `recent_errors` (`errors`, `pushError`; 8 kept unless
+  the app says otherwise);
+- the AIP-155 request log, the `requests` table: `request` answers a request ID again for the app's `requestTtlMs`
+  (`rpc`, `resource`, `response`), `putRequest` logs a mutation's answer in its transaction. The column names are the
+  app's (`rpc`, `response` and `at` unless it names others: Recall's are `method`, `answer` and `time_ms`).
+
+Neither entry point loads the front door or edge-auth, so a store or reason table and its tests import only what they
+use.
+
 ## What stays in the app
 
-Its reason table and Status response (domain, localized copy), its API prefix and body limit, which object answers
-the API, its machine routes, retired-API answer and callbacks, and its Access settings (`auth.ts`, edge-auth's
-owner-app preset).
+Its reason table (codes, developer messages, localized copy) and API domain, its API prefix and body limit, which
+object answers the API, its machine routes, retired-API answer and callbacks, and its Access settings (`auth.ts`,
+edge-auth's owner-app preset). In its store: the schema and its migrations (the `meta` and `requests` tables included),
+every other table, the retention (old request rows too), the backup and restore, and any budget the rows are charged
+to.
 
 ## Users
 
-Mailsort, Watch and Recall. Links, Tasks, Home and the service-only Workers answer different route shapes and keep their
-own front doors.
+Mailsort, Watch and Recall, for all three parts (Watch keeps no recent errors). Links, Tasks, Home and the service-only
+Workers answer different route shapes and keep their own front doors; their stores and error answers differ too.
 
 ## Checks
 
 `bazel test //packages/worker-kit:check`: the route order, login mapping, CSRF and body checks, forwarding, the
-development clock and the asset caching with synthetic owner checks, object and assets.
+development clock and the asset caching with synthetic owner checks, object and assets; the Status responses from a
+synthetic reason table; the store's meter, meta, recent errors and request log under both column namings over Node's
+SQLite. The apps' own suites (unit and workerd, row budgets included) cover the same code through their stores.

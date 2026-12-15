@@ -134,6 +134,7 @@ ts_source_library(
         ":ids",
         ":limits",
         ":mask",
+        "//packages/worker-kit:lib",
     ],
 )
 
@@ -260,6 +261,7 @@ ts_source_library(
     name = "reasons",
     srcs = [":reasons.ts"],
     deps = [
+        "//packages/worker-kit:lib",
         "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",

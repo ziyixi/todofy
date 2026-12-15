@@ -911,6 +911,13 @@ final class AppModel {
         editor = EditorRequest(defaults: defaults)
     }
 
+    /// A new task for a key result (Goals' Add task for this goal), its Goal already chosen.
+    func addTask(keyResult id: String, title: String) {
+        var defaults = TaskItem()
+        defaults.keyResultId = id
+        editor = EditorRequest(defaults: defaults, goalTitle: title)
+    }
+
     /// The details of a task: GetTask answers the whole task, planning facts included.
     // feature: task.details
     func openTask(_ id: String, previous: [String] = []) async {

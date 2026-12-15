@@ -74,6 +74,7 @@ ts_source_library(
     name = "reasons",
     srcs = [":reasons.ts"],
     deps = [
+        "//packages/worker-kit:lib",
         "//proto/common/errors/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/ts:rpc-status",
@@ -102,7 +103,10 @@ ts_source_library(
 ts_source_library(
     name = "store",
     srcs = [":store.ts"],
-    deps = [":limits"],
+    deps = [
+        ":limits",
+        "//packages/worker-kit:lib",
+    ],
 )
 
 ts_source_library(
