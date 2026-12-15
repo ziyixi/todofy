@@ -192,7 +192,7 @@ export async function readOpsStatus(
 }
 
 export function unavailableOpsStatus(env: Env, store: SqlStorage, now: number): opsWire.OpsStatus {
-  let current = core.NORMAL_GUARD;
+  let current: core.Guard;
   try {
     current = readGuard(store);
   } catch {

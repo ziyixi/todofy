@@ -32,7 +32,7 @@ import {
 import { DRAIN_MAX, LABELS_MAX, REPLAY_CASES_MAX } from '../../src/limits.ts';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
 import { MAILS, message } from '../fakes/fixtures.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import {
   MINUTE,
   OBJECT_WORKER,

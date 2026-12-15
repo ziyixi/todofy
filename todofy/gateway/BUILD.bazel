@@ -200,6 +200,8 @@ ts_project(
         "//todofy/gateway/src:lib",
         "//todofy/gateway/test:test_support",
         "//todofy/worker/src/core:gateway_error_contract",
+        # The synthetic Access issuer the CPU test imports (tools/worker-test/jwt.mts), as declarations.
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ],
 )
@@ -235,6 +237,7 @@ eslint_test(
         "//todofy/gateway/test:runtime_helpers",
         "//todofy/gateway/test:test_support",
         "//todofy/worker/src/core:gateway_error_contract",
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ],
     sources = ["//todofy/gateway/src:lint_sources"] + ["//todofy/gateway/test:lint_sources"] + glob(

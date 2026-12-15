@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accessClaims, testIssuer, type TestIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { AUDIENCE, ISSUER, PAGE, startHarness, UPSTREAM, type Harness } from './harness.ts';
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', 'contracts', 'newsletter-ui-v1', 'fixtures');

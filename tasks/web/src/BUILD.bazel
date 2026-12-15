@@ -1928,6 +1928,7 @@ proto_vitest_test(
         "//packages/planning-ui:lib",
         ":src__recurrence-controls",
         ":src__start-ahead",
+        ":src__task-planning",
         ":src__undo-plan",
         "//tasks/web:node_modules/vitest",
     ],

@@ -55,3 +55,21 @@ export function planningChanges(
     },
   };
 }
+
+/** Steps, Standalone or Quick (planning-ui's ExecutionMode). */
+export type ExecutionMode = 'steps' | 'standalone' | 'quick';
+/**
+ * The draft after details choose an execution mode: Quick clears the stage, since a Quick action goes straight to a day
+ * and is never planned by stage; leaving Quick brings back the stage the task was saved with (`base`), unless it was
+ * saved as Quick. The Mac app's PlanningDraft.choose does the same (tasks/parity/fixtures/execution.json).
+ */
+export function chooseExecution(
+  draft: PlanningDraft,
+  mode: ExecutionMode,
+  base: Pick<PlanningDraft, 'stage' | 'quick'>,
+): PlanningDraft {
+  const next = { ...draft, singleAction: mode !== 'steps', quick: mode === 'quick' };
+  if (mode === 'quick') return { ...next, stage: 'none' };
+  if (next.stage === 'none' && !base.quick) return { ...next, stage: base.stage };
+  return next;
+}

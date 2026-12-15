@@ -50,6 +50,7 @@ export async function opsCall<T>(operation: () => Promise<T>, codes: readonly st
   try {
     return await operation();
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- only the code crosses the binding; the cause may hold SQL or URLs
     throw new Error(error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable');
   }
 }

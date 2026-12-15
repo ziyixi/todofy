@@ -36,8 +36,9 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
   TOKEN_EXPIRY_WARNING_DAYS (names the variable, never the date); a token without an expiry passes.
 
 Values come from --var-file (a tfvars file written by local_tfvars.py, or JSON) or from the INFRA_TFVARS
-environment variable (the GitHub secret, JSON). `values-json --var-file F | gh secret set INFRA_TFVARS ...`
-turns a local values file into that secret without showing it (it refuses to write to a terminal). Errors are fixed
+environment variable (the GitHub secret, JSON). `values-json --var-file F | python3 tools/github-secrets/put.py set
+INFRA_TFVARS` turns a local values file into that secret's 1Password item, which the Secrets sync copies to GitHub,
+without showing it (it refuses to write to a terminal). Errors are fixed
 messages; an apply failure adds only its gated/redacted managed addresses, HTTP status and bounded API numeric codes
 from the private JSON UI log. Other failed tofu steps retain sanitised "Error:" headlines (no quoted strings, ids or
 long tokens).
@@ -1832,10 +1833,13 @@ def read_secret_file(path: Path) -> str:
 
 
 def command_values_json(args: argparse.Namespace, out: TextIO | None = None) -> int:
-    """The values as one line of JSON on stdout, for `| gh secret set INFRA_TFVARS`. Refuses a terminal."""
+    """The values as one line of JSON on stdout, for `| tools/github-secrets/put.py set INFRA_TFVARS`. Refuses a
+    terminal."""
     out = out or sys.stdout
     if out.isatty():
-        raise Refused("refusing to print values to a terminal; pipe into `gh secret set INFRA_TFVARS --env production`")
+        raise Refused(
+            "refusing to print values to a terminal; pipe into `tools/github-secrets/put.py set INFRA_TFVARS`"
+        )
     values = read_values_argument(args.var_file, {})
     out.write(json.dumps(values, separators=(",", ":")) + "\n")
     return EXIT_OK

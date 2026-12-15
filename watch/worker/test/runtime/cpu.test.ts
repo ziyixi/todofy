@@ -47,7 +47,7 @@ import {
   WATCH_PAGE,
   WATCHES_MAX,
 } from '../../src/limits.ts';
-import { accessClaims, testIssuer } from '../jwt.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { HOUR, OBJECT_WORKER, op, PUBLIC_HOST, startHarness, SYNTHETIC_BINDINGS, T0, type Harness } from './harness.ts';
 
 /** Workers Free's CPU per Durable Object invocation (an alarm, a request). */

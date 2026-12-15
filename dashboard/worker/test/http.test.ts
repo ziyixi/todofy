@@ -25,7 +25,7 @@ import { handlers, REASONS } from '../src/api.ts';
 import { API_DOMAIN } from '../src/http.ts';
 import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
-import { accessClaims, testIssuer, type TestIssuer } from './jwt.ts';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../tools/worker-test/jwt.mts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
 
 const ISSUER = 'https://synthetic.cloudflareaccess.com';

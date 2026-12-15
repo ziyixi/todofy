@@ -75,6 +75,15 @@ public enum PlanLogic {
         }
     }
 
+    /// The card a task sits under (outcomeForTask): the innermost stage task along its branch that no outer task of
+    /// the same stage covers, else its parent, else itself.
+    public static func outcome(of task: TaskItem, _ byId: [String: TaskItem]) -> TaskItem {
+        let parents = Array(ancestors(task, byId).reversed())
+        let found = candidates([task] + parents)
+        let index = found.indices.first { index in !found[(index + 1)...].contains { lane($0) == lane(found[index]) } }
+        return index.map { found[$0] } ?? parents.first ?? task
+    }
+
     /// A lane's saved order first (Start: unsaved first), then the rest (inLaneOrder).
     public static func inLaneOrder(_ lane: String, _ tasks: [TaskItem], _ stored: [String]) -> [TaskItem] {
         let positions = Dictionary(stored.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })

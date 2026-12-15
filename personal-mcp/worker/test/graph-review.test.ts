@@ -63,6 +63,10 @@ const PAGE = {
     in_graph_problems: { object: 1 },
     held_judged: { vague_object: { supported: 0, judged: 2 } },
     in_graph: { supported: 40, judged: 45 },
+    breaker_agreement: { judged: 10, agreed: 7, weekly_only_supported: 2, review_only_supported: 1 },
+    recall_by_reader: {
+      'x4.4': { event_derived: 40, event_verified: 22, structure_derived: 30, structure_verified: 25 },
+    },
   },
   dropped: { passes: 12, kept: 40, reasons: { quote_missing: 3 } },
   graph: { nodes: 18493, edges: 12176, active_edges: 2201 },
@@ -82,6 +86,8 @@ const PAGE = {
     in_graph_problems: {},
     held_judged: {},
     in_graph: { supported: 1, judged: 1 },
+    breaker_agreement: { judged: 1, agreed: 1, weekly_only_supported: 0, review_only_supported: 0 },
+    recall_by_reader: {},
   },
 };
 
@@ -166,6 +172,7 @@ it('lists the open packs and reads one a page at a time through the contract', a
       review: { supported: 1, judged: 1 },
       by_reader: { 'x4.3': { supported: 1, judged: 1 } },
       in_graph: { supported: 1, judged: 1 },
+      breaker_agreement: { judged: 1, agreed: 1 },
     },
     measurement: {
       by_grade: { B_OFFICIAL: { supported: 20, judged: 21 } },
@@ -174,6 +181,11 @@ it('lists the open packs and reads one a page at a time through the contract', a
       in_graph_problems: { object: 1 },
       held_judged: { vague_object: { supported: 0, judged: 2 } },
       in_graph: { supported: 40, judged: 45 },
+      // How far the weekly judge and the review agree on the breaker's held candidates, and each reading's recall.
+      breaker_agreement: { judged: 10, agreed: 7, weekly_only_supported: 2, review_only_supported: 1 },
+      recall_by_reader: {
+        'x4.4': { event_derived: 40, event_verified: 22, structure_derived: 30, structure_verified: 25 },
+      },
     },
   });
   expect(client.seen).toEqual([
