@@ -17,6 +17,9 @@ Archived: 2026-12-15
 - The public lane scripts' ancestry checks (`private_source._contains`, `private_lane.on_main`,
   `private_revision._on_history`) read the same second page through `private_source.COMPARE_STATUS_PAGE`; their 4 MB
   reader would have failed the same way after a larger gap.
+- The private release workflow now prints `PRIVATE_CAUSE=PRIVATE_RELEASE_FAILED` (the entry point's code for any
+  failure without a reviewed code, as this one was) and `private_release_failed_bazel_query`; codes that name a
+  private app or component still stay in the runner file.
 
 ## Evidence
 
@@ -26,3 +29,4 @@ Archived: 2026-12-15
   this merges is the live check.
 - `test_private_source`, `test_private_lane`, `test_private_revision` and `test_private_catalog` require the second
   page (149 pass; 139 fail against the old calls); Ruff and the mypy ledger show no new findings.
+- `test_private_release_workflow` exposes both new codes and still hides any other private code or extra text.
