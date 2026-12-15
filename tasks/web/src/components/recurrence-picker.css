@@ -1,10 +1,96 @@
+/* The date panel's time and repeat, open under the month as on the Mac: a heading row each (icon, name, value),
+   their controls indented under it. */
+.schedule-extra {
+  border-top: 1px solid var(--pc-line);
+}
+.schedule-section {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.schedule-section + .schedule-section {
+  border-top: 1px solid var(--pc-line);
+}
+.schedule-section[data-off] {
+  opacity: 0.5;
+}
+.schedule-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  color: var(--muted);
+}
+.schedule-section-head > svg {
+  flex: 0 0 16px;
+}
+.schedule-section-title {
+  flex: 1;
+  color: var(--pc-fg);
+  font-size: 13px;
+}
+.schedule-section-value {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-section-value[data-none] {
+  color: var(--subtle);
+}
+.schedule-section-head > .pc-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+/* The shared times and Other share the row evenly. */
+.schedule-time-chips > .pc-seg {
+  display: flex;
+  width: 100%;
+}
+.schedule-time-chips .pc-seg-option {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-time-other {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.schedule-time-other .pc-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.schedule-zone {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--subtle);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.schedule-clear-time {
+  justify-self: start;
+  font-size: 12px;
+}
 .repeat-controls {
   display: grid;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
-.repeat-controls > label,
+.repeat-details {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 24px;
+  font-size: 12px;
+}
+.repeat-details > label,
 .repeat-row {
   display: flex;
   align-items: center;
@@ -12,7 +98,7 @@
   font-size: 12px;
 }
 .repeat-row .pc-select {
-  flex: 1;
+  flex: 0 1 160px;
   min-width: 0;
 }
 .repeat-interval input {
@@ -22,15 +108,10 @@
   border: 1px solid var(--line);
   border-radius: 5px;
 }
-.repeat-controls .repeat-anchor .pc-check {
-  font-size: 11px;
+.repeat-anchor .pc-toggle {
+  font-size: 12px;
 }
-.repeat-row > span,
-.repeat-controls > label > span {
+.repeat-details > label > span {
   flex-shrink: 0;
-}
-.repeat-row > span:first-child,
-.repeat-controls > label > span:first-child {
-  min-width: 40px;
   color: var(--muted);
 }

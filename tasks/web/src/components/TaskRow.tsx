@@ -2,11 +2,10 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Re
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { CalendarDays, Check, ChevronRight, Circle, GripVertical, MoreHorizontal } from 'lucide-react';
-import { Checkbox } from '@ziyixi/ui-kit';
+import { Checkbox, Dialog as KitDialog } from '@ziyixi/ui-kit';
 import { type Catalog, type Task, describeError } from '../api';
 import { TaskMetadata } from './TaskMetadata';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
-import { Dialog } from './Dialog';
 import { DeleteChoice } from './DeleteChoice';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
@@ -216,22 +215,22 @@ function RowMenu({
   );
 }
 
-/** Asks before deleting the task and its subtasks; the footer's buttons carry the confirmation's keys. */
+// ui: task.menu/confirm
+/**
+ * Asks before deleting the task and its subtasks, as the Mac does: a small glass card with the question and the task
+ * in its body, then Cancel and Delete; the buttons carry the confirmation's keys.
+ */
 function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType<typeof useTaskDeletion> }) {
   const { deleting, deleteError, confirmButton, onKeyDown, cancel, remove } = deletion;
   return (
     // ui: task.menu/delete
-    <Dialog title={task.kind === 'step' ? 'Delete step?' : 'Delete task?'} onClose={cancel} className="catalog-dialog">
-      <p className="task-delete-copy">
-        “{task.title}”{task.kind === 'step' ? ' will be deleted.' : ' and its subtasks will be deleted.'}
-      </p>
-      {deleteError && (
-        <p role="alert" className="error-message">
-          {deleteError}
-        </p>
-      )}
-      <footer className="dialog-footer">
-        <span className="spacer" />
+    <KitDialog
+      open
+      variant="confirm"
+      hideClose
+      title={task.kind === 'step' ? 'Delete step?' : 'Delete task?'}
+      onClose={cancel}
+      footer={
         <DeleteChoice
           keep="Cancel"
           remove={task.kind === 'step' ? 'Delete step' : 'Delete task'}
@@ -243,8 +242,17 @@ function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType
           onKeep={cancel}
           onRemove={() => void remove()}
         />
-      </footer>
-    </Dialog>
+      }
+    >
+      <p className="task-delete-copy">
+        “{task.title}”{task.kind === 'step' ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+      </p>
+      {deleteError && (
+        <p role="alert" className="error-message">
+          {deleteError}
+        </p>
+      )}
+    </KitDialog>
   );
 }
 

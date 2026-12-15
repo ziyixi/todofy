@@ -202,14 +202,14 @@ title = "The month grid with its month switcher"
 [[screen.element]]
 id = "time"
 title = "Time under the month: the shared times (fixtures/ui.json datePanel.times) and Other"
-todo = "web"
-why = "the web panel keeps the time under a separate choice"
 
 [[screen.element]]
 id = "repeat"
 title = "Repeat open under the time: every N days, weeks, months or years, the weekdays, from completion"
-todo = "web"
-why = "the web panel folds repeat into Custom repeat at the bottom"
+
+[[screen.element]]
+id = "field"
+title = "The date field: the date (and time) in its tone, its repeat rule after it, Add date or Add deadline when empty"
 
 [[screen]]
 id = "task.menu"
@@ -248,8 +248,6 @@ title = "Delete asks Delete task? and quotes the task's title"
 [[screen.element]]
 id = "confirm"
 title = "A confirmation is a small glass card: the bold question and the message in its body, then Cancel and the action"
-todo = "web"
-why = "the web confirmation is a dialog with a title bar and a close button"
 
 [[screen]]
 id = "catalog"

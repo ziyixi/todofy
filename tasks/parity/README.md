@@ -15,8 +15,10 @@ the same things and look and behave the same way. Three machine checks keep them
 
 - **Change a screen in both clients in the same PR**, then record it: `python3 tasks/parity/check_ui.py --write-lock`.
 - **A change that belongs to one client** (a phone gesture, a Mac window detail): record why, and the lock keeps the
-  note: `python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'`. "The other client will
-  follow later" is not a reason: add a todo element instead.
+  note: `python3 tasks/parity/check_ui.py --write-lock --screen <id> --why '<reason>'`. Repeat `--screen` for
+  screens that share a reason; screens with different reasons take one call each (the run fails until every
+  one-sided screen has its reason). "The other client will follow later" is not a reason: add a todo element
+  instead. A client catching up with a todo it had is a reason ("web catches up with the Mac: …").
 - **A new element** (a field, a badge, a line of text): add `[[screen.element]]` with `id` and `title` under its
   screen in `ui.toml`, and a `ui: <screen>/<element>` comment beside the code that draws it in each client. In TSX
   use `// ui: …` above a function or `{/* ui: … */}` in markup; in CSS `/* ui: … */`; in Swift `// ui: …`.

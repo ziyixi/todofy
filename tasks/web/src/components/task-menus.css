@@ -109,8 +109,8 @@
   pointer-events: none;
 }
 .task-delete-copy {
-  padding: 18px 20px;
-  line-height: 1.6;
+  margin: 0;
+  color: var(--muted);
   font-size: 13px;
 }
 @media (hover: none) {

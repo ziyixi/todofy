@@ -276,12 +276,12 @@ def check(
         elif not moved and "one_sided" in lock.get(sid, {}):
             entry["one_sided"] = lock[sid]["one_sided"]
         record[sid] = entry
-    if refused:
-        return refused
     lines = [f"  {json.dumps(sid)}: {json.dumps(record[sid], ensure_ascii=False)}" for sid in sorted(record)]
     # A blank line between screens, so two branches that change different screens merge without a conflict.
     (root / LOCK).write_text("{\n" + ",\n\n".join(lines) + "\n}\n", encoding="utf-8")
-    return []
+    # A one-sided screen that was not named keeps its old entry, so screens with different reasons are recorded one
+    # call at a time; the run still fails until each has its reason.
+    return refused
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -27,6 +27,7 @@ struct DateField: View {
         Button {
             open()
         } label: {
+            // ui: date.panel/field
             HStack(spacing: 6) {
                 if date.isEmpty {
                     Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.tick)

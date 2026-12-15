@@ -1,6 +1,4 @@
 [
-  "date.panel/repeat:web",
-  "date.panel/time:web",
   "focus/hero:web",
   "focus/mini-timer:web",
   "goals/results:web",
@@ -12,6 +10,5 @@
   "plan/bets:web",
   "plan/cards:web",
   "plan/toolbar:web",
-  "plan/week.committed:web",
-  "task.menu/confirm:web"
+  "plan/week.committed:web"
 ]

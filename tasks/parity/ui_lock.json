@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "c5b4418046fa8754", "mac": "cb0544a4b0ecfeec"},
 
-  "date.panel": {"web": "2699203caf126316", "mac": "086e5a8078f95359"},
+  "date.panel": {"web": "21f1fbcd4a31bc2f", "mac": "c80b10c555553ec9"},
 
   "focus": {"web": "8b4bb64f938ae540", "mac": "49255c83449f880b"},
 
@@ -9,7 +9,7 @@
 
   "gtd": {"web": "d9a5093f0709bbd4", "mac": "536ad2a2a1be09b9"},
 
-  "lists": {"web": "89667ca1d7dcf2b3", "mac": "3de151bae52bf2fe"},
+  "lists": {"web": "dc8a17e1d603173c", "mac": "3de151bae52bf2fe", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"},
 
   "mail": {"web": "3cdf94fe2dcb4660", "mac": "3699b6cf04684fed"},
 
@@ -17,7 +17,7 @@
 
   "settings": {"web": "9bb42b4fe1f562a1", "mac": "04688ce762f99700"},
 
-  "task.details": {"web": "d065530ca06c6674", "mac": "022f10d6758a7a6b", "one_sided": "web: web Execution chips keep the kit default 24px height (touch/WCAG target size); the Mac draws them small"},
+  "task.details": {"web": "b446ea08d1421ab7", "mac": "022f10d6758a7a6b", "one_sided": "web: the date panel styles moved out of the shared picker CSS into the date panel; the date field shows its repeat rule (date.panel/field)"},
 
-  "task.menu": {"web": "66ab06bbb17d3e96", "mac": "010389f09ed5ba46"}
+  "task.menu": {"web": "ec891a00242df8da", "mac": "010389f09ed5ba46", "one_sided": "web: web catches up with the Mac: the delete confirmation is the glass confirm card (task.menu/confirm)"}
 }

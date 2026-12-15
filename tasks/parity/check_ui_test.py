@@ -29,6 +29,12 @@ title = "Captions"
 todo = "web"
 why = "not yet"
 
+[[screen]]
+id = "list"
+title = "List"
+web = ["tasks/web/src/List.tsx"]
+mac = ["tasks/mac/Sources/TasksApp/List.swift"]
+
 [only]
 web = []
 mac = []
@@ -45,6 +51,8 @@ class CheckUiTest(unittest.TestCase):
         self.write("tasks/parity/ui.toml", MANIFEST)
         self.write("tasks/web/src/Menu.tsx", "// ui: menu/items\nexport const menu = 1;\n")
         self.write("tasks/web/src/App.tsx", "export const app = 1;\n")
+        self.write("tasks/web/src/List.tsx", "export const list = 1;\n")
+        self.write("tasks/mac/Sources/TasksApp/List.swift", "let list = 1\n")
         self.write("tasks/mac/Sources/TasksApp/Menu.swift", "// ui: menu/items\n// ui: menu/captions\nlet menu = 1\n")
         self.assertEqual(self.check(baseline=True), [])
         self.assertEqual(self.check(write=True), [])
@@ -73,6 +81,18 @@ class CheckUiTest(unittest.TestCase):
         self.assertEqual(self.check(write=True, screens_named=["menu"], why="a web-only hover"), [])
         lock = json.loads((self.root / check_ui.LOCK).read_text(encoding="utf-8"))
         self.assertEqual(lock["menu"]["one_sided"], "web: a web-only hover")
+        self.assertEqual(self.check(), [])
+
+    def test_one_sided_screens_with_different_reasons_are_recorded_one_at_a_time(self) -> None:
+        self.write("tasks/web/src/Menu.tsx", "// ui: menu/items\nexport const menu = 2;\n")
+        self.write("tasks/mac/Sources/TasksApp/List.swift", "let list = 2\n")
+        left = self.check(write=True, screens_named=["menu"], why="a web-only hover")
+        self.assertEqual(len(left), 1)
+        self.assertIn("list: the Mac side changed", left[0])
+        self.assertEqual(self.check(write=True, screens_named=["list"], why="a Mac-only shortcut hint"), [])
+        lock = json.loads((self.root / check_ui.LOCK).read_text(encoding="utf-8"))
+        self.assertEqual(lock["menu"]["one_sided"], "web: a web-only hover")
+        self.assertEqual(lock["list"]["one_sided"], "mac: a Mac-only shortcut hint")
         self.assertEqual(self.check(), [])
 
     def test_both_clients_changed_are_recorded_together(self) -> None:

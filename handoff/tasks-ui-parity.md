@@ -13,7 +13,7 @@ Area: tasks
   - `tasks/parity/ui_lock.json` keeps each side's fingerprint (whitespace folded). One client's side changed alone
     fails until the other follows, or `check_ui.py --write-lock --screen <id> --why '…'` records why.
   - Each screen lists its elements (66 now); both clients mark the code with `ui: <screen>/<element>`. Elements the
-    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 15 left.
+    web does not draw yet are todos in `ui_todo_baseline.json` (ledger, only shrinks): 35 found by the audit, 12 left.
   - `tasks/parity/fixtures/ui.json`: notice times, dialog sizes, task menu order, details rows, date panel times,
     date tones, 24-hour clock, estimate labels (1h 30m). Web `src/ui-spec.ts` + `ui-spec.test.ts`; Mac `TasksKit/UiSpec.swift` +
     `UiSpecTests`. The Mac's notice timer, details dialog size, row and date panel colours and time presets read it.
@@ -31,6 +31,12 @@ Area: tasks
   there are any (the Mac lists them too now); a new task in the same two-column dialog. The kit gained a plain
   `Select` and a plain, coloured `Segmented` (packages/ui-kit). `TaskDialog.test.tsx` checks the side column and
   planning rows against `fixtures/ui.json`.
+- Third batch, the date panel: time and repeat are open under the month as on the Mac. Time has the shared times
+  (`fixtures/ui.json` datePanel.times) and Other (the time field and zone), the chosen time on its heading line and
+  Clear time; Repeat has its frequency on the heading line and the details indented (Day N, full month names, Count
+  from completion as a switch); both are off until there is a date. The date field shows the repeat rule after the
+  date and reads Add date / Add deadline when empty (new element `date.panel/field`).
+- The delete confirmation is the kit's glass confirm card (no title bar or close button), as on the Mac.
 - Browser specs for the second batch: the whole suite (176) was run locally against the built app; the assertions
   that described the old details (child counts `0/0`, Priority select, Start ahead always shown, Dependents always
   shown, compact quick add, Routine beside Execution) now describe the new ones. Two more failures came from PR 706
@@ -40,8 +46,8 @@ Area: tasks
 ## To do
 
 - Merge after PR 706 (same area; this branch is based on it). Then the Mac release through the Tasks Mac workflow.
-- Later batches, each lowering `ui_todo_baseline.json`: date panel time and repeat (date.panel); the confirmation
-  card (task.menu); Plan and Focus, the small timer (plan, focus); Goals, Mail, GTD.
+- Later batches, each lowering `ui_todo_baseline.json`: Plan and Focus, the small timer (plan, focus); Goals, Mail,
+  GTD.
 
 ## Checks before merge
 
