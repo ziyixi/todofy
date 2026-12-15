@@ -1,0 +1,15 @@
+{
+  "alg": "RS256",
+  "d": "TftMYweNkFc-nqALnWs9d0w0jaR5zgZ9VLwhHniXQ4TS5fTWA7RKFYX4qR91vLoS1tqiEuRe0O9ifu6qgWfWG5UoLe639i-SzxiRm9xFnG8GvEyMLBUYTpRWEAugPYR3tuJDx2cFHg4O10ElfMRFw8m2IvcoiRkCWsV6mpLgJSi_XRd90kEeVxikrDN9dBW7wDrnbYkYF-gwdRr5Ekyl5KUsGdV79PvofLVlbz6Ezk8lUgKmcwGqhS_I6gb4xVPpeMEeM1LqgGePR3TrFlDS09mFHXky3898QgnhIsjxjSnSmwQN0A_CT2c4g7Ob31f1LrKsut_yVHOb-k4qCXuLYQ",
+  "dp": "ey2BuRNhiQs9Y4usofGN4y20Sn90kgY7DOVbLpcOXfIP4NmuZQm6JsaHJMLNKSdFfUitwqojCwwLf_mOUriSdvbGByEddfBDE2QlZCRIlr6pp4gPYM1N-klKc0btuAMwJCkGxDpRXNjR0uZPCsbh1ClEHmMtXNZo-nlc143GpNc",
+  "dq": "6z1PcGwelp7pIph5fsE3hGM_weOYTyMjFU873GP9Dn3L-W7ezmJkiRsJLxjYmEq3bk5zUa8WWqdpMUHWDqhlsZNGDpiszcYjJhjnqLKuoeyaI2F28oyWLR8u3x-eNjKl_qmwJT2bs8d5YPy9jZqR9AW-egVmeH0Seuu0IpUB5A0",
+  "e": "AQAB",
+  "kid": "test-only-1",
+  "kty": "RSA",
+  "n": "6I60lnVt90vA4kGKXIbiHWAIgIZIuCbmgLdI6CmhdRj1CSE5CkcsYXrmXIqoQuj59Aq6Wzen5tEqAp94IEWb83UAIRIOCTh8fWIj1mlTItCaFggc_X-hu18EblwT3QOyCW99RS52aedcamz_UsaHmIzWHimypzSZz9FHqmt7kuOr33-FPYYAhsdziLkiWwl-uCzAx1M8yWyhm1taGmzW1e2xPRt2A1HDDt2CTxYSdidROYdOj7uWcK2ud59ElprCXoOK7_cH8Ujwgw3uHQoDdt5fF2pbmeL-AA5JNdkuBdvesczpk9OxmfXNRBMIUVuaAYoT0Qtv9XWzbfTWki1nQQ",
+  "p": "8j3YrExwlujbkhhiP7Mt84GNMASKYMxgyRXHYkLi2tSafYzH36zn95X5OBXU17YugreDhGG6JlNmLWiDyww3Ns39mj0bRW9Lt9CP_fweWfryx-l_u-HJCleIkNxi9zn985w_7Fe1gnqT769DN6uYgHcqAn-3uoXhDHR7v1ade-8",
+  "q": "9cQNmtrqiXx6JEtu6OeQbrhc78_rLougq4qSCEaO1AKv63niMpe-Kd5_Ds5RHkUZGiqxlqvoTgTt4ABKgSHdjFlSsk0UQoQD7127IsmlkWLNAxurnyXyq5pJG6NutUfd68X62oTt-dOBdXN-dn7zCo1b7V-3pMvdhhoQwfcv388",
+  "qi": "q5-gYXfzkJ7huRY3YvonCaIKYiWvkFnB1qp2ML5BU1rR9oeLR_seMyVWwxD6S8zYK_bACUuz0WMYAl5Pu-B4rHIm_SZ3HVeMP-_JVcUFbXoDhv826y2bg5w0pP4g6hsJCANfTiEor5f_c14WZwciQ3Xu2s7t2SF1oKfP5p8nfEs",
+  "test_only": "Synthetic key for the host-converge-v1 contract fixtures. No production or drill policy trusts it: GitHub's key set never holds it.",
+  "use": "sig"
+}

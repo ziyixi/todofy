@@ -1,0 +1,183 @@
+{
+  "description": "Each intent's exact bytes (a JSON string here) and the strict decoder's answer: '' accepts, with the audience the token must carry.",
+  "cases": [
+    {
+      "name": "canonical",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "",
+      "audience": "host-converge-v1:8937928283a4fa2d1819a3ff0a867779cf56fdb0b3809702e6d194e9cbcfcd1f"
+    },
+    {
+      "name": "trailing_newline",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}\n",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "space_after_colon",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\": 1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "leading_space",
+      "intent": " {\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "unsorted_keys",
+      "intent": "{\"schema_version\":1,\"epoch\":1,\"repository_id\":\"123456789\",\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\",\"sequence\":4242,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"bundle_bytes\":1048576}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "missing_key",
+      "intent": "{\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "extra_key",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"note\":\"x\",\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "uppercase_key",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"Epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "duplicate_key",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "float",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1.0,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "exponent",
+      "intent": "{\"bundle_bytes\":1.048576e6,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "negative",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":-4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "zero_epoch",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":0,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "zero_sequence",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":0,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "leading_zero",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":04242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "string_sequence",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":\"4242\",\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "boolean_value",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":true,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "null_value",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":null}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "schema_version_2",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":2,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "repository_id_integer",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":123456789,\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "repository_id_leading_zero",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"0123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "repository_id_too_long",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"111111111111111111111\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "source_sha_uppercase",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45AFE59FFDC2AD5213CF9B4F8EC85AE93B1ABD6B\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "source_sha_short",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "bundle_sha256_uppercase",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077C43EC977C9374337C90530E9F33327503A07FED9EA9E4040B41B7C164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "bundle_bytes_zero",
+      "intent": "{\"bundle_bytes\":0,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "bundle_bytes_over_cap",
+      "intent": "{\"bundle_bytes\":134217729,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "bundle_bytes_at_cap",
+      "intent": "{\"bundle_bytes\":134217728,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "",
+      "audience": "host-converge-v1:46acc3fc722d6b17f32f9a7d67811b248fa789ab261ccd2a6dfc6081191ae2e1"
+    },
+    {
+      "name": "sequence_max_safe_integer",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":9007199254740991,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "",
+      "audience": "host-converge-v1:19f686423deb40a1d87a561186a81d8f7b4cd0e303865206405f755a623ab1f0"
+    },
+    {
+      "name": "sequence_over_safe_integer",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":9007199254740992,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "escaped_string",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"\\u00345afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "byte_order_mark",
+      "intent": "\ufeff{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "array",
+      "intent": "[{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}]",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "trailing_object",
+      "intent": "{\"bundle_bytes\":1048576,\"bundle_sha256\":\"1077c43ec977c9374337c90530e9f33327503a07fed9ea9e4040b41b7c164121\",\"epoch\":1,\"repository_id\":\"123456789\",\"schema_version\":1,\"sequence\":4242,\"source_sha\":\"45afe59ffdc2ad5213cf9b4f8ec85ae93b1abd6b\"}{}",
+      "want": "INTENT_INVALID"
+    },
+    {
+      "name": "empty",
+      "intent": "",
+      "want": "INTENT_INVALID"
+    }
+  ]
+}

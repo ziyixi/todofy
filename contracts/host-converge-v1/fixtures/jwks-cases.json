@@ -1,0 +1,143 @@
+{
+  "description": "Key sets as GitHub's endpoint might answer, built from test-only-jwks.json: 'body' replaces it outright; otherwise 'edit' changes its first key (set: fields to set, drop: fields to remove, truncate_n_bytes: keep only that many leading bytes of the modulus, append_n: append that text to n), 'append' adds keys after it, 'append_distinct' adds that many copies of the first key with kid extra-<index>, 'repeat' repeats the first key that many times in all, and 'pad_to' adds spaces after the JSON to that many bytes. The answer is the lookup of 'kid': '' finds a usable key, INTENT_KEY_UNKNOWN finds none usable (a key that is not RSA, not RS256, not for signing, not 2048 to 4096 bits or not exponent 65537 is skipped), INTENT_KEYS_UNAVAILABLE refuses the whole set.",
+  "cases": [
+    {
+      "name": "test_key",
+      "kid": "test-only-1",
+      "want": ""
+    },
+    {
+      "name": "unknown_kid",
+      "kid": "test-only-2",
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "other_key_types_ignored",
+      "kid": "test-only-1",
+      "append": [
+        {
+          "kty": "EC",
+          "crv": "P-256",
+          "kid": "ec-1",
+          "x": "AAAA",
+          "y": "AAAA"
+        }
+      ],
+      "want": ""
+    },
+    {
+      "name": "no_alg",
+      "kid": "test-only-1",
+      "edit": {
+        "drop": [
+          "alg"
+        ]
+      },
+      "want": ""
+    },
+    {
+      "name": "no_use",
+      "kid": "test-only-1",
+      "edit": {
+        "drop": [
+          "use"
+        ]
+      },
+      "want": ""
+    },
+    {
+      "name": "alg_rs384",
+      "kid": "test-only-1",
+      "edit": {
+        "set": {
+          "alg": "RS384"
+        }
+      },
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "use_enc",
+      "kid": "test-only-1",
+      "edit": {
+        "set": {
+          "use": "enc"
+        }
+      },
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "exponent_3",
+      "kid": "test-only-1",
+      "edit": {
+        "set": {
+          "e": "Aw"
+        }
+      },
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "modulus_1024_bits",
+      "kid": "test-only-1",
+      "edit": {
+        "truncate_n_bytes": 128
+      },
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "modulus_padded_base64",
+      "kid": "test-only-1",
+      "edit": {
+        "append_n": "="
+      },
+      "want": "INTENT_KEY_UNKNOWN"
+    },
+    {
+      "name": "duplicate_kid",
+      "kid": "test-only-1",
+      "repeat": 2,
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "thirty_three_keys",
+      "kid": "test-only-1",
+      "append_distinct": 32,
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "over_64_kib",
+      "kid": "test-only-1",
+      "pad_to": 65537,
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "at_64_kib",
+      "kid": "test-only-1",
+      "pad_to": 65536,
+      "want": ""
+    },
+    {
+      "name": "not_json",
+      "kid": "test-only-1",
+      "body": "<html>",
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "keys_missing",
+      "kid": "test-only-1",
+      "body": "{}",
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "keys_not_list",
+      "kid": "test-only-1",
+      "body": "{\"keys\":{}}",
+      "want": "INTENT_KEYS_UNAVAILABLE"
+    },
+    {
+      "name": "keys_empty",
+      "kid": "test-only-1",
+      "body": "{\"keys\":[]}",
+      "want": "INTENT_KEY_UNKNOWN"
+    }
+  ]
+}
