@@ -1,9 +1,12 @@
-"""The CI workflow's per-Worker release jobs, generated from the catalog: one `<unit>-deploy` job per Worker release
-unit, after the units its Workers bind.
+"""The per-Worker release jobs, generated from the catalog: one `<unit>-deploy` job per Worker release unit, after the
+units its Workers bind. The Deploy workflow releases the controlled units from desired.json (every unit but
+CI_RELEASED: tools/deploy-state/README.md#desired-state); CI still releases the ones in CI_RELEASED itself.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (regions `worker-deploy-outputs`, the Changes
-job's outputs, `worker-artifact-uploads`, the artifact job's upload of each Worker archive, `worker-deploys`, the jobs,
-and `home-deploy`, Home's job) and the list of Workers the reconcile compares
+job's outputs, `worker-artifact-uploads`, the artifact job's upload of each Worker archive, and `worker-deploys`, the
+jobs of the units CI releases), into `.github/workflows/deploy.yml` (regions `controlled-outputs`, the record job's
+outputs, `controlled-deploys`, the controlled units' jobs, and `home-deploy`, Home's job) and the list of Workers the
+reconcile compares
 into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`), and
 Home's secrets into the Private lane's redeploy of it (`.github/workflows/private-deploy.yml`, region
 `home-deploy-secrets`). A release unit's job waits for the release of every other unit whose Worker one of its Workers
@@ -39,8 +42,8 @@ from rebuild_order import edges, plan
 
 # Release units whose job is not the plain Worker release: why each stays outside the generated regions.
 HAND_KEPT = {
-    "dashboard": "Home binds every app: its own job (home_region) releases after all of them and holds for a pending "
-    "private release",
+    "dashboard": "Home binds every app: its own job (home_region) releases after all of them and leaves Home to the "
+    "private lane while its private source is pending",
     "model-router": "waits for the Codex gateway's VPS release, which no binding names",
     "newsletter-console": "waits for the VPS release (its engine), which no binding names",
     "website": "a static site published by the website repository's workflow",
@@ -48,6 +51,11 @@ HAND_KEPT = {
 HOME = "dashboard"
 CANARY = "ui"
 WEBSITE = "website"
+# The units CI still releases itself (tools/deploy-state/desired.py RELEASED_BY_CI names them with the VPS workloads):
+# the canary, which every Worker waits for; Fleet and Model Router, which the VPS release waits for; Newsletter console,
+# which waits for it; and the static website. None of them waits for a unit the Deploy workflow releases (split), so
+# a CI run on main is green only once they have; the Deploy workflow then releases the rest from green commits.
+CI_RELEASED = ("ui", "fleet", "model-router", "newsletter-console", "website")
 
 
 def units(catalog: Catalog) -> list[str]:
@@ -102,6 +110,23 @@ def reaches(graph: dict[str, set[str]], start: str, goal: str) -> bool:
     return False
 
 
+def controlled_units(catalog: Catalog) -> list[str]:
+    """The units the Deploy workflow releases: every unit CI does not release itself."""
+    return [unit for unit in units(catalog) if unit not in CI_RELEASED]
+
+
+def split(catalog: Catalog) -> dict[str, list[str]]:
+    """predecessors, refusing a unit CI releases that waits for one the Deploy workflow releases (CI could not wait)."""
+    after = predecessors(catalog)
+    for unit in CI_RELEASED:
+        late = [other for other in after.get(unit, []) if other not in CI_RELEASED]
+        if late:
+            raise CatalogError(
+                f"CI releases {unit}, which waits for {', '.join(late)} that the Deploy workflow releases"
+            )
+    return after
+
+
 def released_units(catalog: Catalog) -> list[str]:
     """The units the shared Worker release recipe publishes (worker-release.yml): all but the static website."""
     return [unit for unit in units(catalog) if unit != WEBSITE]
@@ -141,12 +166,16 @@ def output_name(unit: str) -> str:
     return unit.replace("-", "_") + "_deploy"
 
 
+def ci_generated(catalog: Catalog) -> list[str]:
+    """The units with a generated job in CI."""
+    return [unit for unit in units(catalog) if unit in CI_RELEASED and unit not in HAND_KEPT]
+
+
 def outputs_region(catalog: Catalog) -> str:
-    """The Changes job's output for each generated unit."""
+    """The Changes job's output for each unit with a generated job in CI."""
     return "\n".join(
         f"      {output_name(unit)}: ${{{{ steps.releases.outputs.{output_name(unit)} }}}}"
-        for unit in sorted(units(catalog))
-        if unit not in HAND_KEPT
+        for unit in sorted(ci_generated(catalog))
     )
 
 
@@ -182,31 +211,45 @@ def job(catalog: Catalog, unit: str, after: list[str]) -> str:
 
 
 def jobs_region(catalog: Catalog) -> str:
-    after = predecessors(catalog)
-    return "\n\n".join(job(catalog, unit, after[unit]) for unit in units(catalog) if unit not in HAND_KEPT)
+    after = split(catalog)
+    return "\n\n".join(job(catalog, unit, after[unit]) for unit in ci_generated(catalog))
 
 
-def home_region(catalog: Catalog) -> str:
-    """Home's job: after every unit it binds (each that releases in this run must succeed first), and held while a
-    private release is pending on a push (the private lane releases Home then)."""
-    after = predecessors(catalog)[HOME]
-    needs = ", ".join(["changes", "gate", "worker-recipe-check", *(f"{other}-deploy" for other in after)])
+def plan_key(unit: str) -> str:
+    """A controlled unit's prefix among the Deploy record job's outputs (desired.release_plan)."""
+    return unit.replace("-", "_")
+
+
+def controlled_outputs_region(catalog: Catalog) -> str:
+    """The Deploy record job's outputs: per controlled unit whether it releases, from which commit and which run's
+    Worker archive (desired.py release_plan)."""
+    return "\n".join(
+        f"      {plan_key(unit)}_{field}: ${{{{ steps.record.outputs.{plan_key(unit)}_{field} }}}}"
+        for unit in sorted(controlled_units(catalog))
+        for field in ("deploy", "source", "run")
+    )
+
+
+def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extra: tuple[str, ...] = ()) -> str:
+    """A controlled unit's Deploy job: after each controlled unit it binds that releases in this run, forward only
+    from the desired commit, whose CI on main must have succeeded."""
+    waits = [other for other in after if other not in CI_RELEASED]
+    needs = ", ".join(["record", *(f"{other}-deploy" for other in waits)])
+    key = plan_key(unit)
     conditions = [
         "!cancelled()",
-        "needs.changes.result == 'success'",
-        "needs.gate.result == 'success'",
-        "(needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')",
+        "needs.record.result == 'success'",
         *(
-            f"(needs.{other}-deploy.result == 'success' || needs.changes.outputs.{output_name(other)} != 'true')"
-            for other in after
+            f"(needs.{other}-deploy.result == 'success' || needs.record.outputs.{plan_key(other)}_deploy != 'true')"
+            for other in waits
         ),
         "github.ref == 'refs/heads/main'",
-        f"needs.changes.outputs.{output_name(HOME)} == 'true'",
-        "!(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}",
+        f"needs.record.outputs.{key}_deploy == 'true'",
+        *extra,
     ]
-    condition = "${{ " + "\n      && ".join(conditions)
-    return f"""  {HOME}-deploy:
-    name: Dashboard deploy
+    condition = "${{ " + "\n      && ".join(conditions) + " }}"
+    return f"""  {unit}-deploy:
+    name: {name}
     needs: [{needs}]
     if: >-
       {condition}
@@ -214,24 +257,48 @@ def home_region(catalog: Catalog) -> str:
 {PERMISSIONS}
     uses: ./.github/workflows/worker-release.yml
     with:
-      app: {HOME}
-      source_sha: ${{{{ github.sha }}}}
-      artifact_run_id: ${{{{ needs.changes.outputs.artifact_run_id || github.run_id }}}}
-{secrets_block(catalog, HOME)}"""
+      app: {unit}
+      source_sha: ${{{{ needs.record.outputs.{key}_source }}}}
+      artifact_run_id: ${{{{ needs.record.outputs.{key}_run }}}}
+      forward_only: true
+      require_ci_success: true
+{secrets_block(catalog, unit)}"""
+
+
+def controlled_jobs_region(catalog: Catalog) -> str:
+    after = split(catalog)
+    return "\n\n".join(
+        deploy_job(catalog, unit, after[unit], name=f"{unit} deploy")
+        for unit in controlled_units(catalog)
+        if unit != HOME
+    )
+
+
+def home_region(catalog: Catalog) -> str:
+    """Home's Deploy job: after every controlled unit it binds (each that releases in this run must succeed first),
+    and only once its source's private commit is released (the private lane releases Home before then)."""
+    return deploy_job(
+        catalog,
+        HOME,
+        split(catalog)[HOME],
+        name="Dashboard deploy",
+        extra=("needs.record.outputs.dashboard_private_pending == 'false'",),
+    )
 
 
 def release_table_region(catalog: Catalog) -> str:
     """docs/ci-cd.md's table of the Worker release units: each one's CI job, the units it waits for and its action."""
     after = predecessors(catalog)
     standard = set(standard_units(catalog))
-    rows = ["| Release unit | CI job | Waits for | Release action |", "| --- | --- | --- | --- |"]
+    rows = ["| Release unit | Job | Waits for | Release action |", "| --- | --- | --- | --- |"]
     for unit in units(catalog):
+        workflow = "CI" if unit in CI_RELEASED else "Deploy"
         if unit == HOME:
-            job = f"`{unit}-deploy`, generated; held while a private release is pending"
+            job = f"Deploy `{unit}-deploy`, generated; left to the private lane while its private source is pending"
         elif unit in HAND_KEPT:
-            job = f"hand-written: {HAND_KEPT[unit]}"
+            job = f"{workflow}, hand-written: {HAND_KEPT[unit]}"
         else:
-            job = f"`{unit}-deploy`, generated"
+            job = f"{workflow} `{unit}-deploy`, generated"
         waits = ", ".join(f"`{other}`" for other in after[unit]) or "—"
         if unit == WEBSITE:
             action = "— (its own workflow)"

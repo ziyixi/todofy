@@ -368,6 +368,16 @@ title = "Tasks of a key result"
 rpcs = ["ListTasks"]
 
 [[feature]]
+id = "goals.related-tasks.add"
+title = "Add a task for a key result, and a step to a supporting task, from Goals"
+rpcs = ["CreateTask"]
+
+[[feature]]
+id = "goals.related-tasks.complete"
+title = "Complete or reopen a supporting task and its steps from Goals"
+rpcs = ["CompleteTask", "ReopenTask"]
+
+[[feature]]
 id = "gtd.report"
 title = "GTD overview, completion and time"
 rpcs = ["GetGtdReport"]

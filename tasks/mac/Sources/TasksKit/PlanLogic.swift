@@ -16,6 +16,11 @@ public enum PlanLogic {
         return task.planningFlags.contains(flag) || (flag == "task" && task.planningFlags.contains("quick"))
     }
 
+    /// takesSteps: a Standalone or Quick task is one action of its own, so neither Plan's Next steps nor the details
+    /// offer Add step for it; subtasks stay (tasks/parity/fixtures/execution.json takesSteps).
+    public static func takesSteps(flags: [String]) -> Bool { !flags.contains("task") && !flags.contains("quick") }
+    public static func takesSteps(_ task: TaskItem) -> Bool { takesSteps(flags: task.planningFlags) }
+
     public static func isParked(_ task: TaskItem) -> Bool { has(task, "parked") }
     public static func waits(_ task: TaskItem) -> Bool { has(task, "waiting") || has(task, "blocked") }
     public static func isSchedulable(_ task: TaskItem) -> Bool { task.kind == "step" || has(task, "task") }

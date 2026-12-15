@@ -758,6 +758,7 @@ js_library(
         ":src__components__TaskDrag",
         ":src__dates",
         ":src__task-order",
+        ":src__task-planning",
         ":src__useDeleteConfirmation",
         ":src__useLatestRead",
         "//tasks/web:node_modules/lucide-react",
@@ -1062,6 +1063,8 @@ js_library(
     srcs = [":components/GoalRelatedTasks.tsx"],
     deps = [
         ":src__api",
+        ":src__task-planning",
+        ":src__ui-spec",
         ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",

@@ -3,23 +3,23 @@
   "window_tokens": 70,
   "lines": {
     "source": {
-      "dashboard": 162,
+      "dashboard": 160,
       "fleet": 86,
-      "links": 120,
-      "mail-hero": 74,
-      "mailsort": 190,
+      "links": 111,
+      "mail-hero": 69,
+      "mailsort": 177,
       "model-router": 63,
       "newsletter-console": 71,
       "packages/backup-kit": 9,
       "packages/owner-client": 6,
       "packages/worker-kit": 4,
-      "personal-mcp": 58,
+      "personal-mcp": 43,
       "proto": 20,
       "recall": 90,
       "storage": 47,
-      "tasks": 107,
+      "tasks": 95,
       "todofy": 79,
-      "watch": 207
+      "watch": 190
     },
     "test": {
       "dashboard": 286,

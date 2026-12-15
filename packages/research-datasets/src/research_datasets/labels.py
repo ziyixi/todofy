@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import clocks
+from .cells import object_cells
 from .constants import (
     DEFAULT_TERMINAL_POLICY,
     EXIT_TYPES,
@@ -145,7 +146,7 @@ def _cumulative(flags: np.ndarray) -> np.ndarray:
 def _day_keys(values: Any) -> np.ndarray:
     series = pd.Series(values)
     if pd.api.types.is_datetime64_any_dtype(series.dtype):
-        return series.dt.strftime("%Y-%m-%d").to_numpy(dtype=object)
+        return object_cells(series.dt.strftime("%Y-%m-%d"))
     codes, uniques = pd.factorize(series.astype(object))
     keys = np.array([clocks.day(value).isoformat() for value in uniques] + [""])
     return keys[codes].astype(object)

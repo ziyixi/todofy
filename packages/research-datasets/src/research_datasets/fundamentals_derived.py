@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import asof, clocks
+from .cells import object_cells
 from .concepts import (
     ALL_CONCEPTS,
     BARE_TAG_TO_CONCEPT,
@@ -294,7 +295,7 @@ def normalize_facts(
     zones = source_timezones or {}
     public_ns_arr, declared_invalid_arr = clocks.public_clocks(work, zones)
     observed_ns_arr = (
-        clocks.instants(work["observed_at"].to_numpy(dtype=object))
+        clocks.instants(object_cells(work["observed_at"]))
         if "observed_at" in work.columns
         else np.full(len(work), clocks.NAT, dtype=np.int64)
     )
@@ -2630,7 +2631,7 @@ def _format_state_frame(
     steps_attr = {cik: [[int(ns), bool(flag)] for ns, flag in seq] for cik, seq in (annual_only_steps or {}).items()}
     if not rows:
         empty = pd.DataFrame(columns=list(STATE_COLUMNS))
-        empty["available_at"] = pd.to_datetime(empty["available_at"], utc=True)
+        empty["available_at"] = pd.to_datetime(empty["available_at"], utc=True).dt.as_unit("ns")
         empty["value"] = empty["value"].astype("float64")
         for col in ("cik", "view", "status", "basis", "tag", "currency"):
             empty[col] = empty[col].astype("category")
@@ -2730,7 +2731,7 @@ def _load_cached_states(parquet_path: Path, meta_path: Path) -> pd.DataFrame | N
             index=frame.index,
             dtype=object,
         )
-    frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True)
+    frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True).dt.as_unit("ns")
     frame["value"] = frame["value"].astype("float64")
     frame["status"] = pd.Categorical(frame["status"], categories=list(FUNDAMENTAL_STATUSES))
     for col in ("cik", "view", "basis", "tag", "currency"):
@@ -3033,8 +3034,8 @@ def _fiscal_quarter_ledger(
     out_columns = list(FISCAL_QUARTER_COLUMNS) + (["revisions"] if record_revisions else [])
     if not ledger_rows:
         empty = pd.DataFrame(columns=out_columns)
-        empty["available_at_first"] = pd.to_datetime(empty["available_at_first"], utc=True)
-        empty["available_at_latest"] = pd.to_datetime(empty["available_at_latest"], utc=True)
+        empty["available_at_first"] = pd.to_datetime(empty["available_at_first"], utc=True).dt.as_unit("ns")
+        empty["available_at_latest"] = pd.to_datetime(empty["available_at_latest"], utc=True).dt.as_unit("ns")
         for col in ("value_first", "prior_year_value_first", "value_latest"):
             empty[col] = empty[col].astype("float64")
         empty["fiscal_quarter"] = empty["fiscal_quarter"].astype("int64")
@@ -3085,7 +3086,7 @@ def _evaluate_check_diagnostics(
     by_cik: dict[str, list[tuple[int, int, str, str, date | None, date | None, int]]] = {}
     if not checks_df.empty and "cik" in checks_df.columns:
         checked_ns_arr = (
-            clocks.instants(checks_df["checked_at"].to_numpy(dtype=object))
+            clocks.instants(object_cells(checks_df["checked_at"]))
             if "checked_at" in checks_df.columns
             else np.zeros(len(checks_df), dtype=np.int64)
         )
@@ -3230,7 +3231,7 @@ def derived_fundamentals(
     )
     annual_steps_map: Mapping[str, Sequence[Sequence[Any]]] = states.attrs.get("annual_only_steps", {})
 
-    decision_ns = clocks.instants(samples["decision_at"].to_numpy(dtype=object))
+    decision_ns = clocks.instants(object_cells(samples["decision_at"]))
     valid_decision = decision_ns != clocks.NAT
     check_diags = _evaluate_check_diagnostics(
         version_or_material,
@@ -3368,7 +3369,7 @@ def derived_fundamentals(
                 None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
                 for i, v in enumerate(joined["period_end"].tolist())
             ]
-            avail_series = pd.to_datetime(joined["available_at"], utc=True)
+            avail_series = pd.to_datetime(joined["available_at"], utc=True).dt.as_unit("ns")
             if cleared:
                 avail_series = avail_series.copy()
                 avail_series.iloc[list(cleared)] = pd.NaT

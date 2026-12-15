@@ -13,7 +13,8 @@ test('details show Execution immediately and keep their controls fixed as childr
     stage: 'committed',
     area: 'work',
     lead_days: 14,
-    planning_flags: ['task', 'quick', 'waiting', 'routine'],
+    // Standalone, not Quick: a Quick task carries no planning stage.
+    planning_flags: ['task', 'waiting', 'routine'],
   });
   for (let index = 0; index < 12; index++)
     await createResource(request, 'tasks', {
@@ -42,7 +43,7 @@ test('details show Execution immediately and keep their controls fixed as childr
     exact: true,
   });
   const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
-  await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
+  await expect(execution.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
   await expect(routine).toBeChecked();
   await expect(selectValue(dialog, 'Planning stage')).toHaveText('Committed');
   const before = await dialog.boundingBox();

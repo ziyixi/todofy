@@ -384,11 +384,13 @@ and order, and its one page entry: its `apps` or `hidden` entry with a `url`, or
 the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps` entrypoint), and every owner page's
 Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)),
 so every app's switcher lists the same apps. Home's binding to each `ops_v1` entry's Ops
-entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
-Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
-`worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release
-unit's job waits for the units it binds, and Home's job (region `home-deploy`) waits for every unit it binds; the other
-jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
+entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). The plain
+Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)):
+the units CI still releases in [`ci.yml`](../.github/workflows/ci.yml) (regions `worker-deploys` and
+`worker-deploy-outputs`), every other one in [`deploy.yml`](../.github/workflows/deploy.yml) (regions
+`controlled-deploys` and `controlled-outputs`, [desired state](../tools/deploy-state/README.md#desired-state)). Each
+release unit's job waits for the units it binds, and Home's job (`deploy.yml` region `home-deploy`) waits for every
+controlled unit it binds; the other jobs `ci_jobs.HAND_KEPT` names stay hand-written in `ci.yml`. The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
