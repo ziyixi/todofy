@@ -327,12 +327,16 @@ jobs:
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      # One entry per group: shards of a family (workerd-1..3, browser-1..2) run at once, and a key they shared took
+      # only the first shard's save ("Unable to reserve cache" for the others) and then hit for the rest of the week.
+      # A shard missing its own entry starts from the newest entry of its family.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: action-cache
         with:
           path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
+          key: bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-${{ matrix.group }}
           restore-keys: |
+            bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-
             bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
             bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
