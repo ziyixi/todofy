@@ -327,7 +327,7 @@ Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier 
 app, the watch app, Tasks, Mailsort and Recall use it; an adapter whose values differ (Mail Hero, Todofy, Personal MCP,
 the Newsletter console's default key cache) keeps its own policy, and every adapter keeps its own error mapping
 (Mailsort, Watch and Recall map failures through the shared owner-app front door, `packages/worker-kit`, into their
-own reason tables).
+own reason tables, and answer them with its Status response built from those tables).
 
 ### 5.5 Bounds and edge cases
 
