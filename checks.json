@@ -6,15 +6,15 @@
       "fleet": "skipped",
       "kv-store": "skipped",
       "model-router": "skipped",
-      "newsletter-console": "skipped",
-      "platform": "skipped",
+      "newsletter-console": "success",
+      "platform": "success",
       "ui": "success",
       "website": "skipped"
     },
     "event": "push",
-    "finished_at": "2026-12-15T08:04:30Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/49489844096",
-    "source": "766d5a7a0347ebc26357eca603444e2fc4330756"
+    "finished_at": "2026-12-15T08:31:55Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/49493438743",
+    "source": "7c16000bc6cdd1c29c777bfdfb900ae678c0d44c"
   },
   "ci_pending": {
     "run": "https://github.com/ziyixi/todofy/actions/runs/49496246960",
