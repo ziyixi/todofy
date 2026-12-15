@@ -26,6 +26,11 @@ Updated: 2026-12-15
   Storage, Links, Todofy gateway, Home x3, Newsletter console, Mail Hero x4) uses it. `run.py` reads the group's build
   events and prints `TEST_BOUND` / `TEST_BOUND_NEAR` (from 90%) for executed tests and `TEST_NEAR_TIMEOUT` for an
   attempt at 90% of its Bazel timeout; the weekly CI health runbook reads those lines. No bound changed.
+- A newer branch push no longer waits behind its older run's gate: branch runs get a concurrency group per commit,
+  and the new run's `Cancel superseded runs` job (actions: write only, no checkout) force-cancels the branch's older
+  unfinished push runs, always() jobs included, best effort and needed by nothing. `CI gate` keeps `always()`, so a
+  cancelled gate is never skipped (which branch protection would count as passing). On 12-15 an older run's gate
+  waited 7 minutes for a runner while the next run stayed pending.
 - Private flakes: fixed in the private repository (details in its own handoff archive); this branch pins that commit,
   which also carries the private main's earlier unpinned commits.
 

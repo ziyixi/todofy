@@ -266,6 +266,84 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
 
+    def test_a_newer_branch_push_never_waits_for_an_older_run_and_cancels_it(self):
+        """Main keeps one group; a branch run's group is its commit, so a run cancelled by its group, whose always()
+        gate waits for a runner, never holds up the next push. The next push's supersede job force-cancels the
+        branch's older unfinished push runs (their gates end cancelled, not skipped) without running repository code,
+        and nothing ever waits for it or fails because of it."""
+        group = self.workflow["concurrency"]["group"]
+        cancel = self.workflow["concurrency"]["cancel-in-progress"]
+        main = {"github.ref": "refs/heads/main", "github.sha": "a" * 40}
+        branch = {"github.ref": "refs/heads/claude/x", "github.sha": "b" * 40}
+        self.assertEqual(evaluate(group, main, strict=True), "ci-refs/heads/main")
+        self.assertEqual(evaluate(group, branch, strict=True), "ci-refs/heads/claude/x-" + "b" * 40)
+        self.assertIs(evaluate(cancel, main, strict=True), False)
+        self.assertIs(evaluate(cancel, branch, strict=True), True)
+
+        job = self.jobs["supersede"]
+        self.assertEqual(job["permissions"], {"actions": "write"})
+        self.assertNotIn("uses", json.dumps(job["steps"]))
+        for event, ref, runs in (
+            ("push", "refs/heads/claude/x", True),
+            ("push", "refs/heads/main", False),
+            ("workflow_dispatch", "refs/heads/claude/x", False),
+        ):
+            context = {"github.event_name": event, "github.ref": ref}
+            self.assertIs(evaluate(job["if"], context, strict=True), runs, (event, ref))
+        self.assertFalse([name for name, other in self.jobs.items() if "supersede" in other.get("needs", [])])
+
+        (step,) = job["steps"]
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "gh"
+            calls = Path(directory) / "calls"
+            fake.write_text(
+                "#!/bin/bash\n"
+                f'echo "$*" >> {calls}\n'
+                'case "$*" in\n'
+                '  *"/workflows/ci.yml/runs"*) [ -n "$FAIL_LIST" ] && exit 1; printf "11\\n12\\n" ;;\n'
+                '  *"/runs/12/force-cancel"*) exit 1 ;;\n'
+                "esac\n"
+            )
+            fake.chmod(0o755)
+
+            def supersede(**extra):
+                calls.write_text("")
+                environment = {
+                    **os.environ,
+                    "PATH": f"{directory}:{os.environ['PATH']}",
+                    "GITHUB_REPOSITORY": "owner/repo",
+                    "RUNNER_TEMP": directory,
+                    "BRANCH": "claude/x",
+                    "RUN_NUMBER": "40",
+                    **extra,
+                }
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return result, calls.read_text().splitlines()
+
+            result, made = supersede()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("-f branch=claude/x -f event=push -F per_page=100", made[0])
+            self.assertIn('select(.status != "completed" and .run_number < 40)', made[0])
+            self.assertEqual(
+                made[1:],
+                [
+                    "api -X POST repos/owner/repo/actions/runs/11/force-cancel --silent",
+                    "api -X POST repos/owner/repo/actions/runs/12/force-cancel --silent",
+                ],
+            )
+            self.assertIn("Cancelled the superseded run 11", result.stdout)
+            self.assertIn("The run 12 was not cancelled", result.stdout)
+            result, made = supersede(FAIL_LIST="1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(made), 1)
+            self.assertIn("::warning::", result.stdout)
+
     def run_gate(self, **overrides):
         environment = {
             **os.environ,

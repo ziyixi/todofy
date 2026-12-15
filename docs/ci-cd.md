@@ -510,6 +510,12 @@ Git identities enter terminal outputs; libraries and ordinary tests remain unsta
 The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
 required producer does not pass.
 
+`main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
+superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
+cancelled through its concurrency group keeps its always() gate until a runner takes it, which with the account's 20
+concurrent jobs busy held the next push's run pending for minutes; a force-cancelled gate ends `cancelled`, never
+skipped or green.
+
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
 and decides how much of it main reuses:

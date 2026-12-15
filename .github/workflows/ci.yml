@@ -23,8 +23,12 @@ on:
 permissions:
   contents: read
 
+# Main queues its runs in order. A branch run's group is its own commit: a run cancelled by its group keeps its
+# always() jobs (the gate) until a runner takes them, and with the account's 20 jobs busy a newer push waited minutes
+# behind its older run's gate. The newer run's supersede job force-cancels the branch's older runs instead (always()
+# jobs included, so they take no runner), and they never hold it up. Their gates end cancelled, never green.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.ref == 'refs/heads/main' && 'ci-refs/heads/main' || format('ci-{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -32,6 +36,34 @@ env:
   WRANGLER_SEND_METRICS: 'false'
 
 jobs:
+  supersede:
+    name: Cancel superseded runs
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # force-cancels this branch's older CI runs; the job checks out and runs no repository code
+    steps:
+      - name: Cancel this branch's older unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        # Best effort: a run that finished meanwhile refuses the cancel, and a failed lookup leaves the older runs to
+        # finish. Neither fails this run, whose conclusion main's reuse reads.
+        run: |
+          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch="$BRANCH" -f event=push -F per_page=100 \
+            --jq ".workflow_runs[] | select(.status != \"completed\" and .run_number < $RUN_NUMBER) | .id" \
+            > "$RUNNER_TEMP/superseded" || echo "::warning::The branch's older runs could not be listed"
+          while read -r run; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/force-cancel" --silent; then
+              echo "Cancelled the superseded run $run"
+            else
+              echo "The run $run was not cancelled (it may have finished)"
+            fi
+          done < "$RUNNER_TEMP/superseded"
+
   changes:
     name: Changes
     runs-on: ubuntu-24.04
