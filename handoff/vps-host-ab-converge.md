@@ -1,4 +1,4 @@
-# 生产主机跑一次宿主组件收敛；之前不批准 VPS host binaries 组
+# 生产主机跑一次宿主组件收敛；之前不批准 VPS host binaries 组和 K3s 条目
 
 Branch: none
 Status: follow-up
@@ -18,9 +18,9 @@ Check: owner: dispatch one platform release after the converge merges, then run 
 ## 不要批准的东西
 
 在下面的收敛跑完之前，每周依赖运行不得在 Dependency Dashboard 上批准 Renovate 的 "VPS host binaries" 组
-（`platform/versions.json` 里的 host `cloudflared`、`k3s`，以及不装到任何地方的 `kubectl`）。一旦合并，observer
-镜像带上新的 pin，主机组件比 pin 旧，Fleet 报 `host_component_outdated`；在主机跑过第一次收敛之前，这条提醒没有已验证的
-办法消掉。
+（`platform/versions.json` 里的 host `cloudflared`，以及不装到任何地方的 `kubectl`），也不得批准组外单列的 K3s 条目
+（`k3s-io/k3s`，每个小版本一条）。一旦合并，observer 镜像带上新的 pin，主机组件比 pin 旧，Fleet 报
+`host_component_outdated`；在主机跑过第一次收敛之前，这条提醒没有已验证的办法消掉。
 [依赖升级](../docs/dependency-upgrades.md) 那一行写着同样的暂停。这是先后顺序，不是时间窗口。
 
 ## 剩下的步骤
@@ -38,10 +38,12 @@ job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vp
    gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
    ```
 
-2. 找到这次运行的 ID 与完整 SHA：
+2. 找到这次运行的 ID 与完整 SHA。`gh workflow run` 在 GitHub 登记运行之前就返回，所以等几秒再列出自己最近的手动运行，
+   选 `createdAt` 晚于第 1 步触发时间的那一次（没列出来就再等几秒重跑）：
 
    ```sh
-   gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_dispatch -L 1 --json databaseId,headSha
+   gh run list -R "$cloud_repo" --workflow ci.yml --branch main --event workflow_dispatch \
+     --user "$(gh api user -q .login)" -L 3 --json databaseId,headSha,createdAt,status
    ```
 
    等它的 `VPS deploy` 显示 ready，`VPS bootstrap bundle` job 成功，同 SHA 的 `Personal cloud reconcile` 通过；
@@ -66,12 +68,13 @@ job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vp
      主机已收敛、只差写记录：跑 `converge.py --rollback`，它只补写记录并回答 `converged`。
    - `already_converged`：什么都没改。
    - `rolled_back`：主机已回到原样，带着 `error_code` 回来修；带 `"k3s": "kept_pinned"` 时 K3s 留在固定版本上
-     （已记录，恢复接受它），其余已回去，修好后再跑一次收敛。`CONVERGE_K3S_INVOCATION_UNKNOWN`（systemd 说不出
-     `k3s.service` 当前这次运行的 ID）在换 K3s 之前停下，K3s 没变。
+     （已记录，恢复接受它），其余已回去，修好后再跑一次收敛。`CONVERGE_K3S_INVOCATION_UNKNOWN`（systemd 读不出
+     `k3s.service` 的运行 ID 与状态）在换 K3s 之前停下，K3s 没变；固定版本二进制放到位之后才读不到时，K3s 留在固定版本
+     （`kept_pinned`），回滚重启它（磁盘上只有固定版本）。
    - `failed` 加 `remaining`：回滚没做完，原件保留，下一次收敛会拒绝（`CONVERGE_PREVIOUS_RUN_INCOMPLETE`）；按输出处理后跑
-     `converge.py --rollback`。`remaining` 有 `k3s.service` 时先查看 K3s：`--rollback` 再等节点 Ready，只在 K3s 换二进制后
-     没再启动过或没在运行时才重启它。`remaining` 有 K3s 二进制的路径时，它既不是固定版本也不是原来的构建：不要手改，
-     带着输出回来修。
+     `converge.py --rollback`。`remaining` 有 `k3s.service` 时先查看 K3s（节点没 Ready，或 systemd 说不出 K3s 怎样在跑：
+     这时回滚不重启它）：`--rollback` 再等节点 Ready，只在 K3s 换二进制后没再启动过或没在运行时才重启它。
+     `remaining` 有 K3s 二进制的路径时，它既不是固定版本也不是原来的构建：不要手改，带着输出回来修。
    - 改动之前就拒绝的错误码（主机没变）：`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`（主机的 `k3s.service` 或
      `config.yaml` 不是 bundle 渲染的那份）、`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`（K3s pin 跳过小版本或更旧）、
      `CONVERGE_CLUSTER_UNAVAILABLE`（K3s 二进制已是固定版本，但 API 在期限内说不出节点：先查看 K3s 再跑）、
@@ -81,7 +84,8 @@ job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vp
 5. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
    `host_component_outdated`。再跑一次收敛应回答 `already_converged`。
 6. 然后删掉 [依赖升级](../docs/dependency-upgrades.md) 那一行的暂停句子，归档本文件；从这时起每周依赖运行可以批准
-   "VPS host binaries" 组，合入的新 pin 由 owner 按上面 1–4 用对应发布的 bundle 再跑一次收敛带到主机上。收敛让 K3s
-   一次最多前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答 `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；
-   Renovate 把 K3s 移出该组、每个小版本单独一个 Dashboard 条目（`groupName: null` 加 `separateMultipleMinor`，未经 Renovate
-   试运行验证），每周依赖运行一次只批准下一个小版本，收敛后再升下一个；真正的保护是收敛的版本差检查。
+   "VPS host binaries" 组与下一个 K3s 小版本条目，合入的新 pin 由 owner 按上面 1–4 用对应发布的 bundle 再跑一次收敛带到
+   主机上。收敛让 K3s 一次最多前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答
+   `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；Renovate 把 K3s 移出该组、每个小版本单独一个 Dashboard 条目
+   （`groupName: null` 加 `separateMultipleMinor`；按 Renovate 源码 `branch-name.ts`、`bucket.ts` 核对过，没有试运行），
+   每周依赖运行一次只批准下一个小版本，收敛后再升下一个；真正的保护是收敛的版本差检查。

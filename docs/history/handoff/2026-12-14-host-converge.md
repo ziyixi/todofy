@@ -38,7 +38,7 @@ Area: platform, vps
    `transport_credential`。`install.py` 的拒绝不变。
 3. **恢复认收敛后的固定版本。** `recover.py` 原来要求原安装与新 bundle 的 `versions.json` 完全相同；现在不同时，K3s 与
    connector 各自须是原安装的构建、新 bundle 的构建或收敛记录里的构建（见第 7 项；K3s 的原安装构建只在没有记录 K3s 时，
-   见第 8 项），否则照旧 `RECOVERY_HOST_VERSION_REVIEW_REQUIRED`。恢复本身仍从不安装固定版本。
+   或它也是 bundle 的固定版本时，见第 8、9 项），否则照旧 `RECOVERY_HOST_VERSION_REVIEW_REQUIRED`。恢复本身仍从不安装固定版本。
 4. **测试。** `tools/vps-bootstrap/tests/test_converge.py`：在临时目录的合成主机、模拟 systemd 与 K3s 上跑收敛——A/B 之前的
    主机迁到 `a` 并换两个二进制、收敛结果与全新安装的布局逐字节相同、已收敛与全新 A/B 主机都是无改动、旧 connector 的
    A/B 主机经另一个槽位切换、后续 bundle 改了槽位单元时经另一个槽位换上（再下一次凭标记认出上次写的单元）及其回滚、
@@ -78,8 +78,7 @@ Area: platform, vps
      盖住回滚的答案；收敛成功后先把要写的记录存进快照，再写记录，所以写记录前被打断的运行用 `--rollback` 只补写记录并回答
      `converged`（写记录失败时结果带 `"finish": "incomplete"`）。
    - Renovate：`kubectl` 一项改述为不装到任何地方；K3s 每个小版本单独提更新（`separateMultipleMinor`）；
-     `docs/dependency-upgrades.md` 同步。（这条规则当时不起作用，第 8 项改了：K3s 仍在 "VPS host binaries" 组里，组的分支
-     只有一个。）
+     `docs/dependency-upgrades.md` 同步。
    - **没有做：** 把安装器源码与 AppArmor profile 加进 `//platform:release` 的闭包（让它们的改动自己产生 bundle）。那样每次
      安装器改动都会成对重新发布 Newsletter 与平台工作负载。owner 的路径（合并后手动触发一次 `-f app=platform`，下载
      `vps-bootstrap-<SHA>`，在 owner VPS bootstrap 会话里收敛）写在 follow-up `handoff/vps-host-ab-converge.md` 和
@@ -101,17 +100,42 @@ Area: platform, vps
    - 恢复：有收敛记录过的 K3s 构建时，不再接受原安装的 K3s 构建（Kubernetes 不支持降级）；只在 K3s 不是 bundle 的固定版本、
      或 connector 既不是 bundle 的也不是原安装的时才读收敛记录；收敛记录和完成标记一样必须是 root 的 0600 文件，否则
      `CONVERGE_MARKER_INVALID`。
-   - Renovate：K3s 规则加 `groupName: null`（仓库里 0.x 小版本规则的做法），移出 "VPS host binaries" 组，每个小版本才
-     各有一个 Dashboard 条目；未经 Renovate 试运行验证（本地没有 Renovate，也没有授权下载它），真正的保护仍是收敛的
-     `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`。
+   - Renovate：K3s 规则加 `groupName: null`（仓库里 0.x 小版本规则的做法），移出 "VPS host binaries" 组，每个小版本一个
+     不与 host cloudflared 同组的 Dashboard 条目；没有用 Renovate 试运行（本地没有 Renovate，也没有授权下载它），真正的
+     保护仍是收敛的 `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`。（当时写的理由有误，第 9 项更正。）
    - drill：槽位 `a` 的 drill drop-in 与槽位模板的 drill drop-in 同名，systemd 对 `a` 只读前者，所以 `a` 一直是
      `Type=notify`；mock 从不发就绪通知，`a` 停在 `activating (start)`。drop-in 现在自己写 `Type=simple`，再加
      `RestartSec=120`，让崩溃的 mock 在收敛检查时停在自动重启里。第三种 mock 原来 `exit 0`，`Restart=on-failure` 不重启它，
      收敛的检查也就没被考到；现在 `exit 1`。被杀的那次运行读输出有期限（`CONVERGE_TIMEOUT`），第一次健康检查一直不过时
      判 drill 失败而不是卡住。指纹加上属主、属组和链接目标，并监视 connector 单元在 `multi-user.target.wants` 里的链接。
    - 文档：owner 步骤补上 `$cloud_repo` 的出处、找这次运行 ID 与 SHA 的命令、等 `VPS bootstrap bundle` job 成功，以及要在
-     下一次 Newsletter 或平台发布之前跑收敛；新的错误码与 K3s 回滚的写法同步到 `tools/vps-bootstrap/README.md`、
-     `docs/rebuild.md`、drill README 和 follow-up `handoff/vps-host-ab-converge.md`。
+     下一次 Newsletter 或平台发布之前跑收敛；K3s 回滚的写法同步到 `tools/vps-bootstrap/README.md`、`docs/rebuild.md`、
+     drill README 和 follow-up `handoff/vps-host-ab-converge.md`。新的两个错误码当时只写进了 follow-up，第 9 项补进
+     README 与 `docs/rebuild.md`。
+9. **第四次评审后的修正（同一分支的后续提交，评审的是第 8 项的五个提交）。**
+   - K3s 的运行状态改成一次带返回码检查的 `systemctl show --property=InvocationID --property=ActiveState`
+     （`converge.k3s_run`）。原来两次读取都忽略返回码，systemd 不回答时（总线超时）读成空 ID、不在运行，回滚就会重启一个
+     已在固定版本上 Ready 的 K3s；现在读不到时 `k3s.service` 留在 `remaining` 待审，不重启。
+   - 运行 ID 改在固定版本二进制写入之后读：之后的任何启动跑的都是固定版本。原来写入之前读，若旧构建恰在读与写之间重新
+     启动、而本次运行的重启又没被 systemd 接下，每次回滚都看到新 ID 而不重启，主机停在磁盘上是固定版本、运行的是旧构建。
+     写入之后、记下 ID 之前被切断的运行，快照里没有 ID，回滚就重启 K3s（磁盘上只有固定版本，安全）。写入之前读不到
+     systemd 时仍在换 K3s 之前停下（`CONVERGE_K3S_INVOCATION_UNKNOWN`），K3s 不变。
+   - 改动之后的 connector 检查：活动槽位或 `.path` 在 `activating`、`reloading` 时每秒再问，最多等槽位健康检查的时间
+     （默认 30 秒），所以健康槽位恰好被 systemd 重启一次时不再把整个 connector 迁移回滚；改动之前的检查仍只问一次（把已
+     收敛的主机误当未收敛，只会跑一遍不改变主机的步骤）。drill 的崩溃 mock `RestartSec=120`，仍超过这段等待。
+   - drill：在无改动的那次收敛之前，用 bundle 里的 `converge.k3s_run`（与收敛同样的解释器和目录）在真实 systemd 上核对：
+     K3s `active` 且有运行 ID，`daemon-reload` 后不变，重启 K3s 后变成新的；随后的无改动收敛也读到刚重启的 K3s。
+     `pre_ab_converge` 一行多一个 `"k3s_invocation": "new_after_restart"`。被杀那次运行的输出改在 `finally` 里打印，drill
+     在那一步失败时日志也有收敛自己的行。
+   - 恢复：`recover.accepted_builds` 的说明与 README、`docs/rebuild.md` 改成与代码一致：原安装的 K3s 构建在没有记录 K3s
+     时接受，或它也是该 bundle 的固定版本时接受（固定版本不读记录就接受，没有工具会把比记录旧的构建写回去）。
+   - 文档：README 与 `docs/rebuild.md` 补上 `CONVERGE_K3S_INVOCATION_UNKNOWN` 与 `CONVERGE_MARKER_INVALID`；owner 找运行的
+     命令改为列出自己最近三次手动运行并带 `createdAt`，选触发之后创建的那一次（`gh workflow run` 在 GitHub 登记运行之前就
+     返回，`-L 1` 可能拿到上一次）。follow-up 的暂停写明组外的 K3s 条目同样不批准。
+   - Renovate 的理由更正：组内的 `separateMultipleMinor` 同样按小版本拆分支（`minor-1.N-vps-host-binaries`），第 7 项的
+     规则当时就让每个小版本各有条目；`groupName: null` 留着，让 K3s 的条目（`renovate/k3s-io-k3s-1.N.x`）与 host
+     cloudflared 分开、可以单独暂停或批准。按 Renovate 源码（`branch-name.ts`、`bucket.ts`、默认 `branchTopic`、
+     `mergeChildConfig`）核对，没有试运行。
 
 ## 实测证据
 
@@ -137,13 +161,26 @@ Area: platform, vps
   `active`、第一次检查不拒绝说不出节点的 API、回滚后快照最后删、回滚时放回收敛记录、记录了 K3s 仍接受原安装的 K3s、
   总是读收敛记录、不检查记录的属主与权限，以及 drill 的 drop-in 不写 `Type=simple`、第三种 mock `exit 0`、指纹不看属主、
   不看链接目标、不监视 `multi-user.target.wants`、被杀的那次运行读输出没有期限，各自都被测试抓到。
-- **第 8 项的 drill 修正还没有在真实主机上跑过**：本轮的提交没有推送，分支 CI 的 Clean VPS drill 要在推送后再看。
+- 第 8 项推送后（含它的 `b4a9f7fa8`），分支 CI 的 Clean VPS drill 在真实主机上通过：`pre_ab_converge` 一行为
+  `rolled_back` 下 `never`、`alone` 是 `CONVERGE_SLOT_READY_NOT_200`，`retired` 是 `CONVERGE_INCOMPLETE`，`cut_off`
+  为 `rolled_back`，`converged` 为 `a`，`again` 为 `already_converged`。
+- 第四次评审之后（本地，Python 3.14.7，未用 Bazel）：`tools/vps-bootstrap/tests` 全部单元测试通过（169 项，含
+  `test_converge` 34 项；`test_repair_gate` 要把 `newsletter/src` 和 Router 客户端源码放进 `PYTHONPATH`），
+  `drill/tests/test_drill.py` 通过（13 项）；`ruff format --check`、`ruff check`（0.17.7）、`.github/scripts` 的
+  `test_python_lint`、`test_python_types`（mypy 2.4.1）、`docs_audit`、`doc_links.py` 与 `handoff_check.py` 通过。
+  评审者的三个探针（读不到 systemd 时重启已 Ready 的 K3s、读 ID 与写二进制之间旧构建重新启动、K3s 之后槽位重启一次就
+  回滚）在第 8 项的代码上复现过；有意改坏代码确认新测试会失败：读不到 systemd 时照旧重启、写入之前读 ID、没记下 ID 时
+  不重启、改动之后不等重启中的槽位、改动之前也等，以及 drill 的输出不在 `finally` 里打印、重启后不要求新的运行 ID，
+  各自都被测试抓到。
+- **第 9 项的提交没有推送**，它改了 drill（重启一次 K3s 并核对运行 ID），分支 CI 的 Clean VPS drill 要在推送后再看。
 
 ## 上线后检查
 
 - **生产主机还没有跑过收敛。** 合并只改变 bundle 里的安装器，而且不选中任何 VPS 发布，所以不会自己产生带它的 bundle；
   owner 在合并后手动触发一次平台发布，用它的 bundle 运行一次收敛，步骤与每种结果的含义见 follow-up
-  `handoff/vps-host-ab-converge.md`。在那之前不批准 Renovate 的 "VPS host binaries" 组；之后 K3s 一次最多升一个小版本。
+  `handoff/vps-host-ab-converge.md`。在那之前不批准 Renovate 的 "VPS host binaries" 组，也不批准组外单列的 K3s 条目；
+  之后 K3s 一次最多升一个小版本。
 - 分支与 main 的 Clean VPS drill 通过，日志里有 `pre_ab_converge` 一行（`rolled_back` 下三个错误码、`cut_off`、
-  `converged`、`already_converged`）。合并前必须先在分支上看到它通过（见上面两次失败）。
+  `converged`、`"k3s_invocation": "new_after_restart"`、`already_converged`）。合并前必须先在分支上看到含第 9 项的
+  提交通过（见上面两次失败；第 8 项通过的那次还没有 K3s 运行 ID 的核对）。
 - Home 的 `host_component_outdated` 说明随 Home 发布更新。
