@@ -1,6 +1,7 @@
 Branch: claude/project-thread-299qaa-host-agent
-Status: in-progress
+Status: merged
 Updated: 2026-12-15
+Archived: 2026-12-15
 Area: platform, vps
 
 # 合同 host-converge-v1 与 Go 主机 agent（系列 PR 3）
@@ -49,10 +50,10 @@ bundle 带上 agent，没有谁安装它的单元，也没有工作流签发意�
 - 文档：`tools/vps-bootstrap/README.md` 的 "Host converge agent"（尚未安装）一节与检查一节；系列 handoff 把 PR 3 标为
   进行中。临时的 `PLAN.md` 已删除。
 
-## 待完成
+## 合并时交出去的
 
-1. 过 `CI gate`（Bazel 只在 CI 跑：`//tools/vps-bootstrap/host-agent:check` 与审计、可见性、Go lint）。
-2. 合入前最后一个提交把本文件移到 `docs/history/handoff/`（`Status: merged`），并把系列 handoff 的 PR 3 改为已合入。
+1. 分支 `CI gate` 通过（含 Bazel 的 `//tools/vps-bootstrap/host-agent:check`、审计、可见性与 Go lint）；分支上的 Clean VPS drill 第一次在读输入时失败（`DRILL_INPUT_OR_HOST_INVALID`，0.1 s，与本分支的改动无关），重跑通过。
+2. 合入前最后一个提交把本文件移到这里，并把系列 handoff 的 PR 3 改为已合入。
 3. 交给 PR 4（收敛 v2）：收敛按合同接受 `--lock-fd 3`、`--echo-fd 4`、`--intent`、`--arm`，打印最终结果行，并在收敛标记里
    写 `epoch`、`sequence`（可选 `source_sha`），arm 重建状态时才能据此定下限。经 agent 运行的收敛只写单元沙箱列出的路径，
    从不打开守护进程的发布账本；需要别的路径时同一 PR 改单元模板与 `units_test.go` 的 `sandboxWriteSet`。
