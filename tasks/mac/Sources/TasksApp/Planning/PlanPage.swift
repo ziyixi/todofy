@@ -319,7 +319,7 @@ private struct OutcomeMenu: View {
             KitMenuRow(title: "Mark waiting", icon: "hourglass") { run { await model.updatePlanning(task, flags: ["waiting": true]) } }
             // feature: plan.dependencies
             // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
-            // loaded task (one picker on the Mac; the web has a second copy in Plan's own editor).
+            // loaded task, as on the web.
             KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") { run { await app.openTask(task.id) } }
             KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") { run { await app.openTask(task.id) } }
         }

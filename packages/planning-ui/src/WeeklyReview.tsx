@@ -11,7 +11,7 @@ import { planVisibility } from './plan-visibility';
 import { betWords, words } from './i18n';
 import { pendingTask } from './plan-updates';
 import { PARKED_LABEL } from './planning-outcomes';
-import { LeadSelect } from './TaskEditor';
+import { LeadSelect } from './LeadSelect';
 import { weekLabel } from './PlanningCalendar';
 import {
   isLastDay,

@@ -13,6 +13,7 @@ import pandas as pd
 from pandas.testing import assert_frame_equal
 
 from research_datasets import clocks, fundamentals, prepare_fundamental_features
+from research_datasets.cells import object_cells
 from tests import reference
 
 CLASS_A = "00000000-0000-4000-8000-000000000001"
@@ -381,7 +382,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
                     result.revenue_status.tolist(),
                     ["ok", "ok", "period_unavailable", "ok"],
                 )
-                self.assertEqual(result.revenue_raw_value.tolist(), ["100", "100", None, "100"])
+                self.assertEqual(object_cells(result.revenue_raw_value).tolist(), ["100", "100", None, "100"])
                 self.assertEqual(result.revenue_period_end.iloc[0], "2025-12-31")
 
         # The latest available period (06-30) is above the limit and the largest stored
@@ -467,7 +468,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
         )
         self.assertIsInstance(lean.revenue_status.dtype, pd.CategoricalDtype)
         assert_frame_equal(
-            lean.astype({"revenue_status": object}),
+            lean.astype({"revenue_status": "str"}),
             full[lean.columns],
         )
 

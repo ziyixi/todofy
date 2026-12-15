@@ -1,6 +1,9 @@
-/** Reading a manifest for a copy (src/manifest.ts): its format, and its families' parts under the backup's prefix. */
+/**
+ * Reading a manifest for a copy (src/manifest.ts): its format, its families' parts under the backup's prefix, and the
+ * parts an app's backup-kit verification read.
+ */
 import { expect, it } from 'vitest';
-import { familyParts, manifestJson } from '../src/index.ts';
+import { familyParts, isCount, isRecord, manifestJson, partObjects } from '../src/index.ts';
 
 const PREFIX = 'backups/2026-11-28T100000Z/';
 
@@ -40,4 +43,25 @@ it("lists each family's parts in order, and refuses a part that is not this back
     [{ parts: [null] }],
   ])
     expect(familyParts(broken, PREFIX), JSON.stringify(broken)).toBe('manifest_invalid');
+});
+
+it("takes a verification's parts as the objects in order, with only their keys and sizes, and keeps its codes", () => {
+  const parts = [
+    { key: `${PREFIX}a/00001.ndjson.gz`, bytes: 10, rows: 1, sha256: '0'.repeat(64) },
+    { key: `${PREFIX}b/00001.ndjson.gz`, bytes: 0, rows: 0, sha256: '1'.repeat(64) },
+  ];
+  expect(partObjects(parts)).toEqual([
+    { key: `${PREFIX}a/00001.ndjson.gz`, bytes: 10 },
+    { key: `${PREFIX}b/00001.ndjson.gz`, bytes: 0 },
+  ]);
+  expect(partObjects([])).toEqual([]);
+  expect(partObjects('too_many_parts')).toBe('too_many_objects');
+  expect(partObjects('manifest_invalid')).toBe('manifest_invalid');
+});
+
+it('guards a JSON object and a count', () => {
+  expect([{}, { a: 1 }, []].every(isRecord)).toBe(true);
+  expect([null, undefined, 'x', 1].some(isRecord)).toBe(false);
+  expect([0, 1, Number.MAX_SAFE_INTEGER].every(isCount)).toBe(true);
+  expect([-1, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1].some(isCount)).toBe(false);
 });

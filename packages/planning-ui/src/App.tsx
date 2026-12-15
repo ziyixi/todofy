@@ -1,14 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CalendarDays,
@@ -21,15 +11,12 @@ import {
   SquareArrowOutUpRight,
 } from 'lucide-react';
 import { Checkbox } from '@ziyixi/ui-kit';
-import { displayedTitle, duration, elapsed, isSchedulable, planningWeekStart } from './domain';
+import { displayedTitle, duration, elapsed, planningWeekStart } from './domain';
 import { words } from './i18n';
 import { readableDate, weekLabel } from './PlanningCalendar';
-import { pendingTask } from './plan-updates';
 import { ringProgress, TimerArcs, useTick } from './StatusMarks';
 import { PlanView } from './PlanView';
 import { FocusView } from './FocusView';
-import { StepEditor } from './StepEditor';
-import { TaskEditor } from './TaskEditor';
 import { WeeklyGoals } from './WeeklyGoals';
 import { MiniTimer } from './MiniTimer';
 import { useAnnouncement } from './announce';
@@ -60,7 +47,6 @@ export interface PlanningAppProps {
   onSettings: () => void;
   renderGoalPicker?: RenderGoalPicker;
   onReady?: (plan?: PlanState) => void;
-  externalTaskId?: string;
   /** A confirmed task write outside this planning surface requires a fresh snapshot. */
   refreshRevision?: number;
   onViewChange?: (view: View) => void;
@@ -191,16 +177,10 @@ export function App(props: PlanningAppProps) {
 
 /**
  * What Plan and Focus show: Focus's day (today unless statistics chose one; an empty date follows Tasks' today at
- * midnight), its Completed checkbox, the task whose panel is open, and Focus's quiet line opening Plan at Parked.
- * Shown again after another page, Plan and Focus open as on a first visit; their dialog closed with them.
+ * midnight), its Completed checkbox, and Focus's quiet line opening Plan at Parked. Shown again after another page,
+ * Plan and Focus open as on a first visit.
  */
-function useViewState({ view, background = false, focusDay, externalTaskId }: PlanningAppProps) {
-  const [selectedId, setSelectedId] = useState(externalTaskId ?? '');
-  const [shownExternal, setShownExternal] = useState(externalTaskId);
-  if (shownExternal !== externalTaskId) {
-    setShownExternal(externalTaskId);
-    if (externalTaskId) setSelectedId(externalTaskId);
-  }
+function useViewState({ view, background = false, focusDay }: PlanningAppProps) {
   const [showStart, setShowStart] = useState(false);
   const [focusDate, setFocusDate] = useState(focusDay ?? '');
   const [requestedFocusDay, setRequestedFocusDay] = useState(focusDay);
@@ -211,15 +191,12 @@ function useViewState({ view, background = false, focusDay, externalTaskId }: Pl
     setVisited(shownView);
     setFocusDate(shownView === 'focus' ? (focusDay ?? '') : '');
     setShowCompleted(false);
-    if (!shownView) setSelectedId('');
   }
   if (requestedFocusDay !== focusDay) {
     setRequestedFocusDay(focusDay);
     if (shownView === 'focus') setFocusDate(focusDay ?? '');
   }
   return {
-    selectedId,
-    setSelectedId,
     showStart,
     setShowStart,
     focusDate,
@@ -359,10 +336,13 @@ interface Shell extends PlusStore {
   away: IdlePause;
 }
 
-/** The foreground page: its header, what failed, its content, the timer bar and the task dialog. */
+/**
+ * The foreground page: its header, what failed, its content and the timer bar. A task opens in the host's own task
+ * dialog (`onOpenTask`), as on the Mac; Plan and Focus have no editor of their own.
+ */
 function MainPage(shell: Shell & { root: RefObject<HTMLDivElement | null>; timerBar: ReactNode }) {
-  const { props, text, data, error, busy, run, views, refresh, root, timerBar } = shell;
-  const { view, language, actions } = props;
+  const { props, text, data, error, refresh, root, timerBar } = shell;
+  const { view } = props;
   return (
     <div className={`plus-root plus-root-${view}`} ref={root}>
       <PageHeader {...shell} />
@@ -385,21 +365,6 @@ function MainPage(shell: Shell & { root: RefObject<HTMLDivElement | null>; timer
         </fieldset>
       )}
       {timerBar}
-      <TaskDialog
-        data={data}
-        selectedId={views.selectedId}
-        onSelect={views.setSelectedId}
-        pendingCards={shell.pendingCards}
-        language={language}
-        busy={busy}
-        run={run}
-        actions={shell.planActions}
-        onOpenTask={props.onOpenTask}
-        addFocus={(id) => {
-          // Today's queue, as Focus shows it: a step already there is not added again.
-          if (data && !data.focus.taskIds.includes(id)) void run(() => actions.addToDay(id, data.focus.date));
-        }}
-      />
     </div>
   );
 }
@@ -475,7 +440,10 @@ function PlanContent({
         run={run}
         actions={planActions}
         renderGoalPicker={renderGoalPicker}
-        editTask={(task) => views.setSelectedId(task.id)}
+        // feature: plan.dependencies
+        // Plan's cards and steps open Tasks' task details, whose Depends on picks dependencies from every task, as
+        // on the Mac.
+        editTask={(task) => props.onOpenTask(task.id)}
         completeReview={(task) => complete(task, '')}
         completeTask={(task, day) => void complete(task, day)}
         onOpenTask={props.onOpenTask}
@@ -531,7 +499,7 @@ function FocusContent({
       written={written}
       showCompleted={views.showCompleted}
       onOpenTask={props.onOpenTask}
-      editTask={(task) => views.setSelectedId(task.id)}
+      editTask={(task) => props.onOpenTask(task.id)}
       complete={(task) => void complete(task)}
       onOpenPlan={() => onViewChange?.('plan')}
       onTimer={commandTimer}
@@ -746,138 +714,4 @@ function MiniTimerPortal({
     />,
     mini.container,
   );
-}
-
-/**
- * The open task's panel, as a modal dialog. The first available task read for this open chooses the panel: an
- * Execution write must not replace the editor and discard its draft; closing and opening again chooses from the
- * saved task. When it closes, focus goes back to what had it when it opened.
- */
-interface TaskDialogProps {
-  data: PlusData | undefined;
-  selectedId: string;
-  onSelect: (id: string) => void;
-  pendingCards: ReadonlySet<string>;
-  language: Language;
-  busy: boolean;
-  run: QueuedRun;
-  actions: PlusActions;
-  onOpenTask: (id: string) => void;
-  addFocus: (id: string) => void;
-}
-
-function TaskDialog(props: TaskDialogProps) {
-  const { data, selectedId, onSelect, addFocus } = props;
-  const dialog = useRef<HTMLDialogElement>(null);
-  // The open panel's heading, which names the dialog.
-  const dialogTitle = useId();
-  const { swallowSecondClick, restoreFocus } = useDialogOpening(dialog, selectedId);
-  const selected = data?.plan.tasks.find((task) => task.id === selectedId);
-  const panel = useDialogPanel(selectedId, selected);
-  const close = () => {
-    dialog.current?.close();
-    onSelect('');
-  };
-  // A task whose stage drag waits still carries its old etag, so its editor waits too.
-  const pending = Boolean(selected && props.pendingCards.has(pendingTask(selected.id)));
-  const editor = { ...editorProps({ ...props, selected, pending }), titleId: dialogTitle, onClose: close };
-  return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- A click on the backdrop closes the modal dialog; Escape closes it through the native cancel event.
-    <dialog
-      className="plus-dialog"
-      ref={dialog}
-      aria-labelledby={selected && data ? dialogTitle : undefined}
-      onClose={() => {
-        onSelect('');
-        restoreFocus();
-      }}
-      onCancel={() => onSelect('')}
-      onClickCapture={swallowSecondClick}
-      onMouseDownCapture={swallowSecondClick}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      {selected && data && panel?.executable && (
-        // Not keyed by its pending estimate: a save keeps the panel and its focus.
-        <StepEditor key={selected.id} {...editor} task={selected} />
-      )}
-      {selected && data && !panel?.executable && (
-        <TaskEditor
-          // Once the drag settles, the fields show what the server kept.
-          key={`${selected.id}:${pending}`}
-          {...editor}
-          task={selected}
-          dependencies={data.plan.dependencies}
-          todayTaskIds={data.focus.taskIds}
-          today={data.plan.today}
-          addFocus={addFocus}
-          onOpenDependency={onSelect}
-        />
-      )}
-    </dialog>
-  );
-}
-
-/** The panel for this open, chosen from the first available task read and kept until the dialog closes. */
-function useDialogPanel(selectedId: string, selected: PlanningTask | undefined) {
-  const [panel, setPanel] = useState<{ id: string; executable: boolean }>();
-  if (!selectedId && panel) setPanel(undefined);
-  else if (selected && panel?.id !== selected.id)
-    setPanel({ id: selected.id, executable: Boolean(selected.kind && isSchedulable(selected)) });
-  return panel;
-}
-
-/** What either panel takes. */
-function editorProps({
-  data,
-  language,
-  busy,
-  run,
-  actions,
-  onOpenTask,
-  selected,
-  pending,
-}: TaskDialogProps & { selected: PlanningTask | undefined; pending: boolean }) {
-  return {
-    task: selected,
-    tasks: data?.plan.tasks ?? [],
-    language,
-    busy: busy || pending,
-    pending,
-    run,
-    actions,
-    onOpenTask,
-  };
-}
-
-/**
- * Opens the dialog as a modal when a task is chosen, remembering what had focus then, which `restoreFocus` gives
- * it back when the dialog closes. `swallowSecondClick` swallows a double-click's second press and click when its
- * first click opened the dialog: they land on the backdrop, which would close it, or on a control in the panel,
- * which would write. A double click that opens the dialog itself (Week's commitments) has no presses after it.
- */
-function useDialogOpening(dialog: RefObject<HTMLDialogElement | null>, selectedId: string) {
-  const openedAt = useRef(0);
-  const opener = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (selectedId && dialog.current && !dialog.current.open) {
-      const focused = document.activeElement;
-      opener.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-      dialog.current.showModal();
-      openedAt.current = performance.now();
-    }
-  }, [selectedId, dialog]);
-  return {
-    swallowSecondClick: (event: MouseEvent) => {
-      if (event.detail > 1 && performance.now() - openedAt.current < 600) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    },
-    restoreFocus: () => {
-      if (opener.current?.isConnected) opener.current.focus();
-      opener.current = null;
-    },
-  };
 }
