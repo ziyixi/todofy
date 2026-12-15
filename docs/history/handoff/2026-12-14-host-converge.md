@@ -36,9 +36,9 @@ Area: platform, vps
    `binaries.py` 加 `connector_url`，`connector_preflight` 可接受调用方列出的旧版本；`observer_policy.py` 拆出 `load`
    并加 `unload`（回滚用；profile 没载入时不调用 parser，所以载入失败后回滚能删掉文件）；`recover.py` 拆出
    `transport_credential`。`install.py` 的拒绝不变。
-3. **恢复认收敛后的固定版本。** `recover.py` 原来要求原安装与新 bundle 的 `versions.json` 完全相同；现在不同时只要主机的
-   K3s 与 connector 已经是新 bundle 的固定版本（收敛之后）就接受，否则照旧 `RECOVERY_HOST_VERSION_REVIEW_REQUIRED`。
-   恢复本身仍从不安装固定版本。
+3. **恢复认收敛后的固定版本。** `recover.py` 原来要求原安装与新 bundle 的 `versions.json` 完全相同；现在不同时，K3s 与
+   connector 各自须是原安装的构建、新 bundle 的构建或收敛记录里的构建（见第 7 项），否则照旧
+   `RECOVERY_HOST_VERSION_REVIEW_REQUIRED`。恢复本身仍从不安装固定版本。
 4. **测试。** `tools/vps-bootstrap/tests/test_converge.py`：在临时目录的合成主机、模拟 systemd 与 K3s 上跑收敛——A/B 之前的
    主机迁到 `a` 并换两个二进制、收敛结果与全新安装的布局逐字节相同、已收敛与全新 A/B 主机都是无改动、旧 connector 的
    A/B 主机经另一个槽位切换、后续 bundle 改了槽位单元时经另一个槽位换上（再下一次凭标记认出上次写的单元）及其回滚、
@@ -50,30 +50,59 @@ Area: platform, vps
    上次的版本，以及恢复的版本判定。`test_observer_policy.py` 补 `unload` 只移除已载入的 profile；`test_binaries.py` 补
    `connector_preflight` 的旧版本参数。
 5. **Clean VPS drill 加收敛一项。** `drill/pre_ab_host.py`：装好的主机改回 A/B 之前的形态（单一单元跑占位进程），
-   槽位 `a` 用 drill drop-in 跑 mock connector；先用永不就绪的 mock 要求 `rolled_back` 且受监视的文件与单元状态逐一不变，
-   再用健康的 mock 要求 `converged`，再跑一次要求 `already_converged` 且什么都没变；之后原有的 A/B 升级演练照常运行。
-   drill 主机上 K3s 与 connector 已经是固定版本，所以 drill 只验证布局迁移；换二进制由单元测试覆盖。
-   `drill/tests/test_drill.py` 离线核对它监视了收敛可能改动的每个路径、它的单一单元正是收敛接受的那份、结果解析，
-   以及两个 mock 在升级助手的健康检查下分别得到 OK 与 READY_NOT_200。
+   槽位 `a` 用 drill drop-in 跑 mock connector（`mock_connector`）。三个 mock 让收敛在不同位置失败：永不就绪（第一次
+   健康检查，单一单元还在跑）、`active-slot` 指向 `a` 后不再就绪（单独健康检查，单一单元已停用之后）、单一单元文件删掉
+   后退出（connector 收敛检查）；每次都要求 `rolled_back`、进度行显示失败位置，且受监视的文件与单元状态逐一不变。
+   第二种 mock 再跑一次并在单独等待时 SIGKILL：下一次收敛须拒绝，`converge.py --rollback` 须回答 `rolled_back` 且主机
+   不变。然后用健康的 mock 要求 `converged`，再跑一次要求 `already_converged` 且什么都没变；之后原有的 A/B 升级演练照常
+   运行。drill 主机上 K3s 与 connector 已经是固定版本，所以 drill 只验证布局迁移；换二进制和 K3s 的回滚由单元测试覆盖。
+   `drill/tests/test_drill.py` 离线核对它监视了收敛可能改动的每个路径（含收敛记录与工作目录）、mock 读的正是收敛写的
+   `active-slot` 与单一单元路径、它的单一单元正是收敛接受的那份、结果与进度解析、`--rollback` 命令，以及每个 mock
+   在升级助手的健康检查下于何处得到 OK 或 READY_NOT_200。
 6. **文档。** `tools/vps-bootstrap/README.md`（新 `#converge` 一节）、`docs/rebuild.md`（新「宿主组件收敛」）、
    `fleet/README.md`、`docs/dependency-upgrades.md`、`docs/architecture.md`、`platform/systemd/README.md`、
    `platform/apparmor/README.md`、drill README，以及 Home 的提醒说明 `dashboard/web/src/lib/alert-guidance.ts`。
+7. **评审后的修正（同一分支的后续提交）。**
+   - K3s 二进制已到位却没重启（重启失败、或在写入与重启之间被打断/被杀）：`k3s_current` 同时要求节点 kubelet 是固定版本，
+     所以这样的主机不算已收敛；回滚在节点没在固定版本上 Ready 时重启一次 `k3s.service`（`check=False`）再等，`--rollback`
+     每次同样处理，所以修好后能完成。固定版本是唯一可以跑的构建，重启它是安全的。
+   - `kept_pinned` 的回滚把留下的 K3s 构建记进收敛记录（`recover.CONVERGE_MARKER`，原来的 `converge.MARKER`），恢复按
+     每个二进制分别核对（原安装、bundle 或记录的构建），之后用更新的 bundle 收敛也能替换它。
+   - 收敛记录的格式检查：schema 1，必须有 `bundle_sha256`，其余是已知名字的任意子集；每个值是 64 位小写十六进制；未知名字
+     忽略（以后的 bundle 删掉的单元）。
+   - 要换 K3s 时，改动前要求主机的 `k3s.service` 和 `config.yaml` 是 bundle 渲染的那份（或固定节点地址之前的那一版），否则
+     `CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`，主机不变；不换 K3s 时不读它们。
+   - 快照留了 observer profile 原件时，每次回滚（含 `--rollback`）都重新载入它，不只是本次回滚改了文件时。
+   - 信号窗口：工作目录在第一个 `try` 里创建；`originals kept` 的进度行移进第二个 `try`；回滚后删除原件的 `OSError` 不再
+     盖住回滚的答案；收敛成功后先把要写的记录存进快照，再写记录，所以写记录前被打断的运行用 `--rollback` 只补写记录并回答
+     `converged`（写记录失败时结果带 `"finish": "incomplete"`）。
+   - Renovate：`kubectl` 一项改述为不装到任何地方；K3s 每个小版本单独提更新（`separateMultipleMinor`）；
+     `docs/dependency-upgrades.md` 同步。
+   - **没有做：** 把安装器源码与 AppArmor profile 加进 `//platform:release` 的闭包（让它们的改动自己产生 bundle）。那样每次
+     安装器改动都会成对重新发布 Newsletter 与平台工作负载。owner 的路径（合并后手动触发一次 `-f app=platform`，下载
+     `vps-bootstrap-<SHA>`，在 owner VPS bootstrap 会话里收敛）写在 follow-up `handoff/vps-host-ab-converge.md` 和
+     `docs/rebuild.md` 里。
 
 ## 实测证据
 
-- 本地（Python 3.14.7，未用 Bazel）：`tools/vps-bootstrap/tests` 下全部单元测试通过（含 `test_converge` 19 项），
-  `drill/tests/test_drill.py` 通过；`ruff format --check`、`ruff check`、`.github/scripts` 的 `test_python_lint`、
-  `test_python_types`（mypy 2.4.1）、`docs_audit`、`doc_links.py`、`tools/handoff` 的测试与 `handoff_check.py` 通过；
-  改动的文档与 `alert-guidance.ts` 没有新增 Prettier 差异。Home 的 vitest 与 Bazel 检查本地未跑，由 CI 覆盖。
+- 本地（Python 3.14.7，未用 Bazel）：`tools/vps-bootstrap/tests` 下全部单元测试通过（155 项，含 `test_converge` 27 项），
+  `drill/tests/test_drill.py` 通过（11 项）；`ruff format --check`、`ruff check`（0.17.7）、`.github/scripts` 的
+  `test_python_lint`、`test_python_types`（mypy 2.4.1）、`docs_audit`、`doc_links.py` 与 `handoff_check.py` 通过。
+  第一轮另跑过 `tools/handoff` 的测试，改动的文档与 `alert-guidance.ts` 没有新增 Prettier 差异。Home 的 vitest 与
+  Bazel 检查本地未跑，由 CI 覆盖。
 - 有意改坏代码确认测试会失败：先停旧单元再做健康检查、回滚不恢复单元状态、用前不再核对 SHA-256、回滚换回原 K3s、
   换 K3s 前不检查 connector、槽位单元不覆盖、单元变了不换槽位、不做 K3s 版本检查、目标槽位用 `start`、`unload` 不看
-  是否已载入、标记不记单元、`.path` 变了不重启，各自都被测试抓到。
-- Clean VPS drill（真实主机上的收敛与回滚）只能在 CI 的 Ubuntu runner 上跑，本分支未在本地运行。
+  是否已载入、标记不记单元、`.path` 变了不重启，各自都被测试抓到。评审修正后又逐一核对：回滚不重启 K3s、`k3s_current`
+  不看 kubelet、回滚不记录留下的 K3s、不检查 K3s 单元与配置、`--rollback` 不重载 profile、收敛后被打断不只补写记录、
+  删除原件的错误盖住答案、恢复不认记录的构建或原安装的构建、回滚不认固定版本原件，各自都被测试抓到。
+- Clean VPS drill（真实主机上的收敛、三处失败的回滚和被杀运行的 `--rollback`）只能在 CI 的 Ubuntu runner 上跑，本分支
+  未在本地运行；它的离线部分（mock 在健康检查下的回答、路径与命令）在 `test_drill.py` 里跑过。
 
 ## 上线后检查
 
-- **生产主机还没有跑过收敛。** 合并只改变 bundle 里的安装器；主机要等 owner 用合并后第一次平台发布的 bundle 运行一次，
-  见 follow-up `handoff/vps-host-ab-converge.md`。在那之前不批准 Renovate 的 "VPS host binaries" 组；之后 K3s 一次最多
-  升一个小版本。
-- 分支与 main 的 Clean VPS drill 通过，日志里有 `pre_ab_converge` 一行（`rolled_back`、`converged`、`already_converged`）。
+- **生产主机还没有跑过收敛。** 合并只改变 bundle 里的安装器，而且不选中任何 VPS 发布，所以不会自己产生带它的 bundle；
+  owner 在合并后手动触发一次平台发布，用它的 bundle 运行一次收敛，步骤与每种结果的含义见 follow-up
+  `handoff/vps-host-ab-converge.md`。在那之前不批准 Renovate 的 "VPS host binaries" 组；之后 K3s 一次最多升一个小版本。
+- 分支与 main 的 Clean VPS drill 通过，日志里有 `pre_ab_converge` 一行（`rolled_back` 下三个错误码、`cut_off`、
+  `converged`、`already_converged`）。
 - Home 的 `host_component_outdated` 说明随 Home 发布更新。

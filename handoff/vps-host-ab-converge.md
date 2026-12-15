@@ -4,7 +4,7 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-14
 Area: platform, vps
-Check: owner: run converge.py once in the owner VPS bootstrap session with the first platform release bundle that carries it
+Check: owner: dispatch one platform release after the converge merges, then run converge.py once in the owner VPS bootstrap session with that run's bundle
 
 ## 为什么还开着
 
@@ -25,17 +25,49 @@ Check: owner: run converge.py once in the owner VPS bootstrap session with the f
 
 ## 剩下的步骤
 
-1. 等收敛合入之后的第一次平台发布：恢复和收敛只接受当前已接受发布的 bundle。
-2. owner 在既有的 owner VPS bootstrap 会话里，用这次发布的 bundle 跑一次收敛（命令与结果见
-   [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)、[重建](../docs/rebuild.md#宿主组件收敛)）。pin 自 2026-10
-   没变过，预计只迁移布局（`layout: migrated`，`connector`、`k3s` 为 `current`），同时载入新的 observer AppArmor profile
-   （放行槽位 `a`、`b` 两个实例的属性读取）。结果是 `rolled_back` 或 `failed` 时主机回到原样（或按输出跑 `--rollback`），
-   带着错误码回来修，不要手改主机。
-3. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
+收敛、恢复都只接受**当前已接受发布**的 bundle，而 bundle 只由 main 上的 Newsletter 与平台发布生成（`VPS bootstrap bundle`
+job，artifact `vps-bootstrap-<完整SHA>`，保留 30 天）。只改 `tools/vps-bootstrap/*.py` 或 AppArmor profile 的合并不选中
+这类发布（它们不在 `//platform:release` 的闭包里），所以收敛合入后不会自己产生带它的 bundle；把它们加进闭包会让每次安装器
+改动都重新发布 Newsletter 与平台工作负载，本分支没有这样做。owner 的路径是：
+
+1. 收敛合入 main 后，避开 Newsletter 的每日运行，触发一次平台发布（与 Newsletter 成对发布，会重新部署这两组工作负载；
+   需要 `VPS_DEPLOY_ENABLED=true` 和 production 环境审批）：
+
+   ```sh
+   gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
+   ```
+
+2. 等这次运行的 `VPS deploy` 显示 ready，`VPS bootstrap bundle` job 成功，同 SHA 的 `Personal cloud reconcile` 通过；
+   这时它就是当前已接受发布。
+3. 下载它的 bundle，经 owner 自己信任的通道传到 VPS：
+
+   ```sh
+   gh run download <运行ID> -R "$cloud_repo" -n vps-bootstrap-<完整SHA> -D <目录>
+   ```
+
+4. 在既有的 owner VPS bootstrap 会话里跑一次收敛（命令与结果另见
+   [VPS bootstrap](../tools/vps-bootstrap/README.md#converge)、[重建](../docs/rebuild.md#宿主组件收敛)）：
+
+   ```sh
+   /usr/bin/python3 -E -s <新 bundle>/installer/converge.py --installed-bundle <原安装 bundle> --bundle <新 bundle>
+   ```
+
+   结果的含义：
+   - `converged`：完成。pin 自 2026-10 没变过，预计只迁移布局（`layout: migrated`，`connector`、`k3s` 为 `current`），
+     同时载入新的 observer AppArmor profile（放行槽位 `a`、`b` 两个实例的属性读取）。带 `"finish": "incomplete"` 时
+     主机已收敛、只差写记录：跑 `converge.py --rollback`，它只补写记录并回答 `converged`。
+   - `already_converged`：什么都没改。
+   - `rolled_back`：主机已回到原样，带着 `error_code` 回来修；带 `"k3s": "kept_pinned"` 时 K3s 留在固定版本上
+     （已记录，恢复接受它），其余已回去，修好后再跑一次收敛。
+   - `failed` 加 `remaining`：回滚没做完，原件保留，下一次收敛会拒绝（`CONVERGE_PREVIOUS_RUN_INCOMPLETE`）；按输出处理后跑
+     `converge.py --rollback`。`remaining` 有 `k3s.service` 时先查看 K3s，`--rollback` 会再重启一次并等节点 Ready。
+   - 改动之前就拒绝的错误码（主机没变）：`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`（主机的 `k3s.service` 或
+     `config.yaml` 不是 bundle 渲染的那份）、`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`（K3s pin 跳过小版本或更旧）、
+     其他 `CONVERGE_*_REVIEW_REQUIRED`（二进制或单元文件既不是原安装的、上次收敛的，也不是 bundle 的）、
+     `RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED`（不是当前已接受发布的 bundle：回到第 2 步核对）。都不要手改主机，带着错误码回来修。
+5. 验收：Fleet 上 `cloudflared_platform` 为 active（来自活动槽位），host components 为 current，没有
    `host_component_outdated`。再跑一次收敛应回答 `already_converged`。
-4. 然后删掉 [依赖升级](../docs/dependency-upgrades.md) 那一行的暂停句子，归档本文件；从这时起每周依赖运行可以批准
-   "VPS host binaries" 组，合入的新 pin 由 owner 用对应发布的 bundle 再跑一次收敛带到主机上。收敛让 K3s 一次最多前进
-   一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答 `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；暂停期间
-   K3s 若已经出了不止一个新的小版本，每周依赖运行先把 `k3s` 改成下一个小版本，收敛后再升下一个。K3s 新版本放到位后的
-   失败不会自动降级：结果带 `"k3s": "kept_pinned"`，节点不 Ready 时是 `failed` 且 `remaining` 有 `k3s.service`，
-   要 owner 查看 K3s。
+6. 然后删掉 [依赖升级](../docs/dependency-upgrades.md) 那一行的暂停句子，归档本文件；从这时起每周依赖运行可以批准
+   "VPS host binaries" 组，合入的新 pin 由 owner 按上面 1–4 用对应发布的 bundle 再跑一次收敛带到主机上。收敛让 K3s
+   一次最多前进一个小版本、从不降级（跳过小版本或更旧的 pin 在改动前回答 `CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`）；
+   Renovate 对 K3s 每个小版本单独提更新（`separateMultipleMinor`），每周依赖运行一次只批准下一个小版本，收敛后再升下一个。

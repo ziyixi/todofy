@@ -62,10 +62,14 @@ recovery before any host change. Recovery does not move a host from one layout t
 
 Recovery also loads the bundle's [observer AppArmor profile](../../platform/apparmor/README.md): it replaces a release
 that profile supersedes and refuses any other file, so an installed host receives a changed profile only through an
-owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery takes only the bundle
-of the currently accepted platform release, so a change to the profile or to `recover.py` reaches a host with the first
-platform release after it. Recovery never installs a pin: it takes a bundle whose `versions.json` differs from the
-install's only when the host already runs that bundle's K3s and connector builds, as after a converge.
+owner-run recovery or converge (or `observer_policy.py`) with a bundle that carries it. Recovery and the converge take
+only the bundle of the currently accepted platform release, and only a Newsletter and platform release on `main` builds
+one (the `vps-bootstrap-<sha>` artifact of the `VPS bootstrap bundle` job, kept 30 days); a change to the installer or
+the profile alone selects no release, so it reaches a host with the next such release, or with the one the owner
+dispatches for it ([owner path](../../docs/rebuild.md#宿主组件收敛)). Recovery never installs a pin: it takes a bundle
+whose `versions.json` differs from the install's only when each binary on the host is one the host may run: the
+install's build, that bundle's, or the build the last converge recorded (a converge, or a rollback that kept K3s on its
+pin).
 
 <a id="converge"></a>
 
@@ -85,8 +89,11 @@ bundle and the release ledger (before any release, only the install's own bundle
 it would replace is the install's, the last converge's or the bundle's own; anything else stops for review. When K3s
 changes it also reads the Node's kubelet version: a pin older than it, or more than one minor ahead of it, stops for
 review (`CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED`), because Kubernetes supports neither a downgrade nor a skipped
-minor; such a pin needs a release in between, one minor at a time. A host already on the bundle's layout and pins
-answers `already_converged` and changes nothing. Otherwise it:
+minor; such a pin needs a release in between, one minor at a time. The new K3s restarts on the host's own
+`k3s.service` and `config.yaml`, which the converge does not change, so it also requires both to be the bundle's
+rendering (or that rendering before the fixed node address, which the node-address migration rewrites); anything else
+stops for review (`CONVERGE_K3S_CONFIGURATION_REVIEW_REQUIRED`) with the host unchanged. A host already on the bundle's
+layout and pins, whose Node runs the pinned kubelet, answers `already_converged` and changes nothing. Otherwise it:
 
 1. downloads the pinned builds the host lacks into its private working directory, each checked against its SHA-256 (a
    mismatch stops it with the host unchanged), and keeps there a copy of every file it may change and the connector
@@ -102,18 +109,24 @@ answers `already_converged` and changes nothing. Otherwise it:
    K3s restarts on its one node (containers keep running) and the run waits for the API and the Node Ready on the
    pinned kubelet version. The host's kubectl is K3s's own `k3s kubectl`, so it moves with K3s; the `kubectl` entry in
    versions.json is installed nowhere, so a bump to it changes nothing on the host;
-5. checks that the host is converged, records the pins and slot units it now runs beside the completion marker (a
-   later converge replaces those too) and drops the kept copies.
+5. checks that the host is converged, notes that in its kept copies, records the pins, slot units and bundle it now
+   runs beside the completion marker (`personal-cloud-converge.json`, root's; a later converge replaces those too) and
+   drops the kept copies. A record written by another bundle still reads: a slot unit it lacks has nothing recorded,
+   and a name this bundle no longer has is ignored.
 
 A failure or an interrupt, a closed session included, puts every kept file and unit state back, connector first (the
 original unit starts before the new slot stops), and answers `rolled_back` with the failure's code. K3s is the one
 exception once its new build is in place: that build may have started, and Kubernetes supports no downgrade, so the
-rollback never puts the original K3s back. It waits for the API and the Node Ready on the pinned build instead, and the
-answer carries `"k3s": "kept_pinned"`; a rerun with the same bundle then converges the rest. If that Node does not get
-Ready the answer is `failed` with `k3s.service` in `remaining`: K3s needs the owner's review in the owner VPS bootstrap
-session, and once its Node is Ready on the pinned build `converge.py --rollback` finishes. Any other rollback that
-cannot finish also answers `failed` with what is left and keeps the copies; the next converge refuses until
-`converge.py --rollback` puts them back.
+rollback never puts the original K3s back. It records the kept build in the converge record (so recovery accepts it and
+a later converge replaces it) and, when the Node is not Ready on the pinned build, restarts `k3s.service` once (the
+earlier build may still run, as when the run stopped between the binary and the restart) and waits for the API and
+the Node Ready on the pinned build; the answer carries `"k3s": "kept_pinned"`, and a rerun converges the rest, with the
+same bundle or a later one. If that Node does not get Ready the answer is `failed` with `k3s.service` in `remaining`:
+K3s needs the owner's review in the owner VPS bootstrap session, and `converge.py --rollback` then restarts it once more
+and finishes. Any other rollback that cannot finish also answers `failed` with what is left and keeps the copies; the
+next converge refuses until `converge.py --rollback` puts them back. A run cut off after it converged (before its record
+was written) is not rolled back: `--rollback` only writes the record and drops the copies, and answers `converged`;
+`"finish": "incomplete"` on a `converged` answer means the same step failed and `--rollback` finishes it.
 
 <a id="initial-client-repair"></a>
 
@@ -131,7 +144,10 @@ Synthetic tests cover ownership refusal, partial copies, stable release identiti
 
 `tests/test_converge.py` runs the converge on a synthetic host with a simulated systemd and K3s: a host before the
 slots, an A/B host with an older connector, changed slot units applied through the other slot, the no-op, a checksum
-mismatch, a K3s pin that skips a minor or goes back, the order (the single unit stops only after slot `a` is healthy,
-K3s moves only after the connector converged), a rollback at each step before K3s, and K3s left on its pinned build
-when a later step fails. The [clean-host drill](drill/README.md) runs it on a real
-host reshaped to the layout before the slots.
+mismatch, a K3s pin that skips a minor or goes back, a K3s unit or configuration unlike the bundle's, the order (the
+single unit stops only after slot `a` is healthy, K3s moves only after the connector converged), a rollback at each
+step before K3s, K3s left on its pinned build when a later step fails (its restart failing, interrupted or cut off
+before it, and a pinned binary whose Node still runs the earlier build), a later pin after a kept K3s, converge records
+from other bundles, a rollback that reloads the observer profile, and a run cut off after it converged. The
+[clean-host drill](drill/README.md) runs it on a real host reshaped to the layout before the slots, failing it before
+and after the single unit stopped and killing one run for `--rollback` to finish.
