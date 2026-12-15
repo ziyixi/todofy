@@ -363,7 +363,7 @@ def blob_sha(content: str) -> str:
     return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data, usedforsecurity=False).hexdigest()
 
 
-def branch_head(api: Writer, repository: str) -> tuple[str | None, dict[str, str]]:
+def branch_head(api: Reader, repository: str) -> tuple[str | None, dict[str, str]]:
     """The branch's commit and its files' blob identities, or (None, {}) before the first record."""
     try:
         ref = api.call(f"/repos/{repository}/git/ref/heads/{BRANCH}")

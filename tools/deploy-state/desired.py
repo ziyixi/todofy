@@ -132,13 +132,21 @@ def unit_of(item: Mapping[str, str]) -> tuple[str, str]:
     return app, kind
 
 
+def _records(value: object) -> list[dict[str, str]]:
+    """A plan list of string records (its catalog, releases or recipes); anything else is an invalid plan."""
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise TypeError(value)
+    return value
+
+
 def plan_units(plan: Mapping[str, object]) -> tuple[dict[str, str], set[str]]:
     """The units a green run's plan releases ({unit: kind}), and the recipe users that only preflight, exactly as
     CI's own `releases.py select` makes them on a push."""
     try:
-        recipes, release_all = plan["recipes"], bool(plan["release_all"])
-        selected = releases.select(plan["release_catalog"], plan["releases"], recipes=recipes, release_all=release_all)
-        checks = releases.recipe_checks(plan["release_catalog"], selected, recipes, release_all=release_all)
+        catalog, wanted, recipes = (_records(plan[key]) for key in ("release_catalog", "releases", "recipes"))
+        release_all = bool(plan["release_all"])
+        selected = releases.select(catalog, wanted, recipes=recipes, release_all=release_all)
+        checks = releases.recipe_checks(catalog, selected, recipes, release_all=release_all)
     except (KeyError, TypeError, StopIteration, ValueError):
         raise DesiredError("DEPLOY_PLAN_INVALID") from None
     released = dict(unit_of(item) for item in selected)
@@ -278,6 +286,8 @@ def read_previous(api: Reader, repository: str) -> dict | None:
         return None
     blob = api.call(f"/repos/{repository}/git/blobs/{held[FILE]}")
     try:
+        if not isinstance(blob, dict):
+            raise TypeError(blob)
         found = json.loads(base64.b64decode(blob["content"]))
     except (KeyError, TypeError, ValueError):
         raise DesiredError("DEPLOY_DESIRED_UNREADABLE") from None

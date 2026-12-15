@@ -141,6 +141,9 @@ class DeployStateWorkflow(unittest.TestCase):
 
 
 class DeployWorkflow(unittest.TestCase):
+    text: str
+    data: dict
+    jobs: dict
     """.github/workflows/deploy.yml records desired.json (tools/deploy-state/desired.py) from main's green CI plans."""
 
     path = REPO / ".github" / "workflows" / "deploy.yml"
