@@ -1,6 +1,7 @@
 Branch: agy/sdk-server-bundle-tail-cache
 Status: merged
 Updated: 2026-12-16
+Archived: 2026-12-16
 Area: research-datasets
 
 # Research Datasets 2.11.1 — Server-Cached Prospective Tail & Strict Bundle Reuse
