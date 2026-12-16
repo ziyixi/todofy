@@ -44,6 +44,7 @@ py_library(
         "stores.py",
         "surrogates.py",
         "training.py",
+        "training_tail.py",
         "valuation.py",
     ],
     data = [

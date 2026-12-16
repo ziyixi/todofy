@@ -791,6 +791,8 @@ def materialize(
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     _preloaded_price_store: PriceStore | None = None,
+    _preloaded_fund_store: FundStore | None = None,
+    _preloaded_event_store: EventStore | None = None,
     _preloaded_macro_store: Any | None = None,
 ) -> MaterializedDataset:
     """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
@@ -878,9 +880,13 @@ def materialize(
         and tuple(_preloaded_macro_store.sessions) == tuple(cal.days)
         and str(getattr(_preloaded_macro_store, "time_policy", "")) == eff_policy
     )
+    use_preloaded_fund = _preloaded_fund_store is not None and max_d is None
+    use_preloaded_event = _preloaded_event_store is not None and max_d is None
     if (
         not use_preloaded_price
         and not use_preloaded_macro
+        and not use_preloaded_fund
+        and not use_preloaded_event
         and (stores_dir / "anchors.meta.json").is_file()
         and (stores_dir / "price_store.meta.json").is_file()
     ):
@@ -929,35 +935,41 @@ def materialize(
 
         _check_cancel()
         _emit("building_stores", "FundStore", 2, 5)
-        fstore = build_fund_store(
-            version,
-            all_ciks,
-            time_policy=eff_policy,
-            cal=cal,
-            price_store=pstore,
-            primary_asset_of_cik=primary_cik_asset,
-            max_date=max_d,
-        )
-        fstore.save(stores_dir)
-        _clear_version_cache(version)
-        gc.collect()
-        pa.default_memory_pool().release_unused()
+        if use_preloaded_fund and _preloaded_fund_store is not None:
+            fstore = _preloaded_fund_store
+        else:
+            fstore = build_fund_store(
+                version,
+                all_ciks,
+                time_policy=eff_policy,
+                cal=cal,
+                price_store=pstore,
+                primary_asset_of_cik=primary_cik_asset,
+                max_date=max_d,
+            )
+            fstore.save(stores_dir)
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
 
         _check_cancel()
         _emit("building_stores", "EventStore", 3, 5)
-        estore = build_event_store(
-            version,
-            pstore.assets,
-            time_policy=eff_policy,
-            cal=cal,
-            price_store=pstore,
-            include_news=include_news_events,
-            max_date=max_d,
-        )
-        estore.save(stores_dir)
-        _clear_version_cache(version)
-        gc.collect()
-        pa.default_memory_pool().release_unused()
+        if use_preloaded_event and _preloaded_event_store is not None:
+            estore = _preloaded_event_store
+        else:
+            estore = build_event_store(
+                version,
+                pstore.assets,
+                time_policy=eff_policy,
+                cal=cal,
+                price_store=pstore,
+                include_news=include_news_events,
+                max_date=max_d,
+            )
+            estore.save(stores_dir)
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
 
         _check_cancel()
         _emit("building_stores", "MacroStore", 4, 5)
@@ -1197,6 +1209,7 @@ def materialize(
                     y_serializable[c] = y_serializable[c].astype(str)
             else:
                 y_serializable = y_df
+            stores_dir.mkdir(parents=True, exist_ok=True)
             tmp_y = labels_path.with_suffix(".parquet.tmp")
             y_serializable.to_parquet(tmp_y, index=False, engine="pyarrow")
             tmp_y.replace(labels_path)

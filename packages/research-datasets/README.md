@@ -133,6 +133,19 @@ cache and part keys (`_sec_clock` joins each group's operator hash), so nothing 
 `clocks.sec_public_instants(accepted, filing_dates=None)` is the vectorized public instant; any other value is
 `RECIPE_INVALID_SEC_CLOCK`.
 
+### 2.11.1 Server-cached prospective tail & strict bundle reuse
+
+`build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final
+prospective anchor on the server (reusing the in-memory `PriceStore`, `FundStore`, `EventStore`, and `MacroStore`)
+into four compact Zstd shards (`prospective_tail_anchors.parquet`, `prospective_tail_x_tier1.parquet`,
+`prospective_tail_labels.parquet`, `prospective_tail_raw_missing.parquet`) under `bundle.json["prospective_tail"]`
+without changing any historical shard bytes. `build_tier1_features(..., preserve_columns=...)` aligns single-session
+tails to the server bundle's exact column schema even when a sparse column is all-NaN on that day. Setting
+`RESEARCH_DATASETS_REQUIRE_SERVER_BUNDLE=1` (or `require_server_bundle=True` on `Dataset.training` /
+`load_training_bundle`) forbids any fallback to cold or tail local `materialize()` (raising
+`DatasetError("TRAINING_BUNDLE_REQUIRED", ...)` immediately), and mismatched tails always raise
+`DatasetError("TRAINING_BUNDLE_TAIL_MISMATCH", ...)` instead of silently discarding a verified server bundle.
+
 ### 2.11.0 pandas 3
 
 The SDK requires pandas 3.1 or later. pandas 3 stores text in a `str` column whose missing value is NaN, where pandas 2

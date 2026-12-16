@@ -1380,7 +1380,7 @@ class UniquenessWeightTests(unittest.TestCase):
 
 class VersionAndExportTests(unittest.TestCase):
     def test_version_and_public_names(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.11.0")
+        self.assertEqual(research_datasets.__version__, "2.11.1")
         for name in (
             "DailyReturnsPanel",
             "daily_returns_panel",
@@ -1414,6 +1414,241 @@ class VersionAndExportTests(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             research_datasets.residual_label_columns(126)
+
+
+class ProspectiveTailCacheTests(unittest.TestCase):
+    def test_preserve_columns_aligns_single_day_tail_with_all_nan_sparse_column(self) -> None:
+        from research_datasets.training import build_tier1_features
+
+        anchors = pd.DataFrame(
+            {
+                "signal_session": [date(2024, 9, 2), date(2024, 9, 2)],
+                "in_universe": [True, True],
+                "is_benchmark": [False, False],
+            }
+        )
+        raw_tail = pd.DataFrame(
+            {
+                "ret_1d": [0.01, -0.02],
+                "earn_sue_age_days": [np.nan, np.nan],
+                "si_pct_shares": [np.nan, np.nan],
+                "unexpected_new_col": [1.0, 2.0],
+            }
+        )
+        aligned, _ = build_tier1_features(
+            raw_tail,
+            anchors,
+            preserve_columns=("ret_1d", "earn_sue_age_days", "si_pct_shares", "ind_ff12_code"),
+        )
+        self.assertEqual(set(aligned.columns), {"ret_1d", "earn_sue_age_days", "si_pct_shares", "ind_ff12_code"})
+        self.assertTrue(aligned["earn_sue_age_days"].isna().all())
+        self.assertEqual(aligned["si_pct_shares"].tolist(), [0.0, 0.0])
+
+    def test_server_prospective_tail_loads_with_zero_materialize_and_matches_cold_rebuild(self) -> None:
+        from unittest.mock import patch
+
+        from research_datasets import training as rd_training
+        from research_datasets.training_tail import REQUIRE_SERVER_BUNDLE_ENV
+
+        version, sessions, _ = _build_panel_version()
+        cutoff, following = sessions[-1], date(2024, 9, 3)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plain_dir = root / "plain-bundle"
+            tail_dir = root / "tail-bundle"
+            version._client = SimpleNamespace(cache_dir=root / "cache-plain")
+            build_server_training_bundle(version, plain_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc1")
+            plain_bytes = {p.name: p.read_bytes() for p in plain_dir.iterdir() if p.name != "bundle.json"}
+
+            version._client = SimpleNamespace(cache_dir=root / "cache-tail")
+            metadata = build_server_training_bundle(
+                version,
+                tail_dir,
+                recipe_yaml=PANEL_RECIPE,
+                cache_dir=root / "sc2",
+                prospective_next_session=following,
+            )
+            self.assertIn("prospective_tail", metadata)
+            self.assertEqual(metadata["prospective_tail"]["signal_session"], cutoff.isoformat())
+            self.assertEqual(metadata["prospective_tail"]["next_session"], following.isoformat())
+            for name, body in plain_bytes.items():
+                self.assertEqual((tail_dir / name).read_bytes(), body)
+
+            def artifact(item: dict[str, Any], **kwargs: Any) -> Path:
+                del kwargs
+                return tail_dir / str(item["key"]).rsplit("/", 1)[-1]
+
+            version.manifest["research_recipe"] = {
+                "training_bundle": {
+                    **metadata,
+                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
+                }
+            }
+            version.recipe_yaml = lambda: PANEL_RECIPE
+            version._client = SimpleNamespace(
+                cache_dir=root / "client-cache",
+                quiet=True,
+                _artifact=artifact,
+                _artifact_cached=lambda _: True,
+            )
+            version._training_bundle_cache = {}
+            version._df_cache = {}
+
+            def forbid_materialize(*_args: Any, **_kwargs: Any) -> Any:
+                raise AssertionError("materialize() must never be called when server prospective_tail exists")
+
+            with (
+                patch.dict("os.environ", {REQUIRE_SERVER_BUNDLE_ENV: "1"}),
+                patch.object(rd_training, "materialize", side_effect=forbid_materialize),
+            ):
+                # Cold RAM cache path (direct server bundle + server prospective_tail load).
+                direct_view = research_datasets.Dataset.training(
+                    version,
+                    as_of=cutoff,
+                    pad_to=128,
+                    next_session=following,
+                    include_final_session=True,
+                    progress=False,
+                    residual_horizons=(21,),
+                )
+                # Warm cached-base path (load historical default first, then append server prospective_tail).
+                version._training_bundle_cache = {}
+                research_datasets.Dataset.training(version, as_of=cutoff, pad_to=128, progress=False)
+                warm_view = research_datasets.Dataset.training(
+                    version,
+                    as_of=cutoff,
+                    pad_to=128,
+                    next_session=following,
+                    include_final_session=True,
+                    progress=False,
+                    residual_horizons=(21,),
+                )
+
+            cold_version, _, _ = _build_panel_version()
+            cold_version._client = SimpleNamespace(cache_dir=root / "cold-cache")
+            cold_bundle = load_training_bundle(
+                cold_version,
+                progress=False,
+                recipe_yaml=PANEL_RECIPE,
+                next_session=following,
+                include_final_session=True,
+            )
+            cold_view = slice_training_view(cold_bundle, as_of=cutoff, pad_to=128, residual_horizons=(21,))
+            for view in (direct_view, warm_view):
+                pd.testing.assert_frame_equal(
+                    view.anchors.drop(columns="row_id"),
+                    cold_view.anchors.drop(columns="row_id"),
+                )
+                pd.testing.assert_frame_equal(view.X, cold_view.X)
+                pd.testing.assert_frame_equal(view.y, cold_view.y)
+
+    def test_require_server_bundle_forbids_cold_and_tail_recompute(self) -> None:
+        from unittest.mock import patch
+
+        from research_datasets import training as rd_training
+        from research_datasets.client import DatasetError
+        from research_datasets.training_tail import REQUIRE_SERVER_BUNDLE_ENV
+
+        version, sessions, _ = _build_panel_version()
+        cutoff, following = sessions[-1], date(2024, 9, 3)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            version._client = SimpleNamespace(cache_dir=root / "no-bundle", quiet=True)
+            version._training_bundle_cache = {}
+            with (
+                patch.dict("os.environ", {REQUIRE_SERVER_BUNDLE_ENV: "1"}),
+                patch.object(rd_training, "materialize", side_effect=AssertionError("must not materialize")),
+                self.assertRaises(DatasetError) as no_bundle_err,
+            ):
+                research_datasets.Dataset.training(version, as_of=cutoff, progress=False)
+            self.assertEqual(no_bundle_err.exception.reason, "TRAINING_BUNDLE_REQUIRED")
+
+            # Server bundle WITHOUT prospective_tail must also refuse tail materialize when strict.
+            bundle_dir = root / "legacy-bundle"
+            metadata = build_server_training_bundle(
+                version, bundle_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc"
+            )
+            version.manifest["research_recipe"] = {
+                "training_bundle": {
+                    **metadata,
+                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
+                }
+            }
+            version.recipe_yaml = lambda: PANEL_RECIPE
+            version._client = SimpleNamespace(
+                cache_dir=root / "client-cache",
+                quiet=True,
+                _artifact=lambda item, **_: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
+                _artifact_cached=lambda _: True,
+            )
+            version._training_bundle_cache = {}
+            with (
+                patch.object(rd_training, "materialize", side_effect=AssertionError("must not materialize")),
+                self.assertRaises(DatasetError) as missing_tail_err,
+            ):
+                research_datasets.Dataset.training(
+                    version,
+                    as_of=cutoff,
+                    next_session=following,
+                    include_final_session=True,
+                    progress=False,
+                    require_server_bundle=True,
+                )
+            self.assertEqual(missing_tail_err.exception.reason, "TRAINING_BUNDLE_REQUIRED")
+
+    def test_mismatched_tail_raises_instead_of_silently_falling_back_to_cold_materialize(self) -> None:
+        from unittest.mock import patch
+
+        from research_datasets import training as rd_training
+        from research_datasets.client import DatasetError
+
+        version, sessions, _ = _build_panel_version()
+        cutoff, following = sessions[-1], date(2024, 9, 3)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle_dir = root / "legacy-bundle"
+            version._client = SimpleNamespace(cache_dir=root / "sc-client")
+            metadata = build_server_training_bundle(
+                version, bundle_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc"
+            )
+            version.manifest["research_recipe"] = {
+                "training_bundle": {
+                    **metadata,
+                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
+                }
+            }
+            version.recipe_yaml = lambda: PANEL_RECIPE
+            version._client = SimpleNamespace(
+                cache_dir=root / "client-cache",
+                quiet=True,
+                _artifact=lambda item, **_: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
+                _artifact_cached=lambda _: True,
+            )
+            version._training_bundle_cache = {}
+
+            def broken_tail(
+                *_args: Any, **_kwargs: Any
+            ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+                return (
+                    pd.DataFrame({"signal_session": [cutoff]}),
+                    pd.DataFrame({"wrong_col": [0.0]}),
+                    pd.DataFrame({"signal_session": [cutoff]}),
+                    {},
+                )
+
+            with (
+                patch.object(rd_training, "_materialize_final_anchor_tail", side_effect=broken_tail),
+                patch.object(rd_training, "materialize", side_effect=AssertionError("must not cold-fallback")),
+                self.assertRaises(DatasetError) as mismatch_err,
+            ):
+                research_datasets.Dataset.training(
+                    version,
+                    as_of=cutoff,
+                    next_session=following,
+                    include_final_session=True,
+                    progress=False,
+                )
+            self.assertEqual(mismatch_err.exception.reason, "TRAINING_BUNDLE_TAIL_MISMATCH")
 
 
 if __name__ == "__main__":
