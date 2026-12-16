@@ -19,7 +19,7 @@ import shutil
 import sys
 import time
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -49,6 +49,14 @@ from .splits import (
     staggered_non_overlapping_folds,
 )
 from .stores import PRICE_CHANNELS, MacroStore, PriceStore
+from .training_tail import (
+    REQUIRE_SERVER_BUNDLE_ENV,
+    load_server_prospective_tail,
+    prospective_tail_file_items,
+    server_bundle_required,
+    validate_tail_alignment,
+    write_prospective_tail_shards,
+)
 
 TRAINING_BUNDLE_SCHEMA_VERSION = 1
 TRAINING_FEATURE_SEMANTICS_VERSION = 2
@@ -355,6 +363,7 @@ def build_tier1_features(
     anchors_df: pd.DataFrame,
     *,
     allow_unverified_news: bool = False,
+    preserve_columns: Collection[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """Run Tier-1 stateless single-date preprocessing with zero cross-date coupling."""
     n = len(x_raw)
@@ -403,13 +412,15 @@ def build_tier1_features(
         "dropped": [],
     }
 
+    preserve_set = frozenset(preserve_columns) if preserve_columns is not None else None
+
     # Collapse redundant *_age_days columns from fundamentals_pit into one `fund_age_days`.
     fund_age_cols = [
         c
         for c in x_raw.columns
         if c.endswith("_age_days") and c not in {"earn_sue_age_days", "txt_age_days", "fund_age_days"}
     ]
-    if fund_age_cols:
+    if fund_age_cols and (preserve_set is None or "fund_age_days" in preserve_set):
         age_mat = np.column_stack(
             [pd.to_numeric(x_raw[c], errors="coerce").to_numpy(dtype=np.float64) for c in fund_age_cols]
         )
@@ -438,8 +449,12 @@ def build_tier1_features(
 
         arr = _clip_physical_domain(out_name, arr)
 
-        # Drop strictly empty (0% finite) placeholder columns.
-        if out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not np.any(np.isfinite(arr)):
+        # Drop strictly empty (0% finite) placeholder columns unless aligning to a server bundle schema.
+        if preserve_set is not None:
+            if out_name != "ind_ff12_code" and out_name not in preserve_set:
+                col_types["dropped"].append(out_name)
+                continue
+        elif out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not np.any(np.isfinite(arr)):
             col_types["dropped"].append(out_name)
             continue
 
@@ -922,6 +937,90 @@ def _stream_tier1_x_shards(
     return x_parts, n, len(tier1_columns), tier1_columns, col_types
 
 
+def _prepare_prospective_tail(
+    dataset: Any,
+    *,
+    prospective_next_session: str | date | None,
+    anc_sampling: str,
+    norm_yaml: str,
+    cache_dir: str | Path | None,
+    eff_benchmark: str | None,
+    universe: str,
+    horizons: tuple[int, ...],
+    stores: Any,
+) -> tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
+    """Materialize the single prospective final anchor on the server reusing in-memory Stores."""
+    if prospective_next_session is None:
+        return None
+    mode, tail_day = _anchor_reuse_mode(
+        dataset,
+        anc_sampling,
+        prospective_next_session,
+        include_final_session=True,
+    )
+    if mode != "append_final_anchor" or tail_day is None:
+        return None
+    tail_mat = materialize(
+        dataset,
+        recipe_yaml=norm_yaml,
+        cache_dir=cache_dir,
+        start=tail_day,
+        end=tail_day,
+        benchmark=eff_benchmark,
+        universe=universe,
+        include_stores=False,
+        include_labels=True,
+        next_session=prospective_next_session,
+        include_final_session=True,
+        _preloaded_price_store=stores.prices,
+        _preloaded_fund_store=stores.fundamentals,
+        _preloaded_event_store=stores.events,
+        _preloaded_macro_store=stores.macro,
+    )
+    assert tail_mat.y is not None
+    tail_anc = tail_mat.anchors.frame.copy()
+    if tail_anc.empty:
+        return None
+    return (
+        tail_day,
+        clocks.day(prospective_next_session),
+        tail_anc,
+        tail_mat.X.copy(),
+        _compact_labels_frame(tail_mat.y, horizons),
+    )
+
+
+def _finalize_prospective_tail(
+    tail_raw: tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None,
+    *,
+    tier1_columns: Sequence[str],
+    eff_allow_news: bool,
+    out_dir: Path,
+) -> dict[str, Any] | None:
+    if tail_raw is None:
+        return None
+    from .raw_diagnostics import frame_raw_missing
+
+    tail_day, next_day, tail_anc, raw_x, tail_labels = tail_raw
+    tail_x, _ = build_tier1_features(
+        raw_x,
+        tail_anc,
+        allow_unverified_news=eff_allow_news,
+        preserve_columns=tier1_columns,
+    )
+    tail_missing = frame_raw_missing(raw_x, list(tier1_columns))
+    return write_prospective_tail_shards(
+        tail_day=tail_day,
+        next_day=next_day,
+        tail_anc=tail_anc,
+        tail_x=tail_x,
+        tail_labels=tail_labels,
+        tail_missing=tail_missing,
+        tier1_columns=tier1_columns,
+        out_dir=out_dir,
+    )
+
+
 def build_server_training_bundle(
     dataset: Any,
     output_dir: str | Path,
@@ -933,6 +1032,7 @@ def build_server_training_bundle(
     x_rows_per_part: int = 50_000,
     price_shard_raw_bytes: int = 24 * 1024 * 1024,
     allow_unverified_news: bool = False,
+    prospective_next_session: str | date | None = None,
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -1057,6 +1157,17 @@ def build_server_training_bundle(
         prefix="price_store",
         target_shard_bytes=price_shard_raw_bytes,
     )
+    tail_raw = _prepare_prospective_tail(
+        dataset,
+        prospective_next_session=prospective_next_session,
+        anc_sampling=anc_sampling,
+        norm_yaml=norm_yaml,
+        cache_dir=cache_dir,
+        eff_benchmark=eff_benchmark,
+        universe=universe,
+        horizons=horizons,
+        stores=mat.stores,
+    )
     mat.stores = None
     del pstore, mstore
     gc.collect()
@@ -1074,6 +1185,13 @@ def build_server_training_bundle(
         on_progress=on_progress,
         cancel_check=cancel_check,
     )
+    prospective_tail_meta = _finalize_prospective_tail(
+        tail_raw,
+        tier1_columns=tier1_columns,
+        eff_allow_news=eff_allow_news,
+        out_dir=out_dir,
+    )
+    del tail_raw
 
     bundle_id = f"tb-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{r_sha[:12]}"
     bundle_meta: dict[str, Any] = {
@@ -1109,6 +1227,7 @@ def build_server_training_bundle(
             },
             "price_shards": price_shards,
         },
+        **({"prospective_tail": prospective_tail_meta} if prospective_tail_meta is not None else {}),
     }
     bundle_json_path = out_dir / "bundle.json"
     bundle_json_path.write_text(
@@ -1214,6 +1333,7 @@ def _bundle_file_items(bundle_meta: Mapping[str, Any], key_prefix: str) -> list[
     items.append(_entry(arts["macro_store"]))
     for p in arts.get("price_shards", ()):
         items.append(_entry(p))
+    items.extend(prospective_tail_file_items(bundle_meta, key_prefix))
     return items
 
 
@@ -1335,6 +1455,8 @@ class _LoadedTrainingBundle:
     # An appended forecast tail adds "tail_start", "tail_rows", "tail_missing" and
     # "tail_values" (see _raw_source_with_tail).
     raw_source: dict[str, Any] = field(default_factory=dict, repr=False)
+    server_bundle_meta: Mapping[str, Any] | None = field(default=None, repr=False)
+    server_bundle_key_prefix: str | None = field(default=None, repr=False)
     derived_label_meta: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -1555,6 +1677,7 @@ def _materialize_final_anchor_tail(
     price_store: PriceStore,
     macro_store: MacroStore,
     horizons: tuple[int, ...],
+    preserve_columns: Collection[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
     """Materialize only the single final forecast anchor using preloaded Price/Macro stores.
 
@@ -1583,6 +1706,7 @@ def _materialize_final_anchor_tail(
         tail_mat.X,
         tail_anc,
         allow_unverified_news=bool(news_cfg.get("verified_delisted_coverage", False)),
+        preserve_columns=preserve_columns,
     )
     tail_labels = _compact_labels_frame(tail_mat.y, horizons)
     if "signal_session" in tail_labels.columns:
@@ -1830,6 +1954,60 @@ def _append_final_anchor_to_loaded(
     )
 
 
+def _resolve_append_tail(
+    dataset: Any,
+    *,
+    meta: Mapping[str, Any] | None,
+    key_prefix: str | None,
+    tail_day: date,
+    recipe_yaml: str | Mapping[str, Any] | None,
+    next_session: str | date,
+    include_final_session: bool,
+    price_store: PriceStore,
+    macro_store: MacroStore,
+    horizons: tuple[int, ...],
+    expected_x_cols: Sequence[str],
+    strict_server: bool,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+    """Load the server-cached prospective tail, or materialize locally only when permitted."""
+    if meta is not None and key_prefix is not None:
+        cached_tail = load_server_prospective_tail(
+            meta,
+            client=dataset._client,
+            key_prefix=key_prefix,
+            tail_day=tail_day,
+            next_session=next_session,
+        )
+        if cached_tail is not None:
+            return cached_tail
+    if strict_server:
+        raise DatasetError(
+            "TRAINING_BUNDLE_REQUIRED",
+            f"Server training bundle lacks a precomputed prospective tail for "
+            f"signal={tail_day.isoformat()} next_session={clocks.day(next_session).isoformat()}; "
+            f"local feature recomputation is forbidden ({REQUIRE_SERVER_BUNDLE_ENV}=1).",
+        )
+    return _materialize_final_anchor_tail(
+        dataset,
+        last_day=tail_day,
+        recipe_yaml=recipe_yaml,
+        next_session=next_session,
+        include_final_session=include_final_session,
+        price_store=price_store,
+        macro_store=macro_store,
+        horizons=horizons,
+        preserve_columns=expected_x_cols,
+    )
+
+
+def _read_bundle_meta(dataset: Any, desc: Mapping[str, Any] | None) -> tuple[Mapping[str, Any] | None, str | None]:
+    if desc is None:
+        return None, None
+    b_path = dataset._client._artifact(desc["bundle_json"])
+    key_prefix = str(desc["bundle_json"]["key"]).rsplit("/", 1)[0]
+    return json.loads(b_path.read_text(encoding="utf-8")), key_prefix
+
+
 def load_training_bundle(
     dataset: Any,
     *,
@@ -1837,8 +2015,10 @@ def load_training_bundle(
     recipe_yaml: str | Mapping[str, Any] | None = None,
     next_session: str | date | None = None,
     include_final_session: bool = False,
+    require_server_bundle: bool | None = None,
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
+    strict_server = server_bundle_required(require_server_bundle)
     desc = training_bundle_descriptor(dataset.manifest)
     prefilter_mode, prefilter_tail_day, requested_sha, prefilter_sampling = _prefilter_reuse_mode(
         dataset,
@@ -1847,6 +2027,8 @@ def load_training_bundle(
         next_session=next_session,
         include_final_session=include_final_session,
     )
+    meta: Mapping[str, Any] | None = None
+    meta_prefix: str | None = None
     if prefilter_mode == "append_final_anchor" and next_session is not None:
         assert prefilter_tail_day is not None
         cached_base = getattr(dataset, "_training_bundle_cache", {}).get("__default__")
@@ -1856,15 +2038,32 @@ def load_training_bundle(
             and (requested_sha is None or cached_base.recipe_sha256 == requested_sha)
             and (cached_base.sampling is None or cached_base.sampling == prefilter_sampling)
         ):
-            tail_anc, tail_x, tail_labels, tail_missing = _materialize_final_anchor_tail(
+            meta = cached_base.server_bundle_meta
+            meta_prefix = cached_base.server_bundle_key_prefix
+            if meta is None:
+                meta, meta_prefix = _read_bundle_meta(dataset, desc)
+            expected_cached_x = [*cached_base.x_tier1_cols, "ind_ff12_code"]
+            tail_anc, tail_x, tail_labels, tail_missing = _resolve_append_tail(
                 dataset,
-                last_day=prefilter_tail_day,
+                meta=meta,
+                key_prefix=meta_prefix,
+                tail_day=prefilter_tail_day,
                 recipe_yaml=recipe_yaml,
                 next_session=next_session,
                 include_final_session=include_final_session,
                 price_store=cached_base.price_store,
                 macro_store=cached_base.macro_store,
                 horizons=cached_base.horizons,
+                expected_x_cols=expected_cached_x,
+                strict_server=strict_server,
+            )
+            validate_tail_alignment(
+                tail_anc=tail_anc,
+                tail_x=tail_x,
+                tail_labels=tail_labels,
+                expected_x_cols=expected_cached_x,
+                expected_label_cols=cached_base.labels_cols_order,
+                expected_anchor_cols=list(cached_base.anchors_df.columns),
             )
             combined = _append_final_anchor_to_loaded(
                 cached_base,
@@ -1877,20 +2076,25 @@ def load_training_bundle(
             if combined is not None:
                 return combined
 
-    meta: Mapping[str, Any] | None = None
     reuse_mode = "fallback"
     tail_day: date | None = None
     if prefilter_mode != "fallback":
         assert desc is not None
-        client = dataset._client
-        b_path = client._artifact(desc["bundle_json"])
-        meta = json.loads(b_path.read_text(encoding="utf-8"))
+        if meta is None:
+            meta, meta_prefix = _read_bundle_meta(dataset, desc)
+        assert meta is not None
         reuse_mode, tail_day = _bundle_reuse_mode(
             dataset,
             meta,
             recipe_yaml=recipe_yaml,
             next_session=next_session,
             include_final_session=include_final_session,
+        )
+    if strict_server and (desc is None or meta is None or reuse_mode == "fallback"):
+        raise DatasetError(
+            "TRAINING_BUNDLE_REQUIRED",
+            f"Server training bundle cannot satisfy request (has_bundle={desc is not None}, "
+            f"reuse_mode={reuse_mode}); cold materialization is forbidden ({REQUIRE_SERVER_BUNDLE_ENV}=1).",
         )
     bundle_recipe_sha: str | None = None
     bundle_sampling: str | None = None
@@ -2001,42 +2205,49 @@ def load_training_bundle(
             )
         if reuse_mode == "append_final_anchor" and next_session is not None:
             assert tail_day is not None
-            tail_anc, tail_x, tail_labels, tail_missing = _materialize_final_anchor_tail(
+            tail_anc, tail_x, tail_labels, tail_missing = _resolve_append_tail(
                 dataset,
-                last_day=tail_day,
+                meta=meta,
+                key_prefix=key_prefix,
+                tail_day=tail_day,
                 recipe_yaml=recipe_yaml,
                 next_session=next_session,
                 include_final_session=include_final_session,
                 price_store=price_store,
                 macro_store=macro_store,
                 horizons=horizons,
+                expected_x_cols=list(x_df.columns),
+                strict_server=strict_server,
             )
-            if (
-                not tail_anc.empty
-                and set(tail_x.columns) == set(x_df.columns)
-                and set(labels_df.columns).issubset(tail_labels.columns)
-                and set(anc_df.columns).issubset(tail_anc.columns)
-            ):
-                if "row_id" in anc_df.columns:
-                    # Tail rows are found by row_id, which survives the sort below.
-                    raw_source = _raw_source_with_tail(
-                        raw_source,
-                        tail_start=len(anc_df),
-                        tail_x=tail_x,
-                        tail_missing=tail_missing,
-                        binary_cols=col_types.get("tier2_c_binary", ()),
-                    )
-                tail_anc_aligned = tail_anc.copy()
-                if "row_id" in anc_df.columns:
-                    tail_anc_aligned["row_id"] = np.arange(
-                        len(anc_df), len(anc_df) + len(tail_anc_aligned), dtype=np.int64
-                    )
-                anc_df = pd.concat([anc_df, tail_anc_aligned[list(anc_df.columns)]], ignore_index=True)
-                x_df = pd.concat([x_df, tail_x[list(x_df.columns)]], ignore_index=True)
-                labels_df = pd.concat([labels_df, tail_labels[list(labels_df.columns)]], ignore_index=True)
-            else:
-                loaded_from_server = False
+            validate_tail_alignment(
+                tail_anc=tail_anc,
+                tail_x=tail_x,
+                tail_labels=tail_labels,
+                expected_x_cols=list(x_df.columns),
+                expected_label_cols=list(labels_df.columns),
+                expected_anchor_cols=list(anc_df.columns),
+            )
+            if "row_id" in anc_df.columns:
+                # Tail rows are found by row_id, which survives the sort below.
+                raw_source = _raw_source_with_tail(
+                    raw_source,
+                    tail_start=len(anc_df),
+                    tail_x=tail_x,
+                    tail_missing=tail_missing,
+                    binary_cols=col_types.get("tier2_c_binary", ()),
+                )
+            tail_anc_aligned = tail_anc.copy()
+            if "row_id" in anc_df.columns:
+                tail_anc_aligned["row_id"] = np.arange(len(anc_df), len(anc_df) + len(tail_anc_aligned), dtype=np.int64)
+            anc_df = pd.concat([anc_df, tail_anc_aligned[list(anc_df.columns)]], ignore_index=True)
+            x_df = pd.concat([x_df, tail_x[list(x_df.columns)]], ignore_index=True)
+            labels_df = pd.concat([labels_df, tail_labels[list(labels_df.columns)]], ignore_index=True)
     if not loaded_from_server:
+        if strict_server:
+            raise DatasetError(
+                "TRAINING_BUNDLE_REQUIRED",
+                f"Cold materialization is forbidden when {REQUIRE_SERVER_BUNDLE_ENV}=1.",
+            )
         # Fallback for datasets without server pre-materialized bundles or custom recipes.
         mat: MaterializedDataset = materialize(
             dataset,
@@ -2218,6 +2429,8 @@ def load_training_bundle(
         recipe_sha256=bundle_recipe_sha,
         sampling=bundle_sampling,
         raw_source=raw_source,
+        server_bundle_meta=meta if loaded_from_server else None,
+        server_bundle_key_prefix=meta_prefix if loaded_from_server else None,
     )
 
 

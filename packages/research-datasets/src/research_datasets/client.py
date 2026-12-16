@@ -1039,6 +1039,7 @@ class Dataset:
         exclude_macro_from_X: bool = True,
         progress: bool | None = None,
         residual_horizons: Sequence[int] | None = None,
+        require_server_bundle: bool | None = None,
     ) -> Any:
         """Causal training view; explicit next_session locally adds the last forecast-only anchor.
 
@@ -1068,6 +1069,7 @@ class Dataset:
                 recipe_yaml=recipe_yaml,
                 next_session=next_session,
                 include_final_session=include_final_session,
+                require_server_bundle=require_server_bundle,
             )
             self._training_bundle_cache[cache_key] = loaded
         return slice_training_view(
