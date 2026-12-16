@@ -18,7 +18,11 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 
 - It opens or updates branches once a week, Monday between 00:00 and 05:59 Pacific, and only for releases at
   least 3 days old (`minimumReleaseAge`; pnpm 11 itself refuses releases younger than a day). Security fixes
-  (OSV and GitHub advisories) skip both and open at once, labelled `security`.
+  (OSV and GitHub advisories) skip both and open at once, labelled `security`, but only for packages the
+  workspace names itself: Renovate's OSV alerts cover direct dependencies only, so an advisory on a transitive
+  package in `pnpm-lock.yaml` opens no pull request. The daily
+  [Dependency audit](../.github/workflows/dependency-audit.yml) catches those: its failed run on `main` becomes a
+  Home item, and the fix follows step 1 of [the weekly run](#the-weekly-run) the same day, not on Monday.
 - Its commits carry the trailer `Dependency-Upgrade: renovate`; the squash merge keeps it (squash messages are the
   commit messages). Every upgrade on `main` is found with
   `git log --grep='^Dependency-Upgrade:' origin/main`.
