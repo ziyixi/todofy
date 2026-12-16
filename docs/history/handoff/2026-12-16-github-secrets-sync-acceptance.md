@@ -1,8 +1,8 @@
 # GitHub secrets from 1Password: first runs
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-16
 Area: ci, infra
 Check: actions: secrets-sync.yml since=2026-12-15 branch=main event=schedule
 
@@ -21,3 +21,7 @@ replaced the adopt one, and the check and sync runs on `main` that followed succ
 ## Done when
 
 A scheduled Secrets sync run on `main` succeeds: every named secret has its item and nothing was changed on GitHub.
+
+## Auto-archived
+
+- 2026-12-16: probe satisfied (secrets-sync.yml succeeded on 2026-12-16 (1 run(s) >= 1)).

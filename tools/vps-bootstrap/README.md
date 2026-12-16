@@ -294,9 +294,10 @@ token, the release daemon carries the intent, the token and the bundle into
 records before it runs the bundle's [converge](#converge) under the [shared host lock](#host-lock).
 
 The bootstrap bundle carries the agent, its units (`host-agent/units/`), the production trust policy and the bundle's
-sequence ([Build](#prepare-locally)), and every converge installs the agent's files from it. Nothing enables them yet:
-only `host-agent arm`, which the `host-arm` Job will run, enables the watch and the boot recovery and writes the
-protocol marker, so on a host the agent stays installed and idle. The
+sequence ([Build](#prepare-locally)), and every converge installs the agent's files from it. Only `host-agent arm`,
+which the `host-arm` Job of Private administration runs ([rebuild](../../docs/rebuild.md#宿主组件收敛)), enables the
+watch and the boot recovery and writes the protocol marker, so on a host never armed the agent stays installed and
+idle. The
 [clean-host drill](drill/README.md) arms a disposable runner with a drill trust policy and drives the agent through
 real requests signed by its own job's OIDC tokens.
 

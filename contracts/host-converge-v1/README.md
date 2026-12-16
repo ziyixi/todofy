@@ -17,8 +17,9 @@ Implementations: the host agent (`run`, `recover`, `verify`, `arm`, `selftest`),
 intent script ([host_intent.py](../../tools/vps-bootstrap/host-bundle/host_intent.py), the `intent` job of
 [vps-host.yml](../../.github/workflows/vps-host.yml), whose `converge` job only reads it back with `verify`), the
 release daemon's messenger ([host_converge.py](../../platform/src/personal_cloud/deployment/host_converge.py),
-[The daemon's side](#the-daemons-side)), and later the `host-arm` Job. The bootstrap bundle carries the agent, and
-every converge installs its files; only an arm enables its units, so until the `host-arm` Job lands no host runs it
+[The daemon's side](#the-daemons-side)), and the `host-arm` Job of Private administration
+([private-admin.yml](../../.github/workflows/private-admin.yml)). The bootstrap bundle carries the agent, and every
+converge installs its files; only an arm enables its units, so a host the `host-arm` Job never armed does not run it
 (the clean-host drill arms its own disposable host).
 
 ## Files
