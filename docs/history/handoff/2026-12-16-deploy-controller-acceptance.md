@@ -1,8 +1,8 @@
 # Accept Deploy releasing every unit
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-16
 Area: ci, deploy-state
 Check: actions: deploy.yml since=2026-12-16 branch=main event=workflow_run min=3
 
@@ -28,3 +28,7 @@ against `desired.json`.
   by itself within `[rollout] poll_seconds` plus the raw file's cache time. The probe archives this file after three
   successful Deploy runs on `main` that followed a CI run.
 - Next steps (each its own branch): the private repository's own ledger branch; drop the unused CI resume options.
+
+## Auto-archived
+
+- 2026-12-16: probe satisfied (deploy.yml succeeded on 2026-12-16 (4 run(s) >= 3)).

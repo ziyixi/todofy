@@ -1,8 +1,8 @@
 # 守护进程 RPC 与主机收敛挂载上线后的验收
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-16
 Area: platform, vps
 Check: actions: personal-cloud-reconcile.yml since=2026-12-16 branch=main event=schedule min=1
 
@@ -26,3 +26,7 @@ GitHub 操作 VPS：下面没有一步要谁在 VPS 上运行什么或在 VPS �
 - 之后 host converge v2 的下一次运行（`handoff/host-converge-v2-acceptance.md`）没有
   `CONVERGE_HOST_CONVERGE_LAYOUT_INVALID`。
 - 任何一条不满足：带着 Fleet 的状态码或 job 日志回来修，不在主机上手改。
+
+## Auto-archived
+
+- 2026-12-16: probe satisfied (personal-cloud-reconcile.yml succeeded on 2026-12-16 (1 run(s) >= 1)).

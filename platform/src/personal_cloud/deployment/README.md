@@ -55,7 +55,7 @@ The durable checkpoints are:
    gives the daemon's user, read root's helper's status, and echo the helper's root nonce only after an authenticated
    machine request reached the daemon after the helper started waiting, which is the deploy client's poll through the
    new connector. The checkpoint never holds the release: it moves on once the helper answered this request, after at
-   most 540 s, at once on a host without the protocol marker (one the owner's converge has not moved to the bridge),
+   most 540 s, at once on a host without the protocol marker (one no host converge has moved to the bridge yet),
    about 90 s after its first write when the idle helper answered neither it nor its two nudges (a watch its start
    limit stopped) or 30 s after it answered that it could not read the file; a failure in the bridge's directories
    never holds it either, it only waits out the 540 s.

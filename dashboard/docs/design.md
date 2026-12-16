@@ -121,7 +121,8 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 
 With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
 only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes up to
-`ACTIONS_READS_PER_TICK` (six) GETs of GitHub's REST API: the latest completed runs on `main` of the workflow Home read
+`ACTIONS_READS_PER_TICK` (six) GETs of GitHub's REST API: the latest runs on `main` (listed without a status filter,
+whose listing GitHub fills 25 minutes or more late; Home keeps the completed ones) of the workflow Home read
 least recently (or the workflows' states, below), then the failing ones again, then more workflows in turn with the
 reads left, so the whole list is read every few ticks (three with fourteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
 repositories, [`config/github-workflows.toml`](../../config/github-workflows.toml) (rule WORKFLOW): the entries with

@@ -173,14 +173,16 @@ state remains unknown. Runtime allowlists and physical provenance remain separat
 Actions holds no SSH key or Kubernetes admin credential. It invokes the bounded daemon API, waits for ready and fresh
 physical evidence, and records actual success. Repair uses the accepted release, etag/plan fingerprint and a separate
 drain transaction; a clean check does not restart Pods. Secrets, PVCs, ledgers, pauses and existing resource identities
-are preserved. Host-entry recovery and the host converge (connector layout, pinned K3s and connector) use the reviewed
-bootstrap flow in an owner session, not a general remote command API. The one host change a release makes is the
-connector's build, through a fixed file protocol ([connector-upgrade-v1](../contracts/connector-upgrade-v1/README.md)):
-the daemon may only ask for its image's pinned build in a directory it owns; root's helper on the host decides
-(monotonic versions, an attempt budget, its own health gate), and keeps the build only after the release's own polls
-came through it. The host converge is moving to the same shape
-([host-converge-v1](../contracts/host-converge-v1/README.md)): the daemon stores the intent GitHub signed
-(`SetHostIntent`) and, on an armed host with its releases settled, carries it with its token and the bundle it fetched
-by digest into a directory it owns (`StartHostConverge`), holding releases until root's agent answers or a deadline
-passes; it never interprets the token, and root's agent checks the token, the bundle and its own floor before
-converging. The daemon reads root's answers through a read-only mount and reports them in its node status's host view.
+are preserved. Host-entry recovery uses the reviewed bootstrap flow in an owner session, not a general remote command
+API. Host changes otherwise come from GitHub through fixed file protocols. A release may change the connector's build
+([connector-upgrade-v1](../contracts/connector-upgrade-v1/README.md)): the daemon may only ask for its image's pinned
+build in a directory it owns; root's helper on the host decides (monotonic versions, an attempt budget, its own health
+gate), and keeps the build only after the release's own polls came through it. The host converge (connector layout,
+pinned K3s and connector, the upgrade helper and the host agent) has the same shape
+([host-converge-v1](../contracts/host-converge-v1/README.md)): after a platform release Deploy has the daemon store
+the intent CI signed (`SetHostIntent`) and, on an armed host with its releases settled, the daemon carries it with its
+token and the bundle it fetched by digest into a directory it owns (`StartHostConverge`), holding releases until
+root's agent answers or a deadline passes; it never interprets the token, and root's agent checks the token, the
+bundle and its own floor before converging. Private administration's `host-arm` operation arms a host from GitHub
+once, or repairs a locked one. The daemon reads root's answers through a read-only mount and reports them in its node
+status's host view; the observer reads the same status for Fleet.

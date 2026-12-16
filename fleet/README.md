@@ -88,7 +88,13 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
-`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）。k3s 只由 owner 在
-VPS bootstrap 会话里运行[收敛](../docs/rebuild.md#宿主组件收敛)更新；connector 在主机收敛到升级桥之后随下一次 VPS 发布由
-主机上 root 的升级助手换上，之前同样只经收敛。更新后下一轮报告即消失，Fleet 从不自动升级。
+`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）。k3s 只经 GitHub 驱动的
+[宿主组件收敛](../docs/rebuild.md#宿主组件收敛)更新（每次平台发布后 Deploy 经部署守护进程交给 root 的主机 agent）；
+connector 在主机收敛到升级桥之后随下一次 VPS 发布由主机上 root 的升级助手换上，之前同样只经收敛。更新后下一轮报告即消失，
+Fleet 从不自动升级。
+“宿主组件与收敛”一节另显示 observer 只读取得的主机 agent 状态（是否已启用、最近一次收敛的状态与错误码、启用被拒的原因类别），
+服务器（Fleet）的状态据此出现 `host_converge_locked`（严重：锁定或主机错误，需要 `host-arm` 修复或 owner 审查）、
+`host_converge_failed`（警告：回滚或被拒）、`host_converge_blocked`（警告：可重试的错误码连续三次以上，带 `retry_streak`）、
+`host_arm_refused`（警告：启用被拒且之后没有成功启用）和 `host_converge_in_progress`（提示：收敛进行中）；未启用且没有被拒的主机
+不提醒。判定规则见 [fleet-report-v1](../contracts/fleet-report-v1/README.md) 与 `worker/src/host-converge.ts`。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

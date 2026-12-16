@@ -1,8 +1,8 @@
 # 主机收敛报告上线后验收
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-16
 Area: platform, vps, fleet
 Check: actions: personal-cloud-reconcile.yml since=2026-12-16 branch=main event=schedule min=1
 
@@ -16,3 +16,7 @@ Check: actions: personal-cloud-reconcile.yml since=2026-12-16 branch=main event=
 仍待自然运行 / owner 抽查：
 
 3. 下一次定时 `Personal cloud reconcile` 全绿，且 owner 在 Fleet 页面确认 `cloudflared_platform`（活动槽位）为 active、`host_components` 为 current、`host_converge` 卡片正常无误告警。
+
+## Auto-archived
+
+- 2026-12-16: probe satisfied (personal-cloud-reconcile.yml succeeded on 2026-12-16 (1 run(s) >= 1)).

@@ -1,8 +1,8 @@
 # 准入策略合规补丁上线后的验收
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-16
 Area: platform, vps
 Check: actions: personal-cloud-reconcile.yml since=2026-12-16 branch=main event=schedule min=1
 
@@ -25,3 +25,7 @@ GitHub 操作 VPS：下面没有一步要谁在 VPS 上运行什么或在 VPS �
   为 ready（节点拒绝的新 Pod 会让该行停在 starting 或 degraded），`platform-observer` 有新鲜观测，它与
   `platform-backup` 在发布后各成功运行一次；启用 KV store 时 `kv-store` 与它的两个 CronJob 同样。
 - 任何一条不满足：带着 Fleet 的状态码回来修，不在主机上手改。
+
+## Auto-archived
+
+- 2026-12-16: probe satisfied (personal-cloud-reconcile.yml succeeded on 2026-12-16 (1 run(s) >= 1)).
