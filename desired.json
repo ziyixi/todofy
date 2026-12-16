@@ -8,7 +8,7 @@
     },
     "dashboard": {
       "desired": "43ed529dcd5169e80ac08ca288b152eab29b4117",
-      "observed": "43ed529dcd5169e80ac08ca288b152eab29b4117",
+      "observed": "405fe639cfae095d932b8d640387546152447d8d",
       "state": "converged"
     },
     "fleet": {
@@ -58,8 +58,8 @@
     },
     "private": {
       "desired": "405fe639cfae095d932b8d640387546152447d8d",
-      "observed": "6a572d248ba58629dbeb963d630798edd627950d",
-      "state": "due"
+      "observed": "405fe639cfae095d932b8d640387546152447d8d",
+      "state": "converged"
     },
     "recall": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -83,8 +83,8 @@
     },
     "ui": {
       "desired": "405fe639cfae095d932b8d640387546152447d8d",
-      "observed": "6a572d248ba58629dbeb963d630798edd627950d",
-      "state": "due"
+      "observed": "405fe639cfae095d932b8d640387546152447d8d",
+      "state": "converged"
     },
     "watch": {
       "desired": "fd26ffe2c4ffe5133c12555c4500fe1b9ad9ebd2",
@@ -112,7 +112,6 @@
     "tree": "e37e304d31695e2719652bf41f112ec058bf61c6"
   },
   "holds": [],
-  "run": 49671904687,
   "units": {
     "codex-gateway": {
       "images": {
