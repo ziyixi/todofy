@@ -19,8 +19,10 @@
  * credentials, tokens, auth gaps), each marked `security` (only Home decides one), and every write in the window on
  * them. Each item waiting for the owner says since when and who takes it now (handlerOf: the next fix run, with its
  * time, or only the owner), and each fix-run entry its item's state now, so a read states who handles what instead of
- * passing on a plan's advice. It carries no secret: no rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and
- * numbers. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed formats (codes, ids,
+ * passing on a plan's advice. An item set aside because a scheduled loop of the owner's project takes it (its harmless
+ * rule names the loop, ../ops-policy.ts loopOf: the link graph's daily review, say) is listed apart (`handed_off`), with
+ * the loop and since and until when: information the owner reads, never a reason to speak. It carries no secret: no
+ * rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and numbers. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed formats (codes, ids,
  * finite numbers; anything else is left out), and the oldest activity, then the last changes, then the least urgent
  * items needing the owner give way, counted, until it fits.
  */
@@ -67,6 +69,8 @@ export const ACTIVITY_MAX = 50;
 export const CHANGES_MAX = 20;
 /** What the fix runs did: at most this many entries, newest first. */
 export const FIXES_MAX = 20;
+/** The items scheduled loops take: at most this many, oldest first. */
+export const HANDED_OFF_MAX = 20;
 /** Activity counts, headlines and connections due for renewal: at most this many each. */
 export const LIST_MAX = 32;
 /** A window reaches back at most this far. */
@@ -84,6 +88,11 @@ export interface BriefPolicy {
   readonly speak: Readonly<Record<BriefMode, readonly SpeakReason[]>> | null;
   /** Whether a source's signal code is of the security class (marked on its entries; only Home decides such an item). */
   readonly security: (source: string, code: string) => boolean;
+  /**
+   * The scheduled loop of the owner's project that takes an item (../ops-policy.ts loopOf: its harmless rule's handler),
+   * given the codes of the other open items of its source; null: none. Absent: no loop takes any.
+   */
+  readonly loop?: (item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>) => string | null;
 }
 
 /** A change an operation or the owner made that is still in effect; `until` null holds until the owner restores it. */
@@ -205,6 +214,18 @@ export interface NeedsOwnerEntry {
   readonly next_fix_run_at?: string;
 }
 
+/** An item set aside because a scheduled loop takes it (its rule names the loop): information, never a reason to speak. */
+export interface HandedOffEntry {
+  readonly id: string;
+  readonly app: string;
+  readonly code: string;
+  /** The loop (graph_review: the link graph's daily review). */
+  readonly handler: string;
+  readonly opened_at: string;
+  /** Until when it stays set aside; a condition still present then opens it again. */
+  readonly until: string | null;
+}
+
 export interface CriticalItemEntry {
   readonly id: string;
   readonly app: string;
@@ -277,6 +298,8 @@ export interface Brief {
     /** When the next fix-run window opens; absent when none is scheduled. */
     readonly next_run_at?: string;
   };
+  /** The items set aside because a scheduled loop of the owner's project takes them, oldest first. */
+  readonly handed_off: { readonly items: readonly HandedOffEntry[]; readonly omitted: number };
 }
 
 export interface ChangeEntry {
@@ -378,6 +401,40 @@ function needsOwner(
     handler,
     ...(next === null ? {} : { next_fix_run_at: next }),
   };
+}
+
+/**
+ * The items set aside (harmless) that a scheduled loop takes (BriefPolicy.loop: their rule names it), by number; one whose
+ * condition recovered only waits for Home to close it and is left out. The owner reads who works on them, but they never
+ * make the brief speak: nothing waits for the owner.
+ */
+function handedOff(input: BriefInput): HandedOffEntry[] {
+  const loop = input.policy.loop;
+  if (loop === undefined) return [];
+  return input.items
+    .filter((item) => item.state === 'harmless' && !conditionRecovered(item))
+    .sort((a, b) => a.number - b.number)
+    .flatMap((item) => {
+      const open = new Set(
+        input.items
+          .filter(
+            (other) => other.app === item.app && other.number !== item.number && OPEN_STATES.includes(other.state),
+          )
+          .map((other) => other.code),
+      );
+      const handler = loop(item, open);
+      if (handler === null || !isCode(handler)) return [];
+      return [
+        {
+          id: item.id,
+          app: item.app,
+          code: item.code,
+          handler,
+          opened_at: iso(item.opened_at),
+          until: isoOrNull(item.harmless_until),
+        },
+      ];
+    });
 }
 
 /**
@@ -492,12 +549,21 @@ const isPullRequest = (value: number | null): boolean => value === null || (Numb
 
 /**
  * Within BRIEF_MAX_BYTES: the oldest activity goes first, then the oldest fix-run entries, then the last changes, then
- * the oldest CI and infrastructure merges, then the least urgent items needing the owner.
+ * the oldest CI and infrastructure merges, then the newest items loops take, then the least urgent items needing the
+ * owner.
  */
 function fit(brief: Brief): Brief {
   let out = brief;
   while (bytes(out) > BRIEF_MAX_BYTES) {
-    const { activity, changes, fixes, infra_changes: merges, needs_owner: waiting, new_critical: critical } = out;
+    const {
+      activity,
+      changes,
+      fixes,
+      infra_changes: merges,
+      handed_off: handed,
+      needs_owner: waiting,
+      new_critical: critical,
+    } = out;
     if (activity.entries.length > 0)
       out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
     else if (fixes.entries.length > 0)
@@ -506,6 +572,8 @@ function fit(brief: Brief): Brief {
       out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
     else if (merges.entries.length > 0)
       out = { ...out, infra_changes: { ...merges, entries: merges.entries.slice(0, -1), omitted: merges.omitted + 1 } };
+    else if (handed.items.length > 0)
+      out = { ...out, handed_off: { items: handed.items.slice(0, -1), omitted: handed.omitted + 1 } };
     else if (waiting.items.length > 0)
       out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
     else if (critical.items.length > 0)
@@ -625,6 +693,7 @@ export function buildBrief(facts: BriefInput): Brief {
   const merged = merges.entries.filter((entry) => Date.parse(entry.at) >= since);
   const fixes = fixEntries(input.fix_events ?? [], since, input.items);
   const nextRun = isoOrNull(input.fix_runs?.next_at ?? null);
+  const handed = handedOff(input);
   return fit({
     generated_at: iso(now),
     mode: input.mode,
@@ -671,6 +740,10 @@ export function buildBrief(facts: BriefInput): Brief {
       omitted: Math.max(fixes.length - FIXES_MAX, 0),
       waiting: input.items.filter((item) => item.state === 'approved_pending_fix').length,
       ...(nextRun === null ? {} : { next_run_at: nextRun }),
+    },
+    handed_off: {
+      items: handed.slice(0, HANDED_OFF_MAX),
+      omitted: Math.max(handed.length - HANDED_OFF_MAX, 0),
     },
   });
 }

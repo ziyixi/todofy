@@ -83,7 +83,7 @@ export const SELFTEST_RULES: readonly PolicyRule[] = [
     max_attempts: SELFTEST_ATTEMPTS,
     hint: HINT,
   }),
-  rule(3, { kind: 'harmless', criteria: ['selftest'], validity_days: 1 }),
+  rule(3, { kind: 'harmless', criteria: ['selftest'], validity_days: 1, handler: null }),
   rule(4, { kind: 'needs_owner', plan: 'code_change', hint: HINT, ops: [] }),
 ];
 

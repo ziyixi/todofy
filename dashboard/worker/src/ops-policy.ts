@@ -18,9 +18,9 @@
  * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
  *
  * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
- * applies to an item (applicableRule), the inbox's time bounds, harmless validity and debounce (inboxPolicy), the brief's
- * thresholds, speak lists and security class (briefPolicy), and the inbox item a missing or invalid policy opens
- * (policyConditions).
+ * applies to an item (applicableRule) and the scheduled loop that takes it (loopOf), the inbox's time bounds, harmless
+ * validity and debounce (inboxPolicy), the brief's thresholds, speak lists and security class (briefPolicy), and the
+ * inbox item a missing or invalid policy opens (policyConditions).
  */
 import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
@@ -162,7 +162,13 @@ export type Disposition =
       readonly max_attempts: number;
       readonly hint: string;
     }
-  | { readonly kind: 'harmless'; readonly criteria: readonly string[]; readonly validity_days: number }
+  | {
+      readonly kind: 'harmless';
+      readonly criteria: readonly string[];
+      readonly validity_days: number;
+      /** The scheduled loop of the owner's project that takes its items (loopOf); null: none. */
+      readonly handler: string | null;
+    }
   | ({ readonly kind: 'needs_owner' } & PolicyPlan);
 
 export interface PolicyCondition {
@@ -696,11 +702,12 @@ function disposition(value: unknown): Disposition {
       };
     }
     case 'harmless': {
-      const object = closed(value, ['kind', 'criteria', 'validity_days']);
+      const object = closed(value, ['kind', 'criteria', 'validity_days'], ['handler']);
       return {
         kind,
         criteria: codes(object.criteria, 1, RULE_LISTS.criteria),
         validity_days: integer(object.validity_days, 1),
+        handler: object.handler === undefined ? null : code(object.handler),
       };
     }
     case 'needs_owner':
@@ -1139,6 +1146,20 @@ export function applicableRule(
   );
 }
 
+/**
+ * The scheduled loop of the owner's project that takes `item` (graph_review: the link graph's daily review): the
+ * handler of the harmless rule that applies to it; null when none does. Home never approves a code change for such an
+ * item itself, and the brief lists it apart (handed_off): the loop, not a fix run, works on it.
+ */
+export function loopOf(
+  policy: OpsPolicy,
+  item: Pick<Item, 'app' | 'code' | 'evidence'>,
+  open: ReadonlySet<string>,
+): string | null {
+  const entry = applicableRule(policy, item, open);
+  return entry?.disposition.kind === 'harmless' ? entry.disposition.handler : null;
+}
+
 /** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */
 export function securityOf(policy: OpsPolicy, source: string, code: string): boolean | null {
   const rules = rulesFor(policy, source, code);
@@ -1182,15 +1203,21 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
 }
 
 /**
- * The brief's thresholds, speak lists and security class. Without a valid policy: Home's own tick threshold
- * (`fallbackTickStaleMs`, the digest's tick_stale), no unread-brief reason, every reason for a full read and only new
- * critical items for a light one, and every item of the security class (its rules are unknown: a plan stays as hidden
- * as the policy kept it).
+ * The brief's thresholds, speak lists, security class and the loops that take items (loopOf). Without a valid policy:
+ * Home's own tick threshold (`fallbackTickStaleMs`, the digest's tick_stale), no unread-brief reason, every reason for a
+ * full read and only new critical items for a light one, every item of the security class (its rules are unknown: a
+ * plan stays as hidden as the policy kept it) and no loop.
  */
 export function briefPolicy(state: PolicyState, fallbackTickStaleMs: number): BriefPolicy {
   const policy = state.policy;
   if (policy === null) {
-    return { home_tick_stale_ms: fallbackTickStaleMs, brief_unread_ms: null, speak: null, security: () => true };
+    return {
+      home_tick_stale_ms: fallbackTickStaleMs,
+      brief_unread_ms: null,
+      speak: null,
+      security: () => true,
+      loop: () => null,
+    };
   }
   const { health, speak } = policy.policy;
   return {
@@ -1198,6 +1225,7 @@ export function briefPolicy(state: PolicyState, fallbackTickStaleMs: number): Br
     brief_unread_ms: health.brief_unread_after_hours * HOUR_MS,
     speak: { full: speak.full, light: speak.light },
     security: (source, code) => securityOf(policy, source, code) ?? isSecurityCode(code),
+    loop: (item, open) => loopOf(policy, item, open),
   };
 }
 

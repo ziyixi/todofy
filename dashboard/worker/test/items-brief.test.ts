@@ -887,14 +887,25 @@ describe('its size', () => {
         { omitted: 1_000_000 },
       ),
     });
-    const brief = buildBrief(largest);
+    const brief = buildBrief({
+      ...largest,
+      policy: { ...POLICY, loop: () => 'synthetic_loop_with_the_longest_code_name' },
+      items: [
+        ...largest.items,
+        ...Array.from({ length: 30 }, (_unused, n) =>
+          item({ number: 2_000_000 + n, app: 'notion-publish', state: 'harmless', harmless_until: NOW + DAY }),
+        ),
+      ],
+    });
     const size = new TextEncoder().encode(JSON.stringify(brief)).byteLength;
     expect(size).toBeLessThanOrEqual(BRIEF_MAX_BYTES);
-    // The activity went first, then the changes, then the merges, then the items needing the owner beyond the first ones.
+    // The activity went first, then the changes, then the merges, then the items loops take, then the items needing the
+    // owner beyond the first ones.
     expect(brief.activity).toMatchObject({ entries: [], truncated: true });
     expect(brief.changes.entries).toEqual([]);
     expect(brief.changes.omitted).toBe(30);
     expect(brief.infra_changes).toMatchObject({ entries: [], omitted: 1_000_000 + CHANGES_ENTRIES_MAX });
+    expect(brief.handed_off).toEqual({ items: [], omitted: 30 });
     expect(brief.needs_owner.items.length).toBeGreaterThan(0);
     expect(brief.needs_owner.items.length + brief.needs_owner.omitted).toBe(40);
     expect(brief.speak.reasons).toContain('owner_action_open');

@@ -1042,6 +1042,9 @@ message Disposition {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 1
   ];
+  // A harmless rule's handler: the scheduled loop of the owner's project that takes the items it covers (graph_review,
+  // the link graph's daily review), so no fix run is given them; absent when none.
+  optional string handler = 13 [(common.wire.v1.field).format = "Code"];
 }
 
 // The rule that applies to an item.
@@ -2285,6 +2288,54 @@ message Fixes {
   optional string next_run_at = 4 [(common.wire.v1.field).format = "Timestamp"];
 }
 
+// An item set aside because a scheduled loop of the owner's project takes it: its rule names the loop.
+message HandedOffEntry {
+  // The item.
+  string id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ItemId"
+  ];
+  // Its source.
+  string app = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // Its signal code.
+  string code = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // The loop that takes it (its rule's handler: graph_review, the link graph's daily review).
+  string handler = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it opened.
+  string opened_at = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Until when it stays set aside; a condition still present then opens it again.
+  optional string until = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// The items scheduled loops take: information, never a reason to speak.
+message HandedOff {
+  // Oldest first.
+  repeated HandedOffEntry items = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many more were left out.
+  int32 omitted = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
 // Home's synthetic self-test item, outside every other part of the brief.
 message SelftestRef {
   // The item.
@@ -2374,6 +2425,8 @@ message ReadBriefResponse {
   NewCritical new_critical = 13;
   // What the fix runs did in the window (absent from a Home that predates them).
   Fixes fixes = 14;
+  // The items set aside because a scheduled loop takes them (absent from a Home that predates them).
+  HandedOff handed_off = 15;
 }
 
 // The owner's decision on one item.

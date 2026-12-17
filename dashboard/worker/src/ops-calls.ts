@@ -260,7 +260,13 @@ function ruleOf(rule: PolicyRule): W.Rule {
             hint: what.hint,
           }
         : what.kind === 'harmless'
-          ? { ...none, kind: what.kind, criteria: what.criteria, validity_days: what.validity_days }
+          ? {
+              ...none,
+              kind: what.kind,
+              criteria: what.criteria,
+              validity_days: what.validity_days,
+              ...(what.handler === null ? {} : { handler: what.handler }),
+            }
           : { ...none, kind: what.kind, plan: { plan: what.plan, hint: what.hint, ops: what.ops } };
   return {
     id: rule.id,
