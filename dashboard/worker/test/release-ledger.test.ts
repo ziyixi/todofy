@@ -460,6 +460,33 @@ describe('the view', () => {
     expect(desiredState(null)).toBeNull();
   });
 
+  it("counts a due unit whose receipt has since reached the desired commit as converged, as Deploy's next record will", () => {
+    const desired = parseDesired(DESIRED);
+    // Deploy judged it due before its release landed; releases.json now names the desired commit.
+    const landed = unit({ source: sha(1), verified_at: NOW - MIN });
+    expect(unitState('watch', landed, null, desired)).toEqual({ state: 'in_sync', since: null });
+    expect(desiredState(desired, { watch: landed })).toMatchObject({ converged: 4, units: 8 });
+    // Still releasing the commit it runs: converging until the receipt is verified.
+    const releasing = unit({ source: sha(1), unverified: { source: sha(1), state: 'in_progress', at: NOW - MIN } });
+    expect(unitState('watch', releasing, null, desired)).toEqual({ state: 'converging', since: NOW - MIN });
+    expect(desiredState(desired, { watch: releasing })).toMatchObject({ converged: 3 });
+    // After a dispatch the same commit must be released again: a receipt verified before it has not caught up.
+    const dispatched = parseDesired({
+      ...DESIRED,
+      units: { ...DESIRED.units, watch: { kind: 'worker', source: sha(1), after: '2026-12-15T11:00:00Z' } },
+    });
+    expect(dispatched?.units.watch).toEqual({
+      source: sha(1),
+      verdict: 'due',
+      after: Date.parse('2026-12-15T11:00:00Z'),
+    });
+    const before = unit({ source: sha(1), verified_at: Date.parse('2026-12-15T10:59:00Z') });
+    expect(unitState('watch', before, null, dispatched)).toEqual({ state: 'converging', since: null });
+    expect(desiredState(dispatched, { watch: before })).toMatchObject({ converged: 3 });
+    const after = unit({ source: sha(1), verified_at: Date.parse('2026-12-15T11:05:00Z') });
+    expect(unitState('watch', after, null, dispatched)).toEqual({ state: 'in_sync', since: null });
+  });
+
   it('tells drift from a reconcile that reached no verdict', () => {
     const doc = ledger();
     expect(infraState(doc).state).toBe('no_verdict');

@@ -118,6 +118,8 @@ export interface LedgerDesiredUnit {
   readonly verdict: Verdict;
   /** When the failed release's Deploy run started (a `failed` verdict); absent otherwise and in older records. */
   readonly failed_at?: number;
+  /** A dispatch asked for a release verified at or after this (desired.py `after`); absent without one. */
+  readonly after?: number;
 }
 
 export interface LedgerDesired {
@@ -245,16 +247,19 @@ export function parseDesired(value: unknown): LedgerDesired | null {
   const convergence = record(doc?.convergence);
   if (doc?.format !== 'deploy-desired-v1' || convergence === null) return null;
   const green = record(doc.green);
+  const asked = record(doc.units);
   const units: Record<string, LedgerDesiredUnit> = {};
   for (const name of Object.keys(convergence).sort()) {
     const row = record(convergence[name]);
     if (row === null || !UNIT.test(name) || Object.keys(units).length >= LEDGER_UNITS_MAX) continue;
     const verdict = typeof row.state === 'string' ? row.state : '';
     const failedAt = verdict === 'failed' ? parseTimestamp(row.failed_at) : null;
+    const after = parseTimestamp(record(asked?.[name])?.after);
     units[name] = {
       source: sha(row.desired),
       verdict: (VERDICTS as readonly string[]).includes(verdict) ? (verdict as Verdict) : 'other',
       ...(failedAt === null ? {} : { failed_at: failedAt }),
+      ...(after === null ? {} : { after }),
     };
   }
   return { controller: doc.controller === 'on', source: sha(green?.source), run_id: runIdOf(green?.run), units };
