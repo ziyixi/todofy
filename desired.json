@@ -83,8 +83,8 @@
     },
     "ui": {
       "desired": "1bbfdd8cd50c385086d1c5fe4ab9f553f088bba7",
-      "observed": "514e55b829b6954c575fe07e6e63abbc11493105",
-      "state": "due"
+      "observed": "1bbfdd8cd50c385086d1c5fe4ab9f553f088bba7",
+      "state": "converged"
     },
     "watch": {
       "desired": "4d6954fffea9a2b313f1a974e6806251b301dfa4",
@@ -112,7 +112,7 @@
     "tree": "615ff13ecf0568bf89ed675cff16bf65f97de5d2"
   },
   "holds": [],
-  "run": 50157695267,
+  "run": 50159522838,
   "units": {
     "codex-gateway": {
       "images": {
