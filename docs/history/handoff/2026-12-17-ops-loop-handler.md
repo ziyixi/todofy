@@ -1,8 +1,9 @@
 # Let a policy rule hand an ops item to a scheduled loop
 
 Branch: claude/project-thread-abhu7r
-Status: in-progress
+Status: merged
 Updated: 2026-12-17
+Archived: 2026-12-17
 
 ## Done
 
@@ -18,7 +19,7 @@ Updated: 2026-12-17
 ## Remaining
 
 - The private policy names the loop on its rules and Duet's full report states it: a private change pinned after this
-  merges (Home's parser must be on main first).
+  merges (Home's parser must be on main first), in progress on the same branch name.
 
 ## Merge order
 
