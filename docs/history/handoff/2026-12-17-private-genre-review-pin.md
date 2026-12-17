@@ -1,8 +1,9 @@
 # Pin a private application's review sample of its satire screen
 
 Branch: claude/project-thread-wdyct2
-Status: in-progress
+Status: merged
 Updated: 2026-12-17
+Archived: 2026-12-17
 
 ## Done
 
@@ -13,7 +14,7 @@ Updated: 2026-12-17
 
 ## Remaining
 
-- Merge the private PR first, re-pin this PR to its merge commit, then merge this PR.
+- None here. The private application's own follow-up file lists the checks after its release.
 
 ## Merge order
 
@@ -21,4 +22,5 @@ The private PR merges first, after this PR's checks other than the pin task pass
 
 ## Evidence
 
-- The private engine suite, lint and type ledger pass locally; CI pending.
+- The private engine suite, lint and type ledger pass locally; every private test shard of this PR's CI passed
+  before the private PR merged; the gitlink now points at the private merge commit.
