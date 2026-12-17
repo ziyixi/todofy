@@ -1,8 +1,8 @@
 # 收敛 v2 与带 agent 的 bundle 上线后的验收
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-15
+Status: merged
+Archived: 2026-12-17
 Area: platform, vps
 Check: actions: vps-drill.yml since=2026-12-16 branch=main min=1
 
@@ -21,3 +21,7 @@ GitHub 操作 VPS：下面没有一步要谁在 VPS 上运行什么或在 VPS �
   核对提交在 main 实时顶端的第一父链上，产物 `vps-bootstrap-<SHA>` 的 `sequence` 等于
   `git rev-list --count --first-parent <SHA>`。这一步失败会让那次 CI 失败、挡住它的发布：带着 job 日志回来修。
 - 生产只多一份 bundle；agent 在 PR 9 的 `host-arm` 之前不会被启用，Fleet 上没有变化。
+
+## Auto-archived
+
+- 2026-12-17: probe satisfied (vps-drill.yml succeeded on 2026-12-16 (2 run(s) >= 1)).
