@@ -21,6 +21,7 @@ import {
   inboxPolicy,
   joinOpsPolicy,
   loadOpsPolicy,
+  loopOf,
   OPS_POLICY_CHUNK_BYTES,
   OPS_POLICY_CHUNK_NAMES,
   OPS_POLICY_ENCODED_MAX_BYTES,
@@ -820,6 +821,40 @@ describe('what Home takes from it', () => {
     const late = target('mail-hero', 'synthetic_backup_late', {});
     expect(applicableRule(policy, late, NONE)?.id).toBe('R-mail-hero-41');
     expect(inboxPolicy({ status: 'approved', policy })?.harmlessMs('R-mail-hero-45', late, NONE)).toBeNull();
+  });
+
+  it('names the scheduled loop a harmless rule hands its items to, and refuses one on any other rule', async () => {
+    // Synthetic: the capacity rule's items within its bound go to a loop of the owner's project.
+    const policy = await parsed(
+      await edited((value) => {
+        at(rule(value, 1), 'disposition').handler = 'synthetic_loop';
+      }),
+    );
+    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
+    const over = target('mail-hero', 'synthetic_capacity', { percent: 95, ratio: 0.001 });
+    expect(applicableRule(policy, within, NONE)?.disposition).toEqual({
+      kind: 'harmless',
+      criteria: ['metric_bound'],
+      validity_days: 11,
+      handler: 'synthetic_loop',
+    });
+    expect(loopOf(policy, within, NONE)).toBe('synthetic_loop');
+    // Outside the bound the owner's rule applies, which names no loop; nor does a harmless rule without one.
+    expect(loopOf(policy, over, NONE)).toBeNull();
+    expect(loopOf(await parsed(), within, NONE)).toBeNull();
+    const brief = briefPolicy({ status: 'approved', policy }, 33 * 60_000);
+    expect(brief.loop?.(within, NONE)).toBe('synthetic_loop');
+    expect(brief.loop?.(over, NONE)).toBeNull();
+    expect(briefPolicy(POLICY_MISSING, 33 * 60_000).loop?.(within, NONE)).toBeNull();
+    // A handler is a harmless rule's alone, and a code.
+    for (const index of [0, 2, 3, 6]) {
+      await refusedEdit((value) => {
+        at(rule(value, index), 'disposition').handler = 'synthetic_loop';
+      });
+    }
+    await refusedEdit((value) => {
+      at(rule(value, 1), 'disposition').handler = 'Synthetic loop';
+    });
   });
 
   it("gives the brief its thresholds, lists and security class, and Home's fallbacks without a policy", async () => {

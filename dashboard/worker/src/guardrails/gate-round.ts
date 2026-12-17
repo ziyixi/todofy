@@ -472,7 +472,8 @@ export abstract class GuardRound extends GuardBase {
    * Home approves `item`'s code change itself when the policy's fix_run.auto_approve says so: the recommendation of its
    * plan, only a code change that touches no guarded path and names only code the repository has (repo-layout.ts
    * scopeKnown), on an item in needs_owner that is neither of the security
-   * class nor Home's self-test, while the agent may act, and at most the attempts' count of such approvals per item
+   * class nor Home's self-test nor one a scheduled loop takes (its rule names the loop, ops-policy.ts loopOf: a round
+   * that escalates it anyway leaves it to the owner), while the agent may act, and at most the attempts' count of such approvals per item
    * within their window (a fix that keeps failing comes back to the owner). The fix runs then take it like an owner's approval: in their windows, within the day's merges and the CI-failure limit, and
    * only inside the plan's scope (private/ops/prompts/fix-run.md, whose gates CI enforces). Returns the item as it is
    * afterwards; the caller's transaction holds it.
@@ -489,6 +490,7 @@ export abstract class GuardRound extends GuardBase {
     const since = now - policy.policy.attempts.window_days * DAY_MS;
     if (this.autoApprovals(item.number, since) >= policy.policy.attempts.max_per_item_rule) return item;
     const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    if (rule?.disposition.kind === 'harmless' && rule.disposition.handler !== null) return item;
     const ref: AuditRef = { via: 'home', lease_id: newId('a'), ...(rule === null ? {} : { rule_id: rule.id }) };
     const outcome = this.inbox.systemStep(item, { kind: 'auto_approve' }, ref, now);
     return outcome.ok ? outcome.item : item;

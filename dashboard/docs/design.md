@@ -584,7 +584,7 @@ numbers, timestamps and ids only, by ops-v1's formats.
 
 **Approval by the policy.** With the private policy's `fix_run.auto_approve`, Home approves a code change itself, so no
 code fix waits for the owner: the recommendation of a plan that is a code change touching no guarded path, on an item
-that is neither of the security class nor the self-test, while the agent mode is `allow_t1`, at most
+that is neither of the security class nor the self-test nor one a scheduled loop takes (below), while the agent mode is `allow_t1`, at most
 `attempts.max_per_item_rule` times per item within `attempts.window_days` (the round takes the scope from the item's
 `fix_scope`, §4.3, so an app directory holding a guarded file does not send the whole fix to the owner). It approves on escalation, and again at a fix
 run's `readFixes` inside its window for the items a run gave back; past the bound the item stays with the owner. The
@@ -594,6 +594,13 @@ another thread's work): then it reports `explained` with a reason (`dev_change`,
 `expected`), a pull request where one applies, and days up to `shelve_max_days`, which makes the item `harmless` until
 then. Otherwise it fixes the code within the plan's scope; the parent's Private Bazel job holds its branch to the
 private fix-run gate (no guarded path, a bounded diff) before `CI gate` can pass, and it squash-merges only then.
+
+**Items a scheduled loop takes.** A harmless rule may name a `handler`: a scheduled loop of the owner's project that
+works on the items it covers (`graph_review`, the link graph's daily review, takes the graph's quality breaker: its
+wrong samples live only in the graph's store and its review packs, which no fix run reads, and a fix is a new
+extraction, which resets the breaker's measurement). The round sets such an item aside like any harmless one, for the
+rule's validity; Home never approves a code change for it (a round that escalates it anyway leaves it to the owner), and
+the brief lists it apart (`loopOf`, below).
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints, when each opened, and who takes it now: `handler` `fix_run` with `next_fix_run_at` when
@@ -606,7 +613,8 @@ refused run names an operation of the catalog, or `op_unknown`), the changes in 
 window's CI and infrastructure merges (§4.2, at most 20, newest first), the fix runs' work in the window (`fixes`: at
 most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, each with its
 item's state now and, set aside, until when; the count of approved code changes still waiting and when the next fix-run
-window opens), and `speak`. These are facts for the read to state (what failed, since when, who takes it, its state); a
+window opens), the items set aside because a scheduled loop takes them (`handed_off`: at most 20, by number, with the
+loop, when each opened and until when; information, never a reason to speak), and `speak`. These are facts for the read to state (what failed, since when, who takes it, its state); a
 plan's advice stays on the item (`ops_item_get`). Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent

@@ -631,3 +631,44 @@ describe("Home's self-test item", () => {
     expect(withSelftest(POLICY_MISSING)).toBe(POLICY_MISSING);
   });
 });
+
+describe('an item a scheduled loop takes', () => {
+  it('never approves a code change itself for an item a scheduled loop takes, and shows the loop on its rule', async () => {
+    const c = await setUp((value) => {
+      ((value.policy as JsonObject).fix_run as JsonObject).auto_approve = true;
+      // Synthetic: the capacity rule's items within its bound go to a loop of the owner's project.
+      (((value.rules as JsonObject[])[1] as JsonObject).disposition as JsonObject).handler = 'synthetic_loop';
+    }, true);
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const real = newItem(c.h, 'synthetic_capacity', { object: 'loop-policy', metrics: { percent: 50, ratio: 0.001 } });
+    const started = item(
+      await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
+    );
+    const read = await call(c, 'agent', 'readItem', { item_id: real.id });
+    expect(read).toMatchObject({
+      ok: true,
+      agent: {
+        rule: {
+          id: 'R-mail-hero-42',
+          disposition: { kind: 'harmless', criteria: ['metric_bound'], validity_days: 11, handler: 'synthetic_loop' },
+        },
+      },
+    });
+    // A round that escalates it anyway against its harmless rule leaves it to the owner: no fix run is given it.
+    const escalated = item(
+      await call(c, 'agent', 'writeItem', {
+        ...round,
+        item_id: started.id,
+        etag: started.etag,
+        rule_id: 'R-mail-hero-42',
+        event: {
+          kind: 'escalate',
+          plan: { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } },
+        },
+      }),
+    );
+    expect(escalated.state).toBe('needs_owner');
+    expect(c.h.readRows("SELECT count(*) AS n FROM ops_audit WHERE op = 'auto_approve'")).toEqual([{ n: 0 }]);
+  });
+});
