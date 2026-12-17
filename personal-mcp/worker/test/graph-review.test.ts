@@ -67,6 +67,13 @@ const PAGE = {
     recall_by_reader: {
       'x4.4': { event_derived: 40, event_verified: 22, structure_derived: 30, structure_verified: 25 },
     },
+    breaker_by_reader: {
+      'x4.6': {
+        weekly: { supported: 138, judged: 200 },
+        review: { supported: 9, judged: 10 },
+        agreement: { judged: 10, agreed: 7, weekly_only_supported: 2, review_only_supported: 1 },
+      },
+    },
   },
   dropped: { passes: 12, kept: 40, reasons: { quote_missing: 3 } },
   graph: { nodes: 18493, edges: 12176, active_edges: 2201 },
@@ -185,6 +192,14 @@ it('lists the open packs and reads one a page at a time through the contract', a
       breaker_agreement: { judged: 10, agreed: 7, weekly_only_supported: 2, review_only_supported: 1 },
       recall_by_reader: {
         'x4.4': { event_derived: 40, event_verified: 22, structure_derived: 30, structure_verified: 25 },
+      },
+      // Each judge's precision on a reading's breaker holds, side by side.
+      breaker_by_reader: {
+        'x4.6': {
+          weekly: { supported: 138, judged: 200 },
+          review: { supported: 9, judged: 10 },
+          agreement: { judged: 10, agreed: 7, weekly_only_supported: 2, review_only_supported: 1 },
+        },
       },
     },
   });

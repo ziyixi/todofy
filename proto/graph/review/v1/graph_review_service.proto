@@ -272,7 +272,8 @@ message ReviewMeasurement {
   map<string, Tally> by_day = 8 [(google.api.field_behavior) = OPTIONAL];
   // The verdicts not supported on links the graph still shows (formal or inferred, no check holds them), by problem.
   map<string, int32> in_graph_problems = 9 [(google.api.field_behavior) = OPTIONAL];
-  // Verdicts on held assertions, by the check that holds them now (released: no check holds it any more).
+  // Verdicts on held assertions, by the check that holds them now (released: no check holds it any more; breaker and
+  // genre as held_by names them).
   map<string, Tally> held_judged = 10 [(google.api.field_behavior) = OPTIONAL];
   // Both, on the links of the sample no check holds now: the precision of what the graph shows today.
   Tally in_graph = 11 [(google.api.field_behavior) = OPTIONAL];
@@ -281,6 +282,29 @@ message ReviewMeasurement {
   // Each claims-first reading's typed links, derived and kept by its check pass, by the reading (e.g. x4.4); the
   // measurement's only, empty in pack_judged.
   map<string, LinkRecall> recall_by_reader = 13 [(google.api.field_behavior) = OPTIONAL];
+  // The promotion breaker's held candidates by the reading that wrote them (e.g. x4.6): each judge's precision on the
+  // ones it judged, side by side, and their agreement on those both judged. In pack_judged only this review's side
+  // and the agreement count; the weekly judge's side is the measurement's.
+  map<string, BreakerReading> breaker_by_reader = 14 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One reading's breaker holds as the two judges saw them.
+message BreakerReading {
+  // The weekly judge's verdicts on them (the verdicts the breaker is decided on).
+  Tally weekly = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // This review's verdicts on them.
+  Tally review = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // On those both judged: how far the two agree.
+  VerdictAgreement agreement = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
 }
 
 // Two judges' verdicts on the same links: supported or not (cannot tell counts as not).
@@ -457,7 +481,9 @@ message ReviewItem {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // Where it stood when the pack was built: active (formal) or candidate.
+  // Where it stood when the pack was built: active (formal) or candidate; for a held item also rejected (a breaker
+  // hold the weekly judge rejected, offered so both judges are compared on its whole sample) or retracted (a link the
+  // satire and fiction screen took out).
   string assertion_state = 4 [(google.api.field_behavior) = REQUIRED];
   // Where its quote comes from.
   ReviewSource source = 5 [
@@ -498,7 +524,8 @@ message ReviewItem {
   ReviewConflict conflict = 18 [(google.api.field_behavior) = OPTIONAL];
   // The extraction that read its quote, as by_reader names it (its version, e.g. x4.3; registry for registry facts).
   string reader = 19 [(google.api.field_behavior) = OPTIONAL];
-  // For a held item: the check that holds it, as held and held_judged name it.
+  // For a held item: the check that holds it, as held and held_judged name it; breaker for a candidate the promotion
+  // breaker holds, genre for a link the satire and fiction screen retracted (neither is a check).
   string held_by = 20 [(google.api.field_behavior) = OPTIONAL];
 }
 
