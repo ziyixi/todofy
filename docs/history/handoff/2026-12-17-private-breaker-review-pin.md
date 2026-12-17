@@ -1,8 +1,9 @@
 # Pin a private application's breaker hand-off to its daily review
 
 Branch: claude/project-thread-abhu7r
-Status: in-progress
+Status: merged
 Updated: 2026-12-17
+Archived: 2026-12-17
 
 ## Done
 
@@ -27,3 +28,5 @@ The private PR merges first, after this PR's checks other than the pin task pass
 ## Evidence
 
 - Local: `buf format` and `buf lint` clean; Personal MCP tsc and unit tests pass with the new field.
+- Every private test shard of this PR's CI passed before the private PR merged; the gitlink then points at the
+  private merge commit.
