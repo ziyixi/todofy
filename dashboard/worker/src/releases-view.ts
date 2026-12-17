@@ -13,6 +13,11 @@
  *   (written before the receipt was verified);
  * - unknown: no verified release;
  * - in sync otherwise: it runs what it is asked to (a unit the run did not select keeps its release).
+ *
+ * Deploy judges `due` when it records desired.json, before its own releases and before the private lane settles, and
+ * judges again only at its next record (hourly at best: GitHub delays and skips schedules). A `due` unit whose newest
+ * verified receipt in releases.json is already the desired commit (verified at or after a dispatch that asked for it)
+ * has caught up and counts as converged, as Deploy's next record will judge it.
  */
 import type {
   CiRun,
@@ -31,6 +36,7 @@ import {
   type Conclusion,
   type LedgerCi,
   type LedgerDesired,
+  type LedgerDesiredUnit,
   type LedgerDoc,
   type LedgerRun,
   type LedgerUnit,
@@ -59,6 +65,14 @@ function ciState(name: string, unit: LedgerUnit, ci: LedgerCi | null): { failed:
   return { failed: null, done: job === 'success' ? { state: 'converging', since: ci.at } : null };
 }
 
+/** A `due` verdict the ledger has since met: the newest verified receipt is the desired commit (and, after a dispatch,
+ * verified at or after it). */
+export function caughtUp(unit: LedgerUnit | undefined, wanted: LedgerDesiredUnit): boolean {
+  if (unit === undefined || wanted.source === null || unit.source !== wanted.source) return false;
+  if (wanted.after === undefined) return true;
+  return unit.verified_at !== null && unit.verified_at >= wanted.after;
+}
+
 /** A unit's state and since when, against the desired state and main's newest decided CI run. */
 export function unitState(
   name: string,
@@ -75,7 +89,7 @@ export function unitState(
   if (pending?.state === 'in_progress') return { state: 'converging', since: pending.at };
   if (unit.source === null) return { state: 'unknown', since: null };
   if (run.done !== null) return run.done;
-  if (wanted?.verdict === 'due') return { state: 'converging', since: null };
+  if (wanted?.verdict === 'due' && !caughtUp(unit, wanted)) return { state: 'converging', since: null };
   return { state: 'in_sync', since: null };
 }
 
@@ -97,15 +111,25 @@ function ciRun(ci: LedgerCi | null): CiRun | null {
   };
 }
 
-/** The desired state's header: the controller, the green run it folds and how many units run what it asks. */
-export function desiredState(desired: LedgerDesired | null): DesiredState | null {
+/** The desired state's header: the controller, the green run it folds and how many units run what it asks (a `due`
+ * unit the ledger has since caught up counts, as in unitState). */
+export function desiredState(
+  desired: LedgerDesired | null,
+  released: Readonly<Record<string, LedgerUnit>> | null = null,
+): DesiredState | null {
   if (desired === null) return null;
-  const verdicts = Object.values(desired.units).filter((unit) => unit.verdict !== 'untracked');
+  const verdicts = Object.entries(desired.units).filter(([, unit]) => unit.verdict !== 'untracked');
+  const settled = ([name, unit]: [string, LedgerDesiredUnit]): boolean =>
+    unit.verdict === 'converged' ||
+    unit.verdict === 'held' ||
+    (unit.verdict === 'due' &&
+      released?.[name]?.unverified?.state !== 'in_progress' &&
+      caughtUp(released?.[name], unit));
   return {
     controller: desired.controller,
     source: desired.source,
     run_id: desired.run_id,
-    converged: verdicts.filter((unit) => unit.verdict === 'converged' || unit.verdict === 'held').length,
+    converged: verdicts.filter(settled).length,
     units: verdicts.length,
   };
 }
@@ -166,7 +190,7 @@ function switches(doc: LedgerDoc): SwitchState[] {
 /** The view; `repository` is null without the token. */
 export function releasesView(doc: LedgerDoc, repository: string | null, now: number): ReleasesView {
   const pending = doc.checks?.ci_pending ?? null;
-  const desired = desiredState(doc.desired);
+  const desired = desiredState(doc.desired, doc.units);
   return {
     name: 'releasesView',
     ledger: {

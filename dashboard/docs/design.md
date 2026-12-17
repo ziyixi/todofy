@@ -244,7 +244,10 @@ newest decided CI run: **stuck** when its deploy job there failed and it still r
 failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
 until it runs that commit), or its deploy job succeeded and the ledger still names an older commit; **unknown** without a
 verified release; **in sync** otherwise (a unit the run did not select keeps its release; `held` by an owner's hold
-counts as in sync). Each unit carries the commit the desired state asks of it, and the view the controller, the green
+counts as in sync). Deploy judges `due` when it writes `desired.json`, before its own releases and the private lane
+settle, and again only at its next record (GitHub delays and skips the hourly schedule), so a `due` unit whose newest
+verified receipt is already the desired commit (verified at or after a dispatch that asked for it) has caught up and
+counts as in sync, and as converged in the header. Each unit carries the commit the desired state asks of it, and the view the controller, the green
 run folded and how many units it names run what it asks. The infrastructure is in sync, drifted (the reconcile's comparison
 succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
 read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
