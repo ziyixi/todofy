@@ -17,7 +17,9 @@ k3s 低于钉住的版本、connector 不是钉住的那个构建即 `outdated`�
 Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签由部署声明生成，`app.kubernetes.io/part-of`
 标签写所属应用的 app.toml id。观察器跨命名空间读取带标签的 Deployment、CronJob、当前 Pod 和 Pod metrics，新增工作负载
 不需要再改 Fleet 的列表。独立就绪清单保留无 Pod 的 Deployment；CronJob 只报告最近一次按计划运行的结果（状态与时间，
-不含计划表达式），读不到 CronJob 时清单记为截断；运行中的 CronJob Pod 另参与资源曲线。某行的当前 Pod 有容器在等镜像
+不含计划表达式），若上次计划运行失败后有带同一工作负载标签的 `Succeeded` Pod 在该次计划时间（及任何更晚失败 Pod）之后完成
+（例如发布或手动 `create job --from=cronjob/...` 恢复成功），观察器将其视为已恢复并在状态目录的 `cronjob-success.json`
+记住该完成时间，直到下一次计划运行或 Kubernetes 自身记录更晚的 `lastSuccessfulTime`；读不到 CronJob 时清单记为截断；运行中的 CronJob Pod 另参与资源曲线。某行的当前 Pod 有容器在等镜像
 （`ErrImagePull`、`ImagePullBackOff`）时，该行带 `image_pull_failed: true`，不报原因文字。上次运行失败的 CronJob 行
 另读该别名在上次成功之后最新的失败 Pod，带 `last_failure`（`oom_killed` 内存上限、`deadline_exceeded` 超时、`evicted`
 被驱逐、`error` 其他非零退出）和容器退出码 `last_exit_code`，不报终止消息或日志；失败 Pod 已被清掉或读不到时不带。

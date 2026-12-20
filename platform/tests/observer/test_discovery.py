@@ -380,6 +380,102 @@ class DiscoveryTests(unittest.TestCase):
                 {"state": "unavailable", "workloads": [], "jobs": []},
             )
 
+    def test_a_succeeded_pod_recovers_a_failed_cronjob_until_the_next_schedule(self):
+        scheduled = "2026-12-18T19:29:00Z"
+        earlier_success = "2026-12-03T19:30:00Z"
+        recovered_at = "2026-12-20T00:45:00Z"
+
+        def succeeded(finished, *, namespace="private-space", exit_code=0):
+            item = pod("nightly-job", namespace, phase="Succeeded", ready=False)
+            item["status"]["startTime"] = "2026-12-20T00:40:00Z"
+            item["status"]["containerStatuses"] = [
+                {
+                    "ready": False,
+                    "restartCount": 0,
+                    "state": {"terminated": {"exitCode": exit_code, "finishedAt": finished}},
+                }
+            ]
+            return item
+
+        def failed(started):
+            item = pod("nightly-job", phase="Failed", ready=False)
+            item["status"]["startTime"] = started
+            item["status"]["containerStatuses"] = [
+                {"ready": False, "restartCount": 0, "state": {"terminated": {"exitCode": 1, "reason": "Error"}}}
+            ]
+            return item
+
+        cj = cronjob(lastScheduleTime=scheduled, lastSuccessfulTime=earlier_success)
+        updated: dict[str, str] = {}
+        value = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [cj]},
+            {"items": [failed("2026-12-18T19:29:05Z")]},
+            {"items": [succeeded(recovered_at)]},
+            recovered={},
+            updated_recovered=updated,
+        )[0]["jobs"][0]
+        self.assertEqual(value["state"], "ready")
+        self.assertEqual(value["last_success_time"], recovered_at)
+        self.assertNotIn("last_failure", value)
+        self.assertEqual(updated, {"nightly-job": recovered_at})
+
+        # Persisted recovery keeps the CronJob ready after the Pod expires, until a newer schedule runs.
+        kept: dict[str, str] = {}
+        persisted = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [cj]},
+            {"items": []},
+            {"items": []},
+            recovered=updated,
+            updated_recovered=kept,
+        )[0]["jobs"][0]
+        self.assertEqual(persisted["state"], "ready")
+        self.assertEqual(persisted["last_success_time"], recovered_at)
+        self.assertEqual(kept, {"nightly-job": recovered_at})
+
+        # A newer scheduled failure invalidates the earlier recovery; a newer failed Pod does too.
+        newer_schedule = cronjob(lastScheduleTime="2027-01-03T19:29:00Z", lastSuccessfulTime=earlier_success)
+        expired: dict[str, str] = {}
+        reopened = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [newer_schedule]},
+            {"items": []},
+            {"items": []},
+            recovered=updated,
+            updated_recovered=expired,
+        )[0]["jobs"][0]
+        self.assertEqual(reopened["state"], "degraded")
+        self.assertEqual(expired, {})
+
+        failed_again = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [cj]},
+            {"items": [failed("2026-12-20T01:00:00Z")]},
+            {"items": [succeeded(recovered_at)]},
+        )[0]["jobs"][0]
+        self.assertEqual(failed_again["state"], "degraded")
+        self.assertEqual(failed_again["last_failure"], "error")
+
+        # Once Kubernetes itself records a scheduled success >= lastScheduleTime, persisted state is pruned.
+        caught_up: dict[str, str] = {}
+        k8s_ok = cronjob(lastScheduleTime="2027-01-03T19:29:00Z", lastSuccessfulTime="2027-01-03T19:35:00Z")
+        done = discovery.inventory(
+            {"items": []},
+            {"items": []},
+            {"items": [k8s_ok]},
+            {"items": []},
+            {"items": []},
+            recovered=updated,
+            updated_recovered=caught_up,
+        )[0]["jobs"][0]
+        self.assertEqual(done["state"], "ready")
+        self.assertEqual(caught_up, {})
+
     def test_fixed_readonly_requests_use_selector_and_forbidden_is_unavailable(self):
         with (
             patch.object(discovery.sdk, "ApiClient") as api,
@@ -389,6 +485,7 @@ class DiscoveryTests(unittest.TestCase):
                 {"items": [deployment()]},
                 {"items": [pod()]},
                 {"items": [cronjob()]},
+                {"items": []},
                 {"items": []},
             ]
             value, _ = discovery.discover("personal-cloud")
@@ -404,11 +501,13 @@ class DiscoveryTests(unittest.TestCase):
                     ("/api/v1/pods", "GET"),
                     ("/apis/batch/v1/cronjobs", "GET"),
                     ("/api/v1/pods", "GET"),
+                    ("/api/v1/pods", "GET"),
                 ],
             )
             phases = {
                 1: "status.phase!=Succeeded,status.phase!=Failed",
                 3: "status.phase=Failed",
+                4: "status.phase=Succeeded",
             }
             for index, call in enumerate(api.return_value.call_api.call_args_list):
                 self.assertEqual(
@@ -424,16 +523,18 @@ class DiscoveryTests(unittest.TestCase):
                 {"items": [pod()]},
                 discovery.ApiException(status=403),
                 {"items": []},
+                {"items": []},
             ]
             value, _ = discovery.discover("personal-cloud")
             self.assertEqual(value["state"], "truncated")
             self.assertEqual(len(value["workloads"]), 1)
-            # Failed Pods that cannot be read only leave out why a run failed.
+            # Failed and succeeded Pods that cannot be read only leave out refinements.
             failed_job = cronjob(lastScheduleTime="2026-12-11T03:00:00Z")
             api.return_value.call_api.side_effect = [
                 {"items": []},
                 {"items": []},
                 {"items": [failed_job]},
+                discovery.ApiException(status=500),
                 discovery.ApiException(status=500),
             ]
             value, _ = discovery.discover("personal-cloud")

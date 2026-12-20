@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -153,6 +154,46 @@ class CollectorInventoryTests(unittest.TestCase):
         report = self.observe(encode=encode, metrics=metrics)
         self.assertEqual(report["metrics"], metrics)
         self.assertEqual(report["workload_inventory"], {"state": "truncated"})
+
+    def test_cronjob_recovery_state_persists_and_clears_in_state_dir(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"FLEET_STATE_DIR": directory}
+            seen: list[dict[str, str]] = []
+
+            def first(namespace, *, recovered=None, updated_recovered=None):
+                seen.append(dict(recovered or {}))
+                if updated_recovered is not None:
+                    updated_recovered["nightly-job"] = "2026-12-20T00:45:00Z"
+                return INVENTORY, []
+
+            def second(namespace, *, recovered=None, updated_recovered=None):
+                seen.append(dict(recovered or {}))
+                return INVENTORY, []
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch.multiple(
+                        collector,
+                        kube=lambda e, kubelet_versions=None: {"state": "unknown"},
+                        host_components=lambda versions, connector: None,
+                        host_converge_status=lambda: None,
+                        resource_percentages=lambda: (None, None),
+                        systemd_snapshot=dict,
+                        configured_daemons=lambda e: (),
+                        newsletter=lambda e: {"state": "unknown", "drain_state": "unknown"},
+                        runtime_status=lambda e: None,
+                        source_sha=lambda: None,
+                        node_metrics=lambda namespace, pods: None,
+                    )
+                )
+                with patch.object(collector, "discover", side_effect=first):
+                    collector.observe(env, 1)
+                state_file = Path(directory) / "cronjob-success.json"
+                self.assertEqual(json.loads(state_file.read_text()), {"nightly-job": "2026-12-20T00:45:00Z"})
+                with patch.object(collector, "discover", side_effect=second):
+                    collector.observe(env, 2)
+                self.assertEqual(seen, [{}, {"nightly-job": "2026-12-20T00:45:00Z"}])
+                self.assertFalse(state_file.exists())
 
 
 if __name__ == "__main__":

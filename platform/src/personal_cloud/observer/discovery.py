@@ -37,10 +37,11 @@ MAX_EXIT_CODE = 255
 
 
 class DiscoveryClient(Client):
-    """Only four fixed all-namespace list reads (the Pods twice: current, and failed), with the existing rotating
-    identity and TLS."""
+    """Only five fixed all-namespace list reads (Pods three times: current, failed, succeeded), with the existing
+    rotating identity and TLS."""
 
-    def _list(self, path: str, timeout: float, *, failed: bool = False) -> object:
+    def _list(self, path: str, timeout: float, *, phase: str | None = None) -> object:
+        selector = f"status.phase={phase}" if phase is not None else "status.phase!=Succeeded,status.phase!=Failed"
         with self.lock:
             if self._api is None:
                 self._api = sdk.ApiClient(self._configuration())
@@ -51,16 +52,7 @@ class DiscoveryClient(Client):
                     ("labelSelector", WORKLOAD_LABEL),
                     ("limit", MAX_OBJECTS),
                 ]
-                + (
-                    [
-                        (
-                            "fieldSelector",
-                            "status.phase=Failed" if failed else "status.phase!=Succeeded,status.phase!=Failed",
-                        )
-                    ]
-                    if path == "/api/v1/pods"
-                    else []
-                ),
+                + ([("fieldSelector", selector)] if path == "/api/v1/pods" else []),
                 header_params={"Accept": "application/json"},
                 response_types_map={200: "object"},
                 auth_settings=["BearerToken"],
@@ -68,24 +60,28 @@ class DiscoveryClient(Client):
                 _request_timeout=(3, timeout),
             )
 
-    def objects(self, *, timeout: float = 8) -> tuple[object, object, object, object]:
-        """Deployments, Pods, CronJobs and failed Pods; None for a list that could not be read. CronJobs fail alone: a
-        cluster role that predates them still yields the Deployments (an incomplete inventory); failed Pods only say
-        why a CronJob's last run failed, so they fail alone too."""
+    def objects(self, *, timeout: float = 8) -> tuple[object, object, object, object, object]:
+        """Deployments, Pods, CronJobs, failed Pods and succeeded Pods; None for a list that could not be read.
+        CronJobs fail alone: a cluster role that predates them still yields the Deployments (an incomplete inventory);
+        failed and succeeded Pods only refine CronJob outcomes, so each fails alone too."""
         errors = (ApiException, HTTPError, OSError, ValueError, TypeError)
         try:
             deployments, pods = (self._list(path, timeout) for path in LIST_PATHS[:2])
         except errors:
-            return None, None, None, None
+            return None, None, None, None, None
         try:
             cronjobs = self._list(LIST_PATHS[2], timeout)
         except errors:
             cronjobs = None
         try:
-            failed = self._list(LIST_PATHS[1], timeout, failed=True)
+            failed = self._list(LIST_PATHS[1], timeout, phase="Failed")
         except errors:
             failed = None
-        return deployments, pods, cronjobs, failed
+        try:
+            succeeded = self._list(LIST_PATHS[1], timeout, phase="Succeeded")
+        except errors:
+            succeeded = None
+        return deployments, pods, cronjobs, failed, succeeded
 
 
 def _count(value: object) -> bool:
@@ -299,6 +295,88 @@ def _failed_by_key(failed: object) -> dict[tuple[str, str], list[dict]]:
     return found
 
 
+def _pod_succeeded_at(pod: dict) -> str | None:
+    """When a Succeeded Pod finished (latest container finishedAt, or startTime if absent); None if not succeeded."""
+    status = pod.get("status")
+    if not isinstance(status, dict) or status.get("phase") != "Succeeded":
+        return None
+    containers = status.get("containerStatuses")
+    finished: list[str] = []
+    if isinstance(containers, list):
+        for container in containers:
+            if not isinstance(container, dict):
+                return None
+            state = container.get("state")
+            terminated = state.get("terminated") if isinstance(state, dict) else None
+            if not isinstance(terminated, dict) or terminated.get("exitCode") != 0:
+                return None
+            at = _time(terminated.get("finishedAt"))
+            if at is not None:
+                finished.append(at)
+    if finished:
+        return max(finished)
+    return _time(status.get("startTime"))
+
+
+def _succeeded_by_key(succeeded: object) -> dict[tuple[str, str], str]:
+    """Newest valid completion timestamp of Succeeded Pods by (namespace, workload alias)."""
+    items, _ = _items(succeeded)
+    found: dict[tuple[str, str], str] = {}
+    for pod in items or ():
+        metadata = pod.get("metadata") if isinstance(pod, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        key, namespace = workload_key(metadata.get("labels")), metadata.get("namespace")
+        finished = _pod_succeeded_at(pod)
+        if key is not None and isinstance(namespace, str) and finished is not None:
+            previous = found.get((namespace, key))
+            if previous is None or finished > previous:
+                found[(namespace, key)] = finished
+    return found
+
+
+def _newest_failed_at(failed: list[dict]) -> str | None:
+    newest: str | None = None
+    for pod in failed:
+        status = pod.get("status")
+        started = _time(status.get("startTime")) if isinstance(status, dict) else None
+        if started is not None and (newest is None or started > newest):
+            newest = started
+    return newest
+
+
+def _apply_recovery(
+    row: dict[str, object],
+    *,
+    pod_success: str | None,
+    saved_success: str | None,
+    failed: list[dict],
+) -> str | None:
+    """Recognizes a Succeeded Pod (e.g. a release/manual Job run from the CronJob) after a failed scheduled run.
+
+    Kubernetes only updates CronJob.status.lastSuccessfulTime for scheduled runs, so an out-of-band recovery run of a
+    seldom-scheduled CronJob would otherwise leave it degraded until its next cron tick. Returns the timestamp to
+    remember until Kubernetes's own lastSuccessfulTime catches up or a newer schedule runs.
+    """
+    scheduled = row.get("last_schedule_time")
+    if row.get("state") == "unknown" or not isinstance(scheduled, str):
+        return None
+    k8s_success = row.get("last_success_time")
+    if isinstance(k8s_success, str) and k8s_success >= scheduled:
+        return None
+    candidates = [at for at in (pod_success, saved_success) if isinstance(at, str) and _time(at) is not None]
+    if not candidates:
+        return None
+    recovered = max(candidates)
+    newest_fail = _newest_failed_at(failed)
+    if recovered <= scheduled or (newest_fail is not None and recovered <= newest_fail):
+        return None
+    row["last_success_time"] = recovered
+    if row.get("state") == "degraded":
+        row["state"] = "stopped" if row.get("suspended") else "ready"
+    return recovered
+
+
 def _app(metadata: dict) -> str | None:
     labels = metadata.get("labels")
     app = labels.get(PART_OF_LABEL) if isinstance(labels, dict) else None
@@ -306,10 +384,18 @@ def _app(metadata: dict) -> str | None:
 
 
 def inventory(
-    deployments: object, pods: object, cronjobs: object = None, failed: object = None
+    deployments: object,
+    pods: object,
+    cronjobs: object = None,
+    failed: object = None,
+    succeeded: object = None,
+    *,
+    recovered: dict[str, str] | None = None,
+    updated_recovered: dict[str, str] | None = None,
 ) -> tuple[dict[str, object], list]:
     """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
-    not be read (None) leave the inventory incomplete; failed Pods (None when unread) only say why a CronJob failed."""
+    not be read (None) leave the inventory incomplete; failed and succeeded Pods (None when unread) only refine CronJob
+    outcomes."""
     unavailable: dict[str, object] = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
@@ -338,13 +424,24 @@ def inventory(
             namespaces[key] = namespace
             declared[key] = kind, item
     failures = _failed_by_key(failed)
+    successes = _succeeded_by_key(succeeded)
+    saved = recovered or {}
     rows: dict[str, list] = {"deployment": [], "cronjob": []}
     for key, (kind, item) in sorted(declared.items()):
         # A CronJob's Pods carry its alias too, so a run waiting on its image shows on the CronJob's row.
         own = [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key]
         row = _observation(item, own, key) if kind == "deployment" else _schedule(item, key)
         if kind == "cronjob":
-            _last_failure(row, failures.get((namespaces[key], key), []))
+            job_failures = failures.get((namespaces[key], key), [])
+            kept = _apply_recovery(
+                row,
+                pod_success=successes.get((namespaces[key], key)),
+                saved_success=saved.get(key),
+                failed=job_failures,
+            )
+            if kept is not None and updated_recovered is not None:
+                updated_recovered[key] = kept
+            _last_failure(row, job_failures)
         if _pull_failed(own):
             row["image_pull_failed"] = True
         app = _app(item["metadata"])
@@ -360,9 +457,14 @@ def inventory(
     }, pods
 
 
-def discover(namespace: str) -> tuple[dict[str, object], list]:
+def discover(
+    namespace: str,
+    *,
+    recovered: dict[str, str] | None = None,
+    updated_recovered: dict[str, str] | None = None,
+) -> tuple[dict[str, object], list]:
     client = DiscoveryClient(namespace)
     try:
-        return inventory(*client.objects())
+        return inventory(*client.objects(), recovered=recovered, updated_recovered=updated_recovered)
     finally:
         client.close()
