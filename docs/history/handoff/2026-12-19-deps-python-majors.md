@@ -14,4 +14,4 @@ Area: dependencies
 
 ## Verification
 
-- Local Bazel: `//platform:check`, `//newsletter:check`, `//codex-gateway:check`, `//packages/py-access:check`, `//packages/research-datasets:check`, `//tools/vps-bootstrap/...`, `@private//quant/web:all`, `//tools/handoff:all`, `//.github/scripts:audit_test`.
+- Local Bazel: `//platform:check`, `//newsletter:check`, `//codex-gateway:check`, `//packages/py-access:check`, `//packages/research-datasets:check`, `//tools/vps-bootstrap/...`, private research/web checks, `//tools/handoff:all`, `//.github/scripts:audit_test`.
