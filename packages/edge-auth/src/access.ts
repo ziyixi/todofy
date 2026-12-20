@@ -445,10 +445,14 @@ async function keysFromCerts(body: unknown): Promise<Map<string, CryptoKey>> {
   return keys;
 }
 
-/** A verifier with its own key cache. Create one per app module (per isolate), not per request. */
+/**
+ * A verifier with its own key cache. Create one per app module (per isolate), not per request.
+ * Only resolved key sets (plain timestamps and CryptoKeys) are cached across requests; each cache
+ * miss fetches certs in its own request context so an ended/aborted request in workerd cannot
+ * poison later requests with an unsettled cross-request promise.
+ */
 export function createAccessVerifier(options: AccessVerifierOptions = {}): AccessVerifier {
   const cache = new Map<string, KeySet>();
-  const inflight = new Map<string, Promise<KeySet | null>>();
 
   async function download(issuer: string): Promise<KeySet | null> {
     let body: unknown;
@@ -460,7 +464,10 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(CERTS_TIMEOUT_MS),
       });
-      if (response.status !== 200) return null;
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
       const text = await response.text();
       if (text.length > MAX_CERTS_CHARS) return null;
       body = JSON.parse(text);
@@ -468,21 +475,15 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
       return null;
     }
     const set: KeySet = { fetchedAt: Date.now(), keys: await keysFromCerts(body) };
-    if (!cache.has(issuer) && cache.size >= MAX_CACHED_ISSUERS) {
-      const oldest = cache.keys().next();
-      if (!oldest.done) cache.delete(oldest.value);
+    const existing = cache.get(issuer);
+    if (existing === undefined || existing.fetchedAt <= set.fetchedAt) {
+      if (existing === undefined && cache.size >= MAX_CACHED_ISSUERS) {
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
+      }
+      cache.set(issuer, set);
     }
-    cache.set(issuer, set);
     return set;
-  }
-
-  /** One certs request per issuer at a time; concurrent callers share its result. */
-  function refresh(issuer: string): Promise<KeySet | null> {
-    const pending = inflight.get(issuer);
-    if (pending) return pending;
-    const request = download(issuer).finally(() => inflight.delete(issuer));
-    inflight.set(issuer, request);
-    return request;
   }
 
   /** The key for `kid`, null for an unknown kid, or 'unavailable' when the certs could not be fetched. */
@@ -492,7 +493,7 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
       const age = Date.now() - cached.fetchedAt;
       if (age < config.ttlMs && (cached.keys.has(kid) || age < config.cooldownMs)) return cached.keys.get(kid) ?? null;
     }
-    const fresh = await refresh(config.issuer);
+    const fresh = await download(config.issuer);
     if (fresh === null) return 'unavailable';
     return fresh.keys.get(kid) ?? null;
   }

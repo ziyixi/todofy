@@ -4,10 +4,15 @@
  * and the status poll interval, v1's retired paths, the tick deduplication, and the bounded Durable
  * Object storage (60-day canary retention, 14 recent runs).
  */
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FREE_QUOTA_RESOURCES } from '../../src/limits.ts';
 import { type HomeView, type OpsView } from '../../src/api-types.ts';
 import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
+import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
 import { expectValid, NOW, PATHS, startFlows, SYNTHETIC_BINDINGS, type FlowHarness } from './flows.ts';
 
 const ISSUER = SYNTHETIC_BINDINGS.ACCESS_ISSUER ?? '';
@@ -77,6 +82,76 @@ describe('Access end to end', () => {
     const accepted = await post('https://home.example.com');
     expect(accepted?.status).toBe(200);
     await accepted?.arrayBuffer();
+  });
+
+  it('keeps verifying in workerd after an earlier request ends while fetching Access certs', async () => {
+    const built = await build({
+      stdin: {
+        contents: `
+          import { createAccessVerifier, ownerAppPolicy } from '@ziyixi/edge-auth';
+          const verifier = createAccessVerifier();
+          export default {
+            async fetch(request, env) {
+              const policy = ownerAppPolicy(env);
+              if (new URL(request.url).pathname === '/abort') {
+                void verifier.verify(request, policy);
+                return new Response('aborted', { status: 499 });
+              }
+              return Response.json(await verifier.verify(request, policy));
+            },
+          };
+        `,
+        resolveDir: resolve(fileURLToPath(new URL('../..', import.meta.url))),
+        loader: 'ts',
+      },
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'es2024',
+      ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], preserveSymlinks: true } : {}),
+      write: false,
+      logLevel: 'silent',
+    });
+    let certs = 0;
+    const mf = new Miniflare(
+      convertV4MiniflareOptions({
+        host: '127.0.0.1',
+        port: 0,
+        workers: [
+          {
+            name: 'access-probe',
+            modules: true,
+            script: built.outputFiles[0]?.text ?? '',
+            compatibilityDate: COMPATIBILITY_DATE,
+            bindings: { ...SYNTHETIC_BINDINGS, DEV_AUTH_BYPASS: 'false' },
+            outboundService: async (request: Request) => {
+              if (request.url !== `${ISSUER}/cdn-cgi/access/certs`) return new Response('unexpected', { status: 599 });
+              certs++;
+              await new Promise((done) => setTimeout(done, certs === 1 ? 150 : 10));
+              return Response.json(issuer.jwks);
+            },
+          },
+        ],
+      }),
+    );
+    try {
+      await mf.ready;
+      const jwt = await issuer.sign(accessClaims(ISSUER, AUDIENCE, 'owner@example.com'));
+      const headers = { 'cf-access-jwt-assertion': jwt };
+      // Request 1 starts a cold JWKS fetch and ends before the certs response arrives.
+      const aborted = await mf.dispatchFetch('http://127.0.0.1/abort', { headers });
+      expect(aborted.status).toBe(499);
+      await aborted.arrayBuffer();
+      // Subsequent requests to the same isolate must verify cleanly instead of hitting a dead cross-request promise.
+      const second = await mf.dispatchFetch('http://127.0.0.1/verify', { headers });
+      expect(await second.json()).toEqual({ ok: true, owner: 'owner@example.com', bypassed: false });
+      const fetchedBeforeWarm = certs;
+      const third = await mf.dispatchFetch('http://127.0.0.1/verify', { headers });
+      expect(await third.json()).toEqual({ ok: true, owner: 'owner@example.com', bypassed: false });
+      expect(certs).toBe(fetchedBeforeWarm);
+    } finally {
+      await mf.dispose();
+    }
   });
 });
 

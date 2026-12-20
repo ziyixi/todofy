@@ -217,9 +217,11 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
    `len % 4 != 1`) decoded as fatal UTF-8 JSON objects; header `alg === 'RS256'`, non-empty `kid`, no
    `crit`.
 5. **Key.** Cached per issuer (`{fetchedAt, keys}`), used while `age < ttlMs` and (`kid` known or
-   `age < refreshCooldownMs`); otherwise refetched (URL passed as a string; concurrent refetches share
-   one request; a failure leaves the old entry). JWKs are filtered (#11–#13) and imported from
-   `{kty, n, e}`. Unknown `kid` → `invalid_token`.
+   `age < refreshCooldownMs`); otherwise refetched (URL passed as a string; each cache miss fetches
+   in its own request context—in-flight promises are never shared across requests, because under
+   workerd's `handle_cross_request_promise_resolution` an ended request drops its promise and would
+   poison the isolate permanently; a failure leaves the old entry). JWKs are filtered (#11–#13) and
+   imported from `{kty, n, e}`. Unknown `kid` → `invalid_token`.
 6. **Signature** over the ASCII `<header>.<payload>`.
 7. **Claims** as in §2; the email compared with `===` after the fold of step 2.
 8. `{ok, owner: <canonical owner from step 2>, bypassed: false}`, plus `serviceToken: <common_name>` when a
@@ -419,7 +421,8 @@ their release artifacts before publication. Production credentials stay outside 
   `tests/runtime/test_access.py` against workerd.
 - **Dashboard**: `worker/test/http.test.ts` (a real RSA test JWKS, aliases and ASCII folding, CSRF and
   Origin, private headers) and the runtime suite's end-to-end Access check with the JWKS served
-  through Miniflare's outbound handler.
+  through Miniflare's outbound handler, including verifying that an ended request during a cold
+  certs fetch cannot poison later requests in workerd.
 
 ## 9. Release verification and rollback
 
