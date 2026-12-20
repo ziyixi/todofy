@@ -10,7 +10,6 @@ import os
 import re
 from pathlib import Path
 
-from kubernetes import client as sdk
 from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import HTTPError
 
@@ -321,19 +320,14 @@ class MetricsClient(Client):
 
     def pod_metrics(self, *, timeout: float = 8) -> object:
         try:
-            with self.lock:
-                if self._api is None:
-                    self._api = sdk.ApiClient(self._configuration())
-                return self._api.call_api(
-                    "/apis/metrics.k8s.io/v1beta1/pods",
-                    "GET",
-                    query_params=[("labelSelector", WORKLOAD_LABEL), ("limit", 64)],
-                    header_params={"Accept": "application/json"},
-                    response_types_map={200: "object"},
-                    auth_settings=["BearerToken"],
-                    _return_http_data_only=True,
-                    _request_timeout=(3, timeout),
-                )
+            return self._request(
+                "/apis/metrics.k8s.io/v1beta1/pods",
+                "GET",
+                query_params=[("labelSelector", WORKLOAD_LABEL), ("limit", 64)],
+                header_params={"Accept": "application/json"},
+                response_types_map={"200": "object"},
+                timeout=(3, timeout),
+            )
         except (ApiException, HTTPError, OSError, ValueError, TypeError):
             return None
 

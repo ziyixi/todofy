@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from kubernetes.client.exceptions import ApiException
@@ -19,17 +20,38 @@ class Kubernetes(unittest.TestCase):
         self.calls = []
         owner = self
 
+        class FakeResponse:
+            def __init__(inner, record):
+                inner.record = record
+                inner.was_read = False
+
+            def read(inner):
+                inner.was_read = True
+                return b"{}"
+
         class SDK:
             def __init__(inner, configuration):
                 inner.configuration = configuration
 
-            def call_api(inner, path, method, **options):
+            def param_serialize(inner, *, method, resource_path, **options):
                 identity = inner.configuration.get_api_key_with_prefix("BearerToken")
-                owner.calls.append((path, method, options, identity, inner.configuration))
-                return {
-                    "metadata": {"resourceVersion": "123"},
-                    "status": {"observedGeneration": 7},
-                }
+                record = [resource_path, method, dict(options), identity, inner.configuration]
+                return (method, resource_path, record)
+
+            def call_api(inner, method, url, record, *, _request_timeout=None):
+                record[2]["_request_timeout"] = _request_timeout
+                return FakeResponse(record)
+
+            def response_deserialize(inner, response, *, response_types_map=None):
+                owner.assertTrue(response.was_read)
+                response.record[2]["response_types_map"] = response_types_map
+                owner.calls.append(tuple(response.record))
+                return SimpleNamespace(
+                    data={
+                        "metadata": {"resourceVersion": "123"},
+                        "status": {"observedGeneration": 7},
+                    }
+                )
 
             def close(inner):
                 pass
@@ -61,7 +83,7 @@ class Kubernetes(unittest.TestCase):
         self.assertEqual(first[3], "Bearer first-synthetic-token-value")
         self.assertEqual(last[3], "Bearer rotated-synthetic-token-value")
         self.assertEqual(last[2]["_request_timeout"], (1, 1))
-        self.assertEqual(first[2]["response_types_map"], {200: "object", 201: "object"})
+        self.assertEqual(first[2]["response_types_map"], {"200": "object", "201": "object"})
         self.assertEqual(first[4].host, "https://kubernetes.default.svc")
         self.assertTrue(first[4].verify_ssl)
         self.assertEqual(first[4].ssl_ca_cert, "synthetic-ca")

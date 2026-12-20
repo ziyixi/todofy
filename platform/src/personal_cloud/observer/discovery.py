@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-from kubernetes import client as sdk
 from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import HTTPError
 
@@ -42,23 +41,18 @@ class DiscoveryClient(Client):
 
     def _list(self, path: str, timeout: float, *, phase: str | None = None) -> object:
         selector = f"status.phase={phase}" if phase is not None else "status.phase!=Succeeded,status.phase!=Failed"
-        with self.lock:
-            if self._api is None:
-                self._api = sdk.ApiClient(self._configuration())
-            return self._api.call_api(
-                path,
-                "GET",
-                query_params=[
-                    ("labelSelector", WORKLOAD_LABEL),
-                    ("limit", MAX_OBJECTS),
-                ]
-                + ([("fieldSelector", selector)] if path == "/api/v1/pods" else []),
-                header_params={"Accept": "application/json"},
-                response_types_map={200: "object"},
-                auth_settings=["BearerToken"],
-                _return_http_data_only=True,
-                _request_timeout=(3, timeout),
-            )
+        return self._request(
+            path,
+            "GET",
+            query_params=[
+                ("labelSelector", WORKLOAD_LABEL),
+                ("limit", MAX_OBJECTS),
+            ]
+            + ([("fieldSelector", selector)] if path == "/api/v1/pods" else []),
+            header_params={"Accept": "application/json"},
+            response_types_map={"200": "object"},
+            timeout=(3, timeout),
+        )
 
     def objects(self, *, timeout: float = 8) -> tuple[object, object, object, object, object]:
         """Deployments, Pods, CronJobs, failed Pods and succeeded Pods; None for a list that could not be read.

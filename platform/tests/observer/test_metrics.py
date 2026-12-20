@@ -275,23 +275,24 @@ class Workloads(unittest.TestCase):
 
     def test_metrics_api_is_labelled_across_namespaces_and_unavailable_is_empty(self):
         with (
-            patch.object(metrics.sdk, "ApiClient") as api,
+            patch("personal_cloud.deployment.kubernetes.client.ApiClient") as api,
             patch.object(metrics.MetricsClient, "_configuration"),
         ):
-            api.return_value.call_api.return_value = {"items": []}
+            api.return_value.param_serialize.side_effect = lambda **kw: (kw["method"], kw["resource_path"])
+            api.return_value.response_deserialize.return_value = type("R", (), {"data": {"items": []}})()
             selected = [pod({metrics.WORKLOAD_LABEL: "newsletter"}, ("1m", "1Mi"))]
             self.assertEqual(metrics.workloads("personal-cloud", selected), [])
-            call = api.return_value.call_api.call_args
+            call = api.return_value.param_serialize.call_args
             self.assertEqual(
-                call.args,
+                (call.kwargs["resource_path"], call.kwargs["method"]),
                 ("/apis/metrics.k8s.io/v1beta1/pods", "GET"),
             )
-            self.assertNotIn("path_params", call.kwargs)
+            self.assertIsNone(call.kwargs["path_params"])
             self.assertEqual(
                 call.kwargs["query_params"],
                 [("labelSelector", metrics.WORKLOAD_LABEL), ("limit", 64)],
             )
-            api.return_value.call_api.side_effect = metrics.ApiException(status=403)
+            api.return_value.response_deserialize.side_effect = metrics.ApiException(status=403)
             self.assertEqual(metrics.workloads("personal-cloud", selected), [])
             api.return_value.close.assert_called()
 

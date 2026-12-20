@@ -113,18 +113,18 @@ class K3sAcceptance(unittest.TestCase):
         self.assertEqual(restored["metadata"]["uid"], deployment["uid"])
 
         # Only this isolated fixture's admin steals ownership to provoke real 409s.
-        admin.call_api(
-            "/apis/apps/v1/namespaces/{namespace}/deployments/{name}",
-            "PATCH",
+        request = admin.param_serialize(
+            method="PATCH",
+            resource_path="/apis/apps/v1/namespaces/{namespace}/deployments/{name}",
             path_params={"namespace": CONFIG.namespace, "name": "newsletter"},
             query_params=[("fieldManager", "acceptance-owner"), ("force", "true")],
             header_params={"Content-Type": "application/apply-patch+yaml"},
             body=drift,
-            response_types_map={200: "object", 201: "object"},
             auth_settings=["BearerToken"],
-            _return_http_data_only=True,
-            _request_timeout=10,
         )
+        response = admin.call_api(*request, _request_timeout=10)
+        response.read()
+        admin.response_deserialize(response, response_types_map={"200": "object", "201": "object"})
         for operation in (kube.dry_run, kube.apply):
             with self.assertRaises(DependencyUnavailable) as raised:
                 operation(wanted)
