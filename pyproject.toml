@@ -28,25 +28,25 @@ notebook = [
   "pyyaml",
   "scikit-learn==1.10.0",
   "scipy==1.18.1",
-  "scs==3.3.2",
+  "scs==3.4.0",
   "setuptools==84.2.1",
 ]
 research = ["pandas", "pyarrow"]
 
 [tool.uv]
 package = false
-required-version = "==0.13.14"
+required-version = "==0.13.17"
 constraint-dependencies = [
   "cryptography==50.0.2",
-  "fastapi==0.167.0",
+  "fastapi==0.168.1",
   "httpx==0.29.0",
   "jeepney==0.9.0",
   "jinja2==3.1.6",
   "jsonschema==4.26.0",
   "kubernetes==36.0.3",
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "numpy==2.5.5",
-  "openai-codex==0.177.3",
+  "openai-codex==0.178.0",
   "pandas==3.1.2",
   "pillow==13.0.0",
   "protobuf==7.36.1",
@@ -54,13 +54,13 @@ constraint-dependencies = [
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-xdist==3.9.0",
-  "pyyaml==6.0.4",
+  "pyyaml==6.0.5",
   "PyJWT==2.15.1",
-  "ruff==0.17.7",
-  "shellcheck-py==0.11.0.1",
+  "ruff==0.17.8",
+  "shellcheck-py==0.12.0.1",
   "types-protobuf==7.35.1.20260827",
-  "types-pyyaml==6.0.12.20261206",
-  "uvicorn==0.56.0",
+  "types-pyyaml==6.0.12.20261216",
+  "uvicorn==0.58.0",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]

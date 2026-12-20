@@ -52,7 +52,7 @@ it('starts rows on Sunday and Home/End stay inside a Sunday-to-Saturday row', ()
 it.each([
   ['2026-10-24T19:00:00Z', '2026-10-25'],
   ['2026-10-25T19:00:00Z', '2026-11-01'],
-])('Next week selects a strictly future Sunday from %s', (now, expected) => {
+])('Next week selects a strictly future Sunday from %s', async (now, expected) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(now));
   const choose = vi.fn();
@@ -67,6 +67,6 @@ it.each([
       onChange={choose}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: /^Next week/u }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Next week/u }));
   expect(choose).toHaveBeenCalledWith(expected);
 });

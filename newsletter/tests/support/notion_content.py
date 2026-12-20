@@ -308,7 +308,8 @@ class FakeWorkspace:
     async def children(self, page_id: str) -> list[types.Payload]:
         """Return child blocks of a synthetic Notion page."""
         self.calls.append(("children", page_id))
-        return copy.deepcopy(self.pages[page_id]["blocks"])
+        blocks: list[types.Payload] = self.pages[page_id]["blocks"]
+        return copy.deepcopy(blocks)
 
     async def get_page(self, page_id: str) -> types.Payload:
         """Return a synthetic Notion page payload by ID."""

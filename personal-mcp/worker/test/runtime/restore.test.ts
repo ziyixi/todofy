@@ -226,7 +226,7 @@ async function rpc(
     'MCP-Protocol-Version': '2026-07-28',
     'Mcp-Method': method,
   };
-  if (method === 'tools/call') headers['Mcp-Name'] = String(params.name);
+  if (typeof params.name === 'string') headers['Mcp-Name'] = params.name;
   const response = await mf.dispatchFetch('http://127.0.0.1/mcp', {
     method: 'POST',
     headers,
