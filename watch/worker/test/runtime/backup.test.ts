@@ -121,7 +121,7 @@ beforeAll(async () => {
     target: 'es2024',
     mainFields: ['browser', 'module', 'main'],
     conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:workers', 'node:buffer'],
+    external: ['cloudflare:workers', 'node:buffer', 'node:fs', 'node:path'],
     write: false,
     logLevel: 'silent',
   });

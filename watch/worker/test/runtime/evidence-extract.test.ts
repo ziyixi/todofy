@@ -14,7 +14,7 @@ beforeAll(async () => {
     platform: 'browser',
     target: 'es2024',
     mainFields: ['browser', 'module', 'main'],
-    external: ['node:buffer'],
+    external: ['node:buffer', 'node:fs', 'node:path'],
     logLevel: 'silent',
   });
   const script = bundle.outputFiles[0]?.text;

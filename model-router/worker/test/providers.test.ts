@@ -138,7 +138,7 @@ describe('Claude adapter', () => {
       output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
     });
     expect(body['messages']).toEqual([{ role: 'user', content: 'synthetic input' }]);
-    expect(new Headers(init.headers).get('x-api-key')).toBe('synthetic-claude-key');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer synthetic-claude-key');
     expect(result.error).toBeUndefined();
     expect(result.output).toBe('[{"value":"synthetic"}]');
     expect(result.usage).toMatchObject({

@@ -151,7 +151,7 @@ beforeAll(async () => {
     target: 'es2024',
     write: false,
     mainFields: ['browser', 'module', 'main'],
-    external: ['cloudflare:workers', 'node:buffer'],
+    external: ['cloudflare:workers', 'node:buffer', 'node:fs', 'node:path'],
     logLevel: 'silent',
   });
   const script = bundle.outputFiles[0]?.text;

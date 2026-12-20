@@ -10,7 +10,11 @@ import Anthropic, {
   APIUserAbortError,
 } from '@anthropic-ai/sdk';
 import type { BetaMessageBatchIndividualResponse } from '@anthropic-ai/sdk/resources/beta/messages/batches';
-import type { BetaMessage, MessageCreateParamsBase } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type {
+  BetaMessage,
+  MessageCreateParamsBase,
+  MessageCreateParamsNonStreaming,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { ProviderContext, ProviderResult } from '../types.ts';
 import { privateCaller } from '../catalog.ts';
@@ -429,7 +433,7 @@ function newTurn(s: Setup): ClaudeTurn {
   };
 }
 
-function body(s: Setup, turn: ClaudeTurn): MessageCreateParamsBase {
+function body(s: Setup, turn: ClaudeTurn): MessageCreateParamsNonStreaming {
   const { request, conversation, schema, parameters, opus } = s;
   return {
     model: s.context.route.upstreamModel,
@@ -884,7 +888,7 @@ export async function submitClaudeEntries(
   entries: ClaudeBatchEntry[],
   context: ProviderContext,
 ): Promise<{ batchId: string } | { error: CallError }> {
-  const requests: { custom_id: string; params: MessageCreateParamsBase }[] = [];
+  const requests: { custom_id: string; params: MessageCreateParamsNonStreaming }[] = [];
   let key = '';
   for (const entry of entries) {
     const s = setup(entry.request, context);

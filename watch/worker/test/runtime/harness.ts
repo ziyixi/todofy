@@ -73,7 +73,7 @@ export const TEST_PAGE =
 const workerBundle = workerBundler(build, ROOT, {
   platform: 'browser',
   mainFields: ['browser', 'module', 'main'],
-  external: ['cloudflare:workers', 'node:buffer'],
+  external: ['cloudflare:workers', 'node:buffer', 'node:fs', 'node:path'],
 });
 
 /** What the fake browser answers: the HTML of a URL, the milliseconds it reports, where it ended up, or a 429. */
