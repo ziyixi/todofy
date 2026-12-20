@@ -169,8 +169,8 @@ def _gitlink(api: Api, base: str, ref: str) -> str:
     return pinned["sha"]
 
 
-def _verified(api: Api, base: str, record: object, source_sha: str) -> tuple[str, str] | None:
-    """The record's (private_sha, parent_sha) when it is a successful release on the source's history, else None."""
+def _verified(api: Api, base: str, record: object, source_sha: str) -> tuple[str, str, bool] | None:
+    """(private_sha, parent_sha, deferred) when the record is a successful release on source's history, else None."""
     identity = _identity(record)
     if identity is None:
         return None
@@ -179,14 +179,16 @@ def _verified(api: Api, base: str, record: object, source_sha: str) -> tuple[str
         return None
     if _gitlink(api, base, parent_sha) != private_sha:
         raise Refused(RECORD_INVALID)
-    return private_sha, parent_sha
+    payload = record.get("payload") if isinstance(record, dict) else None
+    deferred = isinstance(payload, dict) and payload.get("deferred") is True
+    return private_sha, parent_sha, deferred
 
 
-def released(api: Api, repository: object, source_sha: str) -> tuple[str, str]:
-    """(private_sha, parent_sha) of the newest verified private release record on `source_sha`'s history.
+def released_state(api: Api, repository: object, source_sha: str) -> tuple[str, str, bool]:
+    """(private_sha, parent_sha, deferred) of the newest verified private release record on `source_sha`'s history.
 
     The newest 100 records are read newest first. The newest verified record must not name an older parent than the
-    next verified record does.
+    next verified record does. `deferred` is True when that release deferred one or more private apps.
     """
     if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository) or not _sha(source_sha):
         raise Refused(INPUT_INVALID)
@@ -211,6 +213,12 @@ def released(api: Api, repository: object, source_sha: str) -> tuple[str, str]:
     if newest is None:
         raise Refused(UNRELEASED)
     return newest
+
+
+def released(api: Api, repository: object, source_sha: str) -> tuple[str, str]:
+    """(private_sha, parent_sha) of the newest verified private release record on `source_sha`'s history."""
+    private_sha, parent_sha, _ = released_state(api, repository, source_sha)
+    return private_sha, parent_sha
 
 
 def forward(api: Api, repository: str, source_sha: str) -> None:

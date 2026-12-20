@@ -579,6 +579,7 @@ class Workflow(unittest.TestCase):
                 "LANE_SOURCE": "${{ needs.select.outputs.source }}",
                 "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
                 "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
+                "LANE_RELEASE_DEFERRED": "${{ needs.select.outputs.release_deferred }}",
                 "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
             },
         )
@@ -976,6 +977,7 @@ class Workflow(unittest.TestCase):
                 "LANE_SOURCE": "${{ needs.select.outputs.source }}",
                 "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
                 "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
+                "LANE_RELEASE_DEFERRED": "${{ needs.select.outputs.release_deferred }}",
                 "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
                 "LANE_ADMIT_RESULT": "${{ needs.admit.result }}",
                 "LANE_ADMIT_GO": "${{ needs.admit.outputs.go }}",

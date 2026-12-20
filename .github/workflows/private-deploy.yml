@@ -70,6 +70,7 @@ jobs:
       reason: ${{ steps.select.outputs.reason }}
       force_home: ${{ steps.select.outputs.force_home }}
       home_owed: ${{ steps.select.outputs.home_owed }}
+      release_deferred: ${{ steps.select.outputs.release_deferred }}
       source: ${{ steps.select.outputs.source }}
       revision: ${{ steps.select.outputs.revision }}
       released_parent: ${{ steps.select.outputs.released_parent }}
@@ -164,6 +165,7 @@ jobs:
           LANE_SOURCE: ${{ needs.select.outputs.source }}
           LANE_PLAN_RESULT: ${{ needs.plan.result }}
           LANE_RELEASE_REQUIRED: ${{ needs.plan.outputs.release_required }}
+          LANE_RELEASE_DEFERRED: ${{ needs.select.outputs.release_deferred }}
           LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
         run: python3 .github/scripts/private_lane.py admit --github-output "$GITHUB_OUTPUT"
 
@@ -447,6 +449,7 @@ jobs:
           LANE_SOURCE: ${{ needs.select.outputs.source }}
           LANE_PLAN_RESULT: ${{ needs.plan.result }}
           LANE_RELEASE_REQUIRED: ${{ needs.plan.outputs.release_required }}
+          LANE_RELEASE_DEFERRED: ${{ needs.select.outputs.release_deferred }}
           LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
           LANE_ADMIT_RESULT: ${{ needs.admit.result }}
           LANE_ADMIT_GO: ${{ needs.admit.outputs.go }}
