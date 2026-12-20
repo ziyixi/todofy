@@ -3,7 +3,7 @@ import { DragDropProvider, DragOverlay, useDragOperation, useDroppable } from '@
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { pointerIntersection } from '@dnd-kit/collision';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, X } from 'lucide-react';
 import { addDays, displayedTitle, effectiveArea } from './domain';
 import { deadlineStatus, deadlineTitle, spokenDeadline } from './deadlines';
 import { dependencyIndex } from './dependencies';
@@ -220,6 +220,27 @@ interface Props {
  */
 const PARKED_SHOWN = 3;
 
+interface DragOperation {
+  source?: { data?: Record<string, unknown> } | null;
+  target?: { data?: Record<string, unknown> } | null;
+}
+
+function parseDragOperation(operation: DragOperation) {
+  const task = operation.source?.data?.task as PlanningTask | undefined;
+  const from = operation.source?.data?.lane as LaneId | undefined;
+  const to = operation.target?.data?.lane as LaneId | undefined;
+  if (!task || !from || !to) return null;
+  return {
+    task,
+    from,
+    to,
+    positions: {
+      start: operation.source?.data?.position as number | undefined,
+      end: operation.target?.data?.position as number | undefined,
+    },
+  };
+}
+
 // feature: plan.board
 // ui: plan/lanes
 /**
@@ -267,6 +288,16 @@ export function ReviewBoard({
       focusAfterStart({ id: task.id, next });
     }
   }
+  function unplan(task: PlanningTask) {
+    const write = unplanWrite(task);
+    if (!write) return;
+    void run(() => actions.updateTask(task, write.update), {
+      pending: [pendingTask(task.id)],
+      predict: predictStage(task.id, 'none', false, write.parked),
+    }).then((ok) => {
+      if (ok) setAnnouncement(`${text.removedFromPlan}: ${displayedTitle(task.title)}`);
+    });
+  }
   function drop(task: PlanningTask, from: LaneId, to: LaneId, positions: { start?: number; end?: number }) {
     // In its own lane a card moves only when dropped on another card, not on the lane.
     if (from === to) {
@@ -290,14 +321,8 @@ export function ReviewBoard({
       sensors={planningSensors}
       onDragEnd={({ canceled, operation }) => {
         if (canceled) return;
-        const task = operation.source?.data?.task as PlanningTask | undefined;
-        const from = operation.source?.data?.lane as LaneId | undefined;
-        const to = operation.target?.data?.lane as LaneId | undefined;
-        if (!task || !from || !to) return;
-        drop(task, from, to, {
-          start: operation.source?.data?.position as number | undefined,
-          end: operation.target?.data?.position as number | undefined,
-        });
+        const parsed = parseDragOperation(operation);
+        if (parsed) drop(parsed.task, parsed.from, parsed.to, parsed.positions);
       }}
     >
       <div className="review-board" ref={board}>
@@ -325,6 +350,7 @@ export function ReviewBoard({
               editTask={editTask}
               completeTask={completeTask}
               onStart={(task) => void start(task)}
+              onRemove={unplan}
             />
           ))}
         </div>
@@ -444,6 +470,20 @@ function useStartFocus(board: RefObject<HTMLDivElement | null>, busy: boolean) {
   return setFocusAfter;
 }
 
+/** The write that clears a task's manual stage and Parked flag; none when neither is set. */
+function unplanWrite(task: PlanningTask) {
+  const hasStage = task.explicitStage !== 'none';
+  const parked = isParked(task);
+  if (!hasStage && !parked) return undefined;
+  return {
+    update: {
+      ...(hasStage ? { stage: 'none' as const } : {}),
+      ...(parked ? { parked: false } : {}),
+    },
+    parked: parked ? false : undefined,
+  };
+}
+
 /**
  * The write a card dropped on another lane makes: the stage, with Start for a ready card, or
  * Parked; none when the card would not land in the lane it was dropped on.
@@ -536,6 +576,7 @@ function ReviewLane({
   editTask,
   completeTask,
   onStart,
+  onRemove,
 }: {
   lane: LaneId;
   /** A stage lane's stage. */
@@ -558,6 +599,7 @@ function ReviewLane({
   editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
   onStart?: (task: PlanningTask) => void;
+  onRemove?: (task: PlanningTask) => void;
 }) {
   const { ref } = useDroppable({
     id: `review-lane:${lane}`,
@@ -614,6 +656,7 @@ function ReviewLane({
             editTask={editTask}
             completeTask={completeTask}
             onStart={onStart}
+            onRemove={onRemove}
           />
         ))}
         {!tasks.length && label && <LaneEmpty lane={lane} language={language} />}
@@ -673,6 +716,7 @@ function DraggableOutcome({
   editTask,
   completeTask,
   onStart,
+  onRemove,
 }: {
   task: PlanningTask;
   lane: LaneId;
@@ -692,6 +736,7 @@ function DraggableOutcome({
   editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
   onStart?: (task: PlanningTask) => void;
+  onRemove?: (task: PlanningTask) => void;
 }) {
   const { ref, handleRef, isDragSource } = useSortable({
     id: `review-outcome:${task.id}`,
@@ -714,8 +759,10 @@ function DraggableOutcome({
   const waitsFor = dependencyIndex(plan).waitingFor.get(task.id);
   const dependenciesDone = dependencyIndex(plan).done.has(task.id);
   const state = cardState(task, today, waitsFor, dependenciesDone);
-  // Start marks the task in progress.
+  // Start marks the task in progress; Remove from Plan clears a saved stage or manual Parked flag.
   const startable = (state === 'start' || state === 'ready') && onStart;
+  const removable = (task.explicitStage !== 'none' || isParked(task)) && onRemove;
+  const removeLabel = `${text.removeFromPlan}: ${title}`;
   return (
     <div
       ref={ref}
@@ -746,6 +793,18 @@ function DraggableOutcome({
         dependenciesDone={dependenciesDone}
         onClick={() => editTask(task)}
       />
+      {removable && (
+        <button
+          type="button"
+          className="review-card-remove"
+          disabled={busy || pending}
+          aria-label={removeLabel}
+          title={removeLabel}
+          onClick={() => onRemove(task)}
+        >
+          <X size={13} />
+        </button>
+      )}
       <CompleteTaskButton
         task={task}
         language={language}

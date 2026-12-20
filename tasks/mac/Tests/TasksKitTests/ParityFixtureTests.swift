@@ -173,6 +173,34 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testStageChoice() throws {
+        let section = try XCTUnwrap(fixture("execution")["stageChoice"] as? [String: Any])
+        for item in try XCTUnwrap(section["shown"] as? [[String: Any]]) {
+            let name = item["name"] as? String ?? ""
+            let input = try XCTUnwrap(item["draft"] as? [String: Any])
+            var draft = PlanningDraft()
+            draft.stage = input["stage"] as? String ?? "none"
+            draft.parked = input["parked"] as? Bool ?? false
+            draft.quick = input["quick"] as? Bool ?? false
+            XCTAssertEqual(draft.stageChoice, item["expect"] as? String, name)
+        }
+        for item in try XCTUnwrap(section["choose"] as? [[String: Any]]) {
+            let name = item["name"] as? String ?? ""
+            let input = try XCTUnwrap(item["draft"] as? [String: Any])
+            var draft = PlanningDraft()
+            draft.stage = input["stage"] as? String ?? "none"
+            draft.parked = input["parked"] as? Bool ?? false
+            draft.active = input["active"] as? Bool ?? false
+            draft.waiting = input["waiting"] as? Bool ?? false
+            draft.chooseStage(try XCTUnwrap(item["choice"] as? String, name))
+            let expected = try XCTUnwrap(item["expect"] as? [String: Any])
+            XCTAssertEqual(draft.stage, expected["stage"] as? String, name)
+            XCTAssertEqual(draft.parked, expected["parked"] as? Bool, name)
+            XCTAssertEqual(draft.active, expected["active"] as? Bool, name)
+            XCTAssertEqual(draft.waiting, expected["waiting"] as? Bool, name)
+        }
+    }
+
     func testQuickTasks() throws {
         let file = try fixture("quick-tasks")
         let today = try XCTUnwrap(file["today"] as? String)

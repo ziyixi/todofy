@@ -50,7 +50,7 @@ it('Quick enables standalone immediately and keeps it after Quick is cleared', (
   expect(planningDraft(create(TaskSchema, { planningFlags: ['quick'] })).singleAction).toBe(true);
 });
 
-it('parks without a stage or in progress, and a stage or in progress takes it out of Parked and Waiting', () => {
+it('parks without a stage or in progress, Not planned clears Parked, and a stage clears Parked and Waiting', () => {
   const { result } = renderHook(() => useTaskPlanning(task));
   act(() => result.current.patch('active', true));
   act(() => result.current.patch('parked', true));
@@ -59,8 +59,12 @@ it('parks without a stage or in progress, and a stage or in progress takes it ou
     active: false,
     parked: true,
   });
+  act(() => result.current.patch('stage', 'none'));
+  expect(result.current.draft).toMatchObject({ stage: 'none', parked: false });
+  act(() => result.current.patch('parked', true));
+  act(() => result.current.patch('waiting', true));
   act(() => result.current.patch('stage', 'monthly'));
-  expect(result.current.draft).toMatchObject({ parked: false, waiting: false });
+  expect(result.current.draft).toMatchObject({ stage: 'monthly', parked: false, waiting: false });
 });
 
 it("adds only the changed planning paths to the dialog's one write", () => {

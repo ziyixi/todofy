@@ -248,6 +248,8 @@ test('Plan reads joined Bet titles without a catalog read and text edits and cle
     .getByRole('dialog', { name: 'Goal picker', exact: true })
     .getByRole('button', { name: 'No goal', exact: true })
     .click();
-  await expect(picker).not.toContainText(goal.title);
+  const cleared = goals.getByRole('button', { name: 'Work associated goal: Link a goal', exact: true });
+  await expect(cleared).toBeVisible();
+  await expect(cleared).not.toContainText(goal.title);
   expect(catalogs).toBe(1);
 });

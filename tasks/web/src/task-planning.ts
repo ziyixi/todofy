@@ -75,6 +75,24 @@ export function chooseExecution(
 }
 
 /**
+ * The Stage selector's shown value: Quick has no planning stage; otherwise a parked task shows Parked, and any other
+ * shows its saved stage. Matches Mac's PlanningDraft.stageChoice (tasks/parity/fixtures/execution.json stageChoice).
+ */
+export function stageChoice(draft: Pick<PlanningDraft, 'stage' | 'parked' | 'quick'>): string {
+  return draft.quick ? 'none' : draft.parked ? 'parked' : draft.stage;
+}
+
+/**
+ * The draft after the Stage selector chooses a value: Parked sets parked and clears stage and active; Not planned
+ * clears stage and parked; a stage clears parked and waiting. Matches Mac's PlanningDraft.chooseStage.
+ */
+export function chooseStage(draft: PlanningDraft, choice: string): PlanningDraft {
+  if (choice === 'parked') return { ...draft, stage: 'none', parked: true, active: false };
+  if (choice === 'none') return { ...draft, stage: 'none', parked: false };
+  return { ...draft, stage: choice, parked: false, waiting: false };
+}
+
+/**
  * Whether a task takes new steps: a Standalone or Quick task is one action of its own, so neither Plan's Next steps nor
  * the details offer Add step for it (subtasks stay). The Mac app's PlanLogic.takesSteps answers the same
  * (tasks/parity/fixtures/execution.json takesSteps).

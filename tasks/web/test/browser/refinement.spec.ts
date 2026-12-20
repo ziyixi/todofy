@@ -460,7 +460,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   const stage = kitSelect(dialog, 'Planning stage');
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     await expect(dialog.getByRole('checkbox', { name, exact: true })).toHaveCount(0);
-  await expect(stage.locator('.pc-select-value')).toHaveText('Not planned');
+  await expect(stage.locator('.pc-select-value')).toHaveText('Parked');
   for (const name of ['Clear Waiting', 'Clear On hold'])
     await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();

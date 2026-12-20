@@ -49,7 +49,7 @@ Review／Week、Review 的领域过滤、本周周回顾是否展开及勾选、
 
 自动项卡片显示截止状态或“前置任务已完成／Prerequisites completed”。点击 Start，或把就绪卡（Parked 的自动项、启动窗口内的承诺）拖入另一规划列，在一次现有 UpdateTask 中加 `active`，之后不再因同一条件返回 Parked。拖动同时保存目标阶段；点击 Start 保留原阶段。手工搁置项拖出时清除 `parked` 并保存阶段；它的启动窗口已开或依赖已全部完成时，同一次写入也加 `active`，否则它会立刻作为就绪项回到 Parked。拖入 Parked 仍是手工搁置，会清除阶段及 Active。
 
-卡片仍是 77px 高、最多两行标题、底部一行 12px 状态或步骤统计，左边色条区分领域；优先级用原来的小旗标。截断标题由 FullTitle 提示完整文字，完成勾选与整卡拖动保持现有行为。同列投放到卡片上保存顺序；跨列投放先预测落点，确认后保留，失败回到原位。步骤不会因拖动变成另一个任务或被移出原父任务。
+卡片仍是 77px 高、最多两行标题、底部一行 12px 状态或步骤统计，左边色条区分领域；优先级用原来的小旗标。截断标题由 FullTitle 提示完整文字，完成勾选与整卡拖动保持现有行为；带有手动规划范围或手工 `parked` 标记的卡片在完成勾选旁提供“移出计划／Remove from Plan”按钮，一键把 `stage` 清为 `none` 并移除 `parked`，回退到未安排。同列投放到卡片上保存顺序；跨列投放先预测落点，确认后保留，失败回到原位。步骤不会因拖动变成另一个任务或被移出原父任务。
 
 ### Week
 
@@ -86,7 +86,7 @@ Step、Standalone 和 Quick 的估时在 Tasks 的任务详情里设置（可选
 
 Tasks 的任务详情（`tasks/web/src/components/TaskPlanningFields.tsx`，Mac 同样）：Execution 的分段单选为 Steps、Standalone、Quick，旁边是独立的 Routine 开关。Steps 安排任务下的小步骤，清除 `task`、`quick`；Standalone 直接安排任务，设置 `task` 并清除 `quick`；Quick 同时设置两项。这不会改变 `kind`，已有 `quick` 也按可独立安排处理。
 
-任务编辑器不再提供进行中、等待中、暂缓或搁置的手动开关。保存的 `active`、`waiting`、`onhold`、`parked` 保留原有含义，修改 Execution、Routine 或其他无关字段时不清除它们。选择规划范围仍移出搁置；Tasks 原生详情把保存的 Waiting、On hold 显示为只能清除的小标签，在那里选择规划范围也同时清除 `waiting`（Plan 隐藏等待项，看不到它们）。看板的“开始”和拖动、依赖与截止日期规则照旧。原生详情的 Steps、Subtasks 各在标题行提供 Add step、Add subtask，展开对应输入框。
+任务编辑器不再提供进行中、等待中、暂缓的手动开关；搁置（Parked）并入规划范围（Stage）下拉框，与 Not planned、Quarter、Month、Week、Committed 并列。已搁置的任务在详情的 Stage 与折叠摘要中显示为 Parked；选择 Parked 会设置 `parked` 并清除阶段与 `active`，选择 Not planned 会清除阶段与 `parked`，选择其他规划范围同时清除 `parked` 与 `waiting`。保存的 `active`、`waiting`、`onhold`、`parked` 保留原有含义，修改 Execution、Routine 或其他无关字段时不清除它们；Tasks 原生详情把保存的 Waiting、On hold 显示为只能清除的小标签。看板的“开始”、移出计划和拖动、依赖与截止日期规则照旧。原生详情的 Steps、Subtasks 各在标题行提供 Add step、Add subtask，展开对应输入框。
 
 布局参照 Tasks 的[已确认界面](../../../tasks/docs/images/task-interface-approved.png)；侧栏的分组和项目树由 [Tasks](../../../tasks/docs/design.md#task-interface) 管理。
 

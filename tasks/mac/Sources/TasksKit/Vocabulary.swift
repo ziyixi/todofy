@@ -72,13 +72,29 @@ public struct PlanningDraft: Equatable, Sendable {
         }
     }
 
+    /// The Stage selector's shown value: Quick has no stage; otherwise a parked task shows Parked, and any other shows
+    /// its saved stage (web task-planning.ts stageChoice, tasks/parity/fixtures/execution.json stageChoice).
+    public var stageChoice: String { quick ? "none" : parked ? "parked" : stage }
+
+    /// Choosing a Stage selector value: Parked sets parked and clears stage and active; Not planned clears stage and
+    /// parked; any stage clears parked and waiting (web task-planning.ts chooseStage).
+    public mutating func chooseStage(_ choice: String) {
+        if choice == "parked" {
+            set(\.parked, true)
+        } else {
+            set(\.stage, choice)
+        }
+    }
+
     /// One field's change with its side effects (useTaskPlanning's patch).
     public mutating func set<T>(_ path: WritableKeyPath<PlanningDraft, T>, _ value: T) {
         self[keyPath: path] = value
         if path == \PlanningDraft.quick, value as? Bool == true { singleAction = true }
-        if (path == \PlanningDraft.stage && (value as? String) != "none")
-            || (path == \PlanningDraft.active && value as? Bool == true)
-        {
+        if path == \PlanningDraft.stage {
+            parked = false
+            if (value as? String) != "none" { waiting = false }
+        }
+        if path == \PlanningDraft.active, value as? Bool == true {
             parked = false
             waiting = false
         }
@@ -130,8 +146,8 @@ public enum ExecutionMode: String, CaseIterable, Sendable {
 
 public enum Vocabulary {
     public static let stages: [(String, String)] = [
-        ("none", "Not planned"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
-        ("committed", "Committed"),
+        ("none", "Not planned"), ("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"),
+        ("weekly", "Week"), ("committed", "Committed"),
     ]
     public static let areas: [(String, String)] = [("unassigned", "Not set"), ("work", "Work"), ("personal", "Personal")]
     public static let efforts: [(String, String)] = [("", "Not set"), ("deep", "Deep work"), ("shallow", "Shallow work")]

@@ -46,5 +46,47 @@
       { "name": "a Quick action", "flags": ["quick", "task"], "takes": false },
       { "name": "Quick alone implies Standalone", "flags": ["quick"], "takes": false }
     ]
+  },
+  "stageChoice": {
+    "about": "The Stage selector in task details (web task-planning.ts stageChoice/chooseStage, Mac PlanningDraft stageChoice/chooseStage): Parked is chosen alongside the stages. A parked task displays Parked (Not planned while Quick disables the selector). Choosing Parked sets parked and clears stage and active; choosing Not planned clears stage and parked; choosing a stage clears parked and waiting.",
+    "shown": [
+      { "name": "unplanned task", "draft": { "stage": "none", "parked": false, "quick": false }, "expect": "none" },
+      { "name": "parked task", "draft": { "stage": "none", "parked": true, "quick": false }, "expect": "parked" },
+      {
+        "name": "parked overrides a legacy stage",
+        "draft": { "stage": "weekly", "parked": true, "quick": false },
+        "expect": "parked"
+      },
+      {
+        "name": "staged task",
+        "draft": { "stage": "committed", "parked": false, "quick": false },
+        "expect": "committed"
+      },
+      {
+        "name": "Quick shows Not planned even if parked",
+        "draft": { "stage": "none", "parked": true, "quick": true },
+        "expect": "none"
+      }
+    ],
+    "choose": [
+      {
+        "name": "choosing Parked clears stage and active while keeping waiting",
+        "draft": { "stage": "committed", "parked": false, "active": true, "waiting": true },
+        "choice": "parked",
+        "expect": { "stage": "none", "parked": true, "active": false, "waiting": true }
+      },
+      {
+        "name": "choosing Not planned clears parked and stage while keeping waiting",
+        "draft": { "stage": "none", "parked": true, "active": false, "waiting": true },
+        "choice": "none",
+        "expect": { "stage": "none", "parked": false, "active": false, "waiting": true }
+      },
+      {
+        "name": "choosing a stage clears parked and waiting",
+        "draft": { "stage": "none", "parked": true, "active": false, "waiting": true },
+        "choice": "monthly",
+        "expect": { "stage": "monthly", "parked": false, "active": false, "waiting": false }
+      }
+    ]
   }
 }
