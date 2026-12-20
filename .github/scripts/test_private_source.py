@@ -96,6 +96,26 @@ class Released(unittest.TestCase):
             self.released(FakeApi([record(4, SOURCE, A3), record(3, P3)], gitlinks={SOURCE: A3})), (A3, SOURCE)
         )
 
+    def test_released_state_reports_deferred_flag_only_when_true(self):
+        deferred_record = record(3, P3)
+        deferred_record["payload"]["deferred"] = True
+        self.assertEqual(
+            private_source.released_state(FakeApi([deferred_record, record(2, P2)]), REPOSITORY, SOURCE),
+            (A3, P3, True),
+        )
+        for value in (False, "true", 1, None):
+            with self.subTest(value=value):
+                item = record(3, P3)
+                item["payload"]["deferred"] = value
+                self.assertEqual(
+                    private_source.released_state(FakeApi([item, record(2, P2)]), REPOSITORY, SOURCE),
+                    (A3, P3, False),
+                )
+        self.assertEqual(
+            private_source.released_state(FakeApi([record(3, P3)]), REPOSITORY, SOURCE),
+            (A3, P3, False),
+        )
+
     def test_an_inactive_record_counts_only_after_its_own_success(self):
         api = FakeApi([record(3, P3), record(2, P2)], statuses={3: [{"state": "inactive"}, {"state": "success"}]})
         self.assertEqual(self.released(api), (A3, P3))

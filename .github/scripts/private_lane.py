@@ -148,7 +148,7 @@ SHA_OUTPUTS = (
     "home_before",
     "home_revision",
 )
-OUTPUTS = ("proceed", "reason", "force_home", "home_owed", *SHA_OUTPUTS)
+OUTPUTS = ("proceed", "reason", "force_home", "home_owed", "release_deferred", *SHA_OUTPUTS)
 
 # This workflow and the jobs of its runs that reconciliation and the private revision check read.
 LANE_WORKFLOW = ".github/workflows/private-deploy.yml"
@@ -630,7 +630,7 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
     if git.head() != sha:
         raise Refused(SOURCE_INVALID)
     values = dict.fromkeys(OUTPUTS, "")
-    values.update(force_home=_text(force), home_owed="false")
+    values.update(force_home=_text(force), home_owed="false", release_deferred="false")
     api = _Cached(api)
     reason: str | None
     source: str | None
@@ -658,11 +658,12 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
     # The run (a rehearsal too) works from what is released now: it plans from the released parent and compares
     # Home's private inputs with the released private commit's. Gitlinks only move forward: a source older than the
     # released parent (off this checkout's history included) is superseded.
-    released_private, released_parent = private_source.released(api, repository, history)
+    released_private, released_parent, deferred = private_source.released_state(api, repository, history)
     if not git.is_ancestor(released_parent, source):
         values.update(reason="superseded", proceed="false")
         return values
     home_before, home_source = home_receipt(api, repository) or ("", "")
+    catch_up = deferred and released_parent == source and event in ("schedule", "workflow_dispatch")
     values.update(
         released_parent=released_parent,
         released_private=released_private,
@@ -670,6 +671,7 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
         home_before=home_before,
         home_revision=released_private,
         home_owed=_text(home_owed(api, repository, git, source, home_source)),
+        release_deferred=_text(catch_up),
     )
     return values
 
@@ -768,15 +770,17 @@ def home_compare(revision: str, before: str, force: bool, directory: str | Path,
     return redeploy
 
 
-def _planned(plan_result: str, release_required: str, base: str, sha: str, code: str) -> bool:
-    """Whether the plan selected a release: its answer, or none when it was skipped from the source itself; any other
-    plan result is `code`."""
+def _planned(
+    plan_result: str, release_required: str, base: str, sha: str, code: str, *, deferred: bool = False
+) -> bool:
+    """Whether the plan selected a release: its answer, or deferred catch-up when skipped from the source itself; any
+    other plan result is `code`."""
     if plan_result == "success":
         if release_required not in ("true", "false"):
             raise Refused(code)
         return release_required == "true"
     if plan_result == "skipped" and _sha(sha) and base == sha:
-        return False
+        return deferred
     raise Refused(code)
 
 
@@ -805,12 +809,16 @@ def admit(environment: Mapping[str, str], api: private_source.Api) -> dict[str, 
     source = environment.get("LANE_SOURCE", "")
     if not _sha(source) or (ref != MAIN and source != sha):
         raise Refused(INPUT_INVALID)
+    deferred_flag = environment.get("LANE_RELEASE_DEFERRED", "")
+    if deferred_flag not in ("", "true", "false"):
+        raise Refused(INPUT_INVALID)
     required = _planned(
         environment.get("LANE_PLAN_RESULT", ""),
         environment.get("LANE_RELEASE_REQUIRED", ""),
         environment.get("LANE_SHADOW_BASE", ""),
         source,
         INPUT_INVALID,
+        deferred=deferred_flag == "true",
     )
     api = _Cached(api)
     if ref == MAIN and not on_main(api, repository, source):
@@ -834,8 +842,16 @@ def settle(values: Mapping[str, str]) -> str:
         rehearsal = values["reason"] == "rehearsal"
         if not _sha(values["sha"]) or not _sha(values["source"]) or (rehearsal and values["source"] != values["sha"]):
             raise Refused(NOT_SETTLED)
+        deferred_flag = values.get("release_deferred", "")
+        if deferred_flag not in ("", "true", "false"):
+            raise Refused(NOT_SETTLED)
         required = _planned(
-            values["plan_result"], values["release_required"], values["shadow_base"], values["source"], NOT_SETTLED
+            values["plan_result"],
+            values["release_required"],
+            values["shadow_base"],
+            values["source"],
+            NOT_SETTLED,
+            deferred=deferred_flag == "true",
         )
         if values["admit_result"] != "success" or values["admit_go"] not in ("true", "false"):
             raise Refused(NOT_SETTLED)
@@ -1129,6 +1145,7 @@ def main(
                     "source": environment.get("LANE_SOURCE", ""),
                     "plan_result": environment.get("LANE_PLAN_RESULT", ""),
                     "release_required": environment.get("LANE_RELEASE_REQUIRED", ""),
+                    "release_deferred": environment.get("LANE_RELEASE_DEFERRED", ""),
                     "shadow_base": environment.get("LANE_SHADOW_BASE", ""),
                     "admit_result": environment.get("LANE_ADMIT_RESULT", ""),
                     "admit_go": environment.get("LANE_ADMIT_GO", ""),
