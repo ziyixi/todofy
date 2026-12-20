@@ -3,9 +3,9 @@
     "conclusion": "success",
     "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-20T10:01:46Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/50610421220",
-    "source": "24ca3cc24aa84ff4c91092ba32486ab7d89d07cc"
+    "finished_at": "2026-12-20T10:25:55Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/50611625585",
+    "source": "4cc7de50a3e9c6236ad1bbe52521b15ee8873591"
   },
   "ci_pending": null,
   "format": "deploy-state-v1",
