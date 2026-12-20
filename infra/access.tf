@@ -99,7 +99,7 @@ resource "cloudflare_zero_trust_access_application" "owner" {
       allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
     }
     grant = {
-      access_token_lifetime = "15m"
+      access_token_lifetime = "2h"
       # The owner's scheduled Duet reads and ops rounds connect through claude.ai, which cannot re-authenticate
       # unattended. Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
@@ -200,7 +200,7 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
       allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
     }
     grant = {
-      access_token_lifetime = "15m"
+      access_token_lifetime = "2h"
       # As the personal-mcp application's grant: the owner's scheduled reads and rounds connect through claude.ai.
       # Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
