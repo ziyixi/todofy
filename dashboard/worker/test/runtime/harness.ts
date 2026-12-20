@@ -353,6 +353,20 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
+async function toResponse(response: Awaited<ReturnType<Miniflare['dispatchFetch']>>): Promise<Response> {
+  const headers = new Headers();
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() !== 'set-cookie') headers.append(key, value);
+  });
+  for (const cookie of response.headers.getSetCookie()) headers.append('set-cookie', cookie);
+  const nullBody = response.status === 204 || response.status === 205 || response.status === 304;
+  return new Response(nullBody ? null : await response.arrayBuffer(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
@@ -458,7 +472,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const stub = (app: StubApp) => mf.getWorker(app);
   return {
     mf,
-    fetch: (path, init) => mf.dispatchFetch(`http://127.0.0.1${path}`, init as never) as unknown as Promise<Response>,
+    fetch: async (path, init) => toResponse(await mf.dispatchFetch(`http://127.0.0.1${path}`, init as never)),
     async scheduled(at) {
       const home = await mf.getWorker('home');
       await home.scheduled({ scheduledTime: at, cron: '*/30 * * * *' });
@@ -493,10 +507,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async storage(path, init) {
       if (options.copies !== true) throw new Error('startHarness({ copies: true }) adds the fake BackupObjects');
-      return (await mf.getWorker('storage-copies')).fetch(
-        `http://storage${path}`,
-        init as never,
-      ) as unknown as Promise<Response>;
+      return toResponse(await (await mf.getWorker('storage-copies')).fetch(`http://storage${path}`, init as never));
     },
     async ops(binding, method, input) {
       if (options.opsAgent !== true) throw new Error('startHarness({ opsAgent: true }) adds the ops agent probe');
