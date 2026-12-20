@@ -466,18 +466,19 @@ async def evaluate(
             if outcome["error_code"] in STOP_ERRORS:
                 stopped = outcome["error_code"]
         outcome["usage_records"] = list(records.values())
-        outcome["usage"] = usage.summarize_usage(list(records.values()))
+        usage_summary = usage.summarize_usage(list(records.values()))
+        outcome["usage"] = usage_summary
         outcome["correction_observed"] = any(
             record["turns_started"] > 1 for record in records.values()
         )
         _json(directory / "result.json", outcome)
         all_records.update(records)
         results.append(outcome)
-        counts = outcome["usage"]["usage"]
+        counts = usage_summary["usage"]
         tokens = counts["total_tokens"] if counts else "unknown"
         progress(
             f"case {index}/{len(prepared)}: {outcome['status']} "
-            f"tokens={tokens} partial={outcome['usage']['partial']}"
+            f"tokens={tokens} partial={usage_summary['partial']}"
         )
     summary = {
         "input_hash": contracts.content_hash(suite),

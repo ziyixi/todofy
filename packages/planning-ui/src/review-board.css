@@ -332,27 +332,27 @@
   white-space: nowrap;
   opacity: 0;
 }
-.plus-root .review-draggable:has(.review-card-remove) .review-card-action {
-  right: 55px;
-}
 .plus-root .review-card-action:disabled {
   opacity: 0;
 }
 .plus-root .review-card-action:hover {
   text-decoration: underline;
 }
+@media (hover: none) {
+  .plus-root .review-card-action:enabled {
+    opacity: 1;
+  }
+}
 .plus-root .review-draggable:hover .review-card-action {
   background:
     linear-gradient(to right, transparent, var(--plus-hover) 12px),
     linear-gradient(to right, transparent, var(--plus-bg) 12px);
 }
+.plus-root .review-draggable:has(.review-card-remove) .review-card-action {
+  right: 55px;
+}
 .plus-root .review-draggable:is(:hover, :has(:focus-visible)) .review-card-action:enabled {
   opacity: 1;
-}
-@media (hover: none) {
-  .plus-root .review-card-action:enabled {
-    opacity: 1;
-  }
 }
 .review-lane-empty {
   margin: 4px 0;
@@ -405,7 +405,7 @@
   top: 8px;
   right: 7px;
 }
-.plus-root .review-draggable > .review-card-remove {
+.review-draggable > .review-card-remove {
   position: absolute;
   top: 8px;
   right: 31px;
@@ -419,13 +419,13 @@
   color: var(--plus-muted);
   background: var(--plus-bg);
 }
-.plus-root .review-draggable > .review-card-remove:hover:enabled {
-  color: var(--plus-text);
-  background: var(--plus-hover);
-}
-.plus-root .review-draggable > .review-card-remove:focus-visible {
+.review-draggable > .review-card-remove:focus-visible {
   outline: 2px solid var(--plus-accent);
   outline-offset: 2px;
+}
+.review-draggable > .review-card-remove:hover:enabled {
+  color: var(--plus-text);
+  background: var(--plus-hover);
 }
 /* With a pointer, the grip, remove and complete buttons show on hover or keyboard focus, as the Mac card's actions do;
    the grip then takes the area bar's place. Hidden by opacity alone, all stay in the tab order. */

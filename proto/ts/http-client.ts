@@ -261,7 +261,7 @@ export function createHttpClient<S extends GenServiceMethods>(
   options: HttpClientOptions = {},
 ): HttpClient<S> {
   const primary = new Map(
-    httpBindings(service as never)
+    httpBindings(service)
       .filter((b) => b.primary)
       .map((b) => [b.method.localName, b]),
   );

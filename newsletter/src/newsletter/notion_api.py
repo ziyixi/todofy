@@ -493,7 +493,11 @@ class NotionWorkspace:
             not isinstance(p, dict) for p in props.values()
         ):
             raise adapters.AdapterError("NOTION_SCHEMA_MISMATCH")
-        matches = [p for p in props.values() if p.get("id") == identifier]
+        matches: list[types.Payload] = [
+            p
+            for p in props.values()
+            if isinstance(p, dict) and p.get("id") == identifier
+        ]
         if identifier is None or len(matches) != 1:
             raise adapters.AdapterError("NOTION_SCHEMA_MISMATCH")
         return copy.deepcopy(matches[0])

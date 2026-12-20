@@ -72,7 +72,7 @@ def backup_deleters() -> set[str]:
     return found
 
 
-def definition(name: str) -> re.Pattern:
+def definition(name: str) -> re.Pattern[str]:
     """A TypeScript, Python or Go definition of `name`."""
     return re.compile(rf"(?:\bfunction\s+{name}\b|\bdef\s+{name}\b|\bfunc\s+{name}\b|\bconst\s+{name}\s*=)")
 

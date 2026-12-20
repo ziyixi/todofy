@@ -15,7 +15,7 @@
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "cf7797ba6fbe90ea", "mac": "b06d1a9939f37b75"},
+  "plan": {"web": "9878cf9538caf04b", "mac": "b06d1a9939f37b75", "one_sided": "web: Reorder CSS selectors in review-board.css for stylelint no-descending-specificity"},
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
