@@ -434,9 +434,14 @@ def check(
         lane_settled(api, repository, source_sha, pinned, None, now=now)
         return MATCHES_PIN
     released, release_parent, endpoints = released_record(api, repository, source_sha)
+    raw_keys = catalogue.get("endpoint_keys")
+    endpoint_keys = raw_keys if isinstance(raw_keys, dict) else {}
     if endpoints is not None:
         for url, shas in probed.items():
-            expected = endpoints.get(hashlib.sha256(url.encode()).hexdigest())
+            salted = endpoint_keys.get(url)
+            expected = endpoints.get(salted) if isinstance(salted, str) and SHA256.fullmatch(salted) else None
+            if expected is None:
+                expected = endpoints.get(hashlib.sha256(url.encode()).hexdigest())
             if expected is None or shas != {expected}:
                 raise Refused(MISMATCH)
     elif any(shas != {released} for shas in probed.values()):

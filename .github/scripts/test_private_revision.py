@@ -477,6 +477,44 @@ class Comparison(unittest.TestCase):
         self.records[0]["payload"]["endpoints"] = {"not-sha256": PINNED}
         self.assertEqual(run_check(), "PRIVATE_REVISION_RECORD_INVALID")
 
+    def test_salted_endpoint_keys_match_salted_deployment_endpoints(self):
+        host2 = "synthetic-second.example.invalid"
+        url1, url2 = "https://" + HOST + "/healthz", "https://" + host2 + "/healthz"
+        key1, key2 = "1" * 64, "2" * 64
+        doc = catalogue(health(url1), health(url2), domains=(HOST, host2))
+        doc["endpoint_keys"] = {url1: key1, url2: key2}
+        self.catalogue.write_text(json.dumps(doc))
+        self.records = [
+            {
+                "id": 41,
+                "sha": PARENT,
+                "environment": "private",
+                "payload": {
+                    "private_sha": RELEASED,
+                    "parent_sha": PARENT,
+                    "endpoints": {key1: PINNED, key2: RELEASED},
+                },
+            }
+        ]
+        answers = {url1: {PINNED}, url2: {RELEASED}}
+
+        def run_check():
+            try:
+                return private_revision.check(
+                    "selected-source",
+                    self.catalogue,
+                    repository=REPOSITORY,
+                    api=self.api,
+                    probe=answers.__getitem__,
+                    now=NOW,
+                )
+            except Refused as refused:
+                return str(refused)
+
+        self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
+        answers[url2] = {OTHER}
+        self.assertEqual(run_check(), "PRIVATE_REVISION_MISMATCH")
+
     def test_mixed_or_other_live_sources_are_a_mismatch(self):
         for live in ((PINNED, RELEASED), (OTHER,), (RELEASED, OTHER)):
             with self.subTest(live=live):

@@ -14,11 +14,14 @@ restores from its receipt.
 """
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 import private_source
@@ -30,6 +33,7 @@ import fix_splits
 SOURCE_ERROR = "PRIVATE_CATALOG_SOURCE_INVALID"
 GENERATION_ERROR = "PRIVATE_CATALOG_GENERATION_FAILED"
 SHA = re.compile(r"[0-9a-f]{40}")
+HEX64 = re.compile(r"[0-9a-f]{64}")
 SOURCES = ("gitlink", "released")
 
 
@@ -113,8 +117,35 @@ def generate(root: str | Path, output: str | Path, expected: str | None = None) 
         raise ValueError(GENERATION_ERROR) from None
 
 
-def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[str, list[dict]]:
-    """Ask the checked private obfuscation module (when present) for salted release-unit and workflow maps."""
+def _salted_endpoint_keys(salt: Path, entries: list[dict]) -> dict[str, str]:
+    """Compute salted 64-hex HMAC keys for enabled `/healthz` probes (matches `private/ci/obfuscation.py`)."""
+    salt_hex = salt.read_text(encoding="utf-8").strip().lower()
+    if not HEX64.fullmatch(salt_hex):
+        raise ValueError(GENERATION_ERROR)
+    key = bytes.fromhex(salt_hex)
+    urls: set[str] = set()
+    for entry in entries:
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if not isinstance(status, dict) or status.get("type") != "public_http" or status.get("enabled") is not True:
+            continue
+        raw_url = status.get("url")
+        if not isinstance(raw_url, str):
+            continue
+        parts = urllib.parse.urlsplit(raw_url)
+        if (
+            parts.scheme == "https"
+            and parts.hostname
+            and parts.netloc == parts.hostname
+            and parts.path in ("/healthz", "/healthz/ops")
+            and not parts.query
+            and not parts.fragment
+        ):
+            urls.add(f"https://{parts.hostname}/healthz")
+    return {url: hmac.new(key, f"endpoint:{url}".encode(), hashlib.sha256).hexdigest() for url in sorted(urls)}
+
+
+def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[str, object]:
+    """Ask the checked private obfuscation module (when present) for salted release-unit, workflow and endpoint maps."""
     module = private_root / "ci" / "obfuscation.py"
     salt = private_root / "ci" / "obfuscation_salt.hex"
     if not module.is_file() or not salt.is_file():
@@ -132,7 +163,7 @@ def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[s
     if not isinstance(parsed, dict):
         raise TypeError(GENERATION_ERROR)
     entry_ids = {entry.get("id") for entry in entries if isinstance(entry, dict)}
-    out: dict[str, list[dict]] = {}
+    out: dict[str, object] = {}
     units = parsed.get("release_units")
     if isinstance(units, list):
         filtered = [row for row in units if isinstance(row, dict) and row.get("entry") in entry_ids]
@@ -141,6 +172,9 @@ def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[s
     workflows = parsed.get("workflows")
     if isinstance(workflows, list) and workflows:
         out["workflows"] = workflows
+    endpoint_keys = _salted_endpoint_keys(salt, entries)
+    if endpoint_keys:
+        out["endpoint_keys"] = endpoint_keys
     return out
 
 
