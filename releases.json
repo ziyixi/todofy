@@ -13,11 +13,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50622307035",
-      "source": "2e8d50958f72098e3c835fb17719f8a036136940",
-      "verified_at": "2026-12-20T12:09:59Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50639356899",
+      "source": "2fd26d1f08d71c7f56352f81ccea510bb70c7c55",
+      "verified_at": "2026-12-20T14:57:11Z",
       "versions": {
-        "home": "47ff8047-4cf8-4e6d-8286-8612ab1beb0f"
+        "home": "dda5c0e6-9edb-46be-9a9c-f86ace2ee039"
       }
     },
     "fleet": {
@@ -108,23 +108,17 @@
       "kind": "private",
       "private_units": {
         "c034e5e1c379cbd6": {
-          "action": "deferred",
-          "desired": "d743c4acfb9de2f6007b0bf3ea77c9cbfff6fee4",
-          "reason": "freeze_window",
-          "run_id": "50614361242",
-          "source": "83c9dd54656ff2c5cfc68aa98d0efae205448051",
-          "verified_at": "2026-12-20T10:39:46Z"
+          "action": "released",
+          "desired": "70d16fec84031fe36e4816d7ff6295be5ff1ac46",
+          "reason": "changed",
+          "run_id": "50639356899",
+          "source": "70d16fec84031fe36e4816d7ff6295be5ff1ac46",
+          "verified_at": "2026-12-20T14:50:45Z"
         }
       },
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50622307035",
-      "source": "2e8d50958f72098e3c835fb17719f8a036136940",
-      "unverified": {
-        "created_at": "2026-12-20T14:45:53Z",
-        "run_id": 50639356899,
-        "source": "2fd26d1f08d71c7f56352f81ccea510bb70c7c55",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-20T12:10:18Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50639356899",
+      "source": "2fd26d1f08d71c7f56352f81ccea510bb70c7c55",
+      "verified_at": "2026-12-20T14:57:24Z"
     },
     "recall": {
       "kind": "worker",
