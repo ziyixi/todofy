@@ -189,3 +189,69 @@ it('keeps one weekly cycle per private app as codes only, beside the notices', a
     expect(() => store.sync('private-app', { weekly_cycle: bad })).toThrow('invalid_input');
   }
 });
+
+it('syncs periodic weekly reports and queues defer actions alongside confirmations', async () => {
+  const store = new ActionNoticeStore(createTestWorkStorage());
+  const call = createToolCaller('weekly-report-test', (server) => {
+    registerActionNoticeTools(server, store);
+  });
+
+  const report = {
+    report_id: 'report-2026-W51-v1',
+    cycle: '2026-W51',
+    title: 'Synthetic cycle summary (2026-W51)',
+    summary: 'Synthetic status summary with zero private details.',
+    alerts: ['Synthetic companion alert'],
+    published_at: '2026-12-19T22:00:00Z',
+    updated_at: '2026-12-19T22:05:00Z',
+  };
+  store.sync(
+    'private-app',
+    {
+      notice: {
+        notice_id: 'cycle-snap9-run9',
+        due: true,
+        status_label: '周期已到期',
+        title: '周期操作提醒',
+        summary: 'Synthetic summary',
+        items: [],
+        due_at: '2026-12-20T00:00:00Z',
+        countdown_days: 0,
+        updated_at: '2026-12-19T22:05:00Z',
+      },
+      weekly_report: report,
+    },
+    '2026-12-19T22:05:00Z',
+  );
+
+  const read = (await call('action_notice_get', {})).result?.structuredContent as Record<string, unknown>;
+  expect(read['weekly_reports']).toEqual([{ source: 'private-app', ...report }]);
+
+  // Owner defers the current cycle for one week.
+  const deferred = await call('action_notice_confirm', {
+    request_id: uuid(9),
+    notice_id: 'cycle-snap9-run9',
+    action: 'defer',
+    note: 'Skip this week',
+  });
+  expect(deferred.result?.structuredContent).toMatchObject({
+    replayed: false,
+    confirmation: {
+      request_id: uuid(9),
+      notice_id: 'cycle-snap9-run9',
+      action: 'defer',
+      state: 'pending',
+      note: 'Skip this week',
+    },
+  });
+
+  const drained = store.sync('private-app', {}, '2026-12-19T22:10:00Z');
+  expect(drained.pending_confirmations).toHaveLength(1);
+  expect(drained.pending_confirmations[0]).toMatchObject({
+    request_id: uuid(9),
+    source: 'private-app',
+    notice_id: 'cycle-snap9-run9',
+    action: 'defer',
+    note: 'Skip this week',
+  });
+});
