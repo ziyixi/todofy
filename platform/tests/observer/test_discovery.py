@@ -478,15 +478,19 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_fixed_readonly_requests_use_selector_and_forbidden_is_unavailable(self):
         with (
-            patch.object(discovery.sdk, "ApiClient") as api,
+            patch("personal_cloud.deployment.kubernetes.client.ApiClient") as api,
             patch.object(discovery.DiscoveryClient, "_configuration"),
         ):
-            api.return_value.call_api.side_effect = [
-                {"items": [deployment()]},
-                {"items": [pod()]},
-                {"items": [cronjob()]},
-                {"items": []},
-                {"items": []},
+            api.return_value.param_serialize.side_effect = lambda **kw: (kw["method"], kw["resource_path"])
+            api.return_value.response_deserialize.side_effect = [
+                type("R", (), {"data": item})()
+                for item in (
+                    {"items": [deployment()]},
+                    {"items": [pod()]},
+                    {"items": [cronjob()]},
+                    {"items": []},
+                    {"items": []},
+                )
             ]
             value, _ = discovery.discover("personal-cloud")
             self.assertEqual(value["state"], "observed")
@@ -495,7 +499,10 @@ class DiscoveryTests(unittest.TestCase):
                 ["ready", "ready"],
             )
             self.assertEqual(
-                [call.args for call in api.return_value.call_api.call_args_list],
+                [
+                    (call.kwargs["resource_path"], call.kwargs["method"])
+                    for call in api.return_value.param_serialize.call_args_list
+                ],
                 [
                     ("/apis/apps/v1/deployments", "GET"),
                     ("/api/v1/pods", "GET"),
@@ -509,31 +516,31 @@ class DiscoveryTests(unittest.TestCase):
                 3: "status.phase=Failed",
                 4: "status.phase=Succeeded",
             }
-            for index, call in enumerate(api.return_value.call_api.call_args_list):
+            for index, call in enumerate(api.return_value.param_serialize.call_args_list):
                 self.assertEqual(
                     call.kwargs["query_params"],
                     [("labelSelector", WORKLOAD_LABEL), ("limit", 64)]
                     + ([("fieldSelector", phases[index])] if index in phases else []),
                 )
                 self.assertEqual(call.kwargs["auth_settings"], ["BearerToken"])
-                self.assertEqual(call.kwargs["_request_timeout"], (3, 8))
+                self.assertEqual(api.return_value.call_api.call_args_list[index].kwargs["_request_timeout"], (3, 8))
             # A cluster role from before CronJobs: the Deployments, marked incomplete.
-            api.return_value.call_api.side_effect = [
-                {"items": [deployment()]},
-                {"items": [pod()]},
+            api.return_value.response_deserialize.side_effect = [
+                type("R", (), {"data": {"items": [deployment()]}})(),
+                type("R", (), {"data": {"items": [pod()]}})(),
                 discovery.ApiException(status=403),
-                {"items": []},
-                {"items": []},
+                type("R", (), {"data": {"items": []}})(),
+                type("R", (), {"data": {"items": []}})(),
             ]
             value, _ = discovery.discover("personal-cloud")
             self.assertEqual(value["state"], "truncated")
             self.assertEqual(len(value["workloads"]), 1)
             # Failed and succeeded Pods that cannot be read only leave out refinements.
             failed_job = cronjob(lastScheduleTime="2026-12-11T03:00:00Z")
-            api.return_value.call_api.side_effect = [
-                {"items": []},
-                {"items": []},
-                {"items": [failed_job]},
+            api.return_value.response_deserialize.side_effect = [
+                type("R", (), {"data": {"items": []}})(),
+                type("R", (), {"data": {"items": []}})(),
+                type("R", (), {"data": {"items": [failed_job]}})(),
                 discovery.ApiException(status=500),
                 discovery.ApiException(status=500),
             ]
@@ -541,7 +548,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(value["state"], "observed")
             self.assertEqual(value["jobs"][0]["state"], "degraded")
             self.assertNotIn("last_failure", value["jobs"][0])
-            api.return_value.call_api.side_effect = discovery.ApiException(status=403)
+            api.return_value.response_deserialize.side_effect = discovery.ApiException(status=403)
             self.assertEqual(
                 discovery.discover("personal-cloud"),
                 ({"state": "unavailable", "workloads": [], "jobs": []}, []),

@@ -87,6 +87,35 @@ class Client:
         refresh(config)
         return config
 
+    def _request(
+        self,
+        path: str,
+        method: str,
+        *,
+        path_params: dict[str, str] | None = None,
+        query_params: list[tuple[str, object]] | None = None,
+        header_params: dict[str, str],
+        body: dict | None = None,
+        response_types_map: dict[str, str],
+        timeout: tuple[float, float],
+    ) -> object:
+        with self.lock:
+            if self._api is None:
+                self._api = client.ApiClient(self._configuration())
+            # Generic SDK calls keep field casing, without discovery, a watch, or a parallel HTTP implementation.
+            request = self._api.param_serialize(
+                method=method,
+                resource_path=path,
+                path_params=path_params,
+                query_params=query_params or [],
+                header_params=header_params,
+                body=body,
+                auth_settings=["BearerToken"],
+            )
+            response = self._api.call_api(*request, _request_timeout=timeout)
+            response.read()
+            return self._api.response_deserialize(response, response_types_map=response_types_map).data
+
     def _call(
         self,
         kind: str,
@@ -111,25 +140,19 @@ class Client:
             path += "/{name}"
             parameters["name"] = name
         try:
-            with self.lock:
-                if self._api is None:
-                    self._api = client.ApiClient(self._configuration())
-                # Generic SDK calls keep field casing, without discovery, a watch, or a parallel HTTP implementation.
-                result = self._api.call_api(
-                    path,
-                    method,
-                    path_params=parameters,
-                    query_params=query or [],
-                    header_params={
-                        "Content-Type": content_type,
-                        "Accept": "application/json",
-                    },
-                    body=body,
-                    response_types_map={200: "object", 201: "object"},
-                    auth_settings=["BearerToken"],
-                    _return_http_data_only=True,
-                    _request_timeout=(min(3, timeout), max(0.01, timeout)),
-                )
+            result = self._request(
+                path,
+                method,
+                path_params=parameters,
+                query_params=query or [],
+                header_params={
+                    "Content-Type": content_type,
+                    "Accept": "application/json",
+                },
+                body=body,
+                response_types_map={"200": "object", "201": "object"},
+                timeout=(min(3, timeout), max(0.01, timeout)),
+            )
             if not isinstance(result, dict):
                 raise TypeError("invalid_kubernetes_response")
             return result
