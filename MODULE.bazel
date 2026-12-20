@@ -174,15 +174,15 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 http_file(
     name = "kubectl_linux_amd64",
     executable = True,
-    sha256 = "629d3f410e09bf49b64ae7079f7f0bda1191efed311f7d37fdbab0ad5b0ec2b7",
-    urls = ["https://dl.k8s.io/release/v1.36.1/bin/linux/amd64/kubectl"],
+    sha256 = "1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd",
+    urls = ["https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kubectl"],
 )
 
 http_file(
     name = "kubectl_darwin_arm64",
     executable = True,
-    sha256 = "9092778abaef3079449da4cd70ded0e4be112480c93efcdeace3155968d1d133",
-    urls = ["https://dl.k8s.io/release/v1.36.1/bin/darwin/arm64/kubectl"],
+    sha256 = "6a684d35df8804a63611144380b918cbcc0874a316f0c41917fbb1c167b2b978",
+    urls = ["https://dl.k8s.io/release/v1.38.0/bin/darwin/arm64/kubectl"],
 )
 
 # Lean 4 for checking a private application's rules library (Linux x86-64; trimmed to the core library).
