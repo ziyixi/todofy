@@ -927,23 +927,27 @@ describe('key cache', () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(failure('keys_unavailable'));
   });
 
-  it('shares one certs request between concurrent verifications', async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+  it('fetches certs independently on concurrent misses so an unsettled request cannot block or poison later ones', async () => {
+    let releaseFirst: () => void = () => undefined;
+    const stalled = new Promise<Response>((resolve) => {
+      releaseFirst = () => {
+        resolve(Response.json({ keys: jwks }));
+      };
     });
-    certs.mockImplementationOnce(async () => {
-      await gate;
-      return Response.json({ keys: jwks });
-    });
+    certs.mockImplementationOnce(() => stalled);
     const token = await jwt(MAIL_HERO_OWNER);
-    const pending = Array.from({ length: 5 }, () => mh(token));
+    const first = mh(token);
     await vi.waitFor(() => {
       expect(certs).toHaveBeenCalledTimes(1);
     });
-    release();
-    expect(await Promise.all(pending)).toEqual(Array.from({ length: 5 }, () => OK_MH));
-    expect(certs).toHaveBeenCalledTimes(1);
+    // While the first request's fetch is still pending (or dropped in workerd), later callers fetch in their own context.
+    expect(await mh(token)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(2);
+    // Once cached, subsequent verifications reuse the resolved key set without fetching again.
+    expect(await mh(token)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(2);
+    releaseFirst();
+    expect(await first).toEqual(OK_MH);
   });
 
   it('keeps one cache per verifier and per issuer', async () => {
