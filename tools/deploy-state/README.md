@@ -98,10 +98,13 @@ every Deploy release reads what to run.
 - **The private application** (`private`) should run the newest folded green commit: the private lane releases from
   main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
-  from a new green commit until the lane has settled it, usually within minutes. No hold applies to it. What each
-  private application runs (release closures, private commits) stays out of this branch: the private repository keeps
-  it on its own `deploy-state` branch, written by Private release after a verified release
-  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
+  from a new green commit until the lane has settled it, usually within minutes. Pause-only opaque per-application
+  holds (`unit = "private:<16hex>"`, generated locally via the private obfuscation helper) may be listed in
+  `config/deploy.toml` and are enforced during convergence; rollback `source` holds remain unsupported. The newest
+  verified `environment=private` receipt may also carry salted `private_units` (per-unit commit, deferral/hold reason,
+  and attribution) and `private_workflows` (scheduled private workflow status) keyed by 16-hex HMAC identifiers, which
+  Home unblinds via `PRIVATE_CATALOG`. Plaintext per-application records stay in the private repository's own
+  `deploy-state` branch ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image digests its commit should run (`images`, by service:
   `newsletter` and `platform` for `platform`, `codex-gateway`, `kv-store`). CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance. The record reads the tag's manifest and
