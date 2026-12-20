@@ -13,9 +13,9 @@ from pathlib import Path
 from workflow_sources import ROOT, workflow_data
 
 ACTION = ROOT / ".github/actions/setup-bazel/action.yml"
-VERSION = "9.3.3"
-SOURCE = "https://releases.bazel.build/9.3.3/release/bazel-9.3.3-linux-x86_64"
-SHA256 = "24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334"
+VERSION = "9.4.0"
+SOURCE = "https://releases.bazel.build/9.4.0/release/bazel-9.4.0-linux-x86_64"
+SHA256 = "f7d70d1e2a3d34957b5dfe9c6af5951d86067c3ae0da424bbd8418c01fad7685"
 PAYLOAD = b"synthetic Bazel download\n"
 PREVIOUS = b"previous verified Bazel binary\n"
 

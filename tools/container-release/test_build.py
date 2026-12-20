@@ -36,7 +36,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
     def test_a_loaded_image_with_another_revision_is_never_promoted(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / ".bazelversion").write_text("9.3.3\n")
+            (root / ".bazelversion").write_text("9.4.0\n")
             (root / "config").mkdir()
             (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
             (root / "image.tar").touch()
@@ -52,7 +52,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
                     "check_output",
                     side_effect=[
                         "a" * 40 + "\n",
-                        "bazel 9.3.3\n",
+                        "bazel 9.4.0\n",
                         "image.tar\n",
                         json.dumps(loaded),
                     ],
@@ -66,7 +66,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
     def test_matching_checkout_and_loaded_image_tags_and_returns_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / ".bazelversion").write_text("9.3.3\n")
+            (root / ".bazelversion").write_text("9.4.0\n")
             (root / "config").mkdir()
             (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
             (root / "image.tar").write_bytes(b"archive-bytes")
@@ -84,7 +84,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
                     "check_output",
                     side_effect=[
                         sha + "\n",
-                        "bazel 9.3.3\n",
+                        "bazel 9.4.0\n",
                         "image.tar\n",
                         json.dumps(loaded),
                     ],

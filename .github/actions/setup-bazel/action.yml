@@ -8,13 +8,13 @@ runs:
       shell: bash -e {0}
       run: | # zizmor: ignore[github-env] adds the checksum-verified Bazel's own directory under RUNNER_TEMP
         set -uo pipefail
-        test "$(cat .bazelversion)" = 9.3.3
+        test "$(cat .bazelversion)" = 9.4.0
         mkdir -p "$RUNNER_TEMP/bazel-tools"
         binary="$RUNNER_TEMP/bazel-tools/bazel"
         partial="$binary.partial"
         trap 'rm -f "$partial"' EXIT
-        curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 45 https://releases.bazel.build/9.3.3/release/bazel-9.3.3-linux-x86_64 -o "$partial"
-        printf '24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334  %s\n' "$partial" | sha256sum --check --status
+        curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 45 https://releases.bazel.build/9.4.0/release/bazel-9.4.0-linux-x86_64 -o "$partial"
+        printf 'f7d70d1e2a3d34957b5dfe9c6af5951d86067c3ae0da424bbd8418c01fad7685  %s\n' "$partial" | sha256sum --check --status
         chmod +x "$partial"
         mv -f "$partial" "$binary"
         printf '%s\n' "$RUNNER_TEMP/bazel-tools" >> "$GITHUB_PATH"
