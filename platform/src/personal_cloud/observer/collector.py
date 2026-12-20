@@ -6,8 +6,10 @@ import datetime as dt
 import json
 import os
 import re
+import tempfile
 import urllib.parse
 import uuid
+from pathlib import Path
 from typing import Any
 
 from ziyixi_proto.fleet.telemetry.v1.host_report_pb import (
@@ -19,10 +21,10 @@ from ziyixi_proto.platform.runtime.v1.runtime_pb import NodeStatus
 from ziyixi_proto.wire_json import from_wire, to_wire
 
 from ..deployment.kubernetes import Client, DependencyUnavailable
-from .discovery import discover
+from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
 from .host_converge import host_converge_status
-from .metrics import host_memory, node_metrics
+from .metrics import WORKLOAD_KEY, host_memory, node_metrics
 from .newsletter_outcomes import configuration, outcomes
 from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
@@ -250,13 +252,68 @@ def converge_status() -> dict[str, Any] | None:
         return None
 
 
+def _cronjob_success_path(env: dict[str, str]) -> Path | None:
+    directory = env.get("FLEET_STATE_DIR")
+    return Path(directory) / "cronjob-success.json" if directory else None
+
+
+def _load_cronjob_success(env: dict[str, str]) -> dict[str, str] | None:
+    """Remembered out-of-band CronJob recovery timestamps from FLEET_STATE_DIR, or None when no state dir is set."""
+    path = _cronjob_success_path(env)
+    if path is None:
+        return None
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key: value
+        for key, value in sorted(raw.items())[:MAX_JOBS]
+        if isinstance(key, str)
+        and WORKLOAD_KEY.fullmatch(key)
+        and isinstance(value, str)
+        and TIMESTAMP.fullmatch(value)
+    }
+
+
+def _save_cronjob_success(env: dict[str, str], before: dict[str, str], after: dict[str, str]) -> None:
+    """Persists active CronJob recovery timestamps atomically; any I/O error never costs the heartbeat."""
+    path = _cronjob_success_path(env)
+    if path is None or after == before:
+        return
+    try:
+        if not after:
+            path.unlink(missing_ok=True)
+            return
+        bounded = dict(sorted(after.items())[:MAX_JOBS])
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".cronjob-success-", mode="w", delete=False) as out:
+            os.chmod(out.name, 0o600)
+            json.dump(bounded, out, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
+            temporary = out.name
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
 def observe(env: dict[str, str], sequence: int) -> bytes:
     namespace = env.get("FLEET_KUBE_NAMESPACE", "personal-cloud")
     kubelet_versions: list[str] = []
     cluster = kube(env, kubelet_versions=kubelet_versions)
+    saved_success = _load_cronjob_success(env)
     try:
-        workload_inventory, pods = discover(namespace)
+        if saved_success is None:
+            workload_inventory, pods = discover(namespace)
+        else:
+            updated_success: dict[str, str] = {}
+            workload_inventory, pods = discover(namespace, recovered=saved_success, updated_recovered=updated_success)
         from_wire(WorkloadInventory, workload_inventory, strict=True)
+        if saved_success is not None and workload_inventory.get("state") == "observed":
+            _save_cronjob_success(env, saved_success, updated_success)
     except Exception:  # noqa: BLE001 — optional discovery never costs the heartbeat.
         workload_inventory, pods = {"state": "unavailable", "workloads": []}, []
     disk, memory = resource_percentages()
