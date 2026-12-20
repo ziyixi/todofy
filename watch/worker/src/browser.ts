@@ -212,7 +212,7 @@ async function openPage(session: RenderSession, browser: RenderBrowser): Promise
   const page = await browser.newPage();
   await page.setViewport(VIEWPORT);
   await page.setExtraHTTPHeaders({ 'Accept-Language': session.request.locale });
-  await page.setUserAgent(USER_AGENT);
+  await page.setUserAgent({ userAgent: USER_AGENT });
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const task = intercept(session, page, req).catch(async () => {

@@ -434,7 +434,7 @@ function batchApi(results: Record<string, unknown>[], options: { inProgress?: nu
   });
   const fetcher = vi.fn<typeof fetch>().mockImplementation((input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    if (new Headers(init?.headers).get('x-api-key') !== 'synthetic-claude-key')
+    if (new Headers(init?.headers).get('authorization') !== 'Bearer synthetic-claude-key')
       return Promise.resolve(
         Response.json(
           { type: 'error', error: { type: 'authentication_error', message: 'synthetic' } },

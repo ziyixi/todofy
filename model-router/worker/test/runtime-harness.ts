@@ -161,7 +161,7 @@ export async function startHarness({
   }
   /** Message Batches calls, or null for a path the batch API does not answer. */
   function claudeBatches(url: URL, request: Request, data: Record<string, unknown>): Response | null {
-    if (request.headers.get('x-api-key') !== 'synthetic-claude-key')
+    if (request.headers.get('authorization') !== 'Bearer synthetic-claude-key')
       return Response.json(
         { type: 'error', error: { type: 'authentication_error', message: 'synthetic' } },
         { status: 401 },
@@ -236,7 +236,7 @@ export async function startHarness({
     return null;
   }
   function claude(url: URL, request: Request, data: Record<string, unknown>): Response {
-    if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key')
+    if (url.pathname !== '/v1/messages' || request.headers.get('authorization') !== 'Bearer synthetic-claude-key')
       return Response.json(
         { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } },
         { status: 400 },
