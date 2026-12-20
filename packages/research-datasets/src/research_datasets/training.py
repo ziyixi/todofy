@@ -33,6 +33,7 @@ import pyarrow.parquet as pq
 from . import candidates, clocks, risk
 from .cells import object_cells
 from .client import DatasetError
+from .feature_groups import FEATURE_GROUPS, ensure_builtin_groups_loaded, group_columns
 from .labels import (
     RESIDUAL_FORWARD_SUFFIXES,
     _weight_basis,
@@ -41,14 +42,38 @@ from .labels import (
     norm_ppf_vec,
     residual_label_columns,
 )
-from .materialize import MaterializedDataset, materialize, validate_recipe
+from .materialize import (
+    MaterializedDataset,
+    _compute_labels,
+    _order_by_dependencies,
+    materialize,
+    recipe_sec_clock,
+    sec_clock_version,
+    validate_recipe,
+)
 from .splits import (
     _rows_mask,
     causal_train_mask,
     label_uniqueness_weights,
     staggered_non_overlapping_folds,
 )
-from .stores import PRICE_CHANNELS, MacroStore, PriceStore
+from .stores import PRICE_CHANNELS, Anchors, MacroStore, PriceStore, compute_anchor_order_sha256
+from .training_reuse import (
+    DEFAULT_REUSE_TAIL_SESSIONS,
+    PrefixHasher,
+    PrefixReusePlan,
+    ReuseSchemaChanged,
+    compute_config_fingerprint,
+    compute_group_signatures,
+    compute_whole_bundle_fingerprint,
+    finalize_reuse_index,
+    load_prior_prefix_mask,
+    merge_parquet_parts_by_mask,
+    plan_prefix_reuse,
+    precompute_session_checkpoints,
+    try_reuse_whole_bundle,
+    write_reuse_index,
+)
 from .training_tail import (
     REQUIRE_SERVER_BUNDLE_ENV,
     load_server_prospective_tail,
@@ -642,15 +667,19 @@ def _transform_tier1_column(
     ind_codes: np.ndarray,
     cs_mask: np.ndarray,
     allow_unverified_news: bool = False,
-) -> tuple[str, str, np.ndarray | None]:
+    preserve_set: frozenset[str] | None = None,
+    prior_dropped_set: frozenset[str] | None = None,
+    prior_first_finite: Mapping[str, str] | None = None,
+    x_cutoff_session: str | None = None,
+) -> tuple[str, str, np.ndarray | None, int]:
     """Run Tier-1 single-date transform on one raw feature column.
 
-    Returns ``(out_name, col_type, float32_array_or_None)``. ``None`` means dropped.
+    Returns ``(out_name, col_type, float32_array_or_None, min_finite_session_ord)``.
     """
     if raw_name in _TYPE_B_DROP_COLS or _is_blocked_unverified_news(
         str(raw_name), allow_unverified_news=allow_unverified_news
     ):
-        return str(raw_name), "dropped", None
+        return str(raw_name), "dropped", None, 0
 
     arr = pd.to_numeric(raw_series, errors="coerce").to_numpy(dtype=np.float64)
     out_name = _INVERT_MULTIPLES.get(str(raw_name), str(raw_name))
@@ -660,31 +689,40 @@ def _transform_tier1_column(
 
     arr = _clip_physical_domain(out_name, arr)
 
-    # Drop strictly empty (0% finite) placeholder columns.
-    if out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not np.any(np.isfinite(arr)):
-        return out_name, "dropped", None
+    fin_mask = np.isfinite(arr)
+    has_finite = bool(fin_mask.any())
+    min_fin_ord = int(sessions[fin_mask].min()) if has_finite else 0
+    if preserve_set is not None:
+        if out_name != "ind_ff12_code" and out_name not in preserve_set:
+            if prior_dropped_set is not None and out_name in prior_dropped_set and has_finite:
+                raise ReuseSchemaChanged(f"Column {out_name!r} gained finite values in tail")
+            return out_name, "dropped", None, 0
+        if (
+            out_name != "ind_ff12_code"
+            and not _is_sec_semantic_feature(out_name)
+            and not has_finite
+            and prior_first_finite is not None
+            and x_cutoff_session is not None
+        ):
+            prior_first = prior_first_finite.get(out_name, "")
+            if not prior_first or prior_first > x_cutoff_session:
+                raise ReuseSchemaChanged(f"Column {out_name!r} lost all finite values after cutoff")
+    elif out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not has_finite:
+        return out_name, "dropped", None, 0
 
     ctype = _classify_feature(out_name)
     if ctype == "categorical":
-        return "ind_ff12_code", "categorical", ind_codes.astype(np.float32)
+        return "ind_ff12_code", "categorical", ind_codes.astype(np.float32), min_fin_ord
     if ctype == "tier1_a1":
         gr = gauss_rank_cross_section(arr, sessions, cs_mask)
         scaled = np.where(np.isfinite(gr), gr, 0.0).astype(np.float32)
         if _is_sec_semantic_feature(out_name):
-            scaled[~np.isfinite(arr)] = np.nan
-        return (
-            out_name,
-            "tier1_a1",
-            scaled,
-        )
+            scaled[~fin_mask] = np.nan
+        return out_name, "tier1_a1", scaled, min_fin_ord
     if ctype == "tier1_a2":
         gr = _sector_gauss_rank(arr, sessions, ind_codes, cs_mask)
-        return (
-            out_name,
-            "tier1_a2",
-            np.where(np.isfinite(gr), gr, 0.0).astype(np.float32),
-        )
-    return out_name, ctype, arr.astype(np.float32)
+        return out_name, "tier1_a2", np.where(np.isfinite(gr), gr, 0.0).astype(np.float32), min_fin_ord
+    return out_name, ctype, arr.astype(np.float32), min_fin_ord
 
 
 def _stream_tier1_x_shards(
@@ -694,9 +732,13 @@ def _stream_tier1_x_shards(
     *,
     x_rows_per_part: int,
     allow_unverified_news: bool = False,
+    preserve_columns: Collection[str] | None = None,
+    prior_dropped_columns: Collection[str] | None = None,
+    prior_first_finite: Mapping[str, str] | None = None,
+    x_cutoff_session: str | None = None,
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
-) -> tuple[list[dict[str, Any]], int, int, list[str], dict[str, list[str]]]:
+) -> tuple[list[dict[str, Any]], int, int, list[str], dict[str, list[str]], dict[str, str]]:
     """Stream per-group part Parquets into Zstd Tier-1 ``x_tier1_part-*.parquet`` shards.
 
     Holds only one feature group (~30 MB) during Tier-1 transforms and one row-slice
@@ -704,6 +746,8 @@ def _stream_tier1_x_shards(
     ``build_tier1_features(mat.X, anchors_df)``.
     """
     n = len(anchors_df)
+    preserve_set = frozenset(preserve_columns) if preserve_columns is not None else None
+    prior_dropped_set = frozenset(prior_dropped_columns) if prior_dropped_columns is not None else None
     col_types: dict[str, list[str]] = {
         "tier1_a1": [],
         "tier1_a2": [],
@@ -713,28 +757,22 @@ def _stream_tier1_x_shards(
         "categorical": [],
         "dropped": [],
     }
+    first_finite_session: dict[str, str] = {}
     step = max(1, int(x_rows_per_part))
     if n == 0:
         empty_tbl = pa.table({})
         fname = "x_tier1_part-00000.parquet"
         fpath = out_dir / fname
+        out_dir.mkdir(parents=True, exist_ok=True)
         pq.write_table(empty_tbl, fpath, compression="zstd", compression_level=6)
         sha, size = _sha256_file(fpath)
         return (
-            [
-                {
-                    "filename": fname,
-                    "start_row": 0,
-                    "end_row": 0,
-                    "rows": 0,
-                    "sha256": sha,
-                    "size_bytes": size,
-                }
-            ],
+            [{"filename": fname, "start_row": 0, "end_row": 0, "rows": 0, "sha256": sha, "size_bytes": size}],
             0,
             0,
             [],
             col_types,
+            first_finite_session,
         )
 
     sessions = np.array(
@@ -789,7 +827,7 @@ def _stream_tier1_x_shards(
 
     try:
         # 1. Collapsed `fund_age_days` column (emitted first, matching build_tier1_features).
-        if fund_age_sources:
+        if fund_age_sources and (preserve_set is None or "fund_age_days" in preserve_set):
             f_age = np.full(n, np.nan, dtype=np.float64)
             for p_path, age_cols in fund_age_sources:
                 age_tbl = pq.read_table(p_path, columns=age_cols)
@@ -800,7 +838,10 @@ def _stream_tier1_x_shards(
                         take = fin & (~np.isfinite(f_age) | (vals < f_age))
                         f_age[take] = vals[take]
                 del age_tbl
-            f_age_out = np.where(np.isfinite(f_age), np.maximum(f_age, 0.0), np.nan).astype(np.float32)
+            f_age_fin = np.isfinite(f_age)
+            if f_age_fin.any():
+                first_finite_session["fund_age_days"] = date.fromordinal(int(sessions[f_age_fin].min())).isoformat()
+            f_age_out = np.where(f_age_fin, np.maximum(f_age, 0.0), np.nan).astype(np.float32)
             age_tmp = tmp_dir / "g_000_fund_age.parquet"
             pq.write_table(
                 pa.table({"fund_age_days": pa.array(f_age_out, type=pa.float32())}),
@@ -819,12 +860,7 @@ def _stream_tier1_x_shards(
             if cancel_check is not None and cancel_check():
                 raise RuntimeError("MATERIALIZE_CANCELLED")
             if on_progress is not None:
-                on_progress(
-                    "writing_training_bundle",
-                    f"tier1:{gname}",
-                    g_idx + 1,
-                    n_groups + n_shards,
-                )
+                on_progress("writing_training_bundle", f"tier1:{gname}", g_idx + 1, n_groups + n_shards)
             if not kept_cols:
                 continue
             read_cols = [
@@ -834,7 +870,6 @@ def _stream_tier1_x_shards(
                 and c not in fund_age_set
                 and not _is_blocked_unverified_news(str(c), allow_unverified_news=allow_unverified_news)
             ]
-            # Record dropped columns in exact column order.
             if not read_cols:
                 for raw_name in kept_cols:
                     col_types["dropped"].append(str(raw_name))
@@ -851,18 +886,27 @@ def _stream_tier1_x_shards(
                     col_types["dropped"].append(str(raw_name))
                     continue
                 raw_s = part_tbl.column(col_lookup[raw_name]).to_pandas()
-                out_name, ctype, out_arr = _transform_tier1_column(
+                out_name, ctype, out_arr, min_fin_ord = _transform_tier1_column(
                     str(raw_name),
                     raw_s,
                     sessions=sessions,
                     ind_codes=ind_codes,
                     cs_mask=cs_mask,
                     allow_unverified_news=allow_unverified_news,
+                    preserve_set=preserve_set,
+                    prior_dropped_set=prior_dropped_set,
+                    prior_first_finite=prior_first_finite,
+                    x_cutoff_session=x_cutoff_session,
                 )
                 del raw_s
                 if out_arr is None:
                     col_types["dropped"].append(out_name)
                     continue
+                if min_fin_ord > 0:
+                    cand_iso = date.fromordinal(min_fin_ord).isoformat()
+                    prev_iso = first_finite_session.get(out_name, "")
+                    if not prev_iso or cand_iso < prev_iso:
+                        first_finite_session[out_name] = cand_iso
                 if out_name not in emitted_cols:
                     tier1_columns.append(out_name)
                     emitted_cols.add(out_name)
@@ -872,12 +916,7 @@ def _stream_tier1_x_shards(
             del part_tbl
             if arrays_out:
                 g_tmp = tmp_dir / f"g_{g_idx + 1:03d}_{gname}.parquet"
-                pq.write_table(
-                    pa.table(arrays_out),
-                    g_tmp,
-                    row_group_size=step,
-                    compression="snappy",
-                )
+                pq.write_table(pa.table(arrays_out), g_tmp, row_group_size=step, compression="snappy")
                 temp_files.append(g_tmp)
             del arrays_out
             gc.collect()
@@ -902,11 +941,10 @@ def _stream_tier1_x_shards(
         for part_i, lo in enumerate(range(0, n, step)):
             if cancel_check is not None and cancel_check():
                 raise RuntimeError("MATERIALIZE_CANCELLED")
-            fname_hint = f"x_tier1_part-{len(x_parts):05d}.parquet"
             if on_progress is not None:
                 on_progress(
                     "writing_training_bundle",
-                    fname_hint,
+                    f"x_tier1_part-{len(x_parts):05d}.parquet",
                     n_groups + part_i + 1,
                     n_groups + n_shards,
                 )
@@ -934,7 +972,7 @@ def _stream_tier1_x_shards(
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    return x_parts, n, len(tier1_columns), tier1_columns, col_types
+    return x_parts, n, len(tier1_columns), tier1_columns, col_types, first_finite_session
 
 
 def _prepare_prospective_tail(
@@ -1021,6 +1059,433 @@ def _finalize_prospective_tail(
     )
 
 
+def _slice_anchors_after_session(anchors: Anchors, cutoff_session: str) -> Anchors:
+    """Slice ``anchors`` to rows with ``signal_session > cutoff_session`` preserving exact order."""
+    cutoff_ord = date.fromisoformat(cutoff_session).toordinal()
+    af = anchors.frame
+    mask = np.array([clocks.day(v).toordinal() > cutoff_ord for v in af["signal_session"]], dtype=bool)
+    sub = af.loc[mask].reset_index(drop=True)
+    sub["row_id"] = np.arange(len(sub), dtype=np.int64)
+    return Anchors(
+        frame=sub,
+        order_sha256=compute_anchor_order_sha256(sub),
+        assets=anchors.assets,
+        sessions=anchors.sessions,
+        time_policy=anchors.time_policy,
+        sampling=anchors.sampling,
+        benchmark_id=anchors.benchmark_id,
+    )
+
+
+def _write_labels_shards(
+    y_compact: pd.DataFrame,
+    out_dir: Path,
+    *,
+    label_step: int,
+) -> list[dict[str, Any]]:
+    labels_parts: list[dict[str, Any]] = []
+    if len(y_compact) == 0:
+        labels_parts.extend(
+            _write_parquet_table_bounded(
+                pa.Table.from_pandas(y_compact, preserve_index=False),
+                out_dir,
+                "labels",
+                start_row=0,
+                next_part_idx=0,
+                max_bytes=MAX_TRAINING_SHARD_BYTES,
+            )
+        )
+        return labels_parts
+    for l_lo in range(0, len(y_compact), label_step):
+        l_hi = min(len(y_compact), l_lo + label_step)
+        l_tbl = pa.Table.from_pandas(y_compact.iloc[l_lo:l_hi], preserve_index=False)
+        labels_parts.extend(
+            _write_parquet_table_bounded(
+                l_tbl,
+                out_dir,
+                "labels",
+                start_row=l_lo,
+                next_part_idx=len(labels_parts),
+                max_bytes=MAX_TRAINING_SHARD_BYTES,
+            )
+        )
+        del l_tbl
+    return labels_parts
+
+
+def _write_anchors_shards(anc_frame: pd.DataFrame, out_dir: Path) -> list[dict[str, Any]]:
+    anc_df = anc_frame.copy()
+    anc_df["asset_id"] = anc_df["asset_id"].astype(str)
+    anc_df["signal_session"] = [clocks.day(v).isoformat() for v in anc_df["signal_session"]]
+    anc_df["entry_session"] = [
+        clocks.day(v).isoformat() if pd.notna(v) and v is not None else "" for v in anc_df["entry_session"]
+    ]
+    anc_tbl = pa.Table.from_pandas(anc_df, preserve_index=False)
+    parts = _write_parquet_table_bounded(anc_tbl, out_dir, "anchors", max_bytes=MAX_TRAINING_SHARD_BYTES)
+    del anc_df, anc_tbl
+    return parts
+
+
+def _build_labels_with_optional_reuse(
+    sec_dataset: Any,
+    anchors: Anchors,
+    stores: Any,
+    out_dir: Path,
+    *,
+    horizons: tuple[int, ...],
+    eff_benchmark: str | None,
+    universe: str,
+    anc_time_policy: str,
+    label_step: int,
+    plan: PrefixReusePlan | None,
+    on_progress: Callable[[str, str, int, int], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[list[dict[str, Any]], list[str], int]:
+    cal = candidates.calendar(sec_dataset, sec_dataset.calendar)
+    if plan is not None and plan.label_cutoff_session is not None and plan.label_prior_paths:
+        tail_anchors = _slice_anchors_after_session(anchors, plan.label_cutoff_session)
+        bench_ok = bool(eff_benchmark) or (
+            len(tail_anchors.frame) > 0
+            and str(tail_anchors.frame["asset_id"].iloc[0]) == str(anchors.frame["asset_id"].iloc[0])
+        )
+        if bench_ok and plan.label_reused_rows + len(tail_anchors.frame) == len(anchors.frame):
+            y_tail = _compute_labels(
+                sec_dataset,
+                tail_anchors,
+                stores,
+                cal=cal,
+                horizons=horizons,
+                benchmark=eff_benchmark,
+                universe=universe,
+                time_policy=anc_time_policy,
+            )
+            y_compact_tail = _compact_labels_frame(y_tail, horizons)
+            del y_tail
+            if list(y_compact_tail.columns) == list(plan.prior_label_columns):
+                cutoff_ord = date.fromisoformat(plan.label_cutoff_session).toordinal()
+                curr_mask = np.array(
+                    [clocks.day(v).toordinal() <= cutoff_ord for v in anchors.frame["signal_session"]],
+                    dtype=bool,
+                )
+                prior_mask = load_prior_prefix_mask(plan.prior_anchor_paths, plan.label_cutoff_session)
+                tail_tbl = pa.Table.from_pandas(y_compact_tail, preserve_index=False)
+                del y_compact_tail
+                try:
+                    merged_parts = merge_parquet_parts_by_mask(
+                        curr_prefix_mask=curr_mask,
+                        prior_paths=plan.label_prior_paths,
+                        prior_prefix_mask=prior_mask,
+                        tail_table=tail_tbl,
+                        out_dir=out_dir,
+                        prefix="labels",
+                        rows_per_part=label_step,
+                        write_bounded_fn=_write_parquet_table_bounded,
+                        on_progress=on_progress,
+                        cancel_check=cancel_check,
+                    )
+                    return merged_parts, list(plan.prior_label_columns), int(plan.label_reused_rows)
+                except ReuseSchemaChanged:
+                    for stale in out_dir.glob("labels_part-*.parquet"):
+                        stale.unlink(missing_ok=True)
+            else:
+                del y_compact_tail
+
+    y_full = _compute_labels(
+        sec_dataset,
+        anchors,
+        stores,
+        cal=cal,
+        horizons=horizons,
+        benchmark=eff_benchmark,
+        universe=universe,
+        time_policy=anc_time_policy,
+    )
+    y_compact = _compact_labels_frame(y_full, horizons)
+    del y_full
+    label_columns = list(y_compact.columns)
+    parts = _write_labels_shards(y_compact, out_dir, label_step=label_step)
+    del y_compact
+    return parts, label_columns, 0
+
+
+def _prepare_reuse_fingerprints(
+    dataset: Any,
+    recipe_dict: Mapping[str, Any],
+    *,
+    r_sha: str,
+    horizons: tuple[int, ...],
+    eff_benchmark: str | None,
+    universe: str,
+    eff_allow_news: bool,
+    x_rows_per_part: int,
+    price_shard_raw_bytes: int,
+    prospective_next_session: str | date | None,
+) -> tuple[str, str]:
+    ensure_builtin_groups_loaded()
+    sec_clock = recipe_sec_clock(recipe_dict)
+    group_sigs = compute_group_signatures(
+        recipe_dict,
+        sec_clock=sec_clock,
+        ordered_groups_fn=_order_by_dependencies,
+        feature_groups=FEATURE_GROUPS,
+        group_columns_fn=group_columns,
+    )
+    config_fp = compute_config_fingerprint(
+        bundle_schema_version=TRAINING_BUNDLE_SCHEMA_VERSION,
+        feature_semantics_version=TRAINING_FEATURE_SEMANTICS_VERSION,
+        recipe_sha256=r_sha,
+        sampling=str(recipe_dict.get("sampling", "weekly")),
+        time_policy=str(recipe_dict.get("time_policy", "public_reconstructed")),
+        sec_clock=sec_clock,
+        horizons=horizons,
+        benchmark=eff_benchmark,
+        universe=universe,
+        allow_unverified_news=eff_allow_news,
+        x_rows_per_part=x_rows_per_part,
+        max_training_shard_bytes=MAX_TRAINING_SHARD_BYTES,
+        group_signatures=group_sigs,
+    )
+    whole_fp = compute_whole_bundle_fingerprint(
+        dataset,
+        config_fingerprint=config_fp,
+        price_shard_raw_bytes=price_shard_raw_bytes,
+        prospective_next_session=prospective_next_session,
+    )
+    return config_fp, whole_fp
+
+
+def _materialize_bundle_stages(
+    dataset: Any,
+    out_dir: Path,
+    *,
+    norm_yaml: str,
+    cache_dir: str | Path | None,
+    eff_benchmark: str | None,
+    universe: str,
+    horizons: tuple[int, ...],
+    label_step: int,
+    use_reuse_flow: bool,
+    config_fp: str,
+    prior_bundle: Mapping[str, Any] | None,
+    reuse_index_out: str | Path | None,
+    reuse_tail_sessions: int,
+    on_progress: Callable[[str, str, int, int], None] | None,
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    if not use_reuse_flow:
+        mat = materialize(
+            dataset,
+            recipe_yaml=norm_yaml,
+            cache_dir=cache_dir,
+            benchmark=eff_benchmark,
+            universe=universe,
+            include_stores=True,
+            include_labels=True,
+            return_matrix=False,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+        assert mat.stores is not None and mat.y is not None
+        if on_progress is not None:
+            on_progress("writing_training_bundle", "anchors.parquet", 1, 4)
+        anchors_parts = _write_anchors_shards(mat.anchors.frame, out_dir)
+        if on_progress is not None:
+            on_progress("writing_training_bundle", "labels.parquet", 2, 4)
+        y_compact = _compact_labels_frame(mat.y, horizons)
+        label_columns = list(y_compact.columns)
+        labels_parts = _write_labels_shards(y_compact, out_dir, label_step=label_step)
+        del y_compact
+        mat.y = None
+        stores = mat.stores
+        mat.stores = None
+        return {
+            "stores": stores,
+            "anchors": mat.anchors,
+            "x_target_anchors": mat.anchors,
+            "ordered_groups": list(mat.report.get("ordered_groups") or ()),
+            "anchors_parts": anchors_parts,
+            "labels_parts": labels_parts,
+            "label_columns": label_columns,
+            "plan": None,
+            "reused_x_rows": 0,
+            "reused_label_rows": 0,
+            "x_checkpoints": [],
+            "label_checkpoints": [],
+        }
+
+    prep = materialize(
+        dataset,
+        recipe_yaml=norm_yaml,
+        cache_dir=cache_dir,
+        benchmark=eff_benchmark,
+        universe=universe,
+        include_stores=True,
+        include_labels=False,
+        compute_features=False,
+        return_matrix=False,
+        on_progress=on_progress,
+        cancel_check=cancel_check,
+    )
+    assert prep.stores is not None
+    stores = prep.stores
+    anchors = prep.anchors
+    sec_dataset = sec_clock_version(dataset, prep.recipe)
+    hasher = PrefixHasher(sec_dataset, stores, anchors, config_fingerprint=config_fp)
+    plan = (
+        plan_prefix_reuse(
+            hasher,
+            prior_bundle=prior_bundle,
+            config_fingerprint=config_fp,
+            reuse_tail_sessions=reuse_tail_sessions,
+        )
+        if prior_bundle is not None
+        else None
+    )
+    if on_progress is not None:
+        on_progress("writing_training_bundle", "anchors.parquet", 1, 4)
+    anchors_parts = _write_anchors_shards(anchors.frame, out_dir)
+    if on_progress is not None:
+        on_progress("writing_training_bundle", "labels.parquet", 2, 4)
+    labels_parts, label_columns, reused_label_rows = _build_labels_with_optional_reuse(
+        sec_dataset,
+        anchors,
+        stores,
+        out_dir,
+        horizons=horizons,
+        eff_benchmark=eff_benchmark,
+        universe=universe,
+        anc_time_policy=str(anchors.time_policy),
+        label_step=label_step,
+        plan=plan,
+        on_progress=on_progress,
+        cancel_check=cancel_check,
+    )
+    if plan is not None and plan.x_cutoff_session is not None:
+        x_target_anchors = _slice_anchors_after_session(anchors, plan.x_cutoff_session)
+        reused_x_rows = int(plan.x_reused_rows)
+    else:
+        x_target_anchors = anchors
+        reused_x_rows = 0
+    feat_mat = materialize(
+        dataset,
+        recipe_yaml=norm_yaml,
+        cache_dir=cache_dir,
+        benchmark=eff_benchmark,
+        universe=universe,
+        include_stores=False,
+        include_labels=False,
+        compute_features=True,
+        return_matrix=False,
+        on_progress=on_progress,
+        cancel_check=cancel_check,
+        _preloaded_price_store=stores.prices,
+        _preloaded_fund_store=stores.fundamentals,
+        _preloaded_event_store=stores.events,
+        _preloaded_macro_store=stores.macro,
+        _preloaded_anchors=x_target_anchors,
+    )
+    ordered_groups = list(feat_mat.report.get("ordered_groups") or ())
+    x_checkpoints, label_checkpoints = (
+        precompute_session_checkpoints(hasher, horizons=horizons, plan=plan)
+        if reuse_index_out is not None
+        else ([], [])
+    )
+    del hasher, feat_mat
+    prep.stores = None
+    return {
+        "stores": stores,
+        "anchors": anchors,
+        "x_target_anchors": x_target_anchors,
+        "ordered_groups": ordered_groups,
+        "anchors_parts": anchors_parts,
+        "labels_parts": labels_parts,
+        "label_columns": label_columns,
+        "plan": plan,
+        "reused_x_rows": reused_x_rows,
+        "reused_label_rows": reused_label_rows,
+        "x_checkpoints": x_checkpoints,
+        "label_checkpoints": label_checkpoints,
+    }
+
+
+def _emit_tier1_x_parts(
+    ordered_groups: Sequence[tuple[str, str, Sequence[str]]],
+    anc_frame: pd.DataFrame,
+    x_target_frame: pd.DataFrame,
+    out_dir: Path,
+    *,
+    x_rows_per_part: int,
+    eff_allow_news: bool,
+    plan: PrefixReusePlan | None,
+    reused_x_rows: int,
+    on_progress: Callable[[str, str, int, int], None] | None,
+    cancel_check: Callable[[], bool] | None,
+) -> tuple[list[dict[str, Any]], int, int, list[str], dict[str, list[str]], dict[str, str]]:
+    if reused_x_rows <= 0 or plan is None or plan.x_cutoff_session is None:
+        return _stream_tier1_x_shards(
+            ordered_groups,
+            anc_frame,
+            out_dir,
+            x_rows_per_part=x_rows_per_part,
+            allow_unverified_news=eff_allow_news,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+    tail_dir = out_dir / ".tier1_tail_tmp"
+    if tail_dir.exists():
+        shutil.rmtree(tail_dir)
+    tail_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        tail_x_parts, tail_n_rows, _, tail_cols, _, tail_first_finite = _stream_tier1_x_shards(
+            ordered_groups,
+            x_target_frame,
+            tail_dir,
+            x_rows_per_part=x_rows_per_part,
+            allow_unverified_news=eff_allow_news,
+            preserve_columns=plan.prior_tier1_columns,
+            prior_dropped_columns=plan.prior_col_types.get("dropped") or (),
+            prior_first_finite=plan.prior_first_finite_session,
+            x_cutoff_session=plan.x_cutoff_session,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+        if tail_cols != list(plan.prior_tier1_columns) or reused_x_rows + tail_n_rows != len(anc_frame):
+            raise ReuseSchemaChanged("Tail Tier-1 schema or row count diverged from prior prefix")
+        cutoff_ord = date.fromisoformat(plan.x_cutoff_session).toordinal()
+        curr_mask = np.array([clocks.day(v).toordinal() <= cutoff_ord for v in anc_frame["signal_session"]], dtype=bool)
+        prior_mask = load_prior_prefix_mask(plan.prior_anchor_paths, plan.x_cutoff_session)
+        tail_paths = [tail_dir / str(p["filename"]) for p in tail_x_parts]
+        merged_parts = merge_parquet_parts_by_mask(
+            curr_prefix_mask=curr_mask,
+            prior_paths=plan.x_prior_paths,
+            prior_prefix_mask=prior_mask,
+            tail_paths=tail_paths,
+            out_dir=out_dir,
+            prefix="x_tier1",
+            rows_per_part=x_rows_per_part,
+            write_bounded_fn=_write_parquet_table_bounded,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+    finally:
+        shutil.rmtree(tail_dir, ignore_errors=True)
+
+    merged_first_finite = dict(plan.prior_first_finite_session)
+    for col, iso in tail_first_finite.items():
+        prev = merged_first_finite.get(col, "")
+        if not prev or (iso and iso < prev):
+            merged_first_finite[col] = iso
+    tier1_columns = list(plan.prior_tier1_columns)
+    return (
+        merged_parts,
+        len(anc_frame),
+        len(tier1_columns),
+        tier1_columns,
+        {k: list(v) for k, v in plan.prior_col_types.items()},
+        merged_first_finite,
+    )
+
+
 def build_server_training_bundle(
     dataset: Any,
     output_dir: str | Path,
@@ -1033,13 +1498,16 @@ def build_server_training_bundle(
     price_shard_raw_bytes: int = 24 * 1024 * 1024,
     allow_unverified_news: bool = False,
     prospective_next_session: str | date | None = None,
+    prior_bundle: Mapping[str, Any] | None = None,
+    reuse_index_out: str | Path | None = None,
+    reuse_tail_sessions: int = DEFAULT_REUSE_TAIL_SESSIONS,
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Materialize a frozen dataset and emit compact Zstd-compressed server ``training/`` shards."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    _, norm_yaml, r_sha = validate_recipe(
+    recipe_dict, norm_yaml, r_sha = validate_recipe(
         recipe_yaml if recipe_yaml is not None else (dataset.recipe_yaml() if hasattr(dataset, "recipe_yaml") else None)
     )
 
@@ -1051,79 +1519,67 @@ def build_server_training_bundle(
         except (DatasetError, KeyError, ValueError):
             eff_benchmark = None
 
-    mat = materialize(
+    use_reuse_flow = prior_bundle is not None or reuse_index_out is not None
+    news_cfg = (recipe_dict.get("feature_groups") or {}).get("news_intensity") or {}
+    eff_allow_news = bool(allow_unverified_news or news_cfg.get("verified_delisted_coverage", False))
+    horizons = tuple(int(h) for h in recipe_dict.get("horizons_trading_days", DEFAULT_JAX_HORIZONS))
+    label_step = max(1, min(int(x_rows_per_part), 100_000))
+    config_fp, whole_fp = "", ""
+    if use_reuse_flow:
+        config_fp, whole_fp = _prepare_reuse_fingerprints(
+            dataset,
+            recipe_dict,
+            r_sha=r_sha,
+            horizons=horizons,
+            eff_benchmark=eff_benchmark,
+            universe=universe,
+            eff_allow_news=eff_allow_news,
+            x_rows_per_part=x_rows_per_part,
+            price_shard_raw_bytes=price_shard_raw_bytes,
+            prospective_next_session=prospective_next_session,
+        )
+        reused_whole = try_reuse_whole_bundle(
+            dataset,
+            out_dir,
+            prior_bundle=prior_bundle,
+            whole_bundle_fingerprint=whole_fp,
+        )
+        if reused_whole is not None:
+            whole_meta, whole_index = reused_whole
+            if reuse_index_out is not None:
+                write_reuse_index(reuse_index_out, whole_index)
+            return whole_meta
+
+    staged = _materialize_bundle_stages(
         dataset,
-        recipe_yaml=norm_yaml,
+        out_dir,
+        norm_yaml=norm_yaml,
         cache_dir=cache_dir,
-        benchmark=eff_benchmark,
+        eff_benchmark=eff_benchmark,
         universe=universe,
-        include_stores=True,
-        include_labels=True,
-        return_matrix=False,
+        horizons=horizons,
+        label_step=label_step,
+        use_reuse_flow=use_reuse_flow,
+        config_fp=config_fp,
+        prior_bundle=prior_bundle,
+        reuse_index_out=reuse_index_out,
+        reuse_tail_sessions=reuse_tail_sessions,
         on_progress=on_progress,
         cancel_check=cancel_check,
     )
-    assert mat.stores is not None and mat.y is not None
-    horizons = tuple(int(h) for h in mat.recipe.get("horizons_trading_days", DEFAULT_JAX_HORIZONS))
-    anc_frame = mat.anchors.frame
-    anc_order_sha = str(mat.anchors.order_sha256)
-    anc_sampling = str(mat.anchors.sampling)
-    anc_time_policy = str(mat.anchors.time_policy)
-    ordered_groups = list(mat.report.get("ordered_groups") or ())
-    pstore = mat.stores.prices
-    mstore = mat.stores.macro
-
-    # 1. Anchors parquet shards (bounded <= MAX_TRAINING_SHARD_BYTES)
-    if on_progress is not None:
-        on_progress("writing_training_bundle", "anchors.parquet", 1, 4)
-    anc_df = anc_frame.copy()
-    anc_df["asset_id"] = anc_df["asset_id"].astype(str)
-    anc_df["signal_session"] = [clocks.day(v).isoformat() for v in anc_df["signal_session"]]
-    anc_df["entry_session"] = [
-        clocks.day(v).isoformat() if pd.notna(v) and v is not None else "" for v in anc_df["entry_session"]
-    ]
-    anc_tbl = pa.Table.from_pandas(anc_df, preserve_index=False)
-    anchors_parts = _write_parquet_table_bounded(anc_tbl, out_dir, "anchors", max_bytes=MAX_TRAINING_SHARD_BYTES)
-    del anc_df, anc_tbl
-
-    # 2. Compact labels parquet shards — write in bounded slices & immediately free mat.y
-    if on_progress is not None:
-        on_progress("writing_training_bundle", "labels.parquet", 2, 4)
-    y_compact = _compact_labels_frame(mat.y, horizons)
-    label_columns = list(y_compact.columns)
-    labels_parts: list[dict[str, Any]] = []
-    label_step = max(1, min(int(x_rows_per_part), 100_000))
-    if len(y_compact) == 0:
-        labels_parts.extend(
-            _write_parquet_table_bounded(
-                pa.Table.from_pandas(y_compact, preserve_index=False),
-                out_dir,
-                "labels",
-                max_bytes=MAX_TRAINING_SHARD_BYTES,
-            )
-        )
-    else:
-        for l_lo in range(0, len(y_compact), label_step):
-            l_hi = min(len(y_compact), l_lo + label_step)
-            l_tbl = pa.Table.from_pandas(y_compact.iloc[l_lo:l_hi], preserve_index=False)
-            labels_parts.extend(
-                _write_parquet_table_bounded(
-                    l_tbl,
-                    out_dir,
-                    "labels",
-                    start_row=l_lo,
-                    next_part_idx=len(labels_parts),
-                    max_bytes=MAX_TRAINING_SHARD_BYTES,
-                )
-            )
-            del l_tbl
-    del y_compact
-    mat.y = None
+    stores = staged["stores"]
+    anchors = staged["anchors"]
+    anc_frame = anchors.frame
+    anc_order_sha = str(anchors.order_sha256)
+    anc_sampling = str(anchors.sampling)
+    anc_time_policy = str(anchors.time_policy)
     gc.collect()
     pa.default_memory_pool().release_unused()
 
     # 3. Write MacroStore & PriceStore shards BEFORE Tier-1 X and release all Stores
     # (PriceStore + FundStore + EventStore + MacroStore) to keep peak RSS well under 2 GiB.
+    pstore = stores.prices
+    mstore = stores.macro
     if on_progress is not None:
         on_progress("writing_training_bundle", "macro_store.parquet", 3, 4)
     price_shape = [int(d) for d in pstore.data.shape]
@@ -1134,10 +1590,7 @@ def build_server_training_bundle(
     macro_columns = list(mstore.columns)
     macro_sessions = [d.isoformat() for d in mstore.sessions]
 
-    macro_df = pd.DataFrame(
-        mstore.data.astype(np.float32, copy=False),
-        columns=macro_columns,
-    )
+    macro_df = pd.DataFrame(mstore.data.astype(np.float32, copy=False), columns=macro_columns)
     macro_df.insert(0, "session", macro_sessions)
     m_path = out_dir / "macro_store.parquet"
     pq.write_table(
@@ -1166,25 +1619,48 @@ def build_server_training_bundle(
         eff_benchmark=eff_benchmark,
         universe=universe,
         horizons=horizons,
-        stores=mat.stores,
+        stores=stores,
     )
-    mat.stores = None
-    del pstore, mstore
+    staged["stores"] = None
+    del stores, pstore, mstore
     gc.collect()
     pa.default_memory_pool().release_unused()
 
     # 4. Streaming per-group Tier-1 X shards (never materializes full monolithic X in RAM)
-    news_cfg = (mat.recipe.get("feature_groups") or {}).get("news_intensity") or {}
-    eff_allow_news = bool(allow_unverified_news or news_cfg.get("verified_delisted_coverage", False))
-    x_parts, n_rows, n_features_tier1, tier1_columns, col_types = _stream_tier1_x_shards(
-        ordered_groups,
-        anc_frame,
-        out_dir,
-        x_rows_per_part=x_rows_per_part,
-        allow_unverified_news=eff_allow_news,
-        on_progress=on_progress,
-        cancel_check=cancel_check,
-    )
+    try:
+        x_parts, n_rows, n_features_tier1, tier1_columns, col_types, first_finite_session = _emit_tier1_x_parts(
+            staged["ordered_groups"],
+            anc_frame,
+            staged["x_target_anchors"].frame,
+            out_dir,
+            x_rows_per_part=x_rows_per_part,
+            eff_allow_news=eff_allow_news,
+            plan=staged["plan"],
+            reused_x_rows=staged["reused_x_rows"],
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+    except ReuseSchemaChanged:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return build_server_training_bundle(
+            dataset,
+            out_dir,
+            recipe_yaml=norm_yaml,
+            cache_dir=cache_dir,
+            benchmark=benchmark,
+            universe=universe,
+            x_rows_per_part=x_rows_per_part,
+            price_shard_raw_bytes=price_shard_raw_bytes,
+            allow_unverified_news=allow_unverified_news,
+            prospective_next_session=prospective_next_session,
+            prior_bundle=None,
+            reuse_index_out=reuse_index_out,
+            reuse_tail_sessions=reuse_tail_sessions,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+        )
+
     prospective_tail_meta = _finalize_prospective_tail(
         tail_raw,
         tier1_columns=tier1_columns,
@@ -1208,7 +1684,7 @@ def build_server_training_bundle(
         "n_features_tier1": n_features_tier1,
         "tier1_columns": tier1_columns,
         "column_types": col_types,
-        "label_columns": label_columns,
+        "label_columns": staged["label_columns"],
         "price_shape": price_shape,
         "price_channels": price_channels,
         "price_assets": price_assets,
@@ -1217,9 +1693,9 @@ def build_server_training_bundle(
         "macro_columns": macro_columns,
         "macro_sessions": macro_sessions,
         "artifacts": {
-            "anchors_parts": anchors_parts,
+            "anchors_parts": staged["anchors_parts"],
             "x_tier1_parts": x_parts,
-            "labels_parts": labels_parts,
+            "labels_parts": staged["labels_parts"],
             "macro_store": {
                 "filename": "macro_store.parquet",
                 "sha256": m_sha,
@@ -1240,6 +1716,20 @@ def build_server_training_bundle(
         "sha256": b_sha,
         "size_bytes": b_size,
     }
+    if reuse_index_out is not None:
+        reuse_doc = finalize_reuse_index(
+            dataset,
+            bundle_meta=bundle_meta,
+            config_fingerprint=config_fp,
+            whole_bundle_fingerprint=whole_fp,
+            x_checkpoints=staged["x_checkpoints"],
+            label_checkpoints=staged["label_checkpoints"],
+            first_finite_session=first_finite_session,
+            plan=staged["plan"],
+            reused_x_rows=staged["reused_x_rows"],
+            reused_label_rows=staged["reused_label_rows"],
+        )
+        write_reuse_index(reuse_index_out, reuse_doc)
     return bundle_meta
 
 

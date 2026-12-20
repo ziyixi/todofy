@@ -787,6 +787,7 @@ def materialize(
     include_news_events: bool = False,
     include_stores: bool = True,
     include_labels: bool = True,
+    compute_features: bool = True,
     return_matrix: bool = True,
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
@@ -794,6 +795,7 @@ def materialize(
     _preloaded_fund_store: FundStore | None = None,
     _preloaded_event_store: EventStore | None = None,
     _preloaded_macro_store: Any | None = None,
+    _preloaded_anchors: Anchors | None = None,
 ) -> MaterializedDataset:
     """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
 
@@ -855,6 +857,7 @@ def materialize(
             **({"next_session": next_d.isoformat()} if next_d is not None else {}),
             **({"include_final_session": True} if include_final_session else {}),
             **({"sec_clock": sec_clock} if sec_clock != "acceptance" else {}),
+            **({"anchors_sha256": _preloaded_anchors.order_sha256} if _preloaded_anchors is not None else {}),
         },
         sort_keys=True,
     )
@@ -882,11 +885,13 @@ def materialize(
     )
     use_preloaded_fund = _preloaded_fund_store is not None and max_d is None
     use_preloaded_event = _preloaded_event_store is not None and max_d is None
+    use_preloaded_anchors = _preloaded_anchors is not None and max_d is None
     if (
         not use_preloaded_price
         and not use_preloaded_macro
         and not use_preloaded_fund
         and not use_preloaded_event
+        and not use_preloaded_anchors
         and (stores_dir / "anchors.meta.json").is_file()
         and (stores_dir / "price_store.meta.json").is_file()
     ):
@@ -991,24 +996,28 @@ def materialize(
 
         _check_cancel()
         _emit("building_stores", "Anchors", 5, 5)
-        anchors, dedup_dropped = _build_anchors(
-            version,
-            symbols=symbols,
-            start=start,
-            end=eff_end,
-            sampling=eff_sampling,
-            universe=universe,
-            benchmark=benchmark,
-            time_policy=eff_policy,
-            cal=cal,
-            assets=pstore.assets,
-            price_store=pstore,
-            fund_store=fstore,
-            event_store=estore,
-            deduplicate_issuers=deduplicate_issuers,
-            include_final_session=include_final_session,
-        )
-        anchors.benchmark_id = bench_id
+        if use_preloaded_anchors and _preloaded_anchors is not None:
+            anchors = _preloaded_anchors
+            dedup_dropped = 0
+        else:
+            anchors, dedup_dropped = _build_anchors(
+                version,
+                symbols=symbols,
+                start=start,
+                end=eff_end,
+                sampling=eff_sampling,
+                universe=universe,
+                benchmark=benchmark,
+                time_policy=eff_policy,
+                cal=cal,
+                assets=pstore.assets,
+                price_store=pstore,
+                fund_store=fstore,
+                event_store=estore,
+                deduplicate_issuers=deduplicate_issuers,
+                include_final_session=include_final_session,
+            )
+            anchors.benchmark_id = bench_id
         stores = Stores(
             anchors=anchors,
             prices=pstore,
@@ -1018,7 +1027,7 @@ def materialize(
         )
         if max_d is not None:
             stores.assert_cutoff(max_d)
-        if not use_preloaded_price and not use_preloaded_macro:
+        if not use_preloaded_price and not use_preloaded_macro and not use_preloaded_anchors:
             # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
             anchors.save(stores_dir)
             del pstore, fstore, estore, mstore, anchors, stores
@@ -1078,7 +1087,7 @@ def materialize(
     n_rows = len(anchors.frame)
     # Allocate monolithic (C, N).T float32 buffer only when callers request in-memory mat.X.
     mat: np.ndarray | None = None
-    if return_matrix:
+    if compute_features and return_matrix:
         mat = (
             np.empty((len(all_cols), n_rows), dtype=np.float32).T
             if all_cols
@@ -1111,7 +1120,7 @@ def materialize(
         op_hash,
         p_path,
         kept,
-    ) in enumerate(active_specs):
+    ) in enumerate(active_specs if compute_features else ()):
         _check_cancel()
         _emit("building_features", gname, idx_g + 1, len(active_specs))
         remaining_groups = {item[0] for item in active_specs[idx_g + 1 :]}
