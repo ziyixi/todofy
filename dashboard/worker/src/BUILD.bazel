@@ -242,6 +242,7 @@ ts_source_library(
     name = "releases-view",
     srcs = [":releases-view.ts"],
     deps = [
+        ":private-catalog",
         ":release-ledger",
         ":time",
         "//proto/dashboard/ui/v1:ts",

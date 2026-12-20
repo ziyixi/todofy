@@ -105,10 +105,26 @@ class Config(unittest.TestCase):
             text + 'source = "main"\n': "DEPLOY_HOLD_SOURCE_INVALID",
             text + "extra = 1\n": "DEPLOY_HOLD_INVALID",
             text + text.split("\n", 1)[1]: "DEPLOY_HOLD_DUPLICATE",
+            text.replace("tasks", "private:0123456789abcdef")
+            + f'source = "{S1}"\n': "DEPLOY_HOLD_ROLLBACK_UNSUPPORTED",
+            text.replace("tasks", "private:nothex"): "DEPLOY_HOLD_UNIT_UNKNOWN",
         }
         for body, code in cases.items():
             with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
                 desired.load_config(body, KNOWN, NOW)
+        opaque_text = (
+            'controller = "on"\n[[hold]]\nunit = "private:0123456789abcdef"\n'
+            'until = "2026-12-20T00:00:00Z"\nwhy = "Pause private sub-unit during maintenance"\n'
+        )
+        [private_hold] = desired.load_config(opaque_text, KNOWN, NOW).holds
+        self.assertEqual(
+            private_hold.record(),
+            {
+                "unit": "private:0123456789abcdef",
+                "until": "2026-12-20T00:00:00Z",
+                "why": "Pause private sub-unit during maintenance",
+            },
+        )
 
 
 class Plans(unittest.TestCase):

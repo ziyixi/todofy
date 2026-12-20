@@ -25,10 +25,12 @@ import type {
   FinishedRun,
   InfraState,
   LedgerRead,
+  PrivateWorkflowStatus,
   ReleasesView,
   SwitchState,
   UnitRelease,
 } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
+import type { PrivateReleaseUnit, PrivateWorkflowDef } from './private-catalog.ts';
 import {
   LEDGER_STALE_MS,
   LEDGER_UNAVAILABLE_AFTER_FAILURES,
@@ -38,13 +40,27 @@ import {
   type LedgerDesired,
   type LedgerDesiredUnit,
   type LedgerDoc,
+  type LedgerPrivateUnit,
+  type LedgerPrivateWorkflow,
   type LedgerRun,
   type LedgerUnit,
 } from './release-ledger.ts';
-import { isoOrNull } from './time.ts';
+import { HOUR_MS, isoOrNull } from './time.ts';
 
 const FAILED_JOB: ReadonlySet<Conclusion> = new Set<Conclusion>(['failure', 'timed_out', 'cancelled']);
 const ORDER: Readonly<Record<UnitRelease['state'], number>> = { stuck: 0, converging: 1, unknown: 2, in_sync: 3 };
+const WORKFLOW_ORDER: Readonly<Record<PrivateWorkflowStatus['state'], number>> = {
+  failed: 0,
+  disabled: 1,
+  overdue: 2,
+  unknown: 3,
+  ok: 4,
+};
+
+export interface ReleasesViewCatalog {
+  readonly releaseUnits?: readonly PrivateReleaseUnit[];
+  readonly privateWorkflows?: readonly PrivateWorkflowDef[];
+}
 
 /** How Home's read of the branch stands. */
 export function ledgerStatus(doc: LedgerDoc, now: number): LedgerRead['status'] {
@@ -139,15 +155,87 @@ const desiredSource = (desired: LedgerDesired | null, name: string): { desired?:
   return source === null ? {} : { desired: source };
 };
 
-function units(doc: LedgerDoc): UnitRelease[] {
+function privateHoldUntil(
+  opaqueId: string,
+  sub: LedgerPrivateUnit,
+  desired: LedgerDesired | null,
+  now: number,
+): number | null {
+  const configHold = desired?.private_holds?.[opaqueId];
+  if (configHold !== undefined && configHold > now) return configHold;
+  return sub.hold_until !== null && sub.hold_until > now ? sub.hold_until : null;
+}
+
+function privateSubUnitState(
+  sub: LedgerPrivateUnit,
+  parent: { readonly unit: LedgerUnit; readonly judged: Judged },
+  behind: boolean,
+  deferred: boolean,
+): { readonly state: UnitRelease['state']; readonly since: number | null } {
+  if (deferred) return { state: 'in_sync', since: null };
+  if (parent.judged.state === 'stuck' && behind) return { state: 'stuck', since: parent.judged.since };
+  if (parent.judged.state === 'converging' && (behind || parent.unit.unverified?.state === 'in_progress')) {
+    return { state: 'converging', since: parent.judged.since };
+  }
+  return { state: sub.source === null ? 'unknown' : 'in_sync', since: null };
+}
+
+function privateSubUnitRow(
+  opaqueId: string,
+  sub: LedgerPrivateUnit,
+  parent: { readonly unit: LedgerUnit; readonly judged: Judged; readonly desired: LedgerDesired | null },
+  entryById: ReadonlyMap<string, string>,
+  now: number,
+): UnitRelease {
+  const holdUntil = privateHoldUntil(opaqueId, sub, parent.desired, now);
+  const deferReason = holdUntil !== null ? 'hold' : sub.action === 'deferred' ? sub.reason : undefined;
+  const desiredSha = sub.desired ?? parent.desired?.units.private?.source ?? null;
+  const { state, since } = privateSubUnitState(
+    sub,
+    parent,
+    desiredSha !== null && desiredSha !== sub.source,
+    deferReason !== undefined,
+  );
+  const pending = deferReason !== undefined ? null : parent.unit.unverified;
+  const holdUntilIso = isoOrNull(holdUntil);
+  return {
+    unit: entryById.get(opaqueId) ?? `private-${opaqueId.slice(0, 8)}`,
+    kind: 'private',
+    state,
+    since: isoOrNull(since),
+    source: sub.source,
+    verified_at: isoOrNull(sub.verified_at),
+    run_id: sub.run_id,
+    deploy_job: null,
+    unverified:
+      pending === null ? null : { source: pending.source, state: pending.state, created_at: isoOrNull(pending.at) },
+    ...(desiredSha === null ? {} : { desired: desiredSha }),
+    ...(deferReason === undefined ? {} : { defer_reason: deferReason }),
+    ...(holdUntilIso === null ? {} : { hold_until: holdUntilIso }),
+    ...(sub.duration_s === null ? {} : { last_duration_seconds: sub.duration_s }),
+    last_action: holdUntil !== null ? 'held' : sub.action,
+    last_reason: deferReason ?? sub.reason,
+  };
+}
+
+function units(doc: LedgerDoc, now: number, releaseUnits: readonly PrivateReleaseUnit[]): UnitRelease[] {
   const ci = doc.checks?.ci ?? null;
-  const rows = Object.entries(doc.units ?? {}).map(([name, unit]): UnitRelease => {
-    const { state, since } = unitState(name, unit, ci, doc.desired);
-    return {
+  const entryById = new Map(releaseUnits.map((item) => [item.id, item.entry]));
+  const rows: UnitRelease[] = [];
+  for (const [name, unit] of Object.entries(doc.units ?? {})) {
+    const judged = unitState(name, unit, ci, doc.desired);
+    if (name === 'private' && unit.private_units !== undefined && Object.keys(unit.private_units).length > 0) {
+      const parent = { unit, judged, desired: doc.desired };
+      for (const [opaqueId, sub] of Object.entries(unit.private_units)) {
+        rows.push(privateSubUnitRow(opaqueId, sub, parent, entryById, now));
+      }
+      continue;
+    }
+    rows.push({
       unit: name,
       kind: unit.kind,
-      state,
-      since: isoOrNull(since),
+      state: judged.state,
+      since: isoOrNull(judged.since),
       source: unit.source,
       verified_at: isoOrNull(unit.verified_at),
       run_id: unit.run_id,
@@ -158,9 +246,50 @@ function units(doc: LedgerDoc): UnitRelease[] {
           : { source: unit.unverified.source, state: unit.unverified.state, created_at: isoOrNull(unit.unverified.at) },
       // Output only: left out where the desired state names no commit.
       ...desiredSource(doc.desired, name),
-    };
-  });
+    });
+  }
   return rows.sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.unit < b.unit ? -1 : 1));
+}
+
+function privateWorkflowRow(
+  workflow: string,
+  overdueHours: number,
+  observed: LedgerPrivateWorkflow | undefined,
+  now: number,
+): PrivateWorkflowStatus {
+  const conclusion = observed?.conclusion ?? null;
+  const finishedAt = observed?.at ?? null;
+  let state: PrivateWorkflowStatus['state'];
+  if (observed?.disabled === true) state = 'disabled';
+  else if (conclusion !== null && FAILED_JOB.has(conclusion)) state = 'failed';
+  else if (overdueHours > 0 && finishedAt !== null && now - finishedAt > overdueHours * HOUR_MS) state = 'overdue';
+  else if (observed === undefined || conclusion === null) state = 'unknown';
+  else state = 'ok';
+  return {
+    workflow,
+    state,
+    conclusion,
+    finished_at: isoOrNull(finishedAt),
+    overdue_hours: overdueHours,
+  };
+}
+
+/** Private repository workflows unblinded via the private catalogue; empty when none are declared or observed. */
+export function privateWorkflowStatuses(
+  doc: LedgerDoc,
+  now: number,
+  defs: readonly PrivateWorkflowDef[],
+): PrivateWorkflowStatus[] {
+  const observed = doc.units?.private?.private_workflows ?? {};
+  const defById = new Map(defs.map((item) => [item.id, item]));
+  const ids = new Set<string>([...defById.keys(), ...Object.keys(observed)]);
+  if (ids.size === 0) return [];
+  return [...ids]
+    .map((id) => {
+      const def = defById.get(id);
+      return privateWorkflowRow(def?.name ?? `private-${id.slice(0, 8)}`, def?.overdue_hours ?? 0, observed[id], now);
+    })
+    .sort((a, b) => WORKFLOW_ORDER[a.state] - WORKFLOW_ORDER[b.state] || (a.workflow < b.workflow ? -1 : 1));
 }
 
 /** The infrastructure's state from the newest reconcile that judged it. */
@@ -188,9 +317,15 @@ function switches(doc: LedgerDoc): SwitchState[] {
 }
 
 /** The view; `repository` is null without the token. */
-export function releasesView(doc: LedgerDoc, repository: string | null, now: number): ReleasesView {
+export function releasesView(
+  doc: LedgerDoc,
+  repository: string | null,
+  now: number,
+  catalog: ReleasesViewCatalog = {},
+): ReleasesView {
   const pending = doc.checks?.ci_pending ?? null;
   const desired = desiredState(doc.desired, doc.units);
+  const workflows = privateWorkflowStatuses(doc, now, catalog.privateWorkflows ?? []);
   return {
     name: 'releasesView',
     ledger: {
@@ -201,10 +336,11 @@ export function releasesView(doc: LedgerDoc, repository: string | null, now: num
     ci: ciRun(doc.checks?.ci ?? null),
     ci_pending:
       pending === null ? null : { source: pending.source, started_at: isoOrNull(pending.at), run_id: pending.run_id },
-    units: units(doc),
+    units: units(doc, now, catalog.releaseUnits ?? []),
     infra: infraState(doc),
     switches: switches(doc),
     // Output only: left out before the ledger has a desired state.
     ...(desired === null ? {} : { desired }),
+    ...(workflows.length === 0 ? {} : { private_workflows: workflows }),
   };
 }

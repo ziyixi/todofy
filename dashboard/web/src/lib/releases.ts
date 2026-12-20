@@ -7,6 +7,7 @@ import type {
   CiRun,
   InfraState,
   LedgerRead,
+  PrivateWorkflowStatus,
   ReleasesView,
   RunConclusion,
   UnitRelease,
@@ -29,6 +30,65 @@ export const KIND_LABEL: Readonly<Record<UnitRelease['kind'], string>> = {
   private: '私有通道',
   unknown: '',
 };
+
+export const PRIVATE_WORKFLOW_STATE: Readonly<
+  Record<PrivateWorkflowStatus['state'], { readonly label: string; readonly tone: Tone }>
+> = {
+  ok: { label: '正常', tone: 'ok' },
+  failed: { label: '失败', tone: 'warn' },
+  overdue: { label: '超时未跑', tone: 'warn' },
+  disabled: { label: '已停用', tone: 'warn' },
+  unknown: { label: '尚无记录', tone: 'neutral' },
+};
+
+const DEFER_REASON: Readonly<Record<string, string>> = {
+  hold: '手动冻结',
+  quiet_window: '周更静默窗口内暂缓',
+  freeze_queued: '冻结排队中暂缓',
+  freezing: '数据冻结中暂缓',
+  awaiting_archive: '等待归档确认暂缓',
+  training: '周更训练中暂缓',
+  tpu_wait: '训练等待算力暂缓',
+  evaluating: '模型评估中暂缓',
+  rebalancing: '仓位重平衡中暂缓',
+  busy: '通道忙碌暂缓',
+};
+
+const ACTION_REASON: Readonly<Record<string, string>> = {
+  changed: '闭包变更',
+  drifted: '漂移修复',
+  initial: '首次收敛',
+  unchanged: '无变化',
+  hold: '手动冻结',
+  quiet_window: '静默窗口',
+};
+
+/** Whether a unit is intentionally held or deferred in a window (not stuck and not actively converging). */
+export function isDeferred(unit: UnitRelease): boolean {
+  return unit.defer_reason !== undefined && unit.defer_reason !== '';
+}
+
+function durationText(seconds: number): string {
+  if (seconds < 60) return `${String(seconds)}s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem === 0 ? `${String(mins)}m` : `${String(mins)}m${String(rem)}s`;
+}
+
+/** Optional timing and trigger attribution suffix from the latest private convergence. */
+export function attributionText(unit: UnitRelease): string | null {
+  const parts: string[] = [];
+  if (unit.last_action === 'released' && unit.last_duration_seconds !== undefined) {
+    parts.push(`耗时 ${durationText(unit.last_duration_seconds)}`);
+  } else if (unit.last_action === 'skipped') {
+    parts.push('上次跳过');
+  }
+  if (unit.last_reason !== undefined && unit.last_action !== 'deferred' && unit.last_action !== 'held') {
+    const label = ACTION_REASON[unit.last_reason] ?? unit.last_reason;
+    parts.push(label);
+  }
+  return parts.length === 0 ? null : parts.join(' · ');
+}
 
 export const INFRA_STATE: Readonly<Record<InfraState['state'], { readonly label: string; readonly tone: Tone }>> = {
   in_sync: { label: '和代码一致', tone: 'ok' },
@@ -75,13 +135,13 @@ export const runUrl = (repository: string, id: string): string | null => httpsUr
 
 const FAILED: ReadonlySet<RunConclusion> = new Set<RunConclusion>(['failure', 'timed_out', 'cancelled']);
 
-/**
- * How a unit compares with what it is asked to run, in one line: the desired state's commit (Deploy releases toward
- * it), or, in a ledger without one, main's newest decided CI run.
- */
-export function compareText(unit: UnitRelease, ci: CiRun | null): string {
+function deferredCompareText(unit: UnitRelease, desired: string | null): string {
+  const base = DEFER_REASON[unit.defer_reason ?? ''] ?? '窗口内暂缓';
+  return desired !== null && desired !== unit.source ? `${base}（期望 ${shortSha(desired)}）` : base;
+}
+
+function pendingCompareText(unit: UnitRelease, ci: CiRun | null, desired: string | null): string | null {
   const pending = unit.unverified;
-  const desired = unit.desired ?? null;
   if (unit.state === 'stuck') {
     if (ci !== null && unit.deploy_job !== null && FAILED.has(unit.deploy_job))
       return `main ${shortSha(ci.source)} 的发布没有成功`;
@@ -92,6 +152,18 @@ export function compareText(unit: UnitRelease, ci: CiRun | null): string {
     if (desired !== null && desired !== unit.source) return `期望 ${shortSha(desired)}，Deploy 正在发布`;
     return ci === null ? '新版本已发布，等账本更新' : `${shortSha(ci.source)} 已发布，等账本更新`;
   }
+  return null;
+}
+
+/**
+ * How a unit compares with what it is asked to run, in one line: the desired state's commit (Deploy releases toward
+ * it), or, in a ledger without one, main's newest decided CI run.
+ */
+export function compareText(unit: UnitRelease, ci: CiRun | null): string {
+  const desired = unit.desired ?? null;
+  if (isDeferred(unit)) return deferredCompareText(unit, desired);
+  const pending = pendingCompareText(unit, ci, desired);
+  if (pending !== null) return pending;
   if (unit.state === 'unknown') return '账本里没有核验过的发布';
   if (desired !== null) return desired === unit.source ? '和期望一样' : '比期望的提交更新';
   if (ci === null || unit.source === ci.source) return '和 main 一样';
@@ -223,8 +295,11 @@ export function changes(reg: Reg, view: ReleasesView, limit = 8): Change[] {
 }
 
 /** The counts of 发布's summary. */
-export function counts(view: ReleasesView): Readonly<Record<UnitRelease['state'], number>> {
-  const counted = { in_sync: 0, converging: 0, stuck: 0, unknown: 0 };
-  for (const unit of view.units) counted[unit.state] += 1;
+export function counts(view: ReleasesView): Readonly<Record<UnitRelease['state'] | 'deferred', number>> {
+  const counted = { in_sync: 0, converging: 0, stuck: 0, unknown: 0, deferred: 0 };
+  for (const unit of view.units) {
+    if (isDeferred(unit)) counted.deferred += 1;
+    else counted[unit.state] += 1;
+  }
   return counted;
 }

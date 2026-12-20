@@ -41,6 +41,21 @@ export const PRIVATE_CATALOG_MAX_BYTES = PRIVATE_CATALOG_CHUNK_BYTES * PRIVATE_C
 export const PRIVATE_CATALOG_ENTRIES_MAX = 8;
 /** At most this many capability reports in a registration (three capabilities for each of its entries). */
 export const PRIVATE_CAPABILITY_REPORTS_MAX = 24;
+/** At most this many private workflows tracked via salted digests. */
+export const PRIVATE_WORKFLOWS_MAX = 16;
+
+/** A private release sub-unit: its 16-hex HMAC id in public deploy-state and the catalogue entry it unblinds to. */
+export interface PrivateReleaseUnit {
+  readonly id: string;
+  readonly entry: string;
+}
+
+/** A private repository workflow: its 16-hex HMAC id in public deploy-state, declared name and overdue bound. */
+export interface PrivateWorkflowDef {
+  readonly id: string;
+  readonly name: string;
+  readonly overdue_hours: number;
+}
 
 export interface PrivateCatalog {
   readonly registry: Pick<RegistryDef, 'entries' | 'workers' | 'resources'>;
@@ -70,6 +85,10 @@ export interface PrivateCatalog {
    * again when it serves one.
    */
   readonly fix_splits?: readonly FixSplit[];
+  /** Salted 16-hex release unit IDs mapped to catalogue entries for unblinding public deploy-state on 发布. */
+  readonly release_units?: readonly PrivateReleaseUnit[];
+  /** Salted 16-hex private workflow IDs mapped to declared names and overdue bounds. */
+  readonly workflows?: readonly PrivateWorkflowDef[];
 }
 
 /** A registration entry's app directory in the parent's tree. */
@@ -100,6 +119,10 @@ export interface HomeCatalog {
   readonly fixRoots: Readonly<Record<string, string>>;
   /** Those directories' splits by directory; none without a registration or for a directory not split. */
   readonly fixSplits: Readonly<Record<string, Omit<FixSplit, 'root'>>>;
+  /** Salted private release unit IDs to catalogue entry IDs for unblinding 发布; empty without a registration. */
+  readonly releaseUnits: readonly PrivateReleaseUnit[];
+  /** Salted private workflow IDs to declared workflow metadata; empty without a registration. */
+  readonly privateWorkflows: readonly PrivateWorkflowDef[];
 }
 
 function requireCatalog(valid: boolean): asserts valid {
@@ -223,6 +246,47 @@ function checkFixSplits(splits: unknown, roots: ReadonlySet<unknown>): void {
   requireCatalog(new Set(splits.map((row: Record<string, unknown>) => row.root)).size === splits.length);
 }
 
+/** A 16-hex salted HMAC identifier carried in public deploy-state. */
+const OPAQUE_ID = /^[0-9a-f]{16}$/;
+const WORKFLOW_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** Salted private release units: each opaque id maps uniquely to one entry of the registration. */
+function checkReleaseUnits(units: unknown, entryIds: ReadonlySet<unknown>): void {
+  requireCatalog(Array.isArray(units) && units.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  const ids: string[] = [];
+  const entries: string[] = [];
+  for (const row of units) {
+    fields(row, ['id', 'entry']);
+    requireCatalog(typeof row.id === 'string' && OPAQUE_ID.test(row.id) && entryIds.has(row.entry));
+    ids.push(row.id);
+    entries.push(String(row.entry));
+  }
+  requireCatalog(new Set(ids).size === ids.length && new Set(entries).size === entries.length);
+}
+
+/** Salted private workflows: distinct opaque ids and names, bounded overdue hours. */
+function checkWorkflows(workflows: unknown): void {
+  requireCatalog(Array.isArray(workflows) && workflows.length <= PRIVATE_WORKFLOWS_MAX);
+  const ids: string[] = [];
+  const names: string[] = [];
+  for (const row of workflows) {
+    fields(row, ['id', 'name', 'overdue_hours']);
+    requireCatalog(
+      typeof row.id === 'string' &&
+        OPAQUE_ID.test(row.id) &&
+        typeof row.name === 'string' &&
+        WORKFLOW_NAME.test(row.name) &&
+        typeof row.overdue_hours === 'number' &&
+        Number.isInteger(row.overdue_hours) &&
+        row.overdue_hours >= 0 &&
+        row.overdue_hours <= 8760,
+    );
+    ids.push(row.id);
+    names.push(row.name);
+  }
+  requireCatalog(new Set(ids).size === ids.length && new Set(names).size === names.length);
+}
+
 /** The registration's Workers and resources: each of one of its entries, none of them a public one. */
 function checkRows(workers: readonly unknown[], resources: readonly unknown[], entryIds: ReadonlySet<unknown>): void {
   for (const worker of workers) {
@@ -337,7 +401,11 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   try {
     requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
-    fields(value, ['registry', 'desired'], ['capabilities', 'switcher', 'fix_roots', 'fix_splits']);
+    fields(
+      value,
+      ['registry', 'desired'],
+      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'release_units', 'workflows'],
+    );
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
     requireCatalog(
@@ -364,6 +432,8 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         value.fix_splits,
         new Set(Array.isArray(value.fix_roots) ? value.fix_roots.map((row: Record<string, unknown>) => row.root) : []),
       );
+    if (value.release_units !== undefined) checkReleaseUnits(value.release_units, entryIds);
+    if (value.workflows !== undefined) checkWorkflows(value.workflows);
     checkRows(registration.workers, registration.resources, entryIds);
     checkDesired(
       value.desired,
@@ -468,6 +538,8 @@ export function homeCatalog(raw?: string): HomeCatalog {
       shellApps: [],
       fixRoots: {},
       fixSplits: {},
+      releaseUnits: [],
+      privateWorkflows: [],
     };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
@@ -480,6 +552,8 @@ export function homeCatalog(raw?: string): HomeCatalog {
     fixSplits: Object.fromEntries(
       (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),
     ),
+    releaseUnits: extra.release_units ?? [],
+    privateWorkflows: extra.workflows ?? [],
   };
   cachedRaw = raw;
   cachedCatalog = catalog;

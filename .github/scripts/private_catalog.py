@@ -113,10 +113,41 @@ def generate(root: str | Path, output: str | Path, expected: str | None = None) 
         raise ValueError(GENERATION_ERROR) from None
 
 
+def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[str, list[dict]]:
+    """Ask the checked private obfuscation module (when present) for salted release-unit and workflow maps."""
+    module = private_root / "ci" / "obfuscation.py"
+    salt = private_root / "ci" / "obfuscation_salt.hex"
+    if not module.is_file() or not salt.is_file():
+        return {}
+    result = subprocess.run(
+        [sys.executable, str(module), "catalog", "--parent", str(private_root.parent)],
+        cwd=private_root.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError(GENERATION_ERROR)
+    parsed = json.loads(result.stdout)
+    if not isinstance(parsed, dict):
+        raise TypeError(GENERATION_ERROR)
+    entry_ids = {entry.get("id") for entry in entries if isinstance(entry, dict)}
+    out: dict[str, list[dict]] = {}
+    units = parsed.get("release_units")
+    if isinstance(units, list):
+        filtered = [row for row in units if isinstance(row, dict) and row.get("entry") in entry_ids]
+        if filtered:
+            out["release_units"] = filtered
+    workflows = parsed.get("workflows")
+    if isinstance(workflows, list) and workflows:
+        out["workflows"] = workflows
+    return out
+
+
 def add_capabilities(private_root: Path, output: Path) -> None:
     """Adds the private applications' capability reports, their places in the shared app switcher, their entries' app
-    directories and those directories' splits to the written catalogue, when it has any (a new 0600 file replaces it;
-    nothing is printed)."""
+    directories, those directories' splits and salted release/workflow maps to the written catalogue, when it has any
+    (a new 0600 file replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
@@ -127,6 +158,7 @@ def add_capabilities(private_root: Path, output: Path) -> None:
         "switcher": completeness.private_switcher(private_root, entries),
         "fix_roots": roots,
         "fix_splits": fix_splits.private_fix_splits(private_root, roots),
+        **_private_obfuscation_maps(private_root, entries),
     }
     added = {key: rows for key, rows in added.items() if rows}
     if not added:

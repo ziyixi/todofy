@@ -272,6 +272,42 @@ class PrivateTestSummaryTests(unittest.TestCase):
             ),
         )
 
+    def test_salted_hashes_and_duration_attribution(self):
+        salt_hex = "ab" * 32
+        salt_bytes = bytes.fromhex(salt_hex)
+        salt_file = self.directory / "salt.hex"
+        salt_file.write_text(salt_hex + "\n", encoding="utf-8")
+        ev_alpha = summary_event(CANONICAL + "slow_test", "PASSED", 1)
+        ev_alpha["testSummary"]["totalRunDurationMillis"] = 4500
+        ev_beta = summary_event("@@+local_repository+private//otherpkg:fast_test", "FAILED", 1)
+        ev_beta["testSummary"]["totalRunDuration"] = "1.25s"
+        self.bep.write_bytes(lines(ev_alpha, ev_beta))
+        self.targets.write_text(
+            "@private//synthetic/alpha:slow_test\n@private//otherpkg:fast_test\n",
+            encoding="utf-8",
+        )
+        with (
+            mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.step_summary)}),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            code = summary.main(["--bep", str(self.bep), "--targets", str(self.targets), "--salt-file", str(salt_file)])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        slow_h = summary.label_hash("private//synthetic/alpha:slow_test", salt_bytes)
+        fast_h = summary.label_hash("private//otherpkg:fast_test", salt_bytes)
+        grp_syn = summary.group_hash("synthetic", salt_bytes)
+        grp_oth = summary.group_hash("otherpkg", salt_bytes)
+        self.assertIn(f"PRIVATE_TEST_FAILED {fast_h} attempts=1", text)
+        self.assertIn(
+            f"PRIVATE_TEST_GROUPS {grp_syn}:targets=1:duration_ms=4500:failed=0 "
+            f"{grp_oth}:targets=1:duration_ms=1250:failed=1",
+            text,
+        )
+        self.assertIn(f"PRIVATE_TEST_SLOW {slow_h} duration_ms=4500 status=PASSED", text)
+        self.assertIn(f"PRIVATE_TEST_SLOW {fast_h} duration_ms=1250 status=FAILED", text)
+        self.assertNotIn("synthetic", text)
+        self.assertNotIn("otherpkg", text)
+
 
 if __name__ == "__main__":
     unittest.main()

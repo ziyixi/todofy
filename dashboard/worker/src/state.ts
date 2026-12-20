@@ -806,7 +806,10 @@ export class HomeState extends HomeTick {
     const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     const config = actionsConfig(this.env);
-    return releasesView(result.doc, config?.repository ?? null, now);
+    return releasesView(result.doc, config?.repository ?? null, now, {
+      releaseUnits: this.releaseUnits,
+      privateWorkflows: this.privateWorkflows,
+    });
   }
 
   /**

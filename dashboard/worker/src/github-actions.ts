@@ -666,13 +666,37 @@ export interface ActionsCondition {
 /** Workflows named in the overdue warning's metrics, besides their count (an item holds at most 12 metrics). */
 export const ACTIONS_OVERDUE_NAMED_MAX = 11;
 
+export interface PrivateWorkflowCheck {
+  readonly name: string;
+  readonly overdue_hours: number;
+  readonly finished_at: number | null;
+  readonly disabled: boolean;
+}
+
+function privateOverdueWorkflows(
+  checks: readonly PrivateWorkflowCheck[],
+  now: number,
+): { readonly name: string; readonly hours: number; readonly since: number }[] {
+  const out: { name: string; hours: number; since: number }[] = [];
+  for (const check of checks) {
+    if (check.overdue_hours <= 0 || check.finished_at === null) continue;
+    const due = check.finished_at + check.overdue_hours * HOUR_MS;
+    if (now > due) out.push({ name: check.name, hours: Math.floor((now - check.finished_at) / HOUR_MS), since: due });
+  }
+  return out;
+}
+
 /**
  * The digest's conditions: a workflow whose latest decisive run failed (metrics: the conclusion as 1, the run and the
  * workflow ids), the warning while scheduled workflows are overdue (metrics: how many, and each one's hours since its
  * last start as <name>_hours), and the warning while reads keep failing (metrics: how many, the last HTTP status,
  * whether rate limited).
  */
-export function actionsConditions(doc: ActionsDoc, now: number): ActionsCondition[] {
+export function actionsConditions(
+  doc: ActionsDoc,
+  now: number,
+  privateChecks: readonly PrivateWorkflowCheck[] = [],
+): ActionsCondition[] {
   if (!doc.configured) return [];
   const out: ActionsCondition[] = [];
   for (const { file, code } of ACTIONS_WORKFLOWS) {
@@ -691,7 +715,7 @@ export function actionsConditions(doc: ActionsDoc, now: number): ActionsConditio
       since: iso(workflow.failing_since ?? run.completed_at),
     });
   }
-  const overdue = overdueWorkflows(doc, now);
+  const overdue = [...overdueWorkflows(doc, now), ...privateOverdueWorkflows(privateChecks, now)];
   if (overdue.length > 0) {
     const named = overdue
       .slice(0, ACTIONS_OVERDUE_NAMED_MAX)
@@ -705,13 +729,15 @@ export function actionsConditions(doc: ActionsDoc, now: number): ActionsConditio
     });
   }
   const { disabled, disabled_since: disabledSince } = doc.states;
-  if (disabled.length > 0 && disabledSince !== null) {
+  const privateDisabled = privateChecks.filter((check) => check.disabled).length;
+  const totalDisabled = disabled.length + privateDisabled;
+  if (totalDisabled > 0 && (disabledSince !== null || privateDisabled > 0)) {
     out.push({
       source: 'dashboard',
       code: ACTIONS_DISABLED_CODE,
       severity: 'warning',
-      metrics: { workflows_disabled: disabled.length },
-      since: iso(disabledSince),
+      metrics: { workflows_disabled: totalDisabled },
+      since: iso(disabledSince ?? now),
     });
   }
   if (doc.consecutive_failures >= ACTIONS_UNAVAILABLE_AFTER_FAILURES && doc.unavailable_since !== null) {
@@ -736,11 +762,26 @@ export function actionsConditions(doc: ActionsDoc, now: number): ActionsConditio
  * started recently enough; the disabled warning, when a later listing found every watched workflow enabled; the
  * unavailable warning, when reads no longer fail (or are no longer made).
  */
-export function actionsResolved(doc: ActionsDoc, code: string, now: number): boolean {
+export function actionsResolved(
+  doc: ActionsDoc,
+  code: string,
+  now: number,
+  privateChecks: readonly PrivateWorkflowCheck[] = [],
+): boolean {
   if (code === ACTIONS_UNAVAILABLE_CODE) return doc.consecutive_failures === 0;
-  if (code === ACTIONS_OVERDUE_CODE) return doc.configured && overdueWorkflows(doc, now).length === 0;
+  if (code === ACTIONS_OVERDUE_CODE)
+    return (
+      doc.configured &&
+      overdueWorkflows(doc, now).length === 0 &&
+      privateOverdueWorkflows(privateChecks, now).length === 0
+    );
   if (code === ACTIONS_DISABLED_CODE)
-    return doc.configured && doc.states.checked_at !== null && doc.states.disabled.length === 0;
+    return (
+      doc.configured &&
+      doc.states.checked_at !== null &&
+      doc.states.disabled.length === 0 &&
+      privateChecks.every((check) => !check.disabled)
+    );
   const workflow = ACTIONS_WORKFLOWS.find((entry) => entry.code === code);
   return workflow !== undefined && doc.configured && doc.workflows[workflow.file]?.run?.conclusion === 'success';
 }

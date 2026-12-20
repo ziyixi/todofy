@@ -60,6 +60,16 @@ option (common.wire.v1.formats) = {
   pattern: "https://github[.]com/[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}"
   description: "A GitHub repository's address."
 };
+option (common.wire.v1.formats) = {
+  name: "ReleaseCode"
+  pattern: "[a-z][a-z0-9_]{0,31}"
+  description: "A fixed release action or deferral reason identifier: never free text."
+};
+option (common.wire.v1.formats) = {
+  name: "PrivateWorkflowName"
+  pattern: "[a-z][a-z0-9_-]{0,63}"
+  description: "A declared private workflow's name, or its obfuscated short code when unmapped."
+};
 
 // The releases view. A singleton (AIP-156), built by HomeState on each read.
 message ReleasesView {
@@ -98,6 +108,11 @@ message ReleasesView {
   ];
   // What Deploy releases toward (the ledger's desired.json); null before the ledger has one.
   DesiredState desired = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Health of private repository workflows, unblinded via the private catalogue; omitted when none are recorded.
+  repeated PrivateWorkflowStatus private_workflows = 9 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 16
+  ];
 }
 
 // What Deploy releases toward: the fold of main's green CI runs (tools/deploy-state/desired.py), which Deploy releases
@@ -292,6 +307,31 @@ message UnitRelease {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "CommitSha"
   ];
+  // Why a release was deferred or held (e.g. `quiet_window`, `hold`); absent when not deferred.
+  optional string defer_reason = 11 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "ReleaseCode"
+  ];
+  // When an active manual hold expires; absent without a hold.
+  optional string hold_until = 12 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Duration in seconds of the unit's latest recorded converge action; absent when not recorded.
+  optional int32 last_duration_seconds = 13 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The unit's latest recorded converge action (`released`, `skipped`, `deferred`, `held`); absent when not recorded.
+  optional string last_action = 14 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "ReleaseCode"
+  ];
+  // The fixed reason for the unit's latest recorded converge action; absent when not recorded.
+  optional string last_reason = 15 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "ReleaseCode"
+  ];
 
   // What a unit releases.
   enum Kind {
@@ -412,6 +452,48 @@ message SwitchState {
   ];
   // A key the file declares by its digest: the ledger keeps a SHA-256, never the value.
   bool digest_only = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One private repository workflow's health, unblinded from the ledger's salted digests via the private catalogue.
+message PrivateWorkflowStatus {
+  // The workflow's declared name, or its obfuscated short code when unmapped.
+  string workflow = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PrivateWorkflowName"
+  ];
+  // How the workflow stands.
+  State state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The latest recorded conclusion; null before a run is recorded.
+  RunConclusion conclusion = 3 [(google.api.field_behavior) = REQUIRED];
+  // When that run ended; null before one is recorded.
+  optional string finished_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Hours allowed between scheduled runs before the workflow counts as overdue; 0 for unscheduled workflows.
+  int32 overdue_hours = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+
+  // How a private workflow stands.
+  enum State {
+    // Never sent.
+    STATE_UNSPECIFIED = 0;
+    // Latest recorded run succeeded and is within schedule.
+    STATE_OK = 1;
+    // Latest recorded run failed, timed out or failed to start.
+    STATE_FAILED = 2;
+    // No run recorded within its overdue_hours window.
+    STATE_OVERDUE = 3;
+    // Reported disabled.
+    STATE_DISABLED = 4;
+    // No run recorded yet.
+    STATE_UNKNOWN = 5;
+  }
 }
 
 // How a GitHub Actions run or job ended.

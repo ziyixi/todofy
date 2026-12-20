@@ -53,7 +53,14 @@ export const LEDGER_VARIABLES_MAX = 64;
 
 const SHA = /^[0-9a-f]{40}$/;
 const UNIT = /^[a-z][a-z0-9-]{0,39}$/;
+const OPAQUE_ID = /^[0-9a-f]{16}$/;
+const PRIVATE_HOLD_UNIT = /^private:([0-9a-f]{16})$/;
+const RELEASE_CODE = /^[a-z][a-z0-9_]{0,31}$/;
+const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const PRIVATE_ACTIONS = new Set(['released', 'skipped', 'deferred', 'held']);
+const PRIVATE_ITEMS_MAX = 16;
+const PRIVATE_DURATION_MAX = 86_400;
 /** A declared switch value kept as it is: a word, a number or an instant. */
 export const VARIABLE_VALUE = /^[A-Za-z0-9_.:,=+-]{1,80}$/;
 /** The run id of a GitHub Actions run or job link; the link itself is never kept. */
@@ -92,12 +99,33 @@ export interface LedgerChecks {
 
 export type ReceiptState = 'in_progress' | 'failed' | 'other';
 
+export type PrivateUnitAction = 'released' | 'skipped' | 'deferred' | 'held';
+
+export interface LedgerPrivateUnit {
+  readonly source: string | null;
+  readonly desired: string | null;
+  readonly verified_at: number | null;
+  readonly run_id: string | null;
+  readonly action: PrivateUnitAction;
+  readonly reason: string;
+  readonly duration_s: number | null;
+  readonly hold_until: number | null;
+}
+
+export interface LedgerPrivateWorkflow {
+  readonly conclusion: Conclusion | null;
+  readonly at: number | null;
+  readonly disabled: boolean;
+}
+
 export interface LedgerUnit {
   readonly kind: 'worker' | 'vps' | 'website' | 'private' | 'unknown';
   readonly source: string | null;
   readonly verified_at: number | null;
   readonly run_id: string | null;
   readonly unverified: { readonly source: string; readonly state: ReceiptState; readonly at: number | null } | null;
+  readonly private_units?: Readonly<Record<string, LedgerPrivateUnit>>;
+  readonly private_workflows?: Readonly<Record<string, LedgerPrivateWorkflow>>;
 }
 
 export interface LedgerVariable {
@@ -129,6 +157,8 @@ export interface LedgerDesired {
   readonly source: string | null;
   readonly run_id: string | null;
   readonly units: Readonly<Record<string, LedgerDesiredUnit>>;
+  /** Opaque per-private-app holds from config/deploy.toml (`private:<16hex>` → expiry epoch ms). */
+  readonly private_holds?: Readonly<Record<string, number>>;
 }
 
 export interface LedgerFileDoc {
@@ -241,6 +271,20 @@ export function parseChecks(value: unknown): LedgerChecks | null {
   };
 }
 
+function parsePrivateHolds(raw: unknown): Record<string, number> {
+  const privateHolds: Record<string, number> = {};
+  if (!Array.isArray(raw)) return privateHolds;
+  for (const item of raw as unknown[]) {
+    const row = record(item);
+    const match = typeof row?.unit === 'string' ? PRIVATE_HOLD_UNIT.exec(row.unit) : null;
+    const until = parseTimestamp(row?.until);
+    if (match?.[1] !== undefined && until !== null && Object.keys(privateHolds).length < PRIVATE_ITEMS_MAX) {
+      privateHolds[match[1]] = until;
+    }
+  }
+  return privateHolds;
+}
+
 /** desired.json as kept (tools/deploy-state/desired.py `record`); null when it is not one. */
 export function parseDesired(value: unknown): LedgerDesired | null {
   const doc = record(value);
@@ -262,12 +306,68 @@ export function parseDesired(value: unknown): LedgerDesired | null {
       ...(after === null ? {} : { after }),
     };
   }
-  return { controller: doc.controller === 'on', source: sha(green?.source), run_id: runIdOf(green?.run), units };
+  const privateHolds = parsePrivateHolds(doc.holds);
+  return {
+    controller: doc.controller === 'on',
+    source: sha(green?.source),
+    run_id: runIdOf(green?.run),
+    units,
+    ...(Object.keys(privateHolds).length === 0 ? {} : { private_holds: privateHolds }),
+  };
 }
 
 const KINDS = new Set(['worker', 'vps', 'website', 'private']);
 const IN_PROGRESS = new Set(['pending', 'queued', 'in_progress']);
 const FAILED = new Set(['failure', 'error']);
+
+function parsePrivateUnits(raw: unknown): Record<string, LedgerPrivateUnit> | undefined {
+  const map = record(raw);
+  if (map === null) return undefined;
+  const kept: Record<string, LedgerPrivateUnit> = {};
+  for (const key of Object.keys(map).sort()) {
+    if (!OPAQUE_ID.test(key) || Object.keys(kept).length >= PRIVATE_ITEMS_MAX) continue;
+    const row = record(map[key]);
+    if (row === null) continue;
+    const action = typeof row.action === 'string' && PRIVATE_ACTIONS.has(row.action) ? row.action : null;
+    const reason = typeof row.reason === 'string' && RELEASE_CODE.test(row.reason) ? row.reason : null;
+    if (action === null || reason === null) continue;
+    const duration =
+      typeof row.duration_s === 'number' &&
+      Number.isInteger(row.duration_s) &&
+      row.duration_s >= 0 &&
+      row.duration_s <= PRIVATE_DURATION_MAX
+        ? row.duration_s
+        : null;
+    kept[key] = {
+      source: sha(row.source),
+      desired: sha(row.desired),
+      verified_at: parseTimestamp(row.verified_at),
+      run_id: typeof row.run_id === 'string' && RUN_ID.test(row.run_id) ? row.run_id : null,
+      action: action as PrivateUnitAction,
+      reason,
+      duration_s: duration,
+      hold_until: parseTimestamp(row.hold_until),
+    };
+  }
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+function parsePrivateWorkflows(raw: unknown): Record<string, LedgerPrivateWorkflow> | undefined {
+  const map = record(raw);
+  if (map === null) return undefined;
+  const kept: Record<string, LedgerPrivateWorkflow> = {};
+  for (const key of Object.keys(map).sort()) {
+    if (!OPAQUE_ID.test(key) || Object.keys(kept).length >= PRIVATE_ITEMS_MAX) continue;
+    const row = record(map[key]);
+    if (row === null) continue;
+    kept[key] = {
+      conclusion: row.conclusion === null || row.conclusion === undefined ? null : conclusion(row.conclusion),
+      at: parseTimestamp(row.at),
+      disabled: row.disabled === true,
+    };
+  }
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
 
 /** A unit's record (tools/deploy-state state.py `release`), or null. */
 function unit(value: unknown): LedgerUnit | null {
@@ -277,8 +377,11 @@ function unit(value: unknown): LedgerUnit | null {
   const pendingSource = sha(pending?.source);
   const state = typeof pending?.state === 'string' ? pending.state : '';
   const source = sha(row.source);
+  const kind = typeof row.kind === 'string' && KINDS.has(row.kind) ? (row.kind as LedgerUnit['kind']) : 'unknown';
+  const privateUnits = kind === 'private' ? parsePrivateUnits(row.private_units) : undefined;
+  const privateWorkflows = kind === 'private' ? parsePrivateWorkflows(row.private_workflows) : undefined;
   return {
-    kind: typeof row.kind === 'string' && KINDS.has(row.kind) ? (row.kind as LedgerUnit['kind']) : 'unknown',
+    kind,
     source,
     verified_at: source === null ? null : parseTimestamp(row.verified_at),
     run_id: source === null ? null : runIdOf(row.run),
@@ -290,6 +393,8 @@ function unit(value: unknown): LedgerUnit | null {
             state: IN_PROGRESS.has(state) ? 'in_progress' : FAILED.has(state) ? 'failed' : 'other',
             at: parseTimestamp(pending?.created_at),
           },
+    ...(privateUnits === undefined ? {} : { private_units: privateUnits }),
+    ...(privateWorkflows === undefined ? {} : { private_workflows: privateWorkflows }),
   };
 }
 

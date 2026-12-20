@@ -524,4 +524,105 @@ describe('the view', () => {
     expect(ledgerStatus(ledger(), NOW + LEDGER_STALE_MS + MIN)).toBe('unavailable');
     expect(releasesView({ ...NO_LEDGER }, null, NOW).ledger.status).toBe('not_configured');
   });
+
+  it('unblinds salted private sub-units, opaque holds and private workflows via the private catalogue', () => {
+    const idAlpha = '0123456789abcdef';
+    const idBeta = 'fedcba9876543210';
+    const idGamma = '1122334455667788';
+    const wfId = 'abcdef0123456789';
+    const parsedReleases = parseReleases({
+      format: 'deploy-state-v1',
+      units: {
+        links: RELEASES.units.links,
+        private: {
+          kind: 'private',
+          source: sha(1),
+          verified_at: '2026-12-15T11:30:00Z',
+          private_units: {
+            [idAlpha]: {
+              source: sha(3),
+              desired: sha(1),
+              verified_at: '2026-12-14T09:00:00Z',
+              run_id: '4100',
+              action: 'deferred',
+              reason: 'quiet_window',
+              duration_s: 0,
+            },
+            [idBeta]: {
+              source: sha(1),
+              desired: sha(1),
+              verified_at: '2026-12-15T11:25:00Z',
+              run_id: '4101',
+              action: 'released',
+              reason: 'changed',
+              duration_s: 34,
+            },
+            [idGamma]: {
+              source: sha(3),
+              desired: sha(1),
+              verified_at: '2026-12-14T08:00:00Z',
+              run_id: '4090',
+              action: 'skipped',
+              reason: 'unchanged',
+              duration_s: 0,
+            },
+          },
+          private_workflows: {
+            [wfId]: { conclusion: 'success', at: '2026-12-10T00:00:00Z' },
+          },
+        },
+      },
+    });
+    const parsedDesired = parseDesired({
+      ...DESIRED,
+      holds: [{ unit: `private:${idGamma}`, until: '2026-12-18T00:00:00Z', why: 'maintenance window' }],
+    });
+    const view = releasesView(
+      ledger({ units: parsedReleases, desired: parsedDesired }),
+      'example-owner/example-repo',
+      NOW,
+      {
+        releaseUnits: [
+          { id: idAlpha, entry: 'demo-alpha' },
+          { id: idBeta, entry: 'demo-beta' },
+        ],
+        privateWorkflows: [{ id: wfId, name: 'private_demo_cleanup', overdue_hours: 24 }],
+      },
+    );
+    expect(view.units.find((row) => row.unit === 'private')).toBeUndefined();
+    expect(view.units.find((row) => row.unit === 'demo-alpha')).toMatchObject({
+      kind: 'private',
+      state: 'in_sync',
+      source: sha(3),
+      desired: sha(1),
+      defer_reason: 'quiet_window',
+      last_action: 'deferred',
+      last_reason: 'quiet_window',
+    });
+    expect(view.units.find((row) => row.unit === 'demo-beta')).toMatchObject({
+      kind: 'private',
+      state: 'in_sync',
+      source: sha(1),
+      last_duration_seconds: 34,
+      last_action: 'released',
+      last_reason: 'changed',
+    });
+    // Unmapped opaque unit falls back to stable 8-hex short code and honors the active config/deploy.toml hold.
+    expect(view.units.find((row) => row.unit === `private-${idGamma.slice(0, 8)}`)).toMatchObject({
+      kind: 'private',
+      state: 'in_sync',
+      defer_reason: 'hold',
+      hold_until: '2026-12-18T00:00:00.000Z',
+      last_action: 'held',
+    });
+    expect(view.private_workflows).toEqual([
+      {
+        workflow: 'private_demo_cleanup',
+        state: 'overdue',
+        conclusion: 'success',
+        finished_at: '2026-12-10T00:00:00.000Z',
+        overdue_hours: 24,
+      },
+    ]);
+  });
 });
