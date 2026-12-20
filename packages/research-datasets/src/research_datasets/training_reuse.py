@@ -386,7 +386,12 @@ def _hash_frame_rows(frame: pd.DataFrame) -> str:
             elif isinstance(val, (date, pd.Timestamp)):
                 parts.append(val.isoformat())
             elif isinstance(val, np.ndarray):
-                parts.append(hashlib.sha256(_canonical_float32_bytes(val)).hexdigest()[:16])
+                if val.dtype.kind in {"f", "i", "u"}:
+                    parts.append(hashlib.sha256(_canonical_float32_bytes(val)).hexdigest()[:16])
+                else:
+                    parts.append(val.tolist())
+            elif isinstance(val, (bytes, bytearray, memoryview)):
+                parts.append(hashlib.sha256(bytes(val)).hexdigest()[:16])
             elif isinstance(val, (list, tuple)):
                 parts.append(val)
             elif isinstance(val, np.generic):

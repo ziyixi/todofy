@@ -484,6 +484,19 @@ class TestTrainingBundleReuse(unittest.TestCase):
             self.assertEqual(corrupt_stats["reused_x_rows"], 0)
             self.assertGreater(m2_corrupt["n_rows"], 0)
 
+    def test_hash_frame_rows_handles_string_ndarrays_and_binary_blobs(self) -> None:
+        from research_datasets.training_reuse import _hash_frame_rows
+
+        df_a = pd.DataFrame(
+            {
+                "asset_ids": [np.array(["a-1", "a-2"], dtype=object), np.array(["a-3"], dtype=str)],
+                "vec": [np.array([1.0, 2.0], dtype=np.float32), np.array([3.0, np.nan], dtype=np.float32)],
+                "blob": [b"\x01\x02\x03", b"\x04\x05"],
+            }
+        )
+        df_b = df_a.iloc[::-1].reset_index(drop=True)
+        self.assertEqual(_hash_frame_rows(df_a), _hash_frame_rows(df_b))
+
 
 if __name__ == "__main__":
     unittest.main()
