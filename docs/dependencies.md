@@ -5,7 +5,7 @@ imports those locks for builds and tests. Third-party source is downloaded with 
 
 | Ecosystem | Version declaration | Lock |
 | --- | --- | --- |
-| Node | Root pnpm catalog, Node 26.15.0 (`MODULE.bazel`, mirrored in `.node-version` for Actions), pnpm 11.29.1 | `pnpm-lock.yaml` |
+| Node | Root pnpm catalog, Node 26.15.1 (`MODULE.bazel`, mirrored in `.node-version` for Actions), pnpm 11.29.1 | `pnpm-lock.yaml` |
 | Python | Root uv workspace/constraints, Python 3.14.11 | `uv.lock` |
 | Go | Root `go.mod`, Go 1.27.5 in `MODULE.bazel` | Root `go.sum` |
 | Bazel and rules | `.bazelversion`, `MODULE.bazel` | `MODULE.bazel.lock` |
