@@ -3,15 +3,11 @@
     "conclusion": "success",
     "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-20T04:58:45Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/50582062363",
-    "source": "8b34cbefa5ccdf87bf3b01b16ea039b863e76ebe"
-  },
-  "ci_pending": {
+    "finished_at": "2026-12-20T05:08:47Z",
     "run": "https://github.com/ziyixi/todofy/actions/runs/50582829041",
-    "source": "c9a8a170a0b0bf8e258d9ea22db1ad507a414ab2",
-    "started_at": "2026-12-20T04:50:53Z"
+    "source": "c9a8a170a0b0bf8e258d9ea22db1ad507a414ab2"
   },
+  "ci_pending": null,
   "format": "deploy-state-v1",
   "infra_apply": {
     "conclusion": "success",
@@ -20,13 +16,7 @@
     "run": "https://github.com/ziyixi/todofy/actions/runs/49485232696",
     "source": "e15c393c58a913ae05403a4d0c0f0409a7848f9a"
   },
-  "infra_auto_apply": {
-    "conclusion": "success",
-    "event": "workflow_run",
-    "finished_at": "2026-12-20T01:45:57Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/50566637269",
-    "source": "dbfcefe938f21f155f0c2124767a55780440728c"
-  },
+  "infra_auto_apply": null,
   "reconcile": {
     "comparison": "success",
     "conclusion": "success",
