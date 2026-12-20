@@ -8,8 +8,8 @@
     },
     "dashboard": {
       "desired": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
-      "observed": "5385a59bb6591b443b9392c05bed18061275b40a",
-      "state": "due"
+      "observed": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
+      "state": "converged"
     },
     "fleet": {
       "desired": "5385a59bb6591b443b9392c05bed18061275b40a",
@@ -48,8 +48,8 @@
     },
     "personal-mcp": {
       "desired": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
-      "observed": "5385a59bb6591b443b9392c05bed18061275b40a",
-      "state": "due"
+      "observed": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
+      "state": "converged"
     },
     "platform": {
       "desired": "3700d43dcf47640c1606ad814fc5b6f5aeda9e47",
@@ -88,8 +88,8 @@
     },
     "ui": {
       "desired": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
-      "observed": "0935a1549903b7d733005e1bf732193f4d08ea76",
-      "state": "due"
+      "observed": "c44b9140a4c983948b16459cefb14b4c025bb8a2",
+      "state": "converged"
     },
     "watch": {
       "desired": "5385a59bb6591b443b9392c05bed18061275b40a",
@@ -117,7 +117,7 @@
     "tree": "2129263a2933222796d6f3e941473d4a6352e40a"
   },
   "holds": [],
-  "run": 50597057344,
+  "run": 50597275394,
   "units": {
     "codex-gateway": {
       "images": {
