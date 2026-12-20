@@ -108,6 +108,12 @@
       "kind": "private",
       "run": "https://github.com/ziyixi/todofy/actions/runs/50582045628",
       "source": "df5a9104f5bdb84d6c8b8eaa8844c1318ca482d5",
+      "unverified": {
+        "created_at": "2026-12-20T04:56:14Z",
+        "run_id": 50583274960,
+        "source": "df5a9104f5bdb84d6c8b8eaa8844c1318ca482d5",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-20T04:54:00Z"
     },
     "recall": {
