@@ -22,14 +22,14 @@
       }
     },
     "runtime": {
-      "issued_at": "2026-12-20T04:27:44Z",
-      "mac": "de599f3cf999e81ded8099b3bfb3fe42b84ebad1a4d9d045971a3117734b9a7d",
-      "release_id": "9c17e13f-18dd-4750-8843-5992bfee43b0",
-      "run": "50580779990",
-      "source_sha": "608bc4801f6e645ad41e9363b248d0eace8b8041",
+      "issued_at": "2026-12-20T04:43:23Z",
+      "mac": "0a31ab0ca6c07752e4b9d09f6b97ee6710e1b75ae006357d66975cfa443e7c5e",
+      "release_id": "9b4542eb-a1f2-4b95-a95a-099b86eb4be9",
+      "run": "50582045843",
+      "source_sha": "df5a9104f5bdb84d6c8b8eaa8844c1318ca482d5",
       "targets": {
-        "newsletter": "sha256:c62582c456f6ee0d754cb3ce175030177db10f35ba1ccbb496e08ac6196aea90",
-        "platform-runtime": "sha256:02c8ac8cbf139d64dfaac6d9b88be4c6ce10968e00a67ad64e2e839aaef3f13c"
+        "newsletter": "sha256:f91b308d0dd4a0d33165dee02893981087039a2bce3c84f3c11c043a5ea9e1ff",
+        "platform-runtime": "sha256:b335d051483e4ed008531a9dadc8702547cdba3bc73de27a10355ec6daf21381"
       }
     }
   }
