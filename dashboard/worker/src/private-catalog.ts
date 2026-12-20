@@ -89,6 +89,8 @@ export interface PrivateCatalog {
   readonly release_units?: readonly PrivateReleaseUnit[];
   /** Salted 16-hex private workflow IDs mapped to declared names and overdue bounds. */
   readonly workflows?: readonly PrivateWorkflowDef[];
+  /** Salted 64-hex endpoint digests keyed by canonical `https://<host>/healthz` URL for reconcile verification. */
+  readonly endpoint_keys?: Readonly<Record<string, string>>;
 }
 
 /** A registration entry's app directory in the parent's tree. */
@@ -248,6 +250,7 @@ function checkFixSplits(splits: unknown, roots: ReadonlySet<unknown>): void {
 
 /** A 16-hex salted HMAC identifier carried in public deploy-state. */
 const OPAQUE_ID = /^[0-9a-f]{16}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
 const WORKFLOW_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** Salted private release units: each opaque id maps uniquely to one entry of the registration. */
@@ -285,6 +288,21 @@ function checkWorkflows(workflows: unknown): void {
     names.push(row.name);
   }
   requireCatalog(new Set(ids).size === ids.length && new Set(names).size === names.length);
+}
+
+/** Salted 64-hex endpoint digests keyed by canonical owner `/healthz` URL. */
+function checkEndpointKeys(keys: unknown): void {
+  requireCatalog(record(keys));
+  const entries = Object.entries(keys);
+  requireCatalog(entries.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  for (const [url, digest] of entries) {
+    requireCatalog(
+      /^https:\/\/[a-z0-9.-]+\/healthz$/.test(url) &&
+        ownerHost(new URL(url).hostname) &&
+        typeof digest === 'string' &&
+        HEX64.test(digest),
+    );
+  }
 }
 
 /** The registration's Workers and resources: each of one of its entries, none of them a public one. */
@@ -404,7 +422,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     fields(
       value,
       ['registry', 'desired'],
-      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'release_units', 'workflows'],
+      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'release_units', 'workflows', 'endpoint_keys'],
     );
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
@@ -434,6 +452,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       );
     if (value.release_units !== undefined) checkReleaseUnits(value.release_units, entryIds);
     if (value.workflows !== undefined) checkWorkflows(value.workflows);
+    if (value.endpoint_keys !== undefined) checkEndpointKeys(value.endpoint_keys);
     checkRows(registration.workers, registration.resources, entryIds);
     checkDesired(
       value.desired,

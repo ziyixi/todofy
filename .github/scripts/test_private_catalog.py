@@ -160,8 +160,20 @@ class PrivateCatalogue(unittest.TestCase):
             self.assertFalse(output.exists())
 
     def test_salted_obfuscation_maps_join_the_catalogue_when_present(self):
+        import hashlib
+        import hmac
+
+        health_url = "https://synthetic-private.example.invalid/healthz"
         catalogue = {
-            "registry": {"entries": [{"id": "synthetic", "status": {"type": "link_only"}}]},
+            "registry": {
+                "entries": [
+                    {
+                        "id": "synthetic",
+                        "status": {"type": "public_http", "enabled": True, "url": health_url + "/ops"},
+                    },
+                    {"id": "synthetic-link", "status": {"type": "link_only"}},
+                ]
+            },
             "desired": {},
         }
         script = (
@@ -177,10 +189,16 @@ class PrivateCatalogue(unittest.TestCase):
             "{'id': 'fedcba9876543210', 'entry': 'unregistered'}], "
             "'workflows': [{'id': 'abcdef0123456789', 'name': 'private_demo', 'overdue_hours': 24}]}))\n"
         )
+        salt_hex = "ab" * 32
+        expected_key = hmac.new(
+            bytes.fromhex(salt_hex),
+            f"endpoint:{health_url}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, script)
             (root / "private/ci/obfuscation.py").write_text(obfuscation, encoding="utf-8")
-            (root / "private/ci/obfuscation_salt.hex").write_text("ab" * 32 + "\n", encoding="utf-8")
+            (root / "private/ci/obfuscation_salt.hex").write_text(salt_hex + "\n", encoding="utf-8")
             output = Path(directory) / "catalogue.json"
             with self.pinned(root):
                 private_catalog.generate(root, output)
@@ -190,6 +208,7 @@ class PrivateCatalogue(unittest.TestCase):
                 written["workflows"],
                 [{"id": "abcdef0123456789", "name": "private_demo", "overdue_hours": 24}],
             )
+            self.assertEqual(written["endpoint_keys"], {health_url: expected_key})
 
     def test_a_mismatched_private_checkout_is_refused_before_the_entry_runs(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -363,11 +363,12 @@ describe('optional private registration', () => {
     ]);
   });
 
-  it('validates optional salted release_units and workflows mappings', () => {
+  it('validates optional salted release_units, workflows and endpoint_keys mappings', () => {
     const valid = JSON.stringify({
       ...fixture,
       release_units: [{ id: '0123456789abcdef', entry: 'demo-one' }],
       workflows: [{ id: 'abcdef0123456789', name: 'private_demo_cleanup', overdue_hours: 216 }],
+      endpoint_keys: { 'https://demo-one.ziyixi.science/healthz': 'a'.repeat(64) },
     });
     const catalog = homeCatalog(valid);
     expect(catalog.releaseUnits).toEqual([{ id: '0123456789abcdef', entry: 'demo-one' }]);
@@ -386,6 +387,9 @@ describe('optional private registration', () => {
       { workflows: [{ id: 'bad', name: 'private_demo', overdue_hours: 1 }] },
       { workflows: [{ id: 'abcdef0123456789', name: 'Bad Name', overdue_hours: 1 }] },
       { workflows: [{ id: 'abcdef0123456789', name: 'private_demo', overdue_hours: -1 }] },
+      { endpoint_keys: { 'https://demo-one.ziyixi.science/healthz': 'not-hex64' } },
+      { endpoint_keys: { 'https://other.example.com/healthz': 'a'.repeat(64) } },
+      { endpoint_keys: { 'https://demo-one.ziyixi.science/other': 'a'.repeat(64) } },
     ]) {
       expect(() => parsePrivateCatalog(JSON.stringify({ ...fixture, ...bad }))).toThrow(PRIVATE_CATALOG_ERROR);
     }
