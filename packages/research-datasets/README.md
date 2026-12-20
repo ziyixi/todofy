@@ -133,6 +133,19 @@ cache and part keys (`_sec_clock` joins each group's operator hash), so nothing 
 `clocks.sec_public_instants(accepted, filing_dates=None)` is the vectorized public instant; any other value is
 `RECIPE_INVALID_SEC_CLOCK`.
 
+### Content-addressed training shard reuse
+
+`build_server_training_bundle(..., prior_bundle=..., reuse_index_out=..., reuse_tail_sessions=120)` optionally accelerates
+consecutive server training-bundle builds without changing `bundle.json` keys or any shard byte semantics:
+
+- **Whole-bundle exact reuse**: when every static recipe, operator-hash, calendar, universe, mask, and non-training data-file
+  fingerprint matches `prior_bundle["reuse_index"]["whole_bundle_fingerprint"]`, all verified local shards are copied verbatim.
+- **Temporal prefix reuse**: when historical causal inputs (anchors, asset metadata, prices, macro, fundamentals, events, and
+  direct feature families) match up through a verified historical `signal_session` checkpoint at least `reuse_tail_sessions`
+  before the prior cutoff, only the unverified tail (`signal_session > cutoff`) is materialized and merged with verified prior
+  rows in bounded-memory 2-way streaming chunks, producing output bit-for-bit identical to a cold rebuild. Any historical
+  mutation, recipe/operator change, schema expansion, or corrupted prior shard falls back cleanly to a cold rebuild.
+
 ### 2.11.1 Server-cached prospective tail & strict bundle reuse
 
 `build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final

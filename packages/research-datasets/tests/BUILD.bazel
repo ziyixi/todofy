@@ -487,6 +487,28 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_training_reuse",
+    size = "medium",
+    srcs = [
+        "test_extra_features.py",
+        "test_sdk.py",
+        "test_sdk_v26.py",
+        "test_sdk_v27.py",
+        "test_stores_and_materialize.py",
+        "test_training_reuse.py",
+    ],
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_training_reuse"],
+    deps = [
+        "//packages/research-datasets/src/research_datasets:library",
+        "@python_deps//numpy",
+        "@python_deps//pandas",
+        "@python_deps//pyarrow",
+        "@python_deps//pyyaml",
+    ],
+)
+
 test_suite(
     name = "tests",
     tests = [
@@ -516,6 +538,7 @@ test_suite(
         ":test_sec_clock",
         ":test_sec_events",
         ":test_stores_and_materialize",
+        ":test_training_reuse",
         ":test_valuation",
     ],
 )
