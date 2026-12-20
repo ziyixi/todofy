@@ -177,6 +177,7 @@ class Releases(unittest.TestCase):
         """Lane runs on main (id, status, conclusion, jobs), newest last, as GitHub lists them newest first."""
         path = f"{BASE}/actions/workflows/private-deploy.yml/runs?branch=main&per_page={state.LANE_PAGE}"
         answers: dict[str, object] = {
+            **deployments("", [], "private"),
             path: {
                 "workflow_runs": [
                     {
@@ -190,7 +191,7 @@ class Releases(unittest.TestCase):
                     }
                     for identifier, status, conclusion, _ in reversed(runs)
                 ]
-            }
+            },
         }
         for identifier, _, _, jobs in runs:
             answers[f"{BASE}/actions/runs/{identifier}/jobs?filter=latest&per_page=100"] = {
@@ -248,6 +249,73 @@ class Releases(unittest.TestCase):
             {"kind": "private", "source": A, "verified_at": "2026-12-14T11:00:00Z"},
         )
         self.assertEqual((found["unverified"]["state"], found["unverified"]["run_id"]), ("failure", 56))
+
+    def test_private_release_carries_validated_opaque_units_and_workflows(self):
+        settled = [("Private lane source " + B, "success"), ("Private lane settled", "success")]
+        unit_a, unit_b, wf_a = "0123456789abcdef", "fedcba9876543210", "abcdef0123456789"
+        record = {
+            "id": 9,
+            "sha": B,
+            "payload": {
+                "units": {
+                    unit_a: {
+                        "source": A,
+                        "desired": B,
+                        "verified_at": "2026-12-14T09:00:00Z",
+                        "run_id": "410",
+                        "action": "deferred",
+                        "reason": "quiet_window",
+                        "duration_s": 0,
+                        "extra_leaked_text": "never kept",
+                    },
+                    unit_b: {
+                        "source": B,
+                        "desired": B,
+                        "verified_at": "2026-12-14T11:25:00Z",
+                        "run_id": "411",
+                        "action": "released",
+                        "reason": "changed",
+                        "duration_s": 18,
+                    },
+                    "not-a-hex-key": {"source": B, "action": "released", "reason": "changed"},
+                    "1111111111111111": {"source": B, "action": "released", "reason": "FREE TEXT!"},
+                },
+                "workflows": {
+                    wf_a: {"conclusion": "success", "at": "2026-12-14T08:00:00Z", "title": "dropped"},
+                    "bad-wf-key": {"conclusion": "failure", "at": "2026-12-14T08:00:00Z"},
+                },
+            },
+        }
+        api = FakeApi(
+            self.lane([(31, "completed", "success", settled)])
+            | deployments("", [record], "private")
+            | statuses(9, ["success"])
+        )
+        found = state.private_release(api, REPO)
+        self.assertEqual(
+            found["private_units"],
+            {
+                unit_a: {
+                    "source": A,
+                    "desired": B,
+                    "verified_at": "2026-12-14T09:00:00Z",
+                    "run_id": "410",
+                    "action": "deferred",
+                    "reason": "quiet_window",
+                    "duration_s": 0,
+                },
+                unit_b: {
+                    "source": B,
+                    "desired": B,
+                    "verified_at": "2026-12-14T11:25:00Z",
+                    "run_id": "411",
+                    "action": "released",
+                    "reason": "changed",
+                    "duration_s": 18,
+                },
+            },
+        )
+        self.assertEqual(found["private_workflows"], {wf_a: {"conclusion": "success", "at": "2026-12-14T08:00:00Z"}})
 
     def test_units_are_the_manifests_release_units_and_the_vps_receipts(self):
         with tempfile.TemporaryDirectory() as directory:

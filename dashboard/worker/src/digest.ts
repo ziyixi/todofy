@@ -23,7 +23,7 @@ import {
   type CapabilityReport,
   type CapabilityWatch,
 } from './capability-report.ts';
-import { actionsConditions, type ActionsDoc } from './github-actions.ts';
+import { actionsConditions, type ActionsDoc, type PrivateWorkflowCheck } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
 import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
@@ -86,6 +86,8 @@ export interface DigestInput {
   readonly backup?: BackupFacts | null;
   /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
   readonly actions?: ActionsDoc;
+  /** Unblinded private repository workflows from the release ledger; absent without a private catalogue. */
+  readonly privateWorkflows?: readonly PrivateWorkflowCheck[];
   /**
    * The usage history's judgements (usage-history.ts), computed today: yesterday's anomalies and the forecasts; null
    * (or absent) when none was computed today.
@@ -185,7 +187,7 @@ function homeCandidates(input: DigestInput, out: Candidate[]): void {
 
   // A workflow on main whose latest decisive run failed, scheduled ones that stopped running, and reads of them that keep
   // failing (warnings).
-  if (input.actions !== undefined) out.push(...actionsConditions(input.actions, now));
+  if (input.actions !== undefined) out.push(...actionsConditions(input.actions, now, input.privateWorkflows));
 
   if (input.desired.level === 'shed') {
     out.push({

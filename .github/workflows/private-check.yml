@@ -438,7 +438,7 @@ jobs:
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
             if [ "$status" != 0 ]; then failed "$status"; else retried; fi
-            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
+            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-targets.txt" --salt-file private/ci/obfuscation_salt.hex || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
             rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_TEST_SECONDS=$(($(date +%s) - t1))"
             exit "$status"
@@ -661,7 +661,7 @@ jobs:
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-shard-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
             if [ "$status" != 0 ]; then failed "$status"; else retried; fi
-            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-shard-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
+            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-shard-targets.txt" --salt-file private/ci/obfuscation_salt.hex || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
             rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_SHARD_${SHARD_INDEX}_TEST_SECONDS=$(($(date +%s) - t1))"
             exit "$status"

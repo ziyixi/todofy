@@ -952,4 +952,25 @@ describe('the stored document', () => {
     const doc = { ...NO_ACTIONS, configured: true, consecutive_failures: 3 };
     expect(storedActions(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
   });
+
+  it('merges unblinded private workflow overdue and disabled status into Actions conditions', () => {
+    const doc = {
+      ...NO_ACTIONS,
+      configured: true,
+      states: { checked_at: NOW, disabled: [], disabled_since: null },
+    };
+    const checks = [{ name: 'private_demo_cleanup', overdue_hours: 24, finished_at: NOW - 30 * HOUR, disabled: true }];
+    const items = actionsConditions(doc, NOW, checks);
+    expect(items.find((item) => item.code === ACTIONS_OVERDUE_CODE)).toMatchObject({
+      metrics: { workflows_overdue: 1, private_demo_cleanup_hours: 30 },
+    });
+    expect(items.find((item) => item.code === ACTIONS_DISABLED_CODE)).toMatchObject({
+      metrics: { workflows_disabled: 1 },
+    });
+    expect(actionsResolved(doc, ACTIONS_OVERDUE_CODE, NOW, checks)).toBe(false);
+    expect(actionsResolved(doc, ACTIONS_DISABLED_CODE, NOW, checks)).toBe(false);
+    const healthy = [{ name: 'private_demo_cleanup', overdue_hours: 24, finished_at: NOW - HOUR, disabled: false }];
+    expect(actionsResolved(doc, ACTIONS_OVERDUE_CODE, NOW, healthy)).toBe(true);
+    expect(actionsResolved(doc, ACTIONS_DISABLED_CODE, NOW, healthy)).toBe(true);
+  });
 });

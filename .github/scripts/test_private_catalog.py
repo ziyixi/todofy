@@ -159,6 +159,38 @@ class PrivateCatalogue(unittest.TestCase):
                 private_catalog.generate(root, output)
             self.assertFalse(output.exists())
 
+    def test_salted_obfuscation_maps_join_the_catalogue_when_present(self):
+        catalogue = {
+            "registry": {"entries": [{"id": "synthetic", "status": {"type": "link_only"}}]},
+            "desired": {},
+        }
+        script = (
+            "import json, os, sys\n"
+            "fd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
+            f"with os.fdopen(fd, 'w') as handle: json.dump({catalogue!r}, handle)\n"
+        )
+        obfuscation = (
+            "import json, sys\n"
+            "assert sys.argv[1] == 'catalog' and sys.argv[2] == '--parent'\n"
+            "print(json.dumps({'release_units': ["
+            "{'id': '0123456789abcdef', 'entry': 'synthetic'}, "
+            "{'id': 'fedcba9876543210', 'entry': 'unregistered'}], "
+            "'workflows': [{'id': 'abcdef0123456789', 'name': 'private_demo', 'overdue_hours': 24}]}))\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.source(directory, script)
+            (root / "private/ci/obfuscation.py").write_text(obfuscation, encoding="utf-8")
+            (root / "private/ci/obfuscation_salt.hex").write_text("ab" * 32 + "\n", encoding="utf-8")
+            output = Path(directory) / "catalogue.json"
+            with self.pinned(root):
+                private_catalog.generate(root, output)
+            written = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(written["release_units"], [{"id": "0123456789abcdef", "entry": "synthetic"}])
+            self.assertEqual(
+                written["workflows"],
+                [{"id": "abcdef0123456789", "name": "private_demo", "overdue_hours": 24}],
+            )
+
     def test_a_mismatched_private_checkout_is_refused_before_the_entry_runs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, "raise Exception('synthetic-private-value')")

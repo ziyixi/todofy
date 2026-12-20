@@ -35,6 +35,8 @@ describe('optional private registration', () => {
       shellApps: [],
       fixRoots: {},
       fixSplits: {},
+      releaseUnits: [],
+      privateWorkflows: [],
     });
     expect(homeCatalog('')).toEqual(homeCatalog());
     const catalog = homeCatalog(raw);
@@ -359,5 +361,33 @@ describe('optional private registration', () => {
     expect(Object.keys(splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES)))).toEqual([
       ...PRIVATE_CATALOG_CHUNK_NAMES,
     ]);
+  });
+
+  it('validates optional salted release_units and workflows mappings', () => {
+    const valid = JSON.stringify({
+      ...fixture,
+      release_units: [{ id: '0123456789abcdef', entry: 'demo-one' }],
+      workflows: [{ id: 'abcdef0123456789', name: 'private_demo_cleanup', overdue_hours: 216 }],
+    });
+    const catalog = homeCatalog(valid);
+    expect(catalog.releaseUnits).toEqual([{ id: '0123456789abcdef', entry: 'demo-one' }]);
+    expect(catalog.privateWorkflows).toEqual([
+      { id: 'abcdef0123456789', name: 'private_demo_cleanup', overdue_hours: 216 },
+    ]);
+    for (const bad of [
+      { release_units: [{ id: 'not-hex', entry: 'demo-one' }] },
+      { release_units: [{ id: '0123456789abcdef', entry: 'missing-entry' }] },
+      {
+        release_units: [
+          { id: '0123456789abcdef', entry: 'demo-one' },
+          { id: '0123456789abcdef', entry: 'demo-two' },
+        ],
+      },
+      { workflows: [{ id: 'bad', name: 'private_demo', overdue_hours: 1 }] },
+      { workflows: [{ id: 'abcdef0123456789', name: 'Bad Name', overdue_hours: 1 }] },
+      { workflows: [{ id: 'abcdef0123456789', name: 'private_demo', overdue_hours: -1 }] },
+    ]) {
+      expect(() => parsePrivateCatalog(JSON.stringify({ ...fixture, ...bad }))).toThrow(PRIVATE_CATALOG_ERROR);
+    }
   });
 });

@@ -71,6 +71,16 @@ JOB_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+OPAQUE_ID = re.compile(r"[0-9a-f]{16}")
+PRIVATE_CODE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+PRIVATE_RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
+PRIVATE_ACTIONS = frozenset({"released", "skipped", "deferred", "held"})
+PRIVATE_WORKFLOW_CONCLUSIONS = frozenset(
+    {"success", "failure", "timed_out", "cancelled", "startup_failure", "skipped", "other"}
+)
+PRIVATE_UNITS_MAX = 16
+PRIVATE_WORKFLOWS_MAX = 16
+PRIVATE_DURATION_MAX = 86400
 ENV_PREFIX = "DEPLOY_STATE_VAR_"
 # The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
 ROLLOUT_FILE = "rollout.json"
@@ -285,15 +295,109 @@ def _lane_run(api: Reader, repository: str, run: dict) -> tuple[str | None, str 
     return source, None
 
 
-def _released(api: Reader, repository: str) -> dict:
-    """The private application's newest successful release record: its parent commit only (its payload stays out)."""
+def _private_unit_row(raw: object) -> dict | None:
+    """One obfuscated private sub-unit from a verified receipt payload; fixed enums, SHAs and timestamps only."""
+    if not isinstance(raw, dict):
+        return None
+    action, reason = raw.get("action"), raw.get("reason")
+    if action not in PRIVATE_ACTIONS or not isinstance(reason, str) or not PRIVATE_CODE.fullmatch(reason):
+        return None
+    source, desired = raw.get("source"), raw.get("desired")
+    if source is not None and (not isinstance(source, str) or not SHA.fullmatch(source)):
+        return None
+    if desired is not None and (not isinstance(desired, str) or not SHA.fullmatch(desired)):
+        return None
+    row: dict[str, object] = {"source": source, "action": action, "reason": reason}
+    if desired is not None:
+        row["desired"] = desired
+    verified_at = raw.get("verified_at")
+    if isinstance(verified_at, str) and INSTANT.fullmatch(verified_at):
+        row["verified_at"] = verified_at
+    run_id = raw.get("run_id")
+    if isinstance(run_id, str) and PRIVATE_RUN_ID.fullmatch(run_id):
+        row["run_id"] = run_id
+    duration_s = raw.get("duration_s")
+    if type(duration_s) is int and 0 <= duration_s <= PRIVATE_DURATION_MAX:
+        row["duration_s"] = duration_s
+    hold_until = raw.get("hold_until")
+    if isinstance(hold_until, str) and INSTANT.fullmatch(hold_until):
+        row["hold_until"] = hold_until
+    return row
+
+
+def _private_units(raw: object) -> dict[str, dict]:
+    """Obfuscated per-unit status map keyed by 16-hex HMAC identifiers; invalid entries are dropped."""
+    if not isinstance(raw, dict):
+        return {}
+    kept: dict[str, dict] = {}
+    for key in sorted(k for k in raw if isinstance(k, str) and OPAQUE_ID.fullmatch(k)):
+        if len(kept) >= PRIVATE_UNITS_MAX:
+            break
+        row = _private_unit_row(raw[key])
+        if row is not None:
+            kept[key] = row
+    return kept
+
+
+def _private_workflows(raw: object) -> dict[str, dict]:
+    """Obfuscated private workflow health map keyed by 16-hex HMAC identifiers; invalid entries are dropped."""
+    if not isinstance(raw, dict):
+        return {}
+    kept: dict[str, dict] = {}
+    for key in sorted(k for k in raw if isinstance(k, str) and OPAQUE_ID.fullmatch(k)):
+        if len(kept) >= PRIVATE_WORKFLOWS_MAX:
+            break
+        entry = raw[key]
+        if not isinstance(entry, dict):
+            continue
+        conclusion = entry.get("conclusion")
+        if conclusion is not None and conclusion not in PRIVATE_WORKFLOW_CONCLUSIONS:
+            continue
+        at = entry.get("at")
+        if at is not None and (not isinstance(at, str) or not INSTANT.fullmatch(at)):
+            continue
+        row: dict[str, object] = {"conclusion": conclusion, "at": at}
+        if entry.get("disabled") is True:
+            row["disabled"] = True
+        kept[key] = row
+    return kept
+
+
+def _private_receipt_extras(payload: object) -> dict[str, object]:
+    """Validated opaque sub-unit and workflow maps carried by a verified private deployment receipt."""
+    if not isinstance(payload, dict):
+        return {}
+    extras: dict[str, object] = {}
+    units_map = _private_units(payload.get("units"))
+    if units_map:
+        extras["private_units"] = units_map
+    workflows_map = _private_workflows(payload.get("workflows"))
+    if workflows_map:
+        extras["private_workflows"] = workflows_map
+    return extras
+
+
+def _released_record(api: Reader, repository: str) -> tuple[dict | None, dict | None]:
+    """The private application's newest successful release record and its verifying status."""
     base = "/repos/" + repository + "/deployments"
     for record in read_list(api, base + "?environment=private&per_page=" + str(STATUS_READS)):
         if type(record.get("id")) is not int or not SHA.fullmatch(str(record.get("sha"))):
             raise StateError("GITHUB_DEPLOYMENT_INVALID")
         verified = _verified(read_list(api, base + "/" + str(record["id"]) + "/statuses?per_page=10"))
         if verified is not None:
-            return {"kind": "private", "source": record["sha"], "verified_at": verified.get("created_at")}
+            return record, verified
+    return None, None
+
+
+def _released(api: Reader, repository: str) -> dict:
+    """The private application's newest successful release record: parent commit and validated opaque unit summaries."""
+    record, verified = _released_record(api, repository)
+    if record is not None and verified is not None:
+        return {
+            "kind": "private",
+            "source": record["sha"],
+            "verified_at": verified.get("created_at"),
+        } | _private_receipt_extras(record.get("payload"))
     return {"kind": "private", "state": "none"}
 
 
@@ -302,7 +406,8 @@ def private_release(api: Reader, repository: str) -> dict:
     every private change up to that commit, or found none to release), when it settled and its run; `unverified` for a
     newer lane run still in progress (`in_progress`), deferred behind the private release lock (`deferred`) or failed
     (`failure`, with `run_id` for desired.py's backoff). Without a settled run among the newest it reads, the newest
-    successful private release record stands in (an older commit, never a newer one)."""
+    successful private release record stands in (an older commit, never a newer one). Validated opaque per-unit and
+    private-workflow summaries from the newest verified private receipt are attached when present."""
     path = f"/repos/{repository}/actions/workflows/{LANE_WORKFLOW}/runs?branch=main&per_page={LANE_PAGE}"
     runs = [
         run
@@ -313,12 +418,13 @@ def private_release(api: Reader, repository: str) -> dict:
     for run in sorted(runs, key=lambda run: run["id"], reverse=True)[:LANE_JOB_READS]:
         source, decision = _lane_run(api, repository, run)
         if decision == "settled":
+            record, _ = _released_record(api, repository)
             found = {
                 "kind": "private",
                 "source": source,
                 "verified_at": run.get("updated_at"),
                 "run": run.get("html_url"),
-            }
+            } | _private_receipt_extras(record.get("payload") if record is not None else None)
             return found | ({"unverified": pending} if pending else {})
         if decision is not None and pending is None:
             pending = {"source": source, "state": decision, "created_at": run.get("created_at"), "run_id": run["id"]}

@@ -51,7 +51,8 @@ import { activeOverride, usageFresh, type GuardOverrideDoc } from './guard.ts';
 import { workerRows, type CfScriptsDoc } from './discovery.ts';
 import { configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
-import { ACTIONS_CODES, actionsResolved, storedActions } from './github-actions.ts';
+import { ACTIONS_CODES, actionsResolved, storedActions, type PrivateWorkflowCheck } from './github-actions.ts';
+import { storedLedger } from './release-ledger.ts';
 import { vaultCopy } from './vault-copy.ts';
 import {
   ATTENTION_ROW_LIMIT,
@@ -94,6 +95,21 @@ interface AttentionOptions {
 }
 
 export abstract class HomeViews extends HomeStore {
+  /** Unblinded private workflow observations from the stored release ledger for Actions overdue/disabled checks. */
+  private privateWorkflowChecks(): PrivateWorkflowCheck[] {
+    if (this.privateWorkflows.length === 0) return [];
+    const observed = storedLedger(this.doc<unknown>('release_ledger')).units?.private?.private_workflows ?? {};
+    return this.privateWorkflows.map((def) => {
+      const row = observed[def.id];
+      return {
+        name: def.name,
+        overdue_hours: def.overdue_hours,
+        finished_at: row?.at ?? null,
+        disabled: row?.disabled === true,
+      };
+    });
+  }
+
   /** This tick's conditions; a digest run (`refreshWatch`) first moves the capabilities' clocks on the same statuses. */
   protected digestCandidates(now: number, lastTickAt: number | null, refreshWatch = false): Candidate[] {
     const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
@@ -120,6 +136,7 @@ export abstract class HomeViews extends HomeStore {
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
+      privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),
       secondCopy: this.secondCopyFacts(),
       drill: drillRecord(this.ctx.storage.kv),
@@ -326,7 +343,12 @@ export abstract class HomeViews extends HomeStore {
       return usage.consecutive_failures === 0 && usageFresh(usage, now);
     }
     if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code))
-      return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code, now);
+      return actionsResolved(
+        storedActions(this.doc<unknown>('actions')),
+        condition.code,
+        now,
+        this.privateWorkflowChecks(),
+      );
     if (condition.source === 'dashboard') return tickAt !== null && now - tickAt <= 75 * MINUTE_MS;
     return probe?.ok === true && now - probe.checked_at <= 60 * MINUTE_MS;
   }

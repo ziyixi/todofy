@@ -8,11 +8,14 @@ import {
   INFRA_STATE,
   KIND_LABEL,
   LEDGER_NOTE,
+  PRIVATE_WORKFLOW_STATE,
   UNIT_STATE,
+  attributionText,
   changes,
   commitUrl,
   compareText,
   counts,
+  isDeferred,
   pipeline,
   runUrl,
   shortSha,
@@ -58,6 +61,19 @@ function RunLink({ repository, id, children }: { repository: string | null; id: 
 }
 
 function unitState(unit: UnitRelease, now: Date): ReactNode {
+  if (isDeferred(unit)) {
+    return (
+      <Pill tone="neutral">
+        暂缓
+        {unit.hold_until !== undefined ? (
+          <>
+            {' · 至 '}
+            <Time iso={unit.hold_until} now={now} relative={false} />
+          </>
+        ) : null}
+      </Pill>
+    );
+  }
   const state = UNIT_STATE[unit.state];
   return (
     <Pill tone={state.tone} strong={unit.state === 'stuck'}>
@@ -88,6 +104,7 @@ function Units({ registry, view, now }: { registry: Reg; view: ReleasesData; now
       rows={view.units.map((unit) => {
         const entry = unitEntry(registry, unit.unit);
         const name = unitName(registry, unit.unit);
+        const attribution = attributionText(unit);
         return {
           key: unit.unit,
           cells: [
@@ -103,7 +120,10 @@ function Units({ registry, view, now }: { registry: Reg; view: ReleasesData; now
                 <Time iso={unit.verified_at} now={now} relative={false} />
               </RunLink>
             ),
-            compareText(unit, view.ci),
+            <span key="compare">
+              {compareText(unit, view.ci)}
+              {attribution !== null ? <span className="small muted"> · {attribution}</span> : null}
+            </span>,
             unitState(unit, now),
           ],
         };
@@ -179,6 +199,37 @@ function Infra({ view, now }: { view: ReleasesData; now: Date }) {
   );
 }
 
+function PrivateWorkflows({ view, now }: { view: ReleasesData; now: Date }) {
+  const workflows = view.private_workflows ?? [];
+  if (workflows.length === 0) return null;
+  return (
+    <Section
+      id="releases-private-workflows"
+      title="私有工作流"
+      note="通过加盐摘要汇总到公开账本，仅在登录控制台后反查名称。"
+    >
+      <Table
+        caption="私有仓库定时工作流状态"
+        columns={[{ label: '工作流' }, { label: '最近运行' }, { label: '周期上限' }, { label: '状态' }]}
+        rows={workflows.map((row) => {
+          const badge = PRIVATE_WORKFLOW_STATE[row.state];
+          return {
+            key: row.workflow,
+            cells: [
+              <code key="name">{row.workflow}</code>,
+              row.finished_at === null ? '—' : <Time key="at" iso={row.finished_at} now={now} relative={false} />,
+              row.overdue_hours > 0 ? `${String(row.overdue_hours)} 小时` : '按需',
+              <Pill key="state" tone={badge.tone} strong={row.state === 'failed' || row.state === 'disabled'}>
+                {badge.label}
+              </Pill>,
+            ],
+          };
+        })}
+      />
+    </Section>
+  );
+}
+
 function Switches({ view }: { view: ReleasesData }) {
   if (view.switches.length === 0) return null;
   return (
@@ -246,6 +297,9 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
         items={[
           { label: '一致', value: formatNumber(counted.in_sync), hint: '线上就是期望的' },
           { label: '收敛中', value: formatNumber(counted.converging), hint: '新版本在路上' },
+          ...(counted.deferred > 0
+            ? [{ label: '暂缓', value: formatNumber(counted.deferred), hint: '窗口内暂缓或已冻结' }]
+            : []),
           { label: '卡住', value: formatNumber(counted.stuck), hint: '最新的发布没有成功' },
           {
             label: '漂移',
@@ -263,6 +317,7 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
         <Units registry={registry} view={view} now={now} />
       </Section>
       <Infra view={view} now={now} />
+      <PrivateWorkflows view={view} now={now} />
       <Switches view={view} />
       <Section id="releases-changes" title="最近的变化">
         <Rows timeline label="最近的变化">

@@ -107,6 +107,8 @@ ARTIFACT_PAGE = 30  # a Worker archive's same-named artifacts read, newest first
 DISPATCH_ARTIFACTS = 100  # one dispatch run's artifacts read (its archives, images, plan and logs)
 SHA = re.compile(r"[0-9a-f]{40}")
 UNIT = re.compile(r"[a-z][a-z0-9-]{0,40}")
+# An opaque per-private-app hold target (`private:<16-hex HMAC>`): public deploy.toml names no private app.
+PRIVATE_HOLD_UNIT = re.compile(r"private:[0-9a-f]{16}")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 # A unit whose release of its desired commit failed (a check after the deploy failed and the Workers went back,
 # tools/cloud-release/worker_rollback.py) is not released from that commit again until 1, 2, 4, … hours, at most a day,
@@ -157,10 +159,13 @@ def _hold(entry: object, known: set[str]) -> Hold:
     if not isinstance(entry, dict) or set(entry) - {"unit", "until", "why", "source"}:
         raise DesiredError("DEPLOY_HOLD_INVALID")
     unit, until, why, source = (entry.get(key) for key in ("unit", "until", "why", "source"))
-    if not isinstance(unit, str) or unit not in known:
+    private_hold = isinstance(unit, str) and PRIVATE_HOLD_UNIT.fullmatch(unit) is not None
+    if not isinstance(unit, str) or (unit not in known and not private_hold):
         raise DesiredError("DEPLOY_HOLD_UNIT_UNKNOWN")
     if unit == HOME:
         raise DesiredError("DEPLOY_HOLD_UNIT_UNCONTROLLED")
+    if private_hold and source is not None:
+        raise DesiredError("DEPLOY_HOLD_ROLLBACK_UNSUPPORTED")
     if not isinstance(until, str) or not INSTANT.fullmatch(until):
         raise DesiredError("DEPLOY_HOLD_UNTIL_INVALID")
     if not isinstance(why, str) or not why.strip() or len(why) > WHY_MAX:

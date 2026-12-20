@@ -135,4 +135,61 @@ describe("发布's words", () => {
     expect(listed[1]?.text).toBe(`邮件 › 收件发布到 ${MAIN.slice(0, 7)}`);
     expect(listed.map((change) => change.key)).toContain('manual');
   });
+
+  it('renders unblinded private units with deferred badges, attribution, and private workflows', async () => {
+    freezeClock();
+    const base = desiredView();
+    const view = desiredView({
+      units: [
+        ...base.units.filter((row) => row.unit !== 'private'),
+        {
+          unit: 'demo-alpha',
+          kind: 'private',
+          state: 'in_sync',
+          since: null,
+          source: sha(0x2c71a09),
+          desired: MAIN,
+          verified_at: '2026-09-29T10:00:00Z',
+          run_id: '4100',
+          deploy_job: null,
+          unverified: null,
+          defer_reason: 'quiet_window',
+          last_action: 'deferred',
+          last_reason: 'quiet_window',
+          last_duration_seconds: 0,
+        },
+        {
+          unit: 'demo-beta',
+          kind: 'private',
+          state: 'in_sync',
+          since: null,
+          source: MAIN,
+          desired: MAIN,
+          verified_at: '2026-09-29T16:10:00Z',
+          run_id: '4101',
+          deploy_job: null,
+          unverified: null,
+          last_action: 'released',
+          last_reason: 'changed',
+          last_duration_seconds: 42,
+        },
+      ],
+      private_workflows: [
+        {
+          workflow: 'private_demo_cleanup',
+          state: 'ok',
+          conclusion: 'success',
+          finished_at: '2026-09-29T12:00:00Z',
+          overdue_hours: 216,
+        },
+      ],
+    });
+    serve({ ...healthy(), releases: view });
+    renderApp('#/releases');
+    expect((await screen.findAllByText('暂缓')).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/周更静默窗口内暂缓/)).toBeInTheDocument();
+    expect(screen.getByText(/耗时 42s · 闭包变更/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '私有工作流' })).toBeInTheDocument();
+    expect(screen.getByText('private_demo_cleanup')).toBeInTheDocument();
+  });
 });

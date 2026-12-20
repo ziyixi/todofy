@@ -49,7 +49,12 @@ import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
-import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
+import {
+  homeCatalog,
+  joinPrivateCatalog,
+  type PrivateReleaseUnit,
+  type PrivateWorkflowDef,
+} from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { MINUTE_MS, PAID_BILLING_ANCHOR_DAY, utcDay } from './time.ts';
@@ -312,6 +317,12 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The capability reports Home watches: the public apps' and the private registration's. */
   protected readonly capabilities: readonly CapabilityReport[];
 
+  /** Salted private release unit IDs to catalogue entry IDs (private-catalog.ts). */
+  protected readonly releaseUnits: readonly PrivateReleaseUnit[];
+
+  /** Salted private workflow IDs to declared workflow metadata (private-catalog.ts). */
+  protected readonly privateWorkflows: readonly PrivateWorkflowDef[];
+
   protected readonly desiredHash: string;
 
   protected readonly probed: readonly (ProbeTarget & { readonly id: string })[];
@@ -324,31 +335,26 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.registry = catalog.registry;
     this.desired = catalog.desired;
     this.capabilities = catalog.capabilities;
+    this.releaseUnits = catalog.releaseUnits;
+    this.privateWorkflows = catalog.privateWorkflows;
     this.desiredHash = fnv1a(JSON.stringify(this.desired));
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
-    this.attentionState = new AttentionState(
-      ctx.storage,
-      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
-        this.rows<T>(query, ...bindings),
-    );
-    this.inbox = new ItemStore(
-      ctx.storage,
-      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
-        this.rows<T>(query, ...bindings),
-      () => this.policyBounds,
-    );
-    this.guardSwitches = new Switches({
-      doc: (key) => this.doc<unknown>(key),
-      putDoc: (key, value, now) => {
+    const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+      this.rows<T>(query, ...bindings);
+    const docs = {
+      doc: (key: string) => this.doc<unknown>(key),
+      putDoc: (key: string, value: unknown, now: number) => {
         this.putDoc(key, value, now);
       },
-    });
+    };
+    this.attentionState = new AttentionState(ctx.storage, readRows);
+    this.inbox = new ItemStore(ctx.storage, readRows, () => this.policyBounds);
+    this.guardSwitches = new Switches(docs);
     this.platformKey = new PlatformOpsKey(ctx.storage);
     this.queue = new OpQueue({
       storage: ctx.storage,
-      readRows: <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
-        this.rows<T>(query, ...bindings),
+      readRows,
       registry: this.registry,
       env,
       inbox: this.inbox,
@@ -359,14 +365,6 @@ export abstract class HomeStore extends DurableObject<Env> {
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });
-    const docs = {
-      doc: (key: string) => this.doc<unknown>(key),
-      putDoc: (key: string, value: unknown, now: number) => {
-        this.putDoc(key, value, now);
-      },
-    };
-    const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
-      this.rows<T>(query, ...bindings);
     // The passkeys' registrations, removals and proofs go to the inbox's audit (codes and labels only), as Home's writes.
     this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env), {
       audit: (event: PasskeyAuditEvent, now: number) => {
