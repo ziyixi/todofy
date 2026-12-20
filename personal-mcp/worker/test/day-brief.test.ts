@@ -142,6 +142,7 @@ function setup(
     homeDown?: boolean;
     now?: Date;
     weeklyCycles?: unknown[];
+    weeklyReports?: unknown[];
     edition?: { issue_date: string; title: string; items: unknown[] } | 'broken';
     reviewPacks?: unknown;
     reports?: RunReportStore | 'broken';
@@ -201,6 +202,7 @@ function setup(
           ]
         : [],
       ...(sources.weeklyCycles ? { weekly_cycles: sources.weeklyCycles } : {}),
+      ...(sources.weeklyReports ? { weekly_reports: sources.weeklyReports } : {}),
     }),
   };
   const newsletter =
@@ -531,4 +533,46 @@ it("relays the scheduled runs' reports left since the last morning, in the morni
   const broken = (await setup({ reports: 'broken' }).call('day_brief', {})).result;
   expect(broken?.isError).toBeUndefined();
   expect(broken?.structuredContent).not.toHaveProperty('run_reports');
+});
+
+it('relays fresh weekly_reports in full brief and wakes light brief only on alerts', async () => {
+  const quietMail: Backend = (path) =>
+    path.endsWith('/mailInbox')
+      ? Response.json({ name: 'mailInbox', pending_count: 0, carryover_count: 0, needs_action_count: 0 })
+      : Response.json({ mail_items: [] });
+  const freshReport = {
+    source: 'private-app',
+    report_id: 'rep-2026-W51',
+    cycle: '2026-W51',
+    title: 'Synthetic weekly summary',
+    summary: 'All healthy, no action needed.',
+    alerts: [],
+    published_at: '2026-10-21T10:00:00Z',
+    updated_at: '2026-10-21T10:00:00Z',
+  };
+  const fullFresh = (await setup({ mail: quietMail, weeklyReports: [freshReport] }).call('day_brief', {})).result
+    ?.structuredContent as Record<string, unknown>;
+  expect((fullFresh['action_notices'] as Record<string, unknown>)['weekly_reports']).toEqual([freshReport]);
+  expect(DAY_BRIEF_INSTRUCTIONS).toContain('weekly_reports');
+
+  // Light mode stays silent when a weekly report has no alerts and no notice is due.
+  const lightQuiet = (
+    await setup({ mail: quietMail, weeklyReports: [freshReport] }).call('day_brief', { mode: 'light' })
+  ).result?.structuredContent as Record<string, unknown>;
+  expect(lightQuiet['speak']).toEqual({ level: 'none', reasons: [] });
+  expect(lightQuiet['action_notices']).not.toHaveProperty('weekly_reports');
+
+  // An older alert-free report is omitted from subsequent morning briefs.
+  const staleReport = { ...freshReport, published_at: '2026-10-19T10:00:00Z' };
+  const fullStale = (await setup({ mail: quietMail, weeklyReports: [staleReport] }).call('day_brief', {})).result
+    ?.structuredContent as Record<string, unknown>;
+  expect(fullStale['action_notices']).not.toHaveProperty('weekly_reports');
+
+  // Non-empty alerts wake light mode immediately even if published earlier.
+  const alertReport = { ...staleReport, alerts: ['Synthetic companion failure'] };
+  const lightAlert = (
+    await setup({ mail: quietMail, weeklyReports: [alertReport] }).call('day_brief', { mode: 'light' })
+  ).result?.structuredContent as Record<string, unknown>;
+  expect(lightAlert['speak']).toEqual({ level: 'light', reasons: ['weekly_report_alert'] });
+  expect((lightAlert['action_notices'] as Record<string, unknown>)['weekly_reports']).toEqual([alertReport]);
 });
