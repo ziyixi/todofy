@@ -13,11 +13,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { Segmented, Select, Switch } from '@ziyixi/ui-kit';
-import type { ExecutionMode, PlanningDraft } from '../task-planning';
+import { stageChoice, type ExecutionMode, type PlanningDraft } from '../task-planning';
 import './task-planning.css';
 
 const STAGES = [
   { value: 'none', label: 'Not planned' },
+  { value: 'parked', label: 'Parked' },
   { value: 'quarterly', label: 'Quarter' },
   { value: 'monthly', label: 'Month' },
   { value: 'weekly', label: 'Week' },
@@ -40,6 +41,7 @@ const MODES: readonly { value: ExecutionMode; label: string; hint: string }[] = 
 ];
 /** The folded line's words for a stage (the Mac app's planningSummary). */
 const STAGE_SUMMARY: Record<string, string> = {
+  parked: 'Parked',
   quarterly: 'This quarter',
   monthly: 'This month',
   weekly: 'This week',
@@ -116,7 +118,7 @@ function PlanningRow({
 /** "Not planned · Work · Routine": the folded line. */
 export function planningSummary(value: PlanningDraft) {
   const area = AREAS.find((item) => item.value === value.area && item.value !== 'unassigned')?.label;
-  return [STAGE_SUMMARY[value.stage] ?? 'Not planned', area, value.routine ? 'Routine' : undefined]
+  return [STAGE_SUMMARY[stageChoice(value)] ?? 'Not planned', area, value.routine ? 'Routine' : undefined]
     .filter(Boolean)
     .join(' · ');
 }
@@ -196,10 +198,13 @@ export function TaskPlanningFields({
             <Select
               label="Planning stage"
               plain
-              value={value.stage}
+              value={stageChoice(value)}
               disabled={disabled || value.quick}
               options={STAGES}
-              onChange={(stage) => onChange('stage', stage)}
+              onChange={(stage) => {
+                if (stage === 'parked') onChange('parked', true);
+                else onChange('stage', stage);
+              }}
             />
           </PlanningRow>
           <PlanningRow icon={<Briefcase size={14} />} label="Context">

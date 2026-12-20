@@ -445,7 +445,10 @@ struct TaskEditorSheet: View {
     }
 
     private var planningSummary: String {
-        let stage = ["quarterly": "This quarter", "monthly": "This month", "weekly": "This week", "committed": "Committed"][form.planning.stage]
+        let stage = [
+            "parked": "Parked", "quarterly": "This quarter", "monthly": "This month",
+            "weekly": "This week", "committed": "Committed",
+        ][form.planning.stageChoice]
         let area = Vocabulary.areas.first { $0.0 == form.planning.area && $0.0 != "unassigned" }?.1
         let parts = [stage ?? "Not planned", area, form.planning.routine ? "Routine" : nil].compactMap { $0 }
         return parts.joined(separator: " · ")
@@ -456,7 +459,7 @@ struct TaskEditorSheet: View {
         // feature: task.planning
         // A Quick action goes straight to a day and is never planned by stage: its stage is cleared and greyed out.
         PropertyRow(icon: "calendar.day.timeline.left", label: "Stage", off: form.planning.quick) {
-            KitSelect(selection: Binding(get: { form.planning.stage }, set: { form.planning.set(\.stage, $0) }),
+            KitSelect(selection: Binding(get: { form.planning.stageChoice }, set: { form.planning.chooseStage($0) }),
                       options: Vocabulary.stages.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
                 .disabled(form.planning.quick)
         }

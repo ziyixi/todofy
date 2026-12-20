@@ -128,7 +128,7 @@ export function GoalPicker({
         <Popover.Trigger
           className="goal-picker-trigger"
           disabled={disabled}
-          aria-label={label}
+          aria-label={value || placeholder === label || placeholder === 'None' ? label : `${label}: ${placeholder}`}
           ref={(element: HTMLButtonElement | null) => {
             portal.current = element?.closest('dialog') ?? null;
           }}

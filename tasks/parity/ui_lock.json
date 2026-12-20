@@ -15,13 +15,13 @@
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "ddc03b6d30bf5f5b", "mac": "bb3ab0f913926612"},
+  "plan": {"web": "cf7797ba6fbe90ea", "mac": "b06d1a9939f37b75"},
 
   "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
 
   "shell": {"web": "37a354bb55925519", "mac": "3be8f790c46dc8f7", "one_sided": "web: Only a ui marker comment for the web-only mini timer window toggle (focus/mini-timer.window); nothing drawn changed"},
 
-  "task.details": {"web": "8d77bf7a8a0183ce", "mac": "cf0074a7e3935616"},
+  "task.details": {"web": "9978b81f7af3f10d", "mac": "391a723f18bb5d58"},
 
   "task.menu": {"web": "40ca2865a0324c8d", "mac": "9fa2cdc3d8b390c1", "one_sided": "mac: The Mac's Move to opens the project list as a select list, as the web's menu does, in place of its own submenu."}
 }

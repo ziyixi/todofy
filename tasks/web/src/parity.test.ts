@@ -15,7 +15,15 @@ import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
-import { chooseExecution, planningDraft, takesSteps, type ExecutionMode, type PlanningDraft } from './task-planning';
+import {
+  chooseExecution,
+  chooseStage,
+  planningDraft,
+  stageChoice,
+  takesSteps,
+  type ExecutionMode,
+  type PlanningDraft,
+} from './task-planning';
 import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
 import {
   START_AHEAD_MAX_DAYS,
@@ -263,5 +271,30 @@ it("chooses a task's execution mode as the fixtures say", () => {
   for (const { name, draft, base, mode, expect: want } of fixture<{ cases: ExecutionCase[] }>('execution').cases) {
     const value = chooseExecution({ ...planningDraft(), ...draft }, mode, { ...planningDraft(), ...base });
     expect({ stage: value.stage, singleAction: value.singleAction, quick: value.quick }, name).toEqual(want);
+  }
+});
+
+interface StageChoiceFixture {
+  stageChoice: {
+    shown: { name: string; draft: Pick<PlanningDraft, 'stage' | 'parked' | 'quick'>; expect: string }[];
+    choose: {
+      name: string;
+      draft: Pick<PlanningDraft, 'stage' | 'parked' | 'active' | 'waiting'>;
+      choice: string;
+      expect: Pick<PlanningDraft, 'stage' | 'parked' | 'active' | 'waiting'>;
+    }[];
+  };
+}
+
+it('reads and updates the Stage selector with Parked as the fixtures say', () => {
+  const { shown, choose } = fixture<StageChoiceFixture>('execution').stageChoice;
+  for (const { name, draft, expect: want } of shown) {
+    expect(stageChoice({ ...planningDraft(), ...draft }), name).toBe(want);
+  }
+  for (const { name, draft, choice, expect: want } of choose) {
+    const value = chooseStage({ ...planningDraft(), ...draft }, choice);
+    expect({ stage: value.stage, parked: value.parked, active: value.active, waiting: value.waiting }, name).toEqual(
+      want,
+    );
   }
 });

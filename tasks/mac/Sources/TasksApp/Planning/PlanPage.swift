@@ -175,6 +175,19 @@ enum OutcomeMoves {
             await model.updatePlanning(task, stage: lane, flags: ["parked": false, "waiting": false])
         }
     }
+
+    /// Removes a task's manual planning state (saved stage and Parked flag), returning it to Not planned.
+    static func unplan(_ task: TaskItem) async {
+        let model = PlanningModel.shared
+        let hasStage = PlanLogic.explicitStage(task) != "none"
+        let parked = PlanLogic.isParked(task)
+        guard hasStage || parked else { return }
+        await model.updatePlanning(
+            task,
+            stage: hasStage ? "none" : nil,
+            flags: parked ? ["parked": false] : [:]
+        )
+    }
 }
 
 // ui: plan/cards
@@ -208,21 +221,37 @@ struct OutcomeCard: View {
             }
             .opacity(hover ? 1 : 0)
         }
-        // Start marks a ready task in progress. As the web's card it shows on hover only, an accent word over the end
-        // of the title's first line, left of Complete, so at rest the title keeps the card's width.
+        // Start marks a ready task in progress; Remove from Plan clears a saved stage or manual Parked flag. Both
+        // show on hover left of Complete, so at rest the title keeps the card's width.
         .overlay(alignment: .topTrailing) {
-            if hover, PlanLogic.ready(task, today: model.today) {
+            let ready = PlanLogic.ready(task, today: model.today)
+            let removable = PlanLogic.explicitStage(task) != "none" || PlanLogic.isParked(task)
+            if hover, ready || removable {
                 let busy = model.busy.contains(task.id) || app.busyIds.contains(task.id)
-                Button { Task { await model.updatePlanning(task, flags: ["active": true]) } } label: {
-                    Text("Start").font(.system(size: 12)).foregroundStyle(Palette.accent)
-                        .padding(.leading, 14)
-                        .background(LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface],
-                                                   startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+                HStack(spacing: 4) {
+                    if ready {
+                        Button { Task { await model.updatePlanning(task, flags: ["active": true]) } } label: {
+                            Text("Start").font(.system(size: 12)).foregroundStyle(Palette.accent)
+                                .padding(.leading, 14)
+                                .background(LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface],
+                                                           startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+                        }
+                        .buttonStyle(.kitBare)
+                        .disabled(busy)
+                        .accessibilityLabel("Start: \(task.title)")
+                    }
+                    if removable {
+                        Button { Task { await OutcomeMoves.unplan(task) } } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.kitIcon(size: 18))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+                        .disabled(busy)
+                        .help("Remove from Plan")
+                        .accessibilityLabel("Remove from Plan: \(task.title)")
+                    }
                 }
-                .buttonStyle(.kitBare)
-                .disabled(busy)
-                .accessibilityLabel("Start: \(task.title)")
-                .padding(.trailing, 29)
+                .padding(.trailing, 25)
             }
         }
         .padding(.leading, 9)

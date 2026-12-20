@@ -141,6 +141,33 @@ it('shows a stage drag at once as one pending card, then the confirmed task', as
   ).toBeNull();
 });
 
+it('removes a committed or parked card from Plan via its Remove from Plan button', async () => {
+  const actions = createPrototype();
+  const writes = hold(actions, 'updateTask');
+  await mountPlan(actions);
+  const committed = within(screen.getByRole('region', { name: 'Committed' }));
+  await settle(() =>
+    fireEvent.click(committed.getByRole('button', { name: 'Remove from Plan: Organize the experiment notes' })),
+  );
+  expect(committed.queryByText('Organize the experiment notes')).toBeNull();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.args[1]).toEqual({ stage: 'none' });
+  await act(() => writes[0]!.confirm());
+  expect(
+    within(screen.getByRole('region', { name: 'Committed' })).queryByText('Organize the experiment notes'),
+  ).toBeNull();
+
+  const parked = within(screen.getByRole('region', { name: 'Parked' }));
+  await settle(() =>
+    fireEvent.click(parked.getByRole('button', { name: 'Remove from Plan: Plan a small balcony garden' })),
+  );
+  expect(parked.queryByText('Plan a small balcony garden')).toBeNull();
+  expect(writes).toHaveLength(2);
+  expect(writes[1]?.args[1]).toEqual({ parked: false });
+  await act(() => writes[1]!.confirm());
+  expect(within(screen.getByRole('region', { name: 'Parked' })).queryByText('Plan a small balcony garden')).toBeNull();
+});
+
 it('queues day drags in order and rolls back every pending change when one fails', async () => {
   const actions = createPrototype();
   const moves = hold(actions, 'moveTaskToDay');

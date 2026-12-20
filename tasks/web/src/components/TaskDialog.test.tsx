@@ -426,7 +426,7 @@ it("preserves a legacy Quick's no-op mask and only changes Routine when toggled"
   expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual(['task', 'quick', 'waiting', 'routine']);
 });
 
-it('keeps an imported parked flag on an unrelated edit and clears it only when choosing a stage', async () => {
+it('shows Parked in the Stage selector, preserves it on unrelated edits, and parks or unparks cleanly', async () => {
   const task = create(TaskSchema, { ...original, planningFlags: ['parked'] });
   const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
     Promise.resolve(
@@ -439,6 +439,8 @@ it('keeps an imported parked flag on an unrelated edit and clears it only when c
     ),
   );
   const { onClose } = editor(save, task);
+  expect(shown('Planning stage')).toBe('Parked');
+  expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Parked');
   fireEvent.change(screen.getByRole('textbox', { name: 'Task name' }), {
     target: { value: 'Synthetic renamed task' },
   });
@@ -446,10 +448,19 @@ it('keeps an imported parked flag on an unrelated edit and clears it only when c
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
   expect(save.mock.calls[0]?.[3]?.values.planningFlags).toEqual(['parked']);
-  pick('Planning stage', 'Committed');
+  pick('Planning stage', 'Not planned');
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual([]);
+  expect(save.mock.calls[1]?.[3]?.paths).toEqual(['planning_flags']);
+  expect(save.mock.calls[1]?.[3]?.values).toMatchObject({ stage: 'none', planningFlags: [] });
+  pick('Planning stage', 'Committed');
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  expect(save.mock.calls[2]?.[3]?.values).toMatchObject({ stage: 'committed', planningFlags: [] });
+  pick('Planning stage', 'Parked');
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+  expect(save.mock.calls[3]?.[3]?.values).toMatchObject({ stage: 'none', planningFlags: ['parked'] });
 });
 
 it('shows saved Waiting and On hold as chips that only clear, and a stage choice leaves Waiting', async () => {
