@@ -14,9 +14,9 @@ toolchain_type(name = "toolchain_type")
 
 browser_toolchain(
     name = "chromium_mac_arm64",
-    executable = "@playwright_chromium_mac_arm64//:chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+    executable = "@playwright_chromium_mac_arm64//:chromium_headless_shell-1260/chrome-headless-shell-mac-arm64/chrome-headless-shell",
     files = ["@playwright_chromium_mac_arm64//:files"],
-    playwright_version = "1.66.0",
+    playwright_version = "1.66.1",
 )
 
 toolchain(
@@ -31,9 +31,9 @@ toolchain(
 
 browser_toolchain(
     name = "chromium_linux_amd64",
-    executable = "@playwright_chromium_linux_amd64//:chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell",
+    executable = "@playwright_chromium_linux_amd64//:chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell",
     files = ["@playwright_chromium_linux_amd64//:files"],
-    playwright_version = "1.66.0",
+    playwright_version = "1.66.1",
 )
 
 toolchain(
@@ -79,9 +79,9 @@ toolchain_type(name = "webkit_toolchain_type")
 
 browser_toolchain(
     name = "webkit_mac_arm64",
-    executable = "@playwright_webkit_mac_arm64//:webkit-2405/pw_run.sh",
+    executable = "@playwright_webkit_mac_arm64//:webkit-2413/pw_run.sh",
     files = ["@playwright_webkit_mac_arm64//:files"],
-    playwright_version = "1.66.0",
+    playwright_version = "1.66.1",
 )
 
 toolchain(
@@ -96,9 +96,9 @@ toolchain(
 
 browser_toolchain(
     name = "webkit_linux_amd64",
-    executable = "@playwright_webkit_linux_amd64//:webkit-2405/pw_run.sh",
+    executable = "@playwright_webkit_linux_amd64//:webkit-2413/pw_run.sh",
     files = ["@playwright_webkit_linux_amd64//:files"],
-    playwright_version = "1.66.0",
+    playwright_version = "1.66.1",
 )
 
 toolchain(

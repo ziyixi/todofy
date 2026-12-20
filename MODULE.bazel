@@ -30,7 +30,7 @@ bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "yq.bzl", version = "0.3.4")
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
-node.toolchain(node_version = "26.15.0")
+node.toolchain(node_version = "26.15.1")
 use_repo(node, "nodejs_toolchains")
 
 register_toolchains("@nodejs_toolchains//:all")
@@ -249,18 +249,18 @@ http_archive(
 
 http_archive(
     name = "playwright_webkit_mac_arm64",
-    add_prefix = "webkit-2405",
-    build_file_content = 'exports_files(["webkit-2405/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2405/**"]),visibility=["//visibility:public"])',
-    sha256 = "47c13c36aac8a562a388ae52caadfcfa9974f4e868310c7fd364178caa6145cb",
-    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2405/webkit-mac-26-arm64.zip"],
+    add_prefix = "webkit-2413",
+    build_file_content = 'exports_files(["webkit-2413/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2413/**"]),visibility=["//visibility:public"])',
+    sha256 = "33342756fbc4a5252ba0d0ca3a8d98fd6ede82f4abad7bdef6b3196b3832cecf",
+    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2413/webkit-mac-26-arm64.zip"],
 )
 
 http_archive(
     name = "playwright_webkit_linux_amd64",
-    add_prefix = "webkit-2405",
-    build_file_content = 'exports_files(["webkit-2405/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2405/**"]),visibility=["//visibility:public"])',
-    sha256 = "bd2d7c00456cbf4457fa6c11b32537816cf8f6ce741d66fc22750df6e41cf54c",
-    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2405/webkit-ubuntu-24.04.zip"],
+    add_prefix = "webkit-2413",
+    build_file_content = 'exports_files(["webkit-2413/pw_run.sh"],visibility=["//visibility:public"])\nfilegroup(name="files",srcs=glob(["webkit-2413/**"]),visibility=["//visibility:public"])',
+    sha256 = "16c5b6a01d0208bb79e554f0d18d43099c98530ad0598f3b594e71e759c801ea",
+    urls = ["https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2413/webkit-ubuntu-24.04.zip"],
 )
 
 register_toolchains(

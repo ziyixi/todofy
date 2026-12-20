@@ -24,7 +24,7 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       if (path === '/harness.html') {
         res.setHeader('content-type', 'text/html');
         res.end(
-          '<!doctype html><body><script>window.__test={local:{},listeners:{},calls:{query:0,get:0,execute:0},visibility:[],statusRequests:0};</script></body>',
+          '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><script>window.__test={local:{},listeners:{},calls:{query:0,get:0,execute:0},visibility:[],statusRequests:0};</script></body>',
         );
         return;
       }
