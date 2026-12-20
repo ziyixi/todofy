@@ -27,9 +27,9 @@
     "comparison": "success",
     "conclusion": "success",
     "event": "workflow_run",
-    "finished_at": "2026-12-20T11:39:41Z",
+    "finished_at": "2026-12-20T12:11:03Z",
     "infrastructure": "success",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/50620211564",
-    "source": "1ad4b48ac1d6251a5659a09fc0215d1e1fd4a25d"
+    "run": "https://github.com/ziyixi/todofy/actions/runs/50623285839",
+    "source": "2e8d50958f72098e3c835fb17719f8a036136940"
   }
 }
