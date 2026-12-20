@@ -175,13 +175,14 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn("allow_any_on_loopback  = false", block)
         allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
         self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
-        self.assertIn('access_token_lifetime = "15m"', block)
+        self.assertIn('access_token_lifetime = "2h"', block)
         # A year: the owner's scheduled reads and rounds run in claude.ai, which cannot sign in again unattended. The
         # private MCP's grant is the same.
         self.assertIn('session_duration = "8760h"', block)
         private = re.search(
             r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.DOTALL
         )
+        self.assertIn('access_token_lifetime = "2h"', private.group(1))
         self.assertIn('session_duration = "8760h"', private.group(1))
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
         self.assertIn("allowed_idps               = [local.github_idp]", application)
