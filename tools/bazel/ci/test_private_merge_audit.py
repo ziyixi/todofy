@@ -16,6 +16,7 @@ UNTIL = datetime(2026, 12, 11, 12, tzinfo=UTC)
 DAYS = ("2026-12-09", "2026-12-10", "2026-12-11")
 HEAD = "a" * 40
 OTHER = "c" * 40
+EARLIER = "e" * 40
 MERGED_AT = "2026-12-10T10:00:00Z"
 
 
@@ -65,6 +66,9 @@ class Answers:
             self.answers[path] = {"workflow_runs": [found for found in runs if found["created_at"].startswith(day)]}
         for sha, link in links.items():
             self.answers[f"repos/{REPO}/contents/private?ref={sha}"] = {"type": "submodule", "sha": link}
+        for found in pulls:
+            commits = [{"sha": EARLIER}, {"sha": found["head"]["sha"]}]
+            self.answers[f"repos/{PRIVATE_REPO}/pulls/{found['number']}/commits?per_page=100&page=1"] = commits
         for run_id, found in run_jobs.items():
             self.answers[f"repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"] = {"jobs": found}
 
@@ -105,6 +109,16 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(one({1: pin_jobs()}, runs=late), (1, "NO_PIN_RUN", "none"))
         on_main = [run(1, "p1", branch="main")]
         self.assertEqual(one({1: pin_jobs()}, runs=on_main), (1, "NO_PIN_RUN", "none"))
+
+    def test_the_run_of_an_earlier_commit_counts_when_only_handoff_notes_changed_since(self):
+        links = {"p1": EARLIER}
+        with mock.patch.object(private_merge_audit, "compare", return_value=("", ["handoff/topic.md"])) as compare:
+            self.assertEqual(one({1: pin_jobs()}, links=links), (0, "OK", "1"))
+            self.assertEqual(compare.call_args.args[1:], (PRIVATE_REPO, EARLIER, HEAD))
+            red = pin_jobs(**{"Bazel (python)": job("Bazel (python)", "failure")})
+            self.assertEqual(one({1: red}, links=links), (1, "CHECKS_RED", "1"))
+        with mock.patch.object(private_merge_audit, "compare", return_value=("PIN_MISMATCH", ["app/main.py"])):
+            self.assertEqual(one({1: pin_jobs()}, links=links), (1, "NO_PIN_RUN", "none"))
 
     def test_a_check_still_running_at_the_merge_is_unfinished(self):
         late = job("Private Bazel / Test private targets shard 0", "cancelled", completed="2026-12-10T10:01:00Z")

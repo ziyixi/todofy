@@ -129,6 +129,11 @@ catalog:
 enablePrePostScripts: true
 strictPeerDependencies: true
 
+# Do not check or switch the running pnpm here: Actions and Bazel install package.json's packageManager exactly. With the
+# default, `download`, pnpm 12 also records its own binaries as a first YAML document in pnpm-lock.yaml, which the
+# repository's tests and the dependency audit do not read.
+pmOnFail: ignore
+
 # typescript-eslint's optional `@typescript/native` peer is its experimental tsgo backend (TypeScript 7.1 and later),
 # which the lint presets do not enable: the typed rules read the TypeScript 6.0 API that the `typescript` alias
 # provides. Drop this rule when the catalog's TypeScript 7 reaches 7.1.
