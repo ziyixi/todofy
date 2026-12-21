@@ -20,19 +20,18 @@ Read the root AGENTS, this app's README and docs/connection.md.
   holds it.
   Initial baselines skip history. Commit frozen deliveries with cursor progress; stop polling after unsubscribe.
   Confirmed MCP task revisions are suppressed; Home events exclude MCP's own attention to prevent a loop.
-- `accepted` means ChatGPT acknowledged a webhook, not that a Dot completed its action. Home must expose real
+- `accepted` means ChatGPT acknowledged a webhook, not that the assistant completed its action. Home must expose real
   callback/source failures; use its existing dismissal behavior, not permanent new warning state. An operations
   connection gone quiet is Home's own item, not state kept here.
 - Use native receipts, etags and stable Step identities. Inbox/Step automation needs an explicit owner responsibility;
   dates, commitments, completion and deletion need owner instructions. Queue moves preserve dates and deadlines.
-- Dot-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, cleanup)
-  have one source: `plugin/skills/personal-cloud/SKILL.md` plus the tool descriptions. Change them there; other
-  docs point to them. Claude's copy, `claude/skills/personal-cloud/SKILL.md`, differs only where Claude has no
-  events, Dots schedules or delegation, and in its operations section (Duet through `/ops-owner`), which only
-  Claude's copy has; ChatGPT's says only that it cannot see the operations connections. Duet's scheduled full and
-  light brief reads are the owner's authorized exception to not polling. Change both together, except while the
-  push path is frozen (`EVENTS_FROZEN`, docs/connection.md "Subscription behavior"): then only Claude's copy is kept
-  current, and reopening first brings ChatGPT's copy up to date.
+- Assistant-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, the
+  coordination inbox, the operations brief, cleanup) have one source: the skill plus the tool descriptions. Change
+  them there; other docs point to them. The skill is kept as two byte-identical copies, one per client package:
+  `claude/skills/personal-cloud/SKILL.md` and `plugin/skills/personal-cloud/SKILL.md` (ChatGPT). Change both together
+  (`cmp` them), call the reader 「助理」 and never a client's name, and mark what only one client can do as the
+  client's native feature. The assistant's scheduled full and light brief reads are the owner's authorized exception
+  to not polling.
 - Work memory belongs in the existing SQLite DO, with only `active`, `waiting`, `done`, `cancelled`. Business facts
   stay in their source; refs link Task, Codex, Watch, Recall, schedule and artifact identities. A checkpoint is silent;
   only a report requests a Work notification. `done` refuses unhandled reports, and a finished Work needs its owned
@@ -42,7 +41,7 @@ Read the root AGENTS, this app's README and docs/connection.md.
   an existing shared Watch's notification settings. Creation confirms the owned link; pause/resume require the
   current Watch etag and a current source read confirms a stop, beyond a frozen mutation receipt. Watch evidence and
   health reach linked open Works as reports from the private feed; an expired cursor becomes one gap report per Work.
-  A Dot's judgment never alters a Watch baseline or creates permanent ignore rules.
+  The assistant's judgment never alters a Watch baseline or creates permanent ignore rules.
 - Recall activity is a bounded timeline read. `recall_read` retains its text-only behavior; `recall_view` must
   return a real MCP image content block when an image is available. Do not treat a base64 string as a viewed image.
 - The DO backs up every table and KV key it keeps into its own bucket daily; leave out only what a restore rebuilds,

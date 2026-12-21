@@ -8,10 +8,12 @@ metadata:
 spec:
   # 06:00: batch research turns wait in the provider's queue; a slow queue falls back to streamed turns by
   # 07:20 (NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS minus the streamed reserve), so delivery stays before 08:00.
-  # 07:00-09:00 resume that day's run: the trigger's fixed daily request key returns the same run, sends its
+  # 07:00-20:00 resume that day's run: the trigger's fixed daily request key returns the same run, sends its
   # edition only while the delivery was never requested, and ends at once once it was. An invocation that
   # stopped early (as on 2026-12-11) is picked up within the hour; Forbid skips an hour the first one still waits.
-  schedule: 0 6-9 * * *
+  # A run that ended without an edition (as on 2026-12-21, when the model gateway was being released) gets a new
+  # run at the next hour, newsletter.trigger.RUNS_PER_DATE a day at most. 20:00 still ends before midnight.
+  schedule: 0 6-20 * * *
   timeZone: America/Los_Angeles
   suspend: true
   concurrencyPolicy: Forbid
