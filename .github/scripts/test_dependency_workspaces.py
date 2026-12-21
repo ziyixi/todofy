@@ -35,7 +35,7 @@ class DependencyWorkspaces(unittest.TestCase):
         workspace = yaml.safe_load((ROOT / "pnpm-workspace.yaml").read_text())
         members = {str(Path(name).parent) for name in manifests} - {"."}
         self.assertEqual(set(workspace["packages"]), members)
-        self.assertEqual(manifests["package.json"]["packageManager"], "pnpm@11.29.1")
+        self.assertEqual(manifests["package.json"]["packageManager"], "pnpm@12.30.1")
         self.assertEqual(manifests["package.json"]["engines"]["node"], "26.x")
         package_names = {data["name"] for data in manifests.values()}
         for name, data in manifests.items():
