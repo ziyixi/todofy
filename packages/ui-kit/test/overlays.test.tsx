@@ -13,7 +13,7 @@ import {
   useKit,
   type MenuItem,
 } from '../src/index.ts';
-import { chooseOption } from '../src/testing.ts';
+import { chooseOption, stubPopoverApi } from '../src/testing.ts';
 
 const AREAS = [
   { value: 'all', label: '全部' },
@@ -254,5 +254,20 @@ describe('dialogs, confirmations and toasts', () => {
     }
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Lost />)).toThrow(/KitProvider/);
+  });
+
+  it('promotes Popover to Top Layer via popover="manual" when supported and hides on close', async () => {
+    const api = stubPopoverApi();
+    try {
+      render(<AreaSelect />);
+      await userEvent.click(screen.getByRole('button', { name: '范围：全部' }));
+      const pop = document.querySelector('.pc-pop');
+      expect(pop).toHaveAttribute('popover', 'manual');
+      expect(api.shows).toBe(1);
+      await userEvent.keyboard('{Escape}');
+      expect(api.hides).toBe(1);
+    } finally {
+      api.restore();
+    }
   });
 });

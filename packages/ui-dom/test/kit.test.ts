@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dayLabel, dayOf, shiftDay } from '@ziyixi/ui-kit/plain';
+import { stubPopoverApi } from '@ziyixi/ui-kit/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as dom from '../src/index.ts';
 import {
@@ -107,6 +108,22 @@ describe('select', () => {
     expect(document.querySelector('.pc-pop')).not.toBeNull();
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(document.querySelector('.pc-pop')).toBeNull();
+  });
+
+  it('promotes plain-DOM popover to Top Layer via popover="manual" when supported', () => {
+    const api = stubPopoverApi();
+    try {
+      const trigger = selectField({ label: '路径', options: MODES, value: 'exact' });
+      document.body.append(trigger);
+      trigger.click();
+      const pop = document.querySelector('.pc-pop');
+      expect(pop?.getAttribute('popover')).toBe('manual');
+      expect(api.shows).toBe(1);
+      key(listbox(), 'Escape');
+      expect(api.hides).toBe(1);
+    } finally {
+      api.restore();
+    }
   });
 });
 

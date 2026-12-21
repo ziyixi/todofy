@@ -56,6 +56,15 @@ export function openPopover(anchor: HTMLElement, content: Node, options: Popover
   panel.append(content);
   // Inside a modal <dialog> the panel must live in the dialog's top layer, or the dialog's backdrop covers it.
   (anchor.closest('dialog[open]') ?? document.body).append(panel);
+  const supportsPopover = typeof panel.showPopover === 'function';
+  if (supportsPopover) {
+    panel.setAttribute('popover', 'manual');
+    try {
+      if (!panel.matches(':popover-open')) panel.showPopover();
+    } catch {
+      // Ignore non-rendered test nodes.
+    }
+  }
 
   const position = () => {
     panel.style.maxHeight = '';
@@ -93,6 +102,13 @@ export function openPopover(anchor: HTMLElement, content: Node, options: Popover
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('keydown', onKeyDown, true);
     panel.removeEventListener('focusout', onFocusOut);
+    if (supportsPopover) {
+      try {
+        if (panel.matches(':popover-open')) panel.hidePopover();
+      } catch {
+        // Ignore already-closed popovers.
+      }
+    }
     panel.remove();
     options.onClose(reason);
   }
