@@ -1445,7 +1445,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
             ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-arm"],
         )
-        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "workload"})
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
+        # The administrator directories; the private code refuses any other.
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["manifests"]["options"],
+            ["private/k3s/release-identity", "platform/flux/controllers", "platform/flux/releases"],
+        )
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"],
@@ -1495,7 +1500,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
         self.assertEqual(entry["id"], "administer")
-        self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")
+        self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
         self.assertEqual(entry["env"]["PRIVATE_HOST_ARM_IMAGE"], "${{ steps.bundle.outputs.image }}")

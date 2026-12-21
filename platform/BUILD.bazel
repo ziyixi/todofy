@@ -63,6 +63,13 @@ filegroup(
     ],
 )
 
+# Flux's own manifests (flux/README.md); Private administration applies them.
+filegroup(
+    name = "flux_manifests",
+    srcs = glob(["flux/**/*.yaml"]),
+    visibility = ["//platform/tests/flux:__pkg__"],
+)
+
 py_package(
     name = "image_dependencies",
     packages = ["site-packages"],
@@ -297,6 +304,7 @@ filegroup(
         "intent.toml",
         "pyproject.toml",
         "versions.json",
+        ":flux_manifests",
         ":image_resources",
         ":manifests",
     ],
@@ -317,6 +325,7 @@ source_audit_files(
     patterns = [
         "*",
         "apparmor/**",
+        "flux/**",
         "k3s/**",
         "src/**",
         "systemd/**",
