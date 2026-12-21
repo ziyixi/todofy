@@ -194,6 +194,8 @@ already shared across them; on macOS `.bazelrc` also shares one disk cache, `~/L
 and no shared cache changes that: an action's key holds its output paths (`darwin_arm64-fastbuild` against
 `k8-fastbuild`) and the platform's own Node, Python and other tool binaries. Keep a working checkout on a local disk,
 not in a synced folder such as Google Drive, and keep its output base out of `/tmp`, which macOS clears.
+When disk space is limited, test one package at a time with `bazel test //<app>:check`.
+Save any needed logs before reclaiming this checkout's build outputs with `bazel clean`.
 
 Node is 26.15.1 and Python 3.14.11. Actions installs exactly that Node from `.node-version`, and OpenTofu from
 `.opentofu-version`; a toolchain test keeps both equal to `MODULE.bazel`. Python uses the pinned standalone archive, not a developer virtualenv. Package installation is separate from Bazel execution;
@@ -273,8 +275,8 @@ jobs that build the archives and images they publish, restore only main's exact 
 repository contents cache off, never an action cache, a package store or a prefix match. Native browser tests use
 declared browser archives and synthetic loopback fixtures, not the owner's installed browser or profile.
 
-Host integration prerequisites, including Docker and the CI runner's kernel-policy check, are outside the app build
-cache. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
+Docker remains a host prerequisite. The [AppArmor compile check](../platform/apparmor/README.md) uses a pinned
+parser and policy includes. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
 Actions/operator operations. A successful build does not prove a live rollout.
 
 The initial migration is recorded in [October 30 history](history/handoff-2026-10-30.md#full-bazel-migration);

@@ -4,8 +4,10 @@ import asyncio
 import copy
 import importlib.util as util
 import json
+import os
 import pathlib
 import stat
+import tempfile
 import types
 
 import httpx
@@ -87,8 +89,15 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture
-def harness(tmp_path):
-    private_auth = tmp_path / "codex-auth"
+def output_root():
+    """Use a fresh root so shared pytest ancestors cannot affect path checks."""
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as root:
+        yield pathlib.Path(root).resolve()
+
+
+@pytest.fixture
+def harness(output_root):
+    private_auth = output_root / "codex-auth"
     private_auth.mkdir(mode=0o700)
     state = types.SimpleNamespace(
         calls=[], constructors=[], replies=[], progress=[]
@@ -119,7 +128,7 @@ def harness(tmp_path):
 
     async def run(cases=None, **overrides):
         kwargs = {
-            "output": tmp_path / "results",
+            "output": output_root / "results",
             "client": state.client,
             "allow_model_calls": True,
             "editor_factory": FakeEditor,
@@ -133,7 +142,7 @@ def harness(tmp_path):
     state.run = run
     state.home = private_auth
     state.client = object()
-    state.output = tmp_path / "results"
+    state.output = output_root / "results"
     return state
 
 
@@ -149,10 +158,11 @@ async def test_authorization_precedes_directories_and_editor(
 
 
 @pytest.mark.parametrize(
-    "location", ["existing", "auth", "repo", "other-repo", "symlink"]
+    "location",
+    ["existing", "auth", "repo", "other-repo", "git-ancestor", "symlink"],
 )
 async def test_output_refuses_existing_repo_auth_and_symlink_locations(
-    harness, tmp_path, location
+    harness, output_root, location
 ):
     output = harness.output
     if location == "existing":
@@ -163,12 +173,17 @@ async def test_output_refuses_existing_repo_auth_and_symlink_locations(
     elif location == "repo":
         output = runner.REPOSITORY / "must-not-be-created-eval-results"
     elif location == "other-repo":
-        checkout = tmp_path / "other-checkout"
+        checkout = output_root / "other-checkout"
         checkout.mkdir()
         (checkout / ".git").write_text("gitdir: /some/worktree")
         output = checkout / "results"
+    elif location == "git-ancestor":
+        (output_root / ".git").mkdir()
+        shared = output_root / "pytest" / "case"
+        shared.mkdir(parents=True)
+        output = shared / "results"
     else:
-        link = tmp_path / "link"
+        link = output_root / "link"
         link.symlink_to(harness.home, target_is_directory=True)
         output = link / "results"
     with pytest.raises(runner.EvaluationError, match="unsafe_path"):
@@ -184,9 +199,9 @@ async def test_output_refuses_existing_repo_auth_and_symlink_locations(
     "folder", ["CloudStorage", "Mobile Documents", "codex-auth"]
 )
 async def test_output_refuses_known_cloud_sync_and_other_auth_homes(
-    harness, tmp_path, monkeypatch, folder
+    harness, output_root, monkeypatch, folder
 ):
-    user_home = tmp_path / "user"
+    user_home = output_root / "user"
     parent = user_home / "Library" / folder
     parent.mkdir(parents=True)
     monkeypatch.setattr(

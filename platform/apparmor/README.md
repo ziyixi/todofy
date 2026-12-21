@@ -42,8 +42,11 @@ A fresh install loads the current release. An installed host keeps the release i
 profile-only installer) with a bundle that carries the new one; no release or deploy changes host policy. `platform/tests/observer/test_systemd.py` checks that the profile's
 `Properties.Get` objects are exactly the units the probe reads, so a new probed unit cannot ship without its grant.
 
-`//platform:apparmor_test` uses the Ubuntu runner's real parser with `--skip-kernel-load --skip-cache`.
-Absence of the parser fails the check. Synthetic installer tests do not prove
+`//platform:apparmor_test` needs Linux x86-64 with glibc 2.38 or newer. Bazel fetches the
+Ubuntu 24.04 AppArmor package pinned by SHA-256 in [MODULE.bazel](../../MODULE.bazel). The test uses its
+parser, configuration, includes and ABI 4.0 kernel feature set with `--skip-kernel-load --skip-cache`.
+The policy still declares ABI 3.0. No host AppArmor installation or kernel access is needed to compile it.
+Synthetic installer tests do not prove
 host loading, D-Bus access or Fleet receipts. Acceptance additionally needs a
 natural observer run, matching image identity, successful snapshot read, safe
 Polkit result and all four system-daemon states in Fleet/Home.

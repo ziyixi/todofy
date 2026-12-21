@@ -110,7 +110,9 @@ bazel test //recall/extension:check
 bazel test //recall/extension:browser_tests
 ```
 
-Package lint/type/unit/build/browser scripts delegate to those Bazel targets. The browser check uses a pinned
+Package lint/type/unit/build/browser scripts delegate to those Bazel targets. The builder resolves native
+esbuild from its Bazel tool runfiles so it can run on a Mac even when the target platform is Linux.
+The browser check uses a pinned
 WebKit archive and its own temporary profile; it does not change an installed Chrome or phone extension.
 
 The tests run in Node over a hand-written fake of the `chrome.*` APIs and a fake clock (`test/fake-chrome.ts`) and

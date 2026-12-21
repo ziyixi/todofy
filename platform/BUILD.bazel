@@ -357,13 +357,20 @@ container_image_test(
 py_test(
     name = "apparmor_test",
     srcs = ["apparmor/compile_test.py"],
-    args = ["$(rootpath apparmor/personal-cloud-systemd-observer-v1)"],
-    data = ["apparmor/personal-cloud-systemd-observer-v1"],
+    args = [
+        "$(rootpath @apparmor_linux_amd64//:parser)",
+        "$(rootpath apparmor/personal-cloud-systemd-observer-v1)",
+    ],
+    data = [
+        "apparmor/personal-cloud-systemd-observer-v1",
+        "@apparmor_linux_amd64//:parser",
+    ],
     legacy_create_init = False,
     main = "apparmor/compile_test.py",
-    # The parser reads the host's /etc/apparmor.d includes.
-    tags = ["local"],
-    target_compatible_with = ["@platforms//os:linux"],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 alias(
