@@ -4,10 +4,10 @@ Work memory keeps an assistant's ongoing responsibility resumable across chats a
 and planning facts, Watch owns fetches and change evidence, and Recall owns browsing records; a Work record keeps only
 the continuation facts and the refs needed to resume.
 
-The Dot-facing rules (when to create a Work, resuming, checkpoints and reports, schedules, Watch relevance reviews,
-Recall images, finishing and cleanup) have one source: the [skill](../plugin/skills/personal-cloud/SKILL.md), with each
-call's details in the tool descriptions (`worker/src/work-tools.ts`, `worker/src/watch.ts`, `worker/src/recall.ts`).
-Change them there.
+The assistant-facing rules (when to create a Work, resuming, checkpoints and reports, schedules, Watch relevance
+reviews, Recall images, finishing and cleanup) have one source: the [skill](../plugin/skills/personal-cloud/SKILL.md),
+with each call's details in the tool descriptions (`worker/src/work-tools.ts`, `worker/src/watch.ts`,
+`worker/src/recall.ts`). Change them there.
 
 What the server guarantees:
 
