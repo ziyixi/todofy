@@ -1,5 +1,4 @@
 import {
-  useRef,
   useState,
   type ClipboardEvent,
   type Dispatch,
@@ -10,7 +9,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
-import type { Catalog, Task, TaskDraft } from '../api';
+import type { Task, TaskDraft } from '../api';
 import { api, describeError } from '../api';
 import { Dialog } from './Dialog';
 import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
@@ -20,60 +19,15 @@ import { TaskChildren } from './TaskChildren';
 import { TaskPlanningFields } from './TaskPlanningFields';
 import { TaskDependencyFields } from './TaskDependencyFields';
 import { useTaskPlanning } from '../useTaskPlanning';
+import { draftTimezone, useTaskSave, type SaveProps, type Work } from '../useTaskSave';
 import { planningChanges, planningDraft, type PlanningDraft } from '../task-planning';
+import { newDraft, taskDraft, type KeptDraft } from '../task-draft';
 import { scheduledDate, scheduledTime } from '../task-schedule';
 import { GoalPicker } from './GoalPicker';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { PASTE_MAX, pastedTitles } from '../pasted-tasks';
 import './color-detail.css';
 import './task-dialog.css';
-
-/** A new task's form before its defaults: no project, priority 4, no date. */
-const BLANK_DRAFT: TaskDraft = {
-  title: '',
-  description: '',
-  projectId: '',
-  sectionId: '',
-  parentId: '',
-  labelIds: [],
-  priority: 4,
-  dueDate: '',
-  dueDatetime: '',
-  dueTimezone: '',
-  deadline: '',
-  durationMinutes: 0,
-  recurrence: '',
-  kind: 'task',
-  effort: '',
-};
-
-function taskDraft(task?: Task, defaults?: Partial<TaskDraft>): TaskDraft {
-  if (!task) return { ...BLANK_DRAFT, labelIds: [], keyResultId: '', ...defaults };
-  return {
-    title: task.title,
-    description: task.description,
-    projectId: task.projectId,
-    sectionId: task.sectionId,
-    parentId: task.parentId,
-    labelIds: task.labelIds,
-    priority: task.priority,
-    dueDate: task.dueDate,
-    dueDatetime: task.dueDatetime,
-    dueTimezone: task.dueTimezone || '',
-    deadline: task.deadline,
-    durationMinutes: task.durationMinutes,
-    recurrence: task.recurrence,
-    kind: task.kind || 'task',
-    effort: task.effort || '',
-    ...(task.kind !== 'step' && { keyResultId: task.keyResultId }),
-    ...defaults,
-  };
-}
-
-/** The zone a timed draft is saved in: its own, or the catalog's; an all-day draft has none. */
-function draftTimezone(draft: TaskDraft, timeZone: string) {
-  return draft.dueDatetime ? draft.dueTimezone || timeZone : '';
-}
 
 /** Ctrl or Cmd+Enter in any field submits the form, as the Save button does. */
 function submitOnModEnter(event: KeyboardEvent<HTMLFormElement>) {
@@ -84,31 +38,13 @@ function submitOnModEnter(event: KeyboardEvent<HTMLFormElement>) {
 }
 
 type SetDraft = Dispatch<SetStateAction<TaskDraft>>;
-type Planning = ReturnType<typeof useTaskPlanning>;
 
-/** The dialog's busy flag and error line, which every write shares. */
-interface Work {
-  busy: boolean;
-  setBusy: (busy: boolean) => void;
-  setError: (message: string) => void;
-}
-
-interface TaskDialogProps {
-  task?: Task;
-  catalog: Catalog;
+interface TaskDialogProps extends SaveProps {
   defaults?: Partial<TaskDraft>;
   /** The title of `defaults.keyResultId`, which the goal picker shows. */
   goalTitle?: string;
-  onClose: () => void;
-  /** Return to the previous view after an explicit Save has succeeded. */
-  onSaveComplete?: () => void | Promise<void>;
-  /** One write of the task, after which the host reads the list, the catalog and Plan again. */
-  onSave: (
-    draft: TaskDraft,
-    original?: Task,
-    requestId?: string,
-    planning?: ReturnType<typeof planningChanges>,
-  ) => Promise<Task>;
+  /** A new task's form from when it was closed before it was added; `defaults` go over it. */
+  kept?: KeptDraft;
   onDelete: (task: Task) => Promise<void>;
   onOpen: (id: string) => void;
   /** Back to the task this one was opened from, when there is one. */
@@ -267,96 +203,28 @@ function usePastedTitles({
   return { pasted, pasteTitles, addPasted, pasteAsOne };
 }
 
-/**
- * Save writes content and planning as one write of the task, under its etag and a request ID kept until it
- * succeeds. A create closes once saved; Save from the form closes after a save, or at once when nothing changed
- * since the last one; a save from a property keeps the dialog open and shows Saved until the draft changes.
- */
-function useTaskSave({
-  props,
-  currentTask,
-  setCurrentTask,
-  setGoalTitle,
-  draft,
-  setDraft,
-  planning,
-  work,
-}: {
-  props: TaskDialogProps;
-  currentTask: Task | undefined;
-  setCurrentTask: (task: Task) => void;
-  setGoalTitle: (title: string) => void;
-  draft: TaskDraft;
-  setDraft: SetDraft;
-  planning: Planning;
-  work: Work;
-}) {
-  const { task, catalog, onClose, onSave } = props;
-  const onSaveComplete: () => void | Promise<void> = props.onSaveComplete ?? onClose;
-  const { busy, setBusy, setError } = work;
-  const [savedDraft, setSavedDraft] = useState<{
-    content: TaskDraft;
-    planning: ReturnType<typeof planningDraft>;
-  }>();
-  // Track draft changes so viewing a property keeps the save confirmation.
-  const saveComplete = savedDraft?.content === draft && savedDraft?.planning === planning.draft;
-  const saveRequestId = useRef(crypto.randomUUID());
-  async function save(closeAfterSave = false) {
-    if (!draft.title.trim() || busy) return false;
-    setBusy(true);
-    setSavedDraft(undefined);
-    setError('');
-    try {
-      if (closeAfterSave && saveComplete) {
-        await onSaveComplete();
-        return true;
-      }
-      // Content and planning are one write of the task, under its etag.
-      const saved = await onSave(
-        { ...draft, title: draft.title.trim(), dueTimezone: draftTimezone(draft, catalog.timeZone) },
-        currentTask,
-        saveRequestId.current,
-        planningChanges(planning.draft, planningDraft(currentTask)),
-      );
-      setCurrentTask(saved);
-      setGoalTitle(saved.keyResultTitle);
-      const content = taskDraft(saved);
-      const nextPlanning = planningDraft(saved);
-      setDraft(content);
-      planning.setDraft(nextPlanning);
-      saveRequestId.current = crypto.randomUUID();
-      if (!task) onClose();
-      else if (closeAfterSave) await onSaveComplete();
-      else setSavedDraft({ content, planning: nextPlanning });
-      return true;
-    } catch (reason) {
-      setError(describeError(reason));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { save, saveComplete };
-}
-
-/** Complete and Delete: each closes the dialog once done, or shows why it could not. */
+/** Complete (which saves the form's changes first) and Delete: each closes the dialog, or shows why it could not. */
 function useTaskEnd({
   currentTask,
+  saving,
   work,
   props,
 }: {
   currentTask: Task | undefined;
+  saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write'>;
   work: Work;
   props: Pick<TaskDialogProps, 'onComplete' | 'onDelete' | 'onClose'>;
 }) {
   const { busy, setBusy, setError } = work;
   const { onComplete, onDelete, onClose } = props;
   async function finish() {
-    if (!currentTask) return;
+    if (!currentTask || busy) return;
+    const task = saving.changed ? (await saving.write())?.saved : currentTask;
+    if (!task) return;
     setBusy(true);
     setError('');
     try {
-      const message = await onComplete(currentTask);
+      const message = await onComplete(task);
       if (message) setError(message);
       else onClose();
     } finally {
@@ -380,20 +248,23 @@ function useTaskEnd({
 
 /** The dialog's drafts and writes. */
 function useTaskDialog(props: TaskDialogProps) {
-  const { task, catalog, defaults, goalTitle: defaultGoalTitle = '', onClose, onSaveMany } = props;
+  const { task, catalog, defaults, kept, onClose, onSaveMany } = props;
   const [currentTask, setCurrentTask] = useState(task);
-  const [goalTitle, setGoalTitle] = useState(task?.keyResultTitle ?? defaultGoalTitle);
-  const [draft, setDraft] = useState<TaskDraft>(() => taskDraft(task, defaults));
-  const planning = useTaskPlanning(task);
+  const [goalTitle, setGoalTitle] = useState(task?.keyResultTitle ?? props.goalTitle ?? kept?.goalTitle ?? '');
+  const [draft, setDraft] = useState<TaskDraft>(() =>
+    task ? taskDraft(task) : newDraft({ ...kept?.draft, ...defaults }),
+  );
+  const planning = useTaskPlanning(task, kept?.planning);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const work = { busy, setBusy, setError };
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
-  const { save, saveComplete } = useTaskSave({
+  const saving = useTaskSave({
     props,
     currentTask,
     setCurrentTask,
+    goalTitle,
     setGoalTitle,
     draft,
     setDraft,
@@ -413,7 +284,7 @@ function useTaskDialog(props: TaskDialogProps) {
     patch,
     onClose,
   });
-  const { finish, remove } = useTaskEnd({ currentTask, work, props });
+  const { finish, remove } = useTaskEnd({ currentTask, saving, work, props });
   return {
     currentTask,
     setCurrentTask,
@@ -431,8 +302,7 @@ function useTaskDialog(props: TaskDialogProps) {
     setError,
     isStep,
     executable,
-    save,
-    saveComplete,
+    ...saving,
     schedule,
     paste,
     finish,
@@ -527,6 +397,7 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       preview={schedule.preview}
       patch={dialog.patch}
       onDescriptionDone={dialog.save}
+      onTitleEnter={() => void dialog.save()}
       setDraft={dialog.setDraft}
       setDateText={schedule.setDateText}
       setPreview={schedule.setPreview}
@@ -546,6 +417,12 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
   );
 }
 
+/** The way out beside Save: a new task's Cancel and a changed one's Discard changes give up what the form holds. */
+function closeLabel(dialog: DialogState, creating: boolean) {
+  if (creating) return 'Cancel';
+  return dialog.changed ? 'Discard changes' : 'Close';
+}
+
 function saveLabel(busy: boolean, saveComplete: boolean, existing: boolean): ReactNode {
   if (busy) return 'Saving…';
   if (saveComplete)
@@ -558,7 +435,7 @@ function saveLabel(busy: boolean, saveComplete: boolean, existing: boolean): Rea
   return existing ? 'Save changes' : 'Add task';
 }
 
-/** Delete (for a saved task), the save status for screen readers, Close or Cancel, and Save. */
+/** Delete (for a saved task), the save status (for screen readers) or how many tasks were added, Close and Save. */
 function DialogFooter({
   dialog,
   creating,
@@ -570,7 +447,7 @@ function DialogFooter({
   onAskDelete: () => void;
   onClose: () => void;
 }) {
-  const { displayTask, currentTask, busy, saveComplete, draft } = dialog;
+  const { displayTask, currentTask, busy, saveComplete, added, draft } = dialog;
   return (
     <footer className="dialog-footer">
       {displayTask && (
@@ -580,10 +457,10 @@ function DialogFooter({
         </button>
       )}
       <span className="spacer task-save-status" role="status" aria-live="polite">
-        <span className="visually-hidden">{saveComplete ? 'Saved' : ''}</span>
+        {added > 0 ? `${added} added` : <span className="visually-hidden">{saveComplete ? 'Saved' : ''}</span>}
       </span>
       <button type="button" className="secondary-button" onClick={onClose}>
-        {creating ? 'Cancel' : 'Close'}
+        {closeLabel(dialog, creating)}
       </button>
       <button
         className="primary-button task-save-button"
@@ -667,9 +544,16 @@ function dialogClass(saved: boolean, isStep: boolean) {
 }
 
 // feature: task.details
-export function TaskDialog(props: TaskDialogProps) {
-  const { task, onClose } = props;
-  const dialog = useTaskDialog(props);
+export function TaskDialog(host: TaskDialogProps) {
+  const { task, onClose } = host;
+  const dialog = useTaskDialog(host);
+  // Closing, Back and opening another task save what this one's form holds first.
+  const props: TaskDialogProps = {
+    ...host,
+    onClose: () => void dialog.leave(onClose),
+    onBack: host.onBack && (() => void dialog.leave(() => host.onBack?.())),
+    onOpen: (id) => void dialog.leave(() => host.onOpen(id)),
+  };
   const { busy, error, displayTask, isStep, paste, draft } = dialog;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(confirmDelete, busy, () =>
@@ -677,13 +561,13 @@ export function TaskDialog(props: TaskDialogProps) {
   );
   function submit(event: FormEvent) {
     event.preventDefault();
-    void dialog.save(true);
+    void dialog.saveAndClose();
   }
   return (
     // surface: task.details, step.details, new.task
     <Dialog
       title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
-      onClose={onClose}
+      onClose={props.onClose}
       className={dialogClass(Boolean(displayTask), isStep)}
       heading={
         <TaskDialogHeading

@@ -6,13 +6,15 @@ import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
 import { TaskDependencyFields } from './TaskDependencyFields';
+import { newDraft } from '../task-draft';
 import { pick, selectNamed, settle, shown } from '../../test/react';
 import { DETAILS_PROPERTIES, PLANNING_ROWS } from '../ui-spec';
 
 // jsdom has no native showModal; browser regressions exercise the real Dialog.
 vi.mock('./Dialog', () => ({
-  Dialog: ({ title, children }: { title: string; children: ReactNode }) => (
+  Dialog: ({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) => (
     <section role="dialog" aria-label={title}>
+      <button onClick={onClose}>Close dialog</button>
       {children}
     </section>
   ),
@@ -219,7 +221,7 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
   expect(save.mock.calls[0]?.[0].description).toBe(markdown);
   expect(save.mock.calls[0]?.[3]?.paths).toContain('stage');
   expect((input as HTMLTextAreaElement).disabled).toBe(true);
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).readOnly).toBe(true);
   expect(description().getByRole<HTMLButtonElement>('button', { name: 'Done' }).disabled).toBe(true);
   expect(screen.queryByText('Saved', { exact: true })).toBeNull();
   const saved = create(TaskSchema, {
@@ -235,7 +237,7 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
   expect(description().getByRole('listitem').textContent).toBe('Saved item');
   expect(screen.getByRole('status').textContent).toBe('Saved');
   expect(onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).readOnly).toBe(false);
   fireEvent.change(screen.getByRole('textbox', { name: 'Task name' }), {
     target: { value: 'Synthetic second edit' },
   });
@@ -286,7 +288,7 @@ it('keeps Done feedback on unchanged interaction and clears it when a field chan
   expect(saveButton.textContent).toBe('Save changes');
 });
 
-it('disables both new-task text fields until its pending create is confirmed', async () => {
+it('keeps both new-task text fields read-only until its pending create is confirmed', async () => {
   let confirmSave!: (task: Task) => void;
   const save = vi.fn<SaveTask>(
     () =>
@@ -323,8 +325,9 @@ it('disables both new-task text fields until its pending create is confirmed', a
     description: 'Description sent with the create.',
   });
   expect(save.mock.calls[0]?.[1]).toBeUndefined();
-  expect(title.disabled).toBe(true);
-  expect(input.disabled).toBe(true);
+  // Read-only, not disabled: a disabled field would lose the focus the next name needs.
+  expect(title.readOnly).toBe(true);
+  expect(input.readOnly).toBe(true);
   expect(screen.getByRole('dialog', { name: 'Add task' })).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
   await settle(() =>
@@ -665,4 +668,177 @@ it('ignores IME composition Enter in TaskDependencyFields prerequisite search', 
   expect(update).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
+});
+
+/** A new task's dialog, with what its host hears. */
+function newTask(props: Partial<ComponentProps<typeof TaskDialog>> = {}) {
+  const host = {
+    onSave: vi.fn<SaveTask>().mockResolvedValue(original),
+    onClose: vi.fn(),
+    onKeep: vi.fn(),
+  };
+  const view = render(
+    <TaskDialog
+      catalog={catalog}
+      onDelete={async () => {}}
+      onComplete={() => Promise.resolve(undefined)}
+      onOpen={() => {}}
+      onChildAdded={() => {}}
+      {...host}
+      {...props}
+    />,
+  );
+  return { ...host, ...view };
+}
+const nameField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' });
+const type = (value: string) => fireEvent.change(nameField(), { target: { value } });
+const closeDialog = () => fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+
+it('saves the changes of a task once when its dialog is closed, and closes it only then', async () => {
+  let confirmSave!: (task: Task) => void;
+  const save = vi.fn<SaveTask>(
+    () =>
+      new Promise((resolve) => {
+        confirmSave = resolve;
+      }),
+  );
+  const { onClose } = editor(save);
+  type('Synthetic changed name');
+  pick('Planning stage', 'Week');
+  closeDialog();
+  expect(save).toHaveBeenCalledOnce();
+  expect(save.mock.calls[0]?.[0].title).toBe('Synthetic changed name');
+  expect(save.mock.calls[0]?.[3]?.paths).toEqual(['stage']);
+  expect(onClose).not.toHaveBeenCalled();
+  await settle(() => confirmSave(create(TaskSchema, { ...original, title: 'Synthetic changed name', etag: '2' })));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('closes an unchanged task, or one whose name was only cleared, without a write', () => {
+  const save = vi.fn<SaveTask>().mockResolvedValue(original);
+  const { onClose } = editor(save);
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  type('   ');
+  closeDialog();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('stays open when the changes could not be saved on closing, and Discard changes leaves without them', async () => {
+  const save = vi.fn<SaveTask>().mockRejectedValue(new Error('synthetic failure'));
+  const { onClose } = editor(save);
+  type('Synthetic unsaved name');
+  closeDialog();
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(nameField().value).toBe('Synthetic unsaved name');
+  fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it('saves the changes before it completes the task', async () => {
+  const changed = create(TaskSchema, { ...original, title: 'Synthetic changed name', etag: '2' });
+  const complete = vi.fn(() => Promise.resolve(undefined));
+  const save = vi.fn<SaveTask>().mockResolvedValue(changed);
+  const { onClose } = newTask({ task: original, onSave: save, onComplete: complete });
+  type('Synthetic changed name');
+  fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledWith(changed);
+});
+
+it('Enter in the name adds the task and leaves the form ready for the next one', async () => {
+  const { onSave, onClose } = newTask({ defaults: { projectId: 'work', dueDate: '2026-10-26' } });
+  for (const [index, title] of ['Synthetic first', 'Synthetic second'].entries()) {
+    type(title);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: 'Notes' } });
+    expect(fireEvent.keyDown(nameField(), { key: 'Enter' })).toBe(false);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(`${index + 1} added`));
+    expect(nameField().value).toBe('');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe('');
+  }
+  expect(onSave.mock.calls.map(([draft]) => [draft.title, draft.projectId, draft.dueDate])).toEqual([
+    ['Synthetic first', 'work', '2026-10-26'],
+    ['Synthetic second', 'work', '2026-10-26'],
+  ]);
+  // Each is a create of its own: no saved task, and its own request ID.
+  expect(onSave.mock.calls.map(([, task]) => task)).toEqual([undefined, undefined]);
+  expect(new Set(onSave.mock.calls.map(([, , requestId]) => requestId)).size).toBe(2);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('ignores an Enter that picks an input method candidate or repeats, and one on an empty name', () => {
+  const { onSave } = newTask();
+  fireEvent.keyDown(nameField(), { key: 'Enter' });
+  type('Synthetic name');
+  fireEvent.keyDown(nameField(), { key: 'Enter', isComposing: true });
+  fireEvent.keyDown(nameField(), { key: 'Enter', keyCode: 229 });
+  fireEvent.keyDown(nameField(), { key: 'Enter', repeat: true });
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it('Enter in the name of a saved task saves it and stays', async () => {
+  const save = vi
+    .fn<SaveTask>()
+    .mockResolvedValue(create(TaskSchema, { ...original, title: 'Synthetic renamed', etag: '2' }));
+  const { onClose } = editor(save);
+  type('Synthetic renamed');
+  fireEvent.keyDown(nameField(), { key: 'Enter' });
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('hands a new form to its host when it is closed, but not when it is cancelled', () => {
+  const first = newTask({ defaults: { projectId: 'work' } });
+  type('Synthetic draft');
+  closeDialog();
+  expect(first.onKeep).toHaveBeenCalledWith({
+    draft: newDraft({ projectId: 'work', title: 'Synthetic draft' }),
+    planning: undefined,
+    goalTitle: undefined,
+  });
+  expect(first.onClose).toHaveBeenCalledOnce();
+  expect(first.onSave).not.toHaveBeenCalled();
+  first.unmount();
+  const second = newTask();
+  type('Synthetic dropped');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(second.onKeep).not.toHaveBeenCalled();
+  expect(second.onClose).toHaveBeenCalledOnce();
+});
+
+it('opens with a kept form, planning included, and puts the place of its button over it', () => {
+  const { onKeep } = newTask();
+  type('Synthetic draft');
+  pick('Planning stage', 'Week');
+  closeDialog();
+  const kept = onKeep.mock.calls[0]?.[0] as ComponentProps<typeof TaskDialog>['kept'];
+  cleanup();
+  newTask({ kept, defaults: { dueDate: '2026-10-26' } });
+  expect(nameField().value).toBe('Synthetic draft');
+  expect(shown('Planning stage')).toBe('Week');
+  expect(screen.getByRole('button', { name: 'Date' }).textContent).toContain('Oct 26');
+});
+
+it('closing waits for an add that is on its way, and stays with the form when it fails', async () => {
+  const answers: { resolve: (task: Task) => void; reject: (reason: Error) => void }[] = [];
+  const save = vi.fn<SaveTask>(() => new Promise((resolve, reject) => answers.push({ resolve, reject })));
+  const { onClose, onKeep } = newTask({ onSave: save });
+  type('Synthetic pending add');
+  fireEvent.keyDown(nameField(), { key: 'Enter' });
+  closeDialog();
+  closeDialog();
+  await settle(() => answers[0]?.reject(new Error('synthetic failure')));
+  expect(screen.getByRole('alert').textContent).toContain('Could not confirm');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(nameField().value).toBe('Synthetic pending add');
+  fireEvent.keyDown(nameField(), { key: 'Enter' });
+  closeDialog();
+  await settle(() => answers[1]?.resolve(original));
+  expect(onClose).toHaveBeenCalledOnce();
+  // It was added, so there is no draft to keep; the retry sent the first request again.
+  expect(onKeep).not.toHaveBeenCalled();
+  expect(save.mock.calls[1]?.[2]).toBe(save.mock.calls[0]?.[2]);
 });

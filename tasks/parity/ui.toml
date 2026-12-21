@@ -70,6 +70,10 @@ id = "group.heading"
 title = "Group headings with their count; Overdue and past days in the overdue red"
 
 [[screen.element]]
+id = "group.section-tools"
+title = "Edit and Add task beside each section's heading in a project; an empty section keeps its heading"
+
+[[screen.element]]
 id = "row.date"
 title = "A row's date in its tone (overdue, today, tomorrow; quiet after) and a timed task's time on 24 hours"
 
@@ -129,6 +133,7 @@ web = [
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Views/TaskEditor.swift",
+  "tasks/mac/Sources/TasksApp/Views/TaskTitleField.swift",
   "tasks/mac/Sources/TasksApp/Views/Pickers.swift",
   "tasks/mac/Sources/TasksApp/Views/StartAheadField.swift",
 ]
@@ -517,6 +522,10 @@ web = [
   "packages/planning-ui/src/styles.css",
 ]
 mac = ["tasks/mac/Sources/TasksApp/App/RootView.swift", "tasks/mac/Sources/TasksApp/Views/Theme.swift"]
+
+[[screen.element]]
+id = "notice.open"
+title = "Open beside Undo in the notice of a task just added"
 
 [[screen]]
 id = "kit"

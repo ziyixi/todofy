@@ -9,12 +9,13 @@ import {
   type SetStateAction,
 } from 'react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
-import { api, describeError, TASK_EDIT_FIELDS, type Task, type TaskDraft } from './api';
+import { api, describeError, EMPTY_CATALOG, TASK_EDIT_FIELDS, type Catalog, type Task, type TaskDraft } from './api';
 import { isPlanning, type Route } from './routes';
 import { scheduledDate, scheduledTime } from './task-schedule';
 import { NOTICE_MS, UNDO_MS } from './ui-spec';
 import { taskScheduleFromText } from './task-date-actions';
 import type { planningChanges } from './task-planning';
+import { addedNotice, sameContent, valuesToRestore } from './task-draft';
 import { todayDate } from './dates';
 import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
@@ -48,11 +49,10 @@ export { NOTICE_MS, UNDO_MS } from './ui-spec';
 interface UndoOffer {
   notice: string;
   run: () => Promise<void>;
+  /** A task the notice offers to open: one that was just added, wherever it went. */
+  taskId?: string;
 }
-type TaskValues = Partial<TaskDraft> & {
-  sortOrder?: number;
-  leadDays?: number;
-};
+type TaskValues = Partial<TaskDraft & Pick<Task, 'sortOrder' | 'leadDays' | 'stage' | 'area' | 'planningFlags'>>;
 /**
  * The write that puts `before`'s values of `fields` back over `after` (the action's result, for its etag). Clearing a
  * deadline also clears its start-ahead days, so a deadline's undo brings those back too.
@@ -108,7 +108,8 @@ interface ActionContext {
   /** The page now, for writes that read it when they are confirmed. */
   page: RefObject<Route['page']>;
   setNotice: Setter<string>;
-  offerUndo: (message: string, run: () => Promise<void>) => void;
+  offerUndo: (message: string, run: () => Promise<void>, taskId?: string) => void;
+  catalog: Catalog;
   taskChanged: () => void;
   setBusyIds: Setter<ReadonlySet<string>>;
 }
@@ -142,9 +143,9 @@ function useNotice() {
       return { notice, offer: current.offer?.notice === notice ? current.offer : null };
     });
   }, []);
-  /** Shows `message` with Undo for a while; the next notice, or its Dismiss, withdraws it. */
-  const offerUndo = useCallback((message: string, run: () => Promise<void>) => {
-    setState({ notice: message, offer: { notice: message, run } });
+  /** Shows `message` with Undo (and Open, for `taskId`) for a while; the next notice, or its Dismiss, withdraws it. */
+  const offerUndo = useCallback((message: string, run: () => Promise<void>, taskId?: string) => {
+    setState({ notice: message, offer: { notice: message, run, taskId } });
   }, []);
   const holding = held === state;
   useEffect(() => {
@@ -167,26 +168,31 @@ function useNotice() {
     setNotice,
     offerUndo,
     canUndo: state.offer !== null && state.offer.notice === state.notice,
+    noticeTask: state.offer?.taskId,
     takeUndo,
     /** The pointer or focus is on the notice (true) or has left it (false). */
     holdNotice: (on: boolean) => setHeld(on ? state : null),
   };
 }
 
-/** Whether the draft's fields all equal the original's, so a save writes nothing. */
-function unchanged(writable: Partial<TaskDraft>, original: Task) {
-  return Object.entries(writable).every(([field, value]) => {
-    const current = original[field as keyof TaskDraft];
-    return Array.isArray(value)
-      ? Array.isArray(current) && value.length === current.length && value.every((id, index) => id === current[index])
-      : value === current;
-  });
-}
-
 /** Saving, adding and deleting tasks from the dialog and the list. */
 function useTaskWrites(context: ActionContext) {
-  const { list, routePage, setNotice, offerUndo, taskChanged } = context;
-  /** One write of the task: its content and the planning paths the dialog changed (`planning`). */
+  const { list, routePage, setNotice, offerUndo, taskChanged, catalog } = context;
+  /** The notice of a confirmed save, with the Undo that puts back what it changed or deletes what it added. */
+  function saved(task: Task, original?: Task) {
+    if (!original) {
+      const undo = () => api.deleteTask({ name: task.name, etag: task.etag, requestId: crypto.randomUUID() });
+      offerUndo(addedNotice(task, catalog), () => undo().then(() => undefined), task.id);
+      return;
+    }
+    const values = valuesToRestore(original, task);
+    if (Object.keys(values).length) offerUndo('Task saved', restoreWrite(original, task, values));
+    else setNotice('Task saved');
+  }
+  /**
+   * One write of the task: its content and the planning paths the dialog changed (`planning`). It answers once the
+   * write is confirmed; the view is read again behind it.
+   */
   async function saveTask(
     draft: TaskDraft,
     original?: Task,
@@ -203,7 +209,7 @@ function useTaskWrites(context: ActionContext) {
             ...content,
             keyResultId: keyResultId ?? original?.keyResultId ?? '',
           };
-    if (original && !planned.paths.length && unchanged(writable, original)) {
+    if (original && !planned.paths.length && sameContent(writable, original)) {
       setNotice('Task saved');
       return original;
     }
@@ -231,9 +237,9 @@ function useTaskWrites(context: ActionContext) {
         });
     taskChanged();
     if (original) list.replace(task);
+    saved(task, original);
     // Membership can change with date, labels or parent. Re-read this bounded view only.
-    if (showsList(routePage)) await list.refresh();
-    setNotice(original ? 'Task saved' : 'Task added');
+    if (showsList(routePage)) void list.refresh();
     return task;
   }
   async function deleteTask(task: Task, requestId: string = crypto.randomUUID()) {
@@ -817,7 +823,13 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
 // feature: task.complete
 // feature: task.delete
 // feature: task.undo
-export function useTaskActions(route: Route, orderBy: string, list: TaskList, today = todayDate()) {
+export function useTaskActions(
+  route: Route,
+  orderBy: string,
+  list: TaskList,
+  today = todayDate(),
+  catalog = EMPTY_CATALOG,
+) {
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const { takeUndo, ...notices } = useNotice();
@@ -837,7 +849,7 @@ export function useTaskActions(route: Route, orderBy: string, list: TaskList, to
     setMutationRevision((revision) => revision + 1);
     setPlanRevision((revision) => revision + 1);
   }, []);
-  const context: ActionContext = { list, routePage: route.page, page, ...notices, taskChanged, setBusyIds };
+  const context: ActionContext = { list, catalog, routePage: route.page, page, ...notices, taskChanged, setBusyIds };
   const writes = useTaskWrites(context);
   const { writeCompletion, ...completion } = useCompletion(context, setMutationRevision);
   const edits = useTaskEdits(context);
@@ -873,6 +885,7 @@ export function useTaskActions(route: Route, orderBy: string, list: TaskList, to
     notice: notices.notice,
     setNotice,
     canUndo: notices.canUndo,
+    noticeTask: notices.noticeTask,
     holdNotice: notices.holdNotice,
     undo,
     mutationRevision,

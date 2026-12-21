@@ -1,4 +1,4 @@
-import { useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Select } from '@ziyixi/ui-kit';
 import { CalendarDays, Check, Timer } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
@@ -36,6 +36,15 @@ interface Props {
   finish: () => Promise<void>;
   /** A paste into the name, which a new task's dialog may turn into one task per line. */
   onTitlePaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  /** Enter in the name: saves and keeps the dialog. */
+  onTitleEnter: () => void;
+}
+/** Enter in the name, which is one line: `act`, unless it picks an input method's candidate or a held key repeats. */
+function enterActs(event: KeyboardEvent<HTMLTextAreaElement>, act: () => void) {
+  if (event.key !== 'Enter' || event.metaKey || event.ctrlKey) return;
+  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (!event.repeat) act();
 }
 type OpenChange = (name: string) => (open: boolean) => void;
 interface GroupProps {
@@ -55,9 +64,13 @@ function TaskEditMain({
   patch,
   finish,
   onTitlePaste,
+  onTitleEnter,
   onDescriptionDone,
   children,
-}: Pick<Props, 'task' | 'draft' | 'busy' | 'patch' | 'finish' | 'onTitlePaste' | 'onDescriptionDone' | 'children'>) {
+}: Pick<
+  Props,
+  'task' | 'draft' | 'busy' | 'patch' | 'finish' | 'onTitlePaste' | 'onTitleEnter' | 'onDescriptionDone' | 'children'
+>) {
   return (
     <div className="task-edit-main">
       <div className="task-title-row">
@@ -82,9 +95,12 @@ function TaskEditMain({
           ref={focusOnMount}
           data-autofocus
           placeholder="Task name"
+          enterKeyHint={task ? 'done' : 'send'}
           value={draft.title}
-          disabled={busy}
+          // Read-only rather than disabled while saving: a disabled field loses focus, and the next name needs it.
+          readOnly={busy}
           onChange={(event) => patch('title', event.target.value)}
+          onKeyDown={(event) => enterActs(event, onTitleEnter)}
           onPaste={onTitlePaste}
           rows={1}
           maxLength={500}
@@ -108,7 +124,7 @@ function TaskEditMain({
             className="description-input"
             placeholder="Description (Markdown)"
             value={draft.description}
-            disabled={busy}
+            readOnly={busy}
             onChange={(event) => patch('description', event.target.value)}
             rows={2}
           />
@@ -317,6 +333,7 @@ export function TaskFields(props: Props) {
         patch={props.patch}
         finish={props.finish}
         onTitlePaste={props.onTitlePaste}
+        onTitleEnter={props.onTitleEnter}
         onDescriptionDone={props.onDescriptionDone}
       >
         {props.isStep && <StepProperties props={props} />}

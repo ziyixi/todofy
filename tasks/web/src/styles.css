@@ -442,13 +442,25 @@ h1 {
   width: 20px;
   height: 24px;
 }
+.task-group-header {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--pc-border);
+}
 .task-group-heading {
   font-size: var(--type-group-heading);
   padding: 14px 0 8px;
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 9px;
-  border-bottom: 1px solid var(--pc-border);
+}
+.task-group-header .icon-button {
+  width: 28px;
+  height: 28px;
+  margin-top: 6px;
+  color: var(--subtle);
 }
 .task-group-heading[data-overdue] {
   color: var(--tasks-overdue);
@@ -878,14 +890,6 @@ h1 {
 }
 .catalog-form .error-message {
   margin: 15px 20px;
-}
-.section-edit {
-  color: var(--faint);
-  font-size: 11px;
-  margin: 14px 10px 0 0;
-}
-.section-edit:hover {
-  color: var(--accent);
 }
 .load-more {
   margin-top: 20px;

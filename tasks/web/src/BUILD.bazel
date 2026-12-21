@@ -166,6 +166,24 @@ js_library(
 )
 
 js_library(
+    name = "src__task-draft",
+    srcs = [":task-draft.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-planning",
+    ],
+)
+
+js_library(
+    name = "src__task-groups",
+    srcs = [":task-groups.ts"],
+    deps = [
+        ":src__api",
+        "//proto/tasks/ui/v1:ts",
+    ],
+)
+
+js_library(
     name = "src__task-planning",
     srcs = [":task-planning.ts"],
     deps = [":src__api"],
@@ -223,6 +241,7 @@ js_library(
         ":src__dates",
         ":src__routes",
         ":src__task-date-actions",
+        ":src__task-draft",
         ":src__task-drag",
         ":src__task-order",
         ":src__task-planning",
@@ -363,6 +382,7 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__phone",
+        ":src__task-draft",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -551,6 +571,9 @@ js_library(
         ":src__components__TaskMenu",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        ":src__task-groups",
+        "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -805,6 +828,30 @@ js_library(
 )
 
 js_library(
+    name = "src__useTaskOpening",
+    srcs = [":useTaskOpening.ts"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__phone",
+        ":src__routes",
+        ":src__task-draft",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useTaskSave",
+    srcs = [":useTaskSave.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-draft",
+        ":src__task-planning",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__useTaskPlanning",
     srcs = [":useTaskPlanning.ts"],
     deps = [
@@ -868,10 +915,12 @@ js_library(
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
         ":src__pasted-tasks",
+        ":src__task-draft",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
+        ":src__useTaskSave",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -1177,6 +1226,7 @@ js_library(
         ":src__usePullToRefresh",
         ":src__useReturnRefresh",
         ":src__useTaskActions",
+        ":src__useTaskOpening",
         ":src__useTaskView",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
@@ -1640,12 +1690,14 @@ proto_vitest_test(
         ":src__outdated",
         ":src__pasted-tasks",
         ":src__recurrence-controls",
+        ":src__task-draft",
         ":src__task-drag",
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
+        ":src__useTaskSave",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
@@ -1986,6 +2038,26 @@ proto_vitest_test(
     ],
 )
 
+# tasks/parity/fixtures/task-capture.json, which the Mac app's TaskCaptureTests reads too.
+proto_vitest_test(
+    name = "src__task-capture_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-capture.test.ts"],
+    deps = [
+        ":src__routes",
+        ":src__task-draft",
+        ":src__task-groups",
+        ":src__useTaskOpening",
+        "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/proto",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
 # The fixtures both clients run (tasks/parity); the Mac app's ParityFixtureTests reads the same files.
 proto_vitest_test(
     name = "src__parity_test",
@@ -2040,6 +2112,29 @@ proto_vitest_test(
         ":src__api",
         ":src__outdated",
         ":src__task-date-actions",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-draft_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-draft.test.ts"],
+    deps = [
+        ":src__api",
+        ":src__outdated",
+        ":src__task-draft",
+        ":src__task-planning",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
@@ -2128,6 +2223,65 @@ proto_vitest_test(
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useTaskActions_writes_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useTaskActions.writes.test.tsx"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__outdated",
+        ":src__routes",
+        ":src__task-date-actions",
+        ":src__task-draft",
+        ":src__task-drag",
+        ":src__task-order",
+        ":src__task-planning",
+        ":src__task-schedule",
+        ":src__useTaskActions",
+        ":src__useTaskView",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useTaskOpening_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useTaskOpening.test.tsx"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__outdated",
+        ":src__phone",
+        ":src__routes",
+        ":src__task-draft",
+        ":src__task-planning",
+        ":src__useTaskOpening",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
         "//proto/ts:rpc-status",
         "//tasks/shared:build",
         "//tasks/web:node_modules/@testing-library/react",

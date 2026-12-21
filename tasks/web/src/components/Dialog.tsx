@@ -97,7 +97,17 @@ export function Dialog({
       aria-label={title}
       onCancel={(event) => {
         // React passes a nested dialog's cancel (a confirm card's Escape) up the tree: only this dialog's own closes it.
-        if (event.target === event.currentTarget) onClose();
+        // Its host closes it, which may first save what it holds.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={(event) => {
+        // A second Escape in a row closes the element without asking: it shows again until its host closes it.
+        const dialog = event.currentTarget;
+        if (event.target !== dialog || dialog.open || !dialog.isConnected) return;
+        dialog.showModal();
+        onClose();
       }}
       onClickCapture={swallowSecondClick}
       onMouseDownCapture={swallowSecondClick}

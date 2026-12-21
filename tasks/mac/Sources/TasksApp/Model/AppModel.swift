@@ -26,15 +26,6 @@ enum BatchAction: String, Sendable {
     }
 }
 
-/// What the task editor opens with: an existing task, or defaults for a new one.
-struct EditorRequest: Identifiable {
-    let id = UUID()
-    var task: TaskItem?
-    var defaults: TaskItem = TaskItem()
-    var goalTitle = ""
-    var previous: [String] = []
-}
-
 enum CatalogKind: String, Sendable { case project, section, label, filter }
 
 struct CatalogEditorRequest: Identifiable {
@@ -96,17 +87,23 @@ final class AppModel {
             scheduleNoticeEnd()
         }
     }
-    private var undoOffer: (notice: String, run: () async throws -> Void)?
+    private var undoOffer: (notice: String, taskId: String, run: () async throws -> Void)?
     @ObservationIgnored private var noticeHeld = false
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
     static let noticeSeconds = UiSpec.noticeSeconds
     static let undoSeconds = UiSpec.undoSeconds
     var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
+    /// A task the notice offers to open: one that was just added, wherever it went. Empty without one.
+    var noticeTask: String { canUndo ? undoOffer?.taskId ?? "" : "" }
     // Revisions other pages watch to read again
     var mutationRevision = 0
     var planRevision = 0
     // Sheets
     var editor: EditorRequest?
+    /// A new task that was closed before it was added (TaskOpening), in memory only.
+    @ObservationIgnored var keptDraft: KeptDraft?
+    /// Counts the tasks asked for, so a slow read never opens over what came next.
+    @ObservationIgnored var opening = 0
     var catalogEditor: CatalogEditorRequest?
     var needsSignIn = false
     private var completionRequests: [String: (requestId: String, etag: String)] = [:]
@@ -262,10 +259,11 @@ final class AppModel {
 
     // MARK: Notices and Undo
 
-    /// Shows `message` with Undo; the Undo goes with the notice (by itself, or with the next notice or Dismiss).
-    func offerUndo(_ message: String, _ run: @escaping () async throws -> Void) {
+    /// Shows `message` with Undo (and Open, for `taskId`); the Undo goes with the notice (by itself, or with the next
+    /// notice or Dismiss).
+    func offerUndo(_ message: String, taskId: String = "", _ run: @escaping () async throws -> Void) {
         // The offer first, so the notice's timer counts Undo's longer time.
-        undoOffer = (message, run)
+        undoOffer = (message, taskId, run)
         notice = message
     }
 
@@ -353,7 +351,25 @@ final class AppModel {
         return restoreWrite(before, after, paths: UndoPlan.completionUndoPaths)
     }
 
-    /// One write of the task from details: its content and the planning paths details changed.
+    /// The notice of a confirmed save, with the Undo that puts back what it changed or deletes what it added.
+    private func noticeSaved(_ task: TaskItem, original: TaskItem?) {
+        guard let original else {
+            let message = NewTask.addedNotice(task, projects: catalog.projects, sections: catalog.sections)
+            offerUndo(message, taskId: task.id) { [api] in
+                try await api.deleteTask(.with {
+                    $0.name = task.name
+                    $0.etag = task.etag
+                    $0.requestId = TasksConnection.requestId()
+                })
+            }
+            return
+        }
+        let paths = TaskItem.pathsToRestore(original, task)
+        if paths.isEmpty { notice = "Task saved" } else { offerUndo("Task saved", restoreWrite(original, task, paths: paths)) }
+    }
+
+    /// One write of the task from details: its content and the planning paths details changed. It answers once the
+    /// write is confirmed; the list is read again behind it.
     @discardableResult
     func saveTask(_ draft: TaskItem, original: TaskItem?, requestId: String = TasksConnection.requestId(),
                   planning: (paths: [String], apply: (inout TaskItem) -> Void)? = nil) async throws -> TaskItem
@@ -385,8 +401,8 @@ final class AppModel {
         }
         taskChanged()
         if original != nil { replace(saved) }
-        await refreshAfterWrite()
-        notice = original == nil ? "Task added" : "Task saved"
+        noticeSaved(saved, original: original)
+        Task { await refreshAfterWrite() }
         return saved
     }
 
@@ -893,83 +909,9 @@ final class AppModel {
             }
         }
     }
-
-    // MARK: Opening tasks and editors
-
-    /// New task from the current page: the project of a project page, today's date on Today (addTask).
-    // feature: task.add
-    func addTask() {
-        var defaults = TaskItem()
-        defaults.projectId = route.page == .project ? route.id : ""
-        defaults.dueDate = route.page == .today ? today : ""
-        editor = EditorRequest(defaults: defaults)
-    }
-
-    func addTask(on date: String) {
-        var defaults = TaskItem()
-        defaults.dueDate = date
-        editor = EditorRequest(defaults: defaults)
-    }
-
-    /// A new task for a key result (Goals' Add task for this goal), its Goal already chosen.
-    func addTask(keyResult id: String, title: String) {
-        var defaults = TaskItem()
-        defaults.keyResultId = id
-        editor = EditorRequest(defaults: defaults, goalTitle: title)
-    }
-
-    /// The details of a task: GetTask answers the whole task, planning facts included.
-    // feature: task.details
-    func openTask(_ id: String, previous: [String] = []) async {
-        do {
-            let task = try await api.getTask(.with { $0.name = "tasks/\(id)" })
-            editor = EditorRequest(task: task, previous: previous)
-        } catch {
-            notice = describeError(error)
-        }
-    }
 }
 
 enum DropPosition: Sendable { case before, after, inside }
-
-extension TaskItem {
-    /// The content fields details write, copied from a draft.
-    static func copyContent(from draft: TaskItem, into body: inout TaskItem) {
-        body.title = draft.title
-        body.description = draft.description
-        body.projectId = draft.projectId
-        body.sectionId = draft.sectionId
-        body.parentId = draft.parentId
-        body.labelIds = draft.labelIds
-        body.priority = draft.priority
-        body.dueDate = draft.dueDate
-        body.dueDatetime = draft.dueDatetime
-        body.dueTimezone = draft.dueTimezone
-        body.deadline = draft.deadline
-        body.durationMinutes = draft.durationMinutes
-        body.recurrence = draft.recurrence
-        body.kind = draft.kind
-        body.effort = draft.effort
-        body.keyResultId = draft.keyResultId
-    }
-
-    static func sameContent(_ a: TaskItem, _ b: TaskItem) -> Bool {
-        var left = TaskItem()
-        var right = TaskItem()
-        copyContent(from: a, into: &left)
-        copyContent(from: b, into: &right)
-        return left == right
-    }
-
-    /// A body holding `before`'s values of `paths` (snake_case), for Undo.
-    static func restoreBody(from before: TaskItem, name: String, etag: String, paths: [String]) -> TaskItem {
-        let object = before.wireObject().filter { paths.contains($0.key) }
-        var body = (try? TaskItem(wireObject: object)) ?? TaskItem()
-        body.name = name
-        body.etag = etag
-        return body
-    }
-}
 
 /// The sort order of a task dropped before or after a sibling (tasks/web/src/task-order.ts taskDropOrder).
 enum TaskOrder {

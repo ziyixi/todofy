@@ -323,6 +323,14 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_task_capture_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-capture.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_context_dates_test",
     config = "//tasks/web:browser_test_config",
     data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,

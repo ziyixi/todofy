@@ -107,6 +107,22 @@ selected carries the whole selection (its preview shows the count): Today dates 
 or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
 starts without it.
 
+Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
+the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones
+too, and beside each heading Edit section and Add task to that section. The notice after adding says where the task
+went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the one it went to
+(`parity/fixtures/task-capture.json`).
+
+Enter in the name saves and keeps the dialog: a new task's form keeps its project, date, labels and other values with an
+empty name and description for the next one and counts what it added; a saved task shows Saved. Enter that an input
+method takes, or with a modifier key, is not a save. Add task, Save changes and `Ctrl/Cmd+Enter` save and close.
+
+No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
+in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
+saved. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
+task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
+changes (a saved one, Close while nothing changed) give the form up.
+
 Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
 checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
 keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.
@@ -127,7 +143,9 @@ dates back (the occurrence stays in its history), and restores a deletion with `
 stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
 reference triggers refuse it when the project, section, parent or a label is gone. Neither brings back a dependency
 that would close a cycle (one added meanwhile can make it one); it stays removed. A batch's Undo reverses the writes that ran, newest first, also
-after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
+after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
+(`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. Plan and Focus keep their own
+flows without Undo.
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
@@ -167,9 +185,10 @@ the open editor.
 Explicit Save closes a root task editor or returns to the previous task on its small navigation history.
 Returning reads that task afresh so child changes and its etag are current. Only one dialog is mounted.
 Description Done stays inline with Saved feedback; unchanged Save writes nothing. A Save whose editor
-was already closed cannot navigate over a newer editor. Creation, completion and deletion keep their behavior.
+was already closed cannot navigate over a newer editor. A save answers once its write is confirmed; the list is read
+again behind it. Completing a task from its details saves the form's changes first.
 
-Quick Add opens with `Q`; `Ctrl/Cmd+Enter` saves, Escape and backdrop close the dialog. Create actions retain
+Quick Add opens with `Q`. Create actions retain
 their request identity after a lost response. Lists support selection, batch completion/move and custom
 order. A normal new task appends to its sibling list inside the D1 transaction; explicit positions remain
 available for planning writes. Cross-project moves preserve descendants and update parents before children.
