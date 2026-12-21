@@ -77,6 +77,20 @@ describe('app switcher', () => {
     expect(menu.hidden).toBe(true);
   });
 
+  it('stays open on focusout with null relatedTarget (touch/Safari tap on a link) and closes when focus moves outside', () => {
+    const { button, menu, links } = setup('home');
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    button.click();
+    expect(menu.hidden).toBe(false);
+    // Touch/Safari taps on an <a> blur the currently focused link with relatedTarget === null before click fires.
+    links()[0]?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(menu.hidden).toBe(false);
+    // Keyboard Tab out to an element outside the switcher still closes the menu.
+    links()[0]?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }));
+    expect(menu.hidden).toBe(true);
+  });
+
   it('adds a private app to its group and can name it current', () => {
     const extra = [
       {

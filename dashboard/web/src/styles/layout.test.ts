@@ -147,4 +147,11 @@ describe('the small items after the join (STACK「第三波 C/D/E 完成」)', (
   it("puts a flow's 已监测 n/m on its own line on a phone", () => {
     expect(rulesIn(app, 'max-width: 719px', '.flow-coverage').join('\n')).toMatch(/flex-basis:\s*100%/);
   });
+
+  it('wraps long timeline pills instead of overflowing sideways on a phone', () => {
+    const timelinePill = topRules(base, '.rows-timeline .pill').join('\n');
+    expect(timelinePill).toMatch(/white-space:\s*normal/);
+    expect(timelinePill).toMatch(/min-width:\s*0/);
+    expect(timelinePill).toMatch(/overflow-wrap:\s*anywhere/);
+  });
 });

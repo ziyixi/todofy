@@ -1283,8 +1283,17 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
 /* A timeline: the time in its own column. */
 .rows-timeline .row {
   flex-direction: row;
+  align-items: flex-start;
   gap: var(--space-3);
   font-size: var(--text-s);
+}
+
+.rows-timeline .pill {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-m);
 }
 
 .row-at {

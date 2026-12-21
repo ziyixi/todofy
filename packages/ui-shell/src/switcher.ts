@@ -130,7 +130,8 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
     }
   });
   root.addEventListener('focusout', (event) => {
-    if (isOpen() && !root.contains(event.relatedTarget as Node | null)) close(false);
+    const next = event.relatedTarget as Node | null;
+    if (isOpen() && next !== null && !root.contains(next)) close(false);
   });
   const outside = (event: PointerEvent) => {
     if (isOpen() && !root.contains(event.target as Node)) close(false);
