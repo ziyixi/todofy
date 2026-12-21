@@ -64,7 +64,7 @@ filegroup(
 
 test_suite(
     name = "check",
-    tests = ["//tools/cloud-config/tests:check"],
+    tests = [":lint", "//tools/cloud-config/tests:check"],
 )
 
 source_audit_files(deps = [

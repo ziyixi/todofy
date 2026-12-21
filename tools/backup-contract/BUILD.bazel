@@ -71,6 +71,7 @@ test_suite(
     name = "check",
     tests = [
         ":cases_test",
+        ":lint",
         ":types_typecheck_test",
     ],
     visibility = ["//tools:__pkg__"],

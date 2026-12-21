@@ -18,4 +18,4 @@ js_library(
 
 source_audit_files(patterns = ["*"])
 
-scripts_lint()
+scripts_lint(visibility = ["//tools:__pkg__"])

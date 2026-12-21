@@ -52,6 +52,7 @@ test_suite(
     tests = [
         ":bundle-size_test",
         ":finish-dist_test",
+        ":lint",
     ],
     visibility = ["//visibility:public"],
 )

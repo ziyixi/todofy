@@ -1956,6 +1956,7 @@ test_suite(
         ":test_proto_dependency",
         ":test_publication",
         ":test_python_structure",
+        ":test_reader_notes",
         ":test_rendering",
         ":test_researcher",
         ":test_researcher_nodes",

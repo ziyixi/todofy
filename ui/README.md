@@ -24,5 +24,5 @@ Access answers on `/`. Without a verifiable owner the Worker refuses every reque
 
 ## Checks
 
-`bazel test //ui:check`: the site's and the Worker's type checks, lint and unit tests, the bundle size guard;
-`bazel test //ui/web:ui_check` opens every page in Chromium (axe, sideways scroll, errors) at 1440, 390 and 390 night.
+`bazel test //ui:check` runs type checks, lint, unit tests, the bundle size guard and the Chromium check.
+`bazel test //ui/web:ui_check` runs just the browser check at 1440, 390 and 390 night.

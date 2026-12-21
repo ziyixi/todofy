@@ -162,7 +162,7 @@ def web_package(
             allow_empty = True,
         ),
     )
-    checks = [":lint", ":typecheck_project_typecheck_test"]
+    checks = [":lint", ":typecheck_project_typecheck_test", ":ui_check"]
 
     script_suites = [web + "/scripts"] if script_tests else []
     native.test_suite(name = "typecheck_tests", tests = [":typecheck_project_typecheck_test"])

@@ -37,8 +37,9 @@ js_test(
     ],
     entry_point = "check.mjs",
     tags = ["lint"],
+    visibility = ["//tools:__pkg__"],
 )
 
 source_audit_files(patterns = ["*"])
 
-scripts_lint()
+scripts_lint(visibility = ["//tools:__pkg__"])

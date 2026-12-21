@@ -69,6 +69,7 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":types_typecheck_test",
         ":worker-test_test",
     ],

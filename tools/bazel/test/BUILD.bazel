@@ -86,6 +86,7 @@ py_test(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":planning_ui_exports_test",
         ":toolchain_versions_test",
         ":worker_archive_test",

@@ -117,6 +117,7 @@ source_audit_files(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":ops_v1_types_typecheck_test",
         ":ops_v1_validate_test",
         "//contracts/access-admission-v1:check",

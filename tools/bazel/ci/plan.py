@@ -15,7 +15,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 ROOTS_QUERY = 'visible(//:package.json, filter(":check$", //...))'
-RELEASES_QUERY = 'visible(//:package.json, attr("tags", "release:", //...))'
+TAGGED_RELEASES = 'attr("tags", "release:", //...)'
+RELEASES_QUERY = f"visible(//:package.json, {TAGGED_RELEASES})"
+UNCOVERED_TESTS = rf'tests(//...) except attr("tags", "\bmanual\b", //...) except tests({ROOTS_QUERY})'
+HIDDEN_RELEASES = f"{TAGGED_RELEASES} except {RELEASES_QUERY}"
 RELEASE_KINDS = {"worker", "image", "extension", "website"}
 # A shared release recipe is a filegroup of its own tagged recipe:<kind>, which no release facade depends on. Each
 # release of that kind names it with exactly one recipe-user:<kind> tag, and exactly one user per recipe also carries
@@ -401,7 +404,7 @@ def leaf_query(roots: list[str], resume_vps_release: bool = False) -> str:
 
 def test_leaves(roots: str, resume_vps_release: bool = False) -> str:
     leaves = f"tests({roots})"
-    query = leaves + ' except attr("tags", "manual", ' + leaves + ")"
+    query = rf'{leaves} except attr("tags", "\bmanual\b", {leaves})'
     if resume_vps_release:
         query += ' except attr("tags", "container", ' + leaves + ")"
     return query
@@ -439,6 +442,20 @@ def dispatch_check_roots(
     ]
 
 
+def query_labels(bazel: str, startup: list[str], query: str) -> list[str]:
+    repository_cache = "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository")
+    labels = run([bazel, *startup, "query", query, "--output=label", repository_cache])
+    return sorted(set(labels.splitlines()))
+
+
+def check_coverage(bazel: str, startup: list[str]) -> None:
+    """Check the entire current graph before dispatch or affected-target selection narrows the plan."""
+    if missing := query_labels(bazel, startup, UNCOVERED_TESTS):
+        raise RuntimeError("Tests outside all public :check facades: " + ", ".join(missing))
+    if hidden := query_labels(bazel, startup, HIDDEN_RELEASES):
+        raise RuntimeError("Release targets invisible to //:package.json: " + ", ".join(hidden))
+
+
 def check_scope(
     bazel: str,
     startup: list[str],
@@ -446,28 +463,14 @@ def check_scope(
     resume_vps_release: bool = False,
     selected_releases: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
-    repository_cache = "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository")
-    roots = sorted(
-        set(
-            run(
-                [
-                    bazel,
-                    *startup,
-                    "query",
-                    ROOTS_QUERY,
-                    "--output=label",
-                    repository_cache,
-                ]
-            ).splitlines()
-        )
-    )
+    roots = query_labels(bazel, startup, ROOTS_QUERY)
     if not roots:
         raise RuntimeError("No public :check facades were found")
     roots = dispatch_check_roots(roots, selected_releases or {}, app, resume_vps_release)
     # Discover the leaf closure without configured analysis. The TD call receives
     # its literal candidates so excluded containers never enter cquery's universe.
     query = leaf_query(roots, resume_vps_release)
-    xml = run([bazel, *startup, "query", query, "--output=xml", repository_cache])
+    xml = query_xml(bazel, startup, query)
     return roots, query, xml
 
 
@@ -784,6 +787,7 @@ def main() -> None:
             fast_lane_plan(verified, tree=source_tree(), base=base, release_all=release_all(base)),
         )
         return
+    check_coverage(args.bazel, args.bazel_startup_option)
     catalog = (
         release_scope(args.bazel, args.bazel_startup_option, args.release_input_query)
         if args.release_input_query is not None

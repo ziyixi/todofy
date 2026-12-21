@@ -147,6 +147,7 @@ test_suite(
     tests = [
         ":lint",
         ":types_typecheck_test",
+        ":ui_check",
         "//tasks/web/src:check",
         "//tasks/web/test:check",
     ],

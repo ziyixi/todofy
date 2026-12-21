@@ -55,6 +55,7 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":types_typecheck_test",
         ":workerd-cpu_test",
     ],
