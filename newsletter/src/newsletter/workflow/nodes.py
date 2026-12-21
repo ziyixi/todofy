@@ -121,21 +121,9 @@ class EditorialNodes:
                 async with asyncio.timeout(timeout):
                     return await self.execute(kind, ctx, path)
         except errors.EditorError as exc:
-            # Safe, finite classifications only, never provider text.
-            code = (
-                exc.code
-                if exc.code
-                in {
-                    "authentication",
-                    "rate_limit",
-                    "timeout",
-                    "invalid_input",
-                    "invalid_output",
-                    "configuration",
-                }
-                else "handler_failed"
-            )
-            raise engine.NodeError(code) from None
+            # EditorError's codes are finite classifications the workflow
+            # stores as they are, never provider text.
+            raise engine.NodeError(exc.code) from None
 
     async def execute(
         self, kind: str, ctx: engine.NodeContext, path: pathlib.Path
