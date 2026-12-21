@@ -159,7 +159,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ) + ["//todofy/tests/unit/legacy:python_sources"],
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy/tests:__pkg__"],
 )
 
 source_audit_files(
@@ -172,7 +172,7 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy/tests:__pkg__"],
 )
 
 test_suite(

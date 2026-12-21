@@ -8,7 +8,16 @@ load("//tools/bazel/images:images.bzl", "platform_image_identity", "platform_ima
 load("//tools/bazel/python:bootstrap_bundle.bzl", "bootstrap_bundle")
 load("//tools/bazel/python:container_test.bzl", "container_image_test")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//platform:__subpackages__"])
+
+# These two deployment inputs have consumers in another repository.
+exports_files(
+    [
+        "k3s/observer-discovery/rbac.yaml",
+        "versions.json",
+    ],
+    visibility = ["//visibility:public"],
+)
 
 exports_files(
     [
@@ -35,7 +44,7 @@ filegroup(
         "artifact://platform:platform",
         "release:image:platform",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//:__pkg__"],
 )
 
 filegroup(
@@ -44,6 +53,14 @@ filegroup(
         "k3s/**/*.yaml",
         "versions.json",
     ]),
+    visibility = [
+        "//platform/checks:__pkg__",
+        "//platform/tests/admission_policy:__pkg__",
+        "//platform/tests/bootstrap:__pkg__",
+        "//platform/tests/deployment:__pkg__",
+        "//platform/tests/observer:__pkg__",
+        "//tools/vps-bootstrap/drill/tests:__pkg__",
+    ],
 )
 
 py_package(
@@ -269,6 +286,7 @@ test_suite(
         ":tests",
         "//tools/container-release:build_identity_test",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 filegroup(
@@ -292,6 +310,7 @@ filegroup(
         "apparmor/personal-cloud-systemd-observer-v1",
         ":manifests",
     ],
+    visibility = ["//tools:__pkg__"],
 )
 
 source_audit_files(

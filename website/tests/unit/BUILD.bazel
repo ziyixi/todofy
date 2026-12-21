@@ -1003,7 +1003,7 @@ test_suite(
         ":release-verify_test",
         ":static-export_test",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//website:__pkg__"],
 )
 
 website_sources()

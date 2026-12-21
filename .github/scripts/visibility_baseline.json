@@ -14,7 +14,6 @@
     "mail-hero": 6,
     "mailsort": 6,
     "model-router": 5,
-    "newsletter": 16,
     "newsletter-console": 4,
     "packages/backup-copy": 5,
     "packages/backup-kit": 5,
@@ -36,12 +35,11 @@
     "packages/ui-tokens": 5,
     "packages/worker-kit": 5,
     "personal-mcp": 4,
-    "platform": 26,
+    "platform": 1,
     "proto": 45,
     "recall": 8,
     "storage": 4,
     "tasks": 4,
-    "todofy": 36,
     "tools": 1,
     "tools/backup-restore": 3,
     "tools/bazel": 33,
@@ -64,7 +62,6 @@
     "tools/web-controls": 1,
     "tools/worker-test": 4,
     "tools/workerd-cpu": 4,
-    "watch": 4,
-    "website": 15
+    "watch": 4
   }
 }

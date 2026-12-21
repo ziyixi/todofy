@@ -123,7 +123,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy/tools:__pkg__"],
 )
 
 source_audit_files(
@@ -135,5 +135,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy/tests/fakes:__pkg__", "//todofy/tools:__pkg__"],
 )

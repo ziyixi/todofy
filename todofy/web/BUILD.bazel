@@ -3,7 +3,7 @@ load("@npm//todofy/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
 load("//tools/bazel/browser:defs.bzl", "ui_check")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//todofy:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 

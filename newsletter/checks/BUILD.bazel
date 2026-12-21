@@ -83,7 +83,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )
 
 source_audit_files(
@@ -95,5 +95,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//newsletter:__pkg__"],
 )

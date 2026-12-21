@@ -3,7 +3,7 @@ load("@npm//todofy/web:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//todofy/web:__pkg__"])
 
 COMMON_TEST_DATA = [
     "//todofy/web:package_json",
@@ -139,7 +139,7 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )
 
 js_library(

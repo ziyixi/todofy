@@ -156,7 +156,7 @@ def website_deployment_verifier(name):
         args = ["test", "tests/e2e/deployment.spec.ts", "--project", "desktop-chromium", "--config", "tests/e2e/" + name + "_setup_config.mjs"],
         data = ["//website:node_modules/@playwright/test", "//website/src/lib/content:publication-state", "//website/content:site_config", ":deployment.spec.ts", "//website/tests/support:deployment_contract", "//website:playwright_config", "//website:typescript_config", ":" + name + "_setup"],
         patch_node_fs = False,
-        visibility = ["//visibility:public"],
+        visibility = ["//website:__pkg__"],
     )
 
 def website_sources(children = [], application_excludes = None):
