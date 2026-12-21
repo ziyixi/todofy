@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dayLabel, dayOf, shiftDay } from '@ziyixi/ui-kit/plain';
+import { stubPopoverApi } from '@ziyixi/ui-kit/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as dom from '../src/index.ts';
 import {
@@ -110,49 +111,18 @@ describe('select', () => {
   });
 
   it('promotes plain-DOM popover to Top Layer via popover="manual" when supported', () => {
-    const showPopover = vi.fn();
-    const hidePopover = vi.fn();
-    const origShow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
-    const origHide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover');
-    const origMatches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches');
-    const origMatchesFn = origMatches?.value as ((this: Element, selector: string) => boolean) | undefined;
-    let opened = false;
-    Object.defineProperty(HTMLElement.prototype, 'showPopover', {
-      configurable: true,
-      value() {
-        opened = true;
-        showPopover();
-      },
-    });
-    Object.defineProperty(HTMLElement.prototype, 'hidePopover', {
-      configurable: true,
-      value() {
-        opened = false;
-        hidePopover();
-      },
-    });
-    Object.defineProperty(Element.prototype, 'matches', {
-      configurable: true,
-      value(this: Element, selector: string) {
-        if (selector === ':popover-open') return opened;
-        return origMatchesFn ? origMatchesFn.call(this, selector) : false;
-      },
-    });
+    const api = stubPopoverApi();
     try {
       const trigger = selectField({ label: '路径', options: MODES, value: 'exact' });
       document.body.append(trigger);
       trigger.click();
       const pop = document.querySelector('.pc-pop');
       expect(pop?.getAttribute('popover')).toBe('manual');
-      expect(showPopover).toHaveBeenCalledOnce();
+      expect(api.shows).toBe(1);
       key(listbox(), 'Escape');
-      expect(hidePopover).toHaveBeenCalledOnce();
+      expect(api.hides).toBe(1);
     } finally {
-      if (origShow) Object.defineProperty(HTMLElement.prototype, 'showPopover', origShow);
-      else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
-      if (origHide) Object.defineProperty(HTMLElement.prototype, 'hidePopover', origHide);
-      else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
-      if (origMatches) Object.defineProperty(Element.prototype, 'matches', origMatches);
+      api.restore();
     }
   });
 });

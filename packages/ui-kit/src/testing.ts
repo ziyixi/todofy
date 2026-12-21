@@ -46,3 +46,53 @@ export async function chooseDay(user: Clicker, trigger: Element, day: string): P
   }
   throw new Error(`Day ${day} is out of reach`);
 }
+
+/**
+ * Stubs the HTML Popover API (`showPopover`, `hidePopover`, `:popover-open`) on jsdom prototypes for Top Layer tests.
+ * Call `restore()` in a `finally` block to leave global DOM prototypes unchanged.
+ */
+export function stubPopoverApi(): { readonly shows: number; readonly hides: number; restore: () => void } {
+  const origShow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+  const origHide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover');
+  const origMatches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches');
+  const origMatchesFn = origMatches?.value as ((this: Element, selector: string) => boolean) | undefined;
+  let opened = false;
+  let shows = 0;
+  let hides = 0;
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', {
+    configurable: true,
+    value() {
+      opened = true;
+      shows += 1;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'hidePopover', {
+    configurable: true,
+    value() {
+      opened = false;
+      hides += 1;
+    },
+  });
+  Object.defineProperty(Element.prototype, 'matches', {
+    configurable: true,
+    value(this: Element, selector: string) {
+      if (selector === ':popover-open') return opened;
+      return origMatchesFn ? origMatchesFn.call(this, selector) : false;
+    },
+  });
+  return {
+    get shows() {
+      return shows;
+    },
+    get hides() {
+      return hides;
+    },
+    restore() {
+      if (origShow) Object.defineProperty(HTMLElement.prototype, 'showPopover', origShow);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+      if (origHide) Object.defineProperty(HTMLElement.prototype, 'hidePopover', origHide);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+      if (origMatches) Object.defineProperty(Element.prototype, 'matches', origMatches);
+    },
+  };
+}
