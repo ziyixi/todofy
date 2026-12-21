@@ -86,8 +86,8 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   options_preflight_bypass   = false
   session_duration           = each.value.session
 
-  # Private MCP only; existing applications retain null. Exact hosted OAuth callbacks for Claude and ChatGPT
-  # connectors only; no localhost, loopback, or wildcard redirects.
+  # Only Personal MCP uses Managed OAuth here. Without RFC 9207 issuer identification, ChatGPT
+  # registers a callback per connector. Allow subpaths only under its dedicated HTTPS callback path.
   oauth_configuration = each.key == "personal-mcp" ? {
     enabled = true
     dynamic_client_registration = {
@@ -97,6 +97,7 @@ resource "cloudflare_zero_trust_access_application" "owner" {
       allowed_uris = [
         "https://claude.ai/api/mcp/auth_callback",
         "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector/oauth/*",
       ]
     }
     grant = {
@@ -204,8 +205,8 @@ output "personal_mcp_automation_bootstrap" {
 # The keys are those of the access_aud output (outputs.tf). They stay outside the generated owner_apps, which keys an
 # application by its Worker's name; these share the personal-mcp Worker. The map below is generated from
 # personal-mcp/app.toml's [[access]] rules of kind "connection" (tools/service-catalog), whose hosts are further Custom
-# Domains of that Worker. Managed OAuth as the personal-mcp application has: Dynamic Client Registration admits only
-# Claude's hosted callback, no localhost or loopback client. No launcher tile: the hosts are MCP connections, not pages.
+# Domains of that Worker. Both use the same hosted Claude and ChatGPT redirects as Personal MCP.
+# Localhost and loopback clients stay disabled. Neither connection needs a launcher tile.
 locals {
   personal_mcp_ops_apps = {
     # BEGIN service-catalog connections
@@ -240,6 +241,7 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
       allowed_uris = [
         "https://claude.ai/api/mcp/auth_callback",
         "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector/oauth/*",
       ]
     }
     grant = {
