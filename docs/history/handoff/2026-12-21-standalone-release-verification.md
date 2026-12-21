@@ -1,8 +1,9 @@
 # standalone release verification
 
 Branch: fix/standalone-vps-release-verify
-Status: in-progress
+Status: merged
 Updated: 2026-12-21
+Archived: 2026-12-21
 
 ## Done
 
@@ -10,7 +11,7 @@ Allow a later ready summary for standalone releases. Keep the workload evidence 
 
 ## Remaining
 
-Verify the release client tests and the branch gate.
+Check the final branch gate before merging.
 
 ## Merge order
 
@@ -19,6 +20,7 @@ Independent public change.
 ## Evidence
 
 The new concurrent release case failed on the previous verifier. The other 32 cases passed.
+After the fix, all three release test targets and the handoff check passed without cached test results.
 
 ## After release
 
