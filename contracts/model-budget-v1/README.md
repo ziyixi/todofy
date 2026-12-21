@@ -56,9 +56,10 @@ keeps it), so the last two stay stated, not checked:
   Checked: a private batch whose final estimate is above the reservation its request row held until it settled is
   recorded the same way.
 - Admission sees the caller's whole spend and in-flight count. Calls through the `router-v1` Durable Object are counted
-  from D1 (running rows not past their time) and admitted one at a time per caller; a private caller's ordinary calls
-  on the stateless route are counted per isolate, so a caller spread over several isolates may run more than its
-  limit at once, and its spend is read from a five-minute cache.
+  from D1 (running rows not past their time) and admitted one at a time per caller; a private caller's calls on the
+  stateless route are counted per isolate, in the order they came (`private-holds.ts`), so a caller spread over several
+  isolates may run more than its limit at once, and its spend is read from a five-minute cache. A private call ends
+  when its caller stops waiting: it keeps its in-flight slot until its own deadline, but its cost is never recorded.
 - The bill is at most the Router's estimate (Router estimates ran about 25% above the Console bill in December 2026).
 
 A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_month` and

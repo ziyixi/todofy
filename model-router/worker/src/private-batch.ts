@@ -148,9 +148,10 @@ export async function createBatch(
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
-  // The reservation is checked and recorded as one step, so two batches cannot both fit the same room; a reserved call
-  // takes no in-flight slot, so its count is released at once.
-  const { value: batch, release } = await hooks.admitting(async () => {
+  // Later calls count the reservation from its admission until it is recorded, so two batches cannot both fit the same
+  // room. It lapses after the submission and, for one that could not be registered, its cancellation.
+  const claim = { provider, reservation, until: started + 2 * BATCH_CALL_MS };
+  const { value: batch, release } = await hooks.admitting(claim, async () => {
     const monthCost = await hooks.readMonthCost(provider, started, monthSuffix);
     if (monthCost + reservation >= spendLimitMicrousd(provider, started))
       throw new RpcError(
