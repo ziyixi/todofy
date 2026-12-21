@@ -92,6 +92,7 @@ source_audit_files(
     patterns = [
         "*",
         ".claude/**",
+        ".codex/README.md",
         ".github/**",
         "docs/**",
     ],
