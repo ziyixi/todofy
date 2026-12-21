@@ -195,17 +195,15 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 4. Require the matching reconcile, resource-registration and provider-readback checks. An Access redirect alone does
    not prove the Worker's AUD or an authenticated business call works.
 
-Personal MCP additionally needs its exact observed OAuth redirect; Newsletter's console needs its authenticated
-runtime path. Those application-specific requirements remain in their own runbooks.
+Personal MCP needs its [hosted OAuth redirects](../personal-mcp/docs/connection.md#setup-and-publication).
+Newsletter's console needs its authenticated runtime path. Each application's runbook covers its requirements.
 Personal MCP's two operations connections are separate whole-host applications on further hosts of the same Worker,
 each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-mcp-ops-owner`). Their map in
 `access.tf` is generated from `personal-mcp/app.toml`'s `[[access]]` rules of kind `connection`; the Worker's
 `OPS_ACCESS_AUDIENCE` and `OPS_OWNER_ACCESS_AUDIENCE` hold the recorded audiences, which the outputs check compares
 with `access_aud` as it does `ACCESS_AUDIENCE` (an empty one, before the exporter records it, names no application).
-Their Dynamic Client Registration admits only Claude's hosted callback, and like the owner applications they allow the
-GitHub provider alone with the shared GitHub owner policy. The agent's service token and its policy stay declared for a
-runner of its own, attached to no application; its credentials leave only through the encrypted one-time handoff, as
-the inference token's do.
+Both use the main connection's Claude and ChatGPT redirect allowlist. They share the GitHub owner policy.
+Only the operations agent's connection also admits its service token.
 
 ## Retiring an app
 

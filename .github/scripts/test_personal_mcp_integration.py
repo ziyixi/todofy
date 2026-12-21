@@ -113,33 +113,38 @@ class PersonalMcpIntegration(unittest.TestCase):
         )
         self.assertLessEqual(methods, set(rpcs))
 
-    def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):
-        source = (ROOT / "infra/access.tf").read_text()
-        self.assertIn('oauth_configuration = each.key == "personal-mcp" ? {', source)
-        block = source.split('oauth_configuration = each.key == "personal-mcp" ? {', 1)[1].split("} : null", 1)[0]
+    def assert_hosted_callbacks(self, block: str) -> None:
         self.assertIn("enabled = true", block)
         self.assertIn("allow_any_on_localhost = false", block)
         self.assertIn("allow_any_on_loopback  = false", block)
-        allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
-        # Exact hosted callbacks for Claude and ChatGPT connectors (EVENTS_FROZEN keeps webhook push off).
+        [literal] = re.findall(r"allowed_uris\s*=\s*\[[^\]]+\]", block)
+        allowed = tomllib.loads(literal)["allowed_uris"]
+        per_connector = "https://chatgpt.com/connector/oauth/*"
         self.assertEqual(
-            re.findall(r'"([^"\n]+)"', allowed),
+            allowed,
             [
                 "https://claude.ai/api/mcp/auth_callback",
                 "https://chatgpt.com/connector_platform_oauth_redirect",
+                per_connector,
             ],
         )
+        self.assertEqual([uri for uri in allowed if "*" in uri], [per_connector])
+
+    def test_managed_oauth_applies_only_to_the_mcp_connections(self):
+        source = (ROOT / "infra/access.tf").read_text()
+        self.assertIn('oauth_configuration = each.key == "personal-mcp" ? {', source)
+        block = source.split('oauth_configuration = each.key == "personal-mcp" ? {', 1)[1].split("} : null", 1)[0]
+        self.assert_hosted_callbacks(block)
         self.assertEqual(
             tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())["vars"]["EVENTS_FROZEN"], "true"
         )
-        self.assertNotIn("*", allowed)
         # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
         self.assertEqual(source.count("oauth_configuration"), 2)
 
     def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_hosted_callbacks(self):
         """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
         (and audience) with the shared GitHub owner policy (plus the operations service token on personal-mcp-ops only),
-        Managed OAuth with the same grant as the private MCP, and exact hosted callbacks (no localhost/loopback)."""
+        Managed OAuth with the same grant and hosted redirect allowlist as the private MCP."""
         source = (ROOT / "infra/access.tf").read_text()
         apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.DOTALL | re.MULTILINE).group(1)
         rows = re.findall(
@@ -176,17 +181,7 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
         self.assertIn("session_duration           = each.value.session", application)
         block = application.split("oauth_configuration = {", 1)[1].split("\n  }\n", 1)[0]
-        self.assertIn("enabled = true", block)
-        self.assertIn("allow_any_on_localhost = false", block)
-        self.assertIn("allow_any_on_loopback  = false", block)
-        allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
-        self.assertEqual(
-            re.findall(r'"([^"\n]+)"', allowed),
-            [
-                "https://claude.ai/api/mcp/auth_callback",
-                "https://chatgpt.com/connector_platform_oauth_redirect",
-            ],
-        )
+        self.assert_hosted_callbacks(block)
         self.assertIn('access_token_lifetime = "2h"', block)
         # A year: the owner's scheduled reads and rounds connect through hosted OAuth, which cannot sign in again
         # unattended. The private MCP's grant is the same.

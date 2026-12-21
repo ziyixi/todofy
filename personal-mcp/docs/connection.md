@@ -8,8 +8,10 @@ operations. Current tools are defined by the Worker, with usage rules in
 ## Setup and publication
 
 1. Use [the rebuild runbook](../../docs/rebuild.md) to create/adopt the dedicated Access app and record its real AUD.
-   Its OAuth redirect allowlist must contain the exact documented or observed ChatGPT callback. Do not infer a
-   callback ID or use a wildcard. While the ChatGPT path is frozen (below), the allowlist holds Claude's callback alone.
+   All three connections allow Claude's fixed redirect and ChatGPT's `https://chatgpt.com/connector_platform_oauth_redirect`.
+   When the issuer does not advertise RFC 9207 support, [ChatGPT registers a callback per connector](https://developers.openai.com/plugins/build/auth).
+   [Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)
+   allows those subpaths only under `https://chatgpt.com/connector/oauth/*`. Localhost and loopback stay disabled.
 2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
    enforces the declared provider order; the Work store uses the existing DO and audience.
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
@@ -111,7 +113,7 @@ to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
-with its own audience; its Managed OAuth registration admits exact hosted callbacks for Claude and ChatGPT connectors
+with its own audience and the same Managed OAuth redirect allowlist described in [Setup](#setup-and-publication)
 ([`infra/access.tf`](../../infra/access.tf), generated from this app's `[[access]]` rules of kind `connection`).
 
 | Connection | Host var | Who may connect | Tools |
@@ -162,10 +164,8 @@ with its own audience; its Managed OAuth registration admits exact hosted callba
 tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
 only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
 [ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
-subscribe again from the App (each source takes a fresh baseline). While frozen, the Access application's redirect
-allowlist holds only Claude's callback; reopening also adds ChatGPT's exact redirects back to `infra/access.tf` (their
-earlier values are in its history) and needs an Infra apply before the App reconnects. The rest of this section
-describes the open path.
+subscribe again from the App (each source takes a fresh baseline). OAuth registration and tool calls remain
+available while push is frozen. The rest of this section describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.
