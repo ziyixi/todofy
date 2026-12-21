@@ -98,7 +98,7 @@ Building a configuration target never applies infrastructure or changes a runnin
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (two shards), workerd (three shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
+browser (two shards), workerd (four shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
 entire app because one test file changed.
 A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
 green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
@@ -479,8 +479,8 @@ A CI run still in flight never stops the run. Without such a commit it stops wit
 older than the newest released parent (read on `main`'s history) with `superseded`, so gitlinks only move forward, and
 when the triggering CI run is running again (a re-run) with `ci_busy`.
 Otherwise it reads the source's private gitlink, the newest released private source, Home's receipts and whether Home
-is owed a deferred deploy up to the source. `plan` runs Private Bazel's plan on the source's tree (verified, so no
-private tests run; skipped when the base is the source itself), and `home` generates Home's private catalogue and
+is owed a deferred deploy up to the source. `plan` has Private Bazel compare the release inputs on the source's tree
+(verified with `release: true`, so no private tests are selected or run; skipped when the base is the source itself), and `home` generates Home's private catalogue and
 compiled ops policy from the lane's private commit and from the one Home ran before, compares their SHA-256 digests on
 the runner and removes the files; `home-artifact` builds Home's archive from the source when Home is to be redeployed. Every input and failed
 GitHub read fails with a fixed `PRIVATE_LANE_*` or `PRIVATE_SOURCE_*` code, and the log shows only these codes,
@@ -689,9 +689,9 @@ required producer does not pass.
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
 cancelled through its concurrency group keeps its always() gate until a runner takes it, which with the account's 20
 concurrent jobs busy held the next push's run pending for minutes; a force-cancelled gate ends `cancelled`, never
-skipped or green. A branch run's checks hold at most 5 runners at once (`max-parallel`; main runs every group at once):
+skipped or green. A branch run's checks hold at most 8 runners at once (`max-parallel`; main runs every group at once):
 its other groups wait inside the run rather than in the account's queue, so a `main` job queues behind fewer branch
-jobs. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
+jobs. The matrix lists the longest groups first, so the ones that wait are short. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
 newer push, whose plan starts from the same cumulative base.
 
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
@@ -750,9 +750,10 @@ The gate never weakens: every check and artifact main still selects is a require
 has another tree, so its Worker archives never fit and main builds them. Prepare private verification makes the same lookup (its
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
-exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
-its release inputs, but does not repeat the private tests, the rollback drill, the compiled ops policy check or the
-private Workers' binding check. This is the one change on the private side; `sha` mode restores exact-SHA-only private
+exact-SHA green run already did. Private Bazel on `main` then runs verified: it checks the pin (reachable, and
+moved only forward) and does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+private Workers' binding check. It plans nothing either, since only the Private lane reads whether the release inputs
+changed: the lane's call passes `release: true` and gets that comparison alone. This is the one change on the private side; `sha` mode restores exact-SHA-only private
 verification. The private release, Home's private publication, observer access and production verification run as
 before.
 

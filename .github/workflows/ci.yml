@@ -200,6 +200,16 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      # The compiled Go repository tools, which Bazel otherwise builds again (20 to 40 s) in every job that reaches a Go
+      # module. Bazel reuses the copy only while its recorded inputs match. Release jobs never restore it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-tools
+        if: steps.baseline.outputs.fast_lane != 'true'
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
       # A push that will save the entry starts without Bazel's extracted repository copies, so planning reads every
       # archive it needs and Bazel refreshes it; the save below keeps only those archives (repository_cache.py).
       - name: Start the repository cache from its archives
@@ -288,6 +298,17 @@ jobs:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
           retention-days: 7
+      # Main also saves the compiled Go repository tools (about 10 MB) under their own key, before the step below drops
+      # every copy: the repository entry that release jobs restore stays archives only, each checked against its hash.
+      - name: Keep the compiled Go repository tools
+        id: go-tools-copy
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-tools.outputs.cache-hit != 'true' && steps.baseline.outputs.fast_lane != 'true'
+        run: python3 tools/bazel/ci/repository_cache.py go-tools --cache ~/.cache/personal-cloud-bazel/repository --github-output "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.go-tools-copy.outputs.found == 'true'
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: ${{ steps.go-tools.outputs.cache-primary-key }}
       # Only main pushes write caches; branches restore main's entries instead of filling the 10 GB quota. The fast
       # lane restored nothing (its exact entry exists), so it saves nothing. The entry holds only the downloaded
       # archives this run read: no extracted copies (half the size, about as fast to rebuild as to restore) and no
@@ -309,10 +330,11 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # The account runs at most 20 jobs at once, shared by every run. A branch run holds at most 5 of them for its
+      # The account runs at most 20 jobs at once, shared by every run. A branch run holds at most 8 of them for its
       # checks; its other groups wait inside the run rather than in the account's queue, so a main job, queued
-      # behind fewer branch jobs, takes the next free runner. Main runs every group at once.
-      max-parallel: ${{ github.ref == 'refs/heads/main' && 20 || 5 }}
+      # behind fewer branch jobs, takes the next free runner. The plan lists the longest groups first, so none of them
+      # is among those that wait. Main runs every group at once.
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 20 || 8 }}
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -326,6 +348,12 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"

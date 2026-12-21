@@ -339,6 +339,7 @@ class Workflow(unittest.TestCase):
                 "revision": "${{ needs.select.outputs.revision }}",
                 "base": "${{ needs.select.outputs.shadow_base }}",
                 "verified": "true",
+                "release": "true",
                 "require_on_main": "true",
                 "forward": "required",
             },

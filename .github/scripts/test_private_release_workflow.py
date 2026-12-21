@@ -1349,7 +1349,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_the_callers_choose_the_forward_check_and_the_main_requirement(self):
         """ci.yml's private check moves the pin only forward from its base when the base pins one, with its needs
         unchanged; the Private lane's plan, on its source's tree, requires a base gitlink to move forward from and the
-        pinned commit on the private main. No other caller passes either input."""
+        pinned commit on the private main. No other caller passes either input. Only the lane reads whether the release
+        inputs changed, so only it asks for `release`."""
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]
         callers = {
@@ -1386,6 +1387,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.select.outputs.revision }}",
                 "base": "${{ needs.select.outputs.shadow_base }}",
                 "verified": "true",
+                "release": "true",
                 "require_on_main": "true",
                 "forward": "required",
                 "source": "${{ needs.select.outputs.source }}",

@@ -29,8 +29,9 @@ RECIPES_QUERY = 'visible(//:package.json, attr("tags", "[\\[ ]recipe:[a-z]+[,\\]
 RECIPE_KINDS = frozenset({"worker"})
 # The exact git trailer that really releases every Worker instead of a changed recipe's canary.
 RELEASE_ALL_TRAILER = "Release-All: true"
-# The serial workerd leaves dominate a full run, so three runners split them and share one cache.
-WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3")
+# The serial workerd leaves dominate a full run (9 to 12 minutes on each of three runners), so four runners split them
+# and share one cache.
+WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3", "workerd-4")
 # The serial browser checks (every web UI at three widths) took 7 to 9 minutes on one runner; two runners split them
 # and share one cache.
 BROWSER_SHARDS = ("browser-1", "browser-2")
@@ -38,7 +39,9 @@ SHARDED = {"workerd": WORKERD_SHARDS, "browser": BROWSER_SHARDS}
 # Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it). Browser leaves
 # are not recorded, so they weigh the same and deal round-robin.
 DURATIONS = Path(__file__).with_name("test_durations.json")
-GROUPS = ("node", "python", *BROWSER_SHARDS, *WORKERD_SHARDS, "cpu", "container", "check")
+# Longest first by their job times in full runs. The matrix keeps this order, so when `max-parallel` holds some back it
+# is the short ones that wait.
+GROUPS = (*WORKERD_SHARDS, "node", *BROWSER_SHARDS, "python", "cpu", "container", "check")
 # Leaves whose result depends on the runner as well as the source: CPU bounds and container probes. A run on main
 # repeats them even after a green branch run of the same code tree, so Bazel must never serve them from a cache.
 MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
@@ -395,7 +398,9 @@ def cache_family(group: str) -> str:
 
 
 def ci_matrix(groups: dict[str, list[str]]) -> dict[str, list[dict[str, str]]]:
-    return {"include": [{"group": group, "cache": cache_family(group)} for group in groups]}
+    return {
+        "include": [{"group": group, "cache": cache_family(group)} for group in sorted(groups, key=GROUPS.index)],
+    }
 
 
 def leaf_query(roots: list[str], resume_vps_release: bool = False) -> str:

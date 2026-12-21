@@ -53,9 +53,9 @@ or every Worker when `release_all` is true, and publishes `recipe_check` and `re
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
 runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
 recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
-private check reuse skips Private Bazel's checks but not its plan (its cumulative `release_required`, which CI no
-longer reads: the Private lane plans and releases the private application itself and builds Home's archive after its
-release), and by itself never narrows the public check plan. Its GitHub reads make up to three
+private check reuse skips Private Bazel's checks and its plan (the Private lane compares the release inputs, releases the
+private application itself and builds Home's archive after its release), keeps its pin checks, and by itself never
+narrows the public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
 at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
 archives are named `worker-<app>-<tree>`, so a run of another commit with the same tree can supply them; images
@@ -64,11 +64,11 @@ so only a run of the same commit can.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
-duration over three shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
-separate runners and share one cache key: heaviest first, each leaf goes to the least loaded shard, weighed by its
+duration over four shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
+separate runners: heaviest first, each leaf goes to the least loaded shard, weighed by its
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
-then the lower shard). `metrics.py durations` records both families. Only the first shard to finish saves the cache,
-and the other shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
+then the lower shard). `metrics.py durations` records both families. The matrix starts the groups in `GROUPS` order,
+longest first, so the ones a branch run's `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit CI
 step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
 to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
 CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
@@ -100,9 +100,19 @@ contents cache under `contents/`), so planning reads every archive it needs and 
 `repository_cache.py prune` then removes every archive older than the start and the copies extracted meanwhile, and
 logs `REPOSITORY_CACHE_PRUNE kept=… removed=…` with sizes. The entry holds only the current archives (about 2.2 GB in a local
 whole-graph fetch, against 5.2 GB with copies and older versions on 2026-12-15); each job extracts what it uses, which took about as
-long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download). Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
+long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download).
+
+One copy is worth its size: the Go repository tools, which Gazelle compiles in a repository rule, so no action cache
+holds them and every job that reaches a Go module waited 20 to 40 s for them. On a `main` push without an exact entry,
+`repository_cache.py go-tools` removes the other copies and the run saves this one (22 MB) under its own key, the module
+lockfiles; planning and test jobs restore it over the repository entry, and Bazel uses it only while the inputs it
+recorded still match. It has its own key because release jobs restore the repository entry and accept only archives
+checked against a recorded hash. The pinned Lean toolchain is marked reproducible, so a job that compares two
+checkouts extracts it once.
+
+Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
 UTC ISO week and the group, so a group writes at most one entry a week per lockfile set. Shards of a family
-(`workerd-1` to `-3`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
+(`workerd-1` to `-4`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
 shard's save (the others logged "Unable to reserve cache") and then hit for the rest of the week. A group without
 its entry restores the newest of its family from the same week, then from the same lockfiles, then any. Entries
 were 170 to 490 MB on 2026-12-15; past the 10 GB quota GitHub evicts the least recently used. Branch, artifact and private jobs only restore. Artifact jobs restore just the repositories: their stamped builds
