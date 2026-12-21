@@ -58,8 +58,8 @@
     },
     "private": {
       "desired": "92bfdfcf1db330a9a49b30be7897394521db6cd0",
-      "observed": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
-      "state": "due"
+      "observed": "92bfdfcf1db330a9a49b30be7897394521db6cd0",
+      "state": "converged"
     },
     "recall": {
       "desired": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
@@ -117,7 +117,6 @@
     "tree": "de8c9fd962e757ac3797e6c735fd5ff53415281e"
   },
   "holds": [],
-  "run": 50756347239,
   "units": {
     "codex-gateway": {
       "after": "2026-12-21T06:37:37Z",
