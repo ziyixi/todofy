@@ -120,8 +120,8 @@ waits for checks with pull request activity, never a sleep loop.
     the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
     is not 「无」 also record it via `inbox_add` (`kind: "rule_candidate"`, `source: "doc_upkeep"`).
 
-The run sends the owner no report: the merged pull requests are the record, and its suggestions reach Dot and the
-weekly rules audit through `agent_inbox` (step 10).
+The run sends the owner no report: the merged pull requests are the record, and its suggestions reach the assistant
+and the weekly rules audit through `agent_inbox` (step 10).
 
 ### Never
 
