@@ -1674,7 +1674,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     registry = (catalog.root / registry_path).read_text()
     registry = replace_region(registry, "entries", entries_region(catalog), "  //")
     registry = replace_region(registry, "workers", workers_region(catalog), "  //")
-    registry = replace_region(registry, "operations", operations_region(catalog), "  //")
+    operations_path = "dashboard/worker/src/registry-operations.ts"
+    operations = replace_region(
+        (catalog.root / operations_path).read_text(), "operations", operations_region(catalog), "  //"
+    )
     storage_path, switcher_path = "storage/wrangler.toml", "packages/ui-shell/src/apps.ts"
     storage = replace_region(
         (catalog.root / storage_path).read_text(), "second-copy-callers", second_copy_callers_region(catalog), "#"
@@ -1730,6 +1733,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     recipe = replace_region(recipe, "release-secrets", ci_jobs.recipe_secrets_region(catalog), "    #")
     return {
         registry_path: registry,
+        operations_path: operations,
         "infra/access.tf": access_file(catalog),
         storage_path: storage,
         switcher_path: switcher,

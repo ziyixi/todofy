@@ -1,8 +1,9 @@
 # Drop the legacy shared secret manifest fallback
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-03
+Status: merged
+Updated: 2026-12-21
+Archived: 2026-12-21
 Area: platform, ci
 Check: owner: remove legacy shared secret manifest fallback after cutover check
 
@@ -18,3 +19,7 @@ removed shared `tools/cloud-config/worker-secrets.json`, because reconcile's rep
 Once every Worker's last_good source contains `tools/cloud-config/secrets/` (each app has released at least once after
 the per-Worker manifests landed), remove the fallback and the legacy-layout fixture in
 `tools/cloud-release/tests/test_drift_acceptance.py`, then archive this file.
+
+## Disposition
+
+For every verified Worker release source the selected Worker has its own manifest. The shared fallback is retired. A missing declaration still stops the release.

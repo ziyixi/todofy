@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -510,72 +509,22 @@ class DriftAcceptance(unittest.TestCase):
         self.assertTrue(all(method == "GET" for _, method, _ in fixture.requests))
 
     def test_clean_last_good_is_readonly_and_never_requests_redeployment(self):
-        fixture = self.fixture()
-        required, result = self.check(fixture)
-        self.assertFalse(required)
-        self.assertEqual(result, {"state": "clean", "changes": []})
-        self.assert_readonly(fixture)
-        self.assertEqual(len(fixture.deployments), 1)
-
-    def legacy_source(self, app, entries=None):
-        """A release source from before the per-Worker secret manifests: the shared
-        tools/cloud-config/worker-secrets.json (each Worker's spec, without the borrowed `source` names) and no
-        tools/cloud-config/secrets directory."""
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        source = Path(directory.name)
-        for relative in (
-            "config/cloud.toml",
-            "config/resources.toml",
-            "dashboard/worker/src/drift-desired.json",
-            *control.WORKERS[app],
-        ):
-            (source / relative).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / relative, source / relative)
-        specs = {
-            path.stem: {key: value for key, value in json.loads(path.read_text()).items() if key != "source"}
-            for path in (ROOT / "tools/cloud-config/secrets").glob("*.json")
-        }
-        if entries is not None:
-            specs = {name: spec for name, spec in specs.items() if name in entries}
-        legacy = source / "tools/cloud-config/worker-secrets.json"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_text(json.dumps(specs, indent=2, sort_keys=True) + "\n")
-        return source
-
-    def test_a_last_good_source_from_before_the_per_worker_manifests_still_checks_and_repairs(self):
-        """Reconcile checks and repairs each Worker against its app's last_good source with this code, and an app that
-        has not released since keeps a source with only the shared worker-secrets.json: its Worker's entry there gives
-        the same desired bindings, so the check and the repair stay clean."""
         for app in ("watch", "dashboard", "newsletter-console", "todofy"):
             with self.subTest(app=app):
                 fixture = self.fixture(app)
-                source = self.legacy_source(app)
-                self.assertFalse((source / "tools/cloud-config/secrets").exists())
-                self.assertEqual(release_inputs(source, app), release_inputs(ROOT, app))
                 for check_only in (True, False):
-                    output = io.StringIO()
-                    with redirect_stdout(output):
-                        required = preflight(source, app, SHA, True, fixture.cloud, fixture.github, check_only)
+                    required, result = self.check(fixture, check_only=check_only)
                     self.assertFalse(required)
-                    self.assertEqual(json.loads(output.getvalue()), {"state": "clean", "changes": []})
+                    self.assertEqual(result, {"state": "clean", "changes": []})
                 self.assert_readonly(fixture)
+                self.assertEqual(len(fixture.deployments), 1)
 
-    def test_a_worker_reads_its_own_manifest_first_and_nothing_undeclared(self):
-        # A source with both layouts (the first per-Worker commit kept the shared file) reads the Worker's own manifest.
-        source = self.legacy_source("watch", entries=())
-        (source / "tools/cloud-config/secrets").mkdir()
-        shutil.copyfile(
-            ROOT / "tools/cloud-config/secrets/watch.json", source / "tools/cloud-config/secrets/watch.json"
-        )
-        self.assertEqual(release_inputs(source, "watch"), release_inputs(ROOT, "watch"))
-        # A Worker that neither layout declares, or a source with neither file, is refused by a fixed code.
-        (source / "tools/cloud-config/secrets/watch.json").unlink()
-        with self.assertRaisesRegex(ReleaseError, "^WORKER_SECRETS_UNDECLARED$"):
-            release_inputs(source, "watch")
-        (source / "tools/cloud-config/worker-secrets.json").unlink()
-        with self.assertRaisesRegex(ReleaseError, "^WORKER_SECRETS_UNDECLARED$"):
-            release_inputs(source, "watch")
+    def test_a_worker_requires_its_own_manifest(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaisesRegex(ReleaseError, "^WORKER_SECRETS_UNDECLARED$"),
+        ):
+            control.secret_manifest(Path(directory), "watch")
         # A Worker name is a file name only: a name that is not a plain Worker name reads nothing.
         for name in ("../worker-secrets", "secrets/watch", "WATCH", "", "watch.json"):
             with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, "^WORKER_SECRETS_UNDECLARED$"):
