@@ -883,48 +883,7 @@ class _InsiderTx:
     any_officer: bool
 
 
-def insider_features(
-    version: Any,
-    candidates: pd.DataFrame,
-    *,
-    time_policy: str,
-    fundamentals: pd.DataFrame | None = None,
-) -> pd.DataFrame:
-    """Point-in-time Form 4 open-market purchase/sale features over 90d and 180d windows."""
-    policy = _validate_candidates(candidates, time_policy)
-    if "insider_transactions" not in _candidates.families(version):
-        return _empty_result(candidates, ["insider_transactions"])
-
-    n = len(candidates)
-    sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(
-        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
-    )
-    if mapped_assets:
-        tx_df, present = _read_optional_family(
-            version,
-            "insider_transactions",
-            symbols=mapped_assets,
-        )
-        if not present or tx_df is None:
-            return _empty_result(candidates, ["insider_transactions"])
-    else:
-        tx_df = pd.DataFrame()
-
-    checks_df, checks_present = _read_optional_family(version, "reference_checks")
-    missing_notes = [] if checks_present else ["reference_checks"]
-
-    decision_ns = clocks.instants(candidates["decision_at"])
-    ny_dates = _decision_ny_dates(decision_ns)
-    mcap = _extract_fundamental_numeric(
-        fundamentals,
-        candidates,
-        ("market_cap_issuer_value",),
-        ("market_cap_issuer_status",),
-    )
-
-    checks_idx = _prepare_insider_checks(checks_df, policy)
-
+def _insider_transactions_by_cik(tx_df: pd.DataFrame, policy: str) -> dict[str, tuple[np.ndarray, list[_InsiderTx]]]:
     # Index Form 4 P/A and S/D transactions by 10-digit issuer CIK.
     tx_by_cik: dict[str, tuple[np.ndarray, list[_InsiderTx]]] = {}
     if not tx_df.empty and "available_at" in tx_df.columns:
@@ -982,6 +941,89 @@ def insider_features(
                 for cik_k, tx_list in buckets.items():
                     arr_ns = np.array([t.avail_ns for t in tx_list], dtype="int64")
                     tx_by_cik[cik_k] = (arr_ns, tx_list)
+    return tx_by_cik
+
+
+def _insider_window(
+    entry: tuple[np.ndarray, list[_InsiderTx]] | None,
+    lo_ns: int,
+    d_ns: int,
+) -> tuple[float, float, float, float, float, bool]:
+    if entry is None:
+        return 0.0, 0.0, 0.0, 0.0, 0.0, False
+    arr_ns, tx_list = entry
+    lo_idx = int(np.searchsorted(arr_ns, lo_ns, side="left"))
+    # Window [decision_at - w days, decision_at]: midnight ET clocks lie strictly
+    # before 06:00 ET decision_at, and observed_content grace clocks are inclusive at decision_at.
+    hi_idx = int(np.searchsorted(arr_ns, d_ns, side="right"))
+    buy_acc: set[str] = set()
+    buyers: set[str] = set()
+    sellers: set[str] = set()
+    buy_val = 0.0
+    sell_val = 0.0
+    officer_buy = False
+    for tx in tx_list[lo_idx:hi_idx]:
+        if tx.is_buy:
+            if tx.accession:
+                buy_acc.add(tx.accession)
+            buyers.update(tx.owners)
+            if math.isfinite(tx.value):
+                buy_val += tx.value
+            if tx.any_officer:
+                officer_buy = True
+        elif tx.is_sell:
+            sellers.update(tx.owners)
+            if math.isfinite(tx.value):
+                sell_val += tx.value
+    buy_filings = float(len(buy_acc))
+    buyers_cnt = float(len(buyers))
+    sellers_cnt = float(len(sellers))
+    return buy_filings, buyers_cnt, sellers_cnt, buy_val, sell_val, officer_buy
+
+
+def insider_features(
+    version: Any,
+    candidates: pd.DataFrame,
+    *,
+    time_policy: str,
+    fundamentals: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Point-in-time Form 4 open-market purchase/sale features over 90d and 180d windows."""
+    policy = _validate_candidates(candidates, time_policy)
+    if "insider_transactions" not in _candidates.families(version):
+        return _empty_result(candidates, ["insider_transactions"])
+
+    n = len(candidates)
+    sample_ciks = _resolve_candidate_ciks(version, candidates)
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
+    if mapped_assets:
+        tx_df, present = _read_optional_family(
+            version,
+            "insider_transactions",
+            symbols=mapped_assets,
+        )
+        if not present or tx_df is None:
+            return _empty_result(candidates, ["insider_transactions"])
+    else:
+        tx_df = pd.DataFrame()
+
+    checks_df, checks_present = _read_optional_family(version, "reference_checks")
+    missing_notes = [] if checks_present else ["reference_checks"]
+
+    decision_ns = clocks.instants(candidates["decision_at"])
+    ny_dates = _decision_ny_dates(decision_ns)
+    mcap = _extract_fundamental_numeric(
+        fundamentals,
+        candidates,
+        ("market_cap_issuer_value",),
+        ("market_cap_issuer_status",),
+    )
+
+    checks_idx = _prepare_insider_checks(checks_df, policy)
+
+    tx_by_cik = _insider_transactions_by_cik(tx_df, policy)
 
     float_data: dict[str, np.ndarray] = {}
     bool_data: dict[str, list[bool | None]] = {}
@@ -1024,41 +1066,7 @@ def insider_features(
         mcap_i = mcap[i]
         for w in INSIDER_WINDOWS:
             lo_ns = d_ns - w * _DAY_NS
-            if entry is None:
-                buy_filings = 0.0
-                buyers_cnt = 0.0
-                sellers_cnt = 0.0
-                buy_val = 0.0
-                sell_val = 0.0
-                officer_buy = False
-            else:
-                arr_ns, tx_list = entry
-                lo_idx = int(np.searchsorted(arr_ns, lo_ns, side="left"))
-                # Window [decision_at - w days, decision_at]: midnight ET clocks lie strictly
-                # before 06:00 ET decision_at, and observed_content grace clocks are inclusive at decision_at.
-                hi_idx = int(np.searchsorted(arr_ns, d_ns, side="right"))
-                buy_acc: set[str] = set()
-                buyers: set[str] = set()
-                sellers: set[str] = set()
-                buy_val = 0.0
-                sell_val = 0.0
-                officer_buy = False
-                for tx in tx_list[lo_idx:hi_idx]:
-                    if tx.is_buy:
-                        if tx.accession:
-                            buy_acc.add(tx.accession)
-                        buyers.update(tx.owners)
-                        if math.isfinite(tx.value):
-                            buy_val += tx.value
-                        if tx.any_officer:
-                            officer_buy = True
-                    elif tx.is_sell:
-                        sellers.update(tx.owners)
-                        if math.isfinite(tx.value):
-                            sell_val += tx.value
-                buy_filings = float(len(buy_acc))
-                buyers_cnt = float(len(buyers))
-                sellers_cnt = float(len(sellers))
+            buy_filings, buyers_cnt, sellers_cnt, buy_val, sell_val, officer_buy = _insider_window(entry, lo_ns, d_ns)
 
             total_val = buy_val + sell_val
             net_val = buy_val - sell_val
@@ -1419,36 +1427,9 @@ class _FilingTextSummary:
     len_change_full: float
 
 
-def text_change_features(
-    version: Any,
-    candidates: pd.DataFrame,
-    *,
-    time_policy: str,
-) -> pd.DataFrame:
-    """Point-in-time year-over-year 10-K/10-Q filing similarity and length-change features."""
-    policy = _validate_candidates(candidates, time_policy)
-    if "text_changes" not in _candidates.families(version):
-        return _empty_result(candidates, ["text_changes"])
-
-    n = len(candidates)
-    sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(
-        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
-    )
-    if mapped_assets:
-        txt_df, present = _read_optional_family(
-            version,
-            "text_changes",
-            symbols=mapped_assets,
-        )
-        if not present or txt_df is None:
-            return _empty_result(candidates, ["text_changes"])
-    else:
-        txt_df = pd.DataFrame()
-
-    decision_ns = clocks.instants(candidates["decision_at"])
-    ny_dates = _decision_ny_dates(decision_ns)
-
+def _filing_text_index(
+    txt_df: pd.DataFrame, policy: str
+) -> tuple[dict[str, list[_FilingTextSummary]], list[str], list[str]]:
     by_cik: dict[str, list[_FilingTextSummary]] = {}
     observed_forms: list[str] = ["10-K", "10-Q"]
     observed_statuses: list[str] = [
@@ -1547,6 +1528,40 @@ def text_change_features(
                 )
             for filings_list in by_cik.values():
                 filings_list.sort(key=lambda item: (item.filing_date, item.avail_ns, item.accession))
+    return by_cik, observed_forms, observed_statuses
+
+
+def text_change_features(
+    version: Any,
+    candidates: pd.DataFrame,
+    *,
+    time_policy: str,
+) -> pd.DataFrame:
+    """Point-in-time year-over-year 10-K/10-Q filing similarity and length-change features."""
+    policy = _validate_candidates(candidates, time_policy)
+    if "text_changes" not in _candidates.families(version):
+        return _empty_result(candidates, ["text_changes"])
+
+    n = len(candidates)
+    sample_ciks = _resolve_candidate_ciks(version, candidates)
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
+    if mapped_assets:
+        txt_df, present = _read_optional_family(
+            version,
+            "text_changes",
+            symbols=mapped_assets,
+        )
+        if not present or txt_df is None:
+            return _empty_result(candidates, ["text_changes"])
+    else:
+        txt_df = pd.DataFrame()
+
+    decision_ns = clocks.instants(candidates["decision_at"])
+    ny_dates = _decision_ny_dates(decision_ns)
+
+    by_cik, observed_forms, observed_statuses = _filing_text_index(txt_df, policy)
 
     sim_full = np.full(n, np.nan, dtype="float64")
     jac_full = np.full(n, np.nan, dtype="float64")

@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from bisect import bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -922,6 +922,134 @@ def _parse_optional_iso_day(value: Any) -> date | None:
     return None
 
 
+def _fund_facts_by_cik(
+    version: Any, cik_batch: list[str], time_policy: str, max_ns: int | None, totals: dict[str, int]
+) -> dict[str, list[_fund.FactVersion]]:
+    manifest, frames = _fund._iter_fact_frames(version, cik_batch)
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    by_cik: dict[str, list[_fund.FactVersion]] = {}
+    for chunk in frames:
+        if chunk is None or chunk.empty:
+            continue
+        versions_chunk, stats = _fund.normalize_facts(
+            chunk,
+            time_policy=time_policy,
+            source_timezones=zones,
+            concepts=_FUND_NORMALIZE_CONCEPTS,
+        )
+        for k, cnt in stats.items():
+            totals[k] = totals.get(k, 0) + cnt
+        for v in versions_chunk:
+            if max_ns is not None and int(v.available_ns) > max_ns:
+                continue
+            by_cik.setdefault(v.cik, []).append(v)
+    return by_cik
+
+
+def _duration_channels(
+    quarters_by_concept: Mapping[str, Mapping[tuple[date, int], _fund.PeriodValue]],
+    concept_periods: Mapping[str, Mapping[tuple[date | None, date], _fund.PeriodValue]],
+) -> dict[date, dict[str, _fund.PeriodValue]]:
+    dur_by_pe: dict[date, dict[str, _fund.PeriodValue]] = {}
+    for ch_name, concept_name in _FUND_DURATION_CONCEPT_MAP:
+        q_map = quarters_by_concept.get(concept_name, {})
+        for pv in q_map.values():
+            if not pv.usable:
+                continue
+            slot = dur_by_pe.setdefault(pv.period_end, {})
+            prev = slot.get(ch_name)
+            if prev is None or pv.available_ns >= prev.available_ns:
+                slot[ch_name] = pv
+        # Fallback for standalone 70..115d duration facts outside a fiscal calendar slot.
+        p_map = concept_periods.get(concept_name, {})
+        for (ps, pe), pv in p_map.items():
+            if ps is None or not pv.usable:
+                continue
+            if pe in dur_by_pe and ch_name in dur_by_pe[pe]:
+                continue
+            span = (pe - ps).days + 1
+            if 70 <= span <= 115:
+                dur_by_pe.setdefault(pe, {})[ch_name] = pv
+    return dur_by_pe
+
+
+def _instant_channels(
+    quarters_by_concept: Mapping[str, Mapping[tuple[date, int], _fund.PeriodValue]],
+    concept_periods: Mapping[str, Mapping[tuple[date | None, date], _fund.PeriodValue]],
+) -> dict[date, dict[str, _fund.PeriodValue]]:
+    inst_by_pe: dict[date, dict[str, _fund.PeriodValue]] = {}
+    for ch_name, concept_name in _FUND_INSTANT_CONCEPT_MAP:
+        p_map = concept_periods.get(concept_name, {})
+        for (ps, pe), pv in p_map.items():
+            if ps is not None or not pv.usable:
+                continue
+            inst_by_pe.setdefault(pe, {})[ch_name] = pv
+    # Fallback to diluted -> basic quarterly shares when instant cover/BS shares are absent
+    for fallback_sh in ("shares_weighted_diluted", "shares_weighted_basic"):
+        q_sh_map = quarters_by_concept.get(fallback_sh, {})
+        for pv in q_sh_map.values():
+            if not pv.usable:
+                continue
+            slot_i = inst_by_pe.setdefault(pv.period_end, {})
+            if "shares_outstanding" not in slot_i:
+                slot_i["shares_outstanding"] = pv
+        p_sh_map = concept_periods.get(fallback_sh, {})
+        for (ps, pe), pv in p_sh_map.items():
+            if ps is None or not pv.usable:
+                continue
+            span = (pe - ps).days + 1
+            if 70 <= span <= 375:
+                slot_i = inst_by_pe.setdefault(pe, {})
+                if "shares_outstanding" not in slot_i:
+                    slot_i["shares_outstanding"] = pv
+    return inst_by_pe
+
+
+def _fund_snapshot_matrix(
+    all_pes: Sequence[date],
+    dur_by_pe: Mapping[date, dict[str, _fund.PeriodValue]],
+    inst_by_pe: Mapping[date, dict[str, _fund.PeriodValue]],
+    *,
+    snap_day: date | None,
+    epoch_ns: int,
+    split_fn: Any,
+    q_pe_ords: list[int],
+    q_pub_ns: list[int],
+) -> np.ndarray:
+    mat = np.full((len(all_pes), len(FUND_CHANNELS)), np.nan, dtype=np.float32)
+    for row_i, pe in enumerate(all_pes):
+        d_row = dur_by_pe.get(pe, {})
+        i_row = inst_by_pe.get(pe, {})
+        pe_pub = -1
+        for ch_name, _ in _FUND_DURATION_CONCEPT_MAP:
+            snapshot_value = d_row.get(ch_name)
+            if snapshot_value is None or snapshot_value.decimal_value is None:
+                continue
+            if ch_name == "diluted_eps" and split_fn is not None and snap_day is not None:
+                val = float(_fund._scale_decimal_to_ref(snapshot_value, "per_share", snap_day, split_fn))
+            else:
+                val = snapshot_value.float_value
+            if math.isfinite(val):
+                mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
+                if snapshot_value.available_ns > pe_pub:
+                    pe_pub = int(snapshot_value.available_ns)
+        for ch_name, _ in _FUND_INSTANT_CONCEPT_MAP:
+            snapshot_value = i_row.get(ch_name)
+            if snapshot_value is None or snapshot_value.decimal_value is None:
+                continue
+            if ch_name == "shares_outstanding" and split_fn is not None and snap_day is not None:
+                val = float(_fund._scale_decimal_to_ref(snapshot_value, "shares", snap_day, split_fn))
+            else:
+                val = snapshot_value.float_value
+            if math.isfinite(val):
+                mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
+                if snapshot_value.available_ns > pe_pub:
+                    pe_pub = int(snapshot_value.available_ns)
+        q_pe_ords.append(pe.toordinal())
+        q_pub_ns.append(pe_pub if pe_pub >= 0 else int(epoch_ns))
+    return mat
+
+
 def build_fund_store(
     version: Any,
     ciks: Sequence[str],
@@ -986,24 +1114,7 @@ def build_fund_store(
 
     c_idx_base = 0
     for cik_batch in cik_batches:
-        manifest, frames = _fund._iter_fact_frames(version, cik_batch)
-        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-        by_cik: dict[str, list[_fund.FactVersion]] = {}
-        for chunk in frames:
-            if chunk is None or chunk.empty:
-                continue
-            versions_chunk, stats = _fund.normalize_facts(
-                chunk,
-                time_policy=time_policy,
-                source_timezones=zones,
-                concepts=_FUND_NORMALIZE_CONCEPTS,
-            )
-            for k, cnt in stats.items():
-                totals[k] = totals.get(k, 0) + cnt
-            for v in versions_chunk:
-                if max_ns is not None and int(v.available_ns) > max_ns:
-                    continue
-                by_cik.setdefault(v.cik, []).append(v)
+        by_cik = _fund_facts_by_cik(version, cik_batch, time_policy, max_ns, totals)
 
         for offset_i, cik in enumerate(cik_batch):
             c_idx = c_idx_base + offset_i
@@ -1051,89 +1162,21 @@ def build_fund_store(
                 _day_box: list[date | None] = cur_snap_day,
                 _pub_map: Mapping[int, int] = batch_pub_map,
             ) -> None:
-                snap_day = _day_box[0]
-                dur_by_pe: dict[date, dict[str, _fund.PeriodValue]] = {}
-                for ch_name, concept_name in _FUND_DURATION_CONCEPT_MAP:
-                    q_map = quarters_by_concept.get(concept_name, {})
-                    for pv in q_map.values():
-                        if not pv.usable:
-                            continue
-                        slot = dur_by_pe.setdefault(pv.period_end, {})
-                        prev = slot.get(ch_name)
-                        if prev is None or pv.available_ns >= prev.available_ns:
-                            slot[ch_name] = pv
-                    # Fallback for standalone 70..115d duration facts outside a fiscal calendar slot.
-                    p_map = concept_periods.get(concept_name, {})
-                    for (ps, pe), pv in p_map.items():
-                        if ps is None or not pv.usable:
-                            continue
-                        if pe in dur_by_pe and ch_name in dur_by_pe[pe]:
-                            continue
-                        span = (pe - ps).days + 1
-                        if 70 <= span <= 115:
-                            dur_by_pe.setdefault(pe, {})[ch_name] = pv
-
-                inst_by_pe: dict[date, dict[str, _fund.PeriodValue]] = {}
-                for ch_name, concept_name in _FUND_INSTANT_CONCEPT_MAP:
-                    p_map = concept_periods.get(concept_name, {})
-                    for (ps, pe), pv in p_map.items():
-                        if ps is not None or not pv.usable:
-                            continue
-                        inst_by_pe.setdefault(pe, {})[ch_name] = pv
-                # Fallback to diluted -> basic quarterly shares when instant cover/BS shares are absent
-                for fallback_sh in ("shares_weighted_diluted", "shares_weighted_basic"):
-                    q_sh_map = quarters_by_concept.get(fallback_sh, {})
-                    for pv in q_sh_map.values():
-                        if not pv.usable:
-                            continue
-                        slot_i = inst_by_pe.setdefault(pv.period_end, {})
-                        if "shares_outstanding" not in slot_i:
-                            slot_i["shares_outstanding"] = pv
-                    p_sh_map = concept_periods.get(fallback_sh, {})
-                    for (ps, pe), pv in p_sh_map.items():
-                        if ps is None or not pv.usable:
-                            continue
-                        span = (pe - ps).days + 1
-                        if 70 <= span <= 375:
-                            slot_i = inst_by_pe.setdefault(pe, {})
-                            if "shares_outstanding" not in slot_i:
-                                slot_i["shares_outstanding"] = pv
-
+                dur_by_pe = _duration_channels(quarters_by_concept, concept_periods)
+                inst_by_pe = _instant_channels(quarters_by_concept, concept_periods)
                 all_pes = sorted(set(dur_by_pe) | set(inst_by_pe))
                 if not all_pes:
                     return
-
-                mat = np.full((len(all_pes), len(FUND_CHANNELS)), np.nan, dtype=np.float32)
-                for row_i, pe in enumerate(all_pes):
-                    d_row = dur_by_pe.get(pe, {})
-                    i_row = inst_by_pe.get(pe, {})
-                    pe_pub = -1
-                    for ch_name, _ in _FUND_DURATION_CONCEPT_MAP:
-                        snapshot_value = d_row.get(ch_name)
-                        if snapshot_value is None or snapshot_value.decimal_value is None:
-                            continue
-                        if ch_name == "diluted_eps" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "per_share", snap_day, _split_fn))
-                        else:
-                            val = snapshot_value.float_value
-                        if math.isfinite(val):
-                            mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if snapshot_value.available_ns > pe_pub:
-                                pe_pub = int(snapshot_value.available_ns)
-                    for ch_name, _ in _FUND_INSTANT_CONCEPT_MAP:
-                        snapshot_value = i_row.get(ch_name)
-                        if snapshot_value is None or snapshot_value.decimal_value is None:
-                            continue
-                        if ch_name == "shares_outstanding" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "shares", snap_day, _split_fn))
-                        else:
-                            val = snapshot_value.float_value
-                        if math.isfinite(val):
-                            mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if snapshot_value.available_ns > pe_pub:
-                                pe_pub = int(snapshot_value.available_ns)
-                    q_pe_ords.append(pe.toordinal())
-                    q_pub_ns.append(pe_pub if pe_pub >= 0 else int(epoch_ns))
+                mat = _fund_snapshot_matrix(
+                    all_pes,
+                    dur_by_pe,
+                    inst_by_pe,
+                    snap_day=_day_box[0],
+                    epoch_ns=epoch_ns,
+                    split_fn=_split_fn,
+                    q_pe_ords=q_pe_ords,
+                    q_pub_ns=q_pub_ns,
+                )
 
                 snap_pub_ns = _pub_map.get(int(epoch_ns), int(epoch_ns))
                 pre_r, p1_r, p3_r, r1_ns, r3_ns = _reaction_window_metrics(
@@ -1465,6 +1508,159 @@ def _read_filtered_event_observations(
     return obs
 
 
+def _append_observations(
+    version: Any,
+    asset_pos: Mapping[str, int],
+    per_asset: list[list[tuple[int, int, int, int, float, int]]],
+    kind_id: Callable[[str], int],
+    *,
+    time_policy: str,
+    include_news: bool,
+    zones: Mapping[str, str],
+    sec_vocab: Mapping[str, Any] | None,
+    max_ns: int | None,
+) -> None:
+    obs_cols = [
+        "source",
+        "event_uid",
+        "form",
+        "items",
+        "event_kinds",
+        "filing_date",
+        "event_date",
+        "asset_ids",
+        "asset_first_seen_at",
+        "content_first_seen_at",
+        "observation_recorded_at",
+        "observation_sequence",
+        "public_time_precision",
+        "public_at",
+        "public_date",
+    ]
+    obs = _read_filtered_event_observations(
+        version,
+        obs_cols,
+        exclude_sources=None if include_news else sorted(_NEWS_SOURCES),
+    )
+    if obs is not None and not obs.empty:
+        if "observation_sequence" in obs.columns:
+            obs = obs.sort_values("observation_sequence", kind="mergesort")
+        if "event_uid" in obs.columns:
+            obs = obs.drop_duplicates(["source", "event_uid"], keep="last")
+        pub_ns, invalid = clocks.public_clocks(obs, zones)
+        cap_col = "observation_recorded_at" if "observation_recorded_at" in obs.columns else "content_first_seen_at"
+        cap_ns = (
+            clocks.instants(object_cells(obs[cap_col]))
+            if cap_col in obs.columns
+            else np.full(len(obs), NAT, dtype=np.int64)
+        )
+        avail_base = clocks.available_at(pub_ns, invalid, time_policy, (cap_ns,))
+        srcs = obs["source"].astype(str).tolist() if "source" in obs.columns else ["sec"] * len(obs)
+        forms = obs["form"].fillna("").astype(str).tolist() if "form" in obs.columns else [""] * len(obs)
+        items_col = obs["items"].tolist() if "items" in obs.columns else [""] * len(obs)
+        ek_col = obs["event_kinds"].tolist() if "event_kinds" in obs.columns else [None] * len(obs)
+        ev_date_col = obs["event_date"].tolist() if "event_date" in obs.columns else [None] * len(obs)
+        filing_date_col = obs["filing_date"].tolist() if "filing_date" in obs.columns else [None] * len(obs)
+        links = obs["asset_ids"].tolist() if "asset_ids" in obs.columns else [[]] * len(obs)
+        for idx_row in range(len(obs)):
+            av = int(avail_base[idx_row])
+            pb = int(pub_ns[idx_row])
+            if av == NAT or pb == NAT:
+                continue
+            if max_ns is not None and (av > max_ns or pb > max_ns):
+                continue
+            src = srcs[idx_row]
+            if src not in SOURCE_CONTRACTS:
+                continue
+            if not include_news and src in _NEWS_SOURCES:
+                continue
+            src_id = _EV_SRC_ID.get(src, 0)
+            k_names = _extract_event_kind_names(
+                src,
+                ek_col[idx_row],
+                forms[idx_row],
+                items_col[idx_row],
+                sec_vocab,
+            )
+            ev_d = (
+                _parse_optional_iso_day(ev_date_col[idx_row])
+                or _parse_optional_iso_day(filing_date_col[idx_row])
+                or pd.Timestamp(pb, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
+            )
+            ev_ord = ev_d.toordinal() if ev_d is not None else 0
+            row_links = links[idx_row]
+            if row_links is None or isinstance(row_links, (float, int)):
+                continue
+            for aid in row_links:
+                a_idx = asset_pos.get(str(aid))
+                if a_idx is not None:
+                    for k_name in k_names:
+                        k_id = kind_id(k_name)
+                        per_asset[a_idx].append((pb, av, src_id, k_id, 1.0, ev_ord))
+
+
+def _pack_event_store(
+    asset_list: list[str],
+    per_asset: list[list[tuple[int, int, int, int, float, int]]],
+    kinds_map: Mapping[str, int],
+    *,
+    cal: clocks.Calendar,
+    price_store: PriceStore | None,
+    time_policy: str,
+    max_ns: int | None,
+) -> EventStore:
+    offsets = np.zeros(len(asset_list) + 1, dtype=np.int64)
+    flat_pub: list[int] = []
+    flat_avail: list[int] = []
+    flat_src: list[int] = []
+    flat_kind: list[int] = []
+    flat_ord: list[int] = []
+    flat_val: list[float] = []
+    flat_pre: list[float] = []
+    flat_p1: list[float] = []
+    flat_p3: list[float] = []
+    flat_r1: list[int] = []
+    flat_r3: list[int] = []
+
+    for a_idx, rows in enumerate(per_asset):
+        rows.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
+        for pb, av, src_id, k_id, val, ev_ord in rows:
+            pre_r, p1_r, p3_r, r1_ns, r3_ns = _reaction_window_metrics(
+                a_idx, pb, price_store, cal, max_decision_ns=max_ns
+            )
+            flat_pub.append(pb)
+            flat_avail.append(av)
+            flat_src.append(src_id)
+            flat_kind.append(k_id)
+            flat_ord.append(ev_ord)
+            flat_val.append(val)
+            flat_pre.append(pre_r)
+            flat_p1.append(p1_r)
+            flat_p3.append(p3_r)
+            flat_r1.append(r1_ns)
+            flat_r3.append(r3_ns)
+        offsets[a_idx + 1] = len(flat_pub)
+
+    inv_kinds = [name for name, _ in sorted(kinds_map.items(), key=lambda kv: kv[1])]
+    return EventStore(
+        assets=asset_list,
+        asset_offsets=offsets,
+        public_at_ns=np.asarray(flat_pub, dtype=np.int64),
+        available_at_ns=np.asarray(flat_avail, dtype=np.int64),
+        source_id=np.asarray(flat_src, dtype=np.uint8),
+        kind_code=np.asarray(flat_kind, dtype=np.int32),
+        kinds=inv_kinds,
+        event_date_ordinals=np.asarray(flat_ord, dtype=np.int32),
+        numeric_value=np.asarray(flat_val, dtype=np.float32),
+        pre_ret_21d=np.asarray(flat_pre, dtype=np.float32),
+        post_1d_ret=np.asarray(flat_p1, dtype=np.float32),
+        post_3d_ret=np.asarray(flat_p3, dtype=np.float32),
+        post_1d_ready_ns=np.asarray(flat_r1, dtype=np.int64),
+        post_3d_ready_ns=np.asarray(flat_r3, dtype=np.int64),
+        time_policy=time_policy,
+    )
+
+
 def build_event_store(
     version: Any,
     assets: Sequence[str],
@@ -1497,97 +1693,17 @@ def build_event_store(
 
     families = _candidates.families(version)
     if "event_observations" in families:
-        obs_cols = [
-            "source",
-            "event_uid",
-            "form",
-            "items",
-            "event_kinds",
-            "filing_date",
-            "event_date",
-            "asset_ids",
-            "asset_first_seen_at",
-            "content_first_seen_at",
-            "observation_recorded_at",
-            "observation_sequence",
-            "public_time_precision",
-            "public_at",
-            "public_date",
-        ]
-        obs = _read_filtered_event_observations(
+        _append_observations(
             version,
-            obs_cols,
-            exclude_sources=None if include_news else sorted(_NEWS_SOURCES),
+            asset_pos,
+            per_asset,
+            _kind_id,
+            time_policy=time_policy,
+            include_news=include_news,
+            zones=zones,
+            sec_vocab=sec_vocab,
+            max_ns=max_ns,
         )
-        if obs is not None and not obs.empty:
-            if "observation_sequence" in obs.columns:
-                obs = obs.sort_values("observation_sequence", kind="mergesort")
-            if "event_uid" in obs.columns:
-                obs = obs.drop_duplicates(["source", "event_uid"], keep="last")
-            pub_ns, invalid = clocks.public_clocks(obs, zones)
-            cap_col = "observation_recorded_at" if "observation_recorded_at" in obs.columns else "content_first_seen_at"
-            cap_ns = (
-                clocks.instants(object_cells(obs[cap_col]))
-                if cap_col in obs.columns
-                else np.full(len(obs), NAT, dtype=np.int64)
-            )
-            avail_base = clocks.available_at(pub_ns, invalid, time_policy, (cap_ns,))
-            srcs = obs["source"].astype(str).tolist() if "source" in obs.columns else ["sec"] * len(obs)
-            forms = obs["form"].fillna("").astype(str).tolist() if "form" in obs.columns else [""] * len(obs)
-            items_col = obs["items"].tolist() if "items" in obs.columns else [""] * len(obs)
-            ek_col = obs["event_kinds"].tolist() if "event_kinds" in obs.columns else [None] * len(obs)
-            ev_date_col = obs["event_date"].tolist() if "event_date" in obs.columns else [None] * len(obs)
-            filing_date_col = obs["filing_date"].tolist() if "filing_date" in obs.columns else [None] * len(obs)
-            links = obs["asset_ids"].tolist() if "asset_ids" in obs.columns else [[]] * len(obs)
-            for idx_row in range(len(obs)):
-                av = int(avail_base[idx_row])
-                pb = int(pub_ns[idx_row])
-                if av == NAT or pb == NAT:
-                    continue
-                if max_ns is not None and (av > max_ns or pb > max_ns):
-                    continue
-                src = srcs[idx_row]
-                if src not in SOURCE_CONTRACTS:
-                    continue
-                if not include_news and src in _NEWS_SOURCES:
-                    continue
-                src_id = _EV_SRC_ID.get(src, 0)
-                k_names = _extract_event_kind_names(
-                    src,
-                    ek_col[idx_row],
-                    forms[idx_row],
-                    items_col[idx_row],
-                    sec_vocab,
-                )
-                ev_d = (
-                    _parse_optional_iso_day(ev_date_col[idx_row])
-                    or _parse_optional_iso_day(filing_date_col[idx_row])
-                    or pd.Timestamp(pb, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
-                )
-                ev_ord = ev_d.toordinal() if ev_d is not None else 0
-                row_links = links[idx_row]
-                if row_links is None or isinstance(row_links, (float, int)):
-                    continue
-                for aid in row_links:
-                    a_idx = asset_pos.get(str(aid))
-                    if a_idx is not None:
-                        for k_name in k_names:
-                            k_id = _kind_id(k_name)
-                            per_asset[a_idx].append((pb, av, src_id, k_id, 1.0, ev_ord))
-            del (
-                pub_ns,
-                invalid,
-                cap_ns,
-                avail_base,
-                srcs,
-                forms,
-                items_col,
-                ek_col,
-                ev_date_col,
-                filing_date_col,
-                links,
-            )
-        del obs
         import gc
 
         import pyarrow as pa
@@ -1644,55 +1760,8 @@ def build_event_store(
                     for a_idx in sorted(matched_assets):
                         per_asset[a_idx].append((pb, av, _EV_SRC_ID["extraction"], k_id, num_v, pub_ord))
 
-    offsets = np.zeros(len(asset_list) + 1, dtype=np.int64)
-    flat_pub: list[int] = []
-    flat_avail: list[int] = []
-    flat_src: list[int] = []
-    flat_kind: list[int] = []
-    flat_ord: list[int] = []
-    flat_val: list[float] = []
-    flat_pre: list[float] = []
-    flat_p1: list[float] = []
-    flat_p3: list[float] = []
-    flat_r1: list[int] = []
-    flat_r3: list[int] = []
-
-    for a_idx, rows in enumerate(per_asset):
-        rows.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
-        for pb, av, src_id, k_id, val, ev_ord in rows:
-            pre_r, p1_r, p3_r, r1_ns, r3_ns = _reaction_window_metrics(
-                a_idx, pb, price_store, cal, max_decision_ns=max_ns
-            )
-            flat_pub.append(pb)
-            flat_avail.append(av)
-            flat_src.append(src_id)
-            flat_kind.append(k_id)
-            flat_ord.append(ev_ord)
-            flat_val.append(val)
-            flat_pre.append(pre_r)
-            flat_p1.append(p1_r)
-            flat_p3.append(p3_r)
-            flat_r1.append(r1_ns)
-            flat_r3.append(r3_ns)
-        offsets[a_idx + 1] = len(flat_pub)
-
-    inv_kinds = [name for name, _ in sorted(kinds_map.items(), key=lambda kv: kv[1])]
-    return EventStore(
-        assets=asset_list,
-        asset_offsets=offsets,
-        public_at_ns=np.asarray(flat_pub, dtype=np.int64),
-        available_at_ns=np.asarray(flat_avail, dtype=np.int64),
-        source_id=np.asarray(flat_src, dtype=np.uint8),
-        kind_code=np.asarray(flat_kind, dtype=np.int32),
-        kinds=inv_kinds,
-        event_date_ordinals=np.asarray(flat_ord, dtype=np.int32),
-        numeric_value=np.asarray(flat_val, dtype=np.float32),
-        pre_ret_21d=np.asarray(flat_pre, dtype=np.float32),
-        post_1d_ret=np.asarray(flat_p1, dtype=np.float32),
-        post_3d_ret=np.asarray(flat_p3, dtype=np.float32),
-        post_1d_ready_ns=np.asarray(flat_r1, dtype=np.int64),
-        post_3d_ready_ns=np.asarray(flat_r3, dtype=np.int64),
-        time_policy=time_policy,
+    return _pack_event_store(
+        asset_list, per_asset, kinds_map, cal=cal, price_store=price_store, time_policy=time_policy, max_ns=max_ns
     )
 
 
