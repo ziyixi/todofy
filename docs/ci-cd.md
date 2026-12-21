@@ -17,7 +17,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget into the D1 row the Worker reads, when the two differ, and reads it back. It does not wait for main's CI and releases nothing: branch CI ran `//model-router:settings_check` ([Deployment](../model-router/docs/deployment.md)) |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget and Home's ops policy, compiled from the pinned private commit, into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked both ([Settings](#settings)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
@@ -198,6 +198,7 @@ pass, and the service keeps its last good values when a published one is refused
 | --- | --- | --- |
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
+| The private ops policy, rules and prompts | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
 
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
@@ -209,8 +210,8 @@ this table; the full plan runs the same target through the application's `check`
 
 A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
 names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and
-starts the workflow again.
-A changed reader must still accept the value in force, which stays until then.
+starts the workflow again. A changed reader must still accept the value in force, which stays until then. Home needs no
+such check: a policy it refuses leaves its last release's in force.
 
 ## Private checks
 

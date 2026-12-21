@@ -72,6 +72,21 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "push-settings_test",
+    args = [
+        "--test",
+        "test/push-settings.test.mjs",
+    ],
+    chdir = "dashboard/deploy",
+    data = [
+        "push-settings.ts",
+        "test/push-settings.test.mjs",
+        "//dashboard/worker:package_metadata",
+        "//tools/settings:lib",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -80,6 +95,7 @@ test_suite(
         ":lint",
         ":ops-policy_test",
         ":private-catalog_test",
+        ":push-settings_test",
         ":wrangler-config_test",
     ],
 )

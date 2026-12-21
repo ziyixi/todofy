@@ -180,6 +180,11 @@
           "source": "config"
         },
         {
+          "name": "DB",
+          "type": "d1",
+          "source": "config"
+        },
+        {
           "name": "FLEET",
           "type": "service",
           "source": "config"

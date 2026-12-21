@@ -93,6 +93,7 @@ copied_source_files(
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
+        "settings.ts",
         "shell-apps.ts",
         "shell-rows.ts",
         "stage-codes.json",
@@ -809,6 +810,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "settings",
+    srcs = [":settings.ts"],
+    deps = [
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
     name = "probe",
     srcs = [":probe.ts"],
     deps = [
@@ -902,6 +912,7 @@ ts_source_library(
         ":verify-due",
         ":restore",
         ":second-copy",
+        ":settings",
         ":time",
         ":usage",
         ":usage-history",

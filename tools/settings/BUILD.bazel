@@ -1,0 +1,62 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@npm//:tsx/package_json.bzl", tsx = "bin")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# The apps' push scripts import d1-settings.mts by its relative path; the Settings workflow runs them on plain Node.
+js_library(
+    name = "lib",
+    srcs = ["d1-settings.mts"],
+    visibility = [
+        "//dashboard/deploy:__pkg__",
+        "//model-router/tools:__pkg__",
+    ],
+)
+
+ts_project(
+    name = "types",
+    srcs = ["d1-settings.mts"],
+    declaration = True,
+    emit_declaration_only = True,
+    tsconfig = {"compilerOptions": {
+        "target": "ES2024",
+        "lib": ["ES2024"],
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+        "noUncheckedIndexedAccess": True,
+        "skipLibCheck": True,
+        "types": ["node"],
+        "typeRoots": ["../../proto/node_modules/@types"],
+    }},
+    deps = ["//proto:node_modules/@types/node"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "test/**",
+])
+
+tsx.tsx_test(
+    name = "d1-settings_test",
+    args = [
+        "--test",
+        "tools/settings/test/d1-settings.test.mjs",
+    ],
+    data = [
+        "test/d1-settings.test.mjs",
+        ":lib",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":d1-settings_test",
+        ":lint",
+        ":types_typecheck_test",
+    ],
+)
+
+scripts_lint()
