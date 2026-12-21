@@ -63,13 +63,23 @@ it('the operations connections have no development bypass, no cookie, and nothin
       'ops_owner',
     ),
   ).toEqual({ ok: false, failure: 'not_configured' });
-  // A malformed service-token list fails the agent's connection closed and leaves the owner's alone.
+  // A malformed service-token list fails its connection closed and leaves the others alone.
   const malformed = { ...env, OPS_ACCESS_SERVICE_TOKENS: 'has space' };
   expect(await authenticate(new Request('https://agent.example.org/mcp'), malformed, 'ops_agent')).toEqual({
     ok: false,
     failure: 'not_configured',
   });
   expect(await authenticate(new Request('https://console.example.org/mcp'), malformed, 'ops_owner')).toEqual({
+    ok: false,
+    failure: 'missing_token',
+    detail: 'no_token',
+  });
+  const malformedAuto = { ...env, AUTOMATION_ACCESS_SERVICE_TOKENS: 'has space' };
+  expect(await authenticate(new Request('https://mcp.example.org/mcp'), malformedAuto, 'main')).toEqual({
+    ok: false,
+    failure: 'not_configured',
+  });
+  expect(await authenticate(new Request('https://agent.example.org/mcp'), malformedAuto, 'ops_agent')).toEqual({
     ok: false,
     failure: 'missing_token',
     detail: 'no_token',

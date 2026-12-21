@@ -624,11 +624,14 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(58);
+  expect(tools.tools).toHaveLength(61);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
       'action_notice_get',
       'action_notice_confirm',
+      'inbox_add',
+      'inbox_list',
+      'inbox_resolve',
       'mail_dismiss',
       'day_brief',
       'newsletter_today',

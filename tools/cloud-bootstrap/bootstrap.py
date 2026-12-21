@@ -49,6 +49,7 @@ SERVICE_TOKEN_SECRETS = {
     "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": ("platform_ops_bootstrap", "client_id"),
     "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": ("platform_ops_bootstrap", "client_secret"),
     "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": ("personal_mcp_ops_bootstrap", "client_id"),
+    "PERSONAL_MCP_AUTOMATION_ACCESS_SERVICE_TOKENS": ("personal_mcp_automation_bootstrap", "client_id"),
     "K3S_ACCESS_CLIENT_ID": ("k3s_api_bootstrap", "client_id"),
     "K3S_ACCESS_CLIENT_SECRET": ("k3s_api_bootstrap", "client_secret"),
 }

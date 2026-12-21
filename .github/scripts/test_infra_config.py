@@ -414,8 +414,12 @@ class MatchesTheApps(unittest.TestCase):
                     re.DOTALL | re.MULTILINE,
                 ).group(1)
                 self.assertIn("allowed_idps               = [local.github_idp]", application)
-                # Tasks also admits its Mac app's own service token (test_the_tasks_mac_identity_is_its_own_token_*).
-                expected = ["github_owner", "tasks_mac"] if name == "owner" else ["github_owner"]
+                # Tasks admits its Mac app token; Personal MCP admits its automation token; personal-mcp-ops admits ops.
+                expected = (
+                    ["github_owner", "tasks_mac", "personal_mcp_automation"]
+                    if name == "owner"
+                    else ["github_owner", "personal_mcp_ops"]
+                )
                 self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), expected)
                 self.assertIn("precedence = 1", application)
         github = re.search(
@@ -599,11 +603,9 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("tunnel_id = cloudflare_zero_trust_tunnel_cloudflared.platform_services.id", handoff)
         self.assertNotIn("platform_services", (INFRA / "outputs.tf").read_text())
 
-    def test_the_operations_agent_identity_is_declared_but_attached_to_no_application(self):
-        """Personal MCP's operations agent token and its non-identity policy stay declared for a runner of the agent's
-        own, but no application attaches that policy: both operations connections take the GitHub owner policy alone.
-        The token's credentials leave only through the sensitive handoff output, which the public access_aud output
-        never carries."""
+    def test_the_operations_agent_identity_is_attached_to_ops_agent_only(self):
+        """Personal MCP's operations agent token (non-identity) is admitted on personal-mcp-ops only (never
+        personal-mcp-ops-owner); its credentials leave only through the sensitive handoff output."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
@@ -620,10 +622,15 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.personal_mcp_ops.id", policy)
         self.assertNotIn('"bypass"', application + policy)
         self.assertNotIn("everyone", application + policy)
-        for other in ("platform_deploy", "codex_gateway"):
+        for other in ("platform_deploy", "codex_gateway", "personal_mcp_automation"):
             self.assertNotIn(other, application + policy)
-        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops"), 0)
-        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops.id"), 1)
+        self.assertIn(
+            'each.key == "personal-mcp-ops" ? '
+            "[{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, precedence = 2 }] : []",
+            application,
+        )
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner", "personal_mcp_ops"])
         self.assertIn("prevent_destroy = true", policy)
         self.assertIn("sensitive = true", handoff)
         self.assertIn('cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].aud', handoff)
@@ -632,6 +639,33 @@ class MatchesTheApps(unittest.TestCase):
             "{ for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },", outputs
         )
         self.assertNotIn("client_", outputs)
+
+    def test_the_automation_identity_is_its_own_token_on_personal_mcp_only(self):
+        """Personal MCP's unattended automation service token (non-identity) is admitted on personal-mcp only,
+        never on any other owner app or operations app; credentials leave only via sensitive handoff output."""
+        code = (INFRA / "access.tf").read_text()
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "owner" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "personal_mcp_automation" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        ).group(1)
+        handoff = re.search(
+            r'^output "personal_mcp_automation_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
+        ).group(1)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.personal_mcp_automation.id", policy)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_automation.id"), 1)
+        self.assertIn(
+            'each.key == "personal-mcp" ? '
+            "[{ id = cloudflare_zero_trust_access_policy.personal_mcp_automation.id, precedence = 2 }] : []",
+            application,
+        )
+        self.assertIn("prevent_destroy = true", policy)
+        self.assertIn("sensitive = true", handoff)
+        self.assertIn('cloudflare_zero_trust_access_application.owner["personal-mcp"].aud', handoff)
 
     def test_the_tasks_mac_identity_is_its_own_token_on_tasks_only(self):
         """The Tasks Mac app's service token (non-identity) is admitted on the Tasks owner application only, next to

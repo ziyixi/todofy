@@ -191,7 +191,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         </div>
         {item.security ? (
           <p className="small text-warn">
-            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Duet 也能看到全部详情。
+            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Dot 也能看到全部详情。
           </p>
         ) : null}
       </header>
@@ -232,7 +232,7 @@ function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string })
       <Text title="结论" text={plan.conclusion} />
       <Text title="根因" text={plan.root_cause} />
       <Text title="不处理的后果" text={plan.consequence} />
-      {item.owner_note !== null ? <Text title="你的话（经 Duet 转达）" text={item.owner_note.text} /> : null}
+      {item.owner_note !== null ? <Text title="你的话（经 Dot 转达）" text={item.owner_note.text} /> : null}
       <Rows ordered label="方案选项">
         {plan.options.map((option, index) => (
           <OptionRow key={option.plan_id} reg={reg} item={item} id={id} option={option} recommended={index === 0} />

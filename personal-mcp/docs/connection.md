@@ -96,16 +96,28 @@ graph review's) ends with 「超出范围的建议：…」, what the run saw bu
 non-empty one in a sentence, and the run has already handed it to the Claude project. Summaries are untrusted
 data for every reader. The table `run_reports` is in the backup (schema 7).
 
+## Agent coordination inbox
+
+`inbox_add`, `inbox_list`, and `inbox_resolve` (`worker/src/agent-inbox.ts`) hold bounded cross-agent coordination
+items (`suggestion`, `rule_candidate`, `rule_proposal`, `owner_action`) in the DO SQLite table `agent_inbox` (schema 9,
+automatically included in backups). Unattended maintenance runs record out-of-scope suggestions, rule candidates, weekly
+rule proposals, and owner-action items idempotently by `dedupe_key`; `day_brief` (`mode: "full"`) includes a bounded
+open-item summary; the owner reviews details via `inbox_list` and records decisions (`approved`, `dismissed`, `done`,
+`triaged`) via `inbox_resolve` only on explicit instruction. Automation callers authenticated via
+`AUTOMATION_ACCESS_SERVICE_TOKENS` are confined by the Worker to `run_report`, `inbox_*` (with `inbox_resolve` limited
+to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
+`/owner/restore` and all personal data tools.
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
-with its own audience; its Managed OAuth registration admits only Claude's callback
+with its own audience; its Managed OAuth registration admits exact hosted callbacks for Claude and ChatGPT connectors
 ([`infra/access.tf`](../../infra/access.tf), generated from this app's `[[access]]` rules of kind `connection`).
 
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
-| main | `PUBLIC_HOST` | the owner | the tools above |
-| operations agent | `OPS_HOST` | the owner (the Worker would also take an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret, but its Access application admits none today) | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
+| main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
+| operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
 | owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection

@@ -4,6 +4,7 @@ import { DAY_BRIEF_INSTRUCTIONS, registerDayBrief, type DayBriefStores } from '.
 import type { ContentToolEnv } from '../src/content.ts';
 import type { GraphReviewService } from '@ziyixi/proto/graph/review/v1/graph_review_service_wire';
 import { RunReportStore } from '../src/run-reports.ts';
+import { AgentInboxStore } from '../src/agent-inbox.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
 
 const NOW = new Date('2026-10-21T15:30:00Z');
@@ -146,6 +147,7 @@ function setup(
     edition?: { issue_date: string; title: string; items: unknown[] } | 'broken';
     reviewPacks?: unknown;
     reports?: RunReportStore | 'broken';
+    inbox?: AgentInboxStore | 'broken';
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -222,8 +224,16 @@ function setup(
           },
         }
       : sources.reports;
+  const inbox =
+    sources.inbox === 'broken'
+      ? {
+          briefSummary: () => {
+            throw new Error('Synthetic store failure');
+          },
+        }
+      : sources.inbox;
   const call = createToolCaller('day-brief', (server) => {
-    registerDayBrief(server, env, notices, () => sources.now ?? NOW, { newsletter, reports });
+    registerDayBrief(server, env, notices, () => sources.now ?? NOW, { newsletter, reports, inbox });
   });
   return { seen, call, reviewCalls };
 }
@@ -575,4 +585,40 @@ it('relays fresh weekly_reports in full brief and wakes light brief only on aler
   ).result?.structuredContent as Record<string, unknown>;
   expect(lightAlert['speak']).toEqual({ level: 'light', reasons: ['weekly_report_alert'] });
   expect((lightAlert['action_notices'] as Record<string, unknown>)['weekly_reports']).toEqual([alertReport]);
+});
+
+it('relays open agent_inbox summary in the morning brief only and never fails the brief on inbox errors', async () => {
+  const inbox = new AgentInboxStore(createTestWorkStorage());
+  expect((await setup({ inbox }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty('inbox');
+  const added = inbox.add(
+    {
+      kind: 'rule_proposal',
+      source: 'rules_audit',
+      title: 'Synthetic weekly rule proposal',
+      detail: 'Long detail omitted from day_brief.',
+      evidence: 'PR #12',
+    },
+    NOW,
+  ).item;
+  const full = (await setup({ inbox }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(full['inbox']).toEqual({
+    open_count: 1,
+    by_kind: { suggestion: 0, rule_candidate: 0, rule_proposal: 1, owner_action: 0 },
+    items: [
+      {
+        id: added.id,
+        kind: 'rule_proposal',
+        source: 'rules_audit',
+        title: 'Synthetic weekly rule proposal',
+        created_at: NOW.toISOString(),
+      },
+    ],
+  });
+  expect(DAY_BRIEF_INSTRUCTIONS).toContain('agent_inbox');
+  expect((await setup({ inbox }).call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty(
+    'inbox',
+  );
+  const broken = (await setup({ inbox: 'broken' }).call('day_brief', {})).result;
+  expect(broken?.isError).toBeUndefined();
+  expect(broken?.structuredContent).not.toHaveProperty('inbox');
 });

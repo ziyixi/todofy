@@ -173,9 +173,27 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(8);
+  expect(SCHEMA_VERSION).toBe(9);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals.
   expect(await rt.call('fresh', 'tables')).toEqual([
+    [
+      'agent_inbox',
+      [
+        'rowid',
+        'id',
+        'kind',
+        'source',
+        'title',
+        'detail',
+        'evidence',
+        'dedupe_key',
+        'status',
+        'note',
+        'created_at',
+        'updated_at',
+        'resolved_at',
+      ],
+    ],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
     ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
     ['newsletter_feedback', ['rowid', 'id', 'kind', 'text', 'issue_date', 'heading', 'created_at', 'removed_at']],
