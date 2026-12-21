@@ -607,35 +607,20 @@ final class AppModel {
         return (result.dueDate, result.dueDatetime, result.dueTimezone)
     }
 
-    /// A typed date ("next fri", "every monday") on a task from its menu (taskScheduleFromText).
-    func parseTaskSchedule(_ task: TaskItem, text: String) async {
-        do {
-            let result = try await api.previewDate(.with {
-                $0.text = text
-                $0.timeZone = task.dueTimezone.isEmpty ? timeZone : task.dueTimezone
-            })
-            await applyParsed(task, result)
-        } catch {
-            notice = describeError(error)
-        }
-    }
-
-    /// A typed date's answer applied to a row (task-date-actions.ts): a clock only on a Step.
-    func applyParsed(_ task: TaskItem, _ result: TasksApi.PreviewDateResponse) async {
-        let timed = task.kind == "step"
-        let ignored = !result.dueDatetime.isEmpty && !timed
-        do {
-            try await patchTask(
-                task, paths: ["due_date", "due_datetime", "due_timezone", "recurrence"],
-                message: ignored ? "Date saved. Set a time on a Step or Standalone action in task details." : "Task updated"
-            ) { body in
-                body.dueDate = result.dueDate
-                body.dueDatetime = timed ? result.dueDatetime : ""
-                body.dueTimezone = timed ? result.dueTimezone : ""
-                body.recurrence = result.recurrence
-            }
-        } catch {
-            notice = describeError(error)
+    /// A typed date from the row's menu (the web's saveTypedSchedule). Only a step, a Standalone or a Quick task keeps
+    /// its time; `standalone` makes the task Standalone in the same write, so that it does.
+    func applyParsed(_ task: TaskItem, _ result: TasksApi.PreviewDateResponse, standalone: Bool = false) async {
+        let timed = standalone || PlanLogic.isSchedulable(task)
+        var planning = PlanningDraft(task)
+        planning.choose(.standalone, base: planning)
+        let flags = standalone ? planning.flags : task.planningFlags
+        let paths = ["due_date", "due_datetime", "due_timezone", "recurrence"] + (standalone ? ["planning_flags"] : [])
+        try? await patchTask(task, paths: paths) { body in
+            body.dueDate = result.dueDate
+            body.dueDatetime = timed ? result.dueDatetime : ""
+            body.dueTimezone = timed ? result.dueTimezone : ""
+            body.recurrence = result.recurrence
+            body.planningFlags = flags
         }
     }
 
@@ -651,6 +636,55 @@ final class AppModel {
             body.sectionId = sectionId
             body.parentId = task.projectId == projectId ? task.parentId : ""
         }
+    }
+
+    /// Puts the task, or its next open step, into today's Focus and offers Undo; its date stays. A task that is
+    /// neither a step nor Standalone becomes Standalone, and goes back as it was when the day refuses it (useToday).
+    // feature: task.do-today
+    func doToday(_ task: TaskItem) async {
+        busyIds.insert(task.id)
+        defer { busyIds.remove(task.id) }
+        notice = ""
+        do {
+            let day = today
+            async let queues = api.listFocusDays(.with { $0.startDay = day; $0.endDay = TaskDates.shift(day, days: 6) })
+            var children: [TaskItem] = []
+            if !PlanLogic.isSchedulable(task), task.childCount > task.completedChildCount {
+                children = try await api.listTasks(.with { $0.parentId = task.id; $0.pageSize = 100 }).tasks
+            }
+            guard let pick = TodayPlan.pick(task, children: children, days: try await queues.days, today: day) else {
+                notice = TodayPlan.already
+                return
+            }
+            let saved = pick.standalone
+                ? try await update(task, paths: ["planning_flags"]) { $0.planningFlags = task.planningFlags + ["task"] } : nil
+            let restore = saved.map { restoreWrite(task, $0, paths: ["planning_flags"]) }
+            do {
+                try await moveStep(pick.id, from: pick.from, to: day)
+            } catch {
+                // The refusal is what the owner reads, not a failed restore.
+                try? await restore?()
+                throw error
+            }
+            taskChanged()
+            await refreshAfterWrite()
+            offerUndo(TodayPlan.notice(step: children.first { $0.id == pick.id }?.title ?? "")) { [weak self] in
+                try await self?.moveStep(pick.id, from: day, to: pick.from)
+                try await restore?()
+            }
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    /// One MoveFocusStep: no source adds the step, no destination takes it out.
+    private func moveStep(_ id: String, from source: String, to destination: String) async throws {
+        _ = try await api.moveFocusStep(.with {
+            $0.requestId = TasksConnection.requestId()
+            $0.taskId = id
+            $0.sourceDay = source
+            $0.destinationDay = destination
+        })
     }
 
     // feature: task.menu.duplicate

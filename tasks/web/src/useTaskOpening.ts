@@ -125,7 +125,7 @@ export function useTaskOpening({ route, upcomingDate, catalog, loadCatalog, setN
     taskOpenSequence.current++;
   }, []);
   /**
-   * A new task: the kept draft, else the page's `defaults`. Quick add on a phone has no planning or goal, so a form
+   * A new task: the kept draft, else the page's `defaults`. Quick add on a phone shows no planning or goal, so a form
    * with either opens in the dialog.
    */
   const openNew = useCallback(
@@ -161,10 +161,10 @@ export function useTaskOpening({ route, upcomingDate, catalog, loadCatalog, setN
     removeQueryParameter('task');
   }
   /** Quick add's More: the same draft in the task dialog. */
-  function expandQuickAdd(draft: Partial<TaskDraft>) {
+  function expandQuickAdd(kept: KeptDraft) {
     ++taskOpenSequence.current;
     setQuickAdd(undefined);
-    setEditor({ defaults: draft });
+    setEditor({ kept });
   }
   /** After a save that keeps the dialog: back to the task it came from, read fresh, or closed. */
   async function returnAfterSave(state: EditorState, sequence: number) {

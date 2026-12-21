@@ -27,6 +27,7 @@ import { CatalogView } from './components/CatalogView';
 import { ErrorBoundary, ReloadPrompt } from './components/ErrorBoundary';
 import { TaskDragProvider } from './components/TaskDrag';
 import type { TaskDrop } from './task-drag';
+import { planningChanges, planningDraft } from './task-planning';
 import { useReturnRefresh } from './useReturnRefresh';
 import { usePhone } from './phone';
 import { PULL_ACT, usePullToRefresh } from './usePullToRefresh';
@@ -494,6 +495,7 @@ function PlanningContent({
     <ErrorBoundary key="planning" resetKey={planningPage ?? 'background'} quiet={!planningPage}>
       <PlanningPage
         onCompleteTask={actions.finishTask}
+        onPlanToday={actions.planFromFocus}
         page={planningPage ?? session.lastPlanningPage}
         focusDay={route.page === 'focus' ? route.id || undefined : undefined}
         background={!planningPage}
@@ -546,6 +548,7 @@ function EditorDialog({
         onSaveMany={actions.addTasks}
         onDelete={actions.deleteTask}
         onComplete={actions.complete}
+        onDoToday={(task) => void actions.doToday(task)}
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
@@ -594,9 +597,11 @@ function AppDialogs({
           <QuickAddSheet
             catalog={catalog.catalog}
             defaults={quickAdd.defaults}
-            onSave={(draft) => actions.saveTask(draft)}
+            onSave={({ draft, planning }) =>
+              actions.saveTask(draft, undefined, undefined, planning && planningChanges(planning, planningDraft()))
+            }
             onMore={opening.expandQuickAdd}
-            onKeep={(draft) => opening.keepDraft({ draft })}
+            onKeep={opening.keepDraft}
             onClose={opening.closeQuickAdd}
           />
         </ErrorBoundary>

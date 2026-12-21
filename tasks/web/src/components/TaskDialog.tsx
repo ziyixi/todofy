@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import type { Task, TaskDraft } from '../api';
-import { api, describeError } from '../api';
+import { describeError } from '../api';
 import { Dialog } from './Dialog';
 import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
 import { ConfirmCard } from './ConfirmCard';
@@ -22,7 +22,9 @@ import { useTaskPlanning } from '../useTaskPlanning';
 import { draftTimezone, useTaskSave, type SaveProps, type Work } from '../useTaskSave';
 import { planningChanges, planningDraft, type PlanningDraft } from '../task-planning';
 import { newDraft, taskDraft, type KeptDraft } from '../task-draft';
+import { typedSchedule } from '../task-date-actions';
 import { scheduledDate, scheduledTime } from '../task-schedule';
+import { useTypedTime } from '../useTypedTime';
 import { GoalPicker } from './GoalPicker';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { PASTE_MAX, pastedTitles } from '../pasted-tasks';
@@ -53,6 +55,8 @@ interface TaskDialogProps extends SaveProps {
   onDuplicate?: (task: Task) => void;
   onCopyLink?: (task: Task) => void;
   onComplete: (task: Task) => Promise<string | undefined>;
+  /** Puts a step into today's Focus. */
+  onDoToday: (task: Task) => void;
   /** A write the dialog sent itself (a child, a step, a dependency): the host reads again. */
   onChildAdded: () => void;
   /**
@@ -73,35 +77,34 @@ function useTaskSchedule({
   draft,
   setDraft,
   executable,
+  onStandalone,
   timeZone,
   work,
 }: {
   draft: TaskDraft;
   setDraft: SetDraft;
   executable: boolean;
+  /** Makes the draft Standalone, so that it keeps a typed time. */
+  onStandalone: () => void;
   timeZone: string;
   work: Work;
 }) {
   const { setBusy, setError } = work;
   const [preview, setPreview] = useState('');
+  const { typedTime, setDropped } = useTypedTime(draft.dueDate, executable, (clock) => {
+    setDraft((current) => ({ ...current, ...clock }));
+    onStandalone();
+  });
   const [dateText, setDateText] = useState('');
   async function previewDate() {
     if (!dateText.trim()) return;
     setBusy(true);
     setError('');
     try {
-      const result = await api.previewDate({
-        text: dateText,
-        timeZone,
-      });
-      setDraft((current) => ({
-        ...current,
-        dueDate: result.dueDate,
-        dueDatetime: executable ? result.dueDatetime : '',
-        dueTimezone: executable ? result.dueTimezone : '',
-        recurrence: result.recurrence,
-      }));
-      setPreview(`Next: ${result.dueDate}`);
+      const typed = await typedSchedule(dateText, timeZone, executable);
+      setDraft((current) => ({ ...current, ...typed.values }));
+      setDropped(typed.dropped);
+      setPreview(`Next: ${typed.values.dueDate}`);
     } catch (reason) {
       setError(describeError(reason));
     } finally {
@@ -137,7 +140,7 @@ function useTaskSchedule({
   const setDate = (value: string) =>
     setSchedule(value, executable ? scheduledTime(draft.dueDatetime, draft.dueTimezone || timeZone) : '');
   const setTime = (value: string) => setSchedule(draft.dueDate, value);
-  return { preview, setPreview, dateText, setDateText, previewDate, setDate, setTime };
+  return { preview, setPreview, dateText, setDateText, previewDate, typedTime, setDate, setTime };
 }
 
 /**
@@ -275,7 +278,14 @@ function useTaskDialog(props: TaskDialogProps) {
   });
   const isStep = draft.kind === 'step';
   const executable = isStep || planning.draft.singleAction;
-  const schedule = useTaskSchedule({ draft, setDraft, executable, timeZone: catalog.timeZone, work });
+  const schedule = useTaskSchedule({
+    draft,
+    setDraft,
+    executable,
+    onStandalone: () => planning.setExecution('standalone', currentTask),
+    timeZone: catalog.timeZone,
+    work,
+  });
   const paste = usePastedTitles({
     creating: !task,
     onSaveMany,
@@ -357,7 +367,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
 /** A saved task's children (a Step has none) and its dependencies. */
 function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogState; props: TaskDialogProps }) {
   const { isStep, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
-  const { catalog, onChildAdded, onOpen, onDelete, onComplete } = props;
+  const { catalog, onChildAdded, onOpen, onDelete, onComplete, onDoToday } = props;
   return (
     <>
       {!isStep && (
@@ -374,6 +384,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
           onOpen={onOpen}
           onDelete={onDelete}
           onComplete={onComplete}
+          onDoToday={onDoToday}
         />
       )}
       <TaskDependencyFields
@@ -402,6 +413,7 @@ function DialogFields({ dialog, props }: { dialog: DialogState; props: TaskDialo
       busy={busy}
       dateText={schedule.dateText}
       preview={schedule.preview}
+      typedTime={schedule.typedTime}
       patch={dialog.patch}
       onDescriptionDone={dialog.save}
       onTitleEnter={() => void dialog.save()}

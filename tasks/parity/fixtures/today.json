@@ -1,0 +1,113 @@
+{
+  "about": "\"Do today in Focus\" and \"Plan for today\" (web task-today.ts, Mac TasksKit TodayPlan). A step, a Standalone or a Quick task goes into today's Focus itself. A task with open steps sends its first open step that is not there yet. Any other task becomes a Standalone action and goes itself. One already queued on a later day moves here (from), and one already open in today's queue is left alone (null). Its date never changes. Synthetic tasks; days are today and the days after it.",
+  "today": "2030-04-15",
+  "pick": [
+    {
+      "name": "a step goes itself",
+      "task": { "id": "s1", "kind": "step", "flags": [] },
+      "steps": [],
+      "days": [],
+      "expect": { "id": "s1", "standalone": false, "from": "" }
+    },
+    {
+      "name": "a Standalone action goes itself",
+      "task": { "id": "t1", "kind": "task", "flags": ["task"] },
+      "steps": [],
+      "days": [],
+      "expect": { "id": "t1", "standalone": false, "from": "" }
+    },
+    {
+      "name": "a Quick action goes itself, though it has an older step",
+      "task": { "id": "t1", "kind": "task", "flags": ["quick", "task"] },
+      "steps": [{ "id": "s1", "kind": "step", "completed": false }],
+      "days": [],
+      "expect": { "id": "t1", "standalone": false, "from": "" }
+    },
+    {
+      "name": "a task without steps becomes Standalone",
+      "task": { "id": "t1", "kind": "task", "flags": ["active"] },
+      "steps": [],
+      "days": [],
+      "expect": { "id": "t1", "standalone": true, "from": "" }
+    },
+    {
+      "name": "subtasks and finished steps are not steps to do",
+      "task": { "id": "t1", "kind": "task", "flags": [] },
+      "steps": [
+        { "id": "c1", "kind": "task", "completed": false },
+        { "id": "s1", "kind": "step", "completed": true }
+      ],
+      "days": [],
+      "expect": { "id": "t1", "standalone": true, "from": "" }
+    },
+    {
+      "name": "a task with steps sends its first open step",
+      "task": { "id": "t1", "kind": "task", "flags": [] },
+      "steps": [
+        { "id": "s1", "kind": "step", "completed": true },
+        { "id": "c1", "kind": "task", "completed": false },
+        { "id": "s2", "kind": "step", "completed": false },
+        { "id": "s3", "kind": "step", "completed": false }
+      ],
+      "days": [],
+      "expect": { "id": "s2", "standalone": false, "from": "" }
+    },
+    {
+      "name": "the next step when the first is there already",
+      "task": { "id": "t1", "kind": "task", "flags": [] },
+      "steps": [
+        { "id": "s1", "kind": "step", "completed": false },
+        { "id": "s2", "kind": "step", "completed": false }
+      ],
+      "days": [{ "day": "2030-04-15", "taskIds": ["s1"], "doneTaskIds": [] }],
+      "expect": { "id": "s2", "standalone": false, "from": "" }
+    },
+    {
+      "name": "nothing to do when every step is there",
+      "task": { "id": "t1", "kind": "task", "flags": [] },
+      "steps": [{ "id": "s1", "kind": "step", "completed": false }],
+      "days": [{ "day": "2030-04-15", "taskIds": ["s1"], "doneTaskIds": [] }],
+      "expect": null
+    },
+    {
+      "name": "one planned later moves here",
+      "task": { "id": "s1", "kind": "step", "flags": [] },
+      "steps": [],
+      "days": [
+        { "day": "2030-04-15", "taskIds": ["s9"], "doneTaskIds": [] },
+        { "day": "2030-04-18", "taskIds": ["s1"], "doneTaskIds": [] }
+      ],
+      "expect": { "id": "s1", "standalone": false, "from": "2030-04-18" }
+    },
+    {
+      "name": "one done today goes in again",
+      "task": { "id": "t1", "kind": "task", "flags": ["task"] },
+      "steps": [],
+      "days": [{ "day": "2030-04-15", "taskIds": ["t1"], "doneTaskIds": ["t1"] }],
+      "expect": { "id": "t1", "standalone": false, "from": "" }
+    }
+  ],
+  "notice": {
+    "about": "What the notice says; a step chosen for its task is named.",
+    "planned": "Planned for today in Focus",
+    "plannedStep": {
+      "title": "Draft the outline",
+      "expect": "Next step planned for today in Focus: Draft the outline"
+    },
+    "already": "Already planned for today in Focus"
+  },
+  "due": {
+    "about": "The tasks Focus offers while today has no steps (planning-ui today.ts dueToday, Mac TodayPlan.due): the open ones due today, highest priority first and otherwise as listed. A step whose task is offered is left out, since adding the task adds its next step.",
+    "tasks": [
+      { "id": "a", "kind": "task", "parentId": "", "due": "2030-04-15", "priority": 4 },
+      { "id": "a1", "kind": "step", "parentId": "a", "due": "2030-04-15", "priority": 1 },
+      { "id": "b", "kind": "task", "parentId": "", "due": "2030-04-14", "priority": 1 },
+      { "id": "b1", "kind": "step", "parentId": "b", "due": "2030-04-15", "priority": 2 },
+      { "id": "c", "kind": "task", "parentId": "", "due": "", "priority": 1 },
+      { "id": "d", "kind": "task", "parentId": "", "due": "2030-04-15", "priority": 1 },
+      { "id": "e", "kind": "task", "parentId": "", "due": "2030-04-15", "priority": 4 },
+      { "id": "f", "kind": "task", "parentId": "a", "due": "2030-04-15", "priority": 4 }
+    ],
+    "expect": ["d", "b1", "a", "e", "f"]
+  }
+}

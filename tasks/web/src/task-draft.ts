@@ -49,7 +49,7 @@ export function taskDraft(task: Task): TaskDraft {
 /** A new task that was closed before it was added, kept in memory (never on disk) for the next Add task. */
 export interface KeptDraft {
   draft: TaskDraft;
-  /** Its planning, once the dialog changed it; the phone's Quick add has none. */
+  /** Its planning, once the dialog changed it, or the phone's Quick add made it Standalone to keep a typed time. */
   planning?: PlanningDraft;
   /** The title of the draft's goal, for the goal picker. */
   goalTitle?: string;

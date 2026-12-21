@@ -143,6 +143,11 @@ title = "Date, time and typed dates"
 rpcs = ["PreviewDate"]
 
 [[feature]]
+id = "task.field.typed-time"
+title = "A typed time that a task does not keep: why, and one click to make it Standalone and keep it"
+rpcs = ["PreviewDate"]
+
+[[feature]]
 id = "task.field.recurrence"
 title = "Repeat rules"
 
@@ -171,6 +176,11 @@ title = "Reschedule from the row menu"
 id = "task.reschedule-overdue"
 title = "Move every overdue task of a group to one date, with one Undo"
 rpcs = ["UpdateTask"]
+
+[[feature]]
+id = "task.do-today"
+title = "Put a task, or its next step, into today's Focus from its menu or a step's own button"
+rpcs = ["ListFocusDays", "MoveFocusStep", "UpdateTask"]
 
 [[feature]]
 id = "task.menu.deadline"
@@ -310,6 +320,10 @@ title = "Pick dependencies from Plan"
 id = "focus.timer"
 title = "Focus timer: start, pause, resume, stop"
 rpcs = ["GetFocusTimer", "CommandFocusTimer"]
+
+[[feature]]
+id = "focus.due-today"
+title = "An empty today offers the tasks due today"
 
 [[feature]]
 id = "focus.records"

@@ -2,6 +2,7 @@ import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } fro
 import { Select } from '@ziyixi/ui-kit';
 import { CalendarDays, Check, Timer } from 'lucide-react';
 import type { Catalog, Task, TaskDraft } from '../api';
+import type { TypedTime } from '../task-date-actions';
 import { estimateOptions, minutesLabel } from '../ui-spec';
 import { LabelPicker } from './LabelPicker';
 import { TaskDescription } from './TaskDescription';
@@ -25,6 +26,8 @@ interface Props {
   busy: boolean;
   dateText: string;
   preview: string;
+  /** A typed time that the task does not keep. */
+  typedTime?: TypedTime;
   patch: <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => void;
   onDescriptionDone: () => Promise<boolean>;
   setDraft: React.Dispatch<React.SetStateAction<TaskDraft>>;
@@ -170,6 +173,7 @@ function DateGroup({ props, openProperty, propertyOpenChange }: GroupProps) {
         onTextChange={setDateText}
         onParse={previewDate}
         preview={preview}
+        typedTime={props.typedTime}
         time={draftTime(draft, catalog.timeZone)}
         onTimeChange={executable ? setTime : undefined}
         recurrence={draft.recurrence}

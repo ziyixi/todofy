@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '../api';
+import { typedSchedule, type TypedSchedule } from '../task-date-actions';
 import { SchedulePicker } from './SchedulePicker';
 
 /** One date for several tasks, chosen at a button: the selection's Date, and an overdue group's Reschedule. */
@@ -18,6 +18,11 @@ export function GroupDatePicker({
   onClose: () => void;
 }) {
   const [text, setText] = useState('');
+  const [typed, setTyped] = useState<TypedSchedule>();
+  const choose = async ({ values }: TypedSchedule) => {
+    await onChoose(values.dueDate);
+    onClose();
+  };
   return (
     <SchedulePicker
       anchor={anchor}
@@ -31,13 +36,17 @@ export function GroupDatePicker({
       timeZone={timeZone}
       onChange={onChoose}
       text={text}
-      onTextChange={setText}
-      onParse={async () => {
-        // A typed date applies its day to every task; a repeat or clock stays in task details.
-        const result = await api.previewDate({ text, timeZone });
-        await onChoose(result.dueDate);
-        onClose();
+      onTextChange={(value) => {
+        setText(value);
+        setTyped(undefined);
       }}
+      onParse={async () => {
+        // A typed date applies its day to every task: a repeat stays in task details, and a time is asked about.
+        const schedule = await typedSchedule(text, timeZone, false);
+        if (schedule.dropped) setTyped(schedule);
+        else await choose(schedule);
+      }}
+      typedTime={typed?.dropped && { time: typed.dropped.time, onDateOnly: () => choose(typed) }}
     />
   );
 }

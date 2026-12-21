@@ -371,7 +371,7 @@ function QuickEditBranch({
       <TaskQuickEdit
         task={task}
         catalog={catalog}
-        onSave={(draft, original) => actions.saveTask(draft, original)}
+        onSave={(draft, original, planning) => actions.saveTask(draft, original, undefined, planning)}
         onClose={onClose}
         onOpenDetails={onOpenDetails}
       />

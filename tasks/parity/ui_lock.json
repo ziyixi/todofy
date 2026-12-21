@@ -1,9 +1,9 @@
 {
   "catalog": {"web": "c2bf42f84ece25d0", "mac": "6674f1b39a9fa60d", "one_sided": "web: Web-only ES2023 toSorted cleanup in CatalogView; no user-visible change"},
 
-  "date.panel": {"web": "1d1bb634401c8d95", "mac": "2a43b71ec4db6cb7", "one_sided": "mac: The Mac's date field takes its text size from the shared type table (details-text in the details column, kit-s elsewhere), the sizes the web already draws."},
+  "date.panel": {"web": "f5d9c9be9d60c06e", "mac": "87de1136521f8818"},
 
-  "focus": {"web": "3a8c518224bbab64", "mac": "bdc42d79751baba3", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
+  "focus": {"web": "1b22d84d7aedb1ae", "mac": "143f128b53737cac"},
 
   "goals": {"web": "4321e98af233e3af", "mac": "602dad956337ee4b", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
@@ -11,17 +11,17 @@
 
   "kit": {"web": "17d6b7b7f1161091", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
 
-  "lists": {"web": "b0d61a03806b1e03", "mac": "619d458fa10ce35b"},
+  "lists": {"web": "590acaefc7f858cb", "mac": "a7ad16242659d81f"},
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "19e516b8b0faa018", "mac": "b06d1a9939f37b75", "one_sided": "web: PlanningPage only hands the task's dates to the completion's Undo; the Mac's finishTask already has the whole task"},
+  "plan": {"web": "37fcffaa3d51112b", "mac": "b06d1a9939f37b75", "one_sided": "web: Focus's empty day (screen focus) is styled and wired in the shared planning CSS and PlanningPage; Plan itself looks the same"},
 
   "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "shell": {"web": "f9e515bd7c296bf2", "mac": "2313a549b902a9c0", "one_sided": "web: Keeps a notice with Undo when the page changes; the Mac does the same in AppModel's route"},
+  "shell": {"web": "0f8562d65051424d", "mac": "2313a549b902a9c0", "one_sided": "web: App.tsx only wires the new task actions and Quick add's planning; the shell looks the same"},
 
-  "task.details": {"web": "1112b88b8bae60d9", "mac": "13267d1a4fa5dc75"},
+  "task.details": {"web": "97ee7e4a6edadbec", "mac": "c795c42e10d989a0"},
 
-  "task.menu": {"web": "81a9b1344773a54b", "mac": "86e968e46e49c53a", "one_sided": "mac: Deletes a task without subtasks at once, with Undo; the web's row menu does the same in TaskRow.tsx, on the lists screen"}
+  "task.menu": {"web": "bb13de46432bd32a", "mac": "b69ab16011a4b3bb"}
 }

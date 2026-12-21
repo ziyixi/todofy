@@ -6,6 +6,7 @@ import { dateLabel } from '../dates';
 import { minutesLabel } from '../ui-spec';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { DeleteChoice } from './DeleteChoice';
+import { PlanTodayButton } from './PlanTodayButton';
 
 type ChildKind = 'task' | 'step';
 
@@ -116,8 +117,8 @@ function ChildKindFields({
 }
 
 /**
- * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and a
- * hover delete that asks only when it failed (the notice offers Undo). Steps are not dragged in main lists; the
+ * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and on
+ * hover Plan for today and a delete that asks only when it failed (the notice offers Undo). Steps are not dragged in main lists; the
  * task's editor orders them.
  */
 export function TaskStepRow({
@@ -129,6 +130,7 @@ export function TaskStepRow({
   onSelect,
   onOpen,
   onComplete,
+  onDoToday,
   onDelete,
 }: {
   step: Task;
@@ -139,6 +141,7 @@ export function TaskStepRow({
   onSelect: (id: string, range?: boolean) => void;
   onOpen: () => void;
   onComplete: () => void;
+  onDoToday?: () => void;
   onDelete?: (requestId: string) => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -185,6 +188,9 @@ export function TaskStepRow({
           <span className="task-title">{step.title}</span>
         </button>
         <StepMeta step={step} today={today} />
+        {onDoToday && !step.completed && (
+          <PlanTodayButton className="task-step-today" title={step.title} disabled={busy} onClick={onDoToday} />
+        )}
         {onDelete && (
           <button
             className="icon-button task-step-delete"

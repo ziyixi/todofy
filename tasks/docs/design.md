@@ -157,6 +157,18 @@ An overdue heading (Today's Overdue, a day before today on Upcoming) ends in Res
 the date chosen there goes to every open task of the group at once, as the selection's Date does, without selecting
 them; one Undo puts them all back.
 
+A time belongs to one action: only a step, a Standalone or a Quick task keeps one (`isSchedulable`). When a date typed
+for any other task has a time ("tomorrow at 3pm"), the date panel says under the text that the time is not kept, with a
+link that makes the task Standalone and keeps it (`parity/fixtures/typed-time.json`). A form (details, quick edit, the
+phone's Quick add) has taken the date meanwhile; the row's menu and a group's date write at once, so there nothing is
+written until that link or Use the date only is chosen. A group of tasks takes the date only.
+
+Do today in Focus (a row's menu, Focus's own list below) and Plan for today beside an open step put work into today's
+Focus queue in one click, with Undo. A step, a Standalone or a Quick task goes in itself; a task with open steps sends
+the first one not there yet; any other task becomes Standalone first, since the queue holds actions. A step planned for
+one of the next six days moves to today. The queue and the date stay separate: no date changes. While today's queue is
+empty, Focus lists the open tasks due today, each with Do today (`parity/fixtures/today.json`).
+
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
 card is the same row with its menu, quick edit, selection and subtasks; dragging it to another column changes only

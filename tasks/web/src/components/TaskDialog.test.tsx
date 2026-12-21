@@ -71,6 +71,7 @@ function editor(
         onClose={onClose}
         onDelete={onDelete}
         onComplete={() => Promise.resolve(undefined)}
+        onDoToday={() => {}}
         onOpen={() => {}}
         onChildAdded={() => {}}
       />,
@@ -322,6 +323,7 @@ it('keeps both new-task text fields read-only until its pending create is confir
       onClose={onClose}
       onDelete={async () => {}}
       onComplete={() => Promise.resolve(undefined)}
+      onDoToday={() => {}}
       onOpen={() => {}}
       onChildAdded={() => {}}
     />,
@@ -615,6 +617,7 @@ it('names the goal a new task from Goals starts with', () => {
       onClose={() => {}}
       onDelete={async () => {}}
       onComplete={() => Promise.resolve(undefined)}
+      onDoToday={() => {}}
       onOpen={() => {}}
       onChildAdded={() => {}}
     />,
@@ -700,6 +703,7 @@ function newTask(props: Partial<ComponentProps<typeof TaskDialog>> = {}) {
       catalog={catalog}
       onDelete={async () => {}}
       onComplete={() => Promise.resolve(undefined)}
+      onDoToday={() => {}}
       onOpen={() => {}}
       onChildAdded={() => {}}
       {...host}

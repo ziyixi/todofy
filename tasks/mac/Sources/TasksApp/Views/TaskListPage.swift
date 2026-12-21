@@ -327,7 +327,7 @@ private struct RescheduleOverdue: View {
         let overlays = Overlays.shared
         // surface: date.panel
         overlays.show("reschedule-overdue", at: overlays.rect(of: anchor.view)) {
-            DatePanel(value: DateChoice()) { choice, done in
+            DatePanel(value: DateChoice(), typedTime: TypedTimeRule(kept: false, asks: true)) { choice, done in
                 guard done else { return }
                 overlays.close()
                 Task { await model.rescheduleOverdue(ids, date: choice.date) }
@@ -549,7 +549,7 @@ struct SelectionBar: View {
         let anchor = deadline ? deadlineAnchor : dateAnchor
         // surface: date.panel
         overlays.show(deadline ? "selection-deadline" : "selection-date", at: overlays.rect(of: anchor.view)) {
-            DatePanel(value: DateChoice(), deadline: deadline) { choice, done in
+            DatePanel(value: DateChoice(), deadline: deadline, typedTime: TypedTimeRule(kept: false, asks: true)) { choice, done in
                 guard done else { return }
                 overlays.close()
                 Task { await model.batch(deadline ? .deadline : .date, value: choice.date) }

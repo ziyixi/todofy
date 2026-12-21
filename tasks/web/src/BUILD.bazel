@@ -162,7 +162,10 @@ js_library(
 js_library(
     name = "src__task-date-actions",
     srcs = [":task-date-actions.ts"],
-    deps = [":src__api"],
+    deps = [
+        ":src__api",
+        ":src__task-schedule",
+    ],
 )
 
 js_library(
@@ -179,6 +182,17 @@ js_library(
     srcs = [":task-groups.ts"],
     deps = [
         ":src__api",
+        "//proto/tasks/ui/v1:ts",
+    ],
+)
+
+js_library(
+    name = "src__task-today",
+    srcs = [":task-today.ts"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__task-planning",
         "//proto/tasks/ui/v1:ts",
     ],
 )
@@ -247,6 +261,7 @@ js_library(
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__task-today",
         ":src__ui-spec",
         ":src__undo-plan",
         ":src__useTaskView",
@@ -383,7 +398,11 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__phone",
+        ":src__task-date-actions",
         ":src__task-draft",
+        ":src__task-planning",
+        ":src__task-schedule",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -468,6 +487,7 @@ js_library(
     ],
     deps = [
         "//tasks/web:node_modules/react-dom",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DateCalendar",
@@ -492,6 +512,8 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__dates",
+        ":src__task-date-actions",
+        ":src__task-planning",
         ":src__ui-spec",
         ":src__useTaskActions",
         "//tasks/web:node_modules/@base-ui/react",
@@ -513,7 +535,9 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__task-date-actions",
+        ":src__task-planning",
         ":src__task-schedule",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -549,6 +573,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__components__DeleteChoice",
+        ":src__components__PlanTodayButton",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
         ":src__dates",
@@ -614,8 +639,8 @@ js_library(
     name = "src__components__GroupDatePicker",
     srcs = [":components/GroupDatePicker.tsx"],
     deps = [
-        ":src__api",
         ":src__components__SchedulePicker",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -765,6 +790,7 @@ js_library(
     srcs = [":components/TaskFields.tsx"],
     deps = [
         "//tasks/web:node_modules/react-dom",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__ui-spec",
@@ -780,10 +806,20 @@ js_library(
 )
 
 js_library(
+    name = "src__components__PlanTodayButton",
+    srcs = [":components/PlanTodayButton.tsx"],
+    deps = [
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskChildRow",
     srcs = [":components/TaskChildRow.tsx"],
     deps = [
         ":src__api",
+        ":src__components__PlanTodayButton",
         ":src__components__TaskDrag",
         ":src__dates",
         ":src__ui-spec",
@@ -865,6 +901,16 @@ js_library(
 )
 
 js_library(
+    name = "src__useTypedTime",
+    srcs = [":useTypedTime.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-date-actions",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__useTaskPlanning",
     srcs = [":useTaskPlanning.ts"],
     deps = [
@@ -928,12 +974,14 @@ js_library(
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
         ":src__pasted-tasks",
+        ":src__task-date-actions",
         ":src__task-draft",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
         ":src__useTaskSave",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -955,6 +1003,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__components__GoalPicker",
+        ":src__task-today",
         ":src__usePlanView",
         ":src__useTaskActions",
         "//packages/planning-ui:lib",
@@ -1234,6 +1283,7 @@ js_library(
         ":src__phone",
         ":src__routes",
         ":src__task-drag",
+        ":src__task-planning",
         ":src__titlebar",
         ":src__push",
         ":src__usePullToRefresh",
@@ -2051,6 +2101,25 @@ proto_vitest_test(
     ],
 )
 
+# tasks/parity/fixtures/today.json, which the Mac app's TodayPlanTests reads too.
+proto_vitest_test(
+    name = "src__task-today_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-today.test.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-today",
+        "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/planning-ui",
+        "//tasks/web:node_modules/@ziyixi/proto",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
 # tasks/parity/fixtures/task-capture.json, which the Mac app's TaskCaptureTests reads too.
 proto_vitest_test(
     name = "src__task-capture_test",
@@ -2113,10 +2182,11 @@ proto_vitest_test(
     ],
 )
 
+# tasks/parity/fixtures/typed-time.json, which the Mac app's TypedTimeTests reads too.
 proto_vitest_test(
     name = "src__task-date-actions_test",
     config = "//tasks/web:test_config",
-    data = COMMON_TEST_DATA,
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
     project = "tasks/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -2125,6 +2195,7 @@ proto_vitest_test(
         ":src__api",
         ":src__outdated",
         ":src__task-date-actions",
+        ":src__task-planning",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",

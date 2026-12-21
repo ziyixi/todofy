@@ -13,10 +13,11 @@ import { api, describeError, EMPTY_CATALOG, TASK_EDIT_FIELDS, type Catalog, type
 import { isPlanning, type Route } from './routes';
 import { scheduledDate, scheduledTime } from './task-schedule';
 import { NOTICE_MS, UNDO_MS } from './ui-spec';
-import { taskScheduleFromText } from './task-date-actions';
-import type { planningChanges } from './task-planning';
+import type { TypedSchedule } from './task-date-actions';
+import { standaloneChanges, type planningChanges } from './task-planning';
 import { addedNotice, sameContent, valuesToRestore } from './task-draft';
 import { rescheduledNotice } from './task-groups';
+import { planToday, type TodayTask } from './task-today';
 import { todayDate } from './dates';
 import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
@@ -458,14 +459,13 @@ function useTaskEdits(context: ActionContext) {
       ...(!date ? ['recurrence'] : []),
     ]);
   }
-  async function parseTaskSchedule(task: Task, text: string, timeZone: string) {
-    const result = await taskScheduleFromText(task, text, timeZone);
-    await patchTask(
-      task,
-      result.values,
-      ['due_date', 'due_datetime', 'due_timezone', 'recurrence'],
-      result.ignoredClock ? 'Date saved. Set a time on a Step or Standalone action in task details.' : undefined,
-    );
+  /** A typed date from the row's menu; `keepTime` makes the task Standalone in the same write, to keep its time. */
+  function saveTypedSchedule(task: Task, { values, dropped }: TypedSchedule, keepTime = false) {
+    const fields = ['due_date', 'due_datetime', 'due_timezone', 'recurrence'];
+    if (!keepTime || !dropped) return patchTask(task, values, fields);
+    const { dueDatetime, dueTimezone } = dropped;
+    const { planningFlags } = standaloneChanges(task).values;
+    return patchTask(task, { ...values, dueDatetime, dueTimezone, planningFlags }, [...fields, 'planning_flags']);
   }
   /** Clearing the deadline clears its start-ahead days in the same write. */
   function setDeadline(task: Task, deadline: string) {
@@ -520,7 +520,7 @@ function useTaskEdits(context: ActionContext) {
     patchTask,
     setPriority,
     scheduleTask,
-    parseTaskSchedule,
+    saveTypedSchedule,
     setDeadline,
     moveTask,
     duplicateTask,
@@ -850,6 +850,44 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
   return { dropOnCategory, dropOnDay, dropInList, detach };
 }
 
+/** "Do today in Focus", from the lists and details, and from Focus' empty day. */
+function useToday(context: ActionContext, today: string, setMutationRevision: Setter<number>) {
+  const { page, setNotice, offerUndo, taskChanged, setBusyIds } = context;
+  const { refresh } = context.list;
+  // feature: task.do-today
+  /** Answers why it failed. `planned`: Focus asked, and reads its own write back. */
+  const planTask = useCallback(
+    async (task: TodayTask, planned = false): Promise<string | undefined> => {
+      markBusy(setBusyIds, task.id);
+      setNotice('');
+      try {
+        const { notice, undo } = await planToday(task, today);
+        if (!undo) {
+          setNotice(notice);
+          return undefined;
+        }
+        if (planned) setMutationRevision((revision) => revision + 1);
+        else taskChanged();
+        // The task may have become Standalone, which its row's next write needs to know.
+        if (showsList(page.current)) await refresh().catch(() => {});
+        offerUndo(notice, undo);
+        return undefined;
+      } catch (reason) {
+        const message = describeError(reason);
+        setNotice(message);
+        return message;
+      } finally {
+        clearBusy(setBusyIds, task.id);
+      }
+    },
+    [today, page, refresh, setBusyIds, setNotice, offerUndo, setMutationRevision, taskChanged],
+  );
+  const doToday = (task: Task) =>
+    planTask({ ...task, openChildren: task.childCount > task.completedChildCount }).then(() => undefined);
+  const planFromFocus = useCallback((task: TodayTask) => planTask(task, true), [planTask]);
+  return { doToday, planFromFocus };
+}
+
 // feature: task.complete
 // feature: task.delete
 // feature: task.undo
@@ -883,6 +921,7 @@ export function useTaskActions(
   const writes = useTaskWrites(context);
   const { writeCompletion, ...completion } = useCompletion(context, setMutationRevision);
   const edits = useTaskEdits(context);
+  const todayActions = useToday(context, today, setMutationRevision);
   const { batch, rescheduleOverdue } = useBatch(context, { selected, setSelected }, writeCompletion);
   const drops = useTaskDrops(context, { selected, today, orderBy, batch, edits });
   async function undo() {
@@ -908,6 +947,7 @@ export function useTaskActions(
     ...completion,
     ...drops,
     ...rowEdits,
+    ...todayActions,
     batch,
     rescheduleOverdue,
     busyIds,

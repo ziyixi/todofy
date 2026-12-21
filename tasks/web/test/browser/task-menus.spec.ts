@@ -45,6 +45,7 @@ test('right click and More share actions and contextual dates stay at the clicke
     'Edit',
     'Open details',
     'Add deadline…',
+    'Do today in Focus',
     'Complete',
     'Move to',
     'Duplicate',

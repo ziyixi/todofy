@@ -373,14 +373,10 @@ struct TaskEditorSheet: View {
 
     private var dateField: some View {
         DateField(date: $edit.form.draft.dueDate, time: form.executable ? $edit.form.time : nil,
-                  recurrence: $edit.form.draft.recurrence) { result in
-            form.draft.dueDate = result.dueDate.isEmpty ? String(result.dueDatetime.prefix(10)) : result.dueDate
-            if form.executable, !result.dueDatetime.isEmpty {
-                form.draft.dueTimezone = result.dueTimezone
-                form.time = TaskDates.clock(result.dueDatetime, result.dueTimezone.isEmpty ? model.timeZone : result.dueTimezone)
-            }
-            form.draft.recurrence = result.recurrence
-        }
+                  recurrence: $edit.form.draft.recurrence,
+                  typedTime: TypedTimeRule(kept: form.executable, keep: { typed in
+                      form.apply(typed, timeZone: model.timeZone, standalone: edit.base)
+                  })) { form.apply($0, timeZone: model.timeZone) }
     }
 
     private var deadlineField: some View {
@@ -655,6 +651,8 @@ struct TaskChildrenSection: View {
                                 Task { await finish(child) }
                             } open: {
                                 Task { await model.openTask(child.id, previous: [task.id]) }
+                            } today: {
+                                Task { await model.doToday(child) }
                             } remove: {
                                 deleting = child.id
                             }
@@ -813,6 +811,7 @@ private struct ChildRow: View {
     let busy: Bool
     let complete: () -> Void
     let open: () -> Void
+    let today: () -> Void
     let remove: () -> Void
     @State private var hover = false
 
@@ -836,6 +835,18 @@ private struct ChildRow: View {
             .buttonStyle(.kitBare)
             if child.durationMinutes > 0 {
                 Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+            }
+            // ui: task.details/children.today
+            // As the web's child-today: on the row under the pointer only.
+            if kind == "step", !child.completed {
+                Button(action: today) {
+                    Image(systemName: "text.badge.plus")
+                }
+                .buttonStyle(.kitIcon(size: 24))
+                .opacity(hover ? 1 : 0)
+                .help("Plan for today")
+                .accessibilityLabel("Plan \(child.title) for today")
+                .disabled(busy)
             }
             // As the web's child-delete: always there, quieter until the row is hovered.
             Button(action: remove) {

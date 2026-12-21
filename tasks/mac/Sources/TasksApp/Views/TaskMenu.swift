@@ -92,6 +92,12 @@ struct TaskMenuPanel: View {
             // ui: task.menu/deadline
             row(task.deadline.isEmpty ? "Add deadline…" : "Deadline", "flag.checkered",
                 detail: task.deadline.isEmpty ? "" : TaskDates.label(task.deadline, today: today)) { deadline() }
+            if !task.completed {
+                row("Do today in Focus", "timer") {
+                    overlays.close()
+                    Task { await model.doToday(task) }
+                }
+            }
             row(task.completed ? "Reopen" : "Complete", task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle") {
                 overlays.close()
                 Task { await model.complete(task) }
@@ -149,9 +155,12 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        let typedTime = TypedTimeRule(kept: PlanLogic.isSchedulable(task), keep: { typed in
+            Task { await model.applyParsed(task, typed, standalone: true) }
+        }, asks: true)
         // surface: date.panel
         overlays.replace(level: level ?? 0, key: "date-\(task.id)") {
-            DatePanel(value: DateChoice(date: TaskDates.due(task)), onParsed: { result in
+            DatePanel(value: DateChoice(date: TaskDates.due(task)), typedTime: typedTime, onParsed: { result in
                 Task { await model.applyParsed(task, result) }
             }) { choice, done in
                 guard done else { return }
