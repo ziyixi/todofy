@@ -13,11 +13,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50719914122",
-      "source": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
-      "verified_at": "2026-12-21T03:23:22Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50730679214",
+      "source": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
+      "verified_at": "2026-12-21T05:23:37Z",
       "versions": {
-        "home": "1dbb3d21-2a2a-407f-84dc-b3c2ff871c49"
+        "home": "3fdd38d8-53d5-4fbf-8e6d-7d5ea352ecf5"
       }
     },
     "fleet": {
@@ -86,11 +86,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50610820231",
-      "source": "24ca3cc24aa84ff4c91092ba32486ab7d89d07cc",
-      "verified_at": "2026-12-20T10:03:59Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50730679214",
+      "source": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
+      "verified_at": "2026-12-21T05:22:34Z",
       "versions": {
-        "personal-mcp": "7431f354-5bfe-4106-928a-31ce52dac302"
+        "personal-mcp": "52f530c1-0dcf-4ff2-840b-b1511098356e"
       }
     },
     "platform": {
@@ -106,6 +106,16 @@
     },
     "private": {
       "kind": "private",
+      "private_units": {
+        "c034e5e1c379cbd6": {
+          "action": "released",
+          "desired": "45aa7fdfa86091db63036f6dfd2486dabda103af",
+          "reason": "changed",
+          "run_id": "50733749922",
+          "source": "45aa7fdfa86091db63036f6dfd2486dabda103af",
+          "verified_at": "2026-12-21T05:20:19Z"
+        }
+      },
       "run": "https://github.com/ziyixi/todofy/actions/runs/50731657541",
       "source": "75259af504dd4791e7599c2099fb7eb26181c2da",
       "unverified": {
