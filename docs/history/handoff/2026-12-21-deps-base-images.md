@@ -9,6 +9,7 @@ Area: tools
 - `python_base` and `python_scm_base` in `MODULE.bazel` moved to the 2026-12-19 rebuilds of `python:3.14.11` on
   Debian bookworm: the same Python with the distribution's fixes since the last pin.
 - The private pin takes the matching refresh of the private container images.
+- Renovate no longer proposes Terraform releases for `infra/versions.tf`: the constraint there is OpenTofu's.
 - Already current: the distroless base, the AppArmor test package and `kubectl`.
 
 ## Verification
