@@ -17,8 +17,9 @@ This directory holds repository-level Codex session policy notes and configurati
   Keep these findings out of the current patch.
 
 These instructions grant no additional tools. Runs without `inbox_add` use their existing handoff route.
-CI checks fix sizes and added files. On `codex/ci-health-*` and `codex/rules-*` it also rejects new scripts under
-`tools/` or `.github/` whose filenames lack `test`. Reviewers still assess changes to existing code for new concepts.
+CI checks fix sizes and added files. On `claude/ci-health-*`, `claude/rules-*`, `codex/ci-health-*` and
+`codex/rules-*` it also rejects new scripts under `tools/` or `.github/` whose filenames lack `test`. Reviewers still
+assess changes to existing code for new concepts.
 
 ## MCP Isolation Boundaries
 
