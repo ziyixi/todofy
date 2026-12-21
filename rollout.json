@@ -2,10 +2,10 @@
   "format": "vps-rollout-v1",
   "releases": {
     "codex-gateway": {
-      "issued_at": "2026-12-21T04:49:31Z",
-      "mac": "43e64f487eb764a9bb2ac2aee537a2b5d63a6fb8b0936ea30cdd8c89a041fec5",
+      "issued_at": "2026-12-21T06:33:35Z",
+      "mac": "3f853dcda05b27c402fddf9f6666bc847ac00f12bc667c4e72cf52d26a35e48f",
       "release_id": "a1b92d78-36c2-4000-bc16-7f83ff28107c",
-      "run": "50730679214",
+      "run": "50743803945",
       "source_sha": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
       "targets": {
         "codex-gateway": "sha256:0f752ebe64ac07d90e66c66d5154a3fc53b882a5daa84562ffcea85fd42bf9f3"
