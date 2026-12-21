@@ -152,17 +152,17 @@ describe('首页 inbox', () => {
     const card = within(needs).getByRole('article');
     expect(card).toHaveClass('card-tone-critical');
     expect(card).toHaveTextContent('条件已恢复；Home 读不到运维策略，暂不自动关闭。');
-    expect(card).toHaveTextContent('安全类事项：只能在 Home 上决定，Duet 也能看到全部详情。');
+    expect(card).toHaveTextContent('安全类事项：只能在 Home 上决定，Dot 也能看到全部详情。');
     expect(within(card).getByRole('button', { name: '我已处理' })).toBeInTheDocument();
   });
 
-  it("says so when nothing needs the owner, and shows Duet's last read and the last round", async () => {
+  it("says so when nothing needs the owner, and shows Dot's last read and the last round", async () => {
     freezeClock();
     serve(healthy());
     renderApp();
     expect(await screen.findByText('没有需要你处理的事。')).toBeInTheDocument();
     const status = screen.getByLabelText('运维状态');
-    expect(status).toHaveTextContent('Duet 上次读取：3小时前');
+    expect(status).toHaveTextContent('Dot 上次读取：3小时前');
     expect(status).toHaveTextContent('上一轮运维：正常结束');
     expect(screen.queryByRole('region', { name: '生效中的改动' })).toBeNull();
   });
@@ -286,7 +286,7 @@ describe('首页 inbox', () => {
     expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull();
   });
 
-  it('lists a switch Duet or Home lowered as a change in effect until the owner raises it, with no undo', async () => {
+  it('lists a switch Dot or Home lowered as a change in effect until the owner raises it, with no undo', async () => {
     freezeClock();
     serve({
       ...healthy(),
@@ -317,7 +317,7 @@ describe('首页 inbox', () => {
         .map((row) => row.textContent),
     ).toEqual([
       'Agent 模式：只读 · 窗外调用后自动降低 · 直到你在「开关」里调高',
-      'MCP 指挥：关闭 · 经 Duet 的指令 · 直到你在「开关」里调高',
+      'MCP 指挥：关闭 · 经 Dot 的指令 · 直到你在「开关」里调高',
     ]);
     // Raising takes a passkey in 开关: nothing to undo here.
     expect(within(changes).queryByRole('button')).toBeNull();

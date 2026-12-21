@@ -48,7 +48,7 @@ export function toneOf(severity: string): CardTone | undefined {
   return severity === 'critical' || severity === 'warning' || severity === 'info' ? severity : undefined;
 }
 
-/** The code of an owner's question relayed by Duet (worker/src/guardrails/rules.ts OWNER_QUESTION). */
+/** The code of an owner's question relayed by Dot (worker/src/guardrails/rules.ts OWNER_QUESTION). */
 const OWNER_QUESTION = 'owner_question';
 
 /**
@@ -93,13 +93,13 @@ export function timelineAt(iso: string, now: Date): string {
   return today ? formatClock(iso) : formatDayTime(iso, now);
 }
 
-/** The agent's health in one line: Duet's last read, the last round, the agent mode; the policy when it is not active. */
+/** The agent's health in one line: Dot's last read, the last round, the agent mode; the policy when it is not active. */
 export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
   const { health } = inbox;
   const agent = inbox.switches.find((entry) => entry.name === 'opsSwitches/agent_mode');
   return (
     <div className="cluster small muted" aria-label="运维状态">
-      <span>Duet 上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
+      <span>Dot 上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
       <span>
         上一轮运维：
         {health.round_running
@@ -335,7 +335,7 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
       ) : null}
       {item.security ? (
         <p className="small text-warn">
-          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Duet 也能看到全部详情。
+          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Dot 也能看到全部详情。
         </p>
       ) : null}
       {/* Recovered while Home has no policy it can use (awaitsClose): nothing closes it until one is back. */}
