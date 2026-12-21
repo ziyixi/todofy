@@ -52,9 +52,9 @@ def release(phase="ready", *, error_code=None):
     )
 
 
-def node():
+def node(targets=TARGETS):
     workloads = []
-    for target in TARGETS:
+    for target in targets:
         evidence = replace(target, generation=3)
         workloads.append(
             pb.WorkloadStatus(
@@ -87,6 +87,41 @@ def node():
             update_time=TIME,
         ),
     )
+
+
+class ConcurrentReleaseTest(unittest.TestCase):
+    def setUp(self):
+        gateway = release_id(SHA, standalone="codex-gateway")
+        other = release_id(SHA, standalone="kv-store")
+        self.targets = (replace(TARGETS[0], workload_key="codex-gateway", request_id=gateway),)
+        self.name = "releases/" + gateway
+        snapshot = node(self.targets)
+        self.summary = replace(snapshot.current_release, name="releases/" + other, request_id=other)
+        self.snapshot = replace(snapshot, current_release=self.summary)
+
+    def test_ready_gateway_survives_a_later_ready_store_summary(self):
+        self.assertTrue(verified_snapshot(self.snapshot, self.targets, self.name, NOW))
+
+    def test_gateway_requires_a_ready_summary(self):
+        for phase in ("applying", "failed", "held", None):
+            with self.subTest(phase=phase):
+                summary = replace(self.summary, phase=phase) if phase else None
+                snapshot = replace(self.snapshot, current_release=summary)
+                self.assertFalse(verified_snapshot(snapshot, self.targets, self.name, NOW))
+
+    def test_later_summary_cannot_substitute_for_gateway_evidence(self):
+        item = self.snapshot.workloads[0]
+        for change in ({"image_digest": DIGESTS["platform-runtime"]}, {"request_id": IDENTITY}, {"generation": 2}):
+            with self.subTest(change=change):
+                status = replace(item.release, actual=replace(item.release.actual, **change))
+                snapshot = replace(self.snapshot, workloads=(replace(item, release=status),))
+                self.assertFalse(verified_snapshot(snapshot, self.targets, self.name, NOW))
+
+    def test_paired_release_still_requires_its_own_summary(self):
+        for change in ({"name": self.summary.name}, {"request_id": self.summary.request_id}):
+            with self.subTest(change=change):
+                snapshot = replace(node(), current_release=replace(node().current_release, **change))
+                self.assertFalse(verified_snapshot(snapshot, TARGETS, NAME, NOW))
 
 
 class Clock:

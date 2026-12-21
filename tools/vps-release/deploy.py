@@ -36,12 +36,10 @@ def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...]
     if (not standalone_only and node.state not in {"ready", "degraded"}) or not fresh(node.observed_at, now):
         return False
     summary = node.current_release
-    if (
-        summary is None
-        or summary.name != name
-        or summary.phase != "ready"
-        or summary.request_id != targets[0].request_id
-    ):
+    if summary is None or summary.phase != "ready":
+        return False
+    # Another standalone rollout can own the node summary by the time this workload is observed.
+    if not standalone_only and (summary.name != name or summary.request_id != targets[0].request_id):
         return False
     statuses = {item.workload_key: item for item in node.workloads}
     if len(statuses) != len(node.workloads) or not {target.workload_key for target in targets} <= set(statuses):
