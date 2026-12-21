@@ -107,24 +107,26 @@
     "private": {
       "kind": "private",
       "private_units": {
+        "b1d258fae267e79d": {
+          "action": "released",
+          "desired": "9070d8efc53ff9502278e70af8398641fd6cdcee",
+          "reason": "changed",
+          "run_id": "50705669533",
+          "source": "9070d8efc53ff9502278e70af8398641fd6cdcee",
+          "verified_at": "2026-12-21T01:15:25Z"
+        },
         "c034e5e1c379cbd6": {
           "action": "released",
           "desired": "9070d8efc53ff9502278e70af8398641fd6cdcee",
           "reason": "changed",
-          "run_id": "50694520030",
+          "run_id": "50705669533",
           "source": "9070d8efc53ff9502278e70af8398641fd6cdcee",
-          "verified_at": "2026-12-20T23:30:22Z"
+          "verified_at": "2026-12-21T01:15:25Z"
         }
       },
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50694520030",
-      "source": "08ebde9e9d34093d90ce3a0cb2c3db323b2cba33",
-      "unverified": {
-        "created_at": "2026-12-21T01:10:24Z",
-        "run_id": 50705669533,
-        "source": "d84dc2123a103c559ae2f5c999fee8a62286dd20",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-20T23:35:12Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50705669533",
+      "source": "d84dc2123a103c559ae2f5c999fee8a62286dd20",
+      "verified_at": "2026-12-21T01:26:27Z"
     },
     "recall": {
       "kind": "worker",
