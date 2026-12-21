@@ -2105,7 +2105,7 @@ proto_vitest_test(
 proto_vitest_test(
     name = "src__task-today_test",
     config = "//tasks/web:test_config",
-    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    data = COMMON_TEST_DATA_3 + ["//tasks/parity:fixtures_js"],
     project = "tasks/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -2113,9 +2113,9 @@ proto_vitest_test(
     deps = [
         ":src__api",
         ":src__task-today",
+        "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
-        "//tasks/web:node_modules/@ziyixi/planning-ui",
-        "//tasks/web:node_modules/@ziyixi/proto",
+        "//proto/ts:protobuf",
         "//tasks/web:node_modules/vitest",
     ],
 )
@@ -2135,7 +2135,7 @@ proto_vitest_test(
         ":src__task-groups",
         ":src__useTaskOpening",
         "//proto/tasks/ui/v1:ts",
-        "//tasks/web:node_modules/@ziyixi/proto",
+        "//proto/ts:protobuf",
         "//tasks/web:node_modules/vitest",
     ],
 )
