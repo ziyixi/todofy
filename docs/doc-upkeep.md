@@ -2,7 +2,7 @@
 
 Several agents (Codex, Claude, Antigravity) change this repository and the private one every day. Each pull request
 updates the documents it makes wrong ([AGENTS](../AGENTS.md)); what slips through is caught here. Once a day a scheduled
-Codex run reads what changed on `main` since its last check and brings the Markdown of both repositories back in line
+Claude run reads what changed on `main` since its last check and brings the Markdown of both repositories back in line
 with the code. The code is the truth: the run changes Markdown only.
 
 ## The agents' entry point
@@ -70,12 +70,12 @@ The run does work only when a commit landed on either `main` since its last chec
 
 ## The daily run
 
-One scheduled Codex automation, every day at 03:43 Pacific, starts a fresh session with both repositories checked out
-from `origin/main` and follows this section. Its standing authorization: create `codex/docs-<YYYY-MM-DD>` branches in
+One scheduled Claude run, every day at 03:43 Pacific, starts a fresh session with both repositories checked out
+from `origin/main` and follows this section. Its standing authorization: create `claude/docs-<YYYY-MM-DD>` branches in
 both repositories, open pull requests, merge them once green, and update its state file. It never asks anyone and
 waits for checks with pull request activity, never a sleep loop.
 
-1. **Leftovers.** An open `codex/docs-*` (or legacy `claude/docs-*`) pull request from an earlier run is finished and
+1. **Leftovers.** An open `claude/docs-*` (or `codex/docs-*`) pull request from an earlier run is finished and
    merged first, or closed with a one-line reason when `main` has made it moot.
 2. **Range.** Fetch both `main` branches with full history. Public range `state.public..origin/main`, private range
    `state.private..origin/main`, minus the run's own commits. Both empty: record `checked_at` and end silently.
@@ -95,7 +95,7 @@ waits for checks with pull request activity, never a sleep loop.
    checkout) to archive `Branch: none` follow-ups whose machine `Check:` probe is already satisfied (`Check: owner:`
    items stay untouched). The public repository's names private work only generically (`docs_test` and `handoff_check`
    check it).
-7. **Private first.** If the private repository changed, push `codex/docs-<date>` there and open a pull request
+7. **Private first.** If the private repository changed, push `claude/docs-<date>` there and open a pull request
    (private pull requests have no CI of their own), pin its head in the public pull request (step 8), and squash-merge
    it once `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m>` prints `PRIVATE_MERGE_READY`; then
    pin its merge commit. When the private `main` holds a commit that another open public pull request pins (its pin is
@@ -103,7 +103,7 @@ waits for checks with pull request activity, never a sleep loop.
    but merges the public one only after that other pull request has merged, then takes `origin/main` in (the `private`
    conflict keeps the run's pin, which descends from the other one) and waits for `CI gate` again, so the other
    branch's pin is never overtaken.
-8. **Public pull request.** Push `codex/docs-<date>`, open a pull request whose description lists what changed per
+8. **Public pull request.** Push `claude/docs-<date>`, open a pull request whose description lists what changed per
    area and every drift left for a code change, and squash-merge it once its head commit's `CI gate` is green, with
    the trailer `Doc-Upkeep: public=<sha> private=<sha>` (the range ends) in the squash message. A failure in the
    documentation checks is fixed on the branch; an unrelated red check is re-run once, and if it stays red the pull
