@@ -87,7 +87,7 @@ describe('native model token prices', () => {
     expect(estimateCostMicrousd('gpt-6.1-sol', reported({ cacheWriteTokens: 10 }))).toBeUndefined();
   });
 
-  it('reserves a Claude batch request at half its most cost: input at the five-minute cache-write rate, the whole output cap', () => {
+  it('reserves a Claude or OpenAI batch request at half its most cost: input at cache-write rate, whole output cap', () => {
     // Haiku 5.5 up to 100,000 input tokens: max(0.1, 0.125) per input token, 0.5 per output token, halved.
     expect(batchReservationMicrousd('claude-haiku-5-5', 2_000, 1_024)).toBe(
       Math.ceil((2_000 * 0.125 + 1_024 * 0.5) / 2),
@@ -97,7 +97,22 @@ describe('native model token prices', () => {
       Math.ceil((200_000 * 0.625 + 8_192 * 2.5) / 2),
     );
     expect(batchReservationMicrousd('claude-sonnet-5-5', 1_000, 1_000)).toBe(Math.ceil((1_000 * 2.5 + 1_000 * 10) / 2));
-    expect(batchReservationMicrousd('openai/gpt-6.1-sol', 1_000, 1_000)).toBeUndefined();
+    // OpenAI API batch: max(input, cacheWrite30m) per input token, output rate per output token, halved.
+    expect(batchReservationMicrousd('openai/gpt-6-luna', 2_000, 1_024)).toBe(
+      Math.ceil((2_000 * 0.125 + 1_024 * 0.5) / 2),
+    );
+    expect(batchReservationMicrousd('openai/gpt-6.1-terra', 1_000, 1_000)).toBe(
+      Math.ceil((1_000 * 1.25 + 1_000 * 5) / 2),
+    );
+    expect(batchReservationMicrousd('openai/gpt-6.2-sol', 1_000, 1_000)).toBe(
+      Math.ceil((1_000 * 2.5 + 1_000 * 10) / 2),
+    );
+    // Past 272,000 input tokens OpenAI long-context rates (2x input, 1.5x output) apply.
+    expect(batchReservationMicrousd('openai/gpt-6-luna', 300_000, 1_000)).toBe(
+      Math.ceil((300_000 * 0.25 + 1_000 * 0.75) / 2),
+    );
+    expect(batchReservationMicrousd('gpt-6.1-sol', 1_000, 1_000)).toBeUndefined();
+    expect(batchReservationMicrousd('gemini-3.8-flash', 1_000, 1_000)).toBeUndefined();
     expect(batchReservationMicrousd('claude-unknown', 1_000, 1_000)).toBeUndefined();
   });
 
@@ -109,6 +124,10 @@ describe('native model token prices', () => {
     expect(reservationRates('claude-opus-5-5')).toEqual({
       reservationInputMicrousdPerToken: 8,
       reservationOutputMicrousdPerToken: 20,
+    });
+    expect(reservationRates('openai/gpt-6.2-sol')).toEqual({
+      reservationInputMicrousdPerToken: 10,
+      reservationOutputMicrousdPerToken: 15,
     });
     expect(reservationRates('openai/gpt-6.1-sol')).toEqual({
       reservationInputMicrousdPerToken: 10,

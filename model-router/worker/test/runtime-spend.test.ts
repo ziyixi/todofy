@@ -22,8 +22,9 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   });
 
   it('stops new API calls at the monthly estimated limit before registering or calling a provider', async () => {
-    await seedCost(harness, 5_000_000);
-    await seedCost(harness, 5_000_000, { model: 'openai/gpt-6-luna', state: 'failed', legacy: true });
+    const half = Math.ceil(providerStop('openai', Date.now()) / 2);
+    await seedCost(harness, half);
+    await seedCost(harness, half, { model: 'openai/gpt-6-luna', state: 'failed', legacy: true });
     const bodiesBefore = (await harness.bucket.list()).objects.length;
     await expect(
       harness.models.generate({ model: api, input: 'Synthetic monthly limit refusal' }),
@@ -190,17 +191,21 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   it('raises the spend and key signals from the request ledger', async () => {
     const haiku = 'claude-haiku-5-5';
     const started = Date.now() - 10_000;
-    // budget.json for this month: Newsletter at $40 and the private jobs at their cap are both at their caps and put
-    // Anthropic between 80% of its stop and the stop; the console's $10 on OpenAI is at its $2 cap and OpenAI's stop.
     const jobsCap = callerBudget('private-jobs', started).capMicrousd;
-    const anthropic = 40_000_000 + jobsCap;
+    const consoleCap = callerBudget('console', started).capMicrousd;
     const anthropicStop = providerStop('anthropic', started);
+    const openaiStop = providerStop('openai', started);
+    // Keep Anthropic between 80% and 100% of its active stop (putting todofy at its cap), and put private-jobs and
+    // console at their caps while reaching OpenAI's active stop.
+    const anthropic = Math.floor(anthropicStop * 0.85);
+    const consoleOpenAI = Math.max(consoleCap, openaiStop - jobsCap);
+    const openai = jobsCap + consoleOpenAI;
     expect(anthropic).toBeGreaterThanOrEqual(0.8 * anthropicStop);
     expect(anthropic).toBeLessThan(anthropicStop);
-    expect(callerBudget('newsletter', started).capMicrousd).toBeLessThanOrEqual(40_000_000);
-    await seedCost(harness, 40_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter', started });
-    await seedCost(harness, jobsCap, { model: haiku, app: 'private-jobs', started });
-    await seedCost(harness, providerStop('openai', started), { started });
+    expect(anthropic).toBeGreaterThanOrEqual(callerBudget('todofy', started).capMicrousd);
+    await seedCost(harness, anthropic, { model: 'claude-sonnet-5-5', app: 'todofy', started });
+    await seedCost(harness, jobsCap, { model: 'openai/gpt-6-luna', app: 'private-jobs', started });
+    await seedCost(harness, consoleOpenAI, { model: api, app: 'console', started });
     // A Gemini key refused once before a success is no longer refused; the Claude key's three refusals stand.
     await seedCost(harness, 0, { model: gemini, state: 'failed', reason: 'MODEL_AUTH', started: started + 1 });
     await seedCost(harness, 0, { model: gemini, started: started + 2 });
@@ -212,9 +217,10 @@ describe('Monthly spend limits and caller policies on the Router', () => {
       signals: { code: string; severity: string; metrics: Record<string, number> }[];
     };
     const status = (await (await ops.fetch(origin)).json()) as Status;
+    const roundUsd = (microusd: number) => Math.round(microusd / 10_000) / 100;
     expect(status.counters).toMatchObject({
-      anthropic_estimated_month_usd: anthropic / 1_000_000,
-      openai_estimated_month_usd: 10,
+      anthropic_estimated_month_usd: roundUsd(anthropic),
+      openai_estimated_month_usd: roundUsd(openai),
       gemini_estimated_month_usd: 0,
     });
     expect(status.signals).toEqual(
@@ -224,7 +230,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
           severity: 'warning',
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
-        { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: 10 } },
+        { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
         { code: 'caller_spend_limit', severity: 'warning', metrics: { count: 3 } },
         { code: 'provider_auth_failed', severity: 'critical', metrics: { anthropic_auth_failures: 3 } },
       ]),

@@ -84,7 +84,7 @@ import {
   type Context,
   type SpendHooks,
 } from './generation.ts';
-import { BATCH_CALL_MS, batchCallContext, createBatch, ownBatch, readBatch } from './private-batch.ts';
+import { BATCH_CALL_MS, batchCallContext, cancelBatch, createBatch, readBatch } from './private-batch.ts';
 
 interface ModelEngine {
   readonly environment: Env;
@@ -311,11 +311,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
     awaitTurn: notAllowed,
     createBatch: (req, caller) => createBatch(req, caller, env, store, hooks),
     getBatch: (name, caller) => readBatch(name, caller, env, store, hooks),
-    cancelBatch: async (name, caller) => {
-      const { row } = await ownBatch(name, caller, store);
-      await cancelClaudeBatch(batchCallContext(env, caller, routeFor(row.model)), row.providerBatch);
-      return readBatch(name, caller, env, store, hooks);
-    },
+    cancelBatch: (name, caller) => cancelBatch(name, caller, env, store, hooks),
   };
   const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
   return result?.response ?? new Response(null, { status: 404 });

@@ -26,6 +26,9 @@ import {
   providerStatus,
   refusedBeforeGeneration,
   timedOut,
+  type BatchCallError,
+  type BatchEntry,
+  type BatchEntryResult,
 } from './common.ts';
 import { addUsage, claudeUsage, record, unknownUsage, zeroUsage, type TokenUsage } from './usage.ts';
 
@@ -867,17 +870,9 @@ export async function cancelClaudeBatch(context: ProviderContext, batchId: strin
   }
 }
 
-/** One standalone generation of a private caller's batch: the caller's ID for it (its custom_id) and its request. */
-export interface ClaudeBatchEntry {
-  id: string;
-  request: GenerateRequest;
-}
-/** An ended entry of a private caller's batch: its ID and its result. */
-export interface ClaudeEntryResult {
-  id: string;
-  result: ProviderResult;
-}
-type CallError = NonNullable<ProviderResult['error']>;
+export type ClaudeBatchEntry = BatchEntry;
+export type ClaudeEntryResult = BatchEntryResult;
+type CallError = BatchCallError;
 
 /**
  * Submits a private caller's standalone generations as one Message Batch, each entry the request an unstreamed call

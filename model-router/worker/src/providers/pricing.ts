@@ -22,9 +22,10 @@ interface OpenAICacheCreation {
   thirtyMinuteTokens: number;
   twelveHourTokens: number;
 }
-// https://developers.openai.com/api/docs/models/{gpt-6-astra,gpt-6.1-sol,gpt-6.1-terra,gpt-6-luna}
+// https://developers.openai.com/api/docs/models/{gpt-6-astra,gpt-6.2-sol,gpt-6.1-sol,gpt-6.1-terra,gpt-6-luna}
 const openaiPrices: Record<string, readonly [number, number, number]> = {
   'openai/gpt-6-astra': [10, 50, 1],
+  'openai/gpt-6.2-sol': [2, 10, 0.1],
   'openai/gpt-6.1-sol': [2, 10, 0.1],
   'openai/gpt-6.1-terra': [1, 5, 0.05],
   'openai/gpt-6-luna': [0.1, 0.5, 0.01],
@@ -76,9 +77,9 @@ export function reservationRates(model: string) {
 }
 
 /**
- * The most one Claude batch request of this size should cost, for reserving it against the spend limits before it
- * runs: its input at the higher of the input and five-minute cache-write rates (Router cache hints are five-minute),
- * its whole output cap at the output rate, at the batch API's half price. Undefined for a model without a price.
+ * The most one Claude or OpenAI API batch request of this size should cost, for reserving it against the spend limits
+ * before it runs: its input at the higher of the input and default cache-write rates (5-minute for Claude, 30-minute
+ * for OpenAI), its whole output cap at the output rate, at the batch API's half price. Undefined for any other model.
  */
 export function batchReservationMicrousd(
   model: string,
@@ -86,8 +87,8 @@ export function batchReservationMicrousd(
   maxOutputTokens: number,
 ): number | undefined {
   const price = tokenPrice(model, inputTokens);
-  if (!price || !model.startsWith('claude-')) return undefined;
-  const input = Math.max(price.input, price.cacheWrite5m ?? 0);
+  if (!price || (!model.startsWith('claude-') && !model.startsWith('openai/'))) return undefined;
+  const input = Math.max(price.input, price.cacheWrite5m ?? 0, price.cacheWrite30m ?? 0);
   return Math.ceil((inputTokens * input + maxOutputTokens * price.output) / 2);
 }
 

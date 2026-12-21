@@ -166,6 +166,7 @@ ts_source_library(
     deps = [
         ":module_group_2",
         ":providers_usage",
+        "//proto/modelrouter/inference/v1:ts",
     ],
 )
 
@@ -241,6 +242,8 @@ ts_source_library(
         ":generation",
         ":module_group_2",
         ":providers_claude",
+        ":providers_common",
+        ":providers_openai",
         ":providers_usage",
         ":schema",
         ":store",

@@ -32,6 +32,12 @@ export const ROUTES: readonly CatalogRoute[] = [
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
+    upstreamModel: 'gpt-6.2-sol',
+    displayName: 'Sol 6.2',
+    provider: 'openai',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
     upstreamModel: 'gpt-6.1-sol',
     displayName: 'Sol 6.1',
     provider: 'openai',
@@ -89,11 +95,11 @@ export const ROUTES: readonly CatalogRoute[] = [
 ];
 /**
  * The binding callers that take the stateless private route (no Durable Object, no stored content, hourly usage
- * rollups): the models each may generate with and embed with. Both may also run their Claude generations as private
- * batches (private-batch.ts createBatch). `private-app` keeps its allowlist; `private-jobs`, the second private caller,
- * serves unattended batch jobs: Claude Haiku and the embedding model only. Where each stops spending (its monthly cap,
- * and for `private-jobs` the account Anthropic estimate at which it yields to the other apps) is budget.json's, like
- * every caller's.
+ * rollups): the models each may generate with and embed with. Both may also run their Claude or OpenAI API generations
+ * as private batches (private-batch.ts createBatch). `private-app` keeps its allowlist; `private-jobs`, the second
+ * private caller, serves unattended batch jobs: OpenAI Luna/Terra or Claude Haiku and the embedding model only. Where
+ * each stops spending (its monthly cap, and for `private-jobs` the account Anthropic estimate at which it yields to the
+ * other apps) is budget.json's, like every caller's.
  */
 export interface PrivateCaller {
   generateModels: ReadonlySet<string>;
