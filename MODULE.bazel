@@ -132,7 +132,7 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
     name = "python_base",
     config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7",
+    digest = "sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85",
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )
@@ -140,7 +140,7 @@ oci.pull(
 oci.pull(
     name = "python_scm_base",
     config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:79db614891363dab29381bf6fd091cad93450a35e6dc2305465e327d7796bb0d",
+    digest = "sha256:e49d39abd1c4bea92dcd5ef3fc2d7af4428bddae392507ab0e9fcca47dbe50d4",
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )
