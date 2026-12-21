@@ -500,7 +500,7 @@ release_required=<b> attempt=<n>`:
   Deploy run that has not reached those jobs does not hold the lane back. A host converge in flight on `main` defers it
   too: Deploy's `VPS host converge` job (listed and not completed) or a run of the converge-only dispatch
   (`vps-host-converge.yml`), read from the plain run listing ([Host converge and the private
-  lock](#host-converge-and-the-private-lock)). It is the only deferral.
+  lock](#host-converge-and-the-private-lock)). It is the only reason a whole release waits.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
@@ -553,6 +553,11 @@ on `main` also picks it up. To repeat a run, dispatch the lane on `main` or use 
 Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answer, so the release and Home's deploy are
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
+
+**Catching up a deferred application.** A release may leave a busy application on its current version and still verify;
+its deployment record then carries `deferred: true`. A scheduled or dispatched lane run at that same source releases
+again even though nothing new was pinned (`release_deferred`). The `force` input of Private operations skips that
+deferral for an emergency release.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
 from the newest released private source, and Home deploys from the lane whenever the pinned source is not released

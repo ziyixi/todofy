@@ -27,8 +27,8 @@ callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is
 [`claude/skills/personal-cloud/SKILL.md`](../claude/skills/personal-cloud/SKILL.md), uploaded to the owner's claude.ai
-account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
-owner's confirmation rules. Re-upload it after a change.
+account, where Claude Duet also inherits account skills and connectors. The connector's tools are set to always allow,
+so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
@@ -39,7 +39,7 @@ Reference: [Claude connector authentication](https://claude.com/docs/connectors/
 
 ## Day brief
 
-`day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for Dot's morning brief and its light
+`day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for Duet's morning brief and its light
 checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
 counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
 (and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own:
@@ -148,8 +148,9 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
   attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
   either operations host.
-- The scheduled operations round and briefs are Dot's scheduled tasks in ChatGPT, through one connector for each
-  operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
+- The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
+  operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
+  so no client uses the service token today.
 - After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer
@@ -160,10 +161,10 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 **Frozen since 2026-12-07.** The owner's OpenAI subscription ended on 2026-12-04 and no subscription was active, so
 `EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
 `events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
-tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. Since 2026-12-20
-[Dot's skill](../plugin/skills/personal-cloud/SKILL.md) is current again and works by scheduled reads alone, so the
-freeze now only means that nothing is pushed. To reopen: remove the var, deploy, update that skill's polling section,
-then subscribe again from the App (each source takes a fresh baseline). OAuth registration and tool calls remain
+tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
+only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
+[ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
+subscribe again from the App (each source takes a fresh baseline). OAuth registration and tool calls remain
 available while push is frozen. The rest of this section describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name

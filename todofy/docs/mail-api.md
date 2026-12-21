@@ -19,7 +19,7 @@ entrypoint = "Mail"
 props = { access = "read-write" }   # or "read": the GET methods only; or "triage": those and DismissMailItems
 ```
 
-Tasks binds `read-write`; the Personal MCP binds `triage`, so Dot and the other assistants can dismiss mail but never
+Tasks binds `read-write`; the Personal MCP binds `triage`, so the assistant can dismiss mail but never
 delete a summary. Any other binding, or a write the access does not cover, is `PERMISSION_DENIED` (`FORBIDDEN`)
 before its body is read.
 Requests and answers are the wire JSON profile through the shared transcoder; each request is one core RPC,
