@@ -129,6 +129,11 @@ catalog:
 enablePrePostScripts: true
 strictPeerDependencies: true
 
+# Do not check or switch the running pnpm here: Actions and Bazel install package.json's packageManager exactly. With the
+# default, `download`, pnpm 12 also records its own binaries as a first YAML document in pnpm-lock.yaml, which the
+# repository's tests and the dependency audit do not read.
+pmOnFail: ignore
+
 peerDependencyRules:
   allowedVersions:
     # No ESLint 10 release of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of

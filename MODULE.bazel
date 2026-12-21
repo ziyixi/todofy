@@ -234,17 +234,17 @@ register_toolchains(
 http_archive(
     name = "tofu_darwin_arm64",
     build_file_content = "exports_files([\"tofu\"],visibility=[\"//visibility:public\"])",
-    sha256 = "e083ee43790ab9e19ad66d9933e24a7244a1412e1d5728f37999ae2163fdac95",
+    sha256 = "bf62a19ec5c3b3fbaf7209240abdb6a93e0d446b105977a82c37734799c52151",
     type = "zip",
-    urls = ["https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_darwin_arm64.zip"],
+    urls = ["https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_darwin_arm64.zip"],
 )
 
 http_archive(
     name = "tofu_linux_amd64",
     build_file_content = "exports_files([\"tofu\"],visibility=[\"//visibility:public\"])",
-    sha256 = "5dc43da4f750f33873dc25e94587128709e819e544b7be9016b255316153c3a8",
+    sha256 = "8b3aaaedb04ee0744419d9af85b19f86f7c2e9573c1624bb6cadd3d7ed4634db",
     type = "zip",
-    urls = ["https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.zip"],
+    urls = ["https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.zip"],
 )
 
 http_archive(
