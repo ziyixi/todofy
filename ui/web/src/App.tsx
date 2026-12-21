@@ -1,7 +1,8 @@
-import { EmptyState, IconButton, MenuButton, TextField } from '@ziyixi/ui-kit';
+import { EmptyState, IconButton, MenuButton, TextField, withViewTransition } from '@ziyixi/ui-kit';
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
 import { Menu as MenuIcon, Search, SunMoon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ComponentPage } from './pages/ComponentPage.tsx';
 import { Foundation } from './pages/Foundation.tsx';
 import { Overview } from './pages/Overview.tsx';
@@ -189,8 +190,10 @@ export function App() {
 
   useEffect(() => {
     const update = () => {
-      setRoute(parseRoute(window.location.hash));
-      setNavOpen(false);
+      withViewTransition(() => {
+        setRoute(parseRoute(window.location.hash));
+        setNavOpen(false);
+      }, flushSync);
       window.scrollTo({ top: 0 });
       main.current?.focus({ preventScroll: true });
     };

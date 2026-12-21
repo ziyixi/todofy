@@ -527,7 +527,7 @@ function DailyHistory({ reg, history }: { reg: Reg; history: UsageHistory }) {
               </tr>
             </thead>
             <tbody>
-              {[...days].reverse().map((day) => (
+              {days.toReversed().map((day) => (
                 <tr key={day.day}>
                   <th scope="row">
                     {formatUtcDay(day.day)}

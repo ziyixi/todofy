@@ -55,7 +55,7 @@ export function outcomeText(outcome: SourceOutcome | undefined, reference = fals
 /** The latest runs' outcomes as marks, oldest to newest, with each in words for a screen reader. */
 function Recent({ recent }: { recent: readonly SourceOutcome[] }) {
   if (recent.length === 0) return <span className="muted small">尚无运行记录</span>;
-  const ordered = [...recent].reverse();
+  const ordered = recent.toReversed();
   const label = `最近 ${String(recent.length)} 次：${ordered.map((item) => `${issueDate(item.issue_date)} ${sourceCode(item.code).label}`).join('；')}`;
   return (
     <span className="recent" role="img" aria-label={label} title={label}>

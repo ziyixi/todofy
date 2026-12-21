@@ -67,3 +67,4 @@ export {
 } from './display.tsx';
 export { KitIcon, type KitIconName } from './icons.tsx';
 export { place, pointRect, type Placement, type Rect, type Size } from './place.ts';
+export { withViewTransition } from './viewTransition.ts';

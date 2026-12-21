@@ -11,6 +11,7 @@ import {
   typeahead,
   useContextMenu,
   useKit,
+  withViewTransition,
   type MenuItem,
 } from '../src/index.ts';
 import { chooseOption, stubPopoverApi } from '../src/testing.ts';
@@ -268,6 +269,30 @@ describe('dialogs, confirmations and toasts', () => {
       expect(api.hides).toBe(1);
     } finally {
       api.restore();
+    }
+  });
+
+  it('uses startViewTransition in withViewTransition and swallows skipped-transition rejections', async () => {
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb();
+      return {
+        ready: Promise.reject(new DOMException('Transition was skipped', 'AbortError')),
+        finished: Promise.reject(new DOMException('Transition was skipped', 'AbortError')),
+      } as unknown as ViewTransition;
+    });
+    const orig = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: startViewTransition });
+    try {
+      const update = vi.fn();
+      const flush = vi.fn((fn: () => void) => fn());
+      withViewTransition(update, flush);
+      await Promise.resolve();
+      expect(startViewTransition).toHaveBeenCalledOnce();
+      expect(flush).toHaveBeenCalledOnce();
+      expect(update).toHaveBeenCalledOnce();
+    } finally {
+      if (orig) Object.defineProperty(document, 'startViewTransition', orig);
+      else Reflect.deleteProperty(document, 'startViewTransition');
     }
   });
 });

@@ -18,7 +18,7 @@ const REFUSALS: Readonly<Record<string, string>> = { invalid_item: '格式不对
 
 export function devicesCard(ctx: ViewContext, status: ServiceStatus, now: number): HTMLElement {
   const groups = new Map<string, DeviceStatus[]>();
-  for (const device of [...status.devices].sort(
+  for (const device of status.devices.toSorted(
     (a, b) => (ms(b.lastHeartbeatTime) ?? 0) - (ms(a.lastHeartbeatTime) ?? 0),
   )) {
     const label = device.label || '未命名连接';

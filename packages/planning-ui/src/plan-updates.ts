@@ -315,7 +315,7 @@ export function predictChildOrder(tasks: readonly PlanningTask[], ids: readonly 
     new Set(orders).size !== orders.length
   )
     return undefined;
-  const positions = [...(orders as number[])].sort((a, b) => a - b);
+  const positions = (orders as number[]).toSorted((a, b) => a - b);
   const keys = group.every((task) => task.orderKey !== undefined)
     ? group.map((task) => task.orderKey!).sort()
     : undefined;

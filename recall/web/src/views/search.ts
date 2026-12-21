@@ -475,9 +475,7 @@ class SearchView {
 
   private onBoxKey(event: KeyboardEvent): void {
     if (event.key === 'Backspace' && this.box.value === '') {
-      const last = [...FILTERS]
-        .reverse()
-        .find((filter) => filterValue(this.state, filter, this.today, this.now) !== null);
+      const last = FILTERS.findLast((filter) => filterValue(this.state, filter, this.today, this.now) !== null);
       if (last === undefined) return;
       event.preventDefault();
       this.choose(clearFilter(this.state, last), false);

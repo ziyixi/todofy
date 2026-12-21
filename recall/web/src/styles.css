@@ -836,6 +836,11 @@ button.filter {
   background: var(--surface);
 }
 
+.result {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
 .result + .result {
   border-top: 1px solid var(--line);
 }

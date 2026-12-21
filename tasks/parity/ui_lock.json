@@ -1,15 +1,15 @@
 {
-  "catalog": {"web": "d7a729f97e189b97", "mac": "6674f1b39a9fa60d", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "catalog": {"web": "c2bf42f84ece25d0", "mac": "6674f1b39a9fa60d", "one_sided": "web: Web-only ES2023 toSorted cleanup in CatalogView; no user-visible change"},
 
   "date.panel": {"web": "1d1bb634401c8d95", "mac": "2a43b71ec4db6cb7", "one_sided": "mac: The Mac's date field takes its text size from the shared type table (details-text in the details column, kit-s elsewhere), the sizes the web already draws."},
 
-  "focus": {"web": "1b20c3c1048742f5", "mac": "bdc42d79751baba3", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "focus": {"web": "3a8c518224bbab64", "mac": "bdc42d79751baba3", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
 
   "goals": {"web": "4321e98af233e3af", "mac": "602dad956337ee4b", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "af134271bcec72dd", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only CSS @starting-style / allow-discrete motion and progressive popover=manual Top Layer promotion; macOS SwiftUI uses native window/popover layers"},
+  "kit": {"web": "17d6b7b7f1161091", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
 
   "lists": {"web": "c574b8bf01b66ff0", "mac": "25cd137180f33d7d", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 

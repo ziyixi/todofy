@@ -354,6 +354,7 @@ button {
 
 .card {
   position: relative;
+  container-type: inline-size;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -371,6 +372,12 @@ button {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+@container (max-width: 300px) {
+  .card-foot {
+    gap: var(--space-1) var(--space-2);
+  }
 }
 
 .card-title {
@@ -1599,4 +1606,25 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+@supports (interpolate-size: allow-keywords) {
+  details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  details:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      transition:
+        block-size var(--pc-motion) ease-in-out,
+        content-visibility var(--pc-motion) allow-discrete,
+        display var(--pc-motion) allow-discrete;
+    }
+  }
 }

@@ -39,6 +39,7 @@ _SOURCES = [
     ":testing.ts",
     ":toast.ts",
     ":toggles.tsx",
+    ":viewTransition.ts",
     ":words.ts",
 ]
 
