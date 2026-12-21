@@ -614,8 +614,8 @@ bounded two-day window, and RouterEngine backup and restore drill facts. Counter
 (model-router/docs/design.md "Anthropic estimate" and "Ops signals"), and the model budget premise
 checks `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a
 row per caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
-`op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
-README and tracked in HANDOFF; this reference does not change that implementation.
+`op_catalog`. Shed is refused and normal returns normal. During maintenance the Router reports `down` and a critical
+`maintenance_mode` signal alongside the other observations. A caller pause alone leaves health unchanged.
 
 Operation runs: `runOp` reads its input strictly in the Worker, then RouterEngine records the run in `op_runs` (its own
 SQLite, beside the daily backup's cursor; not D1, never in a backup, kept as it is by a restore into a new D1 and body

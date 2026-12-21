@@ -138,7 +138,7 @@ schedule shows within a few ticks too; at most `ACTIONS_CALLS_PER_TICK` (six) GE
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
 dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after
 an apply that changed something, which no person starts and which shows the account converged. Of an answer, read up to
-1 MiB (a page of ten runs measured about 150 KiB) without following redirects, Home keeps per workflow its id, the
+1 MiB (up to 30 recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
 newest decisive run's id, its conclusion code and time, while it failed when the failures began, when GitHub last
 started one of its runs (any conclusion) and when Home first read it; never a title, log, URL or other text, and no URL
 from it is followed. A cancelled, skipped or other undecided run is passed over for the conclusion, and so is a page

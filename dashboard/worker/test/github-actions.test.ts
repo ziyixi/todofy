@@ -199,7 +199,7 @@ describe('a read', () => {
     expect(result.outcome).toBe('ok');
     expect(calls).toHaveLength(ACTIONS_READS_PER_TICK);
     expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&exclude_pull_requests=true&per_page=10',
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&exclude_pull_requests=true&per_page=30',
     );
     for (const call of calls) {
       expect(call.init.method).toBe('GET');
@@ -235,7 +235,7 @@ describe('a read', () => {
     // The generated list (config/github-workflows.toml): CI first, and the private operations' schedule only.
     expect(ACTIONS_WORKFLOWS[0]?.file).toBe('ci.yml');
     expect(calls.find((call) => fileOf(call.url) === 'private-ops.yml')?.url).toBe(
-      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/private-ops.yml/runs?branch=main&exclude_pull_requests=true&event=schedule&per_page=10',
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/private-ops.yml/runs?branch=main&exclude_pull_requests=true&event=schedule&per_page=30',
     );
     // Every workflow read once: the next tick lists the workflows' states first, then reads on in turn, those read
     // least recently: none of them was read after a workflow left out.
@@ -275,7 +275,7 @@ describe('a read', () => {
   });
 
   it('reads a full page as GitHub sends it, larger than the old 256 KiB bound', async () => {
-    // A page of ten runs measured about 150 KiB; long head commit messages make one larger.
+    // Long head commit messages can bring a full page close to the byte limit.
     const message = 'A long synthetic commit description. '.repeat(800);
     const runs = Array.from({ length: ACTIONS_RUNS_PER_PAGE }, (_unused, n) =>
       run('success', NOW - (n + 1) * MIN, { head_commit: { message } }),
@@ -434,6 +434,18 @@ describe('a failed run', () => {
       completed_at: NOW - 3 * HOUR,
     });
     expect(actionsConditions(quiet, NOW)).toEqual([]);
+  });
+
+  it('finds the last decisive reconcile behind a page of skipped triggers', async () => {
+    const failed = run('failure', NOW - HOUR, { event: 'workflow_run' });
+    const skipped = Array.from({ length: 29 }, (_, i) =>
+      run('skipped', NOW - (i + 1) * MIN, { event: 'workflow_run' }),
+    );
+    const doc = await readAll(NO_ACTIONS, NOW, (file) =>
+      file === 'personal-cloud-reconcile.yml' ? listing(...skipped, failed)() : fine(),
+    );
+    expect(doc.workflows['personal-cloud-reconcile.yml']?.run?.run_id).toBe(failed.id);
+    expect(actionsConditions(doc, NOW).map((item) => item.code)).toEqual(['actions_reconcile_failed']);
   });
 
   it('counts the reconcile check a job token dispatches, never a dispatch by a person', async () => {

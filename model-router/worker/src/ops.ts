@@ -208,6 +208,8 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       ...spend.signals,
       ...statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, premises, pause }),
     ];
+    const maintenance = this.env.MAINTENANCE_MODE === 'true';
+    if (maintenance) signals.unshift({ code: 'maintenance_mode', severity: Severity.CRITICAL, metrics: {} });
     const status = toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {
@@ -216,10 +218,14 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
         generatedAt: new Date(now).toISOString(),
         uiUrl: `https://${this.env.PUBLIC_HOST}/`,
         // An info signal (the pause) never degrades.
-        health: signals.some((signal) => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+        health: maintenance
+          ? Health.DOWN
+          : signals.some((signal) => signal.severity !== Severity.INFO)
+            ? Health.DEGRADED
+            : Health.OK,
         capabilities: [...MODEL_ROUTER_CAPABILITIES],
         ...(backup.completedMs ? { lastBackupAt: new Date(backup.completedMs).toISOString() } : {}),
-        modes: { maintenance: this.env.MAINTENANCE_MODE === 'true' },
+        modes: { maintenance },
         guard: { level: GuardLevel.NORMAL },
         counters: {
           requests_today: row?.requests ?? 0,

@@ -205,6 +205,9 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 
 ### Ops signals
 
+`MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和 critical 级的
+`maintenance_mode` 信号，同时保留请求、备份和预算状态。仅暂停后台调用方时，信息提示不影响健康状态。
+
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
 `anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
 列出已到停止线的供应商；`caller_spend_limit`（warning）数本月记录估价已到 `budget.json` 月度上限的调用方；`provider_auth_failed`（critical）在某家 API 一天内、

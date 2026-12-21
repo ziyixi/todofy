@@ -108,8 +108,8 @@ export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
 /** Runs asked for per read: enough to find the newest decisive one past cancelled, skipped, dispatched and unfinished
  * runs (the listing is not filtered by status, and few of a workflow's runs are unfinished at once). */
-export const ACTIONS_RUNS_PER_PAGE = 10;
-/** A larger answer is a failed read (a run is about 15 KiB of JSON, so a full page measured about 150 KiB). */
+export const ACTIONS_RUNS_PER_PAGE = 30;
+/** A larger answer is a failed read, even when it holds at most thirty runs. */
 export const ACTIONS_MAX_RESPONSE_BYTES = 1024 * 1024;
 export const ACTIONS_TIMEOUT_MS = 10_000;
 /** The first wait after a failed read (one tick); it doubles with each failure up to ACTIONS_BACKOFF_MAX_MS. */
