@@ -35,7 +35,7 @@ research = ["pandas", "pyarrow"]
 
 [tool.uv]
 package = false
-required-version = "==0.13.17"
+required-version = "==0.14.0"
 constraint-dependencies = [
   "cryptography==51.0.1",
   "fastapi==0.168.3",
