@@ -30,6 +30,17 @@ MAX_RESPONSE = 2 * 1024 * 1024
 MAX_BUNDLE = 768_000
 PUBLISHED_BRANCH = "published"
 CONTENT_PREFIX = "newsletter/content-config/"
+# What the configuration can depend on: the engine's own sources. No other file
+# of the monorepo gives a configuration a new meaning, so a commit elsewhere
+# never holds one back, and the released image validates it in any case.
+ENGINE_PREFIX = "newsletter/"
+NOT_ENGINE = (
+    CONTENT_PREFIX,
+    "newsletter/docs/",
+    "newsletter/tests/",
+    "newsletter/README.md",
+    "newsletter/AGENTS.md",
+)
 SERVICE_IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
 PUBLISH_JOB = "Newsletter image publish"
 # GitHub answers a slow read, such as a heavy CI run's job listing, with a
@@ -175,38 +186,62 @@ class GitHub:
         return sha(self.request("GET", "/git/ref/heads/main")["object"]["sha"])
 
 
-def config_only_difference(api: GitHub, base: str, head: str) -> bool:
-    """Check that a complete comparison changes only authored configuration."""
-    if base == head:
-        return True
+def changed_paths(api: GitHub, base: str, head: str) -> list[str] | None:
+    """Every path a later commit changed, or None when that cannot be told.
+
+    The base must be an ancestor of the head. GitHub caps a comparison at 300
+    changed files, so a list that long may be cut short and tells nothing.
+    """
     try:
         compared = api.request("GET", f"/compare/{sha(base)}...{sha(head)}")
     except ResponseTooLargeError:
         # An old engine's comparison grows with every unrelated monorepo
-        # commit and passed 2 MiB on 2026-10-14; an unreadable comparison
-        # cannot certify compatibility, like a truncated file list below.
-        return False
-    # The tested source must be the same commit or an ancestor of the revision.
-    # GitHub caps a compare response at 300 changed files. Treat that boundary
-    # conservatively; a truncated list cannot certify engine compatibility.
+        # commit and passed 2 MiB on 2026-10-14.
+        return None
     files = compared.get("files")
-    return bool(
-        compared.get("status") == "ahead"
-        and isinstance(files, list)
-        and len(files) < 300
-        and all(
-            isinstance(item, dict)
-            and isinstance(item.get("filename"), str)
-            and item["filename"].startswith(CONTENT_PREFIX)
-            and (
-                "previous_filename" not in item
-                or (
-                    isinstance(item["previous_filename"], str)
-                    and item["previous_filename"].startswith(CONTENT_PREFIX)
-                )
-            )
-            for item in files
-        )
+    if (
+        compared.get("status") != "ahead"
+        or not isinstance(files, list)
+        or len(files) >= 300
+    ):
+        return None
+    paths: list[str] = []
+    for item in files:
+        if not isinstance(item, dict):
+            return None
+        names = [item.get("filename")]
+        if "previous_filename" in item:
+            names.append(item["previous_filename"])
+        for name in names:
+            if not isinstance(name, str):
+                return None
+            paths.append(name)
+    return paths
+
+
+def engine_unchanged(api: GitHub, base: str, head: str) -> bool:
+    """Whether a tested engine still is the one the revision was written for."""
+    if base == head:
+        return True
+    paths = changed_paths(api, base, head)
+    return paths is not None and not any(
+        path.startswith(ENGINE_PREFIX) and not path.startswith(NOT_ENGINE)
+        for path in paths
+    )
+
+
+def superseded(api: GitHub, revision: str) -> bool:
+    """Whether main now holds another configuration than the revision's.
+
+    That newer commit starts its own run. Commits to other files do not make a
+    validated bundle stale, so a busy main never delays a configuration.
+    """
+    current = api.main()
+    if current == revision:
+        return False
+    paths = changed_paths(api, revision, current)
+    return paths is None or any(
+        path.startswith(CONTENT_PREFIX) for path in paths
     )
 
 
@@ -259,9 +294,9 @@ def compatible_engine(api: GitHub, revision: str) -> str | None:
             source_sha = sha(run.get("head_sha"))
             if not source_checked:
                 # Green CI uses Bazel to decide whether the engine needs a new
-                # image. Compare new config with that tested source, even when
-                # unrelated changes left the published image at an older SHA.
-                if not config_only_difference(api, source_sha, revision):
+                # image. Compare the engine's sources with that tested commit,
+                # even when the published image is of an older one.
+                if not engine_unchanged(api, source_sha, revision):
                     return None
                 source_checked = True
             if released_image(api, run):
@@ -282,11 +317,16 @@ def plan(api: GitHub, event_name: str, event: dict[str, Any]) -> dict[str, str]:
             or run.get("head_branch") != "main"
         ):
             return {"ready": "false", "reason": "engine_ci_not_successful"}
+    elif event_name == "push":
+        # The commit's own configuration check passed before it reached main,
+        # so its main CI is not waited for.
+        if event.get("ref") != "refs/heads/main":
+            raise ReleaseError("Configuration is published only from main")
     elif event_name != "workflow_dispatch":
-        # Branch CI validates candidate configuration in its own image.
+        # Branch CI validates candidate configuration itself.
         raise ReleaseError("Unsupported configuration workflow event")
-    # A late engine CI may publish a newer config-only main commit, but not
-    # config accompanying another still-untested engine change.
+    # Configuration that comes with an untested engine change waits for that
+    # engine's CI, whose success starts this workflow again.
     engine = compatible_engine(api, revision)
     if engine is None:
         return {"ready": "false", "reason": "candidate_engine_ci_required"}
@@ -507,8 +547,8 @@ def publish(api: GitHub, revision: str, directory: pathlib.Path) -> bool:
     ):
         raise ReleaseError("Validation receipt does not match the bundle")
     sha(receipt.get("engine_sha"))
-    if api.main() != revision:
-        print("Skipped stale configuration publication; main advanced.")
+    if superseded(api, revision):
+        print("Skipped stale configuration publication; main has a newer one.")
         return False
     previous = api.request(
         "GET", f"/git/ref/heads/{PUBLISHED_BRANCH}", missing=True
@@ -547,10 +587,10 @@ def publish(api: GitHub, revision: str, directory: pathlib.Path) -> bool:
     )
     # Check immediately before the only visible mutation. Non-force ref update
     # also rejects concurrent publication from the same old parent.
-    if api.main() != revision:
+    if superseded(api, revision):
         print(
             "Skipped stale configuration publication; "
-            "main advanced during validation."
+            "a newer one reached main during validation."
         )
         return False
     if parent:

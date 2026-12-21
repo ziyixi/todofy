@@ -192,6 +192,7 @@ py_library(
         ":email_templates",
         ":files",
         ":package",
+        ":settings",
         ":types",
         "//newsletter/src/newsletter/collection:instructions",
         "//newsletter/src/newsletter/workflow:content",
@@ -576,6 +577,7 @@ py_library(
     deps = [
         ":adapters",
         ":charts",
+        ":content_config",
         ":diagnostics",
         ":drain",
         ":editor",
