@@ -109,22 +109,16 @@
       "private_units": {
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "298a602be1cd33337e3d8e362a5faa1e2aeb4152",
+          "desired": "227343075672b9b57509d23ad0999200867f9170",
           "reason": "changed",
-          "run_id": "50842570565",
-          "source": "298a602be1cd33337e3d8e362a5faa1e2aeb4152",
-          "verified_at": "2026-12-21T16:16:26Z"
+          "run_id": "50853899250",
+          "source": "227343075672b9b57509d23ad0999200867f9170",
+          "verified_at": "2026-12-21T17:12:17Z"
         }
       },
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50842570565",
-      "source": "68b0fe90cb71ae51b32715342dd08964b92694fc",
-      "unverified": {
-        "created_at": "2026-12-21T16:58:31Z",
-        "run_id": 50852229630,
-        "source": "0c2546b97da6adb87a5cd2813ef4c6b8a77e4d96",
-        "state": "failure"
-      },
-      "verified_at": "2026-12-21T16:21:55Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50853899250",
+      "source": "0c2546b97da6adb87a5cd2813ef4c6b8a77e4d96",
+      "verified_at": "2026-12-21T17:17:19Z"
     },
     "recall": {
       "kind": "worker",
