@@ -565,6 +565,7 @@ jobs:
       private_sha: ${{ steps.private.outputs.sha }}
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
+      private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
       order: ${{ steps.order.outputs.order }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -582,7 +583,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
-        run: python3 tools/bazel/ci/releases.py baseline
+        run: python3 tools/bazel/ci/releases.py baseline --private-ancestor
       # A branch push that moves the gitlink and changes public files (outside the handoff files) also gets the
       # Private order run: the pinned commit checked with the merge base's public files (docs/ci-cd.md "Public half
       # first"). The log gets one line with the decision and its reason.
@@ -601,6 +602,8 @@ jobs:
       revision: ${{ needs.private-prep.outputs.private_sha }}
       base: ${{ needs.private-prep.outputs.base }}
       verified: ${{ needs.private-prep.outputs.private_verified == 'true' }}
+      # An earlier commit of this branch whose run passed its private tests: only what changed since runs again.
+      ancestor: ${{ needs.private-prep.outputs.private_ancestor }}
       # The pin moves only forward from the base's gitlink; a run without a base (a dispatch) is not checked.
       forward: when-base
     secrets:

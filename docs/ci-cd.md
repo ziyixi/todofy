@@ -106,6 +106,8 @@ green. Releases, recipes and `main_always` leaves stay whole, so main's tree reu
 Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
 catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
 `INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
+Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
+is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared

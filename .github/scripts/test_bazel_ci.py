@@ -197,7 +197,7 @@ class BazelCI(unittest.TestCase):
             # The fast lane hands the Changes baseline the lookup-only probe's cache-hit as an argument.
             "changes": "python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan "
             '"$RUNNER_TEMP/verified-plan.json" \\\n  --repository-cache-hit "$REPOSITORY_CACHE_PROBE"',
-            "private-prep": "python3 tools/bazel/ci/releases.py baseline",
+            "private-prep": "python3 tools/bazel/ci/releases.py baseline --private-ancestor",
         }
         probe = {"REPOSITORY_CACHE_PROBE": "${{ steps.repository-probe.outputs.cache-hit }}"}
         baselines = {}
@@ -2541,8 +2541,31 @@ exec "$SYNTHETIC_GIT" "$@"
         # The planner gets the branch's commit only in the order run.
         step = next(step for step in plan if step.get("name") == "Select the pinned private checks and release inputs")
         self.assertEqual(step["env"]["ORDER_HEAD"], "${{ steps.order.outputs.head }}")
-        for head in ("", "c" * 40):
-            with self.subTest(head=head), tempfile.TemporaryDirectory() as directory:
+        self.assertEqual(step["env"]["ANCESTOR"], "${{ inputs.ancestor }}")
+        self.assertEqual(
+            workflow["on"]["workflow_call"]["inputs"]["ancestor"],
+            {"type": "string", "required": "false", "default": ""},
+        )
+        self.assertEqual(self.jobs["private"]["with"]["ancestor"], "${{ needs.private-prep.outputs.private_ancestor }}")
+        self.assertEqual(
+            self.jobs["private-prep"]["outputs"]["private_ancestor"],
+            "${{ steps.baseline.outputs.private_ancestor }}",
+        )
+        self.assertNotIn("ancestor", self.jobs["private-order"]["with"])
+        # The planner's options by the order run's commit, the earlier green commit and whether the pinned planner knows
+        # the option for it (an older one selects as before). The order run's commit wins.
+        order, ancestor = "c" * 40, "d" * 40
+        for head, earlier, known, narrower in (
+            ("", "", True, ""),
+            (order, "", True, f" --changed-from {order}"),
+            ("", ancestor, True, f" --verified-ancestor {ancestor}"),
+            ("", ancestor, False, ""),
+            (order, ancestor, True, f" --changed-from {order}"),
+        ):
+            with (
+                self.subTest(head=head, earlier=earlier, known=known),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 temporary = Path(directory)
                 tools = temporary / "bin"
                 tools.mkdir()
@@ -2552,14 +2575,19 @@ exec "$SYNTHETIC_GIT" "$@"
                 stub.chmod(0o755)
                 output = temporary / "output"
                 output.write_text("run_mode=skip\n")
+                (temporary / "private/ci").mkdir(parents=True)
+                planner = "narrower.add_argument('--verified-ancestor')\n" if known else "# an older planner\n"
+                (temporary / "private/ci/plan.py").write_text(planner)
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
+                    cwd=temporary,
                     env={
                         **os.environ,
                         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                         "BASE_SHA": "b" * 40,
                         "VERIFIED": "false",
                         "ORDER_HEAD": head,
+                        "ANCESTOR": earlier,
                         "GITHUB_OUTPUT": str(output),
                         "RUNNER_TEMP": str(temporary),
                     },
@@ -2570,21 +2598,21 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(result.returncode, 0, result.stderr)
                 expected = (
                     f"private/ci/plan.py --base {'b' * 40} --github-output {output} --plan-checks "
-                    f"--targets-output {temporary}/private-targets.txt"
+                    f"--targets-output {temporary}/private-targets.txt{narrower}"
                 )
-                if head:
-                    expected += f" --changed-from {head}"
                 self.assertEqual(calls.read_text().splitlines(), [expected])
                 # A verified run (the Private lane) compares the release inputs and selects no checks.
                 calls.unlink()
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
+                    cwd=temporary,
                     env={
                         **os.environ,
                         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                         "BASE_SHA": "b" * 40,
                         "VERIFIED": "true",
                         "ORDER_HEAD": "",
+                        "ANCESTOR": "",
                         "GITHUB_OUTPUT": str(output),
                         "RUNNER_TEMP": str(temporary),
                     },

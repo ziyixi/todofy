@@ -265,6 +265,14 @@ step acts on it:
   this run stay sound (`partial` drops only the leaves this run checked). A failed comparison prints
   `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
   reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
+- Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
+  `private_ancestor`: the nearest of the same four commits with a push run of this workflow whose private plan and every
+  private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the
+  pin job fails until the pinned commit is on the private `main`. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
+  run=<id>` or `none` with the reasons above. The private planner gets it as `--verified-ancestor` when the pinned one
+  knows the option, and keeps the private leaves affected since both the base and that commit, whichever private commit
+  it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK` and keeps them all. The checks before the plan
+  (the pin, the guarded paths, the handoff files) run on every push. The Private order run takes no ancestor.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every

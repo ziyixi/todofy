@@ -1378,6 +1378,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.private-prep.outputs.private_sha }}",
                 "base": "${{ needs.private-prep.outputs.base }}",
                 "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
+                "ancestor": "${{ needs.private-prep.outputs.private_ancestor }}",
                 "forward": "when-base",
             },
         )

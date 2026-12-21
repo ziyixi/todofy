@@ -44,6 +44,12 @@ on:
         type: boolean
         required: false
         default: false
+      # A branch push's earlier commit whose run passed its private tests (releases.py private_ancestor), or empty: the
+      # plan keeps only the leaves whose inputs also changed since that commit.
+      ancestor:
+        type: string
+        required: false
+        default: ''
     outputs:
       release_required:
         description: Whether the pinned private release inputs changed (empty for a verified run without `release`)
@@ -302,10 +308,16 @@ jobs:
           BASE_SHA: ${{ inputs.base }}
           VERIFIED: ${{ inputs.verified }}
           ORDER_HEAD: ${{ steps.order.outputs.head }}
+          ANCESTOR: ${{ inputs.ancestor }}
         run: |
-          order=()
-          if [ -n "$ORDER_HEAD" ]; then order=(--changed-from "$ORDER_HEAD"); fi
-          checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${order[@]}")
+          narrower=()
+          if [ -n "$ORDER_HEAD" ]; then
+            narrower=(--changed-from "$ORDER_HEAD")
+          # An older pinned planner does not know the option and selects as before.
+          elif [ -n "$ANCESTOR" ] && grep -q -- --verified-ancestor private/ci/plan.py; then
+            narrower=(--verified-ancestor "$ANCESTOR")
+          fi
+          checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${narrower[@]}")
           if [ "$VERIFIED" = true ]; then checks=(); fi
           python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}"
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \

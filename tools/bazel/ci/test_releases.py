@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -2155,6 +2156,117 @@ class VerifiedAncestorTests(unittest.TestCase):
         )
         self.assertEqual(found, ("", "NO_GREEN_ANCESTOR"))
         self.assertEqual(listed.call_count, releases.INCREMENTAL_COMMITS)
+
+
+class PrivateAncestorTests(unittest.TestCase):
+    """A branch push names its nearest earlier commit whose run passed the private tests, though the run may be red."""
+
+    COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40]
+
+    @staticmethod
+    def jobs(plan="success", shards=("success", "success"), check="success", **extra):
+        names = {releases.PRIVATE_PLAN: plan, releases.PRIVATE_CHECK: check, **extra}
+        names |= {f"{releases.PRIVATE_SHARDS}{index}": result for index, result in enumerate(shards)}
+        return [
+            {"name": name, "status": "completed" if result else "in_progress", "conclusion": result}
+            for name, result in names.items()
+        ]
+
+    def test_private_tests_passed(self):
+        placeholder = ("skipped",)
+        for name, jobs, expected in (
+            ("sharded", self.jobs(), True),
+            ("no shards", self.jobs(shards=placeholder), True),
+            # The pinned commit is not on the private main yet: the pin job and the check that gathers it fail.
+            ("only the pin failed", self.jobs(check="failure"), True),
+            ("a shard failed", self.jobs(shards=("success", "failure"), check="failure"), False),
+            ("a shard was cancelled", self.jobs(shards=("success", "cancelled"), check="failure"), False),
+            ("the plan failed", self.jobs(plan="failure", shards=placeholder, check="failure"), False),
+            ("cancelled before the shards were listed", self.jobs(shards=(), check="cancelled"), False),
+            ("no shard listed", self.jobs(shards=()), False),
+            ("still running", self.jobs(shards=("success", None), check=None), False),
+            ("no private access", [], False),
+            ("a listing cut short", self.jobs() * 200, False),
+        ):
+            with self.subTest(name):
+                self.assertIs(releases.private_tests_passed(jobs), expected)
+
+    def find(self, runs, *, env=BRANCH_PUSH, commits=None, error=None):
+        """`runs` lists each commit's runs as (run fields, jobs)."""
+        reads = []
+
+        def get(path):
+            reads.append(path)
+            if error is not None:
+                raise error
+            if path == f"/repos/{REPOSITORY}/actions/runs/{CURRENT}":
+                return {"workflow_id": 7}
+            if "/workflows/7/runs?" in path:
+                sha = re.search(r"head_sha=([0-9a-f]{40})", path)[1]
+                return {
+                    "workflow_runs": [
+                        {
+                            "id": f"{sha[0]}{index}",
+                            "workflow_id": 7,
+                            "event": "push",
+                            "head_sha": sha,
+                            "head_branch": "x",
+                        }
+                        | fields
+                        for index, (fields, _) in enumerate(runs.get(sha, []))
+                    ]
+                }
+            run = re.search(r"/actions/runs/(\d+)/jobs", path)[1]
+            jobs = runs[run[0] * 40][int(run[1:])][1]
+            return {"jobs": jobs, "total_count": len(jobs)}
+
+        with mock.patch.object(
+            releases, "branch_ancestors", return_value=self.COMMITS if commits is None else commits
+        ) as ancestors:
+            found = releases.private_ancestor({**env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT}, get)
+        return found, reads, ancestors
+
+    def test_the_nearest_commit_whose_private_tests_passed(self):
+        first, second = self.COMMITS
+        failed = self.jobs(shards=("failure",), check="failure")
+        found, _, _ = self.find({first: [({}, failed)], second: [({}, self.jobs(check="failure"))]})
+        self.assertEqual(found, (second, "run=20"))
+        found, _, _ = self.find({first: [({}, failed), ({}, self.jobs())], second: [({}, self.jobs())]})
+        self.assertEqual(found, (first, "run=11"))
+
+    def test_another_workflow_event_commit_or_main_proves_nothing(self):
+        first = self.COMMITS[0]
+        for fields in (
+            {"workflow_id": 8},
+            {"event": "workflow_dispatch"},
+            {"head_sha": "9" * 40},
+            {"head_branch": "main"},
+            {"head_branch": None},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(self.find({first: [(fields, self.jobs())]})[0], ("", "NO_GREEN_ANCESTOR"))
+
+    def test_no_ancestor_means_a_full_plan(self):
+        self.assertEqual(self.find({}, commits=[])[0], ("", "NO_BRANCH_ANCESTOR"))
+        self.assertEqual(self.find({}, error=urllib.error.URLError("down"))[0], ("", "LOOKUP_FAILED"))
+        found, reads, ancestors = self.find({}, env=MAIN_PUSH)
+        self.assertEqual((found, reads), (("", "NOT_BRANCH_PUSH"), []))
+        ancestors.assert_not_called()
+
+    def test_only_the_private_preparation_asks(self):
+        values = {"base": "b" * 40}
+        for flags, expected in (((), []), (("--private-ancestor",), ["PRIVATE_INCREMENTAL ancestor=x run=1"])):
+            with (
+                self.subTest(flags=flags),
+                mock.patch.object(releases, "baseline_outputs", return_value=(values, {})),
+                mock.patch.object(releases, "report_shadow"),
+                mock.patch.object(releases, "private_ancestor", return_value=("x", "run=1")),
+                mock.patch.object(releases, "write_outputs") as written,
+                contextlib.redirect_stdout(io.StringIO()) as printed,
+            ):
+                releases.main(["baseline", *flags])
+            self.assertEqual(printed.getvalue().splitlines(), expected)
+            written.assert_called_once_with({**values, **({"private_ancestor": "x"} if flags else {})})
 
 
 class MergedScopeTests(unittest.TestCase):
