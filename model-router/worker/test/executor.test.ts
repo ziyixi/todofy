@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { executorClient, finalResponse } from '../src/executor.ts';
+import { HttpResponseError } from '@ziyixi/proto/http-client';
+import { Code } from '../src/errors.ts';
+import { executorClient, finalResponse, relayed } from '../src/executor.ts';
 
 function stream(parts: string[]) {
   return new Response(
@@ -71,19 +73,54 @@ it('treats a stream ending without its final receipt as an unknown execution', a
   });
 });
 
+type ExecutorEnv = Parameters<typeof executorClient>[0];
+const configured = {
+  CODEX_EXECUTOR_ORIGIN: 'https://executor.example.test',
+  CODEX_ACCESS_CLIENT_ID: 'synthetic-id',
+  CODEX_ACCESS_CLIENT_SECRET: 'synthetic-secret',
+} as ExecutorEnv;
+
 it('requires executor configuration and maps network failures to MODEL_EXECUTOR_UNAVAILABLE', async () => {
-  type ExecutorEnv = Parameters<typeof executorClient>[0];
   expect(() => executorClient({} as ExecutorEnv)).toThrow(expect.objectContaining({ reason: 'MODEL_NOT_CONFIGURED' }));
   const client = executorClient(
-    {
-      CODEX_EXECUTOR_ORIGIN: 'https://executor.example.test',
-      CODEX_ACCESS_CLIENT_ID: 'synthetic-id',
-      CODEX_ACCESS_CLIENT_SECRET: 'synthetic-secret',
-    } as ExecutorEnv,
+    configured,
     undefined,
     vi.fn<typeof fetch>().mockRejectedValue(new Error('network down')),
   );
   await expect(client.generate({ model: 'gpt-6.1-sol', input: 'synthetic' })).rejects.toMatchObject({
     reason: 'MODEL_EXECUTOR_UNAVAILABLE',
   });
+});
+
+it("reads an edge's error page as an executor that is away, and the executor's own Status as it is", async () => {
+  const name = 'conversations/8c5859ae-bab5-4b88-a859-a8c08735bdec';
+  const open = (status: number, body: string, type: string): Promise<unknown> =>
+    relayed(
+      executorClient(
+        configured,
+        undefined,
+        vi
+          .fn<typeof fetch>()
+          .mockImplementation(() => Promise.resolve(new Response(body, { status, headers: { 'content-type': type } }))),
+      ).createConversation({ name, model: 'gpt-6.1-sol' }),
+    );
+  for (const status of [502, 503, 530])
+    await expect(open(status, '<html>Bad gateway</html>', 'text/html')).rejects.toMatchObject({
+      code: Code.UNAVAILABLE,
+      reason: 'MODEL_EXECUTOR_UNAVAILABLE',
+    });
+  const refused = {
+    error: {
+      code: 401,
+      status: 'UNAUTHENTICATED',
+      message: 'Synthetic refusal',
+      details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_AUTH', domain: 'example.test' }],
+    },
+  };
+  await expect(open(401, JSON.stringify(refused), 'application/json')).rejects.toMatchObject({
+    code: Code.UNAUTHENTICATED,
+    reason: 'MODEL_AUTH',
+  });
+  // A refused or redirected call is not an outage: it stays the caller's error to read.
+  await expect(open(403, '<html>Forbidden</html>', 'text/html')).rejects.toBeInstanceOf(HttpResponseError);
 });

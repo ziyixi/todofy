@@ -24,6 +24,7 @@ import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
 
+import newsletter.trigger as trigger
 import newsletter.workflow.content as content
 import newsletter.workflow.researcher as researcher
 
@@ -185,10 +186,10 @@ def run_state(state: object) -> run_pb.Run_State:
 def run_trigger(
     *, request_key: str, issue_date: str, parent_run: str
 ) -> run_pb.Run_Trigger:
-    """Scheduled is the issue date's daily key; replay has a parent."""
+    """Scheduled is one of the date's daily keys; replay has a parent."""
     if parent_run:
         return run_pb.Run_Trigger.REPLAY
-    if request_key == "daily-" + issue_date:
+    if request_key in trigger.daily_keys(issue_date):
         return run_pb.Run_Trigger.SCHEDULED
     return run_pb.Run_Trigger.MANUAL
 
@@ -1072,13 +1073,13 @@ def edition_kind(
     As the Notion backup's type column (notion_intake.py, with
     NotionJournal.is_verification and is_daily_run): a fixture is a test, a
     correction is a correction, an edition of any run but the issue date's
-    scheduled one is a test, the rest are daily.
+    scheduled ones is a test, the rest are daily.
     """
     if is_fixture:
         return edition_pb.Edition_Kind.TEST
     if correction:
         return edition_pb.Edition_Kind.CORRECTION
-    if runs_recorded and request_key != "daily-" + issue_date:
+    if runs_recorded and request_key not in trigger.daily_keys(issue_date):
         return edition_pb.Edition_Kind.TEST
     return edition_pb.Edition_Kind.DAILY
 

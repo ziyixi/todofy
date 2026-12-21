@@ -346,6 +346,89 @@ def test_explicit_send_uses_distinct_role_and_frozen_approval(client, capsys):
     assert json.loads(output)["delivery_state"] == "provider_accepted"
 
 
+def started(client):
+    """The daily keys this invocation posted, in order."""
+    return [
+        json.loads(req.data)["request_key"]
+        for req in client.requests
+        if req.full_url.endswith("/v1/runs")
+    ]
+
+
+def test_a_run_that_ended_without_an_edition_is_replaced_once(client, capsys):
+    # 2026-12-21: the gateway was being replaced, the date's run was blocked
+    # within 75 s and every later invocation got that same run back.
+    client.responses = [run("queued"), run("blocked", edition_id=None)]
+    with pytest.raises(SystemExit, match="blocked; not sending"):
+        newsletter_trigger.main(["--send"])
+    # The invocation that saw it end starts nothing else.
+    assert started(client) == ["daily-2026-09-05"]
+    client.requests.clear()
+    client.responses = [
+        run("blocked", edition_id=None),
+        run("queued", id="run-2", edition_id=None),
+        run(id="run-2"),
+        edition(),
+        edition("provider_accepted"),
+    ]
+    newsletter_trigger.main(["--send"])
+    assert started(client) == ["daily-2026-09-05", "daily-2026-09-05-2"]
+    assert client.requests[2].full_url.endswith("/v1/runs/run-2")
+    assert sum(req.full_url.endswith("/send") for req in client.requests) == 1
+    # Later invocations find the delivered replacement and send nothing.
+    client.requests.clear()
+    client.responses = [
+        run("blocked", edition_id=None),
+        run(id="run-2"),
+        edition("provider_accepted"),
+    ]
+    newsletter_trigger.main(["--send"])
+    assert not any(req.full_url.endswith("/send") for req in client.requests)
+    assert "private" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("state", ["blocked", "failed"])
+def test_a_date_takes_a_bounded_number_of_runs(client, state):
+    client.responses = [
+        run(state, id=f"run-{n}", edition_id=None)
+        for n in range(newsletter_trigger.RUNS_PER_DATE)
+    ]
+    with pytest.raises(SystemExit, match=f"{state}; not sending"):
+        newsletter_trigger.main(["--send"])
+    assert started(client) == list(newsletter_trigger.daily_keys("2026-09-05"))
+    assert len(set(started(client))) == 5
+
+
+@pytest.mark.parametrize("state", ["blocked", "failed"])
+def test_a_run_with_an_edition_or_an_explicit_key_is_never_replaced(
+    client, state
+):
+    # An ended run with an edition may already have been sent by hand.
+    client.responses = [run(state)]
+    with pytest.raises(SystemExit, match="not sending"):
+        newsletter_trigger.main(["--send"])
+    newsletter_trigger.os.environ["NEWSLETTER_REQUEST_KEY"] = "manual-1"
+    client.responses = [run(state, edition_id=None)]
+    with pytest.raises(SystemExit, match="not sending"):
+        newsletter_trigger.main(["--send"])
+    assert started(client) == ["daily-2026-09-05", "manual-1"]
+
+
+def test_each_run_of_a_date_has_its_own_send_key(client):
+    keys = []
+    for ended in ([], [run("blocked", edition_id=None)]):
+        client.requests.clear()
+        client.responses = [
+            *ended,
+            run(),
+            edition(),
+            edition("provider_accepted"),
+        ]
+        newsletter_trigger.main(["--send"])
+        keys.append(json.loads(client.requests[-1].data)["request_key"])
+    assert len(set(keys)) == 2
+
+
 def test_repeat_accepted_run_observes_without_another_send(client):
     client.responses = [
         run(),

@@ -1,6 +1,6 @@
 terraform {
   # Actions installs exactly the version in the repository's .opentofu-version.
-  required_version = ">= 1.12.0, < 1.13.0"
+  required_version = ">= 1.13.0, < 1.14.0"
 
   required_providers {
     cloudflare = {
