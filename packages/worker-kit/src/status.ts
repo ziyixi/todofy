@@ -4,7 +4,10 @@
  * and its user-facing copy stay in the app (its reasons.ts); `localize` is the same function the app gives its
  * transcoder, so a refusal reads the same whichever side wrote it.
  */
-import { statusBody, type RpcError } from '@ziyixi/proto/rpc-status';
+import type { Transcoded } from '@ziyixi/proto/http-transcoder';
+import { decodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
+import type { JsonValue } from '@ziyixi/proto/protobuf';
+import { statusBody, RpcError, type Code } from '@ziyixi/proto/rpc-status';
 
 /** A reason's user-facing copy (google.rpc.LocalizedMessage). */
 export interface LocalizedMessage {
@@ -47,4 +50,37 @@ export function statusResponses(
     return response;
   };
   return { localize, errorResponse };
+}
+
+/** Decode a list cursor, keeping its shape check and BAD_REQUEST response with the calling app. */
+export function cursorOf<T>(
+  bad: (message: string) => never,
+  token: string,
+  parameters: PageParameters,
+  read: (cursor: JsonValue) => T | null,
+): T | null {
+  if (token === '') return null;
+  try {
+    return read(decodePageToken(token, parameters)) ?? bad('page_token is not valid');
+  } catch (error) {
+    if (error instanceof PageTokenError) bad('page_token is not valid');
+    throw error;
+  }
+}
+
+/** Preserve the transcoder's response, including its own localized 404 and HEAD handling. */
+export function ownerResponse(
+  result: Transcoded | null,
+  api: Pick<StatusResponses, 'errorResponse'>,
+  notFound: { readonly code: Code; readonly message: string },
+  requestId: string,
+  head: boolean,
+): Response {
+  if (result === null)
+    return api.errorResponse(new RpcError(notFound.code, 'NOT_FOUND', notFound.message), requestId, head);
+  if (result.error !== undefined) {
+    // Log only the request ID, status and reason.
+    console.log(JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }));
+  }
+  return result.response;
 }

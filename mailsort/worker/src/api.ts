@@ -26,7 +26,8 @@ import {
   MailsortUiService,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
+import { encodePageToken } from '@ziyixi/proto/page-token';
+import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
@@ -127,16 +128,6 @@ function idOf(name: string, collection: string): string {
 function pageSize(value: number, max: number): number {
   if (value < 0) bad('page_size is negative');
   return value === 0 ? max : Math.min(value, max);
-}
-
-function cursorOf<T>(token: string, parameters: PageParameters, read: (cursor: JsonValue) => T | null): T | null {
-  if (token === '') return null;
-  try {
-    return read(decodePageToken(token, parameters)) ?? bad('page_token is not valid');
-  } catch (error) {
-    if (error instanceof PageTokenError) bad('page_token is not valid');
-    throw error;
-  }
 }
 
 const stringCursor = (cursor: JsonValue) => (typeof cursor === 'string' && cursor.length <= 64 ? cursor : null);
@@ -468,7 +459,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
 
   listLabels(request, ctx) {
     const size = pageSize(request.pageSize, PAGE);
-    const after = cursorOf(request.pageToken, {}, numberCursor) ?? -1;
+    const after = cursorOf(bad, request.pageToken, {}, numberCursor) ?? -1;
     const rows = ctx.store.all<LabelRow>(
       `SELECT * FROM labels WHERE seq > ? AND id NOT IN (SELECT source_id FROM label_aliases) ORDER BY seq LIMIT ?`,
       after,
@@ -673,7 +664,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
 
   listReviewItems(request, ctx) {
     const size = pageSize(request.pageSize, PAGE);
-    const before = cursorOf(request.pageToken, {}, stringCursor);
+    const before = cursorOf(bad, request.pageToken, {}, stringCursor);
     // With each item, what its decision says of the sender (one read): the domain a trust label's answer would teach.
     type Row = ReviewRow & { dmarc: number | null; sender_domain: string | null; suspicious: number | null };
     const rows = ctx.store.all<Row>(
@@ -726,7 +717,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   listExamples(request, ctx) {
     const size = pageSize(request.pageSize, PAGE);
     const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
-    const before = cursorOf(request.pageToken, { label }, stringCursor) ?? '￿';
+    const before = cursorOf(bad, request.pageToken, { label }, stringCursor) ?? '￿';
     type Row = {
       id: string;
       label_id: string;
@@ -791,7 +782,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   listLedgerEntries(request, ctx) {
     const size = pageSize(request.pageSize, PAGE);
     const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
-    const before = cursorOf(request.pageToken, { label }, stringCursor) ?? '￿';
+    const before = cursorOf(bad, request.pageToken, { label }, stringCursor) ?? '￿';
     type Row = LedgerRow & { subject: string | null; sender: string | null };
     const select = `SELECT l.*, d.subject, d.sender FROM ledger l LEFT JOIN decisions d ON d.message_id = l.message_id`;
     const rows =

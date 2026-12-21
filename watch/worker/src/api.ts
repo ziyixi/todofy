@@ -11,8 +11,9 @@ import { evidenceAddress, latestEvidence, readEvidence, readEvidenceImage } from
 import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import { FilterError, parseLiteralFilter } from '@ziyixi/proto/filter';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
-import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
+import { encodePageToken } from '@ziyixi/proto/page-token';
+import { cursorOf } from '@ziyixi/worker-kit/status';
+import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
@@ -134,16 +135,6 @@ function configOf(watch: Watch, ctx: ApiContext): WatchConfig {
 function pageSize(value: number, max: number): number {
   if (value < 0) bad('page_size is negative');
   return value === 0 ? max : Math.min(value, max);
-}
-
-function cursorOf<T>(token: string, parameters: PageParameters, read: (cursor: JsonValue) => T | null): T | null {
-  if (token === '') return null;
-  try {
-    return read(decodePageToken(token, parameters)) ?? bad('page_token is not valid');
-  } catch (error) {
-    if (error instanceof PageTokenError) bad('page_token is not valid');
-    throw error;
-  }
 }
 
 function newCounts(ctx: ApiContext): Map<string, number> {
@@ -278,7 +269,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
           cursor: encodePageToken(head, { feed: 'watch-events-v1' }),
         }),
       );
-    const after = cursorOf(request.cursor, { feed: 'watch-events-v1' }, (value) =>
+    const after = cursorOf(bad, request.cursor, { feed: 'watch-events-v1' }, (value) =>
       typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null,
     );
     if (after === null || after > head) bad('cursor is ahead of the source');
@@ -321,7 +312,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       throw error;
     }
     const parameters = { filter: request.filter };
-    const after = cursorOf(request.pageToken, parameters, (cursor) =>
+    const after = cursorOf(bad, request.pageToken, parameters, (cursor) =>
       Array.isArray(cursor) && typeof cursor[0] === 'number' && typeof cursor[1] === 'string'
         ? ([cursor[0], cursor[1]] as const)
         : null,
@@ -558,7 +549,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     const state = filter === null ? null : (CHANGE_FILTERS[filter[1] ?? ''] ?? null);
     const size = pageSize(request.pageSize, CHANGE_PAGE);
     const parameters = { parent: request.parent, filter: request.filter.trim() };
-    const before = cursorOf(request.pageToken, parameters, (cursor) =>
+    const before = cursorOf(bad, request.pageToken, parameters, (cursor) =>
       typeof cursor === 'string' && CHANGE_ID_PATTERN.test(cursor) ? cursor : null,
     );
     const rows = ctx.store.changes(watch, state, before, size + 1);

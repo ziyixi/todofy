@@ -32,6 +32,7 @@ import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire'
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
+import { ownerResponse } from '@ziyixi/worker-kit/status';
 import { RECALL_HOST } from '../../shared/denylist.ts';
 import { machineError, type MachineAnswer } from './answers.ts';
 import { handlers, type ApiContext } from './api.ts';
@@ -466,19 +467,7 @@ export class RecallState extends DurableObject<Env> {
     const result = await api.handle(request, ctx, requestId);
     // A read answers without a transaction of its own; its rows read still count.
     this.charge();
-    if (result === null)
-      return api.errorResponse(
-        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
-        requestId,
-        request.method === 'HEAD',
-      );
-    if (result.error !== undefined) {
-      // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(
-        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
-      );
-    }
-    return result.response;
+    return ownerResponse(result, api, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
   }
 
   // ---- test hooks (DEV_MANUAL_ALARMS only; never reachable over HTTP) -------------------------------------------------

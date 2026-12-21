@@ -19,6 +19,9 @@ js_library(
     visibility = ["//visibility:public"],
     deps = [
         "//packages/edge-auth:lib",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:page-token",
+        "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
     ],
 )

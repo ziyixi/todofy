@@ -32,6 +32,10 @@ google.rpc.Status response of a refusal the Worker writes itself (the front door
 ErrorInfo with the API's domain, the request ID and the LocalizedMessage, `no-store` and `nosniff`, the error's own
 headers (Allow, Retry-After), no body for HEAD.
 
+The same module provides `cursorOf` for page tokens. The app validates its own cursor shape and supplies its own
+bad-request error. `ownerResponse` returns a matched response as received, logs only the request ID, status and
+reason of a refusal, and uses the app's own transcoder and reason table for an unmatched route.
+
 `@ziyixi/worker-kit/store` (`src/store.ts`): `MeteredStore`, the base of the object's `Store`:
 
 - the row meter: every statement through `all`, `one`, `run` and `count` runs to its end and its cursor's rows read and

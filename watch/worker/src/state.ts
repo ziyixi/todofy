@@ -76,6 +76,7 @@ import { OpRunStore } from './op-runs.ts';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { ownerResponse } from '@ziyixi/worker-kit/status';
 
 /**
  * Public requests were authenticated by http.ts; the private feed additionally requires WatchApi, and a restore is the
@@ -538,19 +539,7 @@ export class WatchState extends DurableObject<Env> {
         ),
     };
     const result = (await backupApi.handle(request, ctx, requestId)) ?? (await api.handle(request, ctx, requestId));
-    if (result === null)
-      return api.errorResponse(
-        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
-        requestId,
-        request.method === 'HEAD',
-      );
-    if (result.error !== undefined) {
-      // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(
-        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
-      );
-    }
-    return result.response;
+    return ownerResponse(result, api, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
   }
 
   /** Waits `ms`; under the test clock the wait only moves the clock. */
