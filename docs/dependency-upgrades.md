@@ -135,7 +135,8 @@ push to it.
      protobuf's Rust crates).
    - **TypeScript:** `@typescript/native` in the catalog and `typescript.deps` in `MODULE.bazel` move together;
      `typescript` stays the 6.0 API alias until typescript-eslint reads TypeScript 7's API
-     ([Workspace dependencies](dependencies.md)).
+     ([Workspace dependencies](dependencies.md)). While `aspect_rules_ts` does not list the version, the upgrade also
+     rewrites `tools/bazel/rules_ts_typescript_*.patch` with the version's integrities from `pnpm-lock.yaml`.
    - **pnpm and uv:** `packageManager` and its pin in `test_dependency_workspaces`; uv's `required-version`.
    - **Playwright:** the WebKit builds in `MODULE.bazel` (URL and SHA-256) follow the new version's browser list.
    - **googleapis:** Go's genproto and api-linter (it compiles its own copy of googleapis) with `proto/buf.lock`
