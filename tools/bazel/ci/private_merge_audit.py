@@ -3,7 +3,8 @@
 The weekly CI health run (docs/ci-health.md) asks it after the fact, because `merge_ready.py --private-pr` is a step
 an agent takes, not a gate GitHub enforces. For each private pull request merged since `--since` (never before
 RULE_START, when the rule reached main), it looks for a parent `CI and deploy` push run created before the merge
-whose head pins the private pull request's head, and judges each such run as it stood at the merge time with the same
+whose head pins the private pull request's head, or an earlier commit of it from which the head differs only in
+handoff notes (private_handoff.py), and judges each such run as it stood at the merge time with the same
 rule as `merge_ready.py --private-pr`: every job finished and green or skipped, `Private order` included, apart from
 the pin job and the two jobs that only gather it. A job that finished after the merge counts as unfinished then. It
 reads GitHub through `gh api` (one read per branch commit of the window, several at once) and never writes. One line
@@ -27,7 +28,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from private_merge import GATHERING_JOBS, PIN_JOB, WORKFLOW, Fetch, GitHubError, gh_api, jobs, judge
+from private_handoff import compare
+from private_merge import GATHERING_JOBS, PIN_JOB, WORKFLOW, Fetch, GitHubError, commits, gh_api, jobs, judge
 
 PAGE = 100
 MAX_PAGES = 10  # GitHub lists at most 1,000 runs per filtered query, so runs are read one day at a time
@@ -97,33 +99,40 @@ def at_merge(run_jobs: list[dict[str, Any]], merged_at: str) -> str:
     return {"": "OK", "PRIVATE_ORDER_FAILED": "ORDER_RED"}.get(reason, "CHECKS_RED")
 
 
+def verdict_on(fetch: Fetch, repo: str, runs: list[dict[str, Any]], merged_at: str) -> tuple[str, str]:
+    """The newest passing run's verdict, else the newest run's; only runs created before the merge count."""
+    verdict, chosen = "NO_PIN_RUN", "none"
+    before = [run for run in runs if str(run["created_at"]) < merged_at]
+    for run in sorted(before, key=lambda run: int(run["id"]), reverse=True):
+        found = at_merge(jobs(fetch, repo, int(run["id"])), merged_at)
+        if found == "OK" or chosen == "none":
+            verdict, chosen = found, str(run["id"])
+        if found == "OK":
+            break
+    return verdict, chosen
+
+
 def audit(fetch: Fetch, *, since: str, until: datetime, repo: str, private_repo: str) -> tuple[int, list[str]]:
     """The exit status and the lines to print."""
     pulls = merged_pulls(fetch, private_repo, since)
-    heads = {str(pull["head"]["sha"]) for pull in pulls}
     runs = branch_runs(fetch, repo, since, until) if pulls else []
     shas = sorted({str(run["head_sha"]) for run in runs})
     with ThreadPoolExecutor(max_workers=READERS) as pool:
         links = dict(zip(shas, pool.map(lambda sha: gitlink(fetch, repo, sha), shas), strict=True))
     pins: dict[str, list[dict[str, Any]]] = {}
     for run in runs:
-        if links[str(run["head_sha"])] in heads:
-            pins.setdefault(links[str(run["head_sha"])], []).append(run)
+        pins.setdefault(links[str(run["head_sha"])], []).append(run)
     lines, flagged = [], 0
     for pull in pulls:
         merged_at, head = str(pull["merged_at"]), str(pull["head"]["sha"])
-        before = sorted(
-            (run for run in pins.get(head, []) if str(run["created_at"]) < merged_at),
-            key=lambda run: int(run["id"]),
-            reverse=True,
-        )
-        verdict, chosen = "NO_PIN_RUN", "none"
-        for run in before:
-            found = at_merge(jobs(fetch, repo, int(run["id"])), merged_at)
-            if found == "OK" or chosen == "none":
-                verdict, chosen = found, str(run["id"])
-            if found == "OK":
-                break
+        verdict, chosen = verdict_on(fetch, repo, pins.get(head, []), merged_at)
+        if verdict != "OK":
+            # The newest earlier commit a run pinned speaks for the head when only handoff notes changed since.
+            earlier = [sha for sha in commits(fetch, private_repo, int(pull["number"])) if sha != head and sha in pins]
+            if earlier and not compare(fetch, private_repo, earlier[-1], head)[0]:
+                found, run_id = verdict_on(fetch, repo, pins[earlier[-1]], merged_at)
+                if found == "OK" or chosen == "none":
+                    verdict, chosen = found, run_id
         flagged += verdict != "OK"
         lines.append(
             f"PRIVATE_MERGE_AUDIT private_pr={pull['number']} merged_at={merged_at} head={head} "

@@ -46,7 +46,7 @@ constraint-dependencies = [
   "kubernetes==37.0.3",
   "mypy==2.5.0",
   "numpy==2.5.5",
-  "openai-codex==0.178.0",
+  "openai-codex==0.179.0",
   "pandas==3.1.2",
   "pillow==13.0.0",
   "protobuf==7.37.0",
