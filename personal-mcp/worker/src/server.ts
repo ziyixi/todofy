@@ -1,7 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { registerTaskTools, type TaskToolEnv, type TaskWriteState } from './tasks.ts';
-import { registerContentTools, type ContentToolEnv } from './content.ts';
+import { registerCloudReads, registerContentTools, type ContentToolEnv } from './content.ts';
+import { registerAgentInboxTools, type AgentInboxStore } from './agent-inbox.ts';
 import { registerGraphTools, type GraphToolEnv } from './graph.ts';
 import { registerGraphReviewTools, type GraphReviewToolEnv } from './graph-review.ts';
 import { registerNotesTools, type NotesToolEnv } from './notes.ts';
@@ -90,6 +91,7 @@ export interface GateApi extends TaskWriteState {
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
   readonly runReports: RunReportStore;
+  readonly inbox: AgentInboxStore;
   refreshWorkSources(): Promise<Record<string, unknown>>;
   initializeWorkSources(): Promise<void>;
   subscribe(params: SubscribeParams): Promise<SubscribeResult>;
@@ -242,6 +244,31 @@ export function createServer(
   registerActionNoticeTools(server, api.actions);
   registerNewsletterTools(server, api.newsletter);
   registerRunReportTools(server, api.runReports);
-  registerDayBrief(server, env, api.actions, undefined, { newsletter: api.newsletter, reports: api.runReports });
+  registerAgentInboxTools(server, api.inbox, 'owner');
+  registerDayBrief(server, env, api.actions, undefined, {
+    newsletter: api.newsletter,
+    reports: api.runReports,
+    inbox: api.inbox,
+  });
+  return server;
+}
+
+/**
+ * Narrow tool registry for unattended automation callers authenticated via `AUTOMATION_ACCESS_SERVICE_TOKENS` on the
+ * main host: exposes ONLY scheduled run reporting, agent inbox coordination, link graph review, and read-only cloud
+ * status — never Mail, Tasks, Notes, Watch, Recall, Work, Newsletter, or Action Notices.
+ */
+export function createAutomationServer(
+  api: Pick<GateApi, 'runReports' | 'inbox'>,
+  env: Pick<ContentToolEnv, 'HOME'> & GraphReviewToolEnv,
+): McpServer {
+  const server = new McpServer(
+    { name: 'personal-cloud-automation', version: '0.1.0' },
+    { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
+  );
+  registerCloudReads(server, env);
+  registerGraphReviewTools(server, env);
+  registerRunReportTools(server, api.runReports);
+  registerAgentInboxTools(server, api.inbox, 'automation');
   return server;
 }

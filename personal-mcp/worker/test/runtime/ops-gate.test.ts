@@ -31,6 +31,7 @@ const AUDIENCES: Record<Role, string> = {
 };
 const OWNER = 'owner@example.org';
 const SERVICE_TOKEN = 'synthetic-agent-client.access';
+const AUTOMATION_TOKEN = 'synthetic-automation-client.access';
 /** The main connection's tools, exactly: no operations tool ever joins them. */
 const MAIN_TOOLS = [
   'action_notice_confirm',
@@ -48,6 +49,9 @@ const MAIN_TOOLS = [
   'graph_review_packs',
   'graph_review_report',
   'graph_review_submit',
+  'inbox_add',
+  'inbox_list',
+  'inbox_resolve',
   'mail_collect',
   'mail_dismiss',
   'mail_list',
@@ -103,6 +107,19 @@ const AGENT_TOOLS = [
   'ops_overview',
   'ops_run',
   'ops_selftest',
+];
+/** The narrow maintenance tool surface for AUTOMATION_ACCESS_SERVICE_TOKENS callers on main. */
+const AUTOMATION_TOOLS = [
+  'cloud_app_status',
+  'cloud_status',
+  'graph_review_pack',
+  'graph_review_packs',
+  'graph_review_report',
+  'graph_review_submit',
+  'inbox_add',
+  'inbox_list',
+  'inbox_resolve',
+  'run_report',
 ];
 /** The owner's operations tools, exactly: Duet's brief, item, decision and command, and Home's self-test reset. */
 const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'ops_selftest'];
@@ -195,6 +212,7 @@ beforeAll(async () => {
             OPS_OWNER_ACCESS_AUDIENCE: AUDIENCES.ops_owner,
             ACCESS_OWNER: OWNER,
             OPS_ACCESS_SERVICE_TOKENS: SERVICE_TOKEN,
+            AUTOMATION_ACCESS_SERVICE_TOKENS: AUTOMATION_TOKEN,
             BUILD_SHA: 'a'.repeat(40),
             CALLBACK_HOSTS: 'receiver.example.org',
           },
@@ -517,4 +535,46 @@ it('a tool of one connection is called on no other, and a token of one connectio
   const reply = await callTool('ops_agent', tokens.ops_agent, 'ops_run', unleased);
   expect(reply.error !== undefined || reply.result?.isError === true).toBe(true);
   expect(homeCalls).toEqual([]);
+});
+
+it('automation service token on main sees only the narrow maintenance toolset and cannot restore or access personal tools', async () => {
+  const autoToken = await service(AUDIENCES.main, AUTOMATION_TOKEN);
+  expect(await toolNames('main', autoToken)).toEqual(AUTOMATION_TOOLS);
+  // Refused on /owner/restore and on both operations hosts.
+  const restore = await mf.dispatchFetch(`https://${HOSTS.main}/owner/restore`, {
+    headers: { 'cf-access-jwt-assertion': autoToken },
+  });
+  expect(restore.status).toBe(403);
+  expect(await restore.json()).toEqual({ error: 'owner_required' });
+  await refused(
+    await post(HOSTS.ops_agent, 'tools/list', await service(AUDIENCES.ops_agent, AUTOMATION_TOKEN)),
+    autoToken,
+  );
+  await refused(
+    await post(HOSTS.ops_owner, 'tools/list', await service(AUDIENCES.ops_owner, AUTOMATION_TOKEN)),
+    autoToken,
+  );
+  // Cannot call personal tools like mail_list, tasks_list, or day_brief.
+  for (const forbidden of ['mail_list', 'tasks_list', 'day_brief', 'notes_search', 'work_list']) {
+    const res = await callTool('main', autoToken, forbidden, {});
+    expect(res.error !== undefined || res.result?.isError === true, forbidden).toBe(true);
+  }
+  // Can record and triage agent_inbox items, cannot approve them.
+  const added = await callTool('main', autoToken, 'inbox_add', {
+    kind: 'rule_candidate',
+    source: 'ci_health',
+    title: 'Synthetic runtime candidate',
+    detail: 'Candidate added via automation token.',
+    dedupe_key: 'ci-health:runtime-test',
+  });
+  const id = (added.result?.structuredContent as { item: { id: string } }).item.id;
+  const approveDenied = await callTool('main', autoToken, 'inbox_resolve', { id, status: 'approved' });
+  expect(approveDenied.error !== undefined || approveDenied.result?.isError === true).toBe(true);
+  const triaged = await callTool('main', autoToken, 'inbox_resolve', { id, status: 'triaged', note: 'Reviewed' });
+  expect(triaged.result?.isError).toBeUndefined();
+  expect((triaged.result?.structuredContent as { item: { status: string } }).item.status).toBe('triaged');
+  // Owner can read the same item and approve it.
+  const ownerToken = await login(AUDIENCES.main);
+  const approved = await callTool('main', ownerToken, 'inbox_resolve', { id, status: 'approved' });
+  expect((approved.result?.structuredContent as { item: { status: string } }).item.status).toBe('approved');
 });

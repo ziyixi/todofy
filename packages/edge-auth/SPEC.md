@@ -314,10 +314,13 @@ Tasks, Mailsort, Recall, Fleet and Model Router use empty-header fallback with t
 10 minutes with a 60-second refresh cooldown. Personal MCP strips cookies before verification and accepts only the
 Access assertion header; its `missing`/`first` token-source setting therefore never enables cookie authentication.
 Personal MCP serves three connections, one host each (`worker/src/connections.ts`): the main one (`mcp`) keeps the
-defaults (`audienceMatch` `member`, no `serviceTokens`); the two operations connections (`mcp-ops`, `mcp-owner`)
-verify against their own Access application's audience with `audienceMatch: 'exact'`, so a token of one is refused on
-the other, and only the agent's connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed
-service token authenticates as the owner's machine identity there and nowhere else (#37, #38).
+defaults (`audienceMatch` `member`) and optionally accepts listed automation service tokens
+(`AUTOMATION_ACCESS_SERVICE_TOKENS`), which the Worker confines to the narrow maintenance server (`run_report`,
+`inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) and refuses on `/owner/restore`; the two operations
+connections (`mcp-ops`, `mcp-owner`) verify against their own Access application's audience with
+`audienceMatch: 'exact'`, so a token of one is refused on the other, and only the agent's connection (`mcp-ops`) passes
+`serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed service token authenticates as the owner's machine identity
+there and nowhere else (#37, #38).
 Tasks passes `serviceTokens` (`ACCESS_SERVICE_TOKENS`) on its owner policy for its own Mac app: Access admits that one
 service token on the Tasks application only (`infra/access.tf` `tasks_mac`), so the app never needs a periodic
 browser sign-in; an unlisted token, or the same token on another app, is still `not_owner`.

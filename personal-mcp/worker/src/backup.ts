@@ -86,8 +86,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 6: the push path's tables `subscriptions` and `deliveries` are left out (PUSH_TABLES).
  * 7: the scheduled runs' reports for the owner `run_reports` (run-reports.ts).
  * 8: each private app's periodic weekly reports `private_weekly_reports` (private-actions.ts).
+ * 9: cross-agent coordination inbox `agent_inbox` (agent-inbox.ts).
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 /** Complete scheduled backups kept, the new one included; beside them, the newest complete manual one. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
