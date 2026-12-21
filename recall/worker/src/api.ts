@@ -10,8 +10,9 @@
 import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import { FilterError, parseLiteralFilter } from '@ziyixi/proto/filter';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
-import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
+import { encodePageToken } from '@ziyixi/proto/page-token';
+import { cursorOf } from '@ziyixi/worker-kit/status';
+import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { SearchResultSchema, TextSegmentSchema } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import {
@@ -171,17 +172,6 @@ function childName(name: string, collection: 'visits' | 'documents'): { readonly
 function pageSize(value: number, fallback: number, max: number): number {
   if (value < 0) bad('page_size is negative');
   return value === 0 ? fallback : Math.min(value, max);
-}
-
-/** A page token's cursor, checked by `read`; BAD_REQUEST for a token of other parameters or a cursor it refuses. */
-function cursorOf<T>(token: string, parameters: PageParameters, read: (cursor: JsonValue) => T | null): T | null {
-  if (token === '') return null;
-  try {
-    return read(decodePageToken(token, parameters)) ?? bad('page_token is not valid');
-  } catch (error) {
-    if (error instanceof PageTokenError) bad('page_token is not valid');
-    throw error;
-  }
 }
 
 /** A time range [start, end) of a request: each bound optional, start before end. */
@@ -378,7 +368,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
       sort,
     };
     const offset =
-      cursorOf(request.pageToken, parameters, (cursor) =>
+      cursorOf(bad, request.pageToken, parameters, (cursor) =>
         typeof cursor === 'number' && Number.isSafeInteger(cursor) && cursor > 0 && cursor < SEARCH_MAX_RESULTS
           ? cursor
           : null,
@@ -437,7 +427,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     const deviceId = request.deviceId === '' ? null : request.deviceId;
     if (deviceId !== null && !UUID.test(deviceId)) bad('device_id is not a lower-case UUID');
     const parameters = { parent: request.parent, order, start: start ?? '', end: end ?? '', device: deviceId ?? '' };
-    const after = cursorOf(request.pageToken, parameters, (cursor) =>
+    const after = cursorOf(bad, request.pageToken, parameters, (cursor) =>
       Array.isArray(cursor) &&
       cursor.length === 2 &&
       typeof cursor[0] === 'number' &&
@@ -463,7 +453,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     const page = ctx.store.one<{ rowid: number }>(`SELECT rowid FROM pages WHERE id = ?`, parent) ?? fail('NOT_FOUND');
     const size = pageSize(request.pageSize, 20, 50);
     const parameters = { parent: request.parent };
-    const after = cursorOf(request.pageToken, parameters, (value) =>
+    const after = cursorOf(bad, request.pageToken, parameters, (value) =>
       Array.isArray(value) &&
       value.length === 2 &&
       typeof value[0] === 'number' &&
@@ -562,7 +552,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
       .trim()
       .toLowerCase()
       .replace(/^www\./, '');
-    const after = cursorOf(request.pageToken, { filter: request.filter }, (cursor) =>
+    const after = cursorOf(bad, request.pageToken, { filter: request.filter }, (cursor) =>
       Array.isArray(cursor) && cursor.length === 2 && typeof cursor[0] === 'number' && typeof cursor[1] === 'string'
         ? ([cursor[0], cursor[1]] as const)
         : null,

@@ -26,6 +26,7 @@ import { HttpTranscoder, type TranscoderOptions } from '@ziyixi/proto/http-trans
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
+import { ownerResponse } from '@ziyixi/worker-kit/status';
 import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import {
   backupFacts,
@@ -491,18 +492,6 @@ export class MailsortState extends DurableObject<Env> {
     } finally {
       if (mutation) this.mutationsInFlight--;
     }
-    if (result === null)
-      return api.errorResponse(
-        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
-        requestId,
-        request.method === 'HEAD',
-      );
-    if (result.error !== undefined) {
-      // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(
-        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
-      );
-    }
-    return result.response;
+    return ownerResponse(result, api, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
   }
 }

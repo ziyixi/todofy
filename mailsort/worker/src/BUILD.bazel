@@ -323,6 +323,7 @@ ts_source_library(
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
         "//packages/model-router-client:lib",
+        "//packages/worker-kit:lib",
         "//proto/common/backup/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ops/catalog/v1:ts",
