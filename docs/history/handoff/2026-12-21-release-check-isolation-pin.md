@@ -1,14 +1,19 @@
-# Release check isolation pin
-
 Branch: claude/project-thread-43ybt7
 Status: merged
 Updated: 2026-12-21
 Archived: 2026-12-21
 
+# Release check isolation pin
+
 ## Done
 
-Advance the private component pin. When one private application's release check fails, the other changed private
-applications are still released, and the run then fails with that check's error.
+- The private lane's daily run and a dispatch on `main` now release what the newest private release left deferred,
+  however far `main` has moved on since and whatever their own plan selects (`private_lane.select`, `_planned`). Before,
+  they did so only while the source was still the deferred release's own parent, so one unrelated commit on `main` left
+  it waiting for the next private change. A run after CI still does not retry it, and nothing extra runs without a
+  deferral.
+- The pin advances the private component: one private application's failed or unread release check no longer holds the
+  other applications back. Details are in the private repository.
 
 ## Merge order
 
@@ -16,8 +21,11 @@ The private change first, at the head this branch's CI checked; then this pin at
 
 ## Evidence
 
-The private unit tests, Ruff, mypy and the handoff checks passed locally. This branch's CI covers the pin.
+`test_private_lane`, `test_private_lane_workflow`, `test_private_revision` and `test_github_workflows` passed locally;
+the new case fails on the old code. The private tests, Ruff, mypy and the handoff checks passed locally. This branch's
+CI covers the rest.
 
 ## After release
 
-Check that the private lane settles and the reconcile of the same commit passes.
+Check that the private lane settles and the reconcile of the same commit passes. The first daily run after a deferral
+shows `release=true` in `PRIVATE_LANE_SETTLED`, and the newest private deployment record no longer says `deferred`.

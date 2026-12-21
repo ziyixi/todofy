@@ -663,7 +663,10 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
         values.update(reason="superseded", proceed="false")
         return values
     home_before, home_source = home_receipt(api, repository) or ("", "")
-    catch_up = deferred and released_parent == source and event in ("schedule", "workflow_dispatch")
+    # What the newest release left deferred is still owed however far main has moved on since: its plan compares the
+    # released parent with the source, so it never selects it again. Only the daily run and a dispatch retry it, and the
+    # release asks each time whether the private application is still busy.
+    catch_up = deferred and event in ("schedule", "workflow_dispatch")
     values.update(
         released_parent=released_parent,
         released_private=released_private,
@@ -773,12 +776,12 @@ def home_compare(revision: str, before: str, force: bool, directory: str | Path,
 def _planned(
     plan_result: str, release_required: str, base: str, sha: str, code: str, *, deferred: bool = False
 ) -> bool:
-    """Whether the plan selected a release: its answer, or deferred catch-up when skipped from the source itself; any
-    other plan result is `code`."""
+    """Whether this run releases: the plan's answer (nothing when it was skipped from the source itself), or the
+    catch-up of a release the newest one left `deferred`; any other plan result is `code`."""
     if plan_result == "success":
         if release_required not in ("true", "false"):
             raise Refused(code)
-        return release_required == "true"
+        return release_required == "true" or deferred
     if plan_result == "skipped" and _sha(sha) and base == sha:
         return deferred
     raise Refused(code)

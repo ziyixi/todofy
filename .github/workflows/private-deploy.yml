@@ -13,7 +13,7 @@ on:
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
-  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
+  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock or a busy private application deferred.
   schedule:
     - cron: '23 15 * * *'
   workflow_dispatch:
@@ -171,7 +171,8 @@ jobs:
 
   # The private release: Private release's permissions and the secrets of CI's Observer workload access, through the
   # private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
-  # earlier admit and skips it), and only when the plan selected a release. It releases the source's gitlink from the
+  # earlier admit and skips it), and only when the plan selected a release or the daily run or a dispatch found one the
+  # newest release left deferred. It releases the source's gitlink from the
   # source; inside the lock and before any private action, it refuses a source no longer on main or older than the
   # newest released parent (`require_forward`), so an older pin never replaces a newer one.
   # Every job from here on states !cancelled() and its needs' results: a bare condition gets GitHub's implicit
