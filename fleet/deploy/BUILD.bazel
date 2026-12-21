@@ -20,8 +20,8 @@ js_library(
     srcs = ["public-navigation.mjs"],
     types = ["public-navigation.d.mts"],
     deps = [
+        "//:node_modules/smol-toml",
         "//fleet:config",
-        "//tools/cf-guard:toml",
     ],
 )
 
@@ -105,7 +105,7 @@ js_library(
 js_library(
     name = "source_public_navigation_mjs",
     srcs = ["public-navigation.mjs"],
-    deps = ["//tools/cf-guard:toml"],
+    deps = ["//:node_modules/smol-toml"],
 )
 
 js_library(

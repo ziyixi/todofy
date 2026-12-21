@@ -434,6 +434,7 @@ class CompositeActions(unittest.TestCase):
             "//tools/cloud-release:release_inputs",
             "//tools/cloud-release:assets-session-retry.sh",
             "//tools/cloud-release:artifact",
+            "//tools/cf-guard:toml.mjs",
         }
         self.assertTrue(
             {
@@ -451,6 +452,9 @@ class CompositeActions(unittest.TestCase):
                 self.assertEqual([tag for tag in strings if tag.startswith("recipe-user:")], ["recipe-user:worker"])
                 canaries += [app for tag in strings if tag == "recipe-canary:worker"]
                 (own, _), _ = release_closures(app)
+                # web_package generates :bundle, so the literal label walk misses its navigation input.
+                if f"//{app}/web:bundle" in own and "public-navigation" in build_targets(f"{app}/deploy"):
+                    own.update(label_closure(f"//{app}/deploy:public-navigation")[0])
                 self.assertEqual(own & recipe_files, set())
         self.assertEqual(canaries, ["newsletter-console"])
 
