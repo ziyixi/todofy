@@ -872,7 +872,7 @@ jobs:
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # check out the released source
+      contents: read # run the release client from this workflow's main revision
       deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
@@ -880,7 +880,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.record.outputs.platform_source }}
           persist-credentials: false
       - name: Release the Newsletter engine and the Platform runtime
         uses: ./.github/actions/deploy-vps
@@ -909,7 +908,7 @@ jobs:
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # check out the released source
+      contents: read # run the release client from this workflow's main revision
       deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
@@ -917,7 +916,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.record.outputs.codex_gateway_source }}
           persist-credentials: false
       - name: Release the independent inference service
         uses: ./.github/actions/deploy-vps
@@ -946,7 +944,7 @@ jobs:
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # check out the released source
+      contents: read # run the release client from this workflow's main revision
       deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
@@ -954,7 +952,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.record.outputs.kv_store_source }}
           persist-credentials: false
       - name: Release the independent KV store service
         uses: ./.github/actions/deploy-vps

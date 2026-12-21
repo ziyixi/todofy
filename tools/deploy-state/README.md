@@ -123,8 +123,9 @@ every Deploy release reads what to run.
   - A VPS unit gets `<service>_image` for each of its pinned digests (`DEPLOY_IMAGE_UNPINNED <unit>` releases nothing
     while they are missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the
     observer access and tunnel secret that precede it. Deploy signs the release and puts it on `rollout.json`
-    ([The VPS rollout](#the-vps-rollout)), then its job checks out the desired commit and runs `deploy-vps` with those
-    digests, one VPS release at a time. While `VPS_DEPLOY_ENABLED` (for `kv-store` also
+    ([The VPS rollout](#the-vps-rollout)), then runs `deploy-vps` from the workflow's `main` revision with the
+    recorded `<unit>_source` as `source-sha` and the pinned digests, one VPS release at a time.
+    While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
   - The private application gets only the flag too: Deploy starts the private lane on `main` (job `Start the private

@@ -281,6 +281,11 @@ class DeployWorkflow(unittest.TestCase):
                 self.assertEqual(write["env"]["ROLLOUT_ENTRY"], f"${{{{ needs.vps-authorize.outputs.{key}_entry }}}}")
                 self.assertEqual(release["needs"], ["record", unit + "-rollout"])
                 self.assertIn(f"needs.{unit}-rollout.result == 'success'", release["if"])
+                checkout, deploy = release["steps"]
+                self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+                self.assertEqual(checkout["with"], {"persist-credentials": "false"})
+                self.assertEqual(deploy["uses"], "./.github/actions/deploy-vps")
+                self.assertEqual(deploy["with"]["source-sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
                 for job in (sign, ledger):
                     self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
 
