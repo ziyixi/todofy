@@ -89,7 +89,6 @@ js_run_binary(
         ":build_identity",
         ":build_proto_link",
         ":package.json",
-        "//recall/extension/scripts:scripts__build",
         "//recall/extension/src:build_assets",
     ],
     args = ["build_identity.json"],
@@ -98,6 +97,8 @@ js_run_binary(
     include_types = True,
     out_dirs = ["dist"],
     tool = "//recall/extension/scripts:builder",
+    # Resolve native esbuild from the builder's execution-platform runfiles when cross-building.
+    use_execroot_entry_point = False,
 )
 
 ts_project(

@@ -143,6 +143,8 @@ push to it.
    - **Protobuf:** Python's runtime with the `protobuf` Bazel module that generates the code.
    - **Release recipe actions:** add `Release-All: true` to the squash message when the change alters what other
      Workers deploy; when unsure, add it ([CI/CD](ci-cd.md)).
+   - **AppArmor:** update the Ubuntu amd64 package in [the repository rule](../platform/apparmor/repository.bzl)
+     and its SHA-256 in `MODULE.bazel` together. Run `//platform:apparmor_test` on Linux x86-64.
    - **Checksummed downloads in `MODULE.bazel`** (kubectl, OpenTofu with `.opentofu-version`, the Noto CJK package):
      check upstream and move URL and SHA-256 together.
    - **Cloudflare provider:** only with a zero-diff infrastructure plan; otherwise leave it on the dashboard.

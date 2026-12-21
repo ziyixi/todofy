@@ -1,16 +1,26 @@
-"""Compile the observer policy with the host's real parser without loading it into the kernel."""
+"""Compile the observer policy with the pinned Ubuntu parser, without loading it into the kernel."""
 
 import subprocess
 import sys
+from pathlib import Path
 
-# A missing parser fails: only the Ubuntu host provides the abi/3.0 and tunables includes.
+# --base changes the parser's working directory. Keep paths absolute and inside the runfiles tree.
+parser, policy = (Path(arg).absolute() for arg in sys.argv[1:])
+etc = parser.parent.parent / "etc"
+includes = etc / "apparmor.d"
 subprocess.run(
     [
-        "/usr/sbin/apparmor_parser",
+        parser,
+        "--config-file",
+        etc / "apparmor/parser.conf",
+        "--base",
+        includes,
+        "--kernel-features",
+        includes / "abi/4.0",
         "--skip-kernel-load",
         "--skip-cache",
         "--quiet",
-        sys.argv[1],
+        policy,
     ],
     check=True,
 )

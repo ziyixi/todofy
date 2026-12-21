@@ -171,6 +171,13 @@ http_archive(
     urls = ["https://deb.debian.org/debian/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20220127+repack1-1_all.deb"],
 )
 
+apparmor_archive = use_repo_rule("//platform:apparmor/repository.bzl", "apparmor_archive")
+
+apparmor_archive(
+    name = "apparmor_linux_amd64",
+    sha256 = "59af23f557d666039708ec176aa056d2fd85125dabd452accf6d86f5c608fb74",
+)
+
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 http_file(
