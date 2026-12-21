@@ -486,7 +486,7 @@ records are in [verification.md](verification.md), and active work/release accep
 ## 11. Incident inbox
 
 HomeState keeps an incident inbox beside its reminders (`worker/src/items/`): one item per incident, with its state,
-evidence, fix plan and audit. The agent and Duet act on it through OpsAgentApi (§16), the owner on Home's pages
+evidence, fix plan and audit. The agent and Dot act on it through OpsAgentApi (§16), the owner on Home's pages
 (§19), and every write of theirs goes through the guardrails (§14); HomeState projects the items and the Alarm prunes
 them. No view reads the inbox (Home's pages read it through their own methods), so the view budgets of §6 are unchanged, and the strip, its occurrences and the
 private read of §9 answer exactly as before (`worker/test/home-read-golden.test.ts` pins them byte for byte).
@@ -536,7 +536,7 @@ valid policy. Until it closes, an item whose condition recovered (`active` false
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
 首页 lists it after the others, quietly, neither the strip's count nor 事项's badge includes it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
-nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
+nothing closes it then, but the brief does not list it either: Dot asks nothing about a problem that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
 also when their facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy
 or when the backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and
 the digest goes on.
@@ -602,7 +602,7 @@ extraction, which resets the breaker's measurement). The round sets such an item
 rule's validity; Home never approves a code change for it (a round that escalates it anyway leaves it to the owner), and
 the brief lists it apart (`loopOf`, below).
 
-**Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
+**Brief.** `buildBrief` assembles what Dot reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints, when each opened, and who takes it now: `handler` `fix_run` with `next_fix_run_at` when
 the next fix run's handout takes it, to explain or hand to a project thread, or `owner` for a security item, an
 owner-only step, the owner's own question, one a fix run looked at within a day and left, or no fix run scheduled), the open critical items that opened or became critical in the window (`new_critical`, at
@@ -620,12 +620,12 @@ plan's advice stays on the item (`ops_item_get`). Each read speaks for the reaso
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
 when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, of the
 security class too, or kept on Home's pages while no valid policy lets Home close it) is in neither list and is reason
-for neither, so Duet does not ask the owner to act on a problem that went away by itself, nor names a critical
+for neither, so Dot does not ask the owner to act on a problem that went away by itself, nor names a critical
 one that healed before the read. CI and infrastructure merges, approvals by the policy and
-explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so Duet names
+explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so Dot names
 them only when a read speaks for a reason. The tick and unread thresholds are the policy's too. Without a valid policy a
 full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
-threshold and an unread brief is not judged. The brief is the owner's own read through Duet, so it lists every item in
+threshold and an unread brief is not judged. The brief is the owner's own read through Dot, so it lists every item in
 full: items of the security class (by their rule's `security`, by the code's name where no rule covers it: Access,
 credentials, tokens, permissions, auth gaps; without a valid policy every item) appear like any other, with their signal
 code, marked `security` because only Home decides them, and their writes are in the activity (the `security` counts a
@@ -758,7 +758,7 @@ code's name only where no rule covers it. The digest's `tick_stale` and the stri
 
 ## 14. Guardrails
 
-What the ops agent and the owner through Duet may do is decided here, on the server (`worker/src/guardrails/`), never
+What the ops agent and the owner through Dot may do is decided here, on the server (`worker/src/guardrails/`), never
 by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox goes
 through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
 a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
@@ -928,7 +928,7 @@ and measures an Alarm with a full queue against the tick's CPU bounds.
 
 ## 16. Ops entrypoints
 
-`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Duet reach the guardrails:
+`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Dot reach the guardrails:
 dashboard.ops.v1 ([`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto)) over a service binding, with a
 count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` = `agent`
 (`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of them, or
@@ -1106,7 +1106,7 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
 - **The audit.** Every registration, removal and proof answered writes one row to Home's audit (`ops_audit` via `home`:
   `passkey_registered`, `passkey_removed` or `passkey_proof`, with codes, ids and the passkey's label only; a proof's
   item in the row's item column). 首页 lists the registrations and removals of the last 7 days and the proofs of the
-  last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); Duet's brief carries the same rows among
+  last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); Dot's brief carries the same rows among
   its activity, and an item's record shows the proofs made for it.
 
 The owner API answers a refusal with a reason: `PASSKEY_REGISTRATION_CLOSED`, `PASSKEY_LIMIT`, `PASSKEY_EXISTS`,
@@ -1127,10 +1127,10 @@ own owner API methods, never a cached view, and write only through the guardrail
 through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
-- **首页**: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the policy when
+- **首页**: a line on the agent's health (Dot's last read of the brief, the last round, the agent mode, the policy when
   it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
   end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for that change: purpose
-  `undo`), and a switch that Duet or Home's own triggers lowered, until the owner raises it (as Duet's brief lists it);
+  `undo`), and a switch that Dot or Home's own triggers lowered, until the owner raises it (as Dot's brief lists it);
   and one line of what the owner's passkeys did lately (§18), linked to the passkeys. Then, in two columns on a wide screen and one on a
   phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
@@ -1186,7 +1186,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   by time. Commits and runs link to GitHub; the page names when Home last read the ledger.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
-  items too (Duet shows them in full, but decides none).
+  items too (Dot shows them in full, but decides none).
   An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
   So does closing or shelving an item of the security class, or a critical one whose condition is present (`decide`,
   for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the
@@ -1264,7 +1264,7 @@ on it.
 
 **Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to explain
 a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window` (§12; T1,
-ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for Duet's
+ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for Dot's
 `ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): to the run's
 end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line, without an amount; from
 the run's start, or, run from a line's anomaly item, from the start of the UTC day that item is about, so the window

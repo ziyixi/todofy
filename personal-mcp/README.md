@@ -23,7 +23,7 @@ bazel build //personal-mcp
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
   `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
-- 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
+- 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Dot 晨报和轻读。
 
 具体工具与权限以目录及 [Dot skill](plugin/skills/personal-cloud/SKILL.md) / [Claude skill](claude/skills/personal-cloud/SKILL.md) 为准（保持 `EVENTS_FROZEN = "true"` 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。

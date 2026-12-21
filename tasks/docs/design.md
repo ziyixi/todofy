@@ -57,7 +57,8 @@ same execution panel in Plan and Focus, with estimate presets and custom whole m
 the optional estimate for all three. Quick keeps clock-time editing; calendar cards carry its existing
 configured time and timezone, or the Quick label if untimed.
 Missing Quick estimates do not count as unknown, while stored estimates and time records remain intact. Task editors omit manual In progress,
-Waiting, On hold and Parked controls; saved flags retain their planning behavior and survive unrelated edits.
+Waiting and On hold controls; saved flags retain their planning behavior and survive unrelated edits. Parked is a choice
+of the Stage selector: it sets Parked and clears the stage and Active, and Not planned clears both the stage and Parked.
 Native details show a saved Waiting or On hold as a small chip whose only action clears it, since Plan hides
 Waiting work. Choosing a planning stage there clears Parked and Waiting; Plan's Start and drag actions remain.
 
