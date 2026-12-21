@@ -1800,6 +1800,7 @@ proto_vitest_test(
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
         "//tasks/web:test_config",
+        "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],
     project = "tasks/web",
