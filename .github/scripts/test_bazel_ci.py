@@ -2538,32 +2538,43 @@ exec "$SYNTHETIC_GIT" "$@"
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         self.assertNotIn("check_order", text)
         self.assertNotIn("merge base's Home", text)
-        # The planner gets the branch's commit only in the order run.
+
+    def test_the_private_planner_gets_the_commits_that_narrow_its_selection(self):
+        """The branch's commit only in the order run; else a branch's earlier green commit, or main's merged heads."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        plan = workflow["jobs"]["plan"]["steps"]
         step = next(step for step in plan if step.get("name") == "Select the pinned private checks and release inputs")
         self.assertEqual(step["env"]["ORDER_HEAD"], "${{ steps.order.outputs.head }}")
         self.assertEqual(step["env"]["ANCESTOR"], "${{ inputs.ancestor }}")
-        self.assertEqual(
-            workflow["on"]["workflow_call"]["inputs"]["ancestor"],
-            {"type": "string", "required": "false", "default": ""},
-        )
-        self.assertEqual(self.jobs["private"]["with"]["ancestor"], "${{ needs.private-prep.outputs.private_ancestor }}")
-        self.assertEqual(
-            self.jobs["private-prep"]["outputs"]["private_ancestor"],
-            "${{ steps.baseline.outputs.private_ancestor }}",
-        )
-        self.assertNotIn("ancestor", self.jobs["private-order"]["with"])
-        # The planner's options by the order run's commit, the earlier green commit and whether the pinned planner knows
-        # the option for it (an older one selects as before). The order run's commit wins.
-        order, ancestor = "c" * 40, "d" * 40
-        for head, earlier, known, narrower in (
-            ("", "", True, ""),
-            (order, "", True, f" --changed-from {order}"),
-            ("", ancestor, True, f" --verified-ancestor {ancestor}"),
-            ("", ancestor, False, ""),
-            (order, ancestor, True, f" --changed-from {order}"),
+        self.assertEqual(step["env"]["MERGED"], "${{ inputs.merged }}")
+        for name in ("ancestor", "merged"):
+            self.assertEqual(
+                workflow["on"]["workflow_call"]["inputs"][name], {"type": "string", "required": "false", "default": ""}
+            )
+            self.assertEqual(
+                self.jobs["private"]["with"][name], f"${{{{ needs.private-prep.outputs.private_{name} }}}}"
+            )
+            self.assertEqual(
+                self.jobs["private-prep"]["outputs"][f"private_{name}"],
+                f"${{{{ steps.baseline.outputs.private_{name} }}}}",
+            )
+            self.assertNotIn(name, self.jobs["private-order"]["with"])
+        # The planner's options by the order run's commit, the earlier green commit, main's merged heads and whether the
+        # pinned planner knows the options for them (an older one selects as before). The order run's commit wins, and a
+        # head that cannot be fetched is left out.
+        order, ancestor, merged, gone = "c" * 40, "d" * 40, "e" * 40, "f" * 40
+        for head, earlier, heads, known, narrower in (
+            ("", "", "", True, ""),
+            (order, "", "", True, f" --changed-from {order}"),
+            ("", ancestor, "", True, f" --verified-ancestor {ancestor}"),
+            ("", ancestor, "", False, ""),
+            (order, ancestor, "", True, f" --changed-from {order}"),
+            ("", "", f"{gone} {merged}", True, f" --merged-head {merged}"),
+            ("", "", f"{merged} {ancestor}", True, f" --merged-head {merged} --merged-head {ancestor}"),
+            ("", "", merged, False, ""),
         ):
             with (
-                self.subTest(head=head, earlier=earlier, known=known),
+                self.subTest(head=head, earlier=earlier, heads=heads, known=known),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 temporary = Path(directory)
@@ -2573,10 +2584,13 @@ exec "$SYNTHETIC_GIT" "$@"
                 stub = tools / "python3"
                 stub.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\n')
                 stub.chmod(0o755)
+                fetch = tools / "git"
+                fetch.write_text(f'#!/bin/sh\ncase "$*" in *{gone}) exit 128 ;; esac\n')
+                fetch.chmod(0o755)
                 output = temporary / "output"
                 output.write_text("run_mode=skip\n")
                 (temporary / "private/ci").mkdir(parents=True)
-                planner = "narrower.add_argument('--verified-ancestor')\n" if known else "# an older planner\n"
+                planner = "'--verified-ancestor' '--merged-head'\n" if known else "# an older planner\n"
                 (temporary / "private/ci/plan.py").write_text(planner)
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
@@ -2588,6 +2602,7 @@ exec "$SYNTHETIC_GIT" "$@"
                         "VERIFIED": "false",
                         "ORDER_HEAD": head,
                         "ANCESTOR": earlier,
+                        "MERGED": heads,
                         "GITHUB_OUTPUT": str(output),
                         "RUNNER_TEMP": str(temporary),
                     },
@@ -2613,6 +2628,7 @@ exec "$SYNTHETIC_GIT" "$@"
                         "VERIFIED": "true",
                         "ORDER_HEAD": "",
                         "ANCESTOR": "",
+                        "MERGED": "",
                         "GITHUB_OUTPUT": str(output),
                         "RUNNER_TEMP": str(temporary),
                     },

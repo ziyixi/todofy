@@ -273,6 +273,11 @@ step acts on it:
   knows the option, and keeps the private leaves affected since both the base and that commit, whichever private commit
   it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK` and keeps them all. The checks before the plan
   (the pin, the guarded paths, the handoff files) run on every push. The Private order run takes no ancestor.
+- Merged private heads. On a `main` push in tree mode whose private sources no run verified, the same option outputs
+  `private_merged`: the heads of the pull requests that `main`'s newest four commits since the base merged
+  (`merged_pull`) whose runs passed their private tests by the same rule. It logs `PRIVATE_MERGED_HEADS commits=<n>
+  heads=<n> lookup=complete|LOOKUP_FAILED`. The private planner gets each head it can fetch as `--merged-head`, compares
+  the base first, and then drops the private leaves whose inputs one of the heads already had.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every

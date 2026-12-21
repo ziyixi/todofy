@@ -50,6 +50,12 @@ on:
         type: string
         required: false
         default: ''
+      # A main push's merged pull request heads whose runs passed their private tests (releases.py private_merged),
+      # separated by spaces, or empty: the plan drops the leaves whose inputs one of them already had.
+      merged:
+        type: string
+        required: false
+        default: ''
     outputs:
       release_required:
         description: Whether the pinned private release inputs changed (empty for a verified run without `release`)
@@ -309,6 +315,7 @@ jobs:
           VERIFIED: ${{ inputs.verified }}
           ORDER_HEAD: ${{ steps.order.outputs.head }}
           ANCESTOR: ${{ inputs.ancestor }}
+          MERGED: ${{ inputs.merged }}
         run: |
           narrower=()
           if [ -n "$ORDER_HEAD" ]; then
@@ -316,6 +323,14 @@ jobs:
           # An older pinned planner does not know the option and selects as before.
           elif [ -n "$ANCESTOR" ] && grep -q -- --verified-ancestor private/ci/plan.py; then
             narrower=(--verified-ancestor "$ANCESTOR")
+          elif [ -n "$MERGED" ] && grep -q -- --merged-head private/ci/plan.py; then
+            # The branch of a merged head is gone; one that cannot be fetched is left out.
+            read -ra heads <<< "$MERGED"
+            for head in "${heads[@]}"; do
+              if git fetch --quiet --no-tags --no-write-fetch-head origin "$head" > /dev/null 2>&1; then
+                narrower+=(--merged-head "$head")
+              fi
+            done
           fi
           checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${narrower[@]}")
           if [ "$VERIFIED" = true ]; then checks=(); fi

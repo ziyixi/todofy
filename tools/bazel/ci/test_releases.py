@@ -2191,8 +2191,9 @@ class PrivateAncestorTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertIs(releases.private_tests_passed(jobs), expected)
 
-    def find(self, runs, *, env=BRANCH_PUSH, commits=None, error=None):
-        """`runs` lists each commit's runs as (run fields, jobs)."""
+    def answers(self, runs, *, error=None, pulls=None):
+        """GitHub's answers and the list of reads: `runs` lists each commit's runs as (run fields, jobs), `pulls` each
+        main commit's pull requests."""
         reads = []
 
         def get(path):
@@ -2201,6 +2202,8 @@ class PrivateAncestorTests(unittest.TestCase):
                 raise error
             if path == f"/repos/{REPOSITORY}/actions/runs/{CURRENT}":
                 return {"workflow_id": 7}
+            if path.endswith("/pulls"):
+                return pulls[path.split("/")[-2]]
             if "/workflows/7/runs?" in path:
                 sha = re.search(r"head_sha=([0-9a-f]{40})", path)[1]
                 return {
@@ -2220,6 +2223,10 @@ class PrivateAncestorTests(unittest.TestCase):
             jobs = runs[run[0] * 40][int(run[1:])][1]
             return {"jobs": jobs, "total_count": len(jobs)}
 
+        return get, reads
+
+    def find(self, runs, *, env=BRANCH_PUSH, commits=None, error=None):
+        get, reads = self.answers(runs, error=error)
         with mock.patch.object(
             releases, "branch_ancestors", return_value=self.COMMITS if commits is None else commits
         ) as ancestors:
@@ -2253,6 +2260,46 @@ class PrivateAncestorTests(unittest.TestCase):
         self.assertEqual((found, reads), (("", "NOT_BRANCH_PUSH"), []))
         ancestors.assert_not_called()
 
+    def merged(self, runs, pulls, *, env=MAIN_PUSH, verified="false", error=None):
+        get, reads = self.answers(runs, error=error, pulls=pulls)
+        with (
+            mock.patch.object(releases, "merged_commits", return_value=list(pulls)) as commits,
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            heads = releases.private_merged(
+                {"CI_REUSE_MODE": "tree", **env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT},
+                {"base": "b" * 40, "private_verified": verified},
+                get,
+            )
+        if commits.called:
+            commits.assert_called_once_with(env["GITHUB_SHA"], "b" * 40)
+        return heads, printed.getvalue(), reads
+
+    def test_a_main_push_names_the_merged_heads_whose_private_tests_passed(self):
+        commits = ["a" * 40, "c" * 40, "d" * 40, "e" * 40]
+        heads = ["1" * 40, "2" * 40, "3" * 40]
+        pulls = {
+            commit: [MergedScopeTests.pull(commit, number, head)]
+            for number, (commit, head) in enumerate(zip(commits, heads, strict=False), 1)
+        } | {commits[3]: []}
+        runs = {
+            heads[0]: [({}, self.jobs(check="failure"))],
+            heads[1]: [({}, self.jobs(shards=("failure",), check="failure"))],
+            heads[2]: [({}, self.jobs())],
+        }
+        found, printed, _ = self.merged(runs, pulls)
+        self.assertEqual(found, [heads[0], heads[2]])
+        self.assertEqual(printed, "PRIVATE_MERGED_HEADS commits=4 heads=2 lookup=complete\n")
+        found, printed, _ = self.merged(runs, pulls, error=urllib.error.URLError("down"))
+        self.assertEqual((found, printed), ([], "PRIVATE_MERGED_HEADS commits=4 heads=0 lookup=LOOKUP_FAILED\n"))
+        for name, options in (
+            ("a branch push", {"env": BRANCH_PUSH}),
+            ("sha mode", {"env": {**MAIN_PUSH, "CI_REUSE_MODE": "sha"}}),
+            ("already verified", {"verified": "true"}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.merged(runs, pulls, **options), ([], "", []))
+
     def test_only_the_private_preparation_asks(self):
         values = {"base": "b" * 40}
         for flags, expected in (((), []), (("--private-ancestor",), ["PRIVATE_INCREMENTAL ancestor=x run=1"])):
@@ -2261,12 +2308,14 @@ class PrivateAncestorTests(unittest.TestCase):
                 mock.patch.object(releases, "baseline_outputs", return_value=(values, {})),
                 mock.patch.object(releases, "report_shadow"),
                 mock.patch.object(releases, "private_ancestor", return_value=("x", "run=1")),
+                mock.patch.object(releases, "private_merged", return_value=["y", "z"]),
                 mock.patch.object(releases, "write_outputs") as written,
                 contextlib.redirect_stdout(io.StringIO()) as printed,
             ):
                 releases.main(["baseline", *flags])
             self.assertEqual(printed.getvalue().splitlines(), expected)
-            written.assert_called_once_with({**values, **({"private_ancestor": "x"} if flags else {})})
+            private = {"private_ancestor": "x", "private_merged": "y z"} if flags else {}
+            written.assert_called_once_with({**values, **private})
 
 
 class MergedScopeTests(unittest.TestCase):

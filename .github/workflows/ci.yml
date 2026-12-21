@@ -566,6 +566,7 @@ jobs:
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
       private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
+      private_merged: ${{ steps.baseline.outputs.private_merged }}
       order: ${{ steps.order.outputs.order }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -604,6 +605,8 @@ jobs:
       verified: ${{ needs.private-prep.outputs.private_verified == 'true' }}
       # An earlier commit of this branch whose run passed its private tests: only what changed since runs again.
       ancestor: ${{ needs.private-prep.outputs.private_ancestor }}
+      # The same on main, for the heads of the pull requests merged since the base.
+      merged: ${{ needs.private-prep.outputs.private_merged }}
       # The pin moves only forward from the base's gitlink; a run without a base (a dispatch) is not checked.
       forward: when-base
     secrets:

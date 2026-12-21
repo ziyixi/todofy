@@ -108,6 +108,8 @@ catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL anc
 `INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
 Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
 is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
+On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
+below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`).
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
