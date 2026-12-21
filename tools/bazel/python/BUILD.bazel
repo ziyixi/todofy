@@ -113,4 +113,4 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
-scripts_lint()
+scripts_lint(visibility = ["//tools/bazel:__pkg__"])

@@ -366,7 +366,7 @@ def check_added(fixture: Fixture) -> tuple[set[str], list[dict]]:
     app_build.write_text(
         app_build.read_text(encoding="utf-8").replace(
             'tests = [":covered_test"]',
-            'tests = [":covered_test", ":new_test", ":orphan_test"]',
+            'tests = [":covered_test", ":new_test", ":orphan_test", "//app/internal:check"]',
         )
         + 'fixture_test(name = "new_test", data = ["orphan.txt"])\n',
         encoding="utf-8",
@@ -375,7 +375,8 @@ def check_added(fixture: Fixture) -> tuple[set[str], list[dict]]:
     fixture.git("commit", "-qm", "Synthetic new and newly registered checks")
     check_plan = fixture.planned(checks_base)
     added_checks = {label for labels in check_plan["groups"].values() for label in labels}
-    if added_checks != {"//app:new_test", "//app:orphan_test"} or check_plan["releases"] or check_plan["main_always"]:
+    expected = {"//app:new_test", "//app:orphan_test", "//app/internal:private_test"}
+    if added_checks != expected or check_plan["releases"] or check_plan["main_always"]:
         raise AssertionError(
             f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}, "
             f"{check_plan['main_always']}"

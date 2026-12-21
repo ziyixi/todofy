@@ -4,6 +4,10 @@
 Determinator compares the targets present in both. New compatible checks and releases are selected individually, so
 adding a test does not select unrelated publications. The planner emits test groups and releases from the Bazel graph.
 
+Before filtering by app or changed inputs, the planner checks the full current graph. Every non-manual test
+must be reachable from a `:check` visible to the root package, and every target tagged `release:` must be visible
+to that package. Add a missing test to its owning suite or grant the root facade `//:__pkg__` visibility.
+
 The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
 artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
 results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,

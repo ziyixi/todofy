@@ -74,6 +74,7 @@ test_suite(
     name = "check",
     tests = [
         ":cf-guard_test",
+        ":lint",
         ":toml_test",
     ],
     visibility = ["//visibility:public"],

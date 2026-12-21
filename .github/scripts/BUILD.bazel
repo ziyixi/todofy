@@ -220,6 +220,7 @@ py_test(
 test_suite(
     name = "check",
     tests = [
+        ":account_regeneration_test",
         ":audit_test",
         ":docs_test",
         ":generated_config_test",

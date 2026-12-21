@@ -72,6 +72,7 @@ test_suite(
     tests = [
         ":denylist_types_typecheck_test",
         ":diagnostic_types_typecheck_test",
+        ":lint",
         ":scrub_types_typecheck_test",
         ":segment_types_typecheck_test",
         ":url_types_typecheck_test",

@@ -28,7 +28,11 @@ tsx.tsx_binary(name = "tsx")
 
 test_suite(
     name = "check",
-    tests = ["//tools/bazel/test:check"],
+    tests = [
+        "//tools/bazel/lint:lint",
+        "//tools/bazel/python:lint",
+        "//tools/bazel/test:check",
+    ],
 )
 
 source_audit_files(deps = [

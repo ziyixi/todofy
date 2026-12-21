@@ -86,6 +86,7 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":test_cloud_config",
         ":worker-deploy_test",
         ":worker-secrets_test",

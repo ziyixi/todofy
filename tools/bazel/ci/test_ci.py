@@ -492,6 +492,24 @@ class SelectionTest(unittest.TestCase):
 
 
 class ScopeTest(unittest.TestCase):
+    def test_missing_tests_or_hidden_releases_fail_before_app_and_impact_selection(self):
+        args = ["plan.py", "--base", "base", "--release-input-query", "--app", "tasks", "--output", "plan.json"]
+        for replies, message in (
+            (["//other:unit_test\n//other:lint"], "outside all public :check facades: //other:lint, //other:unit_test"),
+            (["", "//other:release"], "invisible to //:package.json: //other:release"),
+        ):
+            with (
+                self.subTest(message=message),
+                patch.object(sys, "argv", args),
+                patch.object(plan, "run", side_effect=replies),
+                patch.object(plan, "dispatch_releases") as dispatch,
+                patch.object(plan, "affected_targets") as affected,
+            ):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    plan.main()
+                dispatch.assert_not_called()
+                affected.assert_not_called()
+
     def test_new_public_app_and_package_roots_drive_the_leaf_scope(self):
         roots = [
             "//new-service:check",
@@ -620,7 +638,7 @@ class DispatchTest(unittest.TestCase):
                 ),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "release_scope", return_value=self.catalog),
-                patch.object(plan, "run", side_effect=["\n".join(self.roots), xml]),
+                patch.object(plan, "run", side_effect=["", "", "\n".join(self.roots), xml]) as run,
                 patch.object(plan, "source_tree", return_value="c" * 40),
                 patch.object(
                     plan,
@@ -636,6 +654,15 @@ class DispatchTest(unittest.TestCase):
             ):
                 plan.main()
             result = json.loads(output.read_text())
+        queries = [call.args[0][2] for call in run.call_args_list]
+        self.assertEqual(
+            queries[:2],
+            [
+                rf'tests(//...) except attr("tags", "\bmanual\b", //...) except tests({plan.ROOTS_QUERY})',
+                f'attr("tags", "release:", //...) except {plan.RELEASES_QUERY}',
+            ],
+        )
+        self.assertNotIn("//tasks:check", queries[-1])
         affected.assert_called_once()
         candidates = affected.call_args.kwargs["candidates"]
         self.assertEqual(candidates, {"//newsletter:source_test"})
@@ -804,11 +831,12 @@ class ReleaseTest(unittest.TestCase):
 
     def test_release_only_change_schedules_no_test_group(self):
         records = {
+            "//other:release": {"app": "other", "kind": "worker", "target": "//other:other"},
             "//tasks:release": {
                 "app": "tasks",
                 "kind": "worker",
                 "target": "//tasks:tasks",
-            }
+            },
         }
         xml = '<query><rule name="//tasks/private:leaf_test" class="js_test"/></query>'
         with tempfile.TemporaryDirectory() as temporary:
@@ -829,6 +857,7 @@ class ReleaseTest(unittest.TestCase):
                 ),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": str(github_output)}),
                 patch.object(plan, "source_tree", return_value="d" * 40),
+                patch.object(plan, "run", side_effect=["", ""]),
                 patch.object(
                     plan,
                     "check_scope",
@@ -840,7 +869,7 @@ class ReleaseTest(unittest.TestCase):
                 patch.object(
                     plan,
                     "baseline_targets",
-                    return_value={"//tasks/private:leaf_test", "//tasks:release"},
+                    return_value={"//tasks/private:leaf_test", *records},
                 ),
                 patch.object(
                     plan,
@@ -1070,6 +1099,7 @@ class RecipeTest(unittest.TestCase):
                     ),
                     patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                     patch.object(plan, "source_tree", return_value="d" * 40),
+                    patch.object(plan, "check_coverage"),
                     patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", xml)),
                     patch.object(plan, "release_scope", return_value=catalog),
                     patch.object(plan, "recipe_scope", return_value=recipes),
@@ -1223,6 +1253,7 @@ class VerifiedPlanTest(unittest.TestCase):
                 # Every Bazel, Git and Target Determinator call goes through a patched function below.
                 patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
                 patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_coverage") as coverage,
                 patch.object(
                     plan, "check_scope", return_value=(["//platform:check", "//tasks:check"], "q", self.xml())
                 ) as scope,
@@ -1240,6 +1271,7 @@ class VerifiedPlanTest(unittest.TestCase):
             ):
                 # Kept on the test so a refusal can still show which calls happened before it.
                 self.mocks = mocks = {
+                    "coverage": coverage,
                     "scope": scope,
                     "release_scope": release_scope,
                     "recipe_scope": recipe_scope,
@@ -1391,6 +1423,7 @@ class VerifiedPlanTest(unittest.TestCase):
                 ),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_coverage"),
                 patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", self.xml())),
                 patch.object(plan, "release_scope", return_value=self.CATALOG),
                 patch.object(plan, "recipe_scope", return_value=self.RECIPES),
@@ -1439,7 +1472,7 @@ class VerifiedPlanTest(unittest.TestCase):
         self.assertIn('matrix={"include":[]}', written)
         self.assertIn("has_work=false", written)
         # No Bazel query and no Target Determinator: only main's own trailer range is read (git).
-        for name in ("scope", "release_scope", "recipe_scope", "before", "affected"):
+        for name in ("coverage", "scope", "release_scope", "recipe_scope", "before", "affected"):
             mocks[name].assert_not_called()
         mocks["release_all"].assert_called_once_with(self.BASE)
         self.assertIn("planned without Bazel", stdout)
@@ -1486,7 +1519,7 @@ class VerifiedPlanTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.run_plan(branch, "--verified-scope", "full", "--fast-lane", trailer=trailer)
                 # Refused without any Bazel or Target Determinator work.
-                for call in ("scope", "release_scope", "recipe_scope", "before", "affected"):
+                for call in ("coverage", "scope", "release_scope", "recipe_scope", "before", "affected"):
                     self.mocks[call].assert_not_called()
         self.assertEqual(
             set(plan.FAST_LANE_REFUSALS),
@@ -1617,7 +1650,7 @@ class VerifiedPlanTest(unittest.TestCase):
             written = json.loads(output.read_text())
             self.assertEqual((written["tree"], written["base"], written["groups"]), (tree, base, {}))
             self.assertIn("has_work=false", (directory / "github-output").read_text().splitlines())
-            # The stub is noticed: without the fast lane the full scope reads the catalog from Bazel first.
+            # Without the fast lane the full scope queries the current graph.
             result = subprocess.run(
                 command, cwd=repository, env=environment, capture_output=True, text=True, check=False
             )
@@ -1777,6 +1810,7 @@ class IncrementalPlanTest(unittest.TestCase):
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
                 patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_coverage"),
                 patch.object(
                     plan,
                     "check_scope",
@@ -1907,6 +1941,7 @@ class MergedPlanTest(unittest.TestCase):
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
                 patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_coverage"),
                 patch.object(
                     plan,
                     "check_scope",

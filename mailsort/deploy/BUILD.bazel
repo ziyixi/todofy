@@ -76,6 +76,7 @@ test_suite(
     tests = [
         ":bundle_size_test",
         ":deploy-vars_test",
+        ":lint",
         ":mint-token_test",
         ":secrets-kept_test",
         ":wrangler-config_test",

@@ -41,6 +41,7 @@ test_suite(
     tests = [
         ":check-access_test",
         ":deploy-vars_test",
+        ":lint",
     ],
 )
 

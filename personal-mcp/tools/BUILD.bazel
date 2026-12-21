@@ -55,6 +55,7 @@ test_suite(
     name = "check",
     tests = [
         ":backup-restore_test",
+        ":lint",
         ":restore_types_typecheck_test",
         ":types_typecheck_test",
     ],

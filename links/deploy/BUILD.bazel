@@ -47,6 +47,7 @@ test_suite(
     tests = [
         ":bundle_size_test",
         ":deploy-vars_test",
+        ":lint",
         ":wrangler-config_test",
     ],
 )

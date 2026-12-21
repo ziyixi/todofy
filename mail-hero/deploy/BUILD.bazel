@@ -87,6 +87,7 @@ test_suite(
         ":bundle_size_test",
         ":cloudflare-admin_test",
         ":deploy-vars_test",
+        ":lint",
         ":wrangler-config_test",
     ],
 )

@@ -1435,6 +1435,7 @@ test_suite(
         ":src__views__FlowsView_test",
         ":src__views__HomeView_test",
         ":src__views__ItemsView_test",
+        ":src__views__ReleasesView_test",
         "//dashboard/web/src/test:check",
     ],
 )
@@ -1471,6 +1472,7 @@ test_suite(
         ":src__views__FlowsView_test",
         ":src__views__HomeView_test",
         ":src__views__ItemsView_test",
+        ":src__views__ReleasesView_test",
         "//dashboard/web/src/test:unit_tests",
     ],
 )
