@@ -271,9 +271,10 @@
   top: calc(100% + 6px);
   left: 0;
   width: 300px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100dvw - 32px);
   max-height: 320px;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 10px 12px 12px;
   border: 1px solid var(--plus-line);
   border-radius: 7px;

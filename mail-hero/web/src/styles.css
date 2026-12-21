@@ -134,7 +134,7 @@ a:focus-visible {
 .app-shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 .top {
   position: sticky;
@@ -1827,8 +1827,9 @@ a:focus-visible {
   background: var(--pc-surface);
   border-radius: 15px;
   width: min(510px, 100%);
-  max-height: min(700px, 90vh);
+  max-height: min(700px, 90dvh);
   overflow: auto;
+  overscroll-behavior: contain;
   box-shadow: var(--pc-shadow-overlay);
 }
 .modal-heading {

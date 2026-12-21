@@ -63,3 +63,19 @@ it('distinguishes no labels from no search matches', async () => {
   });
   expect(screen.getByText('No matching labels')).toBeTruthy();
 });
+
+it('does not swallow IME composition Enter in the label search box', async () => {
+  render(
+    <LabelPicker
+      labels={[create(LabelSchema, { id: 'home', title: 'Home' })]}
+      selectedIds={[]}
+      onChange={() => {}}
+      open
+      onOpenChange={() => {}}
+    />,
+  );
+  const input = await screen.findByRole('textbox', { name: 'Search labels' });
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+});

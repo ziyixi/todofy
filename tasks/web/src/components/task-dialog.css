@@ -1,5 +1,5 @@
 .task-dialog:not(.quick-add-dialog) {
-  width: min(920px, calc(100vw - 36px));
+  width: min(920px, calc(100dvw - 36px));
 }
 .task-detail-dialog {
   --accent: var(--pc-accent);
@@ -246,7 +246,7 @@
 }
 @media (min-width: 761px) {
   .step-detail-dialog.task-dialog:not(.quick-add-dialog) {
-    width: min(640px, calc(100vw - 36px));
+    width: min(640px, calc(100dvw - 36px));
     /* A modal dialog is placed with inset 0: auto would stretch it to its max-height. */
     height: fit-content;
   }

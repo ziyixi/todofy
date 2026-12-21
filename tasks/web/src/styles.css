@@ -169,7 +169,7 @@ svg {
   --sidebar-width: 245px;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 kbd {
   font-family: inherit;
@@ -583,7 +583,7 @@ h1 {
   display: flex;
   gap: 12px;
   align-items: center;
-  max-width: calc(100vw - 28px);
+  max-width: calc(100dvw - 28px);
   font-size: var(--type-notice);
 }
 .dialog {
@@ -593,9 +593,10 @@ h1 {
   color: inherit;
   border-radius: 10px;
   box-shadow: 0 20px 80px var(--pc-shade-38);
-  width: min(820px, calc(100vw - 36px));
-  max-height: calc(100vh - 56px);
+  width: min(820px, calc(100dvw - 36px));
+  max-height: calc(100dvh - 56px);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dialog::backdrop {
   background: var(--pc-backdrop);
@@ -845,7 +846,7 @@ h1 {
   padding: 18px 0;
 }
 .catalog-dialog {
-  width: min(430px, calc(100vw - 36px));
+  width: min(430px, calc(100dvw - 36px));
 }
 .catalog-form > label,
 .catalog-form > .catalog-field,
@@ -924,8 +925,8 @@ h1 {
   padding: 20px 24px;
 }
 .planning-ui {
-  --plus-content-center: calc(50vw + var(--sidebar-width) / 2);
-  --plus-content-width: calc(100vw - var(--sidebar-width) - 48px);
+  --plus-content-center: calc(50dvw + var(--sidebar-width) / 2);
+  --plus-content-width: calc(100dvw - var(--sidebar-width) - 48px);
 }
 /* Plan and Focus use the shared accent too. planning-ui's own `.planning-ui` tokens load after this stylesheet, so
    the override needs the extra class to win; the mini timer copies the computed value. */
@@ -977,7 +978,7 @@ h1 {
     padding: 16px 20px;
   }
   .task-dialog {
-    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
   }
   .notice {
     left: 14px;
@@ -1007,13 +1008,13 @@ h1 {
 }
 @media (max-width: 1100px) {
   .planning-ui {
-    --plus-content-width: calc(100vw - var(--sidebar-width) - 28px);
+    --plus-content-width: calc(100dvw - var(--sidebar-width) - 28px);
   }
 }
 @media (max-width: 760px) {
   .planning-ui {
-    --plus-content-center: 50vw;
-    --plus-content-width: calc(100vw - 50px);
+    --plus-content-center: 50dvw;
+    --plus-content-width: calc(100dvw - 50px);
   }
 }
 
@@ -1095,10 +1096,10 @@ h1 {
   color: var(--subtle);
 }
 .task-dialog:not(.quick-add-dialog) {
-  width: min(860px, calc(100vw - 36px));
+  width: min(860px, calc(100dvw - 36px));
 }
 .quick-add-dialog {
-  width: min(590px, calc(100vw - 36px));
+  width: min(590px, calc(100dvw - 36px));
 }
 .quick-add-dialog .task-edit-body {
   display: flex;
@@ -1294,7 +1295,7 @@ h1 {
 }
 .titlebar-overlay .sidebar {
   top: var(--titlebar-height);
-  height: calc(100vh - var(--titlebar-height));
+  height: calc(100dvh - var(--titlebar-height));
 }
 .titlebar-overlay .app-shell > .sidebar-resize {
   top: var(--titlebar-height);
