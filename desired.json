@@ -3,8 +3,8 @@
   "convergence": {
     "codex-gateway": {
       "desired": "a1e5fd491e7a8e3d21472a2e512b74c444222318",
-      "observed": "3700d43dcf47640c1606ad814fc5b6f5aeda9e47",
-      "state": "due"
+      "observed": "a1e5fd491e7a8e3d21472a2e512b74c444222318",
+      "state": "converged"
     },
     "dashboard": {
       "desired": "75259af504dd4791e7599c2099fb7eb26181c2da",
@@ -57,9 +57,9 @@
       "state": "converged"
     },
     "private": {
-      "desired": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
+      "desired": "92bfdfcf1db330a9a49b30be7897394521db6cd0",
       "observed": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
-      "state": "converged"
+      "state": "due"
     },
     "recall": {
       "desired": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
@@ -88,8 +88,8 @@
     },
     "ui": {
       "desired": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
-      "observed": "a1e5fd491e7a8e3d21472a2e512b74c444222318",
-      "state": "due"
+      "observed": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
+      "state": "converged"
     },
     "watch": {
       "desired": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
@@ -111,13 +111,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 50745837382,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/50745837382",
-    "source": "0683b8ffbb67abba17f3c83b58bb6be53041a431",
-    "tree": "045570263c4349dcf9b35b039fe3caef3be91087"
+    "id": 50755845721,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/50755845721",
+    "source": "92bfdfcf1db330a9a49b30be7897394521db6cd0",
+    "tree": "de8c9fd962e757ac3797e6c735fd5ff53415281e"
   },
   "holds": [],
-  "run": 50747157714,
+  "run": 50756347239,
   "units": {
     "codex-gateway": {
       "after": "2026-12-21T06:37:37Z",
@@ -186,10 +186,10 @@
       "source": "3700d43dcf47640c1606ad814fc5b6f5aeda9e47"
     },
     "private": {
-      "gitlink": "b942ee58810e57de81c5b548aac034745108c591",
+      "gitlink": "8df6171b7de45750eec750a56a4645a5753790d4",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50745837382",
-      "source": "0683b8ffbb67abba17f3c83b58bb6be53041a431"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50755845721",
+      "source": "92bfdfcf1db330a9a49b30be7897394521db6cd0"
     },
     "recall": {
       "kind": "worker",
