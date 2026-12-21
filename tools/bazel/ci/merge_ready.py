@@ -24,9 +24,11 @@ when Git merges them without a conflict: that is where two changes most often me
 cap, a lockfile, the same document section). Changes to different files still meet in a check that reads both;
 `main`'s run catches those before anything releases, and the merging session fixes `main` at once.
 
-A private pull request is asked about separately, before its merge and before the parent's re-pin (`private_merge.py`):
+A private pull request is asked about separately, before the parent's re-pin (`private_merge.py`); `--merge` merges it
+when the answer is READY, at exactly the head that was judged:
 
-    python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <parent PR pinning its head>
+    python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <parent PR pinning it> \\
+        [--merge [merge|squash]] [--message-file <file: the commit title, then its body>]
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ import argparse
 import subprocess
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 import private_merge
 
@@ -102,12 +105,46 @@ def decide(head_revision: str, main_revision: str) -> tuple[int, list[str]]:
     return 0, [f"MERGE_READY reason=NO_SHARED_FILES {ids}"]
 
 
+def message_text(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise argparse.ArgumentTypeError("cannot be read") from error
+
+
+def ask_private(args: argparse.Namespace) -> tuple[int, list[str]]:
+    """The private mode's exit status and lines, with the merge when it was asked for."""
+    merge = None
+    if args.merge:
+        merge = private_merge.merger(
+            private_merge.gh_put, args.private_repo, args.private_pr, args.merge, args.message_file or ""
+        )
+    return private_merge.ask(
+        private_merge.gh_api,
+        private_pr=args.private_pr,
+        pin_pr=args.pin_pr,
+        repo=args.repo,
+        private_repo=args.private_repo,
+        merge=merge,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("head", nargs="?", help="the branch head whose CI gate passed")
     parser.add_argument("--main", default="origin/main", help="the main tip to merge onto (default: origin/main)")
     parser.add_argument("--private-pr", type=int, help="ask instead whether this private pull request may merge")
     parser.add_argument("--pin-pr", type=int, help="the parent pull request that pins the private one's head")
+    parser.add_argument(
+        "--merge",
+        nargs="?",
+        const="merge",
+        choices=("merge", "squash"),
+        help="merge the private pull request at the judged head when it is ready (default: a merge commit)",
+    )
+    parser.add_argument(
+        "--message-file", type=message_text, help="the merge's commit message: its title, then its body"
+    )
     parser.add_argument("--repo", default="ziyixi/todofy", help="the parent repository")
     parser.add_argument("--private-repo", default="ziyixi/todofy-private", help="the private repository")
     try:
@@ -115,20 +152,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exit_:
         return 0 if exit_.code == 0 else 2
     private = args.private_pr is not None or args.pin_pr is not None
-    if private == (args.head is not None) or (private and None in (args.private_pr, args.pin_pr)):
+    if (
+        private == (args.head is not None)
+        or (private and None in (args.private_pr, args.pin_pr))
+        or (args.merge and not private)
+        or (args.message_file and not args.merge)
+    ):
         print("MERGE_READY_ERROR USAGE", file=sys.stderr)
         return 2
     try:
-        if private:
-            status, lines = private_merge.ask(
-                private_merge.gh_api,
-                private_pr=args.private_pr,
-                pin_pr=args.pin_pr,
-                repo=args.repo,
-                private_repo=args.private_repo,
-            )
-        else:
-            status, lines = decide(args.head, args.main)
+        status, lines = ask_private(args) if private else decide(args.head, args.main)
     except (GitError, private_merge.GitHubError) as error:
         print(f"MERGE_READY_ERROR {error}", file=sys.stderr)
         return 2
