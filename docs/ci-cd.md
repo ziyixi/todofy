@@ -255,9 +255,8 @@ stays in a runner file that the step keeps for the sealed failure output (below)
 plan job uploads a new index), not only the failed shard.
 
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
-build, the tests and the pinned rollback drill write their output to a runner file that the step deletes: a passing step
-prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
-one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+build and the tests write their output to a runner file that the step deletes: a passing step prints none of it, a
+failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -400,8 +399,8 @@ platform checks, the ops policy gate (with the base's Home and catalogue script)
 (`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
 private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
 run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
-ends with the plan job's checks. It skips the fix-run gate, the on-main pin job and the rollback drill, which judge
-the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
+ends with the plan job's checks. It skips the fix-run gate and the on-main pin job, which judge the branch's
+own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
 did.
 
 Merge every private PR with
@@ -751,7 +750,7 @@ has another tree, so its Worker archives never fit and main builds them. Prepare
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
 exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
-its release inputs, but does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+its release inputs, but does not repeat the private tests, the compiled ops policy check or the
 private Workers' binding check. This is the one change on the private side; `sha` mode restores exact-SHA-only private
 verification. The private release, Home's private publication, observer access and production verification run as
 before.

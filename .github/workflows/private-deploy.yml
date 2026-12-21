@@ -128,7 +128,6 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # the storage rollback drill pulls a pinned private image
 
   # Whether this run may release now (a rehearsal answers as main would). The source still on main (not asked in a
   # rehearsal), the newest completed CI run there green and, when the plan selected a release, nothing at the private

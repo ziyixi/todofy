@@ -1536,7 +1536,6 @@ exec "$SYNTHETIC_GIT" "$@"
             "anchor=",
             "trap ",
             "deadline=",
-            'echo "PRIVATE_DEADLINE=',
             "bazel_out=",
             ': > "$anchor"',
         ):
@@ -1559,8 +1558,6 @@ exec "$SYNTHETIC_GIT" "$@"
             self.assertTrue(line.rstrip().endswith('> "$log" 2>&1 || status=$?'), line)
             if "bazel test" in line:
                 self.assertIn('"${retry[@]}"', line)
-        drills = [line.strip() for line in text.splitlines() if "private/ci/rollback_drill.py >" in line]
-        self.assertEqual(drills, [deadline + 'python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?'] * 2)
         # Bazel's output directory (every configuration's test logs) is resolved before Bazel runs the tests,
         # bounded, and its output never printed.
         infos = [line.strip() for line in text.splitlines() if "bazel info" in line]
@@ -1630,7 +1627,7 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_private_deadline_counts_from_the_job_start_and_fits_the_job_limit(self):
         """Each private job records its start in its first step, and the test steps' deadline counts from it, so it
         holds however long the steps before them take. The deadline, a minute for Bazel to stop after the interrupt
-        and a minute to print the output and the summary (and for the drill's own kill) leave two minutes of the
+        and a minute to print the output and the summary leave two minutes of the
         job's limit, so the job never cancels a step that holds captured output."""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         record = {"name": "Record the job start", "run": 'echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"'}
@@ -1714,11 +1711,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log reached the log")
                 self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
                 self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
-                minutes = self.deadline_minutes(self.private_step(job, name))
-                self.assertEqual(
-                    (temporary / "github-env").read_text(),
-                    f"PRIVATE_DEADLINE={int(environment['PRIVATE_JOB_START']) + minutes * 60}\n",
-                )
                 self.assertEqual([call[0] for call in calls], commands)
                 everything = combined + "".join(kept.values())
                 self.assertNotIn("synthetic stale attempt log", everything, "an attempt log from before the step")
@@ -2516,8 +2508,6 @@ exec "$SYNTHETIC_GIT" "$@"
         # The jobs and steps that judge the branch's own change skip in the order run.
         skipped = {
             ("plan", "Check a fix run's change against the guarded paths and its size bounds"),
-            ("plan", "Run the pinned rollback drill"),
-            ("shards", "Run the pinned rollback drill"),
         }
         for job, name in skipped:
             step = next(step for step in workflow["jobs"][job]["steps"] if step.get("name") == name)
@@ -2697,98 +2687,6 @@ exec "$SYNTHETIC_GIT" "$@"
                     )
                     logged = calls.read_text().splitlines() if calls.exists() else []
                     self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
-
-    def test_rollback_drill_delegates_to_private_entrypoint(self):
-        """The private check delegates the rollback drill to private/ci/rollback_drill.py
-        without exposing private paths or Bazel targets in public workflow YAML."""
-        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        self.assertEqual(
-            self.jobs["private"]["permissions"],
-            {"contents": "read", "packages": "read"},
-        )
-        for job_name in ("plan", "shards"):
-            job = workflow["jobs"][job_name]
-            self.assertEqual(job["permissions"], {"contents": "read", "packages": "read"})
-            step = next(s for s in job["steps"] if s.get("name") == "Run the pinned rollback drill")
-            self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
-            self.assertIn('python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?\n', step["run"])
-
-    def test_rollback_drill_prints_only_workflow_commands_when_it_passes(self):
-        """The drill's Bazel output names a private target on every run: a passing drill shows only its own
-        fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), not any other upper-case workflow command,
-        a failing one also its fixed-code errors and keeps everything for the sealed failure output, and the exit
-        status and cleanup hold either way. Exit status 137 is the deadline only once the deadline has passed."""
-        scripts = {self.private_step(job, "Run the pinned rollback drill") for job in ("plan", "shards")}
-        self.assertEqual(len(scripts), 1)
-        script = scripts.pop()
-        drill = (
-            "import os, signal, sys, time\n"
-            'assert sys.argv[1:] == ["private/ci/rollback_drill.py"]\n'
-            'print("INFO: Running command line: bazel-bin/external/+local_repository+private/synthetic/drill")\n'
-            'print("Target @@+local_repository+private//synthetic:drill up-to-date", file=sys.stderr)\n'
-            'print("::notice::@@+local_repository+private//synthetic:drill", flush=True)\n'
-            'print("::warning::SYNTHETIC_TARGET_NAME", flush=True)\n'
-            'status = os.environ["SYNTHETIC_STATUS"]\n'
-            'if status == "killed":\n'
-            "    os.kill(os.getpid(), signal.SIGKILL)\n"
-            'if status == "hang":\n'
-            "    signal.signal(signal.SIGINT, lambda *_: sys.exit(130))\n"
-            'if status == "stubborn":\n'
-            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
-            'if status in ("hang", "stubborn"):\n'
-            "    time.sleep(120)\n"
-            'print("::notice::SYNTHETIC_ROLLBACK_DRILL_PASSED" if status == "0" else\n'
-            '      "::error::SYNTHETIC_ROLLBACK_DRILL_FAILED")\n'
-            "sys.exit(int(status))\n"
-        )
-        cases = (("0", 0), ("1", 1), ("hang", 124), ("stubborn", 137), ("killed", 137))
-        for status, expected in cases:
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
-                temporary = Path(directory)
-                (temporary / "drill.py").write_text(drill)
-                python = temporary / "python3"
-                python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{temporary / "drill.py"}" "$@"\n')
-                python.chmod(0o755)
-                environment = {
-                    **os.environ,
-                    "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
-                    "RUNNER_TEMP": str(temporary),
-                    "SYNTHETIC_STATUS": status,
-                }
-                environment.pop("PRIVATE_DEADLINE", None)
-                if status in ("hang", "stubborn"):
-                    # The test step's deadline, one second away.
-                    environment["PRIVATE_DEADLINE"] = str(int(time.time()) + 1)
-                started = time.monotonic()
-                result = subprocess.run(
-                    ["bash", "-e", "-c", script.replace("--kill-after=60 ", "--kill-after=1 ")],
-                    env=environment,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging drill")
-                combined = result.stdout + result.stderr
-                self.assertEqual(result.returncode, expected, "exit status")
-                self.assertNotIn("synthetic", combined, "a private target name reached the log")
-                self.assertNotIn("SYNTHETIC_TARGET_NAME", combined, "another workflow command reached the log")
-                kept = self.kept_output(temporary)
-                if status != "0":
-                    self.assertEqual(sorted(kept), ["rollback-drill.log"])
-                    self.assertIn("synthetic:drill up-to-date", kept["rollback-drill.log"], "the output is missing")
-                if status in ("hang", "stubborn"):
-                    self.assertEqual(result.stdout, "::error::PRIVATE_DEADLINE_REACHED\n")
-                elif status == "killed":
-                    # Killed before the deadline (here the five-minute default): not the deadline.
-                    self.assertEqual(result.stdout, "::error::PRIVATE_COMMAND_KILLED\n")
-                elif status == "1":
-                    self.assertEqual(combined, "::error::SYNTHETIC_ROLLBACK_DRILL_FAILED\n")
-                else:
-                    self.assertEqual(kept, {}, "a passing drill kept output")
-                    self.assertEqual(
-                        combined, "::notice::SYNTHETIC_ROLLBACK_DRILL_PASSED\n", "a passing drill printed more"
-                    )
-                self.assertFalse((temporary / "rollback-drill.log").exists())
 
     SEAL_STEP = "Seal the kept private failure output"
     # Opens a sealed file under the synthetic tree's key with the seal tool's own reader (run from tools/bazel/ci);

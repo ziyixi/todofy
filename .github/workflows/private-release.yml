@@ -112,20 +112,20 @@ jobs:
           history: commit
           branch: main
       - uses: ./.github/actions/setup-bazel
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' }}
       # Only main's exact entry for these lockfiles: its downloads are checked against their recorded hashes, and the
       # entry point turns the repository contents cache off. No action cache from a test job reaches a release.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' }}
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' }}
         with:
           node-version-file: .node-version
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'k3s-sync-services-tunnel' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' }}
         with:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
@@ -170,7 +170,7 @@ jobs:
           # empty deploy settings would change the workload silently, and no cluster CA fails only after publishing.
           # Settings meant to be empty are the JSON object {}.
           case "$PRIVATE_RELEASE_OPERATION" in
-            release|finish-worker|private-migration-cutover|private-migration-rollback)
+            release|finish-worker)
               for setting in PRIVATE_DEPLOY_VARS K3S_CLUSTER_CA; do
                 if [ -z "${!setting}" ]; then echo "::error::${setting}_MISSING"; exit 1; fi
               done
@@ -241,17 +241,6 @@ jobs:
             echo "::error::${outcome}_FAILED"
             exit "$status"
           fi
-      # The v4 gate report leaves the runner only as CMS ciphertext for the owner's certificate (written by the
-      # operation itself, also after a failed gate run). The only other output that leaves it is a failed operation's
-      # sealed log, two steps below.
-      - name: Preserve only the encrypted migration gate report
-        if: ${{ !cancelled() && (inputs.operation == 'private-migration-gates' || inputs.operation == 'private-migration-gates-report' || inputs.operation == 'private-migration-rehearse' || inputs.operation == 'private-migration-cutover' || inputs.operation == 'private-migration-rollback') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: private-migration-gates-report
-          path: ${{ runner.temp }}/private-migration-gates-report.cms
-          retention-days: 3
-          if-no-files-found: ignore
       # A failed operation kept its log, without its secrets, in a runner directory; only its ciphertext leaves the
       # runner, sealed with keys derived from the private checkout's tree id exactly as Private Bazel seals its
       # failure output (private-check.yml) and kept 3 days; the private repository's ci/failure_logs.py opens it from a
