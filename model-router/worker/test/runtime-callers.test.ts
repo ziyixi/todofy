@@ -97,7 +97,7 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
     }
     expect((await harness.owner.listRequests({})).requests).toEqual([]);
     // Newsletter's startup preflight reads this catalog before it can become ready.
-    expect((await harness.models.listModels({})).models).toHaveLength(12);
+    expect((await harness.models.listModels({})).models).toHaveLength(13);
     // Startup recovery must acknowledge names registered before a refused Create.
     const close = await harness.mf.dispatchFetch(`${origin}/api/model/v1/conversations/${crypto.randomUUID()}:close`, {
       method: 'POST',
@@ -451,12 +451,17 @@ describe('the second private caller', () => {
   const haiku = 'claude-haiku-5-5';
   const request = { model: haiku, input: 'Synthetic batch job input', maxOutputTokens: 1024, outputSchemaJson: schema };
 
-  it('gets Haiku and the embedding model only, statelessly and without stored content', async () => {
+  it('gets OpenAI Luna/Terra, Haiku and the embedding model only, statelessly and without stored content', async () => {
     const harness = await startHarness({ anthropic: true });
     try {
       const app = 'private-jobs';
       const client = harness.forCaller(app);
-      expect((await client.listModels({})).models.map((model) => model.id)).toEqual([haiku, bge]);
+      expect((await client.listModels({})).models.map((model) => model.id)).toEqual([
+        'openai/gpt-6.1-terra',
+        'openai/gpt-6-luna',
+        haiku,
+        bge,
+      ]);
       for (const model of [api, sol, gemini, 'claude-sonnet-5-5', 'claude-opus-5-5', bge]) {
         await expect(client.generate({ ...request, model })).rejects.toMatchObject({
           status: { reason: 'MODEL_NOT_ALLOWED' },
@@ -689,9 +694,6 @@ describe('private batches', () => {
       for (const [entries, reason] of refused)
         await expect(client.createBatch({ entries }), reason).rejects.toMatchObject({ status: { reason } });
       const app = harness.forCaller('private-app');
-      await expect(app.createBatch({ entries: [entry('e-1', { model: 'openai/gpt-6-luna' })] })).rejects.toMatchObject({
-        status: { reason: 'MODEL_CAPABILITY_UNSUPPORTED' },
-      });
       await expect(
         app.createBatch({ entries: [entry('e-1'), entry('e-2', { model: 'openai/gpt-6-luna' })] }),
       ).rejects.toMatchObject({ status: { reason: 'INVALID_BATCH' } });
@@ -857,4 +859,93 @@ describe('private batches', () => {
       await harness.dispose();
     }
   }, 30000);
+
+  it('runs OpenAI API private batches end to end, settles at half price, enforces OpenAI stop, and handles cancel', async () => {
+    const harness = await startHarness();
+    try {
+      const luna = 'openai/gpt-6-luna';
+      const client = harness.forCaller('private-jobs');
+      const lunaEntry = (id: string) => ({
+        id,
+        request: {
+          model: luna,
+          input: `Synthetic OpenAI batch entry ${id}`,
+          maxOutputTokens: 1024,
+          outputSchemaJson: schema,
+          instructions: [{ text: 'Synthetic batch instructions' }],
+        },
+      });
+      harness.openaiBatch.running = 1;
+      const created = await client.createBatch({ entries: [lunaEntry('o-1'), lunaEntry('o-2')] });
+      expect(created).toMatchObject({ model: luna, done: false, entryCount: 2, results: [] });
+      const reservation = created.usage?.estimatedCostMicrousd ?? 0;
+      expect(reservation).toBeGreaterThan(2 * entryCost);
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/files', '/v1/batches']);
+
+      const trace = `requests/${created.name.slice('batches/'.length)}`;
+      expect(await harness.owner.getRequest({ name: trace })).toMatchObject({
+        app: 'private-jobs',
+        provider: 'openai',
+        state: 'running',
+        batch: true,
+        contentAvailable: false,
+        generation: { usage: { estimatedCostMicrousd: reservation } },
+      });
+
+      expect(await client.getBatch({ name: created.name })).toMatchObject({ done: false, entryCount: 2, results: [] });
+      const done = await client.getBatch({ name: created.name });
+      expect(done).toMatchObject({
+        done: true,
+        entryCount: 2,
+        usage: { available: true, inputTokens: 2000, outputTokens: 200, estimatedCostMicrousd: 2 * entryCost },
+      });
+      expect(done.results.map((r) => [r.id, r.generation?.model, r.generation?.output])).toEqual([
+        ['o-1', luna, '{"answer":"synthetic openai batch result"}'],
+        ['o-2', luna, '{"answer":"synthetic openai batch result"}'],
+      ]);
+      expect(await harness.owner.getRequest({ name: trace })).toMatchObject({
+        state: 'succeeded',
+        provider: 'openai',
+        reportedModel: 'gpt-6-luna',
+        generation: { usage: { estimatedCostMicrousd: 2 * entryCost } },
+      });
+
+      // Cancel before any entry ran settles OpenAI batch to cancelled with zero cost.
+      harness.openaiBatch.running = 1;
+      const toCancel = await client.createBatch({ entries: [lunaEntry('c-1'), lunaEntry('c-2')] });
+      expect(await client.cancelBatch({ name: toCancel.name })).toMatchObject({ done: false });
+      expect(harness.openaiBatch.cancelled).toEqual(['batch_openai_2']);
+      harness.openaiBatch.terminalStatus = 'cancelled';
+      const cancelled = await client.getBatch({ name: toCancel.name });
+      expect(cancelled).toMatchObject({ done: true, results: [], usage: { estimatedCostMicrousd: 0 } });
+      expect(
+        await harness.owner.getRequest({ name: `requests/${toCancel.name.slice('batches/'.length)}` }),
+      ).toMatchObject({
+        state: 'cancelled',
+        generation: { usage: { estimatedCostMicrousd: 0 }, error: { reason: 'MODEL_CANCELLED' } },
+      });
+
+      // OpenAI monthly spend stop refuses new OpenAI batches before touching OpenAI API.
+      const callsBefore = harness.calls.length;
+      const isolated = await startHarness();
+      try {
+        await seedCost(isolated, providerStop('openai', Date.now()) - 1, { model: luna, app: 'todofy' });
+        await expect(
+          isolated.forCaller('private-jobs').createBatch({ entries: [lunaEntry('s-1')] }),
+        ).rejects.toMatchObject({
+          status: {
+            status: 'RESOURCE_EXHAUSTED',
+            reason: 'MODEL_SPEND_LIMIT',
+            message: 'The Router monthly estimated OpenAI usage limit leaves no room for this batch.',
+          },
+        });
+        expect(isolated.calls).toHaveLength(0);
+      } finally {
+        await isolated.dispose();
+      }
+      expect(harness.calls.length).toBe(callsBefore);
+    } finally {
+      await harness.dispose();
+    }
+  }, 60000);
 });

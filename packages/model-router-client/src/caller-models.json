@@ -1,15 +1,22 @@
 {
   "private-app": {
-    "generate": ["openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.1-sol", "claude-haiku-5-5"],
+    "generate": [
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6-luna",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6.1-sol",
+      "claude-haiku-5-5"
+    ],
     "embed": []
   },
   "private-jobs": {
-    "generate": ["claude-haiku-5-5"],
+    "generate": ["openai/gpt-6-luna", "openai/gpt-6.1-terra", "claude-haiku-5-5"],
     "embed": ["@cf/baai/bge-m3"]
   },
   "mailsort": {
     "generate": [
       "gpt-6.1-sol",
+      "openai/gpt-6.2-sol",
       "openai/gpt-6.1-sol",
       "openai/gpt-6.1-terra",
       "openai/gpt-6-luna",
@@ -24,6 +31,7 @@
   "todofy": {
     "generate": [
       "gpt-6.1-sol",
+      "openai/gpt-6.2-sol",
       "openai/gpt-6.1-sol",
       "openai/gpt-6.1-terra",
       "openai/gpt-6-luna",

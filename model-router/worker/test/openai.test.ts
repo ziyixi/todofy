@@ -6,7 +6,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { describe, expect, it, vi } from 'vitest';
 import { modelCatalog, providerFor, routeFor } from '../src/catalog.ts';
-import { generateOpenAI } from '../src/providers/openai.ts';
+import { cancelOpenAIBatch, generateOpenAI, readOpenAIEntries, submitOpenAIEntries } from '../src/providers/openai.ts';
 import { openaiUsage } from '../src/providers/usage.ts';
 import { validateConfig } from '../src/schema.ts';
 import type { ProviderContext } from '../src/types.ts';
@@ -338,6 +338,7 @@ describe('Codex and API model identity', () => {
     expect(catalog.find((item) => item.id === 'gpt-6.2-sol')).toMatchObject({ provider: 'codex', configured: false });
     expect(catalog.filter((item) => item.provider === 'openai').map((item) => item.id)).toEqual([
       'openai/gpt-6-astra',
+      'openai/gpt-6.2-sol',
       model,
       'openai/gpt-6.1-terra',
       'openai/gpt-6-luna',
@@ -351,6 +352,7 @@ describe('Codex and API model identity', () => {
       ),
     ).toEqual({
       'openai/gpt-6-astra': [50, 75],
+      'openai/gpt-6.2-sol': [10, 15],
       [model]: [10, 15],
       'openai/gpt-6.1-terra': [5, 7.5],
       'openai/gpt-6-luna': [0.5, 0.75],
@@ -377,7 +379,8 @@ describe('Codex and API model identity', () => {
     expect(routeFor('gpt-6.1-sol').provider).toBe('codex');
     expect(routeFor('gpt-6.2-sol')).toMatchObject({ provider: 'codex', upstreamModel: 'gpt-6.2-sol' });
     expect(providerFor('gpt-6.2-sol')).toBe('codex');
-    expect(() => routeFor('openai/gpt-6.2-sol')).toThrow();
+    expect(routeFor('openai/gpt-6.2-sol')).toMatchObject({ provider: 'openai', upstreamModel: 'gpt-6.2-sol' });
+    expect(providerFor('openai/gpt-6.2-sol')).toBe('openai');
     expect(routeFor(model)).toMatchObject({ provider: 'openai', upstreamModel: 'gpt-6.1-sol' });
     expect(providerFor('gpt-6.1-sol')).toBe('codex');
     expect(providerFor(model)).toBe('openai');
@@ -397,6 +400,7 @@ describe('Codex and API model identity', () => {
 describe('OpenAI usage and Standard price estimates', () => {
   it.each([
     ['gpt-6-astra', 3395],
+    ['gpt-6.2-sol', 677],
     ['gpt-6.1-sol', 677],
     ['gpt-6.1-terra', 339],
     ['gpt-6-luna', 34],
@@ -406,6 +410,27 @@ describe('OpenAI usage and Standard price estimates', () => {
       outputTokens: 50,
       estimatedCostMicrousd: cost,
     });
+    expect(openaiUsage(usage(), reported, 'batch', undefined, true)).toMatchObject({
+      available: true,
+      outputTokens: 50,
+      estimatedCostMicrousd: Math.ceil(cost / 2),
+    });
+  });
+  it('defaults omitted cache_write_tokens to zero in OpenAI batch usage and prices at half rate', () => {
+    expect(
+      openaiUsage(
+        {
+          input_tokens: 1000,
+          output_tokens: 200,
+          total_tokens: 1200,
+          input_tokens_details: { cached_tokens: 0 },
+        },
+        'gpt-6-luna',
+        'auto',
+        { serviceTier: 'default', cacheWriteTtl: '30m' },
+        true,
+      ),
+    ).toMatchObject({ available: true, cacheWriteTokens: 0, estimatedCostMicrousd: 100 });
   });
   it('prices the full API request at the long-context rate', () => {
     expect(
@@ -439,5 +464,172 @@ describe('OpenAI usage and Standard price estimates', () => {
         'default',
       ),
     ).toMatchObject({ available: true, estimatedCostMicrousd: 0 });
+  });
+});
+
+describe('OpenAI Batch API adapter', () => {
+  const luna = 'openai/gpt-6-luna';
+  const lunaContext = (fetcher: typeof fetch = vi.fn()): ProviderContext => ({
+    ...context(fetcher),
+    route: routeFor(luna),
+  });
+
+  it('uploads JSONL input file and creates a 24h /v1/responses batch', async () => {
+    const schema = {
+      type: 'object',
+      properties: { answer: { type: 'string' } },
+      required: ['answer'],
+      additionalProperties: false,
+    };
+    const uploadedLines: string[] = [];
+    const batchBodies: Record<string, unknown>[] = [];
+    const urlOf = (input: RequestInfo | URL) =>
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (url === 'https://api.openai.com/v1/files') {
+        const form = init?.body as FormData;
+        expect(form.get('purpose')).toBe('batch');
+        const file = form.get('file') as File;
+        uploadedLines.push(...(await file.text()).split('\n'));
+        return Response.json({ id: 'file_synthetic_in' });
+      }
+      if (url === 'https://api.openai.com/v1/batches') {
+        if (typeof init?.body !== 'string') throw new Error('expected JSON body');
+        batchBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+        return Response.json({ id: 'batch_synthetic_1', status: 'validating' });
+      }
+      throw new Error(`unexpected url ${urlOf(url)}`);
+    });
+    const submitted = await submitOpenAIEntries(
+      [
+        {
+          id: 'e-1',
+          request: request({
+            model: luna,
+            instructions: [create(InstructionSchema, { text: 'Synthetic rules' })],
+            effort: 'none',
+            maxOutputTokens: 512,
+            outputSchemaJson: JSON.stringify(schema),
+          }),
+        },
+      ],
+      lunaContext(fetcher),
+    );
+    expect(submitted).toEqual({ batchId: 'batch_synthetic_1' });
+    expect(uploadedLines).toHaveLength(1);
+    expect(JSON.parse(uploadedLines[0] ?? '{}') as unknown).toEqual({
+      custom_id: 'e-1',
+      method: 'POST',
+      url: '/v1/responses',
+      body: {
+        model: 'gpt-6-luna',
+        input: 'Synthetic input',
+        store: false,
+        instructions: 'Synthetic rules',
+        reasoning: { effort: 'none' },
+        max_output_tokens: 512,
+        text: { format: { type: 'json_schema', name: 'router_output', strict: true, schema } },
+      },
+    });
+    expect(batchBodies).toEqual([
+      { input_file_id: 'file_synthetic_in', endpoint: '/v1/responses', completion_window: '24h' },
+    ]);
+  });
+
+  it('polls active states, reads output + error files at half price, and cancels', async () => {
+    const outputJsonl = [
+      JSON.stringify({
+        id: 'batch_req_1',
+        custom_id: 'e-1',
+        response: {
+          status_code: 200,
+          body: response({
+            model: 'gpt-6-luna',
+            service_tier: 'batch',
+            usage: {
+              input_tokens: 1000,
+              output_tokens: 100,
+              total_tokens: 1100,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+            },
+          }),
+        },
+        error: null,
+      }),
+    ].join('\n');
+    const errorJsonl = [
+      JSON.stringify({
+        id: 'batch_req_2',
+        custom_id: 'e-2',
+        response: {
+          status_code: 400,
+          body: { error: { code: 'invalid_json_schema', message: 'Synthetic private error' } },
+        },
+        error: null,
+      }),
+      JSON.stringify({
+        id: 'batch_req_3',
+        custom_id: 'e-3',
+        response: null,
+        error: { code: 'batch_expired', message: 'Expired' },
+      }),
+    ].join('\n');
+    let state = 'in_progress';
+    const cancelled: string[] = [];
+    const fetcher = vi.fn<typeof fetch>((url, init) => {
+      if (url === 'https://api.openai.com/v1/batches/batch_1' && init?.method === 'GET') {
+        return Promise.resolve(
+          Response.json({
+            id: 'batch_1',
+            status: state,
+            output_file_id: state === 'completed' ? 'file_out_1' : null,
+            error_file_id: state === 'completed' ? 'file_err_1' : null,
+          }),
+        );
+      }
+      if (url === 'https://api.openai.com/v1/files/file_out_1/content')
+        return Promise.resolve(new Response(outputJsonl));
+      if (url === 'https://api.openai.com/v1/files/file_err_1/content')
+        return Promise.resolve(new Response(errorJsonl));
+      if (url === 'https://api.openai.com/v1/batches/batch_1/cancel' && init?.method === 'POST') {
+        cancelled.push('batch_1');
+        return Promise.resolve(Response.json({ id: 'batch_1', status: 'cancelling' }));
+      }
+      const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      throw new Error(`unexpected ${String(init?.method)} ${target}`);
+    });
+
+    expect(await readOpenAIEntries(lunaContext(fetcher), 'batch_1')).toEqual({ running: true });
+    state = 'completed';
+    const done = await readOpenAIEntries(lunaContext(fetcher), 'batch_1');
+    if (!('results' in done)) throw new Error('expected results');
+    expect(done.status).toBe('completed');
+    expect(done.results).toHaveLength(3);
+    expect(done.results[0]).toMatchObject({
+      id: 'e-1',
+      result: {
+        output: '{"answer":"synthetic"}',
+        reportedModel: 'gpt-6-luna',
+        usage: { available: true, inputTokens: 1000, outputTokens: 100, estimatedCostMicrousd: 75 },
+      },
+    });
+    expect(done.results[1]).toMatchObject({
+      id: 'e-2',
+      result: {
+        usage: { available: true, estimatedCostMicrousd: 0 },
+        error: { reason: 'MODEL_INVALID_REQUEST' },
+      },
+    });
+    expect(JSON.stringify(done.results[1])).not.toContain('Synthetic private error');
+    expect(done.results[2]).toMatchObject({
+      id: 'e-3',
+      result: {
+        usage: { available: true, estimatedCostMicrousd: 0 },
+        error: { reason: 'MODEL_TIMEOUT' },
+      },
+    });
+
+    await cancelOpenAIBatch(lunaContext(fetcher), 'batch_1');
+    expect(cancelled).toEqual(['batch_1']);
   });
 });

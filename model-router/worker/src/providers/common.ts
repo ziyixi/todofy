@@ -1,6 +1,20 @@
-import type { ProviderContext } from '../types.ts';
+import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import type { ProviderContext, ProviderResult } from '../types.ts';
 import { secretFor } from '../catalog.ts';
 import { record } from './usage.ts';
+
+/** One standalone generation of a private caller's batch: the caller's ID for it (custom_id) and its request. */
+export interface BatchEntry {
+  id: string;
+  request: GenerateRequest;
+}
+/** An ended entry of a private caller's batch: its ID and its result. */
+export interface BatchEntryResult {
+  id: string;
+  result: ProviderResult;
+}
+/** A provider error carried by a failed batch control call or batch entry. */
+export type BatchCallError = NonNullable<ProviderResult['error']>;
 
 export function apiKey(context: ProviderContext, provider: 'OPENAI' | 'ANTHROPIC' | 'GEMINI'): string | null {
   const providers = { OPENAI: 'openai', ANTHROPIC: 'anthropic', GEMINI: 'gemini' } as const;
@@ -143,8 +157,8 @@ export function deadlineSignal(context: ProviderContext, capMs = 840_000): { sig
   };
 }
 
-/** Cap responses before JSON parsing; provider error bodies are never retained or logged. */
-export async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): Promise<unknown> {
+/** Cap responses before decoding; provider error bodies are never retained or logged. */
+export async function readText(response: Response, maxBytes = 4 * 1024 * 1024): Promise<string> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
   if (reader === undefined) throw new Error('provider_empty_response');
   const chunks: Uint8Array[] = [];
@@ -167,5 +181,10 @@ export async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): 
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  return new TextDecoder().decode(bytes);
+}
+
+/** Cap responses before JSON parsing; provider error bodies are never retained or logged. */
+export async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): Promise<unknown> {
+  return JSON.parse(await readText(response, maxBytes)) as unknown;
 }

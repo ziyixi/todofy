@@ -99,19 +99,43 @@ export async function startHarness({
   // none is queued), and a batch's results stay the same on every later read; a check answers in progress while
   // claudeBatch.running is above zero, counting it down.
   const claudeBatch = { results: [] as Record<string, unknown>[], running: 0, created: 0, cancelled: [] as string[] };
+  const openaiBatch = {
+    outputLines: [] as Record<string, unknown>[],
+    errorLines: [] as Record<string, unknown>[],
+    running: 0,
+    created: 0,
+    files: 0,
+    cancelled: [] as string[],
+    terminalStatus: '' as '' | 'completed' | 'cancelled' | 'expired' | 'failed',
+  };
+  const openaiFiles = new Map<string, string>();
+  const openaiBatchInputs = new Map<string, { id: string; model: string }[]>();
+  const openaiBatchResolved = new Map<
+    string,
+    { status: string; outputFileId: string | null; errorFileId: string | null }
+  >();
   const batchRequests = new Map<string, { id: string; model: string }[]>();
   const batchResults = new Map<string, string>();
   const conversations = new Map<string, string>();
   let generationFailureReason = '';
   let geminiDelayMs = 0;
   let executorDelayMs = 0;
-  /** Parses a synthetic upstream request's JSON object body and records the call. */
+  /** Parses a synthetic upstream request's JSON object body (or records multipart upload metadata) and records the call. */
   async function recordCall(request: Request, url: URL): Promise<Record<string, unknown>> {
-    const text = request.method === 'POST' ? await request.text() : '';
-    const body: unknown = text ? JSON.parse(text) : {};
-    if (body === null || typeof body !== 'object' || Array.isArray(body))
-      throw new Error('Synthetic body is not an object');
-    const data = body as Record<string, unknown>;
+    const contentType = request.headers.get('content-type') ?? '';
+    let data: Record<string, unknown> = {};
+    if (request.method === 'POST' && contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      const file = form.get('file');
+      const content = typeof file === 'string' ? file : file instanceof Blob ? await file.text() : '';
+      data = { purpose: form.get('purpose'), content };
+    } else if (request.method === 'POST') {
+      const text = await request.text();
+      const body: unknown = text ? JSON.parse(text) : {};
+      if (body === null || typeof body !== 'object' || Array.isArray(body))
+        throw new Error('Synthetic body is not an object');
+      data = body as Record<string, unknown>;
+    }
     calls.push({
       path: url.pathname,
       body: data,
@@ -121,10 +145,132 @@ export async function startHarness({
     });
     return data;
   }
+  function defaultOpenAIBatchLines(batchId: string): string {
+    return (openaiBatchInputs.get(batchId) ?? [])
+      .map((entry) =>
+        JSON.stringify({
+          id: `batch_req_${entry.id}`,
+          custom_id: entry.id,
+          response: {
+            status_code: 200,
+            body: {
+              model: entry.model,
+              status: 'completed',
+              service_tier: 'batch',
+              output: [
+                {
+                  type: 'message',
+                  role: 'assistant',
+                  content: [{ type: 'output_text', text: '{"answer":"synthetic openai batch result"}' }],
+                },
+              ],
+              usage: {
+                input_tokens: 1000,
+                output_tokens: 100,
+                total_tokens: 1100,
+                input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              },
+            },
+          },
+          error: null,
+        }),
+      )
+      .join('\n');
+  }
+  function resolveOpenAIBatch(batchId: string): {
+    status: string;
+    outputFileId: string | null;
+    errorFileId: string | null;
+  } {
+    const existing = openaiBatchResolved.get(batchId);
+    if (existing) return existing;
+    const status = openaiBatch.terminalStatus || 'completed';
+    openaiBatch.terminalStatus = '';
+    const storeFile = (prefix: string, content: string) => {
+      const id = `${prefix}_${String(++openaiBatch.files)}`;
+      openaiFiles.set(id, content);
+      return id;
+    };
+    const hasCustom = openaiBatch.outputLines.length > 0 || openaiBatch.errorLines.length > 0;
+    const outputFileId =
+      openaiBatch.outputLines.length > 0
+        ? storeFile(
+            'file_out',
+            openaiBatch.outputLines
+              .splice(0)
+              .map((line) => JSON.stringify(line))
+              .join('\n'),
+          )
+        : !hasCustom && status === 'completed'
+          ? storeFile('file_out', defaultOpenAIBatchLines(batchId))
+          : null;
+    const errorFileId =
+      openaiBatch.errorLines.length > 0
+        ? storeFile(
+            'file_err',
+            openaiBatch.errorLines
+              .splice(0)
+              .map((line) => JSON.stringify(line))
+              .join('\n'),
+          )
+        : null;
+    const resolved = { status, outputFileId, errorFileId };
+    openaiBatchResolved.set(batchId, resolved);
+    return resolved;
+  }
+  function openaiBatches(url: URL, request: Request, data: Record<string, unknown>): Response | null {
+    if (request.headers.get('authorization') !== 'Bearer synthetic-openai-key')
+      return Response.json({ error: { code: 'invalid_api_key' } }, { status: 401 });
+    if (url.pathname === '/v1/files' && request.method === 'POST') {
+      const id = `file_in_${String(++openaiBatch.files)}`;
+      openaiFiles.set(id, typeof data.content === 'string' ? data.content : '');
+      return Response.json({ id, purpose: data.purpose });
+    }
+    const [, fileId] = /^\/v1\/files\/([^/]+)\/content$/.exec(url.pathname) ?? [];
+    if (fileId && request.method === 'GET') {
+      const content = openaiFiles.get(fileId);
+      return content === undefined
+        ? Response.json({ error: { code: 'not_found' } }, { status: 404 })
+        : new Response(content, { headers: { 'content-type': 'application/jsonl' } });
+    }
+    const [, batchId, action] = /^\/v1\/batches(?:\/([^/]+))?(?:\/(cancel))?$/.exec(url.pathname) ?? [];
+    if (url.pathname === '/v1/batches' && request.method === 'POST') {
+      const created = `batch_openai_${String(++openaiBatch.created)}`;
+      const inputId = typeof data.input_file_id === 'string' ? data.input_file_id : '';
+      const input = openaiFiles.get(inputId) ?? '';
+      const parsed = input
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { custom_id: string; body: { model: string } })
+        .map((item) => ({ id: item.custom_id, model: item.body.model }));
+      openaiBatchInputs.set(created, parsed);
+      return Response.json({ id: created, status: 'validating', output_file_id: null, error_file_id: null });
+    }
+    if (batchId && action === 'cancel' && request.method === 'POST') {
+      openaiBatch.cancelled.push(batchId);
+      return Response.json({ id: batchId, status: 'cancelling', output_file_id: null, error_file_id: null });
+    }
+    if (batchId && request.method === 'GET') {
+      if (openaiBatch.running > 0) {
+        openaiBatch.running -= 1;
+        return Response.json({ id: batchId, status: 'in_progress', output_file_id: null, error_file_id: null });
+      }
+      const resolved = resolveOpenAIBatch(batchId);
+      return Response.json({
+        id: batchId,
+        status: resolved.status,
+        output_file_id: resolved.outputFileId,
+        error_file_id: resolved.errorFileId,
+      });
+    }
+    return null;
+  }
   function openai(url: URL, request: Request, data: Record<string, unknown>): Response {
+    const batch = openaiBatches(url, request, data);
+    if (batch !== null) return batch;
     if (
       url.pathname !== '/v1/responses' ||
-      !['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].includes(String(data.model))
+      !['gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].includes(String(data.model))
     )
       return Response.json({ error: { code: 'model_not_found' } }, { status: 404 });
     if (
@@ -502,6 +648,7 @@ export async function startHarness({
     openaiReplies,
     claudeReplies,
     claudeBatch,
+    openaiBatch,
     failNextGeneration(reason: string) {
       generationFailureReason = reason;
     },

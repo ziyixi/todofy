@@ -1,6 +1,7 @@
 /**
- * A private caller's Message Batches: the entries checked like Generate requests, the batch's reservation against the
- * monthly limits, its submission and registration, and the first read after it ended settling its request row.
+ * A private caller's provider batches (Anthropic Message Batches and OpenAI Batch API): the entries checked like
+ * Generate requests, the batch's reservation against the monthly limits, its submission and registration, and the first
+ * read after it ended settling its request row.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import {
@@ -18,13 +19,14 @@ import { RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/cons
 import { DAY, CONTENT_DAYS, timestamp, type BatchRow, type Store } from './store.ts';
 import { validateConfig, providerOutputSchema } from './schema.ts';
 import { providerFor, routeFor, type CatalogRoute } from './catalog.ts';
+import type { BatchEntry, BatchEntryResult } from './providers/common.ts';
+import { cancelClaudeBatch, readClaudeEntries, submitClaudeEntries } from './providers/claude.ts';
 import {
-  cancelClaudeBatch,
-  readClaudeEntries,
-  submitClaudeEntries,
-  type ClaudeBatchEntry,
-  type ClaudeEntryResult,
-} from './providers/claude.ts';
+  cancelOpenAIBatch,
+  readOpenAIEntries,
+  submitOpenAIEntries,
+  type OpenAIBatchTerminalStatus,
+} from './providers/openai.ts';
 import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
@@ -42,10 +44,21 @@ import type { Env, ProviderContext, ProviderResult } from './types.ts';
 export const BATCH_CALL_MS = 120_000;
 /** A private batch's most entries: all their results fit one answer, each output capped at 16,000 tokens. */
 const MAX_BATCH_ENTRIES = 100;
-/** The provider's custom_id (https://platform.claude.com/docs/en/build-with-claude/batch-processing). */
+/** Custom entry ID accepted by both Anthropic Message Batches and OpenAI Batch API. */
 const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Tokens reserved per entry beyond its text's estimate: message framing and the output format's own instructions. */
 const BATCH_ENTRY_OVERHEAD_TOKENS = 500;
+
+type BatchProvider = 'anthropic' | 'openai';
+type ProviderBatchRead =
+  | { running: true }
+  | { results: BatchEntryResult[]; status?: OpenAIBatchTerminalStatus }
+  | { error: NonNullable<ProviderResult['error']> };
+
+function batchProvider(route: CatalogRoute): BatchProvider {
+  if (route.provider === 'anthropic' || route.provider === 'openai') return route.provider;
+  invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use Claude or OpenAI API models.');
+}
 
 /** One provider call of a private batch (submit, read or cancel), bounded like a batch context's. */
 export function batchCallContext(
@@ -76,18 +89,19 @@ function batchCallRefused(error: NonNullable<ProviderResult['error']>): RpcError
 
 /**
  * A private batch's entries, each checked as the caller's Generate request (validateStandaloneGenerate, validateConfig)
- * with a unique ID, the batch's one Claude model, no deadline of its own and an object-root output schema; and the
- * batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from its text's token estimate.
+ * with a unique ID, the batch's one Claude or OpenAI API model, no deadline of its own and an object-root output
+ * schema; and the batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from its text's
+ * token estimate.
  */
 function batchEntries(
   req: CreateBatchRequest,
   app: string,
-): { model: string; route: CatalogRoute; reservation: number; entries: ClaudeBatchEntry[] } {
+): { model: string; route: CatalogRoute; provider: BatchProvider; reservation: number; entries: BatchEntry[] } {
   if (req.entries.length < 1 || req.entries.length > MAX_BATCH_ENTRIES)
     invalid('INVALID_BATCH', `A batch has between 1 and ${String(MAX_BATCH_ENTRIES)} entries.`);
   const model = req.entries[0]?.request?.model ?? '';
   const ids = new Set<string>();
-  const entries: ClaudeBatchEntry[] = [];
+  const entries: BatchEntry[] = [];
   let reservation = 0;
   for (const entry of req.entries) {
     const request = entry.request;
@@ -99,7 +113,7 @@ function batchEntries(
     validateConfig(request);
     if (request.model !== model) invalid('INVALID_BATCH', 'Every entry of a batch uses the same model.');
     if (request.timeoutMs) invalid('INVALID_PARAMETER', 'A batch entry has no deadline of its own.');
-    if (routeFor(model).provider !== 'anthropic') invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use Claude models.');
+    batchProvider(routeFor(model));
     if (providerOutputSchema(request.outputSchemaJson) !== request.outputSchemaJson)
       invalid('INVALID_SCHEMA', "A batch entry's output schema has an object root.");
     const text = [request.input, request.outputSchemaJson, ...request.instructions.map((block) => block.text)].join(
@@ -110,11 +124,12 @@ function batchEntries(
       estimateTokens(text) + BATCH_ENTRY_OVERHEAD_TOKENS,
       request.maxOutputTokens,
     );
-    if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude models.');
+    if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude or OpenAI API models.');
     reservation += most;
     entries.push({ id: entry.id, request });
   }
-  return { model, route: routeFor(model), reservation, entries };
+  const route = routeFor(model);
+  return { model, route, provider: batchProvider(route), reservation, entries };
 }
 
 /**
@@ -129,51 +144,72 @@ export async function createBatch(
   store: Store,
   hooks: SpendHooks,
 ): Promise<Batch> {
-  const { model, route, reservation, entries } = batchEntries(req, app);
+  const { model, route, provider, reservation, entries } = batchEntries(req, app);
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
+  const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
   // The reservation is checked and recorded as one step, so two batches cannot both fit the same room; a reserved call
   // takes no in-flight slot, so its count is released at once.
   const { value: batch, release } = await hooks.admitting(async () => {
-    const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
-    if (monthCost + reservation >= spendLimitMicrousd('anthropic', started))
+    const monthCost = await hooks.readMonthCost(provider, started, monthSuffix);
+    if (monthCost + reservation >= spendLimitMicrousd(provider, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
-        'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+        `The Router monthly estimated ${providerLabel} usage limit leaves no room for this batch.`,
       );
     await checkCaller(hooks, {
       app,
-      provider: 'anthropic',
+      provider,
       accountMonthCost: monthCost,
       started,
       monthSuffix,
       reservation,
     });
-    return submitAndRegister({ entries, app, env, store, hooks, model, route, reservation, started, monthSuffix });
+    return submitAndRegister({
+      entries,
+      app,
+      env,
+      store,
+      hooks,
+      model,
+      route,
+      provider,
+      reservation,
+      started,
+      monthSuffix,
+    });
   });
   release();
   return batch;
 }
 
-/** A private batch admitted under the limits: its entries, caller, model, reservation and month. */
+/** A private batch admitted under the limits: its entries, caller, model, provider, reservation and month. */
 interface AdmittedBatch {
-  entries: ClaudeBatchEntry[];
+  entries: BatchEntry[];
   app: string;
   env: Env;
   store: Store;
   hooks: SpendHooks;
   model: string;
   route: CatalogRoute;
+  provider: BatchProvider;
   reservation: number;
   started: number;
   monthSuffix: string;
 }
 
+async function cancelProviderBatch(context: ProviderContext, provider: BatchProvider, batchId: string): Promise<void> {
+  if (provider === 'openai') await cancelOpenAIBatch(context, batchId);
+  else await cancelClaudeBatch(context, batchId);
+}
+
 /** Submits an admitted batch as one provider batch, registers its running row and records its reservation. */
 async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
-  const { entries, app, env, store, hooks, model, route, reservation, started, monthSuffix } = admitted;
-  const submitted = await submitClaudeEntries(entries, batchCallContext(env, app, route));
+  const { entries, app, env, store, hooks, model, route, provider, reservation, started, monthSuffix } = admitted;
+  const ctx = batchCallContext(env, app, route);
+  const submitted =
+    provider === 'openai' ? await submitOpenAIEntries(entries, ctx) : await submitClaudeEntries(entries, ctx);
   if ('error' in submitted) throw batchCallRefused(submitted.error);
   const id = crypto.randomUUID();
   const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
@@ -190,10 +226,10 @@ async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
     await store.startBatch(trace, submitted.batchId, entries.length);
   } catch {
     // A batch nobody can collect would only cost: stop it.
-    await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
+    await cancelProviderBatch(batchCallContext(env, app, route), provider, submitted.batchId);
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
   }
-  await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
+  await hooks.recordMonthCost(provider, monthSuffix, reservation, true);
   return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: entries.length, usage });
 }
 
@@ -211,10 +247,10 @@ export async function ownBatch(name: string, app: string, store: Store): Promise
 }
 
 /** An entry's result as Generate answers it, under the batch's request record, without the output format check. */
-function entryGeneration(trace: string, route: CatalogRoute, result: ProviderResult): Generation {
+function entryGeneration(trace: string, model: string, route: CatalogRoute, result: ProviderResult): Generation {
   return create(GenerationSchema, {
     name: trace,
-    model: result.reportedModel || route.upstreamModel,
+    model: route.provider === 'openai' ? model : result.reportedModel || route.upstreamModel,
     output: result.error ? '' : result.output,
     usage: create(UsageSchema, result.usage),
     observations: create(ObservationsSchema, result.observations),
@@ -222,29 +258,38 @@ function entryGeneration(trace: string, route: CatalogRoute, result: ProviderRes
   });
 }
 
+function missingEntryError(status?: OpenAIBatchTerminalStatus): { code: Code; reason: string } {
+  if (status === 'cancelled') return { code: Code.CANCELLED, reason: 'MODEL_CANCELLED' };
+  if (status === 'expired') return { code: Code.DEADLINE_EXCEEDED, reason: 'MODEL_TIMEOUT' };
+  if (status === 'failed') return { code: Code.INVALID_ARGUMENT, reason: 'MODEL_INVALID_REQUEST' };
+  return { code: Code.INTERNAL, reason: 'MODEL_INVALID_ANSWER' };
+}
+
+interface SettledBatchInput {
+  id: string;
+  app: string;
+  row: BatchRow;
+  results: BatchEntryResult[];
+  usage: ReturnType<typeof zeroUsage>;
+  terminalStatus?: OpenAIBatchTerminalStatus | undefined;
+}
+
 /**
  * A settled batch's request record: succeeded when every entry did, else failed (cancelled when no entry ran) with the
  * first failure's reason. Its usage is the entries' sum; one entry without a known cost leaves the reserved estimate.
  */
-function settledBatch(
-  id: string,
-  app: string,
-  row: BatchRow,
-  results: ClaudeEntryResult[],
-  usage: ReturnType<typeof zeroUsage>,
-) {
+function settledBatch({ id, app, row, results, usage, terminalStatus }: SettledBatchInput) {
   const failures = results.filter(({ result }) => result.error);
   const missing = Math.max(0, row.entryCount - results.length);
   const failed = failures.length + missing;
+  const fallback = missingEntryError(terminalStatus);
   const first = failures[0]?.result.error;
-  const state =
-    failed === 0
-      ? 'succeeded'
-      : failures.length === results.length &&
-          failures.every(({ result }) => result.error?.code === Code.CANCELLED) &&
-          missing === 0
-        ? 'cancelled'
-        : 'failed';
+  const allCancelled =
+    failed > 0 &&
+    failures.length === results.length &&
+    failures.every(({ result }) => result.error?.code === Code.CANCELLED) &&
+    (missing === 0 || terminalStatus === 'cancelled');
+  const state = failed === 0 ? 'succeeded' : allCancelled ? 'cancelled' : 'failed';
   const completed = Date.now();
   return create(RequestRecordSchema, {
     generation: {
@@ -254,8 +299,8 @@ function settledBatch(
       ...(failed
         ? {
             error: create(ModelErrorSchema, {
-              code: first?.code ?? Code.INTERNAL,
-              reason: first?.reason ?? 'MODEL_INVALID_ANSWER',
+              code: first?.code ?? fallback.code,
+              reason: first?.reason ?? fallback.reason,
               message: `${String(failed)} of ${String(row.entryCount)} batch entries failed.`,
             }),
           }
@@ -282,7 +327,12 @@ function settledBatch(
 export async function readBatch(name: string, app: string, env: Env, store: Store, hooks: SpendHooks): Promise<Batch> {
   const { id, row } = await ownBatch(name, app, store);
   const route = routeFor(row.model);
-  const read = await readClaudeEntries(batchCallContext(env, app, route), row.providerBatch);
+  const provider = batchProvider(route);
+  const ctx = batchCallContext(env, app, route);
+  const read: ProviderBatchRead =
+    provider === 'openai'
+      ? await readOpenAIEntries(ctx, row.providerBatch)
+      : await readClaudeEntries(ctx, row.providerBatch);
   if ('error' in read) throw batchCallRefused(read.error);
   const batch = { name, model: row.model, entryCount: row.entryCount };
   if ('running' in read)
@@ -296,13 +346,16 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
     total.estimatedCostMicrousd === undefined
       ? { ...total, available: false, estimatedCostMicrousd: row.costMicrousd }
       : total;
+  const terminalStatus = read.status;
   if (row.state === 'running' || row.state === 'interrupted') {
-    const settled = await store.settleBatch(settledBatch(id, app, row, read.results, usage)).catch(() => false);
+    const settled = await store
+      .settleBatch(settledBatch({ id, app, row, results: read.results, usage, terminalStatus }))
+      .catch(() => false);
     // A failed write leaves the reservation recorded: the next read settles it.
     if (settled) {
       const month = new Date(row.startedMs).toISOString().slice(0, 7);
       const final = usage.estimatedCostMicrousd ?? 0;
-      hooks.adjustMonthCost?.('anthropic', month, final - row.costMicrousd);
+      hooks.adjustMonthCost?.(provider, month, final - row.costMicrousd);
       // The batch premise: until now the row held the reservation, so a larger final estimate breaks it.
       if (final > row.costMicrousd)
         await store
@@ -314,8 +367,25 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
     ...batch,
     done: true,
     results: read.results.map(({ id: entry, result }) =>
-      create(BatchResultSchema, { id: entry, generation: entryGeneration(`requests/${id}`, route, result) }),
+      create(BatchResultSchema, {
+        id: entry,
+        generation: entryGeneration(`requests/${id}`, row.model, route, result),
+      }),
     ),
     usage: create(UsageSchema, usage),
   });
+}
+
+/** CancelBatch: asks the batch's provider to cancel it, then reads and returns its latest state. */
+export async function cancelBatch(
+  name: string,
+  app: string,
+  env: Env,
+  store: Store,
+  hooks: SpendHooks,
+): Promise<Batch> {
+  const { row } = await ownBatch(name, app, store);
+  const route = routeFor(row.model);
+  await cancelProviderBatch(batchCallContext(env, app, route), batchProvider(route), row.providerBatch);
+  return readBatch(name, app, env, store, hooks);
 }

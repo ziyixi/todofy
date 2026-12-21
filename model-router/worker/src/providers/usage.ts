@@ -194,11 +194,12 @@ type OpenAIBilling = { serviceTier: 'default'; cacheWriteTtl: '30m' };
 function openaiTokens(
   usage: Record<string, unknown>,
   details: Record<string, unknown> | null,
+  batch: boolean,
 ): { result: TokenUsage; writes: number | null } {
   const input = tokenCount(usage['input_tokens']);
   const output = tokenCount(usage['output_tokens']);
   const cached = tokenCount(details?.['cached_tokens']);
-  const writes = tokenCount(details?.['cache_write_tokens']);
+  const writes = tokenCount(batch ? (details?.['cache_write_tokens'] ?? 0) : details?.['cache_write_tokens']);
   const total = tokenCount(usage['total_tokens']);
   const reasoning = tokenCount(record(usage['output_tokens_details'])?.['reasoning_tokens'] ?? 0);
   const result: TokenUsage = {
@@ -245,20 +246,23 @@ function openaiCacheCreation(
     : undefined;
 }
 
-/** Responses totals already include cached input, cache writes and output reasoning. */
+/** Responses totals already include cached input, cache writes and output reasoning; batch pays half token prices. */
 export function openaiUsage(
   value: unknown,
   reportedModel: string,
   serviceTier: unknown,
   requestedBilling?: OpenAIBilling,
+  batch = false,
 ): TokenUsage {
   const usage = record(value);
   if (usage === null) return unknownUsage();
   const details = record(usage['input_tokens_details']);
-  const { result, writes } = openaiTokens(usage, details);
+  const { result, writes } = openaiTokens(usage, details, batch);
   const cacheCreation = openaiCacheCreation(details, writes, requestedBilling);
   // Missing billing metadata can use this call's known defaults; explicit provider values take precedence.
   const tier = serviceTier ?? requestedBilling?.serviceTier;
-  const cost = tier === 'default' ? estimateCostMicrousd(`openai/${reportedModel}`, result, cacheCreation) : undefined;
+  const standardTier = tier === 'default' || (batch && (tier === 'auto' || tier === 'batch'));
+  const rawCost = standardTier ? estimateCostMicrousd(`openai/${reportedModel}`, result, cacheCreation) : undefined;
+  const cost = rawCost === undefined ? undefined : batch ? Math.ceil(rawCost / 2) : rawCost;
   return cost === undefined ? result : { ...result, estimatedCostMicrousd: cost };
 }

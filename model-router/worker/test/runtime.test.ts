@@ -55,9 +55,13 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
 
   it('catalog lists actual models/providers and rejects unused request options', async () => {
     const models = (await harness.models.listModels({})).models;
-    expect(models).toHaveLength(12);
+    expect(models).toHaveLength(13);
     expect(models.find((model) => model.id === sol)).toMatchObject({ provider: 'codex', kind: 'text' });
     expect(models.find((model) => model.id === 'gpt-6.2-sol')).toMatchObject({ provider: 'codex', kind: 'text' });
+    expect(models.find((model) => model.id === 'openai/gpt-6.2-sol')).toMatchObject({
+      provider: 'openai',
+      kind: 'text',
+    });
     expect(models.some((model) => /gemini-(email|report)/.test(model.id))).toBe(false);
     for (const body of [
       { model: gemini, input: 'Synthetic', temperature: 0.4 },
@@ -129,6 +133,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const client = harness.forCaller(app);
     const models = (await client.listModels({})).models;
     expect(models.map((model) => model.id)).toEqual([
+      'openai/gpt-6.2-sol',
       api,
       'openai/gpt-6.1-terra',
       'openai/gpt-6-luna',
@@ -139,7 +144,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       reservationInputMicrousdPerToken: 10,
       reservationOutputMicrousdPerToken: 15,
     });
-    expect(models[3]).toMatchObject({
+    expect(models[4]).toMatchObject({
       provider: 'anthropic',
       reservationInputMicrousdPerToken: 1,
       reservationOutputMicrousdPerToken: 2.5,

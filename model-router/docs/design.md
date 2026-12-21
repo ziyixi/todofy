@@ -38,13 +38,13 @@ Todofy 自己维护邮件与日报的 Gemini fallback 顺序。Gemini 3.7 已自
 ## OpenAI API
 
 Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用非流式 Responses API，使用 `store: false`。
-当前目录提供 Astra、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
-私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1 与 Claude Haiku 5.5，并读取目录公布的预留费率。
-第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：只能用 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
+当前目录提供 Astra、Sol 6.2、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
+私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1、Sol 6.2 与 Claude Haiku 5.5，并读取目录公布的预留费率。
+第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：可用 OpenAI Luna/Terra 或 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
 不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd`（$80）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+估价到 `yield_anthropic_usd`（基础 $8，2026-12 月 $95）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
 把余量留给其他应用。
-两个私有调用方都可以把 Claude 生成攒成私有批处理（见下文），按半价记账。
+两个私有调用方都可以把 Claude 或 OpenAI API 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
 历史 Codex 记录只在读取时纠正 provider 显示，原记录及正文不改写。
 
@@ -62,7 +62,7 @@ OpenAI API 共享一枚 Router secret。
 
 owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budget.json`，改额度只改这一处：
 
-- `providers`：每家供应商的月度停止线（Anthropic $95、OpenAI $10、Gemini $5）。当前 UTC 月该供应商已记录的估价
+- `providers`：每家供应商的月度停止线（基础 OpenAI $100、Anthropic $10、Gemini $5；2026-12 月 Anthropic $115、OpenAI $60）。当前 UTC 月该供应商已记录的估价
   到线即停接新调用，答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
 - `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
   `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
@@ -129,17 +129,17 @@ turn 状态放在 DO storage（`batch-turn:<context>`）与私有 R2（`<context
 
 ## 私有批处理
 
-两个私有调用方可以把彼此独立的 Claude 生成攒成一个供应商 batch（Message Batches，token 半价），走同一条无状态
+两个私有调用方可以把彼此独立的 Claude 或 OpenAI API 生成攒成一个供应商 batch（Anthropic Message Batches 或 OpenAI Batch API `/v1/files` + `/v1/batches`，token 半价），走同一条无状态
 路由：不经 Durable Object，不存正文。`CreateBatch` 一次最多 100 条，每条是调用方自己的 `Generate` 请求加一个批内
 唯一的 ID（1 到 64 个字母、数字、`_` 或 `-`），规则与私有单次调用相同（模型白名单、输出上限 128 到 16000、没有
-context 和 fallback）；另外全批用同一个 Claude 模型，条目不带自己的截止时间，输出 Schema 的根必须是 object。
+context 和 fallback）；另外全批用同一个 Claude 或 OpenAI API 模型，条目不带自己的截止时间，输出 Schema 的根必须是 object。
 Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBatch` 轮询，供应商结束后得到每条的结果（顺序随
-供应商，按 ID 对应），在供应商保留结果的 29 天内可以重复读取。`CancelBatch` 请供应商停止，已经完成的条目保留
+供应商，按 ID 对应），在供应商保留结果的期限内可以重复读取。`CancelBatch` 请供应商停止，已经完成的条目保留
 结果和费用。Router 不保留请求，所以读取时不按 Schema 校验输出，由调用方自己校验。未知的或别的调用方的批次答
 `BATCH_NOT_FOUND`（NOT_FOUND），调用方应重新提交这些条目。
 
 提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本月
-已记录的估价必须放得进 Anthropic 停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的月度上限与让路线；
+已记录的估价必须放得进对应供应商停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的月度上限与让路线；
 检查和登记预留对同一调用方串行。预留记在
 批次的请求记录上（running），所以之后的调用都把它算进本月。供应商结束后的第一次读取把记录结算为实际用量：全部
 成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的月度估价按差额
