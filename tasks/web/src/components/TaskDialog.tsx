@@ -257,6 +257,8 @@ function useTaskDialog(props: TaskDialogProps) {
   const planning = useTaskPlanning(task, kept?.planning);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // A child was added, finished, moved or deleted here, so the opened task's child count is out of date.
+  const [childrenChanged, setChildrenChanged] = useState(false);
   const work = { busy, setBusy, setError };
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
@@ -307,6 +309,8 @@ function useTaskDialog(props: TaskDialogProps) {
     paste,
     finish,
     remove,
+    childrenChanged,
+    setChildrenChanged,
   };
 }
 
@@ -352,7 +356,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
 
 /** A saved task's children (a Step has none) and its dependencies. */
 function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogState; props: TaskDialogProps }) {
-  const { isStep, busy, setBusy, setError, setCurrentTask } = dialog;
+  const { isStep, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
   const { catalog, onChildAdded, onOpen, onDelete, onComplete } = props;
   return (
     <>
@@ -363,7 +367,10 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
           busy={busy}
           onBusy={setBusy}
           onError={setError}
-          onChanged={onChildAdded}
+          onChanged={() => {
+            setChildrenChanged(true);
+            onChildAdded();
+          }}
           onOpen={onOpen}
           onDelete={onDelete}
           onComplete={onComplete}
@@ -498,12 +505,19 @@ function PasteConfirm({
   );
 }
 
+/** What goes with the task when it is deleted, which Undo would not all bring back, or more than its name says. */
+function deletedWith(branch: boolean, changed: boolean) {
+  if (branch) return ' and its subtasks will be deleted.';
+  return changed ? ' will be deleted, with the changes you have not saved.' : ' will be deleted.';
+}
+
 /**
  * Asks before deleting, as a row's Delete and the Mac do: the small confirm card with the question, the task in its
  * body, then Cancel and Delete; the buttons carry the confirmation's keys.
  */
 function DeleteConfirm({
   title,
+  loss,
   isStep,
   busy,
   error,
@@ -513,6 +527,7 @@ function DeleteConfirm({
   onRemove,
 }: {
   title: string;
+  loss: string;
   isStep: boolean;
   busy: boolean;
   error: string;
@@ -532,7 +547,7 @@ function DeleteConfirm({
       onKeep={onKeep}
       onRemove={onRemove}
     >
-      “{title}”{isStep ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+      “{title}”{loss}
     </ConfirmCard>
   );
 }
@@ -559,6 +574,12 @@ export function TaskDialog(host: TaskDialogProps) {
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(confirmDelete, busy, () =>
     setConfirmDelete(false),
   );
+  const branch = dialog.childrenChanged || Boolean(displayTask?.childCount);
+  /** Asks first when children or unsaved changes would go too; anything else the notice's Undo brings back. */
+  function askDelete() {
+    if (branch || dialog.changed) setConfirmDelete(true);
+    else void dialog.remove();
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     void dialog.saveAndClose();
@@ -584,7 +605,7 @@ export function TaskDialog(host: TaskDialogProps) {
             isStep={isStep}
             onDuplicate={props.onDuplicate && (() => props.onDuplicate?.(displayTask))}
             onCopyLink={props.onCopyLink && (() => props.onCopyLink?.(displayTask))}
-            onDelete={() => setConfirmDelete(true)}
+            onDelete={askDelete}
           />
         )
       }
@@ -597,7 +618,7 @@ export function TaskDialog(host: TaskDialogProps) {
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Ctrl or Cmd+Enter in any of the form's fields submits it; the fields stay the interactive elements. */}
       <form onSubmit={submit} onKeyDown={submitOnModEnter}>
         <DialogFields dialog={dialog} props={props} />
-        <DialogFooter dialog={dialog} creating={!task} onAskDelete={() => setConfirmDelete(true)} onClose={onClose} />
+        <DialogFooter dialog={dialog} creating={!task} onAskDelete={askDelete} onClose={onClose} />
       </form>
       {paste.pasted && (
         <PasteConfirm
@@ -610,6 +631,7 @@ export function TaskDialog(host: TaskDialogProps) {
       {confirmDelete && displayTask && (
         <DeleteConfirm
           title={displayTask.title}
+          loss={deletedWith(branch, dialog.changed)}
           isStep={isStep}
           busy={busy}
           error={error}

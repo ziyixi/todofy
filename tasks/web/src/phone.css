@@ -181,6 +181,9 @@
     width: 40px;
     height: 40px;
   }
+  .task-group-header .text-button {
+    min-height: 40px;
+  }
   .notice {
     bottom: calc(var(--phone-bottom) + 86px);
   }

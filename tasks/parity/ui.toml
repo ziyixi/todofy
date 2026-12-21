@@ -32,6 +32,7 @@ web = [
   "tasks/web/src/components/TaskMetadata.tsx",
   "tasks/web/src/components/TaskQuickEdit.tsx",
   "tasks/web/src/components/TaskSelectionBar.tsx",
+  "tasks/web/src/components/GroupDatePicker.tsx",
   "tasks/web/src/components/TaskDrag.tsx",
   "tasks/web/src/components/UpcomingBoard.tsx",
   "tasks/web/src/components/CompletedHistory.tsx",
@@ -68,6 +69,10 @@ title = "Select and Refresh as icon buttons at the end of the title row"
 [[screen.element]]
 id = "group.heading"
 title = "Group headings with their count; Overdue and past days in the overdue red"
+
+[[screen.element]]
+id = "group.reschedule"
+title = "Reschedule at the end of an overdue heading, in the accent: the date panel for all of its tasks"
 
 [[screen.element]]
 id = "group.section-tools"

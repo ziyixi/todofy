@@ -12,6 +12,17 @@ function groupKey(task: Task, groupBy: GroupBy, today: string, late: boolean) {
   return due !== '' && due < today ? 'Overdue' : 'Today';
 }
 
+/** Whether a group holds overdue tasks: Today's Overdue, or a day of Upcoming before `today`. */
+export function isOverdueGroup(key: string, groupBy: GroupBy, today: string) {
+  if (groupBy === 'today') return key === 'Overdue';
+  return groupBy === 'date' && key !== 'No date' && key < today;
+}
+
+/** The notice after an overdue group's tasks moved to another date. */
+export function rescheduledNotice(count: number) {
+  return `${count} overdue ${count === 1 ? 'task' : 'tasks'} rescheduled`;
+}
+
 /**
  * The list's groups in order: a project's tasks without a section, then each of its `sections`, with or without tasks;
  * Upcoming's days, No date last; Today's overdue tasks before today's.

@@ -112,12 +112,12 @@ rpcs = ["CompleteTask", "ReopenTask"]
 
 [[feature]]
 id = "task.delete"
-title = "Delete behind a confirmation"
+title = "Delete: a task with subtasks asks first, any other goes at once with Undo"
 rpcs = ["DeleteTask"]
 
 [[feature]]
 id = "task.undo"
-title = "Undo a delete, completion or change"
+title = "Undo a delete, completion or change, also from Plan and Focus and after the page changed"
 rpcs = ["UndeleteTask"]
 
 [[feature]]
@@ -166,6 +166,11 @@ title = "Set priority from the row menu"
 [[feature]]
 id = "task.menu.schedule"
 title = "Reschedule from the row menu"
+
+[[feature]]
+id = "task.reschedule-overdue"
+title = "Move every overdue task of a group to one date, with one Undo"
+rpcs = ["UpdateTask"]
 
 [[feature]]
 id = "task.menu.deadline"

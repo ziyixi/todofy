@@ -21,6 +21,7 @@ struct TaskEditorSheet: View {
     @State private var pasted: [(title: String, requestId: String)]?
     @State private var editingDescription = false
     @State private var moreAnchor = KitAnchorBox()
+    @State private var childAdded = false
     /// The one-column body's height: a step's dialog is only as tall as what it shows (fixtures/ui.json dialog.step).
     @State private var contentHeight: CGFloat = 0
     /// Planning shows open in every task (the owner's choice); folding it is remembered until opened again.
@@ -121,7 +122,7 @@ struct TaskEditorSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 if !form.isStep {
                     // feature: task.children
-                    TaskChildrenSection(task: current)
+                    TaskChildrenSection(task: current) { childAdded = true }
                 }
                 // feature: task.dependencies
                 TaskDependenciesSection(task: current) { edit.adopt($0) }
@@ -247,7 +248,7 @@ struct TaskEditorSheet: View {
                 KitMenuDivider()
                 KitMenuRow(title: task.kind == "step" ? "Delete step" : "Delete task", icon: "trash", destructive: true) {
                     overlays.close()
-                    confirmDelete()
+                    delete()
                 }
             }
             .auditSurface("details.more")
@@ -481,7 +482,7 @@ struct TaskEditorSheet: View {
         HStack(spacing: 8) {
             if current != nil {
                 Button {
-                    confirmDelete()
+                    delete()
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "trash").font(.system(size: 11.5))
@@ -521,20 +522,26 @@ struct TaskEditorSheet: View {
         }
     }
 
-    private func confirmDelete() {
+    /// Asks first when children or unsaved changes would go too; anything else the notice's Undo brings back.
+    private func delete() {
         guard let current else { return }
         let step = form.isStep
+        let branch = childAdded || current.childCount > 0
+        guard branch || edit.changed else { return remove(current) }
         // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
-                                message: step ? "“\(current.title)” will be deleted." : "“\(current.title)” and its subtasks will be deleted.",
-                                action: step ? "Delete step" : "Delete task") {
-            Task {
-                do {
-                    try await model.deleteTask(current)
-                    model.editor = nil
-                } catch {
-                    edit.error = describeError(error)
-                }
+                                message: "“\(current.title)”"
+                                    + (branch ? " and its subtasks will be deleted." : " will be deleted, with the changes you have not saved."),
+                                action: step ? "Delete step" : "Delete task") { remove(current) }
+    }
+
+    private func remove(_ task: TaskItem) {
+        Task {
+            do {
+                try await model.deleteTask(task)
+                model.editor = nil
+            } catch {
+                edit.error = describeError(error)
             }
         }
     }
@@ -595,6 +602,8 @@ struct TaskEditorSheet: View {
 struct TaskChildrenSection: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
+    /// A subtask or step was added here, which `task`'s count does not have yet.
+    let added: () -> Void
     @State private var children: [TaskItem] = []
     @State private var nextPage = ""
     @State private var adding: String?
@@ -739,6 +748,7 @@ struct TaskChildrenSection: View {
             children.append(child)
             title = ""
             requestId = TasksConnection.requestId()
+            added()
             model.childAdded()
         } catch {
             self.error = describeError(error)

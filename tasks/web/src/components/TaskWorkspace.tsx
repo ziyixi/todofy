@@ -389,6 +389,7 @@ function ViewTasks({ props, board, selection }: { props: Props; board: boolean; 
       sections={sections}
       onAddToSection={(section) => props.addTaskIn({ projectId: section.projectId, sectionId: section.id })}
       onEditSection={(section) => props.editCatalog('section', section)}
+      onReschedule={(ids, dueDate) => actions.rescheduleOverdue(ids, dueDate, catalog.timeZone)}
       {...shared}
     />
   );

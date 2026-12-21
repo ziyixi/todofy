@@ -71,7 +71,7 @@ reload, until it is collapsed (the newest 100 in browser storage). Expansion rea
 pages; the same row actions work for children. Today/search children already present in the root result
 are not duplicated. Ordinary lists omit Steps; parent, explicit-ID and `all` reads retain them, and a row's
 `n/m` child count includes them, so an expanded branch lists its Steps after its Subtasks as compact one-line
-rows (completion, date, estimate and a hover delete with an inline confirmation; ordered in the task editor,
+rows (completion, date, estimate and a hover delete; ordered in the task editor,
 not dragged here). Nested rows are compact and leave the description and project to the parent row. A branch
 ends with an inline Add subtask composer (Subtask or Step with an estimate; Enter adds and stays open, Escape
 closes). Deleting a child from its row removes it from the branch at once and re-reads the view, so the parent's
@@ -144,8 +144,18 @@ stamp, parents first (a dependency only once both its tasks are live, and never 
 reference triggers refuse it when the project, section, parent or a label is gone. Neither brings back a dependency
 that would close a cycle (one added meanwhile can make it one); it stays removed. A batch's Undo reverses the writes that ran, newest first, also
 after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
-(`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. Plan and Focus keep their own
-flows without Undo.
+(`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
+the Mac's menu bar offers Undo too: a recurring step also goes back into the day queue its completion settled, at the
+end. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+
+A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
+brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
+details with unsaved changes, several selected tasks, a child in its parent's details (whose dialog covers the notice),
+and after a delete that failed, with the reason.
+
+An overdue heading (Today's Overdue, a day before today on Upcoming) ends in Reschedule: it opens the date panel, and
+the date chosen there goes to every open task of the group at once, as the selection's Date does, without selecting
+them; one Undo puts them all back.
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board

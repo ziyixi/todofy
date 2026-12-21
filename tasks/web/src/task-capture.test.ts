@@ -5,7 +5,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ProjectSchema, SectionSchema, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Route } from './routes';
 import { addedNotice, newDraft, valuesToRestore, worthKeeping } from './task-draft';
-import { groupTasks, type GroupBy } from './task-groups';
+import { groupTasks, isOverdueGroup, rescheduledNotice, type GroupBy } from './task-groups';
 import { pageDefaults } from './useTaskOpening';
 
 type Fields = Record<string, unknown>;
@@ -16,6 +16,8 @@ interface CaptureFixture {
   addedNotice: { projects: Fields[]; sections: Fields[]; cases: { task: Fields; expect: string }[] };
   worthKeeping: { draft: Fields; expect: boolean }[];
   restore: { before: Fields; after: Fields; expect: string[] }[];
+  overdueGroups: { by: GroupBy; key: string; expect: boolean }[];
+  rescheduledNotice: { count: number; expect: string }[];
   groups: { by: GroupBy; sections: Fields[]; tasks: Fields[]; expect: [string, string[]][] }[];
 }
 
@@ -65,4 +67,10 @@ it('groups a list as the fixtures say', () => {
         tasks.map(({ id }) => id),
       ]),
     ).toEqual(item.expect);
+});
+
+it('offers Reschedule on the groups the fixtures say, and says what moved', () => {
+  for (const { by, key, expect: want } of file.overdueGroups)
+    expect(isOverdueGroup(key, by, file.today), `${by} ${key}`).toBe(want);
+  for (const { count, expect: want } of file.rescheduledNotice) expect(rescheduledNotice(count)).toBe(want);
 });

@@ -262,9 +262,10 @@ struct TaskListPage: View {
         ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today, sections: sections), id: \.key) { group in
             if groupBy != "none", !group.key.isEmpty {
                 // ui: lists/group.heading
+                let overdue = TaskGrouping.isOverdue(group.key, by: groupBy, today: model.today)
                 SectionHeading(title: heading(group.key, by: groupBy), count: group.tasks.count,
-                               color: (groupBy == "date" && group.key < model.today && group.key != TaskGrouping.noDate)
-                                   || group.key == TaskGrouping.overdue ? Palette.tasksOverdue : Palette.fg) {
+                               color: overdue ? Palette.tasksOverdue : Palette.fg) {
+                    if overdue { RescheduleOverdue(tasks: group.tasks) }
                     if groupBy == "section", let section = sections.first(where: { $0.id == group.key }) {
                         SectionTools(section: section)
                     }
@@ -300,6 +301,38 @@ struct TaskListPage: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
+    }
+}
+
+// ui: lists/group.reschedule
+/// An overdue group's Reschedule: one date for all of its open tasks, at once and with one Undo.
+private struct RescheduleOverdue: View {
+    @Environment(AppModel.self) private var model
+    let tasks: [TaskItem]
+    @State private var anchor = KitAnchorBox()
+
+    var body: some View {
+        let ids = tasks.filter { !$0.completed }.map(\.id)
+        if !ids.isEmpty {
+            Button("Reschedule") { openDate(ids) }
+                .buttonStyle(.kitLink)
+                .kitAnchor(anchor)
+                .disabled(ids.contains(where: model.busyIds.contains))
+                .accessibilityLabel("Reschedule \(ids.count) overdue \(ids.count == 1 ? "task" : "tasks")")
+        }
+    }
+
+    private func openDate(_ ids: [String]) {
+        let model = model
+        let overlays = Overlays.shared
+        // surface: date.panel
+        overlays.show("reschedule-overdue", at: overlays.rect(of: anchor.view)) {
+            DatePanel(value: DateChoice()) { choice, done in
+                guard done else { return }
+                overlays.close()
+                Task { await model.rescheduleOverdue(ids, date: choice.date) }
+            }
+        }
     }
 }
 

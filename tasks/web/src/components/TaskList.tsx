@@ -1,12 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Catalog, Task } from '../api';
 import { dateLabel, todayDate } from '../dates';
-import { groupTasks, type GroupBy } from '../task-groups';
+import { groupTasks, isOverdueGroup, type GroupBy } from '../task-groups';
 import { TaskTreeRow } from './TaskTreeRow';
 import type { TaskMenuActions } from './TaskMenu';
 import { TaskDetachZone } from './TaskDrag';
+import { GroupDatePicker } from './GroupDatePicker';
 
 const NO_SECTIONS: Section[] = [];
 // ui: lists/group.section-tools
@@ -44,6 +45,49 @@ function SectionTools({
   );
 }
 
+// ui: lists/group.reschedule
+/** An overdue group's Reschedule: one date for all of its open tasks, at once and with one Undo. */
+function RescheduleOverdue({
+  tasks,
+  timeZone,
+  busyIds,
+  onReschedule,
+}: {
+  tasks: Task[];
+  timeZone: string;
+  busyIds: ReadonlySet<string>;
+  onReschedule: (ids: string[], date: string) => Promise<void>;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement>();
+  const ids = tasks.filter((task) => !task.completed).map((task) => task.id);
+  const busy = ids.some((id) => busyIds.has(id));
+  if (!ids.length) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Reschedule ${ids.length} overdue ${ids.length === 1 ? 'task' : 'tasks'}`}
+        disabled={busy}
+        onClick={(event) => setAnchor(event.currentTarget)}
+      >
+        Reschedule
+      </button>
+      {anchor && (
+        <GroupDatePicker
+          anchor={anchor}
+          timeZone={timeZone}
+          busy={busy}
+          onChoose={(date) => onReschedule(ids, date)}
+          onClose={() => setAnchor(undefined)}
+        />
+      )}
+    </>
+  );
+}
+
 export function TaskList({
   tasks,
   catalog,
@@ -60,6 +104,7 @@ export function TaskList({
   sections = NO_SECTIONS,
   onAddToSection,
   onEditSection,
+  onReschedule,
 }: {
   tasks: Task[];
   catalog: Catalog;
@@ -79,6 +124,8 @@ export function TaskList({
   sections?: Section[];
   onAddToSection?: (section: Section) => void;
   onEditSection?: (section: Section) => void;
+  /** Moves an overdue group's tasks to one date ("" clears it). */
+  onReschedule?: (ids: string[], date: string) => Promise<void>;
 }) {
   const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const today = todayDate(new Date(), catalog.timeZone || undefined);
@@ -103,7 +150,11 @@ export function TaskList({
       ? `Overdue · ${dateLabel(key, today)}`
       : `${dateLabel(key, today)} · ${date.toLocaleDateString(undefined, { weekday: 'long' })}`;
   }
-  function tools(key: string) {
+  function tools(key: string, items: Task[]) {
+    if (onReschedule && isOverdueGroup(key, groupBy, today))
+      return (
+        <RescheduleOverdue tasks={items} timeZone={catalog.timeZone} busyIds={busyIds} onReschedule={onReschedule} />
+      );
     const section = groupBy === 'section' && sections.find((item) => item.id === key);
     return section && onAddToSection && onEditSection ? (
       <SectionTools section={section} onAdd={onAddToSection} onEdit={onEditSection} />
@@ -116,16 +167,11 @@ export function TaskList({
           {groupBy !== 'none' && group !== '' && (
             // ui: lists/group.heading
             <header className="task-group-header">
-              <h2
-                className="task-group-heading"
-                data-overdue={
-                  group === 'Overdue' || (groupBy === 'date' && group !== 'No date' && group < today) ? '' : undefined
-                }
-              >
+              <h2 className="task-group-heading" data-overdue={isOverdueGroup(group, groupBy, today) ? '' : undefined}>
                 {heading(group)}
                 <span>{items.length}</span>
               </h2>
-              {tools(group)}
+              {tools(group, items)}
             </header>
           )}
           <ul className="task-list">

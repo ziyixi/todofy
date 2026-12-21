@@ -57,7 +57,8 @@ final class AppModel {
             selected = []
             selectMode = false
             anchor = ""
-            notice = ""
+            // A notice that offers Undo stays for its time on the next page too; any other belongs to the page left.
+            if !canUndo { notice = "" }
             if route.page.isList { scheduleRead(clear: true) }
         }
     }
@@ -338,7 +339,10 @@ final class AppModel {
         }
     }
 
-    func restoreCompletion(_ before: TaskItem, _ after: TaskItem) -> () async throws -> Void {
+    /// Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back.
+    /// `focusDay` is the day queue that a completion from Plan or Focus settled: reopening a task returns its steps
+    /// there, and a recurring one goes back too, to the end of that day.
+    func restoreCompletion(_ before: TaskItem, _ after: TaskItem, focusDay: String = "") -> () async throws -> Void {
         if after.completed {
             return { [api] in
                 _ = try await api.reopenTask(.with {
@@ -348,7 +352,19 @@ final class AppModel {
                 })
             }
         }
-        return restoreWrite(before, after, paths: UndoPlan.completionUndoPaths)
+        let restoreDates = restoreWrite(before, after, paths: UndoPlan.completionUndoPaths)
+        return { [api] in
+            try await restoreDates()
+            guard !focusDay.isEmpty else { return }
+            let read = try await api.listFocusDays(.with { $0.startDay = focusDay; $0.endDay = focusDay })
+            guard read.days.contains(where: { $0.doneTaskIds.contains(after.id) }) else { return }
+            _ = try await api.moveFocusStep(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.taskId = after.id
+                $0.sourceDay = focusDay
+                $0.destinationDay = focusDay
+            })
+        }
     }
 
     /// The notice of a confirmed save, with the Undo that puts back what it changed or deletes what it added.
@@ -500,17 +516,16 @@ final class AppModel {
     // feature: task.complete
     @discardableResult
     func complete(_ task: TaskItem) async -> String? {
-        await applyCompletion(task, reopen: task.completed, original: task)
+        await applyCompletion(task, reopen: task.completed)
     }
 
+    /// A completion from Plan, Focus or the menu bar, which settles `focusDay`'s queue; the notice offers Undo.
     @discardableResult
     func finishTask(_ task: TaskItem, requestId: String, focusDay: String) async -> String? {
         await applyCompletion(task, reopen: false, planned: (requestId, focusDay))
     }
 
-    private func applyCompletion(_ task: TaskItem, reopen: Bool, planned: (String, String)? = nil,
-                                 original: TaskItem? = nil) async -> String?
-    {
+    private func applyCompletion(_ task: TaskItem, reopen: Bool, planned: (String, String)? = nil) async -> String? {
         busyIds.insert(task.id)
         defer { busyIds.remove(task.id) }
         notice = ""
@@ -520,7 +535,7 @@ final class AppModel {
             if result.completed == (route.page == .completed) { replace(result) } else { remove(task.id) }
             let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
             await refreshAfterWrite()
-            if let original, !reopen { offerUndo(confirmed, restoreCompletion(original, result)) } else { notice = confirmed }
+            if reopen { notice = confirmed } else { offerUndo(confirmed, restoreCompletion(task, result, focusDay: planned?.1 ?? "")) }
             if reopen {
                 NativeSurfaces.shared.taskReopened(result)
             } else if result.completed {
@@ -789,7 +804,16 @@ final class AppModel {
     /// One action on every selected task (`value`: project, date, deadline, priority or label).
     // feature: task.bulk
     func batch(_ action: BatchAction, value: String = "") async {
-        let ids = Array(selected)
+        await run(action, value: value, on: Array(selected), notice: action.notice)
+    }
+
+    /// Every overdue task of a group to `date` ("" clears it), without selecting them, with one Undo.
+    // feature: task.reschedule-overdue
+    func rescheduleOverdue(_ ids: [String], date: String) async {
+        await run(.date, value: date, on: ids, notice: TaskGrouping.rescheduledNotice(ids.count))
+    }
+
+    private func run(_ action: BatchAction, value: String, on ids: [String], notice done: String) async {
         guard !ids.isEmpty else { return }
         busyIds = Set(ids)
         notice = ""
@@ -839,7 +863,7 @@ final class AppModel {
                 if keepsSelection { continue }
                 selected.subtract(covered[task.id] ?? [task.id])
             }
-            offerUndo(action.notice, undoAll)
+            offerUndo(done, undoAll)
         } catch {
             if reversals.isEmpty { notice = describeError(error) } else { offerUndo(describeError(error), undoAll) }
         }

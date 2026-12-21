@@ -15,12 +15,20 @@ enum TaskMenu {
         }
     }
 
+    /// Deletes a task with nothing under it at once, as the notice's Undo brings it back; one with children asks first.
+    static func delete(_ task: TaskItem, model: AppModel) {
+        guard task.childCount == 0 else { return confirmDelete(task, model: model) }
+        Task {
+            do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
+        }
+    }
+
     static func confirmDelete(_ task: TaskItem, model: AppModel) {
         let step = task.kind == "step"
         // ui: task.menu/delete
         // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
-                                message: step ? "“\(task.title)” will be deleted." : "“\(task.title)” and its subtasks will be deleted.",
+                                message: "“\(task.title)”\(task.childCount > 0 ? " and its subtasks" : "") will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
             Task {
                 do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
@@ -116,7 +124,7 @@ struct TaskMenuPanel: View {
             // feature: task.delete
             KitMenuRow(title: "Delete", icon: "trash", destructive: true, onHover: closeSubmenu) {
                 overlays.close()
-                TaskMenu.confirmDelete(task, model: model)
+                TaskMenu.delete(task, model: model)
             }
         }
     }

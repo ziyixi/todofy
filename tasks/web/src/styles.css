@@ -462,6 +462,10 @@ h1 {
   margin-top: 6px;
   color: var(--subtle);
 }
+.task-group-header .text-button {
+  margin-top: 6px;
+  color: var(--pc-accent);
+}
 .task-group-heading[data-overdue] {
   color: var(--tasks-overdue);
 }

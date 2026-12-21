@@ -40,7 +40,7 @@ export default function PlanningPage({
   focusDay?: string;
   onOpenTask: (id: string) => void;
   onSettings: () => void;
-  /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write. */
+  /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write; the notice offers Undo. */
   onCompleteTask: (task: CompletedTask, requestId: string, focusDay?: string) => Promise<string | undefined>;
 }) {
   const actions = useMemo<PlusActions>(() => {
@@ -50,8 +50,9 @@ export default function PlanningPage({
     return {
       ...actions,
       async completeTask(task, requestId, focusDay) {
+        const { id, etag, due: dueDate, dueDatetime = '', dueTimezone = '', deadline, leadDays } = task;
         const error = await onCompleteTask(
-          { id: task.id, name: `tasks/${task.id}`, etag: task.etag },
+          { id, name: `tasks/${id}`, etag, dueDate, dueDatetime, dueTimezone, deadline, leadDays },
           requestId,
           focusDay,
         );

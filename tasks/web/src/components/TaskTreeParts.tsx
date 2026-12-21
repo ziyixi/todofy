@@ -117,7 +117,8 @@ function ChildKindFields({
 
 /**
  * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and a
- * hover delete with an inline confirmation. Steps are not dragged in main lists; the task's editor orders them.
+ * hover delete that asks only when it failed (the notice offers Undo). Steps are not dragged in main lists; the
+ * task's editor orders them.
  */
 export function TaskStepRow({
   step,
@@ -152,7 +153,9 @@ export function TaskStepRow({
     try {
       await onDelete(request.current);
     } catch (reason) {
+      // The question shows why, with Delete to try again.
       setError(describeError(reason));
+      setConfirming(true);
       setDeleting(false);
     }
   }
@@ -189,8 +192,7 @@ export function TaskStepRow({
             disabled={busy || deleting}
             onClick={() => {
               request.current = crypto.randomUUID();
-              setError('');
-              setConfirming(true);
+              void remove();
             }}
           >
             <Trash2 size={14} />

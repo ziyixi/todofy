@@ -1,5 +1,5 @@
 {
-  "description": "Adding and closing tasks: what Add task fills in from its page, where the notice says a new task went, which new task's form is kept, what the Undo of a details save writes back, and the groups of a list. Tasks, projects and sections hold only the wire fields a case needs.",
+  "description": "Adding and closing tasks: what Add task fills in from its page, where the notice says a new task went, which new task's form is kept, what the Undo of a details save writes back, the groups of a list, and which of them offer Reschedule. Tasks, projects and sections hold only the wire fields a case needs.",
   "today": "2026-12-21",
   "pageDefaults": [
     {
@@ -367,6 +367,53 @@
           ]
         ]
       ]
+    }
+  ],
+  "overdueGroups": [
+    {
+      "by": "today",
+      "key": "Overdue",
+      "expect": true
+    },
+    {
+      "by": "today",
+      "key": "Today",
+      "expect": false
+    },
+    {
+      "by": "today",
+      "key": "",
+      "expect": false
+    },
+    {
+      "by": "date",
+      "key": "2026-12-20",
+      "expect": true
+    },
+    {
+      "by": "date",
+      "key": "2026-12-21",
+      "expect": false
+    },
+    {
+      "by": "date",
+      "key": "No date",
+      "expect": false
+    },
+    {
+      "by": "section",
+      "key": "2026-12-20",
+      "expect": false
+    }
+  ],
+  "rescheduledNotice": [
+    {
+      "count": 1,
+      "expect": "1 overdue task rescheduled"
+    },
+    {
+      "count": 12,
+      "expect": "12 overdue tasks rescheduled"
     }
   ]
 }

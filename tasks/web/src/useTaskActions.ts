@@ -16,6 +16,7 @@ import { NOTICE_MS, UNDO_MS } from './ui-spec';
 import { taskScheduleFromText } from './task-date-actions';
 import type { planningChanges } from './task-planning';
 import { addedNotice, sameContent, valuesToRestore } from './task-draft';
+import { rescheduledNotice } from './task-groups';
 import { todayDate } from './dates';
 import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
@@ -41,7 +42,10 @@ const BATCH_NOTICES: Record<BatchAction, string> = {
   delete: 'Selected tasks deleted',
 };
 
-export type CompletedTask = Pick<Task, 'id' | 'name' | 'etag'>;
+/** The dates a recurring task's completion moves, as they were before it. */
+type CompletionDates = Pick<Task, 'dueDate' | 'dueDatetime' | 'dueTimezone' | 'deadline' | 'leadDays'>;
+/** A task as the caller holds it: what its completion needs, and what the completion's Undo puts back. */
+export type CompletedTask = Pick<Task, 'id' | 'name' | 'etag'> & CompletionDates;
 
 // The notice's times are shared with the Mac app (ui-spec.ts, tasks/parity/fixtures/ui.json).
 export { NOTICE_MS, UNDO_MS } from './ui-spec';
@@ -57,7 +61,7 @@ type TaskValues = Partial<TaskDraft & Pick<Task, 'sortOrder' | 'leadDays' | 'sta
  * The write that puts `before`'s values of `fields` back over `after` (the action's result, for its etag). Clearing a
  * deadline also clears its start-ahead days, so a deadline's undo brings those back too.
  */
-function restoreWrite(before: Task, after: Task, values: TaskValues) {
+function restoreWrite(before: TaskValues, after: Task, values: TaskValues) {
   const keys = Object.keys(values) as (keyof TaskValues)[];
   const paths = restoreMaskPaths(keys.map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)));
   if (paths.includes('lead_days') && !keys.includes('leadDays')) keys.push('leadDays');
@@ -76,10 +80,11 @@ function restoreWrite(before: Task, after: Task, values: TaskValues) {
       .then(() => undefined);
 }
 /**
- * Reverses a completion from the list: reopening it, or for a recurring task, which advanced instead, moving its
- * dates back. The occurrence stays in the completion history.
+ * Reverses a completion: reopening it, or for a recurring task, which advanced instead, moving its dates back. The
+ * occurrence stays in the completion history. `focusDay` is the day queue that a completion from Plan or Focus
+ * settled: reopening a task returns its steps there, and a recurring one goes back too, to the end of that day.
  */
-function restoreCompletion(before: Task, after: Task) {
+function restoreCompletion(before: CompletionDates, after: Task, focusDay = '') {
   if (after.completed)
     return () =>
       api
@@ -89,12 +94,24 @@ function restoreCompletion(before: Task, after: Task) {
           requestId: crypto.randomUUID(),
         })
         .then(() => undefined);
-  return restoreWrite(before, after, {
+  const restoreDates = restoreWrite(before, after, {
     dueDate: before.dueDate,
     dueDatetime: before.dueDatetime,
     dueTimezone: before.dueTimezone,
     deadline: before.deadline,
   });
+  return async () => {
+    await restoreDates();
+    if (!focusDay) return;
+    const { days } = await api.listFocusDays({ startDay: focusDay, endDay: focusDay });
+    if (days.some((day) => day.doneTaskIds.includes(after.id)))
+      await api.moveFocusStep({
+        requestId: crypto.randomUUID(),
+        taskId: after.id,
+        sourceDay: focusDay,
+        destinationDay: focusDay,
+      });
+  };
 }
 
 /** The task view the actions write through. */
@@ -341,13 +358,12 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
     },
     [],
   );
-  /** `planned` is a completion from Plan or Focus, with its request ID and Focus day. */
+  /** `planned` is a completion from Plan or Focus, with its request ID and Focus day. Each completion offers Undo. */
   const applyCompletion = useCallback(
     async (
       task: CompletedTask,
       reopen: boolean,
       planned?: { requestId: string; focusDay?: string },
-      original?: Task,
     ): Promise<string | undefined> => {
       markBusy(setBusyIds, task.id);
       setNotice('');
@@ -368,9 +384,8 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
         } catch {
           notice = `${confirmedMessage}. The task list could not refresh. Refresh the view.`;
         }
-        // A completion from the list can be undone; Plan and Focus keep their own flow.
-        if (original && !reopen) offerUndo(notice, restoreCompletion(original, result));
-        else setNotice(notice);
+        if (reopen) setNotice(notice);
+        else offerUndo(notice, restoreCompletion(task, result, planned?.focusDay));
         return undefined;
       } catch (reason) {
         const message = describeError(reason);
@@ -394,7 +409,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
     ],
   );
   function complete(task: Task) {
-    return applyCompletion(task, task.completed, undefined, task);
+    return applyCompletion(task, task.completed);
   }
   const finishTask = useCallback(
     (task: CompletedTask, requestId: string, focusDay?: string) =>
@@ -631,7 +646,15 @@ async function writeBatch(
   }
 }
 
-/** One action on every selected task, with one Undo for all of it. */
+/** What a batch does: the action with its value (see `batch`) and the view's time zone, and the notice it ends with. */
+interface BatchJob {
+  action: BatchAction;
+  value: string | number;
+  timeZone: string;
+  notice: string;
+}
+
+/** One action on every selected task, or a new date for a group of tasks, with one Undo for all of it. */
 function useBatch(
   context: ActionContext,
   selection: { selected: ReadonlySet<string>; setSelected: Setter<ReadonlySet<string>> },
@@ -639,12 +662,7 @@ function useBatch(
 ) {
   const { list, setNotice, offerUndo, taskChanged, setBusyIds } = context;
   const { selected, setSelected } = selection;
-  /**
-   * `value` is the destination project (move), date (date, "" clears it), deadline (deadline, "" clears it),
-   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock.
-   */
-  async function batch(action: BatchAction, value: string | number = '', timeZone = '') {
-    const ids = [...selected];
+  async function run(ids: readonly string[], { action, value, timeZone, notice }: BatchJob) {
     if (!ids.length) return;
     setBusyIds(new Set(ids));
     setNotice('');
@@ -674,7 +692,7 @@ function useBatch(
         const done = covered.get(task.id) ?? [task.id];
         setSelected((current) => new Set([...current].filter((id) => !done.includes(id))));
       }
-      offerUndo(BATCH_NOTICES[action], undoAll);
+      offerUndo(notice, undoAll);
     } catch (reason) {
       if (reversals.length) offerUndo(describeError(reason), undoAll);
       else setNotice(describeError(reason));
@@ -690,7 +708,19 @@ function useBatch(
       setBusyIds(new Set());
     }
   }
-  return batch;
+  /**
+   * `value` is the destination project (move), date (date, "" clears it), deadline (deadline, "" clears it),
+   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock.
+   */
+  function batch(action: BatchAction, value: string | number = '', timeZone = '') {
+    return run([...selected], { action, value, timeZone, notice: BATCH_NOTICES[action] });
+  }
+  // feature: task.reschedule-overdue
+  /** Every overdue task of a group to `date` ("" clears it), without selecting them. */
+  function rescheduleOverdue(ids: readonly string[], date: string, timeZone = '') {
+    return run(ids, { action: 'date', value: date, timeZone, notice: rescheduledNotice(ids.length) });
+  }
+  return { batch, rescheduleOverdue };
 }
 
 /** What a drop needs besides the shared context: the selection, today, the list's order and the edits. */
@@ -698,7 +728,7 @@ interface DropOptions {
   selected: ReadonlySet<string>;
   today: string;
   orderBy: string;
-  batch: ReturnType<typeof useBatch>;
+  batch: ReturnType<typeof useBatch>['batch'];
   edits: ReturnType<typeof useTaskEdits>;
 }
 
@@ -853,7 +883,7 @@ export function useTaskActions(
   const writes = useTaskWrites(context);
   const { writeCompletion, ...completion } = useCompletion(context, setMutationRevision);
   const edits = useTaskEdits(context);
-  const batch = useBatch(context, { selected, setSelected }, writeCompletion);
+  const { batch, rescheduleOverdue } = useBatch(context, { selected, setSelected }, writeCompletion);
   const drops = useTaskDrops(context, { selected, today, orderBy, batch, edits });
   async function undo() {
     const offer = takeUndo();
@@ -879,6 +909,7 @@ export function useTaskActions(
     ...drops,
     ...rowEdits,
     batch,
+    rescheduleOverdue,
     busyIds,
     selected,
     setSelected,

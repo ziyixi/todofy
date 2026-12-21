@@ -439,6 +439,17 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_task_reschedule_test",
+    config = "//tasks/web:browser_test_config",
+    data = [
+        ":browser/planning-stub.ts",
+        "//tasks/web:package_json",
+    ] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-reschedule.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_undo_test",
     config = "//tasks/web:browser_test_config",
     data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,

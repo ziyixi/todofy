@@ -6,6 +6,17 @@ public enum TaskGrouping {
     public static let noDate = "No date"
     public static let overdue = "Overdue"
 
+    /// Whether a group holds overdue tasks: Today's Overdue, or a day of Upcoming before `today`.
+    public static func isOverdue(_ key: String, by groupBy: String, today: String) -> Bool {
+        if groupBy == "today" { return key == overdue }
+        return groupBy == "date" && key != noDate && key < today
+    }
+
+    /// The notice after an overdue group's tasks moved to another date.
+    public static func rescheduledNotice(_ count: Int) -> String {
+        "\(count) overdue \(count == 1 ? "task" : "tasks") rescheduled"
+    }
+
     /// `today`: Today's overdue tasks apart from today's, only while something is overdue (the key is empty otherwise).
     /// `sections`: a project's sections in order; each has its group, with or without tasks, after the tasks without a
     /// section.

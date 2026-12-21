@@ -69,6 +69,19 @@ final class TaskCaptureTests: XCTestCase {
         }
     }
 
+    func testOverdueGroups() throws {
+        let file = try fixture()
+        let today = try XCTUnwrap(file["today"] as? String)
+        for item in try XCTUnwrap(file["overdueGroups"] as? [[String: Any]]) {
+            let overdue = TaskGrouping.isOverdue(try XCTUnwrap(item["key"] as? String), by: try XCTUnwrap(item["by"] as? String),
+                                                 today: today)
+            XCTAssertEqual(overdue, item["expect"] as? Bool, "\(item)")
+        }
+        for item in try XCTUnwrap(file["rescheduledNotice"] as? [[String: Any]]) {
+            XCTAssertEqual(TaskGrouping.rescheduledNotice(try XCTUnwrap(item["count"] as? Int)), item["expect"] as? String)
+        }
+    }
+
     // MARK: How the dialog saves
 
     private struct Refused: LocalizedError { var errorDescription: String? { "Changed elsewhere." } }

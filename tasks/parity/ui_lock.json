@@ -11,17 +11,17 @@
 
   "kit": {"web": "17d6b7b7f1161091", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
 
-  "lists": {"web": "95518e898165a570", "mac": "5d898194755957b0"},
+  "lists": {"web": "b0d61a03806b1e03", "mac": "619d458fa10ce35b"},
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "e16eb96185ae0821", "mac": "b06d1a9939f37b75", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "plan": {"web": "19e516b8b0faa018", "mac": "b06d1a9939f37b75", "one_sided": "web: PlanningPage only hands the task's dates to the completion's Undo; the Mac's finishTask already has the whole task"},
 
   "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "shell": {"web": "874ae97ff8a33259", "mac": "2313a549b902a9c0"},
+  "shell": {"web": "f9e515bd7c296bf2", "mac": "2313a549b902a9c0", "one_sided": "web: Keeps a notice with Undo when the page changes; the Mac does the same in AppModel's route"},
 
-  "task.details": {"web": "da83c232f24ada8b", "mac": "22a56d9de0f0fac5"},
+  "task.details": {"web": "1112b88b8bae60d9", "mac": "13267d1a4fa5dc75"},
 
-  "task.menu": {"web": "81a9b1344773a54b", "mac": "9fa2cdc3d8b390c1", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"}
+  "task.menu": {"web": "81a9b1344773a54b", "mac": "86e968e46e49c53a", "one_sided": "mac: Deletes a task without subtasks at once, with Undo; the web's row menu does the same in TaskRow.tsx, on the lists screen"}
 }

@@ -40,7 +40,7 @@ function rowClassName(task: Task, states: { selected: boolean; dragging: boolean
 }
 
 /**
- * The row menu's Delete: a fresh request id per confirmation, focus kept on the confirmation's buttons, and the
+ * The row menu's Delete: a fresh request id each time it is chosen, focus kept on the confirmation's buttons, and the
  * last failure shown until the next attempt.
  */
 function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
@@ -50,9 +50,11 @@ function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
   const { confirmButton, onKeyDown } = useDeleteConfirmation(confirmDelete, deleting, cancel);
   const [deleteError, setDeleteError] = useState('');
   const deleteRequest = useRef('');
+  /** A task with children asks first; one without goes at once, as the notice's Undo brings it back. */
   function ask() {
     deleteRequest.current = crypto.randomUUID();
-    setConfirmDelete(true);
+    if (task.childCount > 0) setConfirmDelete(true);
+    else void remove();
   }
   async function remove() {
     if (!menuActions || deleting) return;
@@ -62,7 +64,9 @@ function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
       await menuActions.deleteTask(task, deleteRequest.current);
       setConfirmDelete(false);
     } catch (reason) {
+      // The question shows why, with Delete to try again.
       setDeleteError(describeError(reason));
+      setConfirmDelete(true);
     } finally {
       setDeleting(false);
     }
@@ -206,7 +210,13 @@ function RowMenu({
         <MoreHorizontal size={17} />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner align="end" sideOffset={5} className="task-menu-positioner">
+        {/* The menu is tall: beside a row with too little room below, it moves up over the button instead of being cut. */}
+        <Menu.Positioner
+          align="end"
+          sideOffset={5}
+          collisionAvoidance={{ side: 'shift', align: 'shift' }}
+          className="task-menu-positioner"
+        >
           <Menu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
             <TaskMenuItems {...menuProps} actions={actions} />
           </Menu.Popup>
@@ -236,7 +246,7 @@ function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType
       onKeep={cancel}
       onRemove={() => void remove()}
     >
-      “{task.title}”{step ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+      “{task.title}”{task.childCount > 0 ? ' and its subtasks will be deleted.' : ' will be deleted.'}
     </ConfirmCard>
   );
 }

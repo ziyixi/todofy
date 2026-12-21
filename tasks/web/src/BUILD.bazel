@@ -242,6 +242,7 @@ js_library(
         ":src__routes",
         ":src__task-date-actions",
         ":src__task-draft",
+        ":src__task-groups",
         ":src__task-drag",
         ":src__task-order",
         ":src__task-planning",
@@ -567,6 +568,7 @@ js_library(
     srcs = [":components/TaskList.tsx"],
     deps = [
         ":src__api",
+        ":src__components__GroupDatePicker",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskTreeRow",
@@ -609,6 +611,16 @@ js_library(
 )
 
 js_library(
+    name = "src__components__GroupDatePicker",
+    srcs = [":components/GroupDatePicker.tsx"],
+    deps = [
+        ":src__api",
+        ":src__components__SchedulePicker",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskSelectionBar",
     srcs = [
         ":components/TaskSelectionBar.tsx",
@@ -619,6 +631,7 @@ js_library(
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ConfirmCard",
+        ":src__components__GroupDatePicker",
         ":src__components__SchedulePicker",
         ":src__useDeleteConfirmation",
         ":src__useTaskActions",

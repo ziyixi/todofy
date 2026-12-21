@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { SectionSchema, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { EMPTY_CATALOG } from '../api';
+import { settle } from '../../test/react';
 import { TaskList } from './TaskList';
 
 afterEach(cleanup);
@@ -54,6 +55,38 @@ it("puts Today's overdue tasks in their own group first", () => {
   ]);
   const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
   expect(headings).toEqual(['Overdue1', 'Today1']);
+});
+
+it("moves an overdue group's open tasks to one date, from Today's Overdue and Upcoming's past days only", async () => {
+  const reschedule = vi.fn().mockResolvedValue(undefined);
+  const tasks = [
+    { id: 'late', title: 'Synthetic late task', dueDate: '2000-01-01' },
+    { id: 'later', title: 'Synthetic later task', dueDate: '2000-01-01' },
+    { id: 'done', title: 'Synthetic done task', dueDate: '2000-01-01', completed: true },
+    { id: 'today', title: 'Synthetic task for today', dueDate: '2999-01-01' },
+  ].map((task) => create(TaskSchema, task));
+  const list = (groupBy: 'today' | 'date') => (
+    <TaskList
+      tasks={tasks}
+      catalog={EMPTY_CATALOG}
+      busyIds={new Set()}
+      selected={new Set()}
+      onSelect={() => {}}
+      onOpen={() => {}}
+      onComplete={() => {}}
+      groupBy={groupBy}
+      onReschedule={reschedule}
+    />
+  );
+  const { rerender } = render(list('today'));
+  const button = () => screen.getByRole('button', { name: 'Reschedule 2 overdue tasks' });
+  fireEvent.click(button());
+  fireEvent.click(await screen.findByRole('button', { name: /^No date/u }));
+  await settle(() => {});
+  expect(reschedule).toHaveBeenCalledWith(['late', 'later'], '');
+  expect(screen.queryByRole('dialog', { name: 'Date picker' })).toBeNull();
+  rerender(list('date'));
+  expect(button().textContent).toBe('Reschedule');
 });
 
 it('shows no Today headings while nothing is overdue', () => {

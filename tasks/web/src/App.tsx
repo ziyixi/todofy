@@ -762,7 +762,8 @@ export function App() {
     setRoute(readRoute());
     setSelected(new Set());
     setShowSidebar(false);
-    setNotice('');
+    // A notice that offers Undo stays for its time on the next page too; any other belongs to the page left.
+    if (!actions.canUndo) setNotice('');
   });
   useTitlebarSearch(titlebar, route.page, workspace.setSearch);
   useKeyboard(addTask, searchRef);

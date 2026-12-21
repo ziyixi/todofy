@@ -51,6 +51,8 @@ const original = create(TaskSchema, {
   priority: 4,
   kind: 'task',
 });
+/** Its deletion asks first: a subtask goes with it. */
+const branch = create(TaskSchema, { ...original, childCount: 1 });
 type SaveTask = ComponentProps<typeof TaskDialog>['onSave'];
 
 function editor(
@@ -95,7 +97,7 @@ it('opens the description editor on a double-click of the rendered text, but not
 it('focuses task deletion confirmation and Escape returns to its trigger without saving or closing', () => {
   const save = vi.fn<SaveTask>().mockResolvedValue(original);
   const remove = vi.fn().mockResolvedValue(undefined);
-  const { onClose } = editor(save, original, remove);
+  const { onClose } = editor(save, branch, remove);
   const trigger = screen.getByRole('button', { name: 'Delete' });
   trigger.focus();
   fireEvent.click(trigger);
@@ -109,6 +111,22 @@ it('focuses task deletion confirmation and Escape returns to its trigger without
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it('deletes a task with nothing under it at once, and asks when unsaved changes would go too', async () => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  const { onClose } = editor(() => Promise.resolve(original), original, remove);
+  const name = screen.getByRole('textbox', { name: 'Task name' });
+  fireEvent.change(name, { target: { value: 'Synthetic unsaved title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(screen.getByRole('dialog', { name: 'Delete task?' }).textContent).toContain('the changes you have not saved');
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.change(name, { target: { value: original.title } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await settle(() => {});
+  expect(remove).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
 it('ignores held and composing Enter in deletion and sends one pending delete without saving', async () => {
   const save = vi.fn<SaveTask>().mockResolvedValue(original);
   let finishDelete!: () => void;
@@ -118,7 +136,7 @@ it('ignores held and composing Enter in deletion and sends one pending delete wi
         finishDelete = resolve;
       }),
   );
-  const { onClose } = editor(save, original, remove);
+  const { onClose } = editor(save, branch, remove);
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   const confirm = screen.getByRole('button', { name: 'Delete task' });
   expect(fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(false);

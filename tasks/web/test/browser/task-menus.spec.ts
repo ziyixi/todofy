@@ -301,3 +301,19 @@ test('contextual deadline and move choosers persist narrow changes without openi
   expect(savedChild.project_id).toBe(project.id);
   expect(savedChild.parent_id).toBe(parent.id);
 });
+
+test('a row low in a short window keeps its whole menu on screen', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const run = crypto.randomUUID();
+  const titles = [1, 2, 3, 4, 5].map((index) => `Synthetic low row ${String(index)} ${run}`);
+  for (const title of titles) await createResource(request, 'tasks', { title });
+  await page.goto('/#/inbox');
+  for (const title of titles) {
+    await page.getByRole('button', { name: `More actions for ${title}`, exact: true }).click();
+    const menu = page.getByRole('menu', { name: `Actions for ${title}`, exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole('menuitem', { name: 'Today', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+});
