@@ -875,7 +875,8 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   Codex gateway's release and the Newsletter console for the platform release (`ci_jobs.VPS_WAITS`). Home waits while
   its pinned private source is not released yet; the private lane then releases the private application and Home.
 - A VPS service (`platform`, which is the Newsletter engine and the Platform runtime, `codex-gateway`, `kv-store`) rolls
-  out the image digests the record pinned, with the desired commit's tools. CI publishes each image as
+  out the pinned image digests using the deployment client at the workflow's `main` revision. The recorded
+  source SHA still determines the release ID and the verified receipt. CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance; the record resolves the tag to its digest
   (`DEPLOY_IMAGE_MISSING` when there is none) and checks that the provenance names this repository's CI on `main` at
   that commit (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves.
