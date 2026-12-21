@@ -7,9 +7,10 @@ nobody is working on it:
 - `merged_pull_request`: a pull request from it merged at least a day ago with the branch's current commit;
 - `in_default_branch`: the default branch already holds every commit of it, and its newest commit is at least two
   days old (a branch made from `main` a moment ago is someone's new work, not a leftover);
-- `closed_pull_request`: a `claude/` or `renovate/` branch whose pull request closed unmerged at least seven days ago
-  with the branch's current commit. GitHub keeps that commit as the pull request's head, so the pull request page can
-  restore the branch;
+- `closed_pull_request`: a `claude/`, automated `codex/<task>-` (`ops-fix`, `docs`, `deps`, `rules`, `ci-health`,
+  `review`, `security`), or `renovate/` branch whose pull request closed unmerged at least seven days ago with the
+  branch's current commit. Manual interactive `codex/*` branches are never deleted on unmerged close. GitHub keeps that
+  commit as the pull request's head, so the pull request page can restore the branch;
 - `in_merged_pull_request`: another branch's pull request merged at least a day ago with every commit of it (its
   current commit is an ancestor of that pull request's head), as when work went on in a new branch and was
   squash-merged from there. The pull request search names the candidates and a comparison proves each one.
@@ -40,8 +41,19 @@ MAX_PAGES = 50
 # Branches that hold something other than a change on its way to main: the Newsletter's published configuration and
 # the observed deployment state (an orphan branch the Deploy state workflow writes).
 KEPT_NAMES = frozenset({"published", "deploy-state"})
-# Only these prefixes are deleted after an unmerged close: the agents' own branches and Renovate's.
-CLOSED_PREFIXES = ("claude/", "renovate/")
+# Only these prefixes are deleted after an unmerged close: automated agent branches and Renovate's.
+# Manual interactive `codex/*` branches stay outside CLOSED_PREFIXES so unmerged work is preserved.
+CLOSED_PREFIXES = (
+    "claude/",
+    "codex/ops-fix-",
+    "codex/docs-",
+    "codex/deps-",
+    "codex/rules-",
+    "codex/ci-health-",
+    "codex/review-",
+    "codex/security-",
+    "renovate/",
+)
 MERGED_AGE = timedelta(days=1)
 CONTAINED_AGE = timedelta(days=2)
 CLOSED_AGE = timedelta(days=7)

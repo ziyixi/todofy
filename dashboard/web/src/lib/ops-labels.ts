@@ -35,7 +35,7 @@ export const ITEM_FILTERS: readonly { readonly state: ItemState | null; readonly
 
 export const VIA: Readonly<Record<OpsActivity['via'] | 'system', string>> = {
   ops: 'Agent',
-  ops_owner: '经 /ops-owner（通常是 Duet）',
+  ops_owner: '经 /ops-owner（通常是 Dot）',
   home: '你在 Home 上',
   system: 'Home 自动',
 };
@@ -139,18 +139,18 @@ export function switchValueLabel(name: SwitchName, value: string): string {
   return SWITCHES[name].values.find((entry) => entry.value === value)?.label ?? value;
 }
 
-/** Who last stored a switch, in one phrase: the owner on Home, a command through Duet, or one of Home's triggers. */
+/** Who last stored a switch, in one phrase: the owner on Home, a command through Dot, or one of Home's triggers. */
 export function switchOrigin(via: string | null, reason: string | null): string {
   if (reason === 'owner')
-    return via === 'home' ? '你在 Home 上调整的' : via === 'ops_owner' ? '你经 Duet 调整的' : '你调整的';
+    return via === 'home' ? '你在 Home 上调整的' : via === 'ops_owner' ? '你经 Dot 调整的' : '你调整的';
   if (reason !== null && Object.hasOwn(SWITCH_REASON, reason)) return SWITCH_REASON[reason] as string;
   return via !== null && Object.hasOwn(VIA, via) ? VIA[via as keyof typeof VIA] : '运维策略的默认值';
 }
 
-/** Why a switch was last stored: the owner, a command through Duet, or one of Home's triggers. */
+/** Why a switch was last stored: the owner, a command through Dot, or one of Home's triggers. */
 export const SWITCH_REASON: Readonly<Record<string, string>> = {
   owner: '你调整的',
-  command: '经 Duet 的指令',
+  command: '经 Dot 的指令',
   out_of_window: '窗外调用后自动降低',
   cap_exhausted: '用完上限后自动降低',
   forbidden_request: '收到只能在 Home 上做的请求后自动降低',

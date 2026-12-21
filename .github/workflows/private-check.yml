@@ -216,11 +216,11 @@ jobs:
             exit 0
           fi
           python3 private/ops/check_inventory.py --parent .
-      # The unattended fix runs' gate (ops/fix_gate.py): a branch named claude/ops-fix-* or with an Ops-Fix-Item
-      # trailer since the base changes no guarded path, the private files between the two pins included, and stays
-      # small. The gate, its floor and its policy come from the private revision the base pins (main's), never from
-      # the branch's own pin, so a branch that moves the pin is still judged by main's gate. The log gets fixed codes
-      # and counts only. A base pin without the gate fails only a fix run's own branch.
+      # The unattended fix runs' gate (ops/fix_gate.py): a branch named claude/ops-fix-* or codex/ops-fix-* or with an
+      # Ops-Fix-Item trailer since the base changes no guarded path, the private files between the two pins included,
+      # and stays small. The gate, its floor and its policy come from the private revision the base pins (main's), never
+      # from the branch's own pin, so a branch that moves the pin is still judged by main's gate. The log gets fixed
+      # codes and counts only. A base pin without the gate fails only a fix run's own branch.
       - name: Check a fix run's change against the guarded paths and its size bounds
         if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
         env:
@@ -236,7 +236,7 @@ jobs:
           fi
           if [ -z "$BASE_SHA" ] || [ -z "$BASE_PRIVATE_REVISION" ] || [ ! -f "$gate/ops/fix_gate.py" ]; then
             case "$BRANCH" in
-              claude/ops-fix-*)
+              claude/ops-fix-*|codex/ops-fix-*)
                 echo "::error::OPS_FIX_GATE_UNAVAILABLE"
                 exit 1
                 ;;
