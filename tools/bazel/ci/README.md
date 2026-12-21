@@ -284,15 +284,22 @@ checks it on a synthetic repository.
 
 With `--private-pr <n> --pin-pr <m>` it asks instead whether a private PR may merge
 ([public half first](../../../docs/ci-cd.md#public-half-first)), through `private_merge.py`. Reading GitHub through
-`gh api` and writing nothing, it checks that the pin PR pins the private PR's head and that the newest `CI and deploy`
-run of the pin's head is green apart from the pin job and the two jobs that gather it, `Private order` included. It
-prints `PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason;
+`gh api`, it checks that the pin PR pins the private PR's head and that the newest `CI and deploy` run of the pin's head
+is green apart from the pin job and the two jobs that gather it, `Private order` included. It prints
+`PRIVATE_MERGE_READY`, `PRIVATE_MERGE_WAIT` or `PRIVATE_MERGE_REFUSED` with a fixed reason. With
+`--merge [merge|squash]` (and `--message-file`, title then body) a ready head is merged in the same call, with GitHub's
+`sha` guard, so nothing pushed after the decision can join it; it prints `PRIVATE_MERGED` with the merge commit.
 `:private_merge_test` feeds it synthetic GitHub answers and reads the workflows' job names.
+
+`private_handoff.py` lets a pin of an earlier commit of the PR count when the head differs from it only in handoff
+notes: it compares the two trees by path, mode and object, then runs `tools/handoff/handoff_check.py` (private profile)
+and `.github/scripts/doc_links.py` (mounted) on the head's files, the two private checks that read those notes. An
+archive that did not change lends only its name. `:private_handoff_test` covers it on synthetic trees.
 
 `private_merge_audit.py` asks the same question after the fact for the weekly
 [CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
-a branch push run created before the merge that pinned the merged head and was green apart from the pin job, judged
-by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
+a branch push run created before the merge that pinned the merged head (or an earlier commit of the PR that differs
+from it only in handoff notes) and was green apart from the pin job, judged by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
 `PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
 GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 

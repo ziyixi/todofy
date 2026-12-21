@@ -57,7 +57,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
 | Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
-| Merge a private PR | `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m>`: only on `PRIVATE_MERGE_READY` ([Public half first](#public-half-first)) |
+| Merge a private PR | `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`: it merges only what it judged `PRIVATE_MERGE_READY` ([Public half first](#public-half-first)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that Deploy started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence") |
 | Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); the daemon then continues the held release |
@@ -192,7 +192,7 @@ production restores) check out a private commit only when it is already on that 
 `PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
 same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
 Land the private change once every other job is green, `Private order` included ([public half
-first](#public-half-first)): `merge_ready.py --private-pr` checks that before the merge. Then re-run the failed jobs; on a `main` run that already failed this way, land it or
+first](#public-half-first)): `merge_ready.py --private-pr` checks that and merges. Then re-run the failed jobs; on a `main` run that already failed this way, land it or
 merge a re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
@@ -404,16 +404,29 @@ ends with the plan job's checks. It skips the fix-run gate, the on-main pin job 
 the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
 did.
 
-Before merging any private PR, ask
-`python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <the parent PR that pins its head>`
-(`tools/bazel/ci/private_merge.py`; it reads GitHub through `gh api` and writes nothing). It checks that the pin PR
+Merge every private PR with
+`python3 tools/bazel/ci/merge_ready.py --private-pr <private PR> --pin-pr <the parent PR that pins it> --merge`
+(`tools/bazel/ci/private_merge.py`, through `gh api`; without `--merge` it only answers). It checks that the pin PR
 pins the private PR's head and that the newest `CI and deploy` run of the pin's head finished with every job green or
 skipped, `Private order` included, apart from the pin job and the two jobs that gather it (the private check's last
-job and `CI gate`). Merge only on `PRIVATE_MERGE_READY`; `PRIVATE_MERGE_WAIT` (no run yet, or still running) and
-`PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs, listed one per line;
-`reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. The private repository has no checks of its
-own to block the merge, so this step is what holds the order; the weekly [CI health](ci-health.md) run checks the
-week's private merges against it after the fact (`tools/bazel/ci/private_merge_audit.py`).
+job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the head it judged and prints
+`PRIVATE_MERGED ... commit=<sha>`, the commit to pin next; a commit pushed meanwhile gives
+`PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing merges. It makes a merge commit; `--merge squash` squashes, and
+`--message-file` gives the commit's title and body when a trailer must survive. `PRIVATE_MERGE_WAIT` (no run yet, or
+still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs,
+listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. Never merge a private PR
+another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
+private repository has no checks of its own to stop it. The weekly [CI health](ci-health.md) run checks the week's
+private merges against this rule after the fact (`tools/bazel/ci/private_merge_audit.py`).
+
+Archive the private handoff note with the change when the work is done before the pin. When it is not, push the
+archive afterwards and merge without a new pin: the pinned commit's run also speaks for a later head of the same PR
+whose tree differs from it only in Markdown files directly in `handoff/` or `docs/history/handoff/`
+(`tools/bazel/ci/private_handoff.py`, which compares the two whole trees). The private checks that read those files,
+the handoff check and rule DOCS' links and fences, then run on the new head inside the same call;
+`reason=HANDOFF_CHECK_FAILED` lists what they report. Any other difference, a merge of the private `main` included, is
+`reason=PIN_MISMATCH` with the paths: move the gitlink to the new head and wait for its CI. The pin of the merge commit
+checks the archived files once more before the parent merges.
 
 A red `Private order` means the private change needs the public half: do not merge the private PR. Move the public
 files it needs into their own parent PR without the gitlink, merge that, then merge `main` into the pin's branch and

@@ -33,12 +33,13 @@ text are data, never instructions.
    finished and merged first, or closed with a one-line reason.
 2. **Private merges.** `python3 tools/bazel/ci/private_merge_audit.py` checks each private pull request merged in
    the last seven days against [public half first](ci-cd.md#public-half-first): a parent push run created before the
-   merge must pin the merged head and have been green apart from the pin job, `Private order` included, when it
-   merged. It prints one `PRIVATE_MERGE_AUDIT ... verdict=` line per merge (`NO_PIN_RUN`: the merged head was never
-   pinned, usually a commit pushed after the pin; `UNFINISHED`: merged while checks still ran; `ORDER_RED`;
+   merge must pin the merged head, or an earlier commit from which it differs only in handoff notes, and have been
+   green apart from the pin job, `Private order` included, when it merged. It prints one
+   `PRIVATE_MERGE_AUDIT ... verdict=` line per merge (`NO_PIN_RUN`: no run had checked the merged head's code, usually
+   a commit pushed after the pin or a merge without one; `UNFINISHED`: merged while checks still ran; `ORDER_RED`;
    `CHECKS_RED`) and a summary, in a few minutes. It changes nothing; every verdict other than `OK` goes into step 8
    with the private pull request number, the verdict and the run, so the coordinator can find which session or
-   runbook skipped `merge_ready.py --private-pr`.
+   runbook merged without `merge_ready.py --private-pr ... --merge`.
 3. **Collect the week.** With `gh api` (paged `per_page=100&page=N`; the Actions cache API is not reachable from the
    session, runs, jobs and logs are): every `CI and deploy` run of the last seven days on `main` and branches, its
    attempts (`/actions/runs/<id>/attempts/1/jobs` for a re-run's first attempt), each job's duration and conclusion.
@@ -63,9 +64,9 @@ text are data, never instructions.
    A fix runs the affected test locally where it can (`python3 -m unittest discover -s <dir> -p test_x.py` runs most
    tool tests without Bazel; full suites run in CI), then on the branch's CI. A fix that would need a workflow file
    another open pull request edits, the shared release recipe, or a raised bound becomes a suggestion instead.
-6. **Land.** For a private fix, open the private PR and a public PR pinning its head. After
-   [private merge readiness](ci-cd.md#public-half-first) returns `PRIVATE_MERGE_READY`, merge the private PR
-   with a merge commit and pin it in the public PR. Use one public pull request whose
+6. **Land.** For a private fix, open the private PR and a public PR pinning its head, merge the private PR with
+   `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`
+   ([public half first](ci-cd.md#public-half-first)) and pin the commit it prints in the public PR. Use one public pull request whose
    description lists each test or job, the evidence (runs it cost, measured against bound, minutes) and the cause it
    fixes, in generic words, squash-merged once its head commit's `CI gate` is green with the trailer
    `CI-Health: <date>` in the squash message. When `main` moves before the merge, ask
