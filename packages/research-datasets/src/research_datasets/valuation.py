@@ -359,6 +359,99 @@ def _is_share_changing_split(
     return abs(ratio - float(frac)) / max(ratio, 1e-9) <= 1e-4
 
 
+def _explicit_split_adjuster(split_events: pd.DataFrame, price_book: _PriceBook) -> _SplitAdjuster:
+    ev_map: dict[str, list[tuple[date, float, bool]]] = {}
+    if not split_events.empty:
+        date_col = next(
+            (c for c in ("ex_date", "effect_date", "date") if c in split_events.columns),
+            None,
+        )
+        ratio_col = next(
+            (c for c in ("ratio_new_per_old", "split_ratio", "ratio") if c in split_events.columns),
+            None,
+        )
+        if date_col is not None and ratio_col is not None and "asset_id" in split_events.columns:
+            for rec in split_events.to_dict("records"):
+                aid = str(rec.get("asset_id") or "")
+                d = _parse_date(rec.get(date_col))
+                r = _safe_positive_decimal_float(rec.get(ratio_col))
+                st = str(rec.get("status") or "")
+                if aid and d is not None and r is not None:
+                    ev_map.setdefault(aid, []).append((d, r, st in {"disputed", "unverified"}))
+    return _SplitAdjuster(
+        mode="explicit",
+        events_by_asset=ev_map,
+        split_index_by_asset={},
+        price_book=price_book,
+    )
+
+
+def _structured_split_adjuster(ca_df: pd.DataFrame, price_book: _PriceBook) -> _SplitAdjuster:
+    ev_map: dict[str, list[tuple[date, float, bool]]] = {}
+    if not ca_df.empty and "asset_id" in ca_df.columns:
+        # Deduplicate observation chains if present
+        work = ca_df
+        id_col = (
+            "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
+        )
+        if id_col is not None and "observation_sequence" in work.columns:
+            role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
+            work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
+        if "is_retracted" in work.columns:
+            work = work[~work["is_retracted"].fillna(False).astype(bool)]
+        if "status" in work.columns:
+            work = work[work["status"].astype(str) != "withdrawn"]
+        date_col = next(
+            (c for c in ("effect_date", "ex_date", "date") if c in work.columns),
+            None,
+        )
+        ratio_col = next(
+            (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
+            None,
+        )
+        if date_col is not None and ratio_col is not None:
+            for rec in work.to_dict("records"):
+                role = str(rec.get("role") or "subject")
+                if role != "subject":
+                    continue
+                kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
+                if kind and kind not in {
+                    "split",
+                    "forward_split",
+                    "reverse_split",
+                    "stock_dividend",
+                }:
+                    continue
+                r = _safe_positive_decimal_float(rec.get(ratio_col))
+                st = str(rec.get("status") or "")
+                unverified = st in {"disputed", "unverified"}
+                unknown_ratio = False
+                if kind == "stock_dividend":
+                    rate = _safe_positive_decimal_float(rec.get("rate"))
+                    is_legacy = str(rec.get("normalizer_version")) == "actions-v1"
+                    unknown_ratio = r is None or (is_legacy and (rate is None or rate >= 1.0))
+                if unknown_ratio:
+                    # A v1 freeze lacks the terms needed to verify a multiplier.
+                    r = 1.0
+                    unverified = True
+                elif r is None or r == 1.0:
+                    continue
+                old_r = _safe_positive_decimal_float(rec.get("old_rate"))
+                new_r = _safe_positive_decimal_float(rec.get("new_rate"))
+                if not _is_share_changing_split(kind, r, old_r, new_r):
+                    continue
+                aid = str(rec.get("asset_id") or "")
+                d = _parse_date(rec.get(date_col))
+                if aid and d is not None:
+                    ev_map.setdefault(aid, []).append((d, r, unverified))
+    return _SplitAdjuster(
+        mode="structured",
+        events_by_asset=ev_map,
+        split_index_by_asset={},
+        price_book=price_book,
+    )
+
+
 def _build_split_adjuster(
     version_or_material: Any,
     asset_ids: list[str],
@@ -366,30 +459,7 @@ def _build_split_adjuster(
     split_events: pd.DataFrame | None,
 ) -> _SplitAdjuster:
     if split_events is not None:
-        ev_map: dict[str, list[tuple[date, float, bool]]] = {}
-        if not split_events.empty:
-            date_col = next(
-                (c for c in ("ex_date", "effect_date", "date") if c in split_events.columns),
-                None,
-            )
-            ratio_col = next(
-                (c for c in ("ratio_new_per_old", "split_ratio", "ratio") if c in split_events.columns),
-                None,
-            )
-            if date_col is not None and ratio_col is not None and "asset_id" in split_events.columns:
-                for rec in split_events.to_dict("records"):
-                    aid = str(rec.get("asset_id") or "")
-                    d = _parse_date(rec.get(date_col))
-                    r = _safe_positive_decimal_float(rec.get(ratio_col))
-                    st = str(rec.get("status") or "")
-                    if aid and d is not None and r is not None:
-                        ev_map.setdefault(aid, []).append((d, r, st in {"disputed", "unverified"}))
-        return _SplitAdjuster(
-            mode="explicit",
-            events_by_asset=ev_map,
-            split_index_by_asset={},
-            price_book=price_book,
-        )
+        return _explicit_split_adjuster(split_events, price_book)
 
     has_ca = False
     ca_df = pd.DataFrame()
@@ -426,69 +496,7 @@ def _build_split_adjuster(
                 dr_df = version_or_material.family("daily_returns", asset_ids)
 
     if has_ca:
-        ev_map = {}
-        if not ca_df.empty and "asset_id" in ca_df.columns:
-            # Deduplicate observation chains if present
-            work = ca_df
-            id_col = (
-                "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
-            )
-            if id_col is not None and "observation_sequence" in work.columns:
-                role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
-                work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
-            if "is_retracted" in work.columns:
-                work = work[~work["is_retracted"].fillna(False).astype(bool)]
-            if "status" in work.columns:
-                work = work[work["status"].astype(str) != "withdrawn"]
-            date_col = next(
-                (c for c in ("effect_date", "ex_date", "date") if c in work.columns),
-                None,
-            )
-            ratio_col = next(
-                (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
-                None,
-            )
-            if date_col is not None and ratio_col is not None:
-                for rec in work.to_dict("records"):
-                    role = str(rec.get("role") or "subject")
-                    if role != "subject":
-                        continue
-                    kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
-                    if kind and kind not in {
-                        "split",
-                        "forward_split",
-                        "reverse_split",
-                        "stock_dividend",
-                    }:
-                        continue
-                    r = _safe_positive_decimal_float(rec.get(ratio_col))
-                    st = str(rec.get("status") or "")
-                    unverified = st in {"disputed", "unverified"}
-                    unknown_ratio = False
-                    if kind == "stock_dividend":
-                        rate = _safe_positive_decimal_float(rec.get("rate"))
-                        is_legacy = str(rec.get("normalizer_version")) == "actions-v1"
-                        unknown_ratio = r is None or (is_legacy and (rate is None or rate >= 1.0))
-                    if unknown_ratio:
-                        # A v1 freeze lacks the terms needed to verify a multiplier.
-                        r = 1.0
-                        unverified = True
-                    elif r is None or r == 1.0:
-                        continue
-                    old_r = _safe_positive_decimal_float(rec.get("old_rate"))
-                    new_r = _safe_positive_decimal_float(rec.get("new_rate"))
-                    if not _is_share_changing_split(kind, r, old_r, new_r):
-                        continue
-                    aid = str(rec.get("asset_id") or "")
-                    d = _parse_date(rec.get(date_col))
-                    if aid and d is not None:
-                        ev_map.setdefault(aid, []).append((d, r, unverified))
-        return _SplitAdjuster(
-            mode="structured",
-            events_by_asset=ev_map,
-            split_index_by_asset={},
-            price_book=price_book,
-        )
+        return _structured_split_adjuster(ca_df, price_book)
 
     if has_dr and not dr_df.empty and {"asset_id", "date", "split_index"}.issubset(dr_df.columns):
         si_map: dict[str, list[tuple[date, float]]] = {}
@@ -750,56 +758,35 @@ def _convert_currency(
     return None, False
 
 
-def valuation(
-    version_or_material: Any,
-    samples: pd.DataFrame,
-    derived: pd.DataFrame | None = None,
-    *,
-    time_policy: str,
-    prices: pd.DataFrame | None = None,
-    split_events: pd.DataFrame | None = None,
-    fx: pd.DataFrame | None = None,
-    provenance: bool = False,
-) -> pd.DataFrame:
-    """Compute point-in-time market values, enterprise value, and valuation yields."""
-    clocks.policy(time_policy)
-    if not {*KEYS, "decision_at"}.issubset(samples.columns):
-        if (
-            set(KEYS).issubset(samples.columns)
-            and not isinstance(version_or_material, Mapping)
-            and hasattr(version_or_material, "calendar")
-        ):
-            samples = _candidates.ensure_samples(version_or_material, samples)
-        else:
-            raise ValueError("Samples require candidate KEYS and decision_at")
-
-    n = len(samples)
-    out = samples[KEYS].copy()
-    if n == 0:
-        for name in VALUATION_NAMES:
-            out[f"{name}_value"] = pd.Series(dtype="float64", index=samples.index)
-            out[f"{name}_status"] = pd.Series(
-                pd.Categorical([], categories=list(FUNDAMENTAL_STATUSES)),
-                index=samples.index,
-            )
-        if provenance:
-            for col, dt in (
-                ("market_cap_issuer_basis", "object"),
-                ("market_cap_security_basis", "object"),
-                ("valuation_price_raw", "float64"),
-                ("valuation_price_session", "object"),
-                ("valuation_split_factor", "float64"),
-                ("valuation_split_basis", "object"),
-                ("valuation_shares_reference_date", "object"),
-            ):
-                out[col] = pd.Series(dtype=dt, index=samples.index)
-        out.attrs.update(
-            parameters={"time_policy": time_policy, "provenance": provenance},
-            derivation_version=DERIVATION_VERSION,
-            limitations=[VALUATION_LIMITATION],
+def _empty_valuation(samples: pd.DataFrame, out: pd.DataFrame, time_policy: str, provenance: bool) -> pd.DataFrame:
+    for name in VALUATION_NAMES:
+        out[f"{name}_value"] = pd.Series(dtype="float64", index=samples.index)
+        out[f"{name}_status"] = pd.Series(
+            pd.Categorical([], categories=list(FUNDAMENTAL_STATUSES)),
+            index=samples.index,
         )
-        return out
+    if provenance:
+        for col, dt in (
+            ("market_cap_issuer_basis", "object"),
+            ("market_cap_security_basis", "object"),
+            ("valuation_price_raw", "float64"),
+            ("valuation_price_session", "object"),
+            ("valuation_split_factor", "float64"),
+            ("valuation_split_basis", "object"),
+            ("valuation_shares_reference_date", "object"),
+        ):
+            out[col] = pd.Series(dtype=dt, index=samples.index)
+    out.attrs.update(
+        parameters={"time_policy": time_policy, "provenance": provenance},
+        derivation_version=DERIVATION_VERSION,
+        limitations=[VALUATION_LIMITATION],
+    )
+    return out
 
+
+def _valuation_statements(
+    version_or_material: Any, samples: pd.DataFrame, derived: pd.DataFrame | None, time_policy: str
+) -> pd.DataFrame:
     # Ensure required derived views + provenance columns (period_end, currency, reference_date)
     need_derived = derived is None or not all(
         f"{v}_value" in derived.columns
@@ -822,6 +809,12 @@ def valuation(
         else derived
     )
     assert full_derived is not None
+    return full_derived
+
+
+def _valuation_views(
+    derived: pd.DataFrame | None, full_derived: pd.DataFrame
+) -> dict[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]]:
 
     # If caller passed a custom derived frame with overridden statuses (e.g. custom stale_after_days),
     # respect caller's _value and _status columns where present.
@@ -845,6 +838,13 @@ def valuation(
         bases = ["" if pd.isna(x) or not x else str(x) for x in full_derived[f"{view}_basis"].tolist()]
         return vals, sts, pes, ccys, refs, bases
 
+    # Pre-extract statement views
+    return {view: _col_values(view) for view in _VALUATION_REQUIRED_VIEWS}
+
+
+def _valuation_universe(
+    version_or_material: Any,
+) -> tuple[Mapping[str, Any], list[Mapping[str, Any]], list[Mapping[str, Any]], list[Mapping[str, Any]], list[date]]:
     # Universe, symbol_history, and sibling securities per CIK
     if isinstance(version_or_material, Mapping):
         manifest = version_or_material.get("manifest", {})
@@ -872,26 +872,37 @@ def valuation(
         cal_raw = manifest.get("calendar") or []
 
     cal_days = [d for item in cal_raw if (d := _parse_date(item)) is not None]
+    return manifest, uni_records, sh_records, ih_records, cal_days
 
-    asset_list = samples["asset_id"].astype(str).tolist()
-    signal_days = [clocks.day(v) for v in samples["signal_session"].tolist()]
-    decision_ns = clocks.instants(object_cells(samples["decision_at"]))
-    sample_ciks = cik_at(version_or_material, asset_list, signal_days).tolist()
-    mapped_ciks = sorted({c for c in sample_ciks if c})
-    mapped_cik_set = set(mapped_ciks)
 
-    # Find common-equity securities belonging to mapped_ciks (excluding ETNs, preferreds, etc.)
-    sibling_assets_by_cik: dict[str, list[str]] = {}
-    symbol_by_asset: dict[str, str] = {}
-    is_common_by_asset: dict[str, bool] = {}
+def _symbol_windows(
+    sh_records: Sequence[Mapping[str, Any]],
+) -> dict[str, list[tuple[date | None, date | None]]]:
     sh_windows_by_asset: dict[str, list[tuple[date | None, date | None]]] = {}
-    ih_windows_by_asset_cik: dict[tuple[str, str], list[tuple[date | None, date | None]]] = {}
     for row in sh_records:
         aid = str(row.get("asset_id") or "")
         if aid:
             sh_windows_by_asset.setdefault(aid, []).append(
                 (_parse_date(row.get("valid_from")), _parse_date(row.get("valid_to")))
             )
+    return sh_windows_by_asset
+
+
+def _valuation_siblings(
+    uni_records: Sequence[Mapping[str, Any]],
+    sh_records: Sequence[Mapping[str, Any]],
+    ih_records: Sequence[Mapping[str, Any]],
+    *,
+    asset_list: list[str],
+    sample_ciks: list[str],
+    mapped_cik_set: set[str],
+) -> tuple[dict[str, list[str]], dict[str, bool], Callable[[str, date], list[str]]]:
+    # Find common-equity securities belonging to mapped_ciks (excluding ETNs, preferreds, etc.)
+    sibling_assets_by_cik: dict[str, list[str]] = {}
+    symbol_by_asset: dict[str, str] = {}
+    is_common_by_asset: dict[str, bool] = {}
+    sh_windows_by_asset = _symbol_windows(sh_records)
+    ih_windows_by_asset_cik: dict[tuple[str, str], list[tuple[date | None, date | None]]] = {}
 
     for row in uni_records:
         aid = str(row.get("asset_id") or "")
@@ -935,15 +946,37 @@ def valuation(
     for aids in sibling_assets_by_cik.values():
         aids.sort(key=lambda a: (symbol_by_asset.get(a, "~"), a))
 
-    all_needed_assets = list(
-        dict.fromkeys(
-            [
-                *asset_list,
-                *(a for aids in sibling_assets_by_cik.values() for a in aids),
-            ]
-        )
-    )
+    def _active_siblings(cik: str, session: date) -> list[str]:
+        aids = sibling_assets_by_cik.get(cik, [])
+        if not aids:
+            return aids
+        active: list[str] = []
+        used_ih = False
+        for a in aids:
+            ih_wins = ih_windows_by_asset_cik.get((a, cik))
+            if ih_wins:
+                used_ih = True
+                if not any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in ih_wins):
+                    continue
+            wins = sh_windows_by_asset.get(a)
+            if not wins or any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in wins):
+                active.append(a)
+        if used_ih:
+            return active
+        return active if active else aids
 
+    return sibling_assets_by_cik, is_common_by_asset, _active_siblings
+
+
+def _valuation_prices(
+    version_or_material: Any,
+    manifest: Mapping[str, Any],
+    all_needed_assets: list[str],
+    *,
+    prices: pd.DataFrame | None,
+    split_events: pd.DataFrame | None,
+    cal_days: list[date],
+) -> tuple[_PriceBook, _SplitAdjuster]:
     # Load raw (and adjusted if needed for vendor split fallback) prices
     all_df: pd.DataFrame | None = None
     if prices is not None:
@@ -978,11 +1011,12 @@ def valuation(
     price_book = _PriceBook(raw_df, all_df, cal_days)
     del raw_df, all_df
     split_adj = _build_split_adjuster(version_or_material, all_needed_assets, price_book, split_events)
+    return price_book, split_adj
 
-    mapped_assets_for_family = list(dict.fromkeys(a for aids in sibling_assets_by_cik.values() for a in aids))
-    cover_by_cik = _load_share_classes(version_or_material, mapped_assets_for_family, set(mapped_ciks), time_policy)
-    resolve_cover_symbol = _cover_symbol_resolver(uni_records, sh_records)
 
+def _valuation_history(
+    version_or_material: Any, time_policy: str, mapped_ciks: list[str]
+) -> tuple[dict[str, int], dict[str, list[tuple[int, date, date, float, str]]]]:
     # Load historical share states & debt reporting history from fundamental_states
     hist_states = (
         fundamental_states(
@@ -1018,7 +1052,10 @@ def valuation(
                     share_states_by_cik.setdefault(c, []).append((av_ns, pe, rf, val_f, bs))
         for entries in share_states_by_cik.values():
             entries.sort(key=lambda item: item[0])
+    return first_debt_ns_by_cik, share_states_by_cik
 
+
+def _valuation_fx(fx: pd.DataFrame | None) -> dict[tuple[str, date], float] | None:
     # Optional FX lookup
     fx_lookup: dict[tuple[str, date], float] | None = None
     if fx is not None and not fx.empty:
@@ -1032,45 +1069,829 @@ def valuation(
                 r = _safe_positive_decimal_float(rec.get(r_col))
                 if ccy and d is not None and r is not None:
                     fx_lookup[(ccy, d)] = r
+    return fx_lookup
 
-    # Pre-extract statement views
-    sh_i_v, sh_i_s, sh_i_pe, _, sh_i_ref, sh_i_basis = _col_values("shares_outstanding_i")
-    sh_d_v, sh_d_s, sh_d_pe, _, sh_d_ref, _ = _col_values("shares_weighted_diluted_q")
-    sh_q_v, sh_q_s, sh_q_pe, _, sh_q_ref, _ = _col_values("shares_weighted_basic_q")
-    eq_v, eq_s, _, eq_c, _, _ = _col_values("equity_i")
-    ni_v, ni_s, _, ni_c, _, _ = _col_values("net_income_ttm")
-    rev_v, rev_s, rev_pe, rev_c, _, _ = _col_values("revenue_ttm")
-    ocf_v, ocf_s, ocf_pe, ocf_c, _, _ = _col_values("operating_cash_flow_ttm")
-    fcf_v, fcf_s, _, fcf_c, _, _ = _col_values("fcf_ttm")
-    div_v, div_s, div_pe, div_c, _, _ = _col_values("dividends_paid_ttm")
-    rep_v, rep_s, rep_pe, rep_c, _, _ = _col_values("repurchases_ttm")
-    iss_v, iss_s, iss_pe, iss_c, _, _ = _col_values("stock_issuance_ttm")
-    debt_v, debt_s, debt_pe, debt_c, _, _ = _col_values("total_debt_i")
-    mi_v, mi_s, mi_pe, mi_c, _, _ = _col_values("minority_interest_i")
-    pref_v, pref_s, pref_pe, pref_c, _, _ = _col_values("preferred_stock_i")
-    cash_v, cash_s, cash_pe, cash_c, _, _ = _col_values("cash_i")
-    ebit_v, ebit_s, ebit_pe, ebit_c, _, _ = _col_values("operating_income_ttm")
+
+def _combine_status(*statuses: str) -> str:
+    if "split_unverified" in statuses:
+        return "split_unverified"
+    if "approximate" in statuses:
+        return "approximate"
+    return "ok"
+
+
+def _yield_metric(
+    num_val: float,
+    num_st: str,
+    num_ccy: str,
+    mcap_val: float,
+    mcap_st: str,
+    *,
+    session_d: date,
+    fx_lookup: dict[tuple[str, date], float] | None,
+) -> tuple[float, str]:
+    if mcap_st not in _USABLE_VAL_STATUSES:
+        return np.nan, mcap_st
+    if num_st not in {"ok", "approximate"}:
+        return np.nan, num_st
+    if not (math.isfinite(num_val) and math.isfinite(mcap_val) and mcap_val > 0.0):
+        return np.nan, "invalid_value"
+    conv, ok_fx = _convert_currency(num_val, num_ccy, session_d, fx_lookup)
+    if not ok_fx or conv is None:
+        return np.nan, "fx_unavailable"
+    res = conv / mcap_val
+    if not math.isfinite(res):
+        return np.nan, "invalid_value"
+    return res, _combine_status(mcap_st, num_st)
+
+
+def _map_cover_classes(
+    cover_rows: list[_CoverClassRow],
+    sig: date,
+    active_sibs: list[str],
+    resolve_cover_symbol: Callable[[str, date], str | None],
+) -> tuple[list[tuple[_CoverClassRow, str]], list[_CoverClassRow]]:
+    # Map each class row to an asset_id if listed
+    mapped_classes: list[tuple[_CoverClassRow, str | None]] = []
+    for cr in cover_rows:
+        c_aid = resolve_cover_symbol(cr.trading_symbol, sig)
+        # Single-security issuer with non-dimensional cover row maps to its sole security
+        if c_aid is None and not cr.class_member and len(active_sibs) == 1:
+            c_aid = active_sibs[0]
+        mapped_classes.append((cr, c_aid))
+
+    listed = [(cr, c_aid) for cr, c_aid in mapped_classes if c_aid is not None]
+    unlisted = [cr for cr, c_aid in mapped_classes if c_aid is None]
+    return listed, unlisted
+
+
+def _unlisted_class_values(
+    i: int,
+    aid: str,
+    sig: date,
+    *,
+    active_sibs: list[str],
+    price_book: _PriceBook,
+    split_adj: _SplitAdjuster,
+    share_provenance: tuple[list[str | None], list[str | None], np.ndarray, list[str | None], list[date | None]],
+    cover_rows: list[_CoverClassRow],
+    is_common_by_asset: Mapping[str, bool],
+    stale_i_limit: int,
+) -> tuple[float, str, float, str, float | None, date | None]:
+    prov_issuer_basis, prov_sec_basis, prov_split_factor, prov_split_basis, prov_ref_date = share_provenance
+    mcap_iss = np.nan
+    mcap_iss_st = "shares_unavailable"
+    mcap_sec = np.nan
+    mcap_sec_st = "shares_unavailable"
+    cur_shares_adj: float | None = None
+    cur_shares_asof: date | None = None
+    # Prefer sample row's own close when common equity; else primary active sibling
+    prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
+    px_p, _ = price_book.raw_close_at(prim_aid, sig)
+    if px_p is None:
+        mcap_iss_st = "price_unavailable"
+        mcap_sec_st = "price_unavailable"
+    else:
+        total_val = 0.0
+        total_sh = 0.0
+        any_unver = False
+        max_age = max((sig - cr.as_of_date).days for cr in cover_rows)
+        for cr in cover_rows:
+            f_c, unv_c, sb_c = split_adj.factor(prim_aid, cr.ref_date, sig)
+            any_unver = any_unver or unv_c
+            total_sh += cr.shares * f_c
+            total_val += cr.shares * f_c * px_p
+            prov_split_factor[i] = f_c
+            prov_split_basis[i] = sb_c
+            prov_ref_date[i] = cr.ref_date
+        if max_age > stale_i_limit:
+            mcap_iss_st = "stale"
+            mcap_sec_st = "stale" if len(active_sibs) <= 1 else "class_shares_unavailable"
+        else:
+            mcap_iss = total_val
+            cur_shares_adj = total_sh
+            cur_shares_asof = max(cr.as_of_date for cr in cover_rows)
+            mcap_iss_st = "split_unverified" if any_unver else ("approximate" if len(cover_rows) > 1 else "ok")
+            prov_issuer_basis[i] = "class_sum"
+            if len(active_sibs) <= 1:
+                mcap_sec = total_val
+                mcap_sec_st = mcap_iss_st
+                prov_sec_basis[i] = "single_security"
+            else:
+                mcap_sec_st = "class_shares_unavailable"
+    return mcap_iss, mcap_iss_st, mcap_sec, mcap_sec_st, cur_shares_adj, cur_shares_asof
+
+
+def _listed_class_values(
+    i: int,
+    aid: str,
+    sig: date,
+    *,
+    active_sibs: list[str],
+    price_book: _PriceBook,
+    split_adj: _SplitAdjuster,
+    share_provenance: tuple[list[str | None], list[str | None], np.ndarray, list[str | None], list[date | None]],
+    cover_rows: list[_CoverClassRow],
+    listed: list[tuple[_CoverClassRow, str]],
+    unlisted: list[_CoverClassRow],
+    px_self: float | None,
+    stale_i_limit: int,
+) -> tuple[float, str, float, str, float | None, date | None]:
+    prov_issuer_basis, prov_sec_basis, prov_split_factor, prov_split_basis, prov_ref_date = share_provenance
+    mcap_iss = np.nan
+    mcap_iss_st = "shares_unavailable"
+    mcap_sec = np.nan
+    mcap_sec_st = "shares_unavailable"
+    cur_shares_adj: float | None = None
+    cur_shares_asof: date | None = None
+    # Choose deterministic issuer-level primary listed class (Class A first, else largest shares)
+    listed_sorted = sorted(
+        listed,
+        key=lambda pair: (
+            0 if "CLASSA" in _norm_symbol(pair[0].class_member) else 1,
+            -pair[0].shares,
+            pair[1] or "",
+        ),
+    )
+    primary_aid = listed_sorted[0][1]
+    assert primary_aid is not None
+
+    missing_px = False
+    total_val = 0.0
+    total_sh = 0.0
+    any_unver = False
+    sec_val_acc = 0.0
+    sec_matched = False
+    sec_unver = False
+
+    for cr, c_aid in listed:
+        assert c_aid is not None
+        px_c, _ = price_book.raw_close_at(c_aid, sig)
+        if px_c is None:
+            missing_px = True
+            break
+        f_c, unv_c, sb_c = split_adj.factor(c_aid, cr.ref_date, sig)
+        any_unver = any_unver or unv_c
+        total_sh += cr.shares * f_c
+        total_val += cr.shares * f_c * px_c
+        if c_aid == aid:
+            sec_matched = True
+            sec_val_acc += cr.shares * f_c * px_c
+            sec_unver = sec_unver or unv_c
+            prov_split_factor[i] = f_c
+            prov_split_basis[i] = sb_c
+            prov_ref_date[i] = cr.ref_date
+
+    px_prim, _ = price_book.raw_close_at(primary_aid, sig)
+    if px_prim is None:
+        missing_px = True
+    elif not missing_px:
+        for cr in unlisted:
+            f_u, unv_u, _ = split_adj.factor(primary_aid, cr.ref_date, sig)
+            any_unver = any_unver or unv_u
+            total_sh += cr.shares * f_u
+            total_val += cr.shares * f_u * px_prim
+
+    max_age = max((sig - cr.as_of_date).days for cr in cover_rows)
+    if missing_px:
+        mcap_iss_st = "price_unavailable"
+        mcap_sec_st = "price_unavailable"
+    elif max_age > stale_i_limit:
+        mcap_iss_st = "stale"
+        mcap_sec_st = "stale"
+    else:
+        mcap_iss = total_val
+        cur_shares_adj = total_sh
+        cur_shares_asof = max(cr.as_of_date for cr in cover_rows)
+        prov_issuer_basis[i] = "class_sum"
+        if any_unver:
+            mcap_iss_st = "split_unverified"
+        elif unlisted:
+            mcap_iss_st = "approximate"
+        else:
+            mcap_iss_st = "ok"
+
+        if sec_matched:
+            mcap_sec = sec_val_acc
+            mcap_sec_st = "split_unverified" if sec_unver else "ok"
+            prov_sec_basis[i] = "class_shares"
+        elif len(active_sibs) <= 1 and not unlisted:
+            mcap_sec = mcap_iss
+            mcap_sec_st = mcap_iss_st
+            prov_sec_basis[i] = "single_security"
+        else:
+            mcap_sec_st = "price_unavailable" if px_self is None else "class_shares_unavailable"
+    return mcap_iss, mcap_iss_st, mcap_sec, mcap_sec_st, cur_shares_adj, cur_shares_asof
+
+
+def _statement_share_values(
+    i: int,
+    aid: str,
+    sig: date,
+    *,
+    active_sibs: list[str],
+    price_book: _PriceBook,
+    split_adj: _SplitAdjuster,
+    share_provenance: tuple[list[str | None], list[str | None], np.ndarray, list[str | None], list[date | None]],
+    is_common_by_asset: Mapping[str, bool],
+    px_self: float | None,
+    views: Mapping[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]],
+) -> tuple[float, str, float, str, float | None, date | None]:
+    prov_issuer_basis, prov_sec_basis, prov_split_factor, prov_split_basis, prov_ref_date = share_provenance
+    mcap_iss = np.nan
+    mcap_iss_st = "shares_unavailable"
+    mcap_sec = np.nan
+    mcap_sec_st = "shares_unavailable"
+    cur_shares_adj: float | None = None
+    cur_shares_asof: date | None = None
+    sh_i_v, sh_i_s, sh_i_pe, _, sh_i_ref, sh_i_basis = views["shares_outstanding_i"]
+    sh_d_v, sh_d_s, sh_d_pe, _, sh_d_ref, _ = views["shares_weighted_diluted_q"]
+    sh_q_v, sh_q_s, sh_q_pe, _, sh_q_ref, _ = views["shares_weighted_basic_q"]
+    # No share_classes rows -> use shares_outstanding_i, else shares_weighted_basic_q (approximate)
+    prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
+    px_iss, _ = price_book.raw_close_at(prim_aid, sig)
+    if px_iss is None or px_self is None:
+        mcap_iss_st = "price_unavailable" if px_iss is None else "shares_unavailable"
+        mcap_sec_st = (
+            "price_unavailable"
+            if px_self is None
+            else ("class_shares_unavailable" if len(active_sibs) > 1 else mcap_iss_st)
+        )
+    if px_iss is not None:
+        sh_val: float | None = None
+        sh_ref: date | None = None
+        sh_pe: date | None = None
+        sh_approx = False
+        sh_basis_label = ""
+        if sh_i_s[i] in {"ok", "approximate"} and math.isfinite(sh_i_v[i]) and sh_i_v[i] > 0:
+            sh_val = float(sh_i_v[i])
+            sh_ref = sh_i_ref[i] or sh_i_pe[i]
+            sh_pe = sh_i_pe[i]
+            sh_approx = sh_i_s[i] == "approximate"
+            sh_basis_label = sh_i_basis[i] or "shares_outstanding"
+        elif (
+            sh_i_s[i]
+            in {
+                "metric_missing",
+                "not_captured",
+                "not_yet_available",
+                "period_unavailable",
+            }
+            and sh_q_s[i] in {"ok", "approximate"}
+            and math.isfinite(sh_q_v[i])
+            and sh_q_v[i] > 0
+        ):
+            sh_val = float(sh_q_v[i])
+            sh_ref = sh_q_ref[i] or sh_q_pe[i]
+            sh_pe = sh_q_pe[i]
+            sh_approx = True
+            sh_basis_label = "weighted_basic"
+        elif (
+            sh_i_s[i]
+            in {
+                "metric_missing",
+                "not_captured",
+                "not_yet_available",
+                "period_unavailable",
+            }
+            and sh_d_s[i] in {"ok", "approximate"}
+            and math.isfinite(sh_d_v[i])
+            and sh_d_v[i] > 0
+        ):
+            sh_val = float(sh_d_v[i])
+            sh_ref = sh_d_ref[i] or sh_d_pe[i]
+            sh_pe = sh_d_pe[i]
+            sh_approx = True
+            sh_basis_label = "weighted_diluted"
+
+        if sh_val is not None:
+            f_iss, unv_iss, sb_iss = split_adj.factor(prim_aid, sh_ref, sig)
+            prov_split_factor[i] = f_iss
+            prov_split_basis[i] = sb_iss
+            prov_ref_date[i] = sh_ref
+            cur_shares_adj = sh_val * f_iss
+            cur_shares_asof = sh_pe
+            mcap_iss = cur_shares_adj * px_iss
+            prov_issuer_basis[i] = sh_basis_label
+            mcap_iss_st = "split_unverified" if unv_iss else ("approximate" if sh_approx else "ok")
+            if len(active_sibs) <= 1:
+                if px_self is not None:
+                    f_sec, unv_sec, _ = split_adj.factor(aid, sh_ref, sig)
+                    mcap_sec = sh_val * f_sec * px_self
+                    mcap_sec_st = "split_unverified" if unv_sec else ("approximate" if sh_approx else "ok")
+                    prov_sec_basis[i] = "single_security"
+                else:
+                    mcap_sec_st = "price_unavailable"
+            else:
+                mcap_sec_st = "class_shares_unavailable"
+        else:
+            fail_st = (
+                "shares_unavailable"
+                if sh_i_s[i] in {"metric_missing", "not_captured", "period_unavailable"}
+                else sh_i_s[i]
+            )
+            mcap_iss_st = fail_st
+            mcap_sec_st = (
+                "class_shares_unavailable" if len(active_sibs) > 1 and fail_st == "shares_unavailable" else fail_st
+            )
+    return mcap_iss, mcap_iss_st, mcap_sec, mcap_sec_st, cur_shares_adj, cur_shares_asof
+
+
+def _valuation_yields(
+    i: int,
+    sig: date,
+    mcap_iss: float,
+    mcap_iss_st: str,
+    *,
+    views: Mapping[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]],
+    out_vals: dict[str, np.ndarray],
+    out_sts: dict[str, list[str]],
+    fx_lookup: dict[tuple[str, date], float] | None,
+) -> None:
+    eq_v, eq_s, _, eq_c, _, _ = views["equity_i"]
+    ni_v, ni_s, _, ni_c, _, _ = views["net_income_ttm"]
+    rev_v, rev_s, _, rev_c, _, _ = views["revenue_ttm"]
+    ocf_v, ocf_s, _, ocf_c, _, _ = views["operating_cash_flow_ttm"]
+    fcf_v, fcf_s, _, fcf_c, _, _ = views["fcf_ttm"]
+    div_v, div_s, _, div_c, _, _ = views["dividends_paid_ttm"]
+    # 2. log_market_cap
+    if mcap_iss_st in _USABLE_VAL_STATUSES and math.isfinite(mcap_iss) and mcap_iss > 0.0:
+        out_vals["log_market_cap"][i] = math.log(mcap_iss)
+        out_sts["log_market_cap"].append(mcap_iss_st)
+    else:
+        out_sts["log_market_cap"].append(mcap_iss_st if mcap_iss_st not in _USABLE_VAL_STATUSES else "invalid_value")
+
+    # 3. Direct yields over market_cap_issuer
+    for out_name, v_arr, s_arr, c_arr in (
+        ("book_to_market", eq_v, eq_s, eq_c),
+        ("earnings_yield", ni_v, ni_s, ni_c),
+        ("sales_yield", rev_v, rev_s, rev_c),
+        ("cfo_yield", ocf_v, ocf_s, ocf_c),
+        ("fcf_yield", fcf_v, fcf_s, fcf_c),
+        ("dividend_yield", div_v, div_s, div_c),
+    ):
+        yv, ys = _yield_metric(
+            float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, session_d=sig, fx_lookup=fx_lookup
+        )
+        out_vals[out_name][i] = yv
+        out_sts[out_name].append(ys)
+
+
+def _net_payout_yield(
+    i: int,
+    sig: date,
+    mcap_iss: float,
+    mcap_iss_st: str,
+    *,
+    views: Mapping[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]],
+    out_vals: dict[str, np.ndarray],
+    out_sts: dict[str, list[str]],
+    fx_lookup: dict[tuple[str, date], float] | None,
+) -> None:
+    _, ocf_s, ocf_pe, _, _, _ = views["operating_cash_flow_ttm"]
+    div_v, div_s, div_pe, div_c, _, _ = views["dividends_paid_ttm"]
+    rep_v, rep_s, rep_pe, rep_c, _, _ = views["repurchases_ttm"]
+    iss_v, iss_s, iss_pe, iss_c, _, _ = views["stock_issuance_ttm"]
+    # 4. net_payout_yield = (dividends_paid + repurchases - stock_issuance)_ttm / market_cap_issuer
+    if mcap_iss_st not in _USABLE_VAL_STATUSES:
+        out_sts["net_payout_yield"].append(mcap_iss_st)
+    else:
+        legs = [
+            (float(div_v[i]), div_s[i], div_pe[i], div_c[i], 1.0),
+            (float(rep_v[i]), rep_s[i], rep_pe[i], rep_c[i], 1.0),
+            (float(iss_v[i]), iss_s[i], iss_pe[i], iss_c[i], -1.0),
+        ]
+        fresh_cf_pes = [
+            p
+            for p in (
+                ocf_pe[i] if ocf_s[i] in {"ok", "approximate"} else None,
+                *(leg[2] for leg in legs if leg[1] in {"ok", "approximate"}),
+            )
+            if p is not None
+        ]
+        latest_cf_pe = max(fresh_cf_pes) if fresh_cf_pes else None
+
+        def _is_superseded_stale(st_l: str, pe_l: date | None, ref_pe: date | None = latest_cf_pe) -> bool:
+            return st_l == "stale" and ref_pe is not None and (pe_l is None or pe_l < ref_pe)
+
+        bad_leg = next(
+            (
+                st_l
+                for _, st_l, pe_l, _, _ in legs
+                if st_l
+                not in {
+                    "ok",
+                    "approximate",
+                    "metric_missing",
+                    "not_captured",
+                }
+                and not _is_superseded_stale(st_l, pe_l)
+            ),
+            None,
+        )
+        any_superseded = any(_is_superseded_stale(st_l, pe_l) for _, st_l, pe_l, _, _ in legs)
+        present_legs = [leg for leg in legs if leg[1] in {"ok", "approximate"}]
+        if bad_leg is not None:
+            out_sts["net_payout_yield"].append(bad_leg)
+        elif not present_legs:
+            if any_superseded and mcap_iss > 0.0:
+                out_vals["net_payout_yield"][i] = 0.0
+                out_sts["net_payout_yield"].append(_combine_status(mcap_iss_st, "approximate"))
+            else:
+                out_sts["net_payout_yield"].append(div_s[i])
+        else:
+            pes_present = [leg[2] for leg in present_legs if leg[2] is not None]
+            if len(pes_present) != len(present_legs) or (max(pes_present) - min(pes_present)).days > 7:
+                out_sts["net_payout_yield"].append("period_mismatch")
+            else:
+                payout_usd = 0.0
+                fx_ok_all = True
+                for val_l, _, _, ccy_l, sign_l in present_legs:
+                    conv_l, ok_l = _convert_currency(val_l, ccy_l, sig, fx_lookup)
+                    if not ok_l or conv_l is None:
+                        fx_ok_all = False
+                        break
+                    payout_usd += sign_l * conv_l
+                if not fx_ok_all:
+                    out_sts["net_payout_yield"].append("fx_unavailable")
+                elif mcap_iss <= 0.0:
+                    out_sts["net_payout_yield"].append("invalid_value")
+                else:
+                    npy = payout_usd / mcap_iss
+                    leg_approx = (
+                        len(present_legs) < 3 or any_superseded or any(leg[1] == "approximate" for leg in present_legs)
+                    )
+                    out_vals["net_payout_yield"][i] = npy
+                    out_sts["net_payout_yield"].append(
+                        _combine_status(mcap_iss_st, "approximate" if leg_approx else "ok")
+                    )
+
+
+def _enterprise_debt(
+    i: int,
+    sig: date,
+    cash_pe_i: date,
+    *,
+    cik: str,
+    d_ns: int,
+    first_debt_ns_by_cik: Mapping[str, int],
+    views: Mapping[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]],
+    fx_lookup: dict[tuple[str, date], float] | None,
+) -> tuple[float | None, bool, float, bool, str | None]:
+    debt_v, debt_s, debt_pe, debt_c, _, _ = views["total_debt_i"]
+    mi_v, mi_s, mi_pe, mi_c, _, _ = views["minority_interest_i"]
+    pref_v, pref_s, pref_pe, pref_c, _, _ = views["preferred_stock_i"]
+    # Resolve total_debt (0 + approximate if issuer never reported any debt concept)
+    debt_usd: float | None = None
+    debt_approx = False
+    debt_err: str | None = None
+    if debt_s[i] in {"ok", "approximate"}:
+        debt_end = debt_pe[i]
+        if debt_end is None or abs((debt_end - cash_pe_i).days) > 7:
+            debt_err = "period_mismatch"
+        else:
+            d_conv, d_ok = _convert_currency(float(debt_v[i]), debt_c[i], sig, fx_lookup)
+            if not d_ok or d_conv is None:
+                debt_err = "fx_unavailable"
+            else:
+                debt_usd = d_conv
+                debt_approx = debt_s[i] == "approximate"
+    elif debt_s[i] in {
+        "metric_missing",
+        "not_captured",
+        "not_yet_available",
+    }:
+        first_debt = first_debt_ns_by_cik.get(cik)
+        if first_debt is None or first_debt > d_ns:
+            debt_usd = 0.0
+            debt_approx = True
+        else:
+            debt_err = debt_s[i]
+    else:
+        debt_err = debt_s[i]
+
+    # Optional minority_interest and preferred_stock (0 when absent)
+    opt_sum = 0.0
+    opt_approx = False
+    for opt_v_arr, opt_s_arr, opt_pe_arr, opt_c_arr in (
+        (mi_v, mi_s, mi_pe, mi_c),
+        (pref_v, pref_s, pref_pe, pref_c),
+    ):
+        if debt_err is not None:
+            break
+        ost = opt_s_arr[i]
+        if ost in {"ok", "approximate"}:
+            ope = opt_pe_arr[i]
+            if ope is None or abs((ope - cash_pe_i).days) > 7:
+                debt_err = "period_mismatch"
+                break
+            oc, ook = _convert_currency(float(opt_v_arr[i]), opt_c_arr[i], sig, fx_lookup)
+            if not ook or oc is None:
+                debt_err = "fx_unavailable"
+                break
+            opt_sum += oc
+            opt_approx = opt_approx or (ost == "approximate")
+        elif ost in {"metric_missing", "not_captured", "not_yet_available"}:
+            continue
+        elif ost == "stale" and ((stale_end := opt_pe_arr[i]) is None or stale_end < cash_pe_i):
+            opt_approx = True
+            continue
+        else:
+            debt_err = ost
+            break
+    return debt_usd, debt_approx, opt_sum, opt_approx, debt_err
+
+
+def _enterprise_value(
+    i: int,
+    sig: date,
+    mcap_iss: float,
+    mcap_iss_st: str,
+    *,
+    views: Mapping[str, tuple[np.ndarray, list[str], list[date | None], list[str], list[date | None], list[str]]],
+    out_vals: dict[str, np.ndarray],
+    out_sts: dict[str, list[str]],
+    fx_lookup: dict[tuple[str, date], float] | None,
+    cik: str,
+    d_ns: int,
+    first_debt_ns_by_cik: Mapping[str, int],
+) -> None:
+    cash_v, cash_s, cash_pe, cash_c, _, _ = views["cash_i"]
+    rev_v, rev_s, rev_pe, rev_c, _, _ = views["revenue_ttm"]
+    ebit_v, ebit_s, ebit_pe, ebit_c, _, _ = views["operating_income_ttm"]
+    # 5. enterprise_value = market_cap_issuer + total_debt + minority_interest + preferred_stock - cash
+    ev_val = np.nan
+    ev_st = mcap_iss_st
+    ev_bs_pe: date | None = None
+    if mcap_iss_st not in _USABLE_VAL_STATUSES:
+        ev_st = mcap_iss_st
+    elif cash_s[i] not in {"ok", "approximate"}:
+        ev_st = cash_s[i]
+    else:
+        cash_pe_i = cash_pe[i]
+        ev_bs_pe = cash_pe_i
+        cash_usd, ok_cash = _convert_currency(float(cash_v[i]), cash_c[i], sig, fx_lookup)
+        if not ok_cash or cash_usd is None:
+            ev_st = "fx_unavailable"
+        elif cash_pe_i is None:
+            ev_st = "period_mismatch"
+        else:
+            debt_usd, debt_approx, opt_sum, opt_approx, debt_err = _enterprise_debt(
+                i,
+                sig,
+                cash_pe_i,
+                cik=cik,
+                d_ns=d_ns,
+                first_debt_ns_by_cik=first_debt_ns_by_cik,
+                views=views,
+                fx_lookup=fx_lookup,
+            )
+
+            if debt_err is not None or debt_usd is None:
+                ev_st = debt_err or "metric_missing"
+            else:
+                ev_candidate = mcap_iss + debt_usd + opt_sum - cash_usd
+                if math.isfinite(ev_candidate):
+                    ev_val = ev_candidate
+                    ev_st = _combine_status(
+                        mcap_iss_st,
+                        cash_s[i],
+                        "approximate" if (debt_approx or opt_approx) else "ok",
+                    )
+                else:
+                    ev_st = "invalid_value"
+
+    out_vals["enterprise_value"][i] = ev_val
+    out_sts["enterprise_value"].append(ev_st)
+
+    # 6. ev_to_sales and ev_to_ebit
+    for out_name, den_v_arr, den_s_arr, den_pe_arr, den_c_arr in (
+        ("ev_to_sales", rev_v, rev_s, rev_pe, rev_c),
+        ("ev_to_ebit", ebit_v, ebit_s, ebit_pe, ebit_c),
+    ):
+        if ev_st not in _USABLE_VAL_STATUSES:
+            out_sts[out_name].append(ev_st)
+            continue
+        dst = den_s_arr[i]
+        if dst not in {"ok", "approximate"}:
+            out_sts[out_name].append(dst)
+            continue
+        dpe = den_pe_arr[i]
+        if ev_bs_pe is None or dpe is None or abs((dpe - ev_bs_pe).days) > 7:
+            out_sts[out_name].append("period_mismatch")
+            continue
+        d_usd, d_ok = _convert_currency(float(den_v_arr[i]), den_c_arr[i], sig, fx_lookup)
+        if not d_ok or d_usd is None:
+            out_sts[out_name].append("fx_unavailable")
+            continue
+        if ev_val <= 0.0 or d_usd <= 0.0:
+            out_sts[out_name].append("invalid_value")
+            continue
+        ratio_val = ev_val / d_usd
+        if not math.isfinite(ratio_val):
+            out_sts[out_name].append("invalid_value")
+            continue
+        out_vals[out_name][i] = ratio_val
+        out_sts[out_name].append(_combine_status(ev_st, dst))
+
+
+def _prior_issuer_shares(
+    sig: date,
+    aid: str,
+    d_ns: int,
+    cur_shares_asof: date,
+    *,
+    time_policy: str,
+    cover_history: list[_CoverClassRow] | None,
+    active_sibs: list[str],
+    is_common_by_asset: Mapping[str, bool],
+    resolve_cover_symbol: Callable[[str, date], str | None],
+    split_adj: _SplitAdjuster,
+    share_history: Sequence[tuple[int, date, date, float, str]],
+    current_basis: str,
+) -> tuple[float | None, bool]:
+    target_prev = _previous_year_date(cur_shares_asof)
+    prior_adj: float | None = None
+    prior_unver = False
+
+    if cover_history is not None:
+        prior_cover = _select_cover_accession(
+            cover_history,
+            d_ns,
+            time_policy,
+            target_as_of=target_prev,
+            tolerance_days=30,
+        )
+        if prior_cover:
+            prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
+            tot_p = 0.0
+            for pcr in prior_cover:
+                p_aid = resolve_cover_symbol(pcr.trading_symbol, sig) or prim_aid
+                f_p, unv_p, _ = split_adj.factor(p_aid, pcr.ref_date, sig)
+                prior_unver = prior_unver or unv_p
+                tot_p += pcr.shares * f_p
+            if tot_p > 0.0:
+                prior_adj = tot_p
+
+    if prior_adj is None:
+        # Look up shares_outstanding_i state history up to decision_ns
+        prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
+        vis_sh = [
+            entry for entry in share_history if entry[0] <= d_ns and entry[1] < cur_shares_asof - timedelta(days=300)
+        ]
+        # Latest visible entry per period_end
+        by_pe: dict[date, tuple[int, date, date, float, str]] = {}
+        for entry in vis_sh:
+            by_pe[entry[1]] = entry
+        best_entry: tuple[int, date, date, float, str] | None = None
+        best_diff = 999
+        for pe_cand, entry in by_pe.items():
+            tol = 30 if (entry[4] == "cover" or current_basis == "cover") else 7
+            diff = abs((pe_cand - target_prev).days)
+            if diff <= tol and diff < best_diff:
+                best_diff = diff
+                best_entry = entry
+        if best_entry is not None:
+            _, _, rf_p, val_p, _ = best_entry
+            f_p, unv_p, _ = split_adj.factor(prim_aid, rf_p, sig)
+            prior_unver = prior_unver or unv_p
+            prior_adj = val_p * f_p
+    return prior_adj, prior_unver
+
+
+def _net_issuance(
+    i: int,
+    cur_shares_adj: float,
+    prior_adj: float | None,
+    prior_unver: bool,
+    *,
+    mcap_iss_st: str,
+    out_vals: dict[str, np.ndarray],
+    out_sts: dict[str, list[str]],
+) -> None:
+    if prior_adj is None:
+        out_sts["net_issuance_1y"].append("prior_unavailable")
+    elif prior_adj <= 0.0:
+        out_sts["net_issuance_1y"].append("invalid_value")
+    else:
+        ni_1y = cur_shares_adj / prior_adj - 1.0
+        if math.isfinite(ni_1y):
+            out_vals["net_issuance_1y"][i] = ni_1y
+            st_ni = (
+                "split_unverified"
+                if (prior_unver or mcap_iss_st == "split_unverified")
+                else ("approximate" if mcap_iss_st == "approximate" else "ok")
+            )
+            out_sts["net_issuance_1y"].append(st_ni)
+        else:
+            out_sts["net_issuance_1y"].append("invalid_value")
+
+
+def _valuation_frame(
+    samples: pd.DataFrame,
+    out: pd.DataFrame,
+    *,
+    out_vals: dict[str, np.ndarray],
+    out_sts: dict[str, list[str]],
+    provenance: bool,
+    time_policy: str,
+    prov_price_raw: np.ndarray,
+    prov_price_session: list[date | None],
+    share_provenance: tuple[list[str | None], list[str | None], np.ndarray, list[str | None], list[date | None]],
+) -> pd.DataFrame:
+    prov_issuer_basis, prov_sec_basis, prov_split_factor, prov_split_basis, prov_ref_date = share_provenance
+    cols_dict: dict[str, Any] = {}
+    for name in VALUATION_NAMES:
+        cols_dict[f"{name}_value"] = out_vals[name]
+        cols_dict[f"{name}_status"] = pd.Categorical(out_sts[name], categories=list(FUNDAMENTAL_STATUSES))
+    if provenance:
+        cols_dict["market_cap_issuer_basis"] = pd.Series(prov_issuer_basis, index=samples.index, dtype="object")
+        cols_dict["market_cap_security_basis"] = pd.Series(prov_sec_basis, index=samples.index, dtype="object")
+        cols_dict["valuation_price_raw"] = prov_price_raw
+        cols_dict["valuation_price_session"] = pd.Series(prov_price_session, index=samples.index, dtype="object")
+        cols_dict["valuation_split_factor"] = prov_split_factor
+        cols_dict["valuation_split_basis"] = pd.Series(prov_split_basis, index=samples.index, dtype="object")
+        cols_dict["valuation_shares_reference_date"] = pd.Series(prov_ref_date, index=samples.index, dtype="object")
+
+    result = pd.concat([out, pd.DataFrame(cols_dict, index=samples.index)], axis=1)
+    result.attrs.update(
+        parameters={"time_policy": time_policy, "provenance": provenance},
+        derivation_version=DERIVATION_VERSION,
+        limitations=[VALUATION_LIMITATION],
+    )
+    return result
+
+
+def valuation(
+    version_or_material: Any,
+    samples: pd.DataFrame,
+    derived: pd.DataFrame | None = None,
+    *,
+    time_policy: str,
+    prices: pd.DataFrame | None = None,
+    split_events: pd.DataFrame | None = None,
+    fx: pd.DataFrame | None = None,
+    provenance: bool = False,
+) -> pd.DataFrame:
+    """Compute point-in-time market values, enterprise value, and valuation yields."""
+    clocks.policy(time_policy)
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
+        if (
+            set(KEYS).issubset(samples.columns)
+            and not isinstance(version_or_material, Mapping)
+            and hasattr(version_or_material, "calendar")
+        ):
+            samples = _candidates.ensure_samples(version_or_material, samples)
+        else:
+            raise ValueError("Samples require candidate KEYS and decision_at")
+
+    n = len(samples)
+    out = samples[KEYS].copy()
+    if n == 0:
+        return _empty_valuation(samples, out, time_policy, provenance)
+
+    full_derived = _valuation_statements(version_or_material, samples, derived, time_policy)
+    manifest, uni_records, sh_records, ih_records, cal_days = _valuation_universe(version_or_material)
+
+    asset_list = samples["asset_id"].astype(str).tolist()
+    signal_days = [clocks.day(v) for v in samples["signal_session"].tolist()]
+    decision_ns = clocks.instants(object_cells(samples["decision_at"]))
+    sample_ciks = cik_at(version_or_material, asset_list, signal_days).tolist()
+    mapped_ciks = sorted({c for c in sample_ciks if c})
+    mapped_cik_set = set(mapped_ciks)
+
+    sibling_assets_by_cik, is_common_by_asset, active_siblings = _valuation_siblings(
+        uni_records,
+        sh_records,
+        ih_records,
+        asset_list=asset_list,
+        sample_ciks=sample_ciks,
+        mapped_cik_set=mapped_cik_set,
+    )
+
+    all_needed_assets = list(
+        dict.fromkeys(
+            [
+                *asset_list,
+                *(a for aids in sibling_assets_by_cik.values() for a in aids),
+            ]
+        )
+    )
+
+    price_book, split_adj = _valuation_prices(
+        version_or_material, manifest, all_needed_assets, prices=prices, split_events=split_events, cal_days=cal_days
+    )
+
+    mapped_assets_for_family = list(dict.fromkeys(a for aids in sibling_assets_by_cik.values() for a in aids))
+    cover_by_cik = _load_share_classes(version_or_material, mapped_assets_for_family, set(mapped_ciks), time_policy)
+    resolve_cover_symbol = _cover_symbol_resolver(uni_records, sh_records)
+
+    first_debt_ns_by_cik, share_states_by_cik = _valuation_history(version_or_material, time_policy, mapped_ciks)
+    fx_lookup = _valuation_fx(fx)
+    views = _valuation_views(derived, full_derived)
+    _, sh_i_s, _, _, _, sh_i_basis = views["shares_outstanding_i"]
 
     stale_i_limit = int(STALE_AFTER_DAYS.get("i", 200))
-
-    def _active_siblings(cik: str, session: date) -> list[str]:
-        aids = sibling_assets_by_cik.get(cik, [])
-        if not aids:
-            return aids
-        active: list[str] = []
-        used_ih = False
-        for a in aids:
-            ih_wins = ih_windows_by_asset_cik.get((a, cik))
-            if ih_wins:
-                used_ih = True
-                if not any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in ih_wins):
-                    continue
-            wins = sh_windows_by_asset.get(a)
-            if not wins or any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in wins):
-                active.append(a)
-        if used_ih:
-            return active
-        return active if active else aids
 
     # Arrays for all outputs
     out_vals: dict[str, np.ndarray] = {name: np.full(n, np.nan, dtype="float64") for name in VALUATION_NAMES}
@@ -1084,35 +1905,7 @@ def valuation(
     prov_split_basis: list[str | None] = [None] * n
     prov_ref_date: list[date | None] = [None] * n
 
-    def _combine_status(*statuses: str) -> str:
-        if "split_unverified" in statuses:
-            return "split_unverified"
-        if "approximate" in statuses:
-            return "approximate"
-        return "ok"
-
-    def _yield_metric(
-        num_val: float,
-        num_st: str,
-        num_ccy: str,
-        mcap_val: float,
-        mcap_st: str,
-        *,
-        session_d: date,
-    ) -> tuple[float, str]:
-        if mcap_st not in _USABLE_VAL_STATUSES:
-            return np.nan, mcap_st
-        if num_st not in {"ok", "approximate"}:
-            return np.nan, num_st
-        if not (math.isfinite(num_val) and math.isfinite(mcap_val) and mcap_val > 0.0):
-            return np.nan, "invalid_value"
-        conv, ok_fx = _convert_currency(num_val, num_ccy, session_d, fx_lookup)
-        if not ok_fx or conv is None:
-            return np.nan, "fx_unavailable"
-        res = conv / mcap_val
-        if not math.isfinite(res):
-            return np.nan, "invalid_value"
-        return res, _combine_status(mcap_st, num_st)
+    share_provenance = (prov_issuer_basis, prov_sec_basis, prov_split_factor, prov_split_basis, prov_ref_date)
 
     for i in range(n):
         aid = asset_list[i]
@@ -1138,462 +1931,80 @@ def valuation(
             continue
 
         # 1. Compute market_cap_issuer, market_cap_security, and current split-adjusted issuer shares
-        mcap_iss = np.nan
-        mcap_iss_st = "shares_unavailable"
-        mcap_sec = np.nan
-        mcap_sec_st = "shares_unavailable"
-        cur_shares_adj: float | None = None
-        cur_shares_asof: date | None = None
-        used_cover_classes = False
 
         cover_rows = _select_cover_accession(cover_by_cik.get(cik, []), d_ns, time_policy)
-        active_sibs = _active_siblings(cik, sig)
+        active_sibs = active_siblings(cik, sig)
 
         if cover_rows:
-            used_cover_classes = True
-            # Map each class row to an asset_id if listed
-            mapped_classes: list[tuple[_CoverClassRow, str | None]] = []
-            for cr in cover_rows:
-                c_aid = resolve_cover_symbol(cr.trading_symbol, sig)
-                # Single-security issuer with non-dimensional cover row maps to its sole security
-                if c_aid is None and not cr.class_member and len(active_sibs) == 1:
-                    c_aid = active_sibs[0]
-                mapped_classes.append((cr, c_aid))
-
-            listed = [(cr, c_aid) for cr, c_aid in mapped_classes if c_aid is not None]
-            unlisted = [cr for cr, c_aid in mapped_classes if c_aid is None]
+            listed, unlisted = _map_cover_classes(cover_rows, sig, active_sibs, resolve_cover_symbol)
 
             if not listed:
-                # Prefer sample row's own close when common equity; else primary active sibling
-                prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
-                px_p, _ = price_book.raw_close_at(prim_aid, sig)
-                if px_p is None:
-                    mcap_iss_st = "price_unavailable"
-                    mcap_sec_st = "price_unavailable"
-                else:
-                    total_val = 0.0
-                    total_sh = 0.0
-                    any_unver = False
-                    max_age = max((sig - cr.as_of_date).days for cr in cover_rows)
-                    for cr in cover_rows:
-                        f_c, unv_c, sb_c = split_adj.factor(prim_aid, cr.ref_date, sig)
-                        any_unver = any_unver or unv_c
-                        total_sh += cr.shares * f_c
-                        total_val += cr.shares * f_c * px_p
-                        prov_split_factor[i] = f_c
-                        prov_split_basis[i] = sb_c
-                        prov_ref_date[i] = cr.ref_date
-                    if max_age > stale_i_limit:
-                        mcap_iss_st = "stale"
-                        mcap_sec_st = "stale" if len(active_sibs) <= 1 else "class_shares_unavailable"
-                    else:
-                        mcap_iss = total_val
-                        cur_shares_adj = total_sh
-                        cur_shares_asof = max(cr.as_of_date for cr in cover_rows)
-                        mcap_iss_st = (
-                            "split_unverified" if any_unver else ("approximate" if len(cover_rows) > 1 else "ok")
-                        )
-                        prov_issuer_basis[i] = "class_sum"
-                        if len(active_sibs) <= 1:
-                            mcap_sec = total_val
-                            mcap_sec_st = mcap_iss_st
-                            prov_sec_basis[i] = "single_security"
-                        else:
-                            mcap_sec_st = "class_shares_unavailable"
+                caps = _unlisted_class_values(
+                    i,
+                    aid,
+                    sig,
+                    active_sibs=active_sibs,
+                    price_book=price_book,
+                    split_adj=split_adj,
+                    share_provenance=share_provenance,
+                    cover_rows=cover_rows,
+                    is_common_by_asset=is_common_by_asset,
+                    stale_i_limit=stale_i_limit,
+                )
             else:
-                # Choose deterministic issuer-level primary listed class (Class A first, else largest shares)
-                listed_sorted = sorted(
-                    listed,
-                    key=lambda pair: (
-                        0 if "CLASSA" in _norm_symbol(pair[0].class_member) else 1,
-                        -pair[0].shares,
-                        pair[1] or "",
-                    ),
+                caps = _listed_class_values(
+                    i,
+                    aid,
+                    sig,
+                    active_sibs=active_sibs,
+                    price_book=price_book,
+                    split_adj=split_adj,
+                    share_provenance=share_provenance,
+                    cover_rows=cover_rows,
+                    listed=listed,
+                    unlisted=unlisted,
+                    px_self=px_self,
+                    stale_i_limit=stale_i_limit,
                 )
-                primary_aid = listed_sorted[0][1]
-                assert primary_aid is not None
-
-                missing_px = False
-                total_val = 0.0
-                total_sh = 0.0
-                any_unver = False
-                sec_val_acc = 0.0
-                sec_matched = False
-                sec_unver = False
-
-                for cr, c_aid in listed:
-                    assert c_aid is not None
-                    px_c, _ = price_book.raw_close_at(c_aid, sig)
-                    if px_c is None:
-                        missing_px = True
-                        break
-                    f_c, unv_c, sb_c = split_adj.factor(c_aid, cr.ref_date, sig)
-                    any_unver = any_unver or unv_c
-                    total_sh += cr.shares * f_c
-                    total_val += cr.shares * f_c * px_c
-                    if c_aid == aid:
-                        sec_matched = True
-                        sec_val_acc += cr.shares * f_c * px_c
-                        sec_unver = sec_unver or unv_c
-                        prov_split_factor[i] = f_c
-                        prov_split_basis[i] = sb_c
-                        prov_ref_date[i] = cr.ref_date
-
-                px_prim, _ = price_book.raw_close_at(primary_aid, sig)
-                if px_prim is None:
-                    missing_px = True
-                elif not missing_px:
-                    for cr in unlisted:
-                        f_u, unv_u, _ = split_adj.factor(primary_aid, cr.ref_date, sig)
-                        any_unver = any_unver or unv_u
-                        total_sh += cr.shares * f_u
-                        total_val += cr.shares * f_u * px_prim
-
-                max_age = max((sig - cr.as_of_date).days for cr in cover_rows)
-                if missing_px:
-                    mcap_iss_st = "price_unavailable"
-                    mcap_sec_st = "price_unavailable"
-                elif max_age > stale_i_limit:
-                    mcap_iss_st = "stale"
-                    mcap_sec_st = "stale"
-                else:
-                    mcap_iss = total_val
-                    cur_shares_adj = total_sh
-                    cur_shares_asof = max(cr.as_of_date for cr in cover_rows)
-                    prov_issuer_basis[i] = "class_sum"
-                    if any_unver:
-                        mcap_iss_st = "split_unverified"
-                    elif unlisted:
-                        mcap_iss_st = "approximate"
-                    else:
-                        mcap_iss_st = "ok"
-
-                    if sec_matched:
-                        mcap_sec = sec_val_acc
-                        mcap_sec_st = "split_unverified" if sec_unver else "ok"
-                        prov_sec_basis[i] = "class_shares"
-                    elif len(active_sibs) <= 1 and not unlisted:
-                        mcap_sec = mcap_iss
-                        mcap_sec_st = mcap_iss_st
-                        prov_sec_basis[i] = "single_security"
-                    else:
-                        mcap_sec_st = "price_unavailable" if px_self is None else "class_shares_unavailable"
         else:
-            # No share_classes rows -> use shares_outstanding_i, else shares_weighted_basic_q (approximate)
-            prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
-            px_iss, _ = price_book.raw_close_at(prim_aid, sig)
-            if px_iss is None or px_self is None:
-                mcap_iss_st = "price_unavailable" if px_iss is None else "shares_unavailable"
-                mcap_sec_st = (
-                    "price_unavailable"
-                    if px_self is None
-                    else ("class_shares_unavailable" if len(active_sibs) > 1 else mcap_iss_st)
-                )
-            if px_iss is not None:
-                sh_val: float | None = None
-                sh_ref: date | None = None
-                sh_pe: date | None = None
-                sh_approx = False
-                sh_basis_label = ""
-                if sh_i_s[i] in {"ok", "approximate"} and math.isfinite(sh_i_v[i]) and sh_i_v[i] > 0:
-                    sh_val = float(sh_i_v[i])
-                    sh_ref = sh_i_ref[i] or sh_i_pe[i]
-                    sh_pe = sh_i_pe[i]
-                    sh_approx = sh_i_s[i] == "approximate"
-                    sh_basis_label = sh_i_basis[i] or "shares_outstanding"
-                elif (
-                    sh_i_s[i]
-                    in {
-                        "metric_missing",
-                        "not_captured",
-                        "not_yet_available",
-                        "period_unavailable",
-                    }
-                    and sh_q_s[i] in {"ok", "approximate"}
-                    and math.isfinite(sh_q_v[i])
-                    and sh_q_v[i] > 0
-                ):
-                    sh_val = float(sh_q_v[i])
-                    sh_ref = sh_q_ref[i] or sh_q_pe[i]
-                    sh_pe = sh_q_pe[i]
-                    sh_approx = True
-                    sh_basis_label = "weighted_basic"
-                elif (
-                    sh_i_s[i]
-                    in {
-                        "metric_missing",
-                        "not_captured",
-                        "not_yet_available",
-                        "period_unavailable",
-                    }
-                    and sh_d_s[i] in {"ok", "approximate"}
-                    and math.isfinite(sh_d_v[i])
-                    and sh_d_v[i] > 0
-                ):
-                    sh_val = float(sh_d_v[i])
-                    sh_ref = sh_d_ref[i] or sh_d_pe[i]
-                    sh_pe = sh_d_pe[i]
-                    sh_approx = True
-                    sh_basis_label = "weighted_diluted"
-
-                if sh_val is not None:
-                    f_iss, unv_iss, sb_iss = split_adj.factor(prim_aid, sh_ref, sig)
-                    prov_split_factor[i] = f_iss
-                    prov_split_basis[i] = sb_iss
-                    prov_ref_date[i] = sh_ref
-                    cur_shares_adj = sh_val * f_iss
-                    cur_shares_asof = sh_pe
-                    mcap_iss = cur_shares_adj * px_iss
-                    prov_issuer_basis[i] = sh_basis_label
-                    mcap_iss_st = "split_unverified" if unv_iss else ("approximate" if sh_approx else "ok")
-                    if len(active_sibs) <= 1:
-                        if px_self is not None:
-                            f_sec, unv_sec, _ = split_adj.factor(aid, sh_ref, sig)
-                            mcap_sec = sh_val * f_sec * px_self
-                            mcap_sec_st = "split_unverified" if unv_sec else ("approximate" if sh_approx else "ok")
-                            prov_sec_basis[i] = "single_security"
-                        else:
-                            mcap_sec_st = "price_unavailable"
-                    else:
-                        mcap_sec_st = "class_shares_unavailable"
-                else:
-                    fail_st = (
-                        "shares_unavailable"
-                        if sh_i_s[i] in {"metric_missing", "not_captured", "period_unavailable"}
-                        else sh_i_s[i]
-                    )
-                    mcap_iss_st = fail_st
-                    mcap_sec_st = (
-                        "class_shares_unavailable"
-                        if len(active_sibs) > 1 and fail_st == "shares_unavailable"
-                        else fail_st
-                    )
+            caps = _statement_share_values(
+                i,
+                aid,
+                sig,
+                active_sibs=active_sibs,
+                price_book=price_book,
+                split_adj=split_adj,
+                share_provenance=share_provenance,
+                is_common_by_asset=is_common_by_asset,
+                px_self=px_self,
+                views=views,
+            )
+        mcap_iss, mcap_iss_st, mcap_sec, mcap_sec_st, cur_shares_adj, cur_shares_asof = caps
 
         out_vals["market_cap_issuer"][i] = mcap_iss
         out_sts["market_cap_issuer"].append(mcap_iss_st)
         out_vals["market_cap_security"][i] = mcap_sec
         out_sts["market_cap_security"].append(mcap_sec_st)
 
-        # 2. log_market_cap
-        if mcap_iss_st in _USABLE_VAL_STATUSES and math.isfinite(mcap_iss) and mcap_iss > 0.0:
-            out_vals["log_market_cap"][i] = math.log(mcap_iss)
-            out_sts["log_market_cap"].append(mcap_iss_st)
-        else:
-            out_sts["log_market_cap"].append(
-                mcap_iss_st if mcap_iss_st not in _USABLE_VAL_STATUSES else "invalid_value"
-            )
-
-        # 3. Direct yields over market_cap_issuer
-        for out_name, v_arr, s_arr, c_arr in (
-            ("book_to_market", eq_v, eq_s, eq_c),
-            ("earnings_yield", ni_v, ni_s, ni_c),
-            ("sales_yield", rev_v, rev_s, rev_c),
-            ("cfo_yield", ocf_v, ocf_s, ocf_c),
-            ("fcf_yield", fcf_v, fcf_s, fcf_c),
-            ("dividend_yield", div_v, div_s, div_c),
-        ):
-            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, session_d=sig)
-            out_vals[out_name][i] = yv
-            out_sts[out_name].append(ys)
-
-        # 4. net_payout_yield = (dividends_paid + repurchases - stock_issuance)_ttm / market_cap_issuer
-        if mcap_iss_st not in _USABLE_VAL_STATUSES:
-            out_sts["net_payout_yield"].append(mcap_iss_st)
-        else:
-            legs = [
-                (float(div_v[i]), div_s[i], div_pe[i], div_c[i], 1.0),
-                (float(rep_v[i]), rep_s[i], rep_pe[i], rep_c[i], 1.0),
-                (float(iss_v[i]), iss_s[i], iss_pe[i], iss_c[i], -1.0),
-            ]
-            fresh_cf_pes = [
-                p
-                for p in (
-                    ocf_pe[i] if ocf_s[i] in {"ok", "approximate"} else None,
-                    *(leg[2] for leg in legs if leg[1] in {"ok", "approximate"}),
-                )
-                if p is not None
-            ]
-            latest_cf_pe = max(fresh_cf_pes) if fresh_cf_pes else None
-
-            def _is_superseded_stale(st_l: str, pe_l: date | None, ref_pe: date | None = latest_cf_pe) -> bool:
-                return st_l == "stale" and ref_pe is not None and (pe_l is None or pe_l < ref_pe)
-
-            bad_leg = next(
-                (
-                    st_l
-                    for _, st_l, pe_l, _, _ in legs
-                    if st_l
-                    not in {
-                        "ok",
-                        "approximate",
-                        "metric_missing",
-                        "not_captured",
-                    }
-                    and not _is_superseded_stale(st_l, pe_l)
-                ),
-                None,
-            )
-            any_superseded = any(_is_superseded_stale(st_l, pe_l) for _, st_l, pe_l, _, _ in legs)
-            present_legs = [leg for leg in legs if leg[1] in {"ok", "approximate"}]
-            if bad_leg is not None:
-                out_sts["net_payout_yield"].append(bad_leg)
-            elif not present_legs:
-                if any_superseded and mcap_iss > 0.0:
-                    out_vals["net_payout_yield"][i] = 0.0
-                    out_sts["net_payout_yield"].append(_combine_status(mcap_iss_st, "approximate"))
-                else:
-                    out_sts["net_payout_yield"].append(div_s[i])
-            else:
-                pes_present = [leg[2] for leg in present_legs if leg[2] is not None]
-                if len(pes_present) != len(present_legs) or (max(pes_present) - min(pes_present)).days > 7:
-                    out_sts["net_payout_yield"].append("period_mismatch")
-                else:
-                    payout_usd = 0.0
-                    fx_ok_all = True
-                    for val_l, _, _, ccy_l, sign_l in present_legs:
-                        conv_l, ok_l = _convert_currency(val_l, ccy_l, sig, fx_lookup)
-                        if not ok_l or conv_l is None:
-                            fx_ok_all = False
-                            break
-                        payout_usd += sign_l * conv_l
-                    if not fx_ok_all:
-                        out_sts["net_payout_yield"].append("fx_unavailable")
-                    elif mcap_iss <= 0.0:
-                        out_sts["net_payout_yield"].append("invalid_value")
-                    else:
-                        npy = payout_usd / mcap_iss
-                        leg_approx = (
-                            len(present_legs) < 3
-                            or any_superseded
-                            or any(leg[1] == "approximate" for leg in present_legs)
-                        )
-                        out_vals["net_payout_yield"][i] = npy
-                        out_sts["net_payout_yield"].append(
-                            _combine_status(mcap_iss_st, "approximate" if leg_approx else "ok")
-                        )
-
-        # 5. enterprise_value = market_cap_issuer + total_debt + minority_interest + preferred_stock - cash
-        ev_val = np.nan
-        ev_st = mcap_iss_st
-        ev_bs_pe: date | None = None
-        if mcap_iss_st not in _USABLE_VAL_STATUSES:
-            ev_st = mcap_iss_st
-        elif cash_s[i] not in {"ok", "approximate"}:
-            ev_st = cash_s[i]
-        else:
-            cash_pe_i = cash_pe[i]
-            ev_bs_pe = cash_pe_i
-            cash_usd, ok_cash = _convert_currency(float(cash_v[i]), cash_c[i], sig, fx_lookup)
-            if not ok_cash or cash_usd is None:
-                ev_st = "fx_unavailable"
-            elif cash_pe_i is None:
-                ev_st = "period_mismatch"
-            else:
-                # Resolve total_debt (0 + approximate if issuer never reported any debt concept)
-                debt_usd: float | None = None
-                debt_approx = False
-                debt_err: str | None = None
-                if debt_s[i] in {"ok", "approximate"}:
-                    debt_end = debt_pe[i]
-                    if debt_end is None or abs((debt_end - cash_pe_i).days) > 7:
-                        debt_err = "period_mismatch"
-                    else:
-                        d_conv, d_ok = _convert_currency(float(debt_v[i]), debt_c[i], sig, fx_lookup)
-                        if not d_ok or d_conv is None:
-                            debt_err = "fx_unavailable"
-                        else:
-                            debt_usd = d_conv
-                            debt_approx = debt_s[i] == "approximate"
-                elif debt_s[i] in {
-                    "metric_missing",
-                    "not_captured",
-                    "not_yet_available",
-                }:
-                    first_debt = first_debt_ns_by_cik.get(cik)
-                    if first_debt is None or first_debt > d_ns:
-                        debt_usd = 0.0
-                        debt_approx = True
-                    else:
-                        debt_err = debt_s[i]
-                else:
-                    debt_err = debt_s[i]
-
-                # Optional minority_interest and preferred_stock (0 when absent)
-                opt_sum = 0.0
-                opt_approx = False
-                for opt_v_arr, opt_s_arr, opt_pe_arr, opt_c_arr in (
-                    (mi_v, mi_s, mi_pe, mi_c),
-                    (pref_v, pref_s, pref_pe, pref_c),
-                ):
-                    if debt_err is not None:
-                        break
-                    ost = opt_s_arr[i]
-                    if ost in {"ok", "approximate"}:
-                        ope = opt_pe_arr[i]
-                        if ope is None or abs((ope - cash_pe_i).days) > 7:
-                            debt_err = "period_mismatch"
-                            break
-                        oc, ook = _convert_currency(float(opt_v_arr[i]), opt_c_arr[i], sig, fx_lookup)
-                        if not ook or oc is None:
-                            debt_err = "fx_unavailable"
-                            break
-                        opt_sum += oc
-                        opt_approx = opt_approx or (ost == "approximate")
-                    elif ost in {"metric_missing", "not_captured", "not_yet_available"}:
-                        continue
-                    elif ost == "stale" and ((stale_end := opt_pe_arr[i]) is None or stale_end < cash_pe_i):
-                        opt_approx = True
-                        continue
-                    else:
-                        debt_err = ost
-                        break
-
-                if debt_err is not None or debt_usd is None:
-                    ev_st = debt_err or "metric_missing"
-                else:
-                    ev_candidate = mcap_iss + debt_usd + opt_sum - cash_usd
-                    if math.isfinite(ev_candidate):
-                        ev_val = ev_candidate
-                        ev_st = _combine_status(
-                            mcap_iss_st,
-                            cash_s[i],
-                            "approximate" if (debt_approx or opt_approx) else "ok",
-                        )
-                    else:
-                        ev_st = "invalid_value"
-
-        out_vals["enterprise_value"][i] = ev_val
-        out_sts["enterprise_value"].append(ev_st)
-
-        # 6. ev_to_sales and ev_to_ebit
-        for out_name, den_v_arr, den_s_arr, den_pe_arr, den_c_arr in (
-            ("ev_to_sales", rev_v, rev_s, rev_pe, rev_c),
-            ("ev_to_ebit", ebit_v, ebit_s, ebit_pe, ebit_c),
-        ):
-            if ev_st not in _USABLE_VAL_STATUSES:
-                out_sts[out_name].append(ev_st)
-                continue
-            dst = den_s_arr[i]
-            if dst not in {"ok", "approximate"}:
-                out_sts[out_name].append(dst)
-                continue
-            dpe = den_pe_arr[i]
-            if ev_bs_pe is None or dpe is None or abs((dpe - ev_bs_pe).days) > 7:
-                out_sts[out_name].append("period_mismatch")
-                continue
-            d_usd, d_ok = _convert_currency(float(den_v_arr[i]), den_c_arr[i], sig, fx_lookup)
-            if not d_ok or d_usd is None:
-                out_sts[out_name].append("fx_unavailable")
-                continue
-            if ev_val <= 0.0 or d_usd <= 0.0:
-                out_sts[out_name].append("invalid_value")
-                continue
-            ratio_val = ev_val / d_usd
-            if not math.isfinite(ratio_val):
-                out_sts[out_name].append("invalid_value")
-                continue
-            out_vals[out_name][i] = ratio_val
-            out_sts[out_name].append(_combine_status(ev_st, dst))
+        _valuation_yields(
+            i, sig, mcap_iss, mcap_iss_st, views=views, out_vals=out_vals, out_sts=out_sts, fx_lookup=fx_lookup
+        )
+        _net_payout_yield(
+            i, sig, mcap_iss, mcap_iss_st, views=views, out_vals=out_vals, out_sts=out_sts, fx_lookup=fx_lookup
+        )
+        _enterprise_value(
+            i,
+            sig,
+            mcap_iss,
+            mcap_iss_st,
+            views=views,
+            out_vals=out_vals,
+            out_sts=out_sts,
+            fx_lookup=fx_lookup,
+            cik=cik,
+            d_ns=d_ns,
+            first_debt_ns_by_cik=first_debt_ns_by_cik,
+        )
 
         # 7. net_issuance_1y (split-adjusted shares now vs one year earlier)
         if cur_shares_adj is None or cur_shares_asof is None or cur_shares_adj <= 0.0:
@@ -1601,89 +2012,38 @@ def valuation(
                 mcap_iss_st if mcap_iss_st not in _USABLE_VAL_STATUSES else "shares_unavailable"
             )
         else:
-            target_prev = _previous_year_date(cur_shares_asof)
-            prior_adj: float | None = None
-            prior_unver = False
+            prior_adj, prior_unver = _prior_issuer_shares(
+                sig,
+                aid,
+                d_ns,
+                cur_shares_asof,
+                time_policy=time_policy,
+                active_sibs=active_sibs,
+                is_common_by_asset=is_common_by_asset,
+                cover_history=cover_by_cik.get(cik, []) if cover_rows else None,
+                resolve_cover_symbol=resolve_cover_symbol,
+                split_adj=split_adj,
+                share_history=share_states_by_cik.get(cik, []),
+                current_basis=sh_i_basis[i],
+            )
+            _net_issuance(
+                i,
+                cur_shares_adj,
+                prior_adj,
+                prior_unver,
+                mcap_iss_st=mcap_iss_st,
+                out_vals=out_vals,
+                out_sts=out_sts,
+            )
 
-            if used_cover_classes:
-                prior_cover = _select_cover_accession(
-                    cover_by_cik.get(cik, []),
-                    d_ns,
-                    time_policy,
-                    target_as_of=target_prev,
-                    tolerance_days=30,
-                )
-                if prior_cover:
-                    prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
-                    tot_p = 0.0
-                    for pcr in prior_cover:
-                        p_aid = resolve_cover_symbol(pcr.trading_symbol, sig) or prim_aid
-                        f_p, unv_p, _ = split_adj.factor(p_aid, pcr.ref_date, sig)
-                        prior_unver = prior_unver or unv_p
-                        tot_p += pcr.shares * f_p
-                    if tot_p > 0.0:
-                        prior_adj = tot_p
-
-            if prior_adj is None:
-                # Look up shares_outstanding_i state history up to decision_ns
-                prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
-                vis_sh = [
-                    entry
-                    for entry in share_states_by_cik.get(cik, [])
-                    if entry[0] <= d_ns and entry[1] < cur_shares_asof - timedelta(days=300)
-                ]
-                # Latest visible entry per period_end
-                by_pe: dict[date, tuple[int, date, date, float, str]] = {}
-                for entry in vis_sh:
-                    by_pe[entry[1]] = entry
-                best_entry: tuple[int, date, date, float, str] | None = None
-                best_diff = 999
-                for pe_cand, entry in by_pe.items():
-                    tol = 30 if (entry[4] == "cover" or sh_i_basis[i] == "cover") else 7
-                    diff = abs((pe_cand - target_prev).days)
-                    if diff <= tol and diff < best_diff:
-                        best_diff = diff
-                        best_entry = entry
-                if best_entry is not None:
-                    _, _, rf_p, val_p, _ = best_entry
-                    f_p, unv_p, _ = split_adj.factor(prim_aid, rf_p, sig)
-                    prior_unver = prior_unver or unv_p
-                    prior_adj = val_p * f_p
-
-            if prior_adj is None:
-                out_sts["net_issuance_1y"].append("prior_unavailable")
-            elif prior_adj <= 0.0:
-                out_sts["net_issuance_1y"].append("invalid_value")
-            else:
-                ni_1y = cur_shares_adj / prior_adj - 1.0
-                if math.isfinite(ni_1y):
-                    out_vals["net_issuance_1y"][i] = ni_1y
-                    st_ni = (
-                        "split_unverified"
-                        if (prior_unver or mcap_iss_st == "split_unverified")
-                        else ("approximate" if mcap_iss_st == "approximate" else "ok")
-                    )
-                    out_sts["net_issuance_1y"].append(st_ni)
-                else:
-                    out_sts["net_issuance_1y"].append("invalid_value")
-
-    cols_dict: dict[str, Any] = {}
-    for name in VALUATION_NAMES:
-        cols_dict[f"{name}_value"] = out_vals[name]
-        cols_dict[f"{name}_status"] = pd.Categorical(out_sts[name], categories=list(FUNDAMENTAL_STATUSES))
-    if provenance:
-        cols_dict["market_cap_issuer_basis"] = pd.Series(prov_issuer_basis, index=samples.index, dtype="object")
-        cols_dict["market_cap_security_basis"] = pd.Series(prov_sec_basis, index=samples.index, dtype="object")
-        cols_dict["valuation_price_raw"] = prov_price_raw
-        cols_dict["valuation_price_session"] = pd.Series(prov_price_session, index=samples.index, dtype="object")
-        cols_dict["valuation_split_factor"] = prov_split_factor
-        cols_dict["valuation_split_basis"] = pd.Series(prov_split_basis, index=samples.index, dtype="object")
-        cols_dict["valuation_shares_reference_date"] = pd.Series(prov_ref_date, index=samples.index, dtype="object")
-
-    result = pd.concat([out, pd.DataFrame(cols_dict, index=samples.index)], axis=1)
-    result.attrs.update(
-        parameters={"time_policy": time_policy, "provenance": provenance},
-        derivation_version=DERIVATION_VERSION,
-        limitations=[VALUATION_LIMITATION],
+    return _valuation_frame(
+        samples,
+        out,
+        out_vals=out_vals,
+        out_sts=out_sts,
+        provenance=provenance,
+        time_policy=time_policy,
+        prov_price_raw=prov_price_raw,
+        prov_price_session=prov_price_session,
+        share_provenance=share_provenance,
     )
-    return result

@@ -891,6 +891,316 @@ def forward_returns(
     return labels
 
 
+def _panel_extra_groups(include_extra: bool | Sequence[str]) -> list[str]:
+    if isinstance(include_extra, bool):
+        extra_groups = list(DEFAULT_EXTRA_GROUPS) if include_extra else []
+    elif isinstance(include_extra, Sequence) and not isinstance(include_extra, (str, bytes)):
+        extra_groups = list(dict.fromkeys(include_extra))
+        unknown_extra = [g for g in extra_groups if g not in EXTRA_GROUPS]
+        if unknown_extra:
+            raise ValueError(f"Unknown extra feature group(s) {unknown_extra}; valid groups are {EXTRA_GROUPS}")
+    else:
+        raise TypeError("include_extra must be a bool or a sequence of extra feature group names")
+    return extra_groups
+
+
+def _append_earnings(
+    version: Any,
+    parts: list[pd.DataFrame],
+    sec_samples: pd.DataFrame,
+    *,
+    selected_assets: list[str],
+    benchmark: str,
+    families: Mapping[str, Any],
+    cal_full: clocks.Calendar,
+    time_policy: str,
+    horizon_list: Sequence[int],
+) -> tuple[pd.DataFrame, Any]:
+    ann_df = version.family("earnings_announcements", selected_assets)
+    bench_id = str(version.resolve(benchmark)[0]) if benchmark is not None else None
+    price_ids = list(dict.fromkeys([*selected_assets, *([bench_id] if bench_id else [])]))
+    dr_df = (
+        version.family(
+            "daily_returns",
+            price_ids,
+            columns=["asset_id", "date", "row_kind", "tr_index"],
+        )
+        if "daily_returns" in families
+        else None
+    )
+    adj_df = _price_frame(
+        _project_prices(version, price_ids, adjusted=True, fields=("close",)),
+        ("close",),
+    )
+    earn_obs_cal = (
+        version.family("earnings_observations", selected_assets) if "earnings_observations" in families else None
+    )
+    ev_obs_cal = None
+    if "event_observations" in families and earn_obs_cal is not None and "event_uid" in earn_obs_cal:
+        uids = sorted(set(earn_obs_cal["event_uid"].astype(str)) - {""})
+        if uids:
+            reader = getattr(version, "_earnings_event_observations", None)
+            ev_obs_cal = reader(uids) if callable(reader) else _observations(version)
+    earn_df = _sec_events.earnings_features(
+        ann_df,
+        sec_samples,
+        calendar=cal_full,
+        adjusted=adj_df,
+        benchmark_id=bench_id,
+        daily_returns=dr_df,
+        time_policy=time_policy,
+        event_observations=ev_obs_cal,
+        earnings_observations=earn_obs_cal,
+        horizons=horizon_list,
+    )
+    primary_periods = earn_df.attrs.get("primary_period_end")
+    parts.append(earn_df.drop(columns=KEYS))
+    return ann_df, primary_periods
+
+
+def _append_derived_statements(
+    version: Any,
+    samples: pd.DataFrame,
+    parts: list[pd.DataFrame],
+    *,
+    fund_policy: str,
+    provenance_columns: bool,
+    include_fundamentals: bool,
+    include_ratios: bool,
+    neutralize: Sequence[str],
+    extra_fund_cols: dict[str, Any],
+    label_rows_input: pd.DataFrame,
+) -> tuple[set[str], list[str]]:
+    derived = _fundamentals_derived.derived_fundamentals(
+        version,
+        samples,
+        time_policy=fund_policy,
+        provenance=provenance_columns,
+    )
+    if "shares_outstanding_i_value" in derived.columns:
+        extra_fund_cols["shares_outstanding_value"] = derived["shares_outstanding_i_value"].to_numpy()
+        if "shares_outstanding_i_status" in derived.columns:
+            extra_fund_cols["shares_outstanding_status"] = derived["shares_outstanding_i_status"]
+    manifest_lims = set(version.manifest.get("limitations", []))
+    derived_limitations = [item for item in derived.attrs.get("limitations", []) if item not in manifest_lims]
+    ind: pd.DataFrame | None = None
+    val: pd.DataFrame | None = None
+    derived_part = len(parts)
+    if include_fundamentals:
+        ind = _industry.industry(version, samples, time_policy=fund_policy)
+        parts.append(ind.drop(columns=KEYS))
+        if _industry.SIC_LIMITATION not in manifest_lims and _industry.SIC_LIMITATION not in derived_limitations:
+            derived_limitations.append(_industry.SIC_LIMITATION)
+    if include_ratios:
+        factors = _fundamentals_derived.fundamental_factors(derived)
+        parts.append(factors.drop(columns=KEYS))
+        del factors
+        val = _valuation.valuation(
+            version,
+            samples,
+            derived,
+            time_policy=fund_policy,
+            provenance=provenance_columns,
+        )
+        parts.append(val.drop(columns=KEYS))
+        if "market_cap_issuer_value" in val.columns:
+            extra_fund_cols["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
+            if "market_cap_issuer_status" in val.columns:
+                extra_fund_cols["market_cap_issuer_status"] = val["market_cap_issuer_status"]
+        if (
+            _valuation.VALUATION_LIMITATION not in manifest_lims
+            and _valuation.VALUATION_LIMITATION not in derived_limitations
+        ):
+            derived_limitations.append(_valuation.VALUATION_LIMITATION)
+    if include_fundamentals:
+        # The sampled statement block can be copied after valuation has used it.
+        parts.insert(derived_part, derived.drop(columns=KEYS))
+    if (
+        val is not None
+        and "market_cap_issuer_value" in val.columns
+        and ("size" in neutralize or "market_cap_issuer_value" in neutralize)
+    ):
+        label_rows_input["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
+    if ind is not None:
+        for col in ("ff12", "sic_division", "sic_major_group", "sic"):
+            if col in neutralize and col in ind.columns:
+                label_rows_input[col] = ind[col].to_numpy()
+    return manifest_lims, derived_limitations
+
+
+def _append_earnings_surprises(
+    version: Any,
+    samples: pd.DataFrame,
+    sec_samples: pd.DataFrame,
+    parts: list[pd.DataFrame],
+    *,
+    selected_assets: list[str],
+    fund_policy: str,
+    primary_periods: Any,
+) -> None:
+    ciks_series = _fundamentals_derived.cik_at(
+        version,
+        samples["asset_id"].astype(str).tolist(),
+        samples["signal_session"].tolist(),
+    )
+    unique_ciks = [c for c in dict.fromkeys(ciks_series.dropna().astype(str).tolist()) if c]
+    q_ledger = (
+        _fundamentals_derived.fiscal_quarters(
+            version,
+            time_policy=fund_policy,
+            concepts=("eps_diluted", "eps_basic", "revenue"),
+            ciks=unique_ciks,
+        )
+        if unique_ciks
+        else pd.DataFrame()
+    )
+    raw_prices = _price_frame(
+        _project_prices(version, selected_assets, adjusted=False, fields=("close", "volume")),
+        ("close",),
+    )
+    sue_df = _sec_events.sue_features(
+        q_ledger,
+        sec_samples,
+        raw=raw_prices,
+        asset_ciks=ciks_series,
+        primary_period_end=primary_periods,
+    )
+    parts.append(sue_df.drop(columns=KEYS))
+
+
+def _append_legacy_statements(
+    version: Any,
+    samples: pd.DataFrame,
+    parts: list[pd.DataFrame],
+    *,
+    fund_policy: str,
+    provenance_columns: bool,
+    include_fundamentals: bool,
+    include_ratios: bool,
+    extra_fund_cols: dict[str, Any],
+) -> None:
+    # One read of the facts and one prepared engine serve features and ratios.
+    metrics = {kind: _fundamentals.default_metrics(kind) for kind in ("quarter", "annual", "instant")}
+    inputs = _fundamentals.FactInputs(
+        version,
+        samples["asset_id"],
+        list(
+            dict.fromkeys(
+                [
+                    *(name for names in metrics.values() for name in names),
+                    *_fundamentals.RATIO_INPUTS,
+                ]
+            )
+        ),
+    )
+    if include_fundamentals:
+        fund = _fundamentals.features_by_period(
+            version,
+            samples,
+            metrics,
+            time_policy=fund_policy,
+            provenance=provenance_columns,
+            inputs=inputs,
+        )
+        parts.append(fund.drop(columns=KEYS))
+        if "instant_shares_outstanding_value" in fund.columns:
+            extra_fund_cols["shares_outstanding_value"] = fund["instant_shares_outstanding_value"].to_numpy()
+            if "instant_shares_outstanding_status" in fund.columns:
+                extra_fund_cols["shares_outstanding_status"] = fund["instant_shares_outstanding_status"]
+        del fund
+
+    if include_ratios:
+        ratios = _fundamentals.ratios_by_period(
+            version,
+            samples,
+            ("quarter", "annual"),
+            currency="USD",
+            time_policy=fund_policy,
+            provenance=provenance_columns,
+            inputs=inputs,
+        )
+        stale = tuple(
+            [f"quarter_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_RATIOS]
+            + [f"quarter_source_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_METRICS]
+        )
+        parts.append(ratios.drop(columns=KEYS + [column for column in ratios.columns if column.startswith(stale)]))
+        del ratios
+
+
+def _append_extra_features(
+    version: Any,
+    rows: pd.DataFrame,
+    parts: list[pd.DataFrame],
+    *,
+    families: Mapping[str, Any],
+    extra_groups: list[str],
+    extra_fund_cols: dict[str, Any],
+    time_policy: str,
+) -> dict[str, Any]:
+    extra_family_names = (
+        "reference_series",
+        "reference_checks",
+        "short_interest",
+        "insider_transactions",
+        "borrow_availability",
+        "text_changes",
+    )
+    extra_families_present = [f for f in extra_family_names if f in families]
+    extra_coverage_counts: dict[str, dict[str, int]] = {}
+    if extra_groups:
+        fund_frame = pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
+        extra_cand_cols = [c for c in (*KEYS, "decision_at", "in_universe", "is_benchmark") if c in rows.columns]
+        extra_df = _extra_features.extra_features(
+            version,
+            rows[extra_cand_cols],
+            time_policy=time_policy,
+            groups=extra_groups,
+            fundamentals=fund_frame,
+        )
+        if not extra_df.columns.empty:
+            parts.append(extra_df)
+            for cov_col in (
+                "ins_coverage",
+                "si_coverage",
+                "txt_status",
+                "brw_observed",
+            ):
+                if cov_col in extra_df.columns:
+                    vc = extra_df[cov_col].value_counts(dropna=False)
+                    extra_coverage_counts[cov_col] = {
+                        ("null" if pd.isna(k) else str(k)): int(v) for k, v in vc.items() if int(v) > 0
+                    }
+    return {
+        "groups": extra_groups,
+        "families_present": extra_families_present,
+        "coverage_counts": extra_coverage_counts,
+    }
+
+
+def _append_typed_events(
+    version: Any,
+    parts: list[pd.DataFrame],
+    sec_samples: pd.DataFrame,
+    *,
+    cal_full: clocks.Calendar,
+    time_policy: str,
+) -> None:
+    sec_specs = _sec_events.sec_event_specs(version)
+    sec_kinds = [kind for spec in sec_specs for kind in spec.kinds_any]
+    if sec_kinds:
+        typed = _sec_events.typed_event_features(
+            _observations(version, sec_specs),
+            sec_samples,
+            kinds=sec_kinds,
+            calendar=cal_full,
+            time_policy=time_policy,
+            zones=version.manifest.get("source_timezones", {}),
+            vocabulary=version.manifest.get("sec_event_kinds"),
+        )
+        parts.append(typed.drop(columns=KEYS))
+        del typed
+
+
 def panel(
     version: Any,
     symbols: str | Sequence[str] | None = None,
@@ -931,15 +1241,7 @@ def panel(
     """
     if fundamentals not in ("derived", "legacy", "none"):
         raise ValueError(f"fundamentals must be 'derived', 'legacy', or 'none', got {fundamentals!r}")
-    if isinstance(include_extra, bool):
-        extra_groups = list(DEFAULT_EXTRA_GROUPS) if include_extra else []
-    elif isinstance(include_extra, Sequence) and not isinstance(include_extra, (str, bytes)):
-        extra_groups = list(dict.fromkeys(include_extra))
-        unknown_extra = [g for g in extra_groups if g not in EXTRA_GROUPS]
-        if unknown_extra:
-            raise ValueError(f"Unknown extra feature group(s) {unknown_extra}; valid groups are {EXTRA_GROUPS}")
-    else:
-        raise TypeError("include_extra must be a bool or a sequence of extra feature group names")
+    extra_groups = _panel_extra_groups(include_extra)
     if not isinstance(include_release, (bool, str)):
         raise TypeError("include_release must be a bool or an extractor_version string")
     if isinstance(include_release, str) and not include_release.strip():
@@ -1003,238 +1305,68 @@ def panel(
         and isinstance(version.manifest.get("sec_event_kinds"), Mapping)
         and version.manifest.get("sec_event_kinds")
     ):
-        sec_specs = _sec_events.sec_event_specs(version)
-        sec_kinds = [kind for spec in sec_specs for kind in spec.kinds_any]
-        if sec_kinds:
-            typed = _sec_events.typed_event_features(
-                _observations(version, sec_specs),
-                sec_samples,
-                kinds=sec_kinds,
-                calendar=cal_full,
-                time_policy=time_policy,
-                zones=version.manifest.get("source_timezones", {}),
-                vocabulary=version.manifest.get("sec_event_kinds"),
-            )
-            parts.append(typed.drop(columns=KEYS))
-            del typed
+        _append_typed_events(version, parts, sec_samples, cal_full=cal_full, time_policy=time_policy)
 
     ann_df: pd.DataFrame | None = None
     primary_periods: Any = None
     if include_earnings and "earnings_announcements" in families:
-        ann_df = version.family("earnings_announcements", selected_assets)
-        bench_id = str(version.resolve(benchmark)[0]) if benchmark is not None else None
-        price_ids = list(dict.fromkeys([*selected_assets, *([bench_id] if bench_id else [])]))
-        dr_df = (
-            version.family(
-                "daily_returns",
-                price_ids,
-                columns=["asset_id", "date", "row_kind", "tr_index"],
-            )
-            if "daily_returns" in families
-            else None
-        )
-        adj_df = _price_frame(
-            _project_prices(version, price_ids, adjusted=True, fields=("close",)),
-            ("close",),
-        )
-        earn_obs_cal = (
-            version.family("earnings_observations", selected_assets) if "earnings_observations" in families else None
-        )
-        ev_obs_cal = None
-        if "event_observations" in families and earn_obs_cal is not None and "event_uid" in earn_obs_cal:
-            uids = sorted(set(earn_obs_cal["event_uid"].astype(str)) - {""})
-            if uids:
-                reader = getattr(version, "_earnings_event_observations", None)
-                ev_obs_cal = reader(uids) if callable(reader) else _observations(version)
-        earn_df = _sec_events.earnings_features(
-            ann_df,
+        ann_df, primary_periods = _append_earnings(
+            version,
+            parts,
             sec_samples,
-            calendar=cal_full,
-            adjusted=adj_df,
-            benchmark_id=bench_id,
-            daily_returns=dr_df,
+            selected_assets=selected_assets,
+            benchmark=benchmark,
+            families=families,
+            cal_full=cal_full,
             time_policy=time_policy,
-            event_observations=ev_obs_cal,
-            earnings_observations=earn_obs_cal,
-            horizons=horizon_list,
+            horizon_list=horizon_list,
         )
-        primary_periods = earn_df.attrs.get("primary_period_end")
-        parts.append(earn_df.drop(columns=KEYS))
-        del earn_df, dr_df, adj_df, ev_obs_cal, earn_obs_cal
 
     extra_fund_cols: dict[str, Any] = {}
     if fundamentals == "derived" and (include_fundamentals or include_ratios):
-        derived = _fundamentals_derived.derived_fundamentals(
+        manifest_lims, derived_limitations = _append_derived_statements(
             version,
             samples,
-            time_policy=fund_policy,
-            provenance=provenance_columns,
+            parts,
+            fund_policy=fund_policy,
+            provenance_columns=provenance_columns,
+            include_fundamentals=include_fundamentals,
+            include_ratios=include_ratios,
+            neutralize=neutralize,
+            extra_fund_cols=extra_fund_cols,
+            label_rows_input=label_rows_input,
         )
-        if "shares_outstanding_i_value" in derived.columns:
-            extra_fund_cols["shares_outstanding_value"] = derived["shares_outstanding_i_value"].to_numpy()
-            if "shares_outstanding_i_status" in derived.columns:
-                extra_fund_cols["shares_outstanding_status"] = derived["shares_outstanding_i_status"]
-        manifest_lims = set(version.manifest.get("limitations", []))
-        derived_limitations = [item for item in derived.attrs.get("limitations", []) if item not in manifest_lims]
-        ind: pd.DataFrame | None = None
-        val: pd.DataFrame | None = None
-        derived_part = len(parts)
-        if include_fundamentals:
-            ind = _industry.industry(version, samples, time_policy=fund_policy)
-            parts.append(ind.drop(columns=KEYS))
-            if _industry.SIC_LIMITATION not in manifest_lims and _industry.SIC_LIMITATION not in derived_limitations:
-                derived_limitations.append(_industry.SIC_LIMITATION)
-        if include_ratios:
-            factors = _fundamentals_derived.fundamental_factors(derived)
-            parts.append(factors.drop(columns=KEYS))
-            del factors
-            val = _valuation.valuation(
-                version,
-                samples,
-                derived,
-                time_policy=fund_policy,
-                provenance=provenance_columns,
-            )
-            parts.append(val.drop(columns=KEYS))
-            if "market_cap_issuer_value" in val.columns:
-                extra_fund_cols["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
-                if "market_cap_issuer_status" in val.columns:
-                    extra_fund_cols["market_cap_issuer_status"] = val["market_cap_issuer_status"]
-            if (
-                _valuation.VALUATION_LIMITATION not in manifest_lims
-                and _valuation.VALUATION_LIMITATION not in derived_limitations
-            ):
-                derived_limitations.append(_valuation.VALUATION_LIMITATION)
-        if include_fundamentals:
-            # The sampled statement block can be copied after valuation has used it.
-            parts.insert(derived_part, derived.drop(columns=KEYS))
-        if (
-            val is not None
-            and "market_cap_issuer_value" in val.columns
-            and ("size" in neutralize or "market_cap_issuer_value" in neutralize)
-        ):
-            label_rows_input["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
-        if ind is not None:
-            for col in ("ff12", "sic_division", "sic_major_group", "sic"):
-                if col in neutralize and col in ind.columns:
-                    label_rows_input[col] = ind[col].to_numpy()
-        del derived, ind, val
         if include_earnings and include_fundamentals and "fundamentals" in families:
-            ciks_series = _fundamentals_derived.cik_at(
+            _append_earnings_surprises(
                 version,
-                samples["asset_id"].astype(str).tolist(),
-                samples["signal_session"].tolist(),
-            )
-            unique_ciks = [c for c in dict.fromkeys(ciks_series.dropna().astype(str).tolist()) if c]
-            q_ledger = (
-                _fundamentals_derived.fiscal_quarters(
-                    version,
-                    time_policy=fund_policy,
-                    concepts=("eps_diluted", "eps_basic", "revenue"),
-                    ciks=unique_ciks,
-                )
-                if unique_ciks
-                else pd.DataFrame()
-            )
-            raw_prices = _price_frame(
-                _project_prices(version, selected_assets, adjusted=False, fields=("close", "volume")),
-                ("close",),
-            )
-            sue_df = _sec_events.sue_features(
-                q_ledger,
+                samples,
                 sec_samples,
-                raw=raw_prices,
-                asset_ciks=ciks_series,
-                primary_period_end=primary_periods,
+                parts,
+                selected_assets=selected_assets,
+                fund_policy=fund_policy,
+                primary_periods=primary_periods,
             )
-            parts.append(sue_df.drop(columns=KEYS))
-            del sue_df, raw_prices, q_ledger
     elif fundamentals == "legacy" and (include_fundamentals or include_ratios):
-        # One read of the facts and one prepared engine serve features and ratios.
-        metrics = {kind: _fundamentals.default_metrics(kind) for kind in ("quarter", "annual", "instant")}
-        inputs = _fundamentals.FactInputs(
+        _append_legacy_statements(
             version,
-            samples["asset_id"],
-            list(
-                dict.fromkeys(
-                    [
-                        *(name for names in metrics.values() for name in names),
-                        *_fundamentals.RATIO_INPUTS,
-                    ]
-                )
-            ),
+            samples,
+            parts,
+            fund_policy=fund_policy,
+            provenance_columns=provenance_columns,
+            include_fundamentals=include_fundamentals,
+            include_ratios=include_ratios,
+            extra_fund_cols=extra_fund_cols,
         )
-        if include_fundamentals:
-            fund = _fundamentals.features_by_period(
-                version,
-                samples,
-                metrics,
-                time_policy=fund_policy,
-                provenance=provenance_columns,
-                inputs=inputs,
-            )
-            parts.append(fund.drop(columns=KEYS))
-            if "instant_shares_outstanding_value" in fund.columns:
-                extra_fund_cols["shares_outstanding_value"] = fund["instant_shares_outstanding_value"].to_numpy()
-                if "instant_shares_outstanding_status" in fund.columns:
-                    extra_fund_cols["shares_outstanding_status"] = fund["instant_shares_outstanding_status"]
-            del fund
 
-        if include_ratios:
-            ratios = _fundamentals.ratios_by_period(
-                version,
-                samples,
-                ("quarter", "annual"),
-                currency="USD",
-                time_policy=fund_policy,
-                provenance=provenance_columns,
-                inputs=inputs,
-            )
-            stale = tuple(
-                [f"quarter_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_RATIOS]
-                + [f"quarter_source_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_METRICS]
-            )
-            parts.append(ratios.drop(columns=KEYS + [column for column in ratios.columns if column.startswith(stale)]))
-            del ratios
-
-    extra_family_names = (
-        "reference_series",
-        "reference_checks",
-        "short_interest",
-        "insider_transactions",
-        "borrow_availability",
-        "text_changes",
+    extra_provenance = _append_extra_features(
+        version,
+        rows,
+        parts,
+        families=families,
+        extra_groups=extra_groups,
+        extra_fund_cols=extra_fund_cols,
+        time_policy=time_policy,
     )
-    extra_families_present = [f for f in extra_family_names if f in families]
-    extra_coverage_counts: dict[str, dict[str, int]] = {}
-    if extra_groups:
-        fund_frame = pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
-        extra_cand_cols = [c for c in (*KEYS, "decision_at", "in_universe", "is_benchmark") if c in rows.columns]
-        extra_df = _extra_features.extra_features(
-            version,
-            rows[extra_cand_cols],
-            time_policy=time_policy,
-            groups=extra_groups,
-            fundamentals=fund_frame,
-        )
-        if not extra_df.columns.empty:
-            parts.append(extra_df)
-            for cov_col in (
-                "ins_coverage",
-                "si_coverage",
-                "txt_status",
-                "brw_observed",
-            ):
-                if cov_col in extra_df.columns:
-                    vc = extra_df[cov_col].value_counts(dropna=False)
-                    extra_coverage_counts[cov_col] = {
-                        ("null" if pd.isna(k) else str(k)): int(v) for k, v in vc.items() if int(v) > 0
-                    }
-    extra_provenance = {
-        "groups": extra_groups,
-        "families_present": extra_families_present,
-        "coverage_counts": extra_coverage_counts,
-    }
 
     release_extractor_version: str | None = None
     if include_release is not False:

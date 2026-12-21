@@ -1042,6 +1042,305 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
         self.assertEqual(bool(lflags.loc[1, "label_has_earnings_5d"]), False)
 
 
+def _cutoff_prices(
+    rng: np.random.Generator, days: list[date], assets: list[str]
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    # 1. Synthetic prices (raw, adjusted, daily_returns) with random returns
+    raw_rows, adj_rows, dr_rows = [], [], []
+    for aid in [*assets, BENCH]:
+        px = 100.0
+        tr = 1.0
+        for d in days:
+            ret = float(rng.normal(0.0005, 0.015))
+            px = max(5.0, px * (1.0 + ret))
+            tr = tr * (1.0 + ret)
+            raw_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
+            adj_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
+            dr_rows.append(
+                {
+                    "asset_id": aid,
+                    "date": d.isoformat(),
+                    "row_kind": "session",
+                    "tr_index": tr,
+                }
+            )
+    raw_df = pd.DataFrame(raw_rows)
+    adj_df = pd.DataFrame(adj_rows)
+    dr_df = pd.DataFrame(dr_rows)
+    return raw_df, adj_df, dr_df
+
+
+def _cutoff_observations(
+    rng: np.random.Generator, days: list[date], cal: Calendar, assets: list[str]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    # 2. Synthetic SEC + Finnhub event_observations with delayed captures and link edits
+    kinds_pool = [
+        ("8-K", "2.02"),
+        ("8-K", "5.02"),
+        ("8-K/A", "2.02"),
+        ("NT 10-Q", ""),
+        ("424B5", ""),
+        ("SC 13D", ""),
+    ]
+    ev_rows: list[dict[str, Any]] = []
+    for i in range(45):
+        day_idx = int(rng.integers(5, 150))
+        form, items = kinds_pool[int(rng.integers(0, len(kinds_pool)))]
+        f_day = days[day_idx]
+        # Mix pre-open 06:00 ET, intraday, and late after-hours acceptances
+        pub_ns = int(cal.decisions[day_idx]) + int(rng.integers(0, 14)) * 3_600_000_000_000
+        pub_iso = pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z")
+        cap_lag_ns = int(rng.choice([0, 2, 10, 48])) * 3_600_000_000_000
+        cap_ns = pub_ns + cap_lag_ns
+        cap_iso = pd.Timestamp(cap_ns, tz="UTC").isoformat().replace("+00:00", "Z")
+        linked = [assets[int(rng.integers(0, 2))]]
+        uid = f"sec:test:{i}"
+        ev_rows.append(
+            {
+                "source": "sec",
+                "event_uid": uid,
+                "observation_sequence": 1,
+                "form": form,
+                "items": items,
+                "filing_date": f_day.isoformat(),
+                "asset_ids": linked,
+                "asset_first_seen_at": {a: cap_iso for a in linked},
+                "public_at": pub_iso,
+                "public_date": f_day.isoformat(),
+                "public_time_precision": "second",
+                "content_first_seen_at": cap_iso,
+                "observation_recorded_at": cap_iso,
+            }
+        )
+        # Half get a second observation later adding or removing the other asset
+        if i % 2 == 0:
+            rec2_ns = cap_ns + int(rng.integers(24, 120)) * 3_600_000_000_000
+            rec2_iso = pd.Timestamp(rec2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
+            linked2 = [ASSET_1, ASSET_2] if i % 4 == 0 else []
+            fs_map2 = {a: cap_iso if a in linked else rec2_iso for a in linked2}
+            ev_rows.append(
+                {
+                    "source": "sec",
+                    "event_uid": uid,
+                    "observation_sequence": 2,
+                    "form": form,
+                    "items": items,
+                    "filing_date": f_day.isoformat(),
+                    "asset_ids": linked2,
+                    "asset_first_seen_at": fs_map2,
+                    "public_at": pub_iso,
+                    "public_date": f_day.isoformat(),
+                    "public_time_precision": "second",
+                    "content_first_seen_at": cap_iso,
+                    "observation_recorded_at": rec2_iso,
+                }
+            )
+
+    # Add Finnhub earnings calendar observations + link removals
+    earn_obs_rows: list[dict[str, Any]] = []
+    for q_i, ev_idx in enumerate([35, 75, 115, 145]):
+        uid = f"finnhub_earnings:cal:{q_i}"
+        obs1_ns = int(cal.decisions[max(2, ev_idx - 20)])
+        obs1_iso = pd.Timestamp(obs1_ns, tz="UTC").isoformat().replace("+00:00", "Z")
+        obs2_ns = int(cal.decisions[max(4, ev_idx - 8)])
+        obs2_iso = pd.Timestamp(obs2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
+        ev_rows.append(
+            {
+                "source": "finnhub_earnings",
+                "event_uid": uid,
+                "observation_sequence": 1,
+                "form": "",
+                "items": "",
+                "filing_date": "",
+                "asset_ids": [ASSET_1, ASSET_2],
+                "asset_first_seen_at": {ASSET_1: obs1_iso, ASSET_2: obs1_iso},
+                "public_at": "",
+                "public_date": "",
+                "public_time_precision": "unknown",
+                "content_first_seen_at": obs1_iso,
+                "observation_recorded_at": obs1_iso,
+            }
+        )
+        ev_rows.append(
+            {
+                "source": "finnhub_earnings",
+                "event_uid": uid,
+                "observation_sequence": 2,
+                "form": "",
+                "items": "",
+                "filing_date": "",
+                "asset_ids": [ASSET_1],  # remove ASSET_2 at obs2
+                "asset_first_seen_at": {ASSET_1: obs1_iso},
+                "public_at": "",
+                "public_date": "",
+                "public_time_precision": "unknown",
+                "content_first_seen_at": obs1_iso,
+                "observation_recorded_at": obs2_iso,
+            }
+        )
+        for aid in (ASSET_1, ASSET_2):
+            earn_obs_rows.append(
+                {
+                    "event_uid": uid,
+                    "asset_id": aid,
+                    "symbol": "SYN",
+                    "event_date": days[ev_idx].isoformat(),
+                    "fiscal_year": 2024,
+                    "fiscal_quarter": q_i + 1,
+                    "eps_estimate": 1.25 + 0.1 * q_i,
+                    "observed_at": obs1_iso,
+                    "observation_sequence": 1,
+                }
+            )
+        earn_obs_rows.append(
+            {
+                "event_uid": uid,
+                "asset_id": ASSET_1,
+                "symbol": "SYN",
+                "event_date": days[min(len(days) - 1, ev_idx + 1)].isoformat(),
+                "fiscal_year": 2024,
+                "fiscal_quarter": q_i + 1,
+                "eps_estimate": 1.33 + 0.1 * q_i,
+                "observed_at": obs2_iso,
+                "observation_sequence": 2,
+            }
+        )
+
+    ev_df = pd.DataFrame(ev_rows)
+    earn_obs_df = pd.DataFrame(earn_obs_rows)
+    return ev_df, earn_obs_df
+
+
+def _cutoff_announcements(
+    rng: np.random.Generator, days: list[date], cal: Calendar, assets: list[str], ciks: dict[str, str]
+) -> pd.DataFrame:
+    # 3. Synthetic earnings_announcements with prelim + full candidates and delayed reactions
+    ann_rows: list[dict[str, Any]] = []
+    periods = ["2023-12-31", "2024-03-31", "2024-06-30"]
+    base_slots = [22, 68, 118]
+    for aid in assets:
+        for p_i, (pe, slot) in enumerate(zip(periods, base_slots, strict=True)):
+            for cand_j, offset in enumerate((0, 6)):
+                idx = slot + offset
+                pub_ns = int(cal.decisions[idx]) + 2 * 3_600_000_000_000
+                obs_ns = pub_ns + (6 * 3_600_000_000_000 if cand_j == 1 else 0)
+                r_shift = int(rng.choice([-1, 0, 1]))
+                r_idx = idx + r_shift
+                rk_idx = max(idx + 1, r_idx + 1)
+                rk_ns = int(cal.closes[rk_idx])
+                rep_ns = rk_ns + 10 * 86_400_000_000_000
+                ann_rows.append(
+                    {
+                        "announcement_id": f"{ciks[aid]}:{p_i}:{cand_j}",
+                        "asset_id": aid,
+                        "cik": ciks[aid],
+                        "kind": "8k_item_2_02" if cand_j == 0 else "periodic_report",
+                        "role": "results_candidate",
+                        "filing_date": days[idx].isoformat(),
+                        "public_at": pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
+                        "observed_available_at": pd.Timestamp(obs_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
+                        "period_end_estimated": pe,
+                        "period_end": pe,
+                        "report_accession": f"rep-{p_i}",
+                        "report_form": "10-Q",
+                        "report_public_at": pd.Timestamp(rep_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
+                        "reaction_session_initial": days[idx].isoformat(),
+                        "reaction_session": days[r_idx].isoformat(),
+                        "reaction_basis": "confirmed",
+                        "volume_ratio_reaction": 1.6 + 2.5 * cand_j + 0.2 * p_i,
+                        "reaction_known_at": pd.Timestamp(rk_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
+                        "candidate_rank": cand_j + 1,
+                        "candidate_count": 2,
+                        "is_primary_final": cand_j == 1,
+                    }
+                )
+    ann_df = pd.DataFrame(ann_rows)
+    return ann_df
+
+
+def _cutoff_quarters(cal: Calendar) -> pd.DataFrame:
+    # 4. Synthetic fiscal_quarters with 9 quarters (6 historical + 3 inside window) and future restatements
+    q_rows: list[dict[str, Any]] = []
+    hist_pes = [
+        date(2022, 6, 30),
+        date(2022, 9, 30),
+        date(2022, 12, 31),
+        date(2023, 3, 31),
+        date(2023, 6, 30),
+        date(2023, 9, 30),
+        date(2023, 12, 31),
+        date(2024, 3, 31),
+        date(2024, 6, 30),
+    ]
+    avail_slots = [1, 2, 3, 4, 5, 6, 30, 78, 126]
+    for cik in (CIK_1, CIK_2):
+        for q_idx, (quarter_end, s_idx) in enumerate(zip(hist_pes, avail_slots, strict=True)):
+            av_ts = pd.Timestamp(int(cal.decisions[s_idx]), tz="UTC")
+            late_ts = av_ts + pd.Timedelta(days=90)
+            q_rows.append(
+                {
+                    "cik": cik,
+                    "concept": "eps_diluted",
+                    "period_end": quarter_end,
+                    "value_first": 1.10 + 0.09 * q_idx + (0.03 if q_idx % 2 else -0.02),
+                    "prior_year_value_first": 1.00 + 0.07 * q_idx,
+                    "basis_first": "reported",
+                    "status_first": "ok",
+                    "available_at_first": av_ts,
+                    "value_latest": 99.0,  # future restatement — must NEVER leak!
+                    "available_at_latest": late_ts,
+                }
+            )
+            q_rows.append(
+                {
+                    "cik": cik,
+                    "concept": "revenue",
+                    "period_end": quarter_end,
+                    "value_first": 1000.0 + 65.0 * q_idx + (25.0 if q_idx % 2 else -15.0),
+                    "prior_year_value_first": 920.0 + 55.0 * q_idx,
+                    "basis_first": "reported",
+                    "status_first": "ok",
+                    "available_at_first": av_ts,
+                    "value_latest": 999999.0,
+                    "available_at_latest": late_ts,
+                }
+            )
+    q_df = pd.DataFrame(q_rows)
+    return q_df
+
+
+def _announcements_at_cutoff(
+    ann_df: pd.DataFrame,
+    c_ns: int,
+    *,
+    ann_pub_ns: np.ndarray,
+    ann_obs_ns: np.ndarray,
+    ann_rk_ns: np.ndarray,
+    ann_rep_ns: np.ndarray,
+) -> pd.DataFrame:
+    # Truncate and scrub earnings_announcements
+    ann_avail = np.maximum(ann_pub_ns, ann_obs_ns - GRACE_NS)
+    ann_keep = ann_avail <= c_ns
+    ann_trunc = ann_df.loc[ann_keep].copy().reset_index(drop=True)
+    rk_sub = ann_rk_ns[ann_keep]
+    rep_sub = ann_rep_ns[ann_keep]
+    # Scrub reaction attributes not yet known at c_ns!
+    future_rk = rk_sub > c_ns
+    ann_trunc.loc[future_rk, "reaction_session"] = ""
+    ann_trunc.loc[future_rk, "volume_ratio_reaction"] = np.nan
+    ann_trunc.loc[future_rk, "reaction_known_at"] = ""
+    ann_trunc.loc[future_rk, "reaction_basis"] = "pending"
+    # Scrub future matched periodic report attributes and poison ex-post columns!
+    future_rep = rep_sub > c_ns
+    ann_trunc.loc[future_rep, "period_end"] = ""
+    ann_trunc.loc[future_rep, "report_accession"] = ""
+    ann_trunc.loc[future_rep, "report_form"] = ""
+    ann_trunc.loc[future_rep, "report_public_at"] = ""
+    ann_trunc["is_primary_final"] = ~ann_trunc["is_primary_final"]
+    ann_trunc["candidate_count"] = 999
+    return ann_trunc
+
+
 class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
     def test_features_are_invariant_to_rows_unknown_at_cutoff(self) -> None:
         """Main look-ahead guard: across random multi-version histories and cutoffs under
@@ -1053,254 +1352,10 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         assets = [ASSET_1, ASSET_2]
         ciks = {ASSET_1: CIK_1, ASSET_2: CIK_2}
 
-        # 1. Synthetic prices (raw, adjusted, daily_returns) with random returns
-        raw_rows, adj_rows, dr_rows = [], [], []
-        for aid in [*assets, BENCH]:
-            px = 100.0
-            tr = 1.0
-            for d in days:
-                ret = float(rng.normal(0.0005, 0.015))
-                px = max(5.0, px * (1.0 + ret))
-                tr = tr * (1.0 + ret)
-                raw_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
-                adj_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
-                dr_rows.append(
-                    {
-                        "asset_id": aid,
-                        "date": d.isoformat(),
-                        "row_kind": "session",
-                        "tr_index": tr,
-                    }
-                )
-        raw_df = pd.DataFrame(raw_rows)
-        adj_df = pd.DataFrame(adj_rows)
-        dr_df = pd.DataFrame(dr_rows)
-
-        # 2. Synthetic SEC + Finnhub event_observations with delayed captures and link edits
-        kinds_pool = [
-            ("8-K", "2.02"),
-            ("8-K", "5.02"),
-            ("8-K/A", "2.02"),
-            ("NT 10-Q", ""),
-            ("424B5", ""),
-            ("SC 13D", ""),
-        ]
-        ev_rows: list[dict[str, Any]] = []
-        for i in range(45):
-            day_idx = int(rng.integers(5, 150))
-            form, items = kinds_pool[int(rng.integers(0, len(kinds_pool)))]
-            f_day = days[day_idx]
-            # Mix pre-open 06:00 ET, intraday, and late after-hours acceptances
-            pub_ns = int(cal.decisions[day_idx]) + int(rng.integers(0, 14)) * 3_600_000_000_000
-            pub_iso = pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            cap_lag_ns = int(rng.choice([0, 2, 10, 48])) * 3_600_000_000_000
-            cap_ns = pub_ns + cap_lag_ns
-            cap_iso = pd.Timestamp(cap_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            linked = [assets[int(rng.integers(0, 2))]]
-            uid = f"sec:test:{i}"
-            ev_rows.append(
-                {
-                    "source": "sec",
-                    "event_uid": uid,
-                    "observation_sequence": 1,
-                    "form": form,
-                    "items": items,
-                    "filing_date": f_day.isoformat(),
-                    "asset_ids": linked,
-                    "asset_first_seen_at": {a: cap_iso for a in linked},
-                    "public_at": pub_iso,
-                    "public_date": f_day.isoformat(),
-                    "public_time_precision": "second",
-                    "content_first_seen_at": cap_iso,
-                    "observation_recorded_at": cap_iso,
-                }
-            )
-            # Half get a second observation later adding or removing the other asset
-            if i % 2 == 0:
-                rec2_ns = cap_ns + int(rng.integers(24, 120)) * 3_600_000_000_000
-                rec2_iso = pd.Timestamp(rec2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-                linked2 = [ASSET_1, ASSET_2] if i % 4 == 0 else []
-                fs_map2 = {a: cap_iso if a in linked else rec2_iso for a in linked2}
-                ev_rows.append(
-                    {
-                        "source": "sec",
-                        "event_uid": uid,
-                        "observation_sequence": 2,
-                        "form": form,
-                        "items": items,
-                        "filing_date": f_day.isoformat(),
-                        "asset_ids": linked2,
-                        "asset_first_seen_at": fs_map2,
-                        "public_at": pub_iso,
-                        "public_date": f_day.isoformat(),
-                        "public_time_precision": "second",
-                        "content_first_seen_at": cap_iso,
-                        "observation_recorded_at": rec2_iso,
-                    }
-                )
-
-        # Add Finnhub earnings calendar observations + link removals
-        earn_obs_rows: list[dict[str, Any]] = []
-        for q_i, ev_idx in enumerate([35, 75, 115, 145]):
-            uid = f"finnhub_earnings:cal:{q_i}"
-            obs1_ns = int(cal.decisions[max(2, ev_idx - 20)])
-            obs1_iso = pd.Timestamp(obs1_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            obs2_ns = int(cal.decisions[max(4, ev_idx - 8)])
-            obs2_iso = pd.Timestamp(obs2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            ev_rows.append(
-                {
-                    "source": "finnhub_earnings",
-                    "event_uid": uid,
-                    "observation_sequence": 1,
-                    "form": "",
-                    "items": "",
-                    "filing_date": "",
-                    "asset_ids": [ASSET_1, ASSET_2],
-                    "asset_first_seen_at": {ASSET_1: obs1_iso, ASSET_2: obs1_iso},
-                    "public_at": "",
-                    "public_date": "",
-                    "public_time_precision": "unknown",
-                    "content_first_seen_at": obs1_iso,
-                    "observation_recorded_at": obs1_iso,
-                }
-            )
-            ev_rows.append(
-                {
-                    "source": "finnhub_earnings",
-                    "event_uid": uid,
-                    "observation_sequence": 2,
-                    "form": "",
-                    "items": "",
-                    "filing_date": "",
-                    "asset_ids": [ASSET_1],  # remove ASSET_2 at obs2
-                    "asset_first_seen_at": {ASSET_1: obs1_iso},
-                    "public_at": "",
-                    "public_date": "",
-                    "public_time_precision": "unknown",
-                    "content_first_seen_at": obs1_iso,
-                    "observation_recorded_at": obs2_iso,
-                }
-            )
-            for aid in (ASSET_1, ASSET_2):
-                earn_obs_rows.append(
-                    {
-                        "event_uid": uid,
-                        "asset_id": aid,
-                        "symbol": "SYN",
-                        "event_date": days[ev_idx].isoformat(),
-                        "fiscal_year": 2024,
-                        "fiscal_quarter": q_i + 1,
-                        "eps_estimate": 1.25 + 0.1 * q_i,
-                        "observed_at": obs1_iso,
-                        "observation_sequence": 1,
-                    }
-                )
-            earn_obs_rows.append(
-                {
-                    "event_uid": uid,
-                    "asset_id": ASSET_1,
-                    "symbol": "SYN",
-                    "event_date": days[min(len(days) - 1, ev_idx + 1)].isoformat(),
-                    "fiscal_year": 2024,
-                    "fiscal_quarter": q_i + 1,
-                    "eps_estimate": 1.33 + 0.1 * q_i,
-                    "observed_at": obs2_iso,
-                    "observation_sequence": 2,
-                }
-            )
-
-        ev_df = pd.DataFrame(ev_rows)
-        earn_obs_df = pd.DataFrame(earn_obs_rows)
-
-        # 3. Synthetic earnings_announcements with prelim + full candidates and delayed reactions
-        ann_rows: list[dict[str, Any]] = []
-        periods = ["2023-12-31", "2024-03-31", "2024-06-30"]
-        base_slots = [22, 68, 118]
-        for aid in assets:
-            for p_i, (pe, slot) in enumerate(zip(periods, base_slots, strict=True)):
-                for cand_j, offset in enumerate((0, 6)):
-                    idx = slot + offset
-                    pub_ns = int(cal.decisions[idx]) + 2 * 3_600_000_000_000
-                    obs_ns = pub_ns + (6 * 3_600_000_000_000 if cand_j == 1 else 0)
-                    r_shift = int(rng.choice([-1, 0, 1]))
-                    r_idx = idx + r_shift
-                    rk_idx = max(idx + 1, r_idx + 1)
-                    rk_ns = int(cal.closes[rk_idx])
-                    rep_ns = rk_ns + 10 * 86_400_000_000_000
-                    ann_rows.append(
-                        {
-                            "announcement_id": f"{ciks[aid]}:{p_i}:{cand_j}",
-                            "asset_id": aid,
-                            "cik": ciks[aid],
-                            "kind": "8k_item_2_02" if cand_j == 0 else "periodic_report",
-                            "role": "results_candidate",
-                            "filing_date": days[idx].isoformat(),
-                            "public_at": pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
-                            "observed_available_at": pd.Timestamp(obs_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
-                            "period_end_estimated": pe,
-                            "period_end": pe,
-                            "report_accession": f"rep-{p_i}",
-                            "report_form": "10-Q",
-                            "report_public_at": pd.Timestamp(rep_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
-                            "reaction_session_initial": days[idx].isoformat(),
-                            "reaction_session": days[r_idx].isoformat(),
-                            "reaction_basis": "confirmed",
-                            "volume_ratio_reaction": 1.6 + 2.5 * cand_j + 0.2 * p_i,
-                            "reaction_known_at": pd.Timestamp(rk_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
-                            "candidate_rank": cand_j + 1,
-                            "candidate_count": 2,
-                            "is_primary_final": cand_j == 1,
-                        }
-                    )
-        ann_df = pd.DataFrame(ann_rows)
-
-        # 4. Synthetic fiscal_quarters with 9 quarters (6 historical + 3 inside window) and future restatements
-        q_rows: list[dict[str, Any]] = []
-        hist_pes = [
-            date(2022, 6, 30),
-            date(2022, 9, 30),
-            date(2022, 12, 31),
-            date(2023, 3, 31),
-            date(2023, 6, 30),
-            date(2023, 9, 30),
-            date(2023, 12, 31),
-            date(2024, 3, 31),
-            date(2024, 6, 30),
-        ]
-        avail_slots = [1, 2, 3, 4, 5, 6, 30, 78, 126]
-        for cik in (CIK_1, CIK_2):
-            for q_idx, (quarter_end, s_idx) in enumerate(zip(hist_pes, avail_slots, strict=True)):
-                av_ts = pd.Timestamp(int(cal.decisions[s_idx]), tz="UTC")
-                late_ts = av_ts + pd.Timedelta(days=90)
-                q_rows.append(
-                    {
-                        "cik": cik,
-                        "concept": "eps_diluted",
-                        "period_end": quarter_end,
-                        "value_first": 1.10 + 0.09 * q_idx + (0.03 if q_idx % 2 else -0.02),
-                        "prior_year_value_first": 1.00 + 0.07 * q_idx,
-                        "basis_first": "reported",
-                        "status_first": "ok",
-                        "available_at_first": av_ts,
-                        "value_latest": 99.0,  # future restatement — must NEVER leak!
-                        "available_at_latest": late_ts,
-                    }
-                )
-                q_rows.append(
-                    {
-                        "cik": cik,
-                        "concept": "revenue",
-                        "period_end": quarter_end,
-                        "value_first": 1000.0 + 65.0 * q_idx + (25.0 if q_idx % 2 else -15.0),
-                        "prior_year_value_first": 920.0 + 55.0 * q_idx,
-                        "basis_first": "reported",
-                        "status_first": "ok",
-                        "available_at_first": av_ts,
-                        "value_latest": 999999.0,
-                        "available_at_latest": late_ts,
-                    }
-                )
-        q_df = pd.DataFrame(q_rows)
+        raw_df, adj_df, dr_df = _cutoff_prices(rng, days, assets)
+        ev_df, earn_obs_df = _cutoff_observations(rng, days, cal, assets)
+        ann_df = _cutoff_announcements(rng, days, cal, assets, ciks)
+        q_df = _cutoff_quarters(cal)
 
         sample_indices = list(range(10, 150, 4))
         all_samples = _sample_rows(cal, assets, sample_indices)
@@ -1374,26 +1429,9 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
 
             earn_obs_trunc = earn_obs_df.loc[earn_obs_ns <= c_ns].copy().reset_index(drop=True)
 
-            # Truncate and scrub earnings_announcements
-            ann_avail = np.maximum(ann_pub_ns, ann_obs_ns - GRACE_NS)
-            ann_keep = ann_avail <= c_ns
-            ann_trunc = ann_df.loc[ann_keep].copy().reset_index(drop=True)
-            rk_sub = ann_rk_ns[ann_keep]
-            rep_sub = ann_rep_ns[ann_keep]
-            # Scrub reaction attributes not yet known at c_ns!
-            future_rk = rk_sub > c_ns
-            ann_trunc.loc[future_rk, "reaction_session"] = ""
-            ann_trunc.loc[future_rk, "volume_ratio_reaction"] = np.nan
-            ann_trunc.loc[future_rk, "reaction_known_at"] = ""
-            ann_trunc.loc[future_rk, "reaction_basis"] = "pending"
-            # Scrub future matched periodic report attributes and poison ex-post columns!
-            future_rep = rep_sub > c_ns
-            ann_trunc.loc[future_rep, "period_end"] = ""
-            ann_trunc.loc[future_rep, "report_accession"] = ""
-            ann_trunc.loc[future_rep, "report_form"] = ""
-            ann_trunc.loc[future_rep, "report_public_at"] = ""
-            ann_trunc["is_primary_final"] = ~ann_trunc["is_primary_final"]
-            ann_trunc["candidate_count"] = 999
+            ann_trunc = _announcements_at_cutoff(
+                ann_df, c_ns, ann_pub_ns=ann_pub_ns, ann_obs_ns=ann_obs_ns, ann_rk_ns=ann_rk_ns, ann_rep_ns=ann_rep_ns
+            )
 
             # Truncate prices to sessions already closed at c_ns
             closed_days = {d for d, cl_ns in close_ns_map.items() if cl_ns <= c_ns}
