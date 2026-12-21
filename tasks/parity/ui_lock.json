@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "77af9b3af5aa6ba6", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "kit": {"web": "af134271bcec72dd", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only CSS @starting-style / allow-discrete motion and progressive popover=manual Top Layer promotion; macOS SwiftUI uses native window/popover layers"},
 
   "lists": {"web": "c574b8bf01b66ff0", "mac": "25cd137180f33d7d", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 

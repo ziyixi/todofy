@@ -45,6 +45,16 @@ export function Popover({ open, anchor, onClose, align = 'start', children, clas
   useLayoutEffect(() => {
     const node = panel.current;
     if (!open || !node) return;
+    // Promote to the browser's Top Layer when supported (falls back cleanly to fixed z-index in older engines/jsdom).
+    const supportsPopover = typeof node.showPopover === 'function';
+    if (supportsPopover) {
+      node.setAttribute('popover', 'manual');
+      try {
+        if (!node.matches(':popover-open')) node.showPopover();
+      } catch {
+        // Ignore disconnected or non-rendered test nodes.
+      }
+    }
     const position = () => {
       const rect = anchorRect(anchor);
       if (!rect) return;
@@ -66,6 +76,13 @@ export function Popover({ open, anchor, onClose, align = 'start', children, clas
     return () => {
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
+      if (supportsPopover) {
+        try {
+          if (node.matches(':popover-open')) node.hidePopover();
+        } catch {
+          // Ignore already-disconnected nodes on unmount.
+        }
+      }
     };
   }, [open, anchor, align]);
 

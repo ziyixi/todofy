@@ -255,4 +255,50 @@ describe('dialogs, confirmations and toasts', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Lost />)).toThrow(/KitProvider/);
   });
+
+  it('promotes Popover to Top Layer via popover="manual" when supported and hides on close', async () => {
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    const origShow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+    const origHide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover');
+    const origMatches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches');
+    const origMatchesFn = origMatches?.value as ((this: Element, selector: string) => boolean) | undefined;
+    let opened = false;
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', {
+      configurable: true,
+      value() {
+        opened = true;
+        showPopover();
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'hidePopover', {
+      configurable: true,
+      value() {
+        opened = false;
+        hidePopover();
+      },
+    });
+    Object.defineProperty(Element.prototype, 'matches', {
+      configurable: true,
+      value(this: Element, selector: string) {
+        if (selector === ':popover-open') return opened;
+        return origMatchesFn ? origMatchesFn.call(this, selector) : false;
+      },
+    });
+    try {
+      render(<AreaSelect />);
+      await userEvent.click(screen.getByRole('button', { name: '范围：全部' }));
+      const pop = document.querySelector('.pc-pop');
+      expect(pop).toHaveAttribute('popover', 'manual');
+      expect(showPopover).toHaveBeenCalledOnce();
+      await userEvent.keyboard('{Escape}');
+      expect(hidePopover).toHaveBeenCalledOnce();
+    } finally {
+      if (origShow) Object.defineProperty(HTMLElement.prototype, 'showPopover', origShow);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+      if (origHide) Object.defineProperty(HTMLElement.prototype, 'hidePopover', origHide);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+      if (origMatches) Object.defineProperty(Element.prototype, 'matches', origMatches);
+    }
+  });
 });

@@ -881,26 +881,34 @@
 /* A floating panel placed beside its anchor by script (fixed, so it never scrolls with an inner box). */
 .pc-pop {
   position: fixed;
+  inset: auto;
   z-index: 1000;
   box-sizing: border-box;
+  margin: 0;
   max-width: calc(100dvw - 16px);
   max-height: calc(100dvh - 16px);
   padding: 6px;
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--pc-fg);
-  animation: pc-pop-in var(--pc-motion-fast) ease-out;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--pc-motion-fast) ease-out,
+    transform var(--pc-motion-fast) ease-out,
+    overlay var(--pc-motion-fast) allow-discrete,
+    display var(--pc-motion-fast) allow-discrete;
+}
+
+@starting-style {
+  .pc-pop {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
 }
 
 .pc-pop[hidden] {
   display: none;
-}
-
-@keyframes pc-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
 }
 
 .pc-menu {
@@ -1027,14 +1035,44 @@
   color: var(--pc-fg);
   overflow: auto;
   overscroll-behavior: contain;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
+  transition:
+    opacity var(--pc-motion) ease-out,
+    transform var(--pc-motion) ease-out,
+    overlay var(--pc-motion) allow-discrete,
+    display var(--pc-motion) allow-discrete;
 }
 
 .pc-dialog[open] {
-  animation: pc-pop-in var(--pc-motion) ease-out;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .pc-dialog[open] {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
 }
 
 .pc-dialog::backdrop {
   background: var(--pc-scrim);
+  opacity: 0;
+  transition:
+    opacity var(--pc-motion) ease-out,
+    overlay var(--pc-motion) allow-discrete,
+    display var(--pc-motion) allow-discrete;
+}
+
+.pc-dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .pc-dialog[open]::backdrop {
+    opacity: 0;
+  }
 }
 
 .pc-dialog[data-size='l'] {
