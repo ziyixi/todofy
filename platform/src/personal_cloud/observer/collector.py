@@ -24,7 +24,7 @@ from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
 from .host_converge import host_converge_status
-from .metrics import WORKLOAD_KEY, host_memory, node_metrics
+from .metrics import WORKLOAD_KEY, host_disk_percent, host_memory, node_metrics
 from .newsletter_outcomes import configuration, outcomes
 from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
@@ -213,16 +213,11 @@ def newsletter(env: dict[str, str]) -> dict[str, object]:
 
 
 def resource_percentages() -> tuple[float | None, float | None]:
-    disk = memory = None
-    try:
-        stats = os.statvfs("/var/lib/observer")
-        disk = round((1 - stats.f_bavail / stats.f_blocks) * 100, 1) if stats.f_blocks else None
-    except OSError:
-        pass
-    # The same reading as the node metrics, so Fleet's memory_high agrees with its memory chart.
+    """The host's disk and memory use, from the node metrics' own readings, so Fleet's alerts agree with its charts."""
+    memory = None
     if (reading := host_memory()) is not None:
         memory = round((1 - reading["available_bytes"] / reading["total_bytes"]) * 100, 1)
-    return disk, memory
+    return host_disk_percent(), memory
 
 
 def telemetry(namespace: str, pods: object = None) -> dict[str, object] | None:
