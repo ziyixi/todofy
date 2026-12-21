@@ -46,7 +46,7 @@ import {
   PRIVATE_INFERENCE_APP,
   type CatalogRoute,
 } from './catalog.ts';
-import { executorClient } from './executor.ts';
+import { executorClient, relayed } from './executor.ts';
 import {
   advanceClaudeBatch,
   cancelClaudeBatch,
@@ -905,10 +905,12 @@ export class RouterEngine extends DurableObject<Env> {
     await this.wakeAt(expireMs);
     // A Claude context lives here alone: its first turn starts the history; only Codex holds an executor context.
     if (route.provider === 'codex')
-      await executorClient(this.env).createConversation({
-        ...req,
-        outputSchemaJson: providerOutputSchema(req.outputSchemaJson),
-      });
+      await relayed(
+        executorClient(this.env).createConversation({
+          ...req,
+          outputSchemaJson: providerOutputSchema(req.outputSchemaJson),
+        }),
+      );
     return create(EmptySchema);
   }
   async closeConversation(name: string, app: string) {
@@ -919,7 +921,7 @@ export class RouterEngine extends DurableObject<Env> {
     const turn = this.turns.get(name);
     turn?.controller.abort();
     const codex = providerFor(context.request.model) === 'codex';
-    if (codex) await executorClient(this.env).closeConversation({ name });
+    if (codex) await relayed(executorClient(this.env).closeConversation({ name }));
     if (turn) await turn.done.catch(() => undefined);
     if (context.request.batch) await this.dropTurn(name, context, Code.CANCELLED);
     if (!codex) await this.env.REQUEST_BODIES.delete(historyKey(name));

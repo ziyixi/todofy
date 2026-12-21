@@ -83,6 +83,7 @@ def _failure(attempts, nodes=None, stop="", deadline=600):
         ("interrupted", "2026-10-28T14:05:00+00:00", KIND.INTERRUPTED),
         ("rate_limit", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("invalid_output", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
+        ("unavailable", "2026-10-28T14:01:00+00:00", KIND.MODEL_ERROR),
         ("no_findings", "2026-10-28T14:01:00+00:00", KIND.NO_FINDINGS),
         ("handler_failed", "2026-10-28T14:01:00+00:00", KIND.OTHER),
     ],
@@ -289,6 +290,9 @@ def test_backup_times_compare_as_times_not_text():
         (False, False, "manual-1", edition_pb.Edition_Kind.TEST),
         (False, False, "daily-2026-10-26", edition_pb.Edition_Kind.TEST),
         (False, False, "daily-2026-10-27", edition_pb.Edition_Kind.DAILY),
+        # The run that replaced one without an edition (newsletter.trigger).
+        (False, False, "daily-2026-10-27-2", edition_pb.Edition_Kind.DAILY),
+        (False, False, "daily-2026-10-27-9", edition_pb.Edition_Kind.TEST),
     ],
 )
 def test_edition_kinds_take_the_first_rule(fixture, correction, key, kind):

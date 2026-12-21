@@ -165,6 +165,7 @@ py_library(
         ":provenance",
         ":rendering",
         ":settings",
+        ":trigger",
         "//newsletter/src/newsletter/workflow:researcher",
         "//proto/newsletter/ui/v1:python",
     ],
@@ -176,6 +177,7 @@ py_library(
     imports = [".."],
     deps = [
         ":package",
+        ":trigger",
         "//newsletter/src/newsletter/workflow:content",
         "//newsletter/src/newsletter/workflow:researcher",
         "//proto/newsletter/ui/v1:python",
@@ -509,6 +511,7 @@ py_library(
         ":drain",
         ":notion_content",
         ":package",
+        ":trigger",
         ":types",
         "//newsletter/src/newsletter/workflow:sources",
     ],
