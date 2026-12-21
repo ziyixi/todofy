@@ -1,8 +1,9 @@
 # Private merges: one command, and no new pin for an archived note
 
 Branch: claude/project-thread-9b8i8r
-Status: in-progress
+Status: merged
 Updated: 2026-12-21
+Archived: 2026-12-21
 
 ## Done
 
@@ -17,8 +18,8 @@ Updated: 2026-12-21
 
 ## Remaining
 
-- Merge the private half with the command itself, its note archived after the pin; re-pin; archive this note in the
-  same push; squash-merge once `CI gate` passes.
+- None on this branch: the private half is merged and the gitlink is at its merge commit; squash-merge once `CI gate`
+  passes.
 
 ## Evidence
 
@@ -26,3 +27,6 @@ Updated: 2026-12-21
 - Read-only against real history: a head whose last commit only archived its note reads as its pinned commit (two
   notes, 7 s); a head with a code change is refused with its paths. The audit over two days flags the same 18 merges
   as before, all without any pin run.
+- First use, on this change: the private note was archived after the pin. The command answered `PRIVATE_MERGE_WAIT`
+  while the pin's run went on, then `PRIVATE_MERGE_READY ... notes=2 ... order=ran` and `PRIVATE_MERGED` with the merge
+  commit, without a second pin run. Asked again, it answers `PRIVATE_PR_NOT_OPEN`.
