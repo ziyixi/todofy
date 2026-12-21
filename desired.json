@@ -13,8 +13,8 @@
     },
     "fleet": {
       "desired": "c30f705270863e699c45f6486bd57510df62864d",
-      "observed": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
-      "state": "due"
+      "observed": "c30f705270863e699c45f6486bd57510df62864d",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
@@ -43,8 +43,8 @@
     },
     "newsletter-console": {
       "desired": "c30f705270863e699c45f6486bd57510df62864d",
-      "observed": "1612780bd1ae28ff1375a9a620b96dcdcca0b7b3",
-      "state": "due"
+      "observed": "c30f705270863e699c45f6486bd57510df62864d",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
@@ -58,8 +58,8 @@
     },
     "private": {
       "desired": "c30f705270863e699c45f6486bd57510df62864d",
-      "observed": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "state": "due"
+      "observed": "c30f705270863e699c45f6486bd57510df62864d",
+      "state": "converged"
     },
     "recall": {
       "desired": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
@@ -117,7 +117,6 @@
     "tree": "f0b0998251f33e2cdbaf143314c355c773ac88a2"
   },
   "holds": [],
-  "run": 50872785899,
   "units": {
     "codex-gateway": {
       "images": {
