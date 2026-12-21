@@ -25,9 +25,14 @@ import {
   type CreateConversationRequest,
   type EmbedRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
+import {
+  ConsoleService,
+  MonthlyBudgetSchema,
+  RequestRecordSchema,
+  type GetUsageRequest,
+} from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
-import { SPEND_PROVIDERS } from './budget.ts';
+import { BUDGET_CALLERS, SPEND_PROVIDERS, budgetMonth, callerBudget, providerStop } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   callerModels,
@@ -460,7 +465,7 @@ const consoleApi = new HttpTranscoder(
   {
     listRequests: (req, ctx: ApiContext) => ctx.engine.store.list(req),
     getRequest: (req, ctx) => ctx.engine.store.detail(resourceId(req.name, 'requests')),
-    getUsage: (req, ctx) => ctx.engine.store.usage(req),
+    getUsage: (req, ctx) => ctx.engine.usage(req),
   },
   {
     domain: 'modelrouter.inference.v1',
@@ -607,6 +612,35 @@ export class RouterEngine extends DurableObject<Env> {
           await this.ctx.storage.put(key, ((await this.ctx.storage.get<number>(key)) ?? 0) + cost);
       },
     };
+  }
+  /** Historical filters apply only to the chart. Read the current limits through the same hooks as admission. */
+  async usage(request: GetUsageRequest) {
+    const now = Date.now();
+    const month = budgetMonth(now);
+    const summary = await this.store.usage(request);
+    const account = this.spendHooks('console');
+    summary.budgetMonth = month;
+    summary.providerBudgets = await Promise.all(
+      SPEND_PROVIDERS.map(async (provider) =>
+        create(MonthlyBudgetSchema, {
+          key: provider,
+          capMicrousd: providerStop(provider, now),
+          estimatedCostMicrousd: await account.readMonthCost(provider, now, month).catch(() => undefined),
+        }),
+      ),
+    );
+    summary.callerBudgets = await Promise.all(
+      BUDGET_CALLERS.map(async (app) =>
+        create(MonthlyBudgetSchema, {
+          key: app,
+          capMicrousd: callerBudget(app, now).capMicrousd,
+          estimatedCostMicrousd: await this.spendHooks(app)
+            .readCallerMonthCost(now, month)
+            .catch(() => undefined),
+        }),
+      ),
+    );
+    return summary;
   }
   private providerContext(route: CatalogRoute, app: string, signal: AbortSignal): ProviderContext {
     return batchCallContext(this.env, app, route, signal);

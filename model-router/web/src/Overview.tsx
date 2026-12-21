@@ -2,7 +2,8 @@ import { Activity, ArrowUpRight, CircleCheck, Clock3, Coins, Cpu, List, XCircle 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ComponentType } from 'react';
 import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
-import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { MonthlyBudget, UsageBucket, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import { ProgressBar } from '@ziyixi/ui-kit';
 import type { RequestFilters, RouterApi } from './api';
 import { Filters } from './Filters';
 import { RequestList } from './RequestList';
@@ -102,6 +103,70 @@ function ModelCatalog({ models }: { models: readonly Model[] }) {
           </article>
         ))}
       </div>
+    </section>
+  );
+}
+
+function budgetAmount(micro: number | undefined): string {
+  if (micro === undefined) return '未提供';
+  return micro > 0 && micro < 10000 ? '<0.01' : (micro / 1_000_000).toFixed(2);
+}
+
+function BudgetGroup({
+  title,
+  rows,
+  provider = false,
+}: {
+  title: string;
+  rows: readonly MonthlyBudget[];
+  provider?: boolean;
+}) {
+  return (
+    <div className="budget-group">
+      <h3>{title}</h3>
+      <div className="budget-list">
+        {rows.map(({ key, cap_microusd: cap, estimated_cost_microusd: used }) => {
+          const label = provider ? (key === 'gemini' ? 'Gemini' : providerLabel(key)) : key || '未命名调用方';
+          const summary = `${budgetAmount(used)} / ${budgetAmount(cap)}`;
+          return (
+            <div key={key} className="budget-row">
+              <div className="budget-label">
+                <span>
+                  {label}
+                  {used !== undefined && cap !== undefined && used >= cap && (
+                    <span className="budget-stop"> · 已达上限</span>
+                  )}
+                </span>
+                <span>{summary}</span>
+              </div>
+              {used !== undefined && cap !== undefined && cap > 0 && (
+                <ProgressBar
+                  label={`${title} ${label}`}
+                  value={Math.min(used, cap)}
+                  max={cap}
+                  valueText={`${summary} 美元`}
+                  {...(used >= cap ? { tone: 'danger' as const } : {})}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Budgets({ usage }: { usage: UsageSummary }) {
+  if (!usage.budget_month) return null;
+  return (
+    <section className="panel monthly-budget" aria-label="本月 API 预算">
+      <div className="section-heading">
+        <h2>本月 API 预算</h2>
+        <span className="small muted">{usage.budget_month} · UTC</span>
+      </div>
+      <p className="small muted">当月估算 / 月度上限（美元），含预留。以下两组按不同维度统计，不受筛选影响。</p>
+      <BudgetGroup title="供应商" rows={usage.provider_budgets ?? []} provider />
+      <BudgetGroup title="调用方" rows={usage.caller_budgets ?? []} />
     </section>
   );
 }
@@ -221,6 +286,7 @@ export function Overview({
             按 UTC {filters.days === 1 ? '小时' : '日'}
             统计。缓存属于输入，推理属于输出；未提供的用量与费用不会按零计算。
           </p>
+          <Budgets usage={usage.data} />
           <UsageTrends
             buckets={buckets}
             filters={{

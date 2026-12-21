@@ -129,6 +129,20 @@
     "GET /api/model/v1/usage?days=7": {
       "status": 200,
       "body": {
+        "budget_month": "2026-10",
+        "provider_budgets": [
+          {"key": "anthropic", "cap_microusd": 10000000, "estimated_cost_microusd": 7000000},
+          {"key": "openai", "cap_microusd": 5000000, "estimated_cost_microusd": 0},
+          {"key": "gemini", "cap_microusd": 3000000, "estimated_cost_microusd": 3080000}
+        ],
+        "caller_budgets": [
+          {"key": "console", "cap_microusd": 2000000, "estimated_cost_microusd": 80000},
+          {"key": "demo-daily", "cap_microusd": 15000000, "estimated_cost_microusd": 6000000},
+          {"key": "demo-sort", "cap_microusd": 5000000, "estimated_cost_microusd": 2500000},
+          {"key": "demo-mail", "cap_microusd": 3000000, "estimated_cost_microusd": 1499000},
+          {"key": "demo-summary", "cap_microusd": 1000000, "estimated_cost_microusd": 1000},
+          {"key": "synthetic-long-caller-for-a-narrow-display", "cap_microusd": 22000000}
+        ],
         "buckets": [
           {
             "time": "2026-10-20T00:00:00Z",
