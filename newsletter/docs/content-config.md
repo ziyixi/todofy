@@ -253,7 +253,7 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 
 使用本仓库的 [VPS bootstrap bundle](../../tools/vps-bootstrap/README.md)。配置宿主目录由 uid10001拥有，挂给同步器可写，
 挂给 newsletter 只读。同步器不挂数据库、业务 `.env` 或 Codex 登录，不暴露端口。
-只运行配置同步循环，不创建第二个内容 cron；既有每日07:00洛杉矶调度保持不变。
+只运行配置同步循环，不创建第二个内容 cron；既有每日洛杉矶调度保持不变。
 
 首次启动必须显式 seed 一个通过验证的包内基线；没有活动配置时服务拒绝启动，
 不会偷偷切换旧资源。已有活动版本时 seed 不覆盖。之后网络、限流、下载损坏、模板错误或

@@ -65,6 +65,25 @@ def test_the_strip_shows_each_days_scheduled_run(world):
     )
 
 
+def test_a_replacement_run_takes_over_its_date(world):
+    replacement = console_world.uid(9928)
+    with world.store.transaction():
+        world.store.db.execute(
+            "INSERT INTO collection_runs SELECT ?, request_key||'-2',"
+            " request_hash, 'collecting', json_set(body, '$.id', ?),"
+            " instructions FROM collection_runs WHERE id=?",
+            (replacement, replacement, console_world.RUN_28),
+        )
+    overview = world.reader.overview(healthy=True)
+    days = {day.issue_date: day for day in overview.days}
+    assert days["2026-10-28"].run == "runs/" + replacement
+    assert days["2026-10-28"].run_state == run_pb.Run_State.RUNNING
+    # The newest date still leads; both runs of the day are scheduled ones.
+    assert overview.latest_run.name == "runs/" + console_world.RUN_29
+    for run_id in (replacement, console_world.RUN_28):
+        assert _run(world, run_id).trigger == run_pb.Run_Trigger.SCHEDULED
+
+
 def test_10_28_reads_as_a_selection_budget_overrun(world):
     run = _run(world, console_world.RUN_28)
     assert run.state == run_pb.Run_State.BLOCKED

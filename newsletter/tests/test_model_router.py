@@ -26,14 +26,16 @@ async def test_uncertain_create_keeps_durable_identity_until_remote_close(
             store.deployment.activity("model"),
             pytest.raises(errors.EditorError, match="unavailable"),
         ):
-            await editors.live_editor(tmp_path).execute(
-                "{}", {}, "synthetic", tmp_path / "workspace"
-            )
+            await editors.live_editor(
+                tmp_path, open_patience_seconds=0.05, open_retry_seconds=0.02
+            ).execute("{}", {}, "synthetic", tmp_path / "workspace")
         names = store.db.execute(
             "SELECT name,close_request_id FROM deployment_model_contexts "
             "WHERE state='open'"
         ).fetchall()
-        assert len(names) == 1
+        # Each opening tried keeps its own identity: any may have been lost
+        # on the way back rather than refused.
+        assert len(names) > 1
         store.deployment.begin("release")
         with pytest.raises(drain.DrainError, match="deployment_busy"):
             store.deployment.freeze("release")

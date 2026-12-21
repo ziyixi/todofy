@@ -17,6 +17,7 @@ import urllib.parse as parse
 import newsletter.contracts as contracts
 import newsletter.notion_content as notion_content
 import newsletter.store as newsletter_store
+import newsletter.trigger as trigger
 import newsletter.types as types
 import newsletter.workflow.sources as sources
 
@@ -330,7 +331,9 @@ class NotionJournal:
         rows = self.rows(
             "SELECT request_key FROM collection_runs WHERE id=?", (run_id,)
         )
-        return bool(rows and rows[0]["request_key"] == "daily-" + issue_date)
+        return bool(
+            rows and rows[0]["request_key"] in trigger.daily_keys(issue_date)
+        )
 
     def link(self, edition_key: str, material_key: str) -> None:
         """Record an actually cited material relation idempotently."""

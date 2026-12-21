@@ -145,6 +145,8 @@ class FakeRouterState:
     polls: int = 0
     # Errors the next batch checks raise, in order, before answering.
     poll_errors: list[Exception] = dataclasses.field(default_factory=list)
+    # Errors the next context openings raise, in order, before one opens.
+    open_errors: list[Exception] = dataclasses.field(default_factory=list)
     _queued: tuple[str, models.Generation] | None = None
     _left: int | None = 0
 
@@ -156,8 +158,10 @@ class FakeRouterState:
         self.thread_starts += 1
         self.config = request
         self.schema = json.loads(request.output_schema_json)
-        self.conversation = request
         self.conversations.append(request)
+        if self.open_errors:
+            raise self.open_errors.pop(0)
+        self.conversation = request
 
     async def generate(
         self, request: models.GenerateRequest
