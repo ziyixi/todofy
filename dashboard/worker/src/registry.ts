@@ -308,7 +308,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken', 'provider_auth_failed', 'anthropic_spend_80', 'api_spend_limit', 'caller_spend_limit', 'machine_credential_short'],
+    app_only_signals: ['maintenance_mode', 'model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken', 'provider_auth_failed', 'anthropic_spend_80', 'api_spend_limit', 'caller_spend_limit', 'machine_credential_short'],
     order: 31,
   },
   {

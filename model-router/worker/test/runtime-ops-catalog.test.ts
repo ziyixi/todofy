@@ -99,6 +99,8 @@ describe('backup_now through the Ops binding, run by the RouterEngine Alarm', ()
     await hook(h, '/__test/set-backup-time', { time: Date.now() - 27 * HOUR });
     const before = await status(h);
     expect(before.capabilities).toEqual(['op_catalog']);
+    expect(before).toMatchObject({ health: 'degraded', modes: { maintenance: false } });
+    expect(before.signals.map((signal) => signal.code)).not.toContain('maintenance_mode');
     expect(before.signals.map((signal) => signal.code)).toContain('backup_stale');
 
     const runId = 'op-2026-10-14-1d2e3f40';
@@ -212,6 +214,10 @@ it('is refused in maintenance, where a restore runs, and the refusal is read bac
   const h = await startHarness({ maintenance: true });
   try {
     await hook(h, '/__test/set-backup-time', { time: Date.now() - 27 * HOUR });
+    const observed = await status(h);
+    expect(observed).toMatchObject({ health: 'down', modes: { maintenance: true } });
+    expect(observed.signals[0]).toEqual({ code: 'maintenance_mode', severity: 'critical', metrics: {} });
+    expect(observed.signals.map((signal) => signal.code)).toContain('backup_stale');
     const refused = (await runOp(h, input('op-2026-10-14-3b4c5d60'))).body;
     expect([refused.state, refused.code]).toEqual(['refused', 'maintenance']);
     expect((await getOpRun(h, 'op-2026-10-14-3b4c5d60')).body).toEqual(refused);
