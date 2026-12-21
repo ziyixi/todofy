@@ -30,7 +30,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `dashboard` | binding `HOME_BACKUPS` | `home-copies` | by storage |
 | `kv-store` | job `kv-store-backup` | by storage | by storage |
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
-| `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) |
+| `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
 | `model-router` | binding `BACKUPS` | one copy by design | by self |
 | `newsletter` | job `platform-backup` | by storage | by storage |
@@ -86,6 +86,7 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 | `create` (one object, at most 32 MiB, create-only) | 1 | 1 | one Dropbox upload |
 | `stat` (one key) | 1 | 1 | one Dropbox metadata read |
 | `list` (one page, at most 100 objects; only Mail Hero's copy lists) | 1 | 1 | one Dropbox listing read |
+| `provenBackup` (Mail Hero retention) | 1 | 1 | none, reads the persisted drill result |
 | `retire` (one cleanup manifest; only Mail Hero's copy) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
 | `get` (one key of the caller's own namespace; only a pull-back) | 1 | 1 | one Dropbox download |
 
@@ -246,23 +247,24 @@ and two days old, and from them only the files no staying run's manifest names, 
 ([code backup](../storage/docs/code-backup.md#retention)).
 
 Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
-(the originals after 7 days, the other content after 30) included. So it keeps the newest seven complete snapshots
-(owner 2026-12-10; `mail-hero/cloudflare/src/native/second-copy.ts`):
+(the originals after 7 days, the other content after 30) included. It keeps the newest seven complete snapshots,
+the entire cutoff day and the last snapshot verified by Storage (`mail-hero/cloudflare/src/native/second-copy.ts`).
 
 - Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
-  copied, Mail Hero lists `snapshots-v2/`, keeps the newest seven manifests (the copied snapshot among them) and
-  retires every file under an older snapshot's prefix, complete or not. It then lists `objects/` and retires each
-  object file no kept manifest names; the kept manifests are read from `BACKUP_STORE` and must have the bytes the
-  namespace holds, or no object file is retired that day (and the next day lists `objects/` again). A copy that runs
-  meanwhile drops the job; it is planned again.
+  copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. A missing proven manifest
+  or more than eight roots stops the plan. A changed pin or a new copy invalidates a saved plan.
+  It lists `objects/` and retires only files no kept manifest names. Manifests come from `BACKUP_STORE` or,
+  for a proven snapshot rotated out locally, the exact revision in Storage. If any hash or read fails, shared
+  objects stay. Storage checks the current proven manifest is a root when it reads the cleanup.
 - It writes one `storage-cleanup-v1` manifest (`.storage-cleanup/retention-<UTC time>.json`, at most 1,000 entries and
   256 KiB, the kept manifests as its roots) and calls BackupObjects `retire`. Storage takes that call only for a
   namespace its `BACKUP_ROLLING_RETENTION` lists, switches the namespace's cleanup on and runs its
   [manifest cleanup](../storage/README.md#manifest-cleanup) with no approval per run: every root and entry checked
   again, the entries moved into the namespace's trash, deleted after the 14-day grace period. A manifest cut at a
   bound is followed within the hour; Storage busy with another batch, within the hour with the same manifest.
-- Its cost a day: the `snapshots-v2/` listing (`⌈8 × (5 + P_mh_db) / 100⌉` list calls), the `objects/` listing
-  (`⌈N_ns / 100⌉`, 10 pages a step) whenever a snapshot was retired, then one `create` and one `retire`.
+- Each step reads the pin once. For S snapshots, budget `⌈S × (5 + P_mh_db) / 100⌉` snapshot list calls.
+  Object scans take `⌈N_ns / 100⌉` list calls, ten pages per step, and at most one pinned manifest readback per
+  step. A cleanup adds one `create` and one `retire`.
 - Another lineage's snapshots are held for 60 days. After a move to a new account (or a coordinator that lost its
   state) the namespace still holds the old account's snapshots, perhaps the only copy left of that mail, and the new
   account's first seven would retire them within a week. So a plan reads the intake sequence (`cut_seq`, which only
@@ -270,7 +272,7 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
   `get`); when the retired one's is higher, or either cannot be read, it retires nothing that day, and Mail Hero
   reports `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, `hold_days_left`) until 60 days after
   the hold began. Then it retires as before. Two manifest reads a day, only while a snapshot is to be retired.
-- Each of the seven kept snapshots restores from the copy as above; an older one stays in the trash for the grace
+- Each kept snapshot restores from the copy as above. Retired files stay in the trash for the grace
   period, and the owner can restore its batch from Storage's console.
 - Left open: a key that reappears in a snapshot copied while Storage is still moving a batch that retires its object
   file (the copy finds the file there and does not create it again). Mail Hero's keys are new for each mail, and a
@@ -278,9 +280,8 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
 
 Storage's monthly drill takes the newest complete snapshot in `mail-hero-copies` and checks every file its manifest
 names, the object files at their shared path, against its size and SHA-256
-([restore drills](../storage/docs/restore-drill.md#native-snapshots)): no file is loaded, so it checks the copy, not
-Mail Hero's restore code. Mail Hero's drill stays declared pending until the copy's rotation keeps the snapshot a drill
-proved (`handoff/mail-hero-copy-drill.md`).
+([restore drills](../storage/docs/restore-drill.md#native-snapshots)). The drill verifies the copy at file level.
+Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
 
 The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
 after committing a daily base manifest while still holding `<data-dir>/.sync.lock`

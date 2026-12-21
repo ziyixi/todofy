@@ -195,6 +195,7 @@ class Namespace {
   constructor({ longRevisions = false } = {}) {
     this.objects = new Map();
     this.retired = [];
+    this.proven = null;
     this.retireFaults = [];
     this.calls = { list: 0, create: 0, get: 0 };
     this.revisions = 0;
@@ -232,6 +233,9 @@ class Namespace {
     this.calls.get += 1;
     const object = this.objects.get(key);
     return object === undefined ? null : { metadata: this.metadata(key), body: new Response(object.bytes).body };
+  }
+  async provenBackup() {
+    return this.proven;
   }
   async retire(manifestId) {
     const fault = this.retireFaults.shift();
@@ -390,6 +394,61 @@ test('a retention job retires old snapshots and the object files no kept one nam
   );
   // Nothing more until the next day, and then nothing to retire.
   assert.equal(retentionDue(env, kv, false), NOW + RETENTION_INTERVAL_MS);
+});
+
+test('an older proven snapshot remains a cleanup root with its shared objects after local rotation', async () => {
+  const { env, kv, namespace, bucket } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  namespace.proven = snapshotPrefix(1);
+  bucket.objects.delete(namespace.proven + 'manifest.json');
+  const state = await runDue(env, kv);
+  assert.equal(state.last.code, 'retired');
+  assert.equal(state.objects_pending, false);
+  const cleanup = namespace.cleanup(retentionId(NOW));
+  assert.deepEqual(
+    cleanup.roots.map((r) => r.key),
+    [9, 8, 7, 6, 5, 4, 3, 1].map((day) => snapshotPrefix(day) + 'manifest.json'),
+  );
+  assert.deepEqual(
+    cleanup.entries.map((e) => e.key),
+    [
+      snapshotPrefix(2) + 'control.json',
+      snapshotPrefix(2) + 'database/messages/0.json',
+      snapshotPrefix(2) + 'manifest.json',
+      objectPath('2'),
+    ],
+  );
+});
+
+test('a new drill invalidates an in-flight plan and a missing pin prevents retirement', async () => {
+  const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  await runRetention(env, kv, NOW);
+  assert.ok(kv.get(RETENTION_KEY).job);
+  namespace.proven = snapshotPrefix(1);
+  await runRetention(env, kv, NOW);
+  assert.equal(kv.get(RETENTION_KEY).job, null);
+  namespace.proven = snapshotPrefix(10);
+  assert.equal((await runDue(env, kv)).last.code, 'proven_missing');
+  assert.deepEqual(namespace.retired, []);
+});
+
+test('a tied cutoff never pushes an unprotected manifest through the eight-root bound', async () => {
+  const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], {
+    extra: [snapshotPrefix(3, 2) + 'manifest.json'],
+  });
+  namespace.proven = snapshotPrefix(1);
+  assert.equal((await runDue(env, kv)).last.code, 'too_many_roots');
+  assert.deepEqual(namespace.retired, []);
+});
+
+test('a changed readback of the pinned manifest cannot retire shared objects', async () => {
+  const { env, kv, namespace, bucket } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  namespace.proven = snapshotPrefix(1);
+  const key = namespace.proven + 'manifest.json';
+  bucket.objects.delete(key);
+  await runRetention(env, kv, NOW);
+  namespace.objects.get(key).bytes = encode('{}');
+  assert.equal((await runDue(env, kv)).objects_pending, true);
+  assert.ok(namespace.cleanup(retentionId(NOW)).entries.every((e) => e.key.startsWith(snapshotPrefix(2))));
 });
 
 test('retention waits for the copy, and drops a job a copy overtook', async () => {

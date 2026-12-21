@@ -42,6 +42,7 @@ export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   { source: 'links', capability: 'restore_drill', from: 'storage', counter: 'drill_links_age_hours' },
   { source: 'mail-hero', capability: 'backup', from: 'mail-hero', counter: null },
   { source: 'mail-hero', capability: 'second_copy', from: 'mail-hero', counter: 'second_copy_at_ms' },
+  { source: 'mail-hero', capability: 'restore_drill', from: 'storage', counter: 'drill_mail_hero_age_hours' },
   { source: 'mailsort', capability: 'backup', from: 'mailsort', counter: null },
   { source: 'mailsort', capability: 'second_copy', from: 'mailsort', counter: 'second_copy_at_ms' },
   { source: 'mailsort', capability: 'restore_drill', from: 'mailsort', counter: 'restore_drill_age_hours' },

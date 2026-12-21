@@ -296,7 +296,7 @@ profile or state does not need):
 | `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
-| `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
+| `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | daily 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | daily 4 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |

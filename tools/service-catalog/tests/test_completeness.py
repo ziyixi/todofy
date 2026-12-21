@@ -179,7 +179,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual([app for app, platform in loaded.platform.items() if platform is None], [])
         self.assertEqual([finding.render() for finding in completeness.check(loaded)], [])
 
-    def test_the_known_gaps_are_pending_on_open_handoffs(self):
+    def test_no_public_platform_capability_is_pending(self):
         loaded = catalog.load_catalog()
         pending = sorted(
             (app, name, item["handoff"])
@@ -187,7 +187,7 @@ class RepositoryTests(unittest.TestCase):
             for name, item in platform["capabilities"].items()
             if item["opt_out"] == "pending"
         )
-        self.assertEqual(pending, [("mail-hero", "restore_drill", "mail-hero-copy-drill")])
+        self.assertEqual(pending, [])
 
     def test_the_drill_leaves_out_only_the_private_copy(self):
         self.assertEqual(completeness.drill_excluded(catalog.load_catalog().root), frozenset({"private-backup"}))
@@ -214,7 +214,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(
             set(rows), {app for app, block in catalog.load_catalog().platform.items() if block is not None}
         )
-        self.assertIn("| `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 |", rows["mail-hero"])
+        self.assertIn("| `mail-hero-copies` | by storage | daily 2 |", rows["mail-hero"])
         self.assertIn("| one copy by design | by self | ops 4 |", rows["storage"])
         self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
         self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])

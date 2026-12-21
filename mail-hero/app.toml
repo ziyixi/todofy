@@ -108,9 +108,7 @@ binding = "BACKUP_STORE"
 namespace = "mail-hero-copies"
 
 [platform.restore_drill]
-opt_out = "pending"
-handoff = "mail-hero-copy-drill"
-note = "Storage 已月度演练副本，但副本轮换会删掉演练过的快照"
+by = "storage"
 
 [platform.switcher]
 group = "daily"

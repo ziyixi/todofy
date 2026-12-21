@@ -418,13 +418,23 @@ export class StorageState extends DurableObject<Env> {
     return planned;
   }
 
+  /** A self-retiring caller needs the same durable drill pin that gates its cleanup. */
+  backupObjectProven(namespace: string): string | null {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('RESTORE_RUNNING');
+    for (const [app, space] of callers(this.env.BACKUP_OBJECT_CALLERS)) {
+      if (space === namespace && SELF_RETIRING.has(app))
+        return provenBackup(drillState(this.ctx.storage.kv), app) ?? null;
+    }
+    return null;
+  }
+
   /** The manifest a cleanup in `namespace` must keep as a root: the drill-proven backup's, while it exists. */
   private requiredRoot(namespace: string): string | undefined {
     const drills = drillState(this.ctx.storage.kv);
     if (namespace === KV_NAMESPACE) return provenBackup(drills, KV_APP);
     const app = this.plannedNamespaces().get(namespace);
-    const proven = app === undefined ? undefined : provenBackup(drills, app);
-    return proven === undefined ? undefined : proven + MANIFEST;
+    const proven = app === undefined ? this.backupObjectProven(namespace) : provenBackup(drills, app);
+    return proven === null || proven === undefined ? undefined : proven + MANIFEST;
   }
 
   /** One rolling-retention plan (copy-retention.ts): its manifest is written as Storage, its batch started like retire. */

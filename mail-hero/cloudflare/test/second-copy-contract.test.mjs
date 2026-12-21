@@ -20,7 +20,7 @@ const listed = (key) => ({ key, revision: 'r1', size_bytes: 1, content_hash: '0'
 
 test('is registered with its real keep', () => {
   assert.equal(entry.keep, KEEP_SNAPSHOTS);
-  assert.equal(entry.pins_proven, false);
+  assert.equal(entry.pins_proven, true);
 });
 
 test('would retire only what the contract allows on every case', async () => {
@@ -29,7 +29,10 @@ test('would retire only what the contract allows on every case', async () => {
       listed(`${prefix(copy)}control.json`),
       ...(copy.complete ? [listed(`${prefix(copy)}manifest.json`)] : []),
     ]);
-    const retired = new Set(plan(files).retired.map((file) => file.key.slice(0, file.key.lastIndexOf('/') + 1)));
+    const pinned = scene.proven === null ? null : prefix(scene.proven);
+    const retired = new Set(
+      plan(files, pinned).retired.map((file) => file.key.slice(0, file.key.lastIndexOf('/') + 1)),
+    );
     return Promise.resolve(scene.copies.filter((copy) => retired.has(prefix(copy))).map((copy) => copy.id));
   });
   assert.deepEqual(wrong, []);
