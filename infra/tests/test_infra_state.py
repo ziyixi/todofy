@@ -157,7 +157,7 @@ FAKE_TOFU = textwrap.dedent('''\
         handle.write(json.dumps({{"args": args, "env": {{k: v for k, v in os.environ.items()
                                   if k.startswith(("TF_", "AWS_", "CLOUDFLARE_", "INFRA_"))}}}}) + "\\n")
     if args[:1] == ["version"]:
-        print(json.dumps({{"terraform_version": os.environ.get("FAKE_VERSION", "1.12.6")}}))
+        print(json.dumps({{"terraform_version": os.environ.get("FAKE_VERSION", "1.13.12")}}))
         sys.exit(0)
     if args[:1] != ["show"]:
         print("raw output " + os.environ.get("TF_VAR_state_passphrase", "") + " " + {email!r})
@@ -2265,7 +2265,7 @@ class Bootstrap(InfraTestCase):
     def test_requires_opentofu_1_12(self):
         code, _, err, _, _, _ = self.run_bootstrap(plan(*[(["no-op"], True)] * 3), env_extra={"FAKE_VERSION": "1.11.2"})
         self.assertEqual(code, 1)
-        self.assertIn("1.12.x", err)
+        self.assertIn("1.13.x", err)
 
 
 if __name__ == "__main__":
