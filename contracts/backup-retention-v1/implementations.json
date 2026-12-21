@@ -89,7 +89,7 @@
       "source": "mail-hero/cloudflare/src/native/second-copy.ts",
       "function": "plan",
       "keep": 7,
-      "pins_proven": false,
+      "pins_proven": true,
       "test": "mail-hero/cloudflare/test/second-copy-contract.test.mjs"
     },
     {

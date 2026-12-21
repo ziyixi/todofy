@@ -86,6 +86,11 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
     );
   }
 
+  /** Only a caller that plans its own rotation can read its last successful drill prefix. */
+  provenBackup(): Promise<string | null> {
+    return reasoned(async () => this.state().backupObjectProven(this.namespace()));
+  }
+
   /** One listing page under `prefix`, with the continuation of the HTTP list route. */
   list(prefix: string, cursor: string, pageSize: number): Promise<WireObject> {
     return reasoned(

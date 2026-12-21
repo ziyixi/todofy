@@ -275,6 +275,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(keyed[("personal-mcp", "restore_drill")], ("personal-mcp", "restore_drill_age_hours"))
         self.assertEqual(keyed[("dashboard", "restore_drill")], ("storage", "drill_home_age_hours"))
         self.assertEqual(keyed[("links", "restore_drill")], ("storage", "drill_links_age_hours"))
+        self.assertEqual(keyed[("mail-hero", "restore_drill")], ("storage", "drill_mail_hero_age_hours"))
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
         # A VPS backup job's evidence is Storage's, under the name Storage keeps that job's copy by (the platform
@@ -286,7 +287,6 @@ class CatalogTests(unittest.TestCase):
         # Home's own backup and second copy are its own conditions; an archive and an opt-out report nothing.
         self.assertEqual({capability for source, capability in keyed if source == "dashboard"}, {"restore_drill"})
         self.assertNotIn(("recall", "backup"), keyed)
-        self.assertNotIn(("mail-hero", "restore_drill"), keyed)
         self.assertNotIn(("model-router", "second_copy"), keyed)
         # A declared capability whose evidence no status Home keeps can report is refused.
         platform = dict(loaded.platform)

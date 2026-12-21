@@ -333,8 +333,8 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   staying manifest names (the manifest first), and each asset 2 days old that none names. Without a drill marker, or
   with a staying manifest it cannot read (`manifest_unreadable`, retried hourly), nothing leaves. Drill markers stay
   ([code backup](docs/code-backup.md#retention)).
-- **The owning app's plan**, where Storage cannot tell what is reachable: Mail Hero (date snapshots, keep 7 days and
-  its lineage hold) invokes BackupObjects `retire` (below) with the id of a manifest it wrote there, and the fixed
+- **The owning app's plan** handles shared objects. Mail Hero keeps the newest seven snapshots, the cutoff day
+  and the last drill-proven snapshot. It calls BackupObjects `retire` with its manifest ID. The fixed
   `kv-copies` backup client commits `.storage-cleanup/<manifest id>.json` after its base backup while holding its local
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
@@ -364,6 +364,7 @@ owner may set it to B in the console like any other, and that choice stays.
 | `stat` | key | Its `ObjectMetadata`, or null when it is absent |
 | `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
 | `get` | key | `{metadata, body}`: its `ObjectMetadata` and its content as a stream, or null when it is absent |
+| `provenBackup` | none | The last passed drill's prefix for a caller managing its own retention, otherwise null |
 | `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention that Storage does not plan itself only) |
 
 Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash

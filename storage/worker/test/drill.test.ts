@@ -594,6 +594,22 @@ describe('a drill', () => {
     expect(drill.map.has(DRILL_KEY)).toBe(true);
   });
 
+  it('keeps the native snapshot prefix through a failed drill and moves it only on success', async () => {
+    const source = snapshotFixture();
+    const drill = deps(source, { apps: ['mail-hero'] });
+    const passed = await run(drill.value);
+    expect(provenBackup(drill.state(), 'mail-hero')).toBe(SNAPSHOT);
+    const newer = SNAPSHOT.replace('12-09', '12-10');
+    source.backup = newer;
+    source.objects.set(newer + 'manifest.json', bytes('{broken'));
+    const failed = await run(drill.value, passed + DRILL_INTERVAL_MS);
+    expect(result(drill.state(), 'mail-hero')).toMatchObject({ ok: false, backup: newer, ok_backup: SNAPSHOT });
+    for (const [key, data] of source.objects)
+      if (key.startsWith(SNAPSHOT)) source.objects.set(key.replace(SNAPSHOT, newer), data);
+    await run(drill.value, failed + DRILL_INTERVAL_MS);
+    expect(provenBackup(drill.state(), 'mail-hero')).toBe(newer);
+  });
+
   it('keeps ok_backup through a later failed drill so provenBackup stays pinned', async () => {
     const first = fixture();
     const drill = deps(first, { apps: ['vps'] });

@@ -7,6 +7,7 @@
  * weeks). Fake Dropbox only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
+import { createHash } from 'node:crypto';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { afterEach, expect, it } from 'vitest';
@@ -101,6 +102,42 @@ async function ended(run: catalog.OpRun): Promise<catalog.OpRun> {
   }
   return value;
 }
+
+it('exposes the native drill pin only through its binding and refuses a cleanup omitting it', async () => {
+  const app = await harness(false, { ...OPTIONS, callers: '{"mail-hero":"mail-hero-copies"}', drills: true });
+  current = app;
+  app.provider.childrenOnly = true;
+  const prefix = 'snapshots-v2/' + day + '/00000000-0000-4000-8000-000000000001/';
+  const part = bytes('synthetic');
+  const manifest = {
+    version: 2,
+    format: 'mailhero.native-backup.v2',
+    created_at: new Date().toISOString(),
+    files: [
+      {
+        path: 'control.json',
+        kind: 'control',
+        bytes: part.length,
+        sha256: createHash('sha256').update(part).digest('hex'),
+      },
+    ],
+  };
+  app.provider.files.set(ROOT + prefix + 'control.json', { bytes: part, revision: 'r1' });
+  app.provider.files.set(ROOT + prefix + 'manifest.json', { bytes: bytes(JSON.stringify(manifest)), revision: 'r2' });
+  await app.connect();
+  await expect
+    .poll(() => app.backupObjects('retiring', 'provenBackup', []), { timeout: 15000 })
+    .toEqual({ ok: prefix });
+  await app.restart();
+  expect(await app.backupObjects('retiring', 'provenBackup', [])).toEqual({ ok: prefix });
+  expect(await app.backupObjects('other', 'provenBackup', [])).toEqual({ error: 'CALLER_NOT_ALLOWED' });
+  const kept = await create('new/manifest.json', 'new');
+  const old = await create('old/part.bin', 'old');
+  await publish(ID, kept, [old]);
+  expect(await app.backupObjects('retiring', 'retire', [ID])).toEqual({ ok: { manifest_id: ID } });
+  expect(await settled(ID, ['failed'])).toMatchObject({ failure_reason: 'proven_root_missing' });
+  expect(app.provider.files.has(ROOT + old.key)).toBe(true);
+}, 120_000);
 
 it('moves a retired manifest into the trash, restores it only for Home, and fails one whose root moved on', async () => {
   current = await harness(false, OPTIONS);

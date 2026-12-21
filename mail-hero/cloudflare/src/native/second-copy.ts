@@ -146,10 +146,10 @@ export function secondCopyOps(facts: CopyFacts | null | undefined, now: number) 
 /*
  * The copy keeps the newest KEEP_SNAPSHOTS complete snapshots (owner 2026-12-10; docs/backup-second-copies.md "Rolling
  * retention"). Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest
- * snapshot copied (status ok), a retention job lists `snapshots-v2/`, keeps the newest seven complete ones (the copied
- * one among them) and retires every file under a snapshot prefix older than the oldest kept one; then every object file
- * under `objects/` that no kept manifest names. The kept manifests are read from BACKUP_STORE and must have the bytes the
- * namespace holds: without all seven, no object file is retired that day. It writes a storage-cleanup-v1 manifest of at
+ * snapshot copied (status ok), a retention job lists `snapshots-v2/`, keeps the newest seven complete ones and
+ * Storage's last drill-proven snapshot, and retires older unpinned snapshots. It retires only those files in
+ * `objects/` that no kept manifest names. Without verified bytes for every kept manifest, no object file leaves.
+ * It writes a storage-cleanup-v1 manifest of at
  * most MAX_RETIRED entries, with the kept manifests as its roots, and asks Storage to `retire` it: Storage checks every
  * root and entry again, moves the entries into the namespace's trash and deletes them only after its grace period.
  * A copy that starts or completes while a job runs (its copied snapshot changes) drops the job: it plans again later.
@@ -167,6 +167,7 @@ export const RETENTION_INTERVAL_MS = 86_400_000;
 export const RETENTION_RETRY_MS = 3_600_000;
 /** Storage's bounds on one cleanup manifest (storage/worker/src/cleanup.ts): its entries and its JSON. */
 export const MAX_RETIRED = 1000;
+const MAX_ROOTS = 8;
 export const MAX_CLEANUP_BYTES = 256 * 1024;
 /** The snapshot listing is read in one step, at most this many pages; `objects/` at most OBJECT_PAGES_PER_STEP a step. */
 export const SNAPSHOT_PAGES = 40;
@@ -188,6 +189,7 @@ export interface Listed {
   readonly content_hash: string;
 }
 export interface RetentionJob {
+  readonly proven?: string | null;
   /** The copied snapshot the job planned with: another one drops the job. */
   readonly copied: string;
   readonly kept: readonly { readonly key: string; readonly revision: string; readonly content_hash: string }[];
@@ -217,6 +219,7 @@ export interface RetentionHold {
 }
 /** BackupObjects with `retire`, which Storage gives a namespace under rolling retention. */
 interface Retiring extends BackupObjects {
+  provenBackup(): Promise<string | null>;
   retire(manifestId: string): Promise<unknown>;
 }
 
@@ -252,29 +255,44 @@ async function page(
  * first) and every other complete one of the oldest kept one's day, and retires every file under a snapshot prefix of
  * an earlier day (complete or not), in key order. A day is kept whole because a name orders snapshots by day only (the
  * id after it is random): cutting inside a day could retire a newer snapshot and keep an older one
- * (contracts/backup-retention-v1 rule 3). Nothing while seven or fewer are complete.
+ * (contracts/backup-retention-v1 rule 3). The proven snapshot stays even outside those days (rule 4).
  */
-export function plan(files: readonly Listed[]): { kept: Listed[]; retired: Listed[] } {
+export function plan(files: readonly Listed[], proven: string | null = null): { kept: Listed[]; retired: Listed[] } {
   const manifests = files.filter((file) => MANIFEST_KEY.test(file.key)).sort((a, b) => (a.key < b.key ? 1 : -1));
   if (manifests.length <= KEEP_SNAPSHOTS) return { kept: manifests, retired: [] };
   const day = (key: string) => key.slice(SNAPSHOTS_ROOT.length, SNAPSHOTS_ROOT.length + 10);
   // More than KEEP_SNAPSHOTS manifests: the last kept one is there.
   const oldest = day(manifests.at(KEEP_SNAPSHOTS - 1)?.key ?? '');
-  const kept = manifests.filter((file) => day(file.key) >= oldest);
+  const kept = manifests.filter(
+    (file) => day(file.key) >= oldest || (proven !== null && file.key === proven + 'manifest.json'),
+  );
   const retired = files
-    .filter((file) => SNAPSHOT_PREFIX.test(file.key) && day(file.key) < oldest)
+    .filter(
+      (file) =>
+        SNAPSHOT_PREFIX.test(file.key) && day(file.key) < oldest && (proven === null || !file.key.startsWith(proven)),
+    )
     .sort((a, b) => (a.key < b.key ? -1 : 1));
   return { kept, retired };
 }
 
-/** The object files the kept manifests name, read from BACKUP_STORE; null unless every one is there with the bytes the
- * namespace holds. */
-async function referenced(bucket: R2Bucket, kept: RetentionJob['kept']): Promise<ReadonlySet<string> | null> {
+/** A monthly pin can outlive the local bucket's daily rotation. Use only the listed revision of its copy. */
+async function referenced({ bucket, copies }: Step, job: RetentionJob): Promise<ReadonlySet<string> | null> {
   const names = new Set<string>();
-  for (const manifest of kept) {
+  for (const manifest of job.kept) {
     const object = await bucket.get(manifest.key);
-    if (object === null) return null;
-    const bytes = new Uint8Array(await object.arrayBuffer());
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (object !== null) bytes = new Uint8Array(await object.arrayBuffer());
+    else {
+      if (!job.proven || manifest.key !== job.proven + 'manifest.json' || copies.get === undefined) return null;
+      const remote = await copies.get(manifest.key);
+      if (remote === null) return null;
+      const meta = listed(remote.metadata);
+      if (meta === null || meta.revision !== manifest.revision || meta.size_bytes > MAX_LINEAGE_MANIFEST_BYTES) {
+        await remote.body.cancel();
+        return null;
+      }
+      bytes = new Uint8Array(await new Response(remote.body).arrayBuffer());
+    }
     if ((await contentHashOf(bytes)) !== manifest.content_hash) return null;
     const objects = sharedObjects(new TextDecoder().decode(bytes));
     if (objects.size === 0) return null;
@@ -427,6 +445,7 @@ function recorder(kv: CopyKv, state: RetentionState, now: number): Recorder {
 
 /** What one retention step works with. */
 interface Step {
+  readonly proven: string | null;
   readonly copies: Retiring;
   readonly bucket: R2Bucket;
   readonly copied: string;
@@ -450,7 +469,7 @@ async function snapshotFiles(copies: BackupObjects): Promise<Listed[] | 'snapsho
 }
 
 /** A step without a job: list the snapshots, check the lineage, and save the job that retires the old ones. */
-async function planJob({ copies, bucket, copied, state, now, record }: Step): Promise<void> {
+async function planJob({ copies, bucket, copied, proven, state, now, record }: Step): Promise<void> {
   const files = await snapshotFiles(copies);
   if (files === 'snapshots_too_many') {
     record.end(files, null, RETENTION_INTERVAL_MS);
@@ -460,7 +479,15 @@ async function planJob({ copies, bucket, copied, state, now, record }: Step): Pr
     record.end(files, null, RETENTION_RETRY_MS);
     return;
   }
-  const { kept, retired } = plan(files);
+  const { kept, retired } = plan(files, proven);
+  if (proven !== null && !kept.some((file) => file.key === proven + 'manifest.json')) {
+    record.end('proven_missing', null, RETENTION_RETRY_MS);
+    return;
+  }
+  if (kept.length > MAX_ROOTS) {
+    record.end('too_many_roots', null, RETENTION_INTERVAL_MS);
+    return;
+  }
   if (!kept.some((file) => file.key === copied + 'manifest.json')) {
     record.end('copied_not_kept', null, RETENTION_RETRY_MS);
     return;
@@ -480,6 +507,7 @@ async function planJob({ copies, bucket, copied, state, now, record }: Step): Pr
   const cut = retired.length > MAX_RETIRED;
   record.save({
     copied,
+    proven,
     kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),
     entries: retired.slice(0, MAX_RETIRED),
     objects: retired.length < MAX_RETIRED,
@@ -502,8 +530,9 @@ function addUnreferenced(job: RetentionJob, objects: readonly Listed[], names: R
 }
 
 /** Lists a few pages of `objects/` for files no kept snapshot names; true when the step ends here. */
-async function collectObjects({ copies, bucket, record }: Step, job: RetentionJob): Promise<boolean> {
-  const names = await referenced(bucket, job.kept);
+async function collectObjects(step: Step, job: RetentionJob): Promise<boolean> {
+  const { copies, record } = step;
+  const names = await referenced(step, job);
   if (names === null) {
     job.objects = false;
     job.unchecked = true;
@@ -567,7 +596,6 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
   if (!retiring(copies) || bucket === undefined || copied === null) return;
   const state = retentionState(kv);
   const record = recorder(kv, state, now);
-  const step: Step = { copies, bucket, copied, state, now, record };
   const { job } = state;
   if (job !== null && job.copied !== copied) {
     // A copy ran since the job planned: what the kept snapshots name may have changed. Plan again.
@@ -575,6 +603,12 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
     return;
   }
   try {
+    const proven = await copies.provenBackup();
+    if (job !== null && (job.proven ?? null) !== proven) {
+      record.save(null);
+      return;
+    }
+    const step: Step = { copies, bucket, copied, proven, state, now, record };
     if (job === null) {
       await planJob(step);
       return;

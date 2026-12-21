@@ -1,8 +1,9 @@
 # Mail Hero copy restore drill
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-11
+Status: merged
+Updated: 2026-12-21
+Archived: 2026-12-21
 Area: mail-hero, storage
 Check: owner: confirm monthly Storage restore drill verifies newest mail-hero-copies snapshot
 
@@ -24,3 +25,7 @@ Check: owner: confirm monthly Storage restore drill verifies newest mail-hero-co
 `python3 tools/service-catalog/completeness.py` lists every capability that is still pending and the handoff it names;
 `bazel test //contracts/backup-retention-v1:gate_test` fails with `backup.proven-copy` for Mail Hero while the drill is
 declared and the copy does not pin.
+
+## Disposition
+
+Storage now exposes the durable successful drill prefix. Mail Hero keeps the corresponding manifest and shared objects. The monthly live observation remains in storage-backup-live-checks.

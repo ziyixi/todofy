@@ -77,11 +77,12 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 - Home 的 Mail Hero 卡片在有完整复制后报 `second_copy_at_ms`、`second_copy_backup_at_ms`，并有两个告警：
   `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
-- 滚动保留（owner 2026-12-10）：命名空间只留最新 7 份完整快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
+- 滚动保留在最新 7 份完整快照之外还固定 Storage 最近一次演练通过的快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
   已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
-  排序，同一天的 id 是随机的，从中间切可能退役较新的一份而留下较旧的，见 `contracts/backup-retention-v1`），更早日期
-  快照目录下的文件全部退役；再列 `objects/`，退役没有任何保留 manifest 列出的对象文件（保留的 manifest 从
-  `BACKUP_STORE` 读，内容哈希须与命名空间里的一致；缺一份当天就不退役对象文件，第二天再列）。退役写成一份 `storage-cleanup-v1` 清单
+  排序，同一天的 id 是随机的，见 `contracts/backup-retention-v1`）。通过 `BackupObjects.provenBackup` 读取演练通过的前缀，
+  仅退役更早日期中未固定的快照。固定清单缺失或清单根超过 8 个时暂停退役。再列 `objects/`，退役没有任何保留清单引用的对象。
+  清单从 `BACKUP_STORE` 读，固定的清单若已轮换则从副本读回并核对版本。任一份读不到或内容哈希不符就不退役对象文件。
+  退役写成一份 `storage-cleanup-v1` 清单
   （`.storage-cleanup/retention-<UTC 时间>.json`，最多 1,000 条、256 KiB，根是保留的 manifest），再调
   `BackupObjects.retire`：存储应用只对 `BACKUP_ROLLING_RETENTION` 列出的命名空间接受，每条重新核对后移进回收站，
   14 天宽限期后才删，期间可在存储控制台还原。进行中有复制开始或完成就丢掉这一轮、下次重来；存储忙时一小时后用
@@ -94,8 +95,8 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   下载恢复；60 天后照常退役（再进回收站 14 天）。恢复时带回了收件序号的新快照会让它提前恢复。每次计划多读两份
   manifest：刚复制的那份从 `BACKUP_STORE`，要退役的最新一份经 `BackupObjects.get` 从命名空间。存储应用的月度演练每月取副本里最新一份完整快照，
   按 manifest 逐个文件（对象文件在命名空间根目录的 `objects/`）核对大小和 SHA-256，不灌库，所以只核对副本、不走本应用的恢复代码
-  （[恢复演练](../../storage/docs/restore-drill.md#native-snapshots)）。轮换还会在一周内退役演练过的那份，所以本应用的
-  恢复演练仍声明为待办（`handoff/mail-hero-copy-drill.md`）。
+  （[恢复演练](../../storage/docs/restore-drill.md#native-snapshots)）。演练失败时上次通过的快照继续保留。
+  成功记录改变时重新规划，Storage 处理清单时也要求当前固定的 manifest 是根。
 - 从副本恢复时，把快照目录和它的 manifest 列出的
   `objects/…` 放回同一快照目录的 `objects/` 下，就是 `BACKUP_STORE` 里的那份快照；完成记录可由 manifest 重建
   （哈希、大小、文件数）后按下面的离线恢复流程恢复，并照常应用最新删除清单。但这只核对文件与复制来的 manifest

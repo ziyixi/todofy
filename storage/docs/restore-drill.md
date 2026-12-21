@@ -60,6 +60,8 @@ the object files at their shared path, the others under the snapshot's prefix. E
 above and reads the next files through, counting and hashing them; each file's size and SHA-256 must be the
 manifest's. Nothing is gunzipped or loaded (the files are database pages and mail objects, which Mail Hero's own
 tests restore), so the table counts and `quick_check` have nothing to check and the drill reports no tables or rows.
+The durable `ok_backup` records the successful prefix across failed drills. Mail Hero reads it through its
+namespace-bound `BackupObjects.provenBackup`. Storage refuses a cleanup that omits that existing manifest as a root.
 
 ## Storage's own backup
 
