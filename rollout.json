@@ -22,14 +22,14 @@
       }
     },
     "runtime": {
-      "issued_at": "2026-12-21T08:27:31Z",
-      "mac": "6f4496912b6ca22ac390f6fab3dbdb33ef22ca2a72c42b822c18488643f6f71c",
-      "release_id": "380dea47-07ef-4367-9a57-924ab15a044c",
-      "run": "50760066743",
-      "source_sha": "2c79374a4bb684690bfff63a5bb845cee79038a4",
+      "issued_at": "2026-12-21T11:03:10Z",
+      "mac": "27554c65231b9a0916e294a69f6b811bdc74db4b8d76aef7152007a4133d5169",
+      "release_id": "9baebaaa-3318-4307-924f-96f1a923767d",
+      "run": "50786078745",
+      "source_sha": "ed77394847f001ef121d50cf0a713fbbd0e3eca9",
       "targets": {
-        "newsletter": "sha256:6854b9d3420498ecc30e86a4815402bd49683362daf3bf18d3f526b0fbfcb3bc",
-        "platform-runtime": "sha256:771d2709c23d547185bcc0f87533f923a7700b11438a4f60ebc687799152ba42"
+        "newsletter": "sha256:7da3c6c93a8df83d63d5f8cd56981e932faf4bf3b971c822499a24f767a692a7",
+        "platform-runtime": "sha256:aa3ee13258e6ba6b8239476e343a63b167abd4925505502fce4b493c1c9e179b"
       }
     }
   }
