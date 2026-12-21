@@ -198,53 +198,26 @@ def _read_profiles_and_universe(
     return version_or_material.family("issuer_profiles", mapped_assets), uni_map, True
 
 
-def industry(
-    version_or_material: Any,
-    samples: pd.DataFrame,
-    *,
-    time_policy: str,
-) -> pd.DataFrame:
-    """Attach SIC, division, Fama-French 12, and non-PIT flags onto ``samples``."""
-    clocks.policy(time_policy)
-    if not set(KEYS).issubset(samples.columns):
-        raise ValueError("Samples require candidate KEYS (asset_id, signal_session)")
+def _empty_industry(out: pd.DataFrame, time_policy: str) -> pd.DataFrame:
+    out["sic"] = pd.Series(dtype="object", index=out.index)
+    out["sic_major_group"] = pd.Series(dtype="object", index=out.index)
+    out["sic_division"] = pd.Series(dtype="object", index=out.index)
+    out["ff12"] = pd.Series(dtype="object", index=out.index)
+    out["sic_pit"] = pd.Series(dtype="bool", index=out.index)
+    out["sic_basis"] = pd.Series(dtype="object", index=out.index)
+    out["fiscal_year_end"] = pd.Series(dtype="object", index=out.index)
+    out["filer_category"] = pd.Series(dtype="object", index=out.index)
+    out.attrs.update(
+        parameters={"time_policy": time_policy},
+        limitations=[SIC_LIMITATION],
+    )
+    return out
 
-    basis = "observed_before_decision" if time_policy == "observed_content" else "current_backfilled"
-    out = samples[KEYS].copy()
-    n = len(samples)
-    if n == 0:
-        out["sic"] = pd.Series(dtype="object", index=samples.index)
-        out["sic_major_group"] = pd.Series(dtype="object", index=samples.index)
-        out["sic_division"] = pd.Series(dtype="object", index=samples.index)
-        out["ff12"] = pd.Series(dtype="object", index=samples.index)
-        out["sic_pit"] = pd.Series(dtype="bool", index=samples.index)
-        out["sic_basis"] = pd.Series(dtype="object", index=samples.index)
-        out["fiscal_year_end"] = pd.Series(dtype="object", index=samples.index)
-        out["filer_category"] = pd.Series(dtype="object", index=samples.index)
-        out.attrs.update(
-            parameters={"time_policy": time_policy},
-            limitations=[SIC_LIMITATION],
-        )
-        return out
 
-    decision_ns = np.full(n, clocks.NAT, dtype=np.int64)
-    if time_policy == "observed_content":
-        if "decision_at" in samples.columns:
-            decision_ns = clocks.instants(object_cells(samples["decision_at"]))
-        elif not isinstance(version_or_material, Mapping) and hasattr(version_or_material, "calendar"):
-            ensured = _candidates.ensure_samples(version_or_material, samples)
-            decision_ns = clocks.instants(object_cells(ensured["decision_at"]))
-        else:
-            raise ValueError("observed_content industry lookup requires decision_at in samples")
-
-    asset_list = samples["asset_id"].astype(str).tolist()
-    session_list = [clocks.day(v) for v in samples["signal_session"].tolist()]
-    sample_ciks = cik_at(version_or_material, asset_list, session_list).tolist()
-    mapped_ciks = {c for c in sample_ciks if c}
-    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks, strict=True) if c))
-
-    prof_df, uni_map, has_family = _read_profiles_and_universe(version_or_material, mapped_assets, mapped_ciks)
-
+def _profiles_by_cik(
+    prof_df: pd.DataFrame,
+    mapped_ciks: set[str],
+) -> dict[str, list[tuple[int, int, str, str, str]]]:
     # Index profiles per CIK sorted by (observed_ns, observation_sequence)
     by_cik: dict[str, list[tuple[int, int, str, str, str]]] = {}
     if not prof_df.empty and "cik" in prof_df.columns:
@@ -269,6 +242,45 @@ def industry(
             by_cik.setdefault(cik, []).append((int(obs_ns_arr[idx]), seq, sic_val, fye_val, cat_val))
         for entries in by_cik.values():
             entries.sort(key=lambda item: (item[0], item[1]))
+    return by_cik
+
+
+def industry(
+    version_or_material: Any,
+    samples: pd.DataFrame,
+    *,
+    time_policy: str,
+) -> pd.DataFrame:
+    """Attach SIC, division, Fama-French 12, and non-PIT flags onto ``samples``."""
+    clocks.policy(time_policy)
+    if not set(KEYS).issubset(samples.columns):
+        raise ValueError("Samples require candidate KEYS (asset_id, signal_session)")
+
+    basis = "observed_before_decision" if time_policy == "observed_content" else "current_backfilled"
+    out = samples[KEYS].copy()
+    n = len(samples)
+    if n == 0:
+        return _empty_industry(out, time_policy)
+
+    decision_ns = np.full(n, clocks.NAT, dtype=np.int64)
+    if time_policy == "observed_content":
+        if "decision_at" in samples.columns:
+            decision_ns = clocks.instants(object_cells(samples["decision_at"]))
+        elif not isinstance(version_or_material, Mapping) and hasattr(version_or_material, "calendar"):
+            ensured = _candidates.ensure_samples(version_or_material, samples)
+            decision_ns = clocks.instants(object_cells(ensured["decision_at"]))
+        else:
+            raise ValueError("observed_content industry lookup requires decision_at in samples")
+
+    asset_list = samples["asset_id"].astype(str).tolist()
+    session_list = [clocks.day(v) for v in samples["signal_session"].tolist()]
+    sample_ciks = cik_at(version_or_material, asset_list, session_list).tolist()
+    mapped_ciks = {c for c in sample_ciks if c}
+    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks, strict=True) if c))
+
+    prof_df, uni_map, has_family = _read_profiles_and_universe(version_or_material, mapped_assets, mapped_ciks)
+
+    by_cik = _profiles_by_cik(prof_df, mapped_ciks)
 
     sics: list[str] = []
     majors: list[str] = []

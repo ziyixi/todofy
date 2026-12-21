@@ -688,6 +688,173 @@ def reference_labels(
 # --- fundamentals (SDK 2.0.0rc1 scalar code, moved here as the oracle) -------------
 
 
+def _group_reference_facts(
+    manifest: Mapping[str, Any], facts: pd.DataFrame, time_policy: str
+) -> dict[tuple[str, Any], list[list[dict[str, Any]]]]:
+    zones, chains = manifest.get("source_timezones", {}), dict[tuple[Any, ...], list[dict[str, Any]]]()
+    for source_row in _records(facts):
+        row = {**source_row, "source": source_row.get("source", "sec")}
+        sequence = row.get("observation_sequence")
+        if not isinstance(sequence, (int, np.integer)) or isinstance(sequence, bool) or sequence < 0:
+            raise ValueError("Facts require a nonnegative observation_sequence")
+        public, observed = (
+            clocks.public_clock(row, zones),
+            clocks.clock(row.get("observed_at")),
+        )
+        declared_invalid = row.get("public_time_precision") in {"second", "date"} and public is None
+        available = public
+        if time_policy == "observed_content":
+            captured = None if observed is None else observed - CAPTURE_GRACE
+            available = max(captured, public) if captured is not None and public is not None else captured
+            if declared_invalid:
+                available = None
+        period_end_raw = row.get("period_end")
+        period_end_day = clocks.day(period_end_raw) if period_end_raw else None
+        row.update(
+            _public=public,
+            _observed=observed,
+            _available=available,
+            _period_end_day=period_end_day,
+        )
+        chains.setdefault((str(row.get("cik", "")).zfill(10), row.get("metric"), row["fact_id"]), []).append(row)
+    grouped: dict[tuple[str, Any], list[list[dict[str, Any]]]] = {}
+    for (cik, metric, _), versions in chains.items():
+        versions.sort(key=lambda row: row["observation_sequence"])
+        if len({row["observation_sequence"] for row in versions}) != len(versions):
+            raise ValueError("Duplicate observation_sequence for one fact")
+        if time_policy == "public_reconstructed":
+            first_by_clock: dict[pd.Timestamp, dict[str, Any]] = {}
+            unknown_v: list[dict[str, Any]] = []
+            for row in versions:
+                if row["_public"] is not None:
+                    first_by_clock.setdefault(row["_public"], row)
+                elif not row.get("is_retracted", False):
+                    unknown_v.append(row)
+            versions = unknown_v + sorted(first_by_clock.values(), key=lambda row: row["_public"])
+        grouped.setdefault((cik, metric), []).append(versions)
+    return grouped
+
+
+def _tag_rank_key(metric_name: str, row: Mapping[str, Any]) -> tuple[int, int, str]:
+    t_val = row.get("tag")
+    t_str = t_val if isinstance(t_val, str) else ""
+    order = LEGACY_TAG_ORDER.get(metric_name, ())
+    if t_str and t_str in order:
+        return (0, order.index(t_str), t_str)
+    prio = row.get("tag_priority", 0)
+    prio_int = int(prio) if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool) else 0
+    return (1, prio_int, t_str)
+
+
+def _available_versions(
+    grouped: Mapping[tuple[str, Any], list[list[dict[str, Any]]]],
+    cik_padded: str,
+    metric: str,
+    decision: pd.Timestamp,
+    time_policy: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    selected, unknown, retracted = list[dict[str, Any]](), list[dict[str, Any]](), False
+    for versions in grouped.get((cik_padded, metric), []):
+        eligible = [row for row in versions if row["_available"] is not None and row["_available"] <= decision]
+        chosen = eligible[-1] if eligible else None
+        if time_policy == "observed_content":
+            unknown.extend(
+                row
+                for row in versions
+                if row["_available"] is None
+                and (row["_observed"] is None or row["_observed"] - CAPTURE_GRACE <= decision)
+                and (chosen is None or row["observation_sequence"] > chosen["observation_sequence"])
+            )
+        elif chosen is None:
+            unknown.extend(row for row in versions if row["_public"] is None)
+        if chosen is not None:
+            retracted |= bool(chosen.get("is_retracted", False))
+            if not chosen.get("is_retracted", False):
+                selected.append(chosen)
+    possible = selected + unknown
+    return possible, retracted
+
+
+def _select_reference_value(
+    feature: dict[str, Any],
+    dated: list[dict[str, Any]],
+    *,
+    metric: str,
+    signal_day: date,
+    provenance: Sequence[str],
+    time_policy: str,
+    period_kind: str,
+) -> None:
+    latest_period = max(row["_period_end_day"] for row in dated)
+    candidates = [row for row in dated if row["_period_end_day"] == latest_period]
+    if any(row["_available"] is None for row in candidates):
+        feature["status"] = "clock_unknown"
+    else:
+        report_at = max(row["_public"] if row["_public"] is not None else row["_observed"] for row in candidates)
+        candidates = [
+            row
+            for row in candidates
+            if (row["_public"] if row["_public"] is not None else row["_observed"]) == report_at
+        ]
+        best_tag = min(_tag_rank_key(metric, row) for row in candidates)
+        tag_candidates = [row for row in candidates if _tag_rank_key(metric, row) == best_tag]
+        try:
+            values = (
+                {Decimal(row["value"]) for row in tag_candidates}
+                if all(isinstance(row.get("value"), str) for row in tag_candidates)
+                else set()
+            )
+        except (InvalidOperation, TypeError, ValueError):
+            values = set()
+        if not values or any(not value.is_finite() for value in values):
+            feature["status"] = "invalid_value"
+        elif len(values) != 1 or len({row.get("period_start") for row in tag_candidates}) != 1:
+            feature["status"] = "ambiguous"
+        else:
+            win_dec = next(iter(values))
+            chosen = min(
+                tag_candidates,
+                key=lambda row: (
+                    row.get("tag_priority", 0),
+                    row["fact_id"],
+                ),
+            )
+            alt_decimals: set[Decimal] = set()
+            tag_ids = {id(r) for r in tag_candidates}
+            for row in candidates:
+                if id(row) in tag_ids:
+                    continue
+                txt = row.get("value")
+                if not isinstance(txt, str):
+                    continue
+                try:
+                    other_dec = Decimal(txt)
+                except (InvalidOperation, TypeError, ValueError):
+                    continue
+                if other_dec.is_finite() and other_dec != win_dec:
+                    alt_decimals.add(other_dec)
+            feature.update({name: chosen.get(name) for name in provenance})
+            number = float(win_dec)
+            age_val = float((signal_day - chosen["_period_end_day"]).days)
+            feature.update(
+                age_days=age_val,
+                alternative_values=len(alt_decimals),
+                raw_value=chosen["value"],
+                available_at=chosen["_available"],
+                public_clock_missing=chosen["_public"] is None,
+                availability_basis="observed_only" if chosen["_public"] is None else time_policy,
+            )
+            stale_limit = LEGACY_STALE_AFTER_DAYS.get(period_kind, 200)
+            if not np.isfinite(number):
+                feature["status"] = "nonfinite_model_value"
+            else:
+                feature["value"] = number
+                if age_val > stale_limit:
+                    feature["status"] = "stale"
+                else:
+                    feature["status"] = "ok_observed_only" if chosen["_public"] is None else "ok"
+
+
 def reference_fundamental_features(
     version_or_material: Any,
     samples: pd.DataFrame,
@@ -737,47 +904,7 @@ def reference_fundamental_features(
     frozen = {row["asset_id"]: row for row in universe}
     if len(frozen) != len(universe):
         raise ValueError("Frozen universe contains duplicate security UUIDs")
-    zones, chains = manifest.get("source_timezones", {}), dict[tuple[Any, ...], list[dict[str, Any]]]()
-    for source_row in _records(facts):
-        row = {**source_row, "source": source_row.get("source", "sec")}
-        sequence = row.get("observation_sequence")
-        if not isinstance(sequence, (int, np.integer)) or isinstance(sequence, bool) or sequence < 0:
-            raise ValueError("Facts require a nonnegative observation_sequence")
-        public, observed = (
-            clocks.public_clock(row, zones),
-            clocks.clock(row.get("observed_at")),
-        )
-        declared_invalid = row.get("public_time_precision") in {"second", "date"} and public is None
-        available = public
-        if time_policy == "observed_content":
-            captured = None if observed is None else observed - CAPTURE_GRACE
-            available = max(captured, public) if captured is not None and public is not None else captured
-            if declared_invalid:
-                available = None
-        period_end_raw = row.get("period_end")
-        period_end_day = clocks.day(period_end_raw) if period_end_raw else None
-        row.update(
-            _public=public,
-            _observed=observed,
-            _available=available,
-            _period_end_day=period_end_day,
-        )
-        chains.setdefault((str(row.get("cik", "")).zfill(10), row.get("metric"), row["fact_id"]), []).append(row)
-    grouped: dict[tuple[str, Any], list[list[dict[str, Any]]]] = {}
-    for (cik, metric, _), versions in chains.items():
-        versions.sort(key=lambda row: row["observation_sequence"])
-        if len({row["observation_sequence"] for row in versions}) != len(versions):
-            raise ValueError("Duplicate observation_sequence for one fact")
-        if time_policy == "public_reconstructed":
-            first_by_clock: dict[pd.Timestamp, dict[str, Any]] = {}
-            unknown_v: list[dict[str, Any]] = []
-            for row in versions:
-                if row["_public"] is not None:
-                    first_by_clock.setdefault(row["_public"], row)
-                elif not row.get("is_retracted", False):
-                    unknown_v.append(row)
-            versions = unknown_v + sorted(first_by_clock.values(), key=lambda row: row["_public"])
-        grouped.setdefault((cik, metric), []).append(versions)
+    grouped = _group_reference_facts(manifest, facts, time_policy)
 
     provenance = (
         "fact_id",
@@ -799,16 +926,6 @@ def reference_fundamental_features(
     # Memoize per (cik, metric, unit, decision, report_limit) so dual-class securities
     # (e.g. GOOG/GOOGL, BRK.A/BRK.B) and repeated evaluation keys share identical results.
     eval_cache: dict[tuple[str, str, str, pd.Timestamp | None, date | None, date], dict[str, Any]] = {}
-
-    def _tag_rank_key(metric_name: str, row: Mapping[str, Any]) -> tuple[int, int, str]:
-        t_val = row.get("tag")
-        t_str = t_val if isinstance(t_val, str) else ""
-        order = LEGACY_TAG_ORDER.get(metric_name, ())
-        if t_str and t_str in order:
-            return (0, order.index(t_str), t_str)
-        prio = row.get("tag_priority", 0)
-        prio_int = int(prio) if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool) else 0
-        return (1, prio_int, t_str)
 
     def _eval_metric(
         cik_padded: str,
@@ -847,25 +964,7 @@ def reference_fundamental_features(
         elif decision is None:
             feature["status"] = "clock_unknown"
         else:
-            selected, unknown, retracted = list[dict[str, Any]](), list[dict[str, Any]](), False
-            for versions in grouped.get((cik_padded, metric), []):
-                eligible = [row for row in versions if row["_available"] is not None and row["_available"] <= decision]
-                chosen = eligible[-1] if eligible else None
-                if time_policy == "observed_content":
-                    unknown.extend(
-                        row
-                        for row in versions
-                        if row["_available"] is None
-                        and (row["_observed"] is None or row["_observed"] - CAPTURE_GRACE <= decision)
-                        and (chosen is None or row["observation_sequence"] > chosen["observation_sequence"])
-                    )
-                elif chosen is None:
-                    unknown.extend(row for row in versions if row["_public"] is None)
-                if chosen is not None:
-                    retracted |= bool(chosen.get("is_retracted", False))
-                    if not chosen.get("is_retracted", False):
-                        selected.append(chosen)
-            possible = selected + unknown
+            possible, retracted = _available_versions(grouped, cik_padded, metric, decision, time_policy)
             matching_unit = [row for row in possible if row.get("unit") == unit]
             matching_period = [
                 row
@@ -892,76 +991,15 @@ def reference_fundamental_features(
             elif not matching_period or not dated:
                 feature["status"] = "period_unavailable"
             else:
-                latest_period = max(row["_period_end_day"] for row in dated)
-                candidates = [row for row in dated if row["_period_end_day"] == latest_period]
-                if any(row["_available"] is None for row in candidates):
-                    feature["status"] = "clock_unknown"
-                else:
-                    report_at = max(
-                        row["_public"] if row["_public"] is not None else row["_observed"] for row in candidates
-                    )
-                    candidates = [
-                        row
-                        for row in candidates
-                        if (row["_public"] if row["_public"] is not None else row["_observed"]) == report_at
-                    ]
-                    best_tag = min(_tag_rank_key(metric, row) for row in candidates)
-                    tag_candidates = [row for row in candidates if _tag_rank_key(metric, row) == best_tag]
-                    try:
-                        values = (
-                            {Decimal(row["value"]) for row in tag_candidates}
-                            if all(isinstance(row.get("value"), str) for row in tag_candidates)
-                            else set()
-                        )
-                    except (InvalidOperation, TypeError, ValueError):
-                        values = set()
-                    if not values or any(not value.is_finite() for value in values):
-                        feature["status"] = "invalid_value"
-                    elif len(values) != 1 or len({row.get("period_start") for row in tag_candidates}) != 1:
-                        feature["status"] = "ambiguous"
-                    else:
-                        win_dec = next(iter(values))
-                        chosen = min(
-                            tag_candidates,
-                            key=lambda row: (
-                                row.get("tag_priority", 0),
-                                row["fact_id"],
-                            ),
-                        )
-                        alt_decimals: set[Decimal] = set()
-                        tag_ids = {id(r) for r in tag_candidates}
-                        for row in candidates:
-                            if id(row) in tag_ids:
-                                continue
-                            txt = row.get("value")
-                            if not isinstance(txt, str):
-                                continue
-                            try:
-                                other_dec = Decimal(txt)
-                            except (InvalidOperation, TypeError, ValueError):
-                                continue
-                            if other_dec.is_finite() and other_dec != win_dec:
-                                alt_decimals.add(other_dec)
-                        feature.update({name: chosen.get(name) for name in provenance})
-                        number = float(win_dec)
-                        age_val = float((signal_day - chosen["_period_end_day"]).days)
-                        feature.update(
-                            age_days=age_val,
-                            alternative_values=len(alt_decimals),
-                            raw_value=chosen["value"],
-                            available_at=chosen["_available"],
-                            public_clock_missing=chosen["_public"] is None,
-                            availability_basis="observed_only" if chosen["_public"] is None else time_policy,
-                        )
-                        stale_limit = LEGACY_STALE_AFTER_DAYS.get(period_kind, 200)
-                        if not np.isfinite(number):
-                            feature["status"] = "nonfinite_model_value"
-                        else:
-                            feature["value"] = number
-                            if age_val > stale_limit:
-                                feature["status"] = "stale"
-                            else:
-                                feature["status"] = "ok_observed_only" if chosen["_public"] is None else "ok"
+                _select_reference_value(
+                    feature,
+                    dated,
+                    metric=metric,
+                    signal_day=signal_day,
+                    provenance=provenance,
+                    time_policy=time_policy,
+                    period_kind=period_kind,
+                )
         prefixed = {f"{metric}_{name}": value for name, value in feature.items()}
         eval_cache[cache_key] = prefixed
         return prefixed
@@ -1031,6 +1069,51 @@ def reference_fundamental_features(
     return result
 
 
+def _previous_year(value: Any) -> date | None:
+    if value is None or pd.isna(value) or value == "":
+        return None
+    day = clocks.day(value)
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        return day.replace(year=day.year - 1, day=28)
+
+
+def _prior_unverified(row: Mapping[str, Any], previous: Mapping[str, Any]) -> bool:
+    for field in ("start", "end"):
+        if not row[f"revenue_period_{field}"] or not previous[f"revenue_period_{field}"]:
+            return True
+    cur_s = clocks.day(row["revenue_period_start"])
+    cur_e = clocks.day(row["revenue_period_end"])
+    pri_s = clocks.day(previous["revenue_period_start"])
+    pri_e = clocks.day(previous["revenue_period_end"])
+    exp_e = _previous_year(cur_e)
+    if exp_e is None or cur_s > cur_e or pri_s > pri_e:
+        return True
+    if abs((pri_e - exp_e).days) > 7:
+        return True
+    return abs((pri_e - pri_s).days - (cur_e - cur_s).days) > 7
+
+
+def _ratio_input_status(row: Mapping[str, Any], names: Sequence[str], currency: str, usable_statuses: set[str]) -> str:
+    if any(row[f"{name}_status"] not in usable_statuses or not np.isfinite(row[f"{name}_value"]) for name in names):
+        return "input_unavailable"
+    fields = ("cik", "period_start", "period_end", "unit", "currency", "accession")
+    if any(not row[f"{name}_{field}"] for name in names for field in fields):
+        return "basis_missing"
+    if any(row[f"{name}_unit"] != currency or row[f"{name}_currency"] != currency for name in names):
+        return "unit_mismatch"
+    for field, status in (
+        ("cik", "issuer_mismatch"),
+        ("period_start", "period_mismatch"),
+        ("period_end", "period_mismatch"),
+        ("accession", "accession_mismatch"),
+    ):
+        if len({row[f"{name}_{field}"] for name in names}) != 1:
+            return status
+    return "ok_observed_only" if any(row[f"{name}_availability_basis"] == "observed_only" for name in names) else "ok"
+
+
 def reference_fundamental_ratios(
     version_or_material: Any,
     samples: pd.DataFrame,
@@ -1056,18 +1139,9 @@ def reference_fundamental_ratios(
         time_policy=time_policy,
     )
 
-    def previous_year(value: Any) -> date | None:
-        if value is None or pd.isna(value) or value == "":
-            return None
-        day = clocks.day(value)
-        try:
-            return day.replace(year=day.year - 1)
-        except ValueError:
-            return day.replace(year=day.year - 1, day=28)
-
     prior_samples = samples.copy()
     prior_samples["report_period_end"] = [
-        None if (py := previous_year(value)) is None else py + timedelta(days=7)
+        None if (py := _previous_year(value)) is None else py + timedelta(days=7)
         for value in current["revenue_period_end"]
     ]
     prior = reference_fundamental_features(
@@ -1100,41 +1174,6 @@ def reference_fundamental_ratios(
 
     usable_statuses = {"ok", "ok_observed_only", "stale"}
 
-    def input_status(row: Mapping[str, Any], names: Sequence[str]) -> str:
-        if any(row[f"{name}_status"] not in usable_statuses or not np.isfinite(row[f"{name}_value"]) for name in names):
-            return "input_unavailable"
-        fields = ("cik", "period_start", "period_end", "unit", "currency", "accession")
-        if any(not row[f"{name}_{field}"] for name in names for field in fields):
-            return "basis_missing"
-        if any(row[f"{name}_unit"] != currency or row[f"{name}_currency"] != currency for name in names):
-            return "unit_mismatch"
-        for field, status in (
-            ("cik", "issuer_mismatch"),
-            ("period_start", "period_mismatch"),
-            ("period_end", "period_mismatch"),
-            ("accession", "accession_mismatch"),
-        ):
-            if len({row[f"{name}_{field}"] for name in names}) != 1:
-                return status
-        return (
-            "ok_observed_only" if any(row[f"{name}_availability_basis"] == "observed_only" for name in names) else "ok"
-        )
-
-    def _prior_unverified(row: Mapping[str, Any], previous: Mapping[str, Any]) -> bool:
-        for field in ("start", "end"):
-            if not row[f"revenue_period_{field}"] or not previous[f"revenue_period_{field}"]:
-                return True
-        cur_s = clocks.day(row["revenue_period_start"])
-        cur_e = clocks.day(row["revenue_period_end"])
-        pri_s = clocks.day(previous["revenue_period_start"])
-        pri_e = clocks.day(previous["revenue_period_end"])
-        exp_e = previous_year(cur_e)
-        if exp_e is None or cur_s > cur_e or pri_s > pri_e:
-            return True
-        if abs((pri_e - exp_e).days) > 7:
-            return True
-        return abs((pri_e - pri_s).days - (cur_e - cur_s).days) > 7
-
     derived = []
     for row, previous in zip(_records(current), _records(prior), strict=True):
         values: dict[str, Any] = {}
@@ -1146,7 +1185,7 @@ def reference_fundamental_ratios(
             ("free_cash_flow_margin", ("operating_cash_flow", "capex", "revenue")),
         )
         for name, inputs in definitions:
-            status, value = input_status(row, inputs), np.nan
+            status, value = _ratio_input_status(row, inputs, currency, usable_statuses), np.nan
             if status in {"ok", "ok_observed_only"}:
                 numerator = row[f"{inputs[0]}_value"]
                 if name.startswith("free_cash_flow"):
@@ -1160,7 +1199,7 @@ def reference_fundamental_ratios(
             if not np.isfinite(value) and status in {"ok", "ok_observed_only"}:
                 status, value = "nonfinite_result", np.nan
             values.update({f"{name}_value": value, f"{name}_status": status})
-        status, growth = input_status(row, ("revenue",)), np.nan
+        status, growth = _ratio_input_status(row, ("revenue",), currency, usable_statuses), np.nan
         if status in {"ok", "ok_observed_only"}:
             if previous["revenue_status"] not in usable_statuses:
                 status = "prior_unavailable"

@@ -440,6 +440,89 @@ def _trailing_dvol_21d(
     return out
 
 
+def _anchor_market_caps(
+    price_store: PriceStore,
+    fund_store: FundStore,
+    cal: clocks.Calendar,
+    *,
+    snap_ids: np.ndarray,
+    asset_idxs: np.ndarray,
+    sess_idxs: np.ndarray,
+    is_bench: np.ndarray,
+) -> np.ndarray:
+    n = len(snap_ids)
+    # Exact PIT market_cap_usd = raw_close * split_adjusted_shares from FundStore + PriceStore
+    mcap_usd = np.full(n, np.nan, dtype=np.float32)
+    n_a, n_s = price_store.data.shape[0], price_store.data.shape[1]
+    if n > 0 and n_a > 0 and n_s > 0 and len(fund_store.snap_offsets) > 1:
+        close_raw_ch = price_store.channel("close_raw")
+        close_adj_ch = price_store.channel("close_adj")
+        split_ch = price_store.channel("split_index")
+        sh_ch_idx = 14  # FUND_CHANNELS.index("shares_outstanding")
+        cal_ords = np.array([d.toordinal() for d in cal.days], dtype=np.int32)
+        snap_sh = np.full(len(fund_store.snap_epoch_ns), np.nan, dtype=np.float64)
+        snap_s_idx = np.full(len(fund_store.snap_epoch_ns), -1, dtype=np.int32)
+        for sp_i in range(len(fund_store.snap_epoch_ns)):
+            q0 = int(fund_store.snap_offsets[sp_i])
+            q1 = int(fund_store.snap_offsets[sp_i + 1])
+            if q1 > q0:
+                sh_vec = fund_store.quarter_values[q0:q1, sh_ch_idx]
+                fin_q = np.flatnonzero(np.isfinite(sh_vec) & (sh_vec > 0.0))
+                if len(fin_q):
+                    snap_sh[sp_i] = float(sh_vec[int(fin_q[-1])])
+                    ep_day = (
+                        pd.Timestamp(int(fund_store.snap_epoch_ns[sp_i]), unit="ns", tz="UTC")
+                        .tz_convert(clocks.NEW_YORK)
+                        .date()
+                    )
+                    pos_s = int(np.searchsorted(cal_ords, ep_day.toordinal(), side="right")) - 1
+                    snap_s_idx[sp_i] = max(0, min(pos_s, n_s - 1)) if len(cal_ords) else -1
+        for i in range(n):
+            if is_bench[i]:
+                continue
+            sp_id = int(snap_ids[i])
+            a_i = int(asset_idxs[i])
+            s_i = int(sess_idxs[i])
+            if (
+                sp_id < 0
+                or sp_id >= len(snap_sh)
+                or not np.isfinite(snap_sh[sp_id])
+                or a_i < 0
+                or a_i >= n_a
+                or s_i < 0
+                or s_i >= n_s
+            ):
+                continue
+            px_r = float(close_raw_ch[a_i, s_i])
+            if not (np.isfinite(px_r) and px_r > 0.0):
+                continue
+            ref_si = int(snap_s_idx[sp_id])
+            split_mult = 1.0
+            if 0 <= ref_si < s_i:
+                sp_sig = float(split_ch[a_i, s_i])
+                sp_ref = float(split_ch[a_i, ref_si])
+                if np.isfinite(sp_sig) and np.isfinite(sp_ref) and sp_ref > 0.0:
+                    split_mult = sp_sig / sp_ref
+                else:
+                    adj_sig = float(close_adj_ch[a_i, s_i])
+                    adj_ref = float(close_adj_ch[a_i, ref_si])
+                    raw_ref = float(close_raw_ch[a_i, ref_si])
+                    if (
+                        np.isfinite(adj_sig)
+                        and np.isfinite(adj_ref)
+                        and np.isfinite(raw_ref)
+                        and adj_ref > 0.0
+                        and raw_ref > 0.0
+                    ):
+                        cand_m = (adj_sig / px_r) / (adj_ref / raw_ref)
+                        if np.isfinite(cand_m) and cand_m > 0.0 and not (0.8 <= cand_m <= 1.25):
+                            split_mult = cand_m
+            mc_val = snap_sh[sp_id] * split_mult * px_r
+            if np.isfinite(mc_val) and mc_val > 0.0:
+                mcap_usd[i] = np.float32(mc_val)
+    return mcap_usd
+
+
 def _build_anchors(
     version: Any,
     *,
@@ -558,75 +641,9 @@ def _build_anchors(
     )
     adv21_usd = np.where((dv21 >= 0.0) & (~is_bench), dv21, np.nan).astype(np.float32)
 
-    # Exact PIT market_cap_usd = raw_close * split_adjusted_shares from FundStore + PriceStore
-    mcap_usd = np.full(n, np.nan, dtype=np.float32)
-    n_a, n_s = price_store.data.shape[0], price_store.data.shape[1]
-    if n > 0 and n_a > 0 and n_s > 0 and len(fund_store.snap_offsets) > 1:
-        close_raw_ch = price_store.channel("close_raw")
-        close_adj_ch = price_store.channel("close_adj")
-        split_ch = price_store.channel("split_index")
-        sh_ch_idx = 14  # FUND_CHANNELS.index("shares_outstanding")
-        cal_ords = np.array([d.toordinal() for d in cal.days], dtype=np.int32)
-        snap_sh = np.full(len(fund_store.snap_epoch_ns), np.nan, dtype=np.float64)
-        snap_s_idx = np.full(len(fund_store.snap_epoch_ns), -1, dtype=np.int32)
-        for sp_i in range(len(fund_store.snap_epoch_ns)):
-            q0 = int(fund_store.snap_offsets[sp_i])
-            q1 = int(fund_store.snap_offsets[sp_i + 1])
-            if q1 > q0:
-                sh_vec = fund_store.quarter_values[q0:q1, sh_ch_idx]
-                fin_q = np.flatnonzero(np.isfinite(sh_vec) & (sh_vec > 0.0))
-                if len(fin_q):
-                    snap_sh[sp_i] = float(sh_vec[int(fin_q[-1])])
-                    ep_day = (
-                        pd.Timestamp(int(fund_store.snap_epoch_ns[sp_i]), unit="ns", tz="UTC")
-                        .tz_convert(clocks.NEW_YORK)
-                        .date()
-                    )
-                    pos_s = int(np.searchsorted(cal_ords, ep_day.toordinal(), side="right")) - 1
-                    snap_s_idx[sp_i] = max(0, min(pos_s, n_s - 1)) if len(cal_ords) else -1
-        for i in range(n):
-            if is_bench[i]:
-                continue
-            sp_id = int(snap_ids[i])
-            a_i = int(asset_idxs[i])
-            s_i = int(sess_idxs[i])
-            if (
-                sp_id < 0
-                or sp_id >= len(snap_sh)
-                or not np.isfinite(snap_sh[sp_id])
-                or a_i < 0
-                or a_i >= n_a
-                or s_i < 0
-                or s_i >= n_s
-            ):
-                continue
-            px_r = float(close_raw_ch[a_i, s_i])
-            if not (np.isfinite(px_r) and px_r > 0.0):
-                continue
-            ref_si = int(snap_s_idx[sp_id])
-            split_mult = 1.0
-            if 0 <= ref_si < s_i:
-                sp_sig = float(split_ch[a_i, s_i])
-                sp_ref = float(split_ch[a_i, ref_si])
-                if np.isfinite(sp_sig) and np.isfinite(sp_ref) and sp_ref > 0.0:
-                    split_mult = sp_sig / sp_ref
-                else:
-                    adj_sig = float(close_adj_ch[a_i, s_i])
-                    adj_ref = float(close_adj_ch[a_i, ref_si])
-                    raw_ref = float(close_raw_ch[a_i, ref_si])
-                    if (
-                        np.isfinite(adj_sig)
-                        and np.isfinite(adj_ref)
-                        and np.isfinite(raw_ref)
-                        and adj_ref > 0.0
-                        and raw_ref > 0.0
-                    ):
-                        cand_m = (adj_sig / px_r) / (adj_ref / raw_ref)
-                        if np.isfinite(cand_m) and cand_m > 0.0 and not (0.8 <= cand_m <= 1.25):
-                            split_mult = cand_m
-            mc_val = snap_sh[sp_id] * split_mult * px_r
-            if np.isfinite(mc_val) and mc_val > 0.0:
-                mcap_usd[i] = np.float32(mc_val)
+    mcap_usd = _anchor_market_caps(
+        price_store, fund_store, cal, snap_ids=snap_ids, asset_idxs=asset_idxs, sess_idxs=sess_idxs, is_bench=is_bench
+    )
 
     df = pd.DataFrame(
         {
@@ -768,60 +785,9 @@ def _default_cache_root(version: Any, cache_dir: str | Path | None) -> Path:
     return Path.home() / ".cache" / "research-datasets"
 
 
-def materialize(
-    version: Any,
-    recipe_yaml: str | Mapping[str, Any] | None = None,
-    *,
-    cache_dir: str | Path | None = None,
-    symbols: str | Sequence[str] | None = None,
-    start: str | date | None = None,
-    end: str | date | None = None,
-    max_date: str | date | None = None,
-    next_session: str | date | None = None,
-    include_final_session: bool = False,
-    sampling: str | None = None,
-    time_policy: str | None = None,
-    universe: str = "pit",
-    benchmark: str | None = "SPY",
-    deduplicate_issuers: bool = True,
-    include_news_events: bool = False,
-    include_stores: bool = True,
-    include_labels: bool = True,
-    compute_features: bool = True,
-    return_matrix: bool = True,
-    on_progress: Callable[[str, str, int, int], None] | None = None,
-    cancel_check: Callable[[], bool] | None = None,
-    _preloaded_price_store: PriceStore | None = None,
-    _preloaded_fund_store: FundStore | None = None,
-    _preloaded_event_store: EventStore | None = None,
-    _preloaded_macro_store: Any | None = None,
-    _preloaded_anchors: Anchors | None = None,
-) -> MaterializedDataset:
-    """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
-
-    The caller supplies a confirmed next trading session. No future source rows or labels
-    are created, and omitting it preserves historical completed-period sampling.
-    """
-    t0 = time.perf_counter()
-
-    def _emit(phase: str, step: str, done: int, total: int) -> None:
-        if on_progress is not None:
-            on_progress(phase, step, done, total)
-
-    def _check_cancel() -> None:
-        if cancel_check is not None and cancel_check():
-            raise RuntimeError("MATERIALIZE_CANCELLED")
-
-    ensure_builtin_groups_loaded()
-    if recipe_yaml is None and hasattr(version, "recipe_yaml"):
-        recipe_yaml = version.recipe_yaml()
-    recipe, norm_yaml, r_sha = validate_recipe(recipe_yaml)
-    sec_clock = recipe_sec_clock(recipe)
-    version = sec_clock_version(version, recipe)
-    eff_policy = str(time_policy or recipe.get("time_policy", "public_reconstructed"))
-    clocks.policy(eff_policy)
-    eff_sampling = str(sampling or recipe.get("sampling", "weekly"))
-    horizons = tuple(int(h) for h in recipe.get("horizons_trading_days", DEFAULT_HORIZONS))
+def _materialization_bounds(
+    version: Any, max_date: str | date | None, next_session: str | date | None, end: str | date | None
+) -> tuple[date | None, date | None, str | date | None]:
     max_d = clocks.day(max_date) if max_date is not None else None
     next_d = clocks.day(next_session) if next_session is not None else None
     if next_d is not None and max_d is not None and max_d < clocks.day(version.calendar[-1]):
@@ -829,46 +795,22 @@ def materialize(
     eff_end: str | date | None = end
     if max_d is not None:
         eff_end = min(clocks.day(end), max_d) if end is not None else max_d
+    return max_d, next_d, eff_end
 
-    universe_records = _candidates.records(version.universe)
-    all_assets = list(dict.fromkeys(str(r["asset_id"]) for r in universe_records if r.get("asset_id")))
-    bench_ids = version.resolve(benchmark) if benchmark else []
-    bench_id = str(bench_ids[0]) if bench_ids else None
 
-    selected_assets = (
-        _candidates.default_assets(version.universe, bench_ids)
-        if symbols is None or symbols == "all"
-        else list(dict.fromkeys(map(str, version.resolve(symbols))))
-    )
-    anchor_spec = json.dumps(
-        {
-            "dataset_id": str(version.id),
-            "manifest_sha256": str(version.manifest_sha256),
-            "symbols": selected_assets if (symbols is not None and symbols != "all") else "default",
-            "start": str(start) if start is not None else "",
-            "end": str(eff_end) if eff_end is not None else "",
-            "max_date": max_d.isoformat() if max_d is not None else "",
-            "sampling": eff_sampling,
-            "time_policy": eff_policy,
-            "universe": universe,
-            "benchmark": bench_id or "",
-            "deduplicate_issuers": bool(deduplicate_issuers),
-            "include_news_events": bool(include_news_events),
-            **({"next_session": next_d.isoformat()} if next_d is not None else {}),
-            **({"include_final_session": True} if include_final_session else {}),
-            **({"sec_clock": sec_clock} if sec_clock != "acceptance" else {}),
-            **({"anchors_sha256": _preloaded_anchors.order_sha256} if _preloaded_anchors is not None else {}),
-        },
-        sort_keys=True,
-    )
-    spec_hash = hashlib.sha256(anchor_spec.encode("utf-8")).hexdigest()[:16]
-    mat_root = _default_cache_root(version, cache_dir) / f"mat-{version.id}-{spec_hash}"
-    stores_dir = mat_root / "stores"
-    parts_dir = mat_root / "parts"
-
-    cal_sessions = [d for d in version.calendar if clocks.day(d) <= max_d] if max_d is not None else version.calendar
-    cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
-    dedup_dropped = 0
+def _compatible_stores(
+    cal: clocks.Calendar,
+    all_assets: list[str],
+    *,
+    max_d: date | None,
+    eff_policy: str,
+    bench_id: str | None,
+    _preloaded_price_store: PriceStore | None,
+    _preloaded_macro_store: Any | None,
+    _preloaded_fund_store: FundStore | None,
+    _preloaded_event_store: EventStore | None,
+    _preloaded_anchors: Anchors | None,
+) -> tuple[bool, bool, bool, bool, bool]:
     want_bench_idx = all_assets.index(bench_id) if bench_id in all_assets else -1
     use_preloaded_price = (
         _preloaded_price_store is not None
@@ -886,167 +828,139 @@ def materialize(
     use_preloaded_fund = _preloaded_fund_store is not None and max_d is None
     use_preloaded_event = _preloaded_event_store is not None and max_d is None
     use_preloaded_anchors = _preloaded_anchors is not None and max_d is None
-    if (
-        not use_preloaded_price
-        and not use_preloaded_macro
-        and not use_preloaded_fund
-        and not use_preloaded_event
-        and not use_preloaded_anchors
-        and (stores_dir / "anchors.meta.json").is_file()
-        and (stores_dir / "price_store.meta.json").is_file()
-    ):
-        _emit("building_stores", "cache_hit", 5, 5)
-        stores = Stores.load(stores_dir, mmap=True)
-        anchors = stores.anchors
+    return use_preloaded_price, use_preloaded_macro, use_preloaded_fund, use_preloaded_event, use_preloaded_anchors
+
+
+def _primary_cik_assets(
+    version: Any, universe_records: Sequence[Mapping[str, Any]], pstore: PriceStore
+) -> dict[str, int]:
+    asset_pos = {aid: idx for idx, aid in enumerate(pstore.assets)}
+    # Map each CIK to its primary active asset_idx for Event-Time Cross-Binding
+    primary_cik_asset: dict[str, int] = {}
+    for rec in universe_records:
+        cik_raw = str(rec.get("cik") or "").strip()
+        cik = cik_raw.zfill(10) if cik_raw.isdigit() else ""
+        aid = str(rec.get("asset_id") or "")
+        if cik and aid in asset_pos and cik not in primary_cik_asset:
+            primary_cik_asset[cik] = asset_pos[aid]
+    if "issuer_history" in _candidates.families(version):
+        ih_df = version.family("issuer_history")
+        if ih_df is not None and not ih_df.empty:
+            for rec in ih_df.to_dict("records"):
+                if str(rec.get("status") or "") != "verified":
+                    continue
+                cik_raw = str(rec.get("cik") or "").strip()
+                cik = cik_raw.zfill(10) if cik_raw.isdigit() else ""
+                aid = str(rec.get("asset_id") or "")
+                if cik and aid in asset_pos and cik not in primary_cik_asset:
+                    primary_cik_asset[cik] = asset_pos[aid]
+        del ih_df
+    return primary_cik_asset
+
+
+def _build_store_components(
+    version: Any,
+    stores_dir: Path,
+    cal: clocks.Calendar,
+    *,
+    all_assets: list[str],
+    bench_id: str | None,
+    universe_records: Sequence[Mapping[str, Any]],
+    eff_policy: str,
+    include_news_events: bool,
+    max_d: date | None,
+    _preloaded_price_store: PriceStore | None,
+    _preloaded_fund_store: FundStore | None,
+    _preloaded_event_store: EventStore | None,
+    _preloaded_macro_store: Any | None,
+    _check_cancel: Callable[[], None],
+    _emit: Callable[[str, str, int, int], None],
+) -> tuple[PriceStore, FundStore, EventStore, Any]:
+    _check_cancel()
+    _emit("building_stores", "PriceStore", 1, 5)
+    if _preloaded_price_store is not None:
+        pstore = _preloaded_price_store
     else:
-        _check_cancel()
-        _emit("building_stores", "PriceStore", 1, 5)
-        if use_preloaded_price:
-            assert _preloaded_price_store is not None
-            pstore = _preloaded_price_store
-        else:
-            pstore = build_price_store(version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d)
-            # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
-            # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
-            pstore.save(stores_dir)
-            del pstore
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-            pstore = PriceStore.load(stores_dir, mmap=True)
+        pstore = build_price_store(version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d)
+        # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
+        # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
+        pstore.save(stores_dir)
+        del pstore
+        _clear_version_cache(version)
+        gc.collect()
+        pa.default_memory_pool().release_unused()
+        pstore = PriceStore.load(stores_dir, mmap=True)
 
-        asset_pos = {aid: idx for idx, aid in enumerate(pstore.assets)}
-        # Map each CIK to its primary active asset_idx for Event-Time Cross-Binding
-        primary_cik_asset: dict[str, int] = {}
-        for rec in universe_records:
-            cik_raw = str(rec.get("cik") or "").strip()
-            cik = cik_raw.zfill(10) if cik_raw.isdigit() else ""
-            aid = str(rec.get("asset_id") or "")
-            if cik and aid in asset_pos and cik not in primary_cik_asset:
-                primary_cik_asset[cik] = asset_pos[aid]
-        if "issuer_history" in _candidates.families(version):
-            ih_df = version.family("issuer_history")
-            if ih_df is not None and not ih_df.empty:
-                for rec in ih_df.to_dict("records"):
-                    if str(rec.get("status") or "") != "verified":
-                        continue
-                    cik_raw = str(rec.get("cik") or "").strip()
-                    cik = cik_raw.zfill(10) if cik_raw.isdigit() else ""
-                    aid = str(rec.get("asset_id") or "")
-                    if cik and aid in asset_pos and cik not in primary_cik_asset:
-                        primary_cik_asset[cik] = asset_pos[aid]
-            del ih_df
-        all_ciks = sorted(primary_cik_asset)
+    primary_cik_asset = _primary_cik_assets(version, universe_records, pstore)
+    all_ciks = sorted(primary_cik_asset)
 
-        _check_cancel()
-        _emit("building_stores", "FundStore", 2, 5)
-        if use_preloaded_fund and _preloaded_fund_store is not None:
-            fstore = _preloaded_fund_store
-        else:
-            fstore = build_fund_store(
-                version,
-                all_ciks,
-                time_policy=eff_policy,
-                cal=cal,
-                price_store=pstore,
-                primary_asset_of_cik=primary_cik_asset,
-                max_date=max_d,
-            )
-            fstore.save(stores_dir)
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-
-        _check_cancel()
-        _emit("building_stores", "EventStore", 3, 5)
-        if use_preloaded_event and _preloaded_event_store is not None:
-            estore = _preloaded_event_store
-        else:
-            estore = build_event_store(
-                version,
-                pstore.assets,
-                time_policy=eff_policy,
-                cal=cal,
-                price_store=pstore,
-                include_news=include_news_events,
-                max_date=max_d,
-            )
-            estore.save(stores_dir)
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-
-        _check_cancel()
-        _emit("building_stores", "MacroStore", 4, 5)
-        if use_preloaded_macro and _preloaded_macro_store is not None:
-            mstore = _preloaded_macro_store
-        else:
-            mstore = build_macro_store(
-                version,
-                cal.days,
-                time_policy=eff_policy,
-                cal=cal,
-                price_store=pstore,
-                max_date=max_d,
-            )
-            mstore.save(stores_dir)
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-
-        _check_cancel()
-        _emit("building_stores", "Anchors", 5, 5)
-        if use_preloaded_anchors and _preloaded_anchors is not None:
-            anchors = _preloaded_anchors
-            dedup_dropped = 0
-        else:
-            anchors, dedup_dropped = _build_anchors(
-                version,
-                symbols=symbols,
-                start=start,
-                end=eff_end,
-                sampling=eff_sampling,
-                universe=universe,
-                benchmark=benchmark,
-                time_policy=eff_policy,
-                cal=cal,
-                assets=pstore.assets,
-                price_store=pstore,
-                fund_store=fstore,
-                event_store=estore,
-                deduplicate_issuers=deduplicate_issuers,
-                include_final_session=include_final_session,
-            )
-            anchors.benchmark_id = bench_id
-        stores = Stores(
-            anchors=anchors,
-            prices=pstore,
-            fundamentals=fstore,
-            events=estore,
-            macro=mstore,
+    _check_cancel()
+    _emit("building_stores", "FundStore", 2, 5)
+    if _preloaded_fund_store is not None:
+        fstore = _preloaded_fund_store
+    else:
+        fstore = build_fund_store(
+            version,
+            all_ciks,
+            time_policy=eff_policy,
+            cal=cal,
+            price_store=pstore,
+            primary_asset_of_cik=primary_cik_asset,
+            max_date=max_d,
         )
-        if max_d is not None:
-            stores.assert_cutoff(max_d)
-        if not use_preloaded_price and not use_preloaded_macro and not use_preloaded_anchors:
-            # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
-            anchors.save(stores_dir)
-            del pstore, fstore, estore, mstore, anchors, stores
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-            if sys.platform.startswith("linux"):
-                with suppress(Exception):
-                    ctypes.CDLL("libc.so.6").malloc_trim(0)
-            stores = Stores.load(stores_dir, mmap=True)
-            anchors = stores.anchors
+        fstore.save(stores_dir)
+        _clear_version_cache(version)
+        gc.collect()
+        pa.default_memory_pool().release_unused()
 
-    if max_d is not None:
-        stores.assert_cutoff(max_d)
+    _check_cancel()
+    _emit("building_stores", "EventStore", 3, 5)
+    if _preloaded_event_store is not None:
+        estore = _preloaded_event_store
+    else:
+        estore = build_event_store(
+            version,
+            pstore.assets,
+            time_policy=eff_policy,
+            cal=cal,
+            price_store=pstore,
+            include_news=include_news_events,
+            max_date=max_d,
+        )
+        estore.save(stores_dir)
+        _clear_version_cache(version)
+        gc.collect()
+        pa.default_memory_pool().release_unused()
 
-    exclude_set = {str(c) for c in (recipe.get("exclude_columns") or ())}
-    ctx: GroupBuildContext | None = None
-    cached_groups: list[str] = []
-    recomputed_groups: list[str] = []
+    _check_cancel()
+    _emit("building_stores", "MacroStore", 4, 5)
+    if _preloaded_macro_store is not None:
+        mstore = _preloaded_macro_store
+    else:
+        mstore = build_macro_store(
+            version,
+            cal.days,
+            time_policy=eff_policy,
+            cal=cal,
+            price_store=pstore,
+            max_date=max_d,
+        )
+        mstore.save(stores_dir)
+        _clear_version_cache(version)
+        gc.collect()
+        pa.default_memory_pool().release_unused()
+    return pstore, fstore, estore, mstore
+
+
+def _feature_group_plan(
+    recipe: Mapping[str, Any], sec_clock: str, parts_dir: Path, exclude_set: set[str]
+) -> tuple[
+    list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
+    list[str],
+    dict[str, str],
+    dict[str, list[str]],
+    list[tuple[str, str, list[str]]],
+]:
     part_paths: dict[str, str] = {}
     declared_by_group: dict[str, list[str]] = {}
     ordered_groups: list[tuple[str, str, list[str]]] = []
@@ -1083,7 +997,27 @@ def materialize(
     hits = audit_features(list(all_cols))
     if not hits.empty:
         raise DatasetError("INTEGRITY", f"特征矩阵审计未通过：{hits.to_dict('records')}")
+    return active_specs, all_cols, part_paths, declared_by_group, ordered_groups
 
+
+def _materialize_parts(
+    version: Any,
+    stores: Stores,
+    anchors: Anchors,
+    *,
+    active_specs: list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
+    all_cols: list[str],
+    compute_features: bool,
+    return_matrix: bool,
+    eff_policy: str,
+    bench_id: str | None,
+    horizons: tuple[int, ...],
+    _emit: Callable[[str, str, int, int], None],
+    _check_cancel: Callable[[], None],
+) -> tuple[pd.DataFrame, dict[str, Any], list[str], list[str]]:
+    ctx: GroupBuildContext | None = None
+    cached_groups: list[str] = []
+    recomputed_groups: list[str] = []
     n_rows = len(anchors.frame)
     # Allocate monolithic (C, N).T float32 buffer only when callers request in-memory mat.X.
     mat: np.ndarray | None = None
@@ -1191,42 +1125,285 @@ def materialize(
     if sys.platform.startswith("linux"):
         with suppress(Exception):
             ctypes.CDLL("libc.so.6").malloc_trim(0)
+    return X, group_reports, cached_groups, recomputed_groups
+
+
+def _materialize_labels(
+    version: Any,
+    stores: Stores,
+    anchors: Anchors,
+    *,
+    stores_dir: Path,
+    cal: clocks.Calendar,
+    horizons: Sequence[int],
+    benchmark: str | None,
+    universe: str,
+    eff_policy: str,
+    max_d: date | None,
+) -> pd.DataFrame:
+    labels_path = stores_dir / f"labels_{'_'.join(map(str, horizons))}.parquet"
+    if labels_path.is_file():
+        y_df = pq.read_table(labels_path).to_pandas()
+    else:
+        y_df = _compute_labels(
+            version,
+            anchors,
+            stores,
+            cal=cal,
+            horizons=horizons,
+            benchmark=benchmark,
+            universe=universe,
+            time_policy=eff_policy,
+            max_date=max_d,
+        )
+        cat_cols = [c for c in y_df.columns if isinstance(y_df[c].dtype, pd.CategoricalDtype)]
+        if cat_cols:
+            y_serializable = y_df.copy()
+            for c in cat_cols:
+                y_serializable[c] = y_serializable[c].astype(str)
+        else:
+            y_serializable = y_df
+        stores_dir.mkdir(parents=True, exist_ok=True)
+        tmp_y = labels_path.with_suffix(".parquet.tmp")
+        y_serializable.to_parquet(tmp_y, index=False, engine="pyarrow")
+        tmp_y.replace(labels_path)
+        if cat_cols:
+            del y_serializable
+        _clear_version_cache(version)
+        gc.collect()
+        pa.default_memory_pool().release_unused()
+    return y_df
+
+
+def materialize(
+    version: Any,
+    recipe_yaml: str | Mapping[str, Any] | None = None,
+    *,
+    cache_dir: str | Path | None = None,
+    symbols: str | Sequence[str] | None = None,
+    start: str | date | None = None,
+    end: str | date | None = None,
+    max_date: str | date | None = None,
+    next_session: str | date | None = None,
+    include_final_session: bool = False,
+    sampling: str | None = None,
+    time_policy: str | None = None,
+    universe: str = "pit",
+    benchmark: str | None = "SPY",
+    deduplicate_issuers: bool = True,
+    include_news_events: bool = False,
+    include_stores: bool = True,
+    include_labels: bool = True,
+    compute_features: bool = True,
+    return_matrix: bool = True,
+    on_progress: Callable[[str, str, int, int], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    _preloaded_price_store: PriceStore | None = None,
+    _preloaded_fund_store: FundStore | None = None,
+    _preloaded_event_store: EventStore | None = None,
+    _preloaded_macro_store: Any | None = None,
+    _preloaded_anchors: Anchors | None = None,
+) -> MaterializedDataset:
+    """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
+
+    The caller supplies a confirmed next trading session. No future source rows or labels
+    are created, and omitting it preserves historical completed-period sampling.
+    """
+    t0 = time.perf_counter()
+
+    def _emit(phase: str, step: str, done: int, total: int) -> None:
+        if on_progress is not None:
+            on_progress(phase, step, done, total)
+
+    def _check_cancel() -> None:
+        if cancel_check is not None and cancel_check():
+            raise RuntimeError("MATERIALIZE_CANCELLED")
+
+    ensure_builtin_groups_loaded()
+    if recipe_yaml is None and hasattr(version, "recipe_yaml"):
+        recipe_yaml = version.recipe_yaml()
+    recipe, norm_yaml, r_sha = validate_recipe(recipe_yaml)
+    sec_clock = recipe_sec_clock(recipe)
+    version = sec_clock_version(version, recipe)
+    eff_policy = str(time_policy or recipe.get("time_policy", "public_reconstructed"))
+    clocks.policy(eff_policy)
+    eff_sampling = str(sampling or recipe.get("sampling", "weekly"))
+    horizons = tuple(int(h) for h in recipe.get("horizons_trading_days", DEFAULT_HORIZONS))
+    max_d, next_d, eff_end = _materialization_bounds(version, max_date, next_session, end)
+
+    universe_records = _candidates.records(version.universe)
+    all_assets = list(dict.fromkeys(str(r["asset_id"]) for r in universe_records if r.get("asset_id")))
+    bench_ids = version.resolve(benchmark) if benchmark else []
+    bench_id = str(bench_ids[0]) if bench_ids else None
+
+    selected_assets = (
+        _candidates.default_assets(version.universe, bench_ids)
+        if symbols is None or symbols == "all"
+        else list(dict.fromkeys(map(str, version.resolve(symbols))))
+    )
+    anchor_spec = json.dumps(
+        {
+            "dataset_id": str(version.id),
+            "manifest_sha256": str(version.manifest_sha256),
+            "symbols": selected_assets if (symbols is not None and symbols != "all") else "default",
+            "start": str(start) if start is not None else "",
+            "end": str(eff_end) if eff_end is not None else "",
+            "max_date": max_d.isoformat() if max_d is not None else "",
+            "sampling": eff_sampling,
+            "time_policy": eff_policy,
+            "universe": universe,
+            "benchmark": bench_id or "",
+            "deduplicate_issuers": bool(deduplicate_issuers),
+            "include_news_events": bool(include_news_events),
+            **({"next_session": next_d.isoformat()} if next_d is not None else {}),
+            **({"include_final_session": True} if include_final_session else {}),
+            **({"sec_clock": sec_clock} if sec_clock != "acceptance" else {}),
+            **({"anchors_sha256": _preloaded_anchors.order_sha256} if _preloaded_anchors is not None else {}),
+        },
+        sort_keys=True,
+    )
+    spec_hash = hashlib.sha256(anchor_spec.encode("utf-8")).hexdigest()[:16]
+    mat_root = _default_cache_root(version, cache_dir) / f"mat-{version.id}-{spec_hash}"
+    stores_dir = mat_root / "stores"
+    parts_dir = mat_root / "parts"
+
+    cal_sessions = [d for d in version.calendar if clocks.day(d) <= max_d] if max_d is not None else version.calendar
+    cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
+    dedup_dropped = 0
+    (use_preloaded_price, use_preloaded_macro, use_preloaded_fund, use_preloaded_event, use_preloaded_anchors) = (
+        _compatible_stores(
+            cal,
+            all_assets,
+            max_d=max_d,
+            eff_policy=eff_policy,
+            bench_id=bench_id,
+            _preloaded_price_store=_preloaded_price_store,
+            _preloaded_macro_store=_preloaded_macro_store,
+            _preloaded_fund_store=_preloaded_fund_store,
+            _preloaded_event_store=_preloaded_event_store,
+            _preloaded_anchors=_preloaded_anchors,
+        )
+    )
+    if (
+        not use_preloaded_price
+        and not use_preloaded_macro
+        and not use_preloaded_fund
+        and not use_preloaded_event
+        and not use_preloaded_anchors
+        and (stores_dir / "anchors.meta.json").is_file()
+        and (stores_dir / "price_store.meta.json").is_file()
+    ):
+        _emit("building_stores", "cache_hit", 5, 5)
+        stores = Stores.load(stores_dir, mmap=True)
+        anchors = stores.anchors
+    else:
+        if use_preloaded_price:
+            assert _preloaded_price_store is not None
+        pstore, fstore, estore, mstore = _build_store_components(
+            version,
+            stores_dir,
+            cal,
+            all_assets=all_assets,
+            bench_id=bench_id,
+            universe_records=universe_records,
+            eff_policy=eff_policy,
+            include_news_events=include_news_events,
+            max_d=max_d,
+            _preloaded_price_store=_preloaded_price_store if use_preloaded_price else None,
+            _preloaded_fund_store=_preloaded_fund_store if use_preloaded_fund else None,
+            _preloaded_event_store=_preloaded_event_store if use_preloaded_event else None,
+            _preloaded_macro_store=_preloaded_macro_store if use_preloaded_macro else None,
+            _check_cancel=_check_cancel,
+            _emit=_emit,
+        )
+
+        _check_cancel()
+        _emit("building_stores", "Anchors", 5, 5)
+        if use_preloaded_anchors and _preloaded_anchors is not None:
+            anchors = _preloaded_anchors
+            dedup_dropped = 0
+        else:
+            anchors, dedup_dropped = _build_anchors(
+                version,
+                symbols=symbols,
+                start=start,
+                end=eff_end,
+                sampling=eff_sampling,
+                universe=universe,
+                benchmark=benchmark,
+                time_policy=eff_policy,
+                cal=cal,
+                assets=pstore.assets,
+                price_store=pstore,
+                fund_store=fstore,
+                event_store=estore,
+                deduplicate_issuers=deduplicate_issuers,
+                include_final_session=include_final_session,
+            )
+            anchors.benchmark_id = bench_id
+        stores = Stores(
+            anchors=anchors,
+            prices=pstore,
+            fundamentals=fstore,
+            events=estore,
+            macro=mstore,
+        )
+        if max_d is not None:
+            stores.assert_cutoff(max_d)
+        if not use_preloaded_price and not use_preloaded_macro and not use_preloaded_anchors:
+            # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
+            anchors.save(stores_dir)
+            del pstore, fstore, estore, mstore, anchors, stores
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
+            if sys.platform.startswith("linux"):
+                with suppress(Exception):
+                    ctypes.CDLL("libc.so.6").malloc_trim(0)
+            stores = Stores.load(stores_dir, mmap=True)
+            anchors = stores.anchors
+
+    if max_d is not None:
+        stores.assert_cutoff(max_d)
+
+    exclude_set = {str(c) for c in (recipe.get("exclude_columns") or ())}
+    active_specs, all_cols, part_paths, declared_by_group, ordered_groups = _feature_group_plan(
+        recipe,
+        sec_clock,
+        parts_dir,
+        exclude_set,
+    )
+    X, group_reports, cached_groups, recomputed_groups = _materialize_parts(
+        version,
+        stores,
+        anchors,
+        active_specs=active_specs,
+        all_cols=all_cols,
+        compute_features=compute_features,
+        return_matrix=return_matrix,
+        eff_policy=eff_policy,
+        bench_id=bench_id,
+        horizons=horizons,
+        _check_cancel=_check_cancel,
+        _emit=_emit,
+    )
 
     y_df: pd.DataFrame | None = None
     if include_labels and "daily_returns" in _candidates.families(version):
         _check_cancel()
         _emit("building_labels", "forward_returns", 1, 1)
-        labels_path = stores_dir / f"labels_{'_'.join(map(str, horizons))}.parquet"
-        if labels_path.is_file():
-            y_df = pq.read_table(labels_path).to_pandas()
-        else:
-            y_df = _compute_labels(
-                version,
-                anchors,
-                stores,
-                cal=cal,
-                horizons=horizons,
-                benchmark=benchmark,
-                universe=universe,
-                time_policy=eff_policy,
-                max_date=max_d,
-            )
-            cat_cols = [c for c in y_df.columns if isinstance(y_df[c].dtype, pd.CategoricalDtype)]
-            if cat_cols:
-                y_serializable = y_df.copy()
-                for c in cat_cols:
-                    y_serializable[c] = y_serializable[c].astype(str)
-            else:
-                y_serializable = y_df
-            stores_dir.mkdir(parents=True, exist_ok=True)
-            tmp_y = labels_path.with_suffix(".parquet.tmp")
-            y_serializable.to_parquet(tmp_y, index=False, engine="pyarrow")
-            tmp_y.replace(labels_path)
-            if cat_cols:
-                del y_serializable
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
+        y_df = _materialize_labels(
+            version,
+            stores,
+            anchors,
+            stores_dir=stores_dir,
+            cal=cal,
+            horizons=horizons,
+            benchmark=benchmark,
+            universe=universe,
+            eff_policy=eff_policy,
+            max_d=max_d,
+        )
 
     report = {
         "cache_root": str(mat_root),
