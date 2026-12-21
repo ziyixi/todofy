@@ -21,6 +21,7 @@
     "eslint-plugin-react-hooks": "catalog:",
     "globals": "catalog:",
     "prettier": "catalog:",
+    "smol-toml": "catalog:",
     "stylelint": "catalog:",
     "stylelint-config-recommended": "catalog:",
     "tsx": "catalog:",

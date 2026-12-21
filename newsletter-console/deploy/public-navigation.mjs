@@ -1,6 +1,6 @@
 // Build-time input only. The UI never imports another app or a configuration tool.
 import { readFileSync } from 'node:fs';
-import { parseToml } from '../../tools/cf-guard/toml.mjs';
+import { parse as parseToml } from 'smol-toml';
 
 /** The public pages the UI links to, by their wrangler.toml var. */
 export const NAVIGATION = ['HOME_URL', 'FLEET_URL', 'MODEL_ROUTER_URL'];
