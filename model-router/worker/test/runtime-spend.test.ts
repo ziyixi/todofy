@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, machineToken, origin, sol, api, gemini, bge, seedCost } from './runtime-harness.ts';
-import { callerBudget, providerStop } from '../src/budget.ts';
+import { BUDGET_CALLERS, SPEND_PROVIDERS, budgetMonth, callerBudget, providerStop } from '../src/budget.ts';
 
 describe('Monthly spend limits and caller policies on the Router', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -19,6 +19,32 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     harness.executorOutputs.length = 0;
     harness.openaiOutputs.length = 0;
     harness.openaiReplies.length = 0;
+  });
+
+  it('returns current UTC budgets across usage filters without charging the previous month', async () => {
+    const started = Date.now();
+    const date = new Date(started);
+    const prior = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) - 1;
+    await seedCost(harness, 700000, { started: prior });
+    await seedCost(harness, 240000, { started });
+    const summary = await harness.owner.getUsage({ days: 1, model: gemini, app: 'newsletter' });
+    expect(summary.buckets).toEqual([]);
+    expect(summary.budgetMonth).toBe(budgetMonth(started));
+    expect(summary.providerBudgets.map((row) => row.key)).toEqual(SPEND_PROVIDERS);
+    expect(summary.callerBudgets.map((row) => row.key)).toEqual(BUDGET_CALLERS);
+    for (const provider of SPEND_PROVIDERS) {
+      expect(summary.providerBudgets.find((row) => row.key === provider)).toMatchObject({
+        capMicrousd: providerStop(provider, started),
+        estimatedCostMicrousd: provider === 'openai' ? 240000 : 0,
+      });
+    }
+    for (const app of BUDGET_CALLERS) {
+      expect(summary.callerBudgets.find((row) => row.key === app)).toMatchObject({
+        capMicrousd: callerBudget(app, started).capMicrousd,
+        estimatedCostMicrousd: app === 'console' ? 240000 : 0,
+      });
+    }
+    expect(harness.calls).toHaveLength(0);
   });
 
   it('stops new API calls at the monthly estimated limit before registering or calling a provider', async () => {
@@ -94,6 +120,10 @@ describe('Monthly spend limits and caller policies on the Router', () => {
       });
       const unpriced = await isolated.models.generate({ model: api, input: 'Synthetic unpriced console request' });
       expect(unpriced.usage?.estimatedCostMicrousd).toBeUndefined();
+      const summary = await isolated.owner.getUsage({ days: 1 });
+      expect(summary.callerBudgets.find((row) => row.key === 'console')?.estimatedCostMicrousd).toBeGreaterThanOrEqual(
+        callerBudget('console', Date.now()).capMicrousd,
+      );
       await expect(
         isolated.models.generate({ model: api, input: 'Synthetic console request after the unpriced one' }),
       ).rejects.toMatchObject({ status: { reason: 'CALLER_SPEND_LIMIT' } });

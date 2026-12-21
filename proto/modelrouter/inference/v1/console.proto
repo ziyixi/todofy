@@ -177,8 +177,23 @@ message UsageBucket {
   // Requests with a known numeric cost estimate, including reported zero.
   int32 cost_available_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
-// Time-series points; the UI derives totals from this one result.
+// One effective UTC-month limit and the estimate counted toward it by the Router.
+message MonthlyBudget {
+  // Provider or caller identifier from the corresponding budget list.
+  string key = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Current limit in millionths of a US dollar, including any month override.
+  optional int32 cap_microusd = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Recorded estimate including reservations. Absent if the budget read failed.
+  optional int32 estimated_cost_microusd = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// Filtered time series and the owner's current budgets independent of those filters.
 message UsageSummary {
   // Ordered UTC buckets grouped by native model.
   repeated UsageBucket buckets = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // UTC calendar month of the limits, as YYYY-MM.
+  string budget_month = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // API provider estimates and monthly stops.
+  repeated MonthlyBudget provider_budgets = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Each caller's estimate over all limited providers, starting at its configured cap window.
+  repeated MonthlyBudget caller_budgets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

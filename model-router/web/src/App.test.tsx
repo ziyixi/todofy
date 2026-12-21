@@ -18,6 +18,32 @@ test('overview separates reported tokens, incomplete subscription estimates and 
   expect(screen.getByRole('heading', { name: 'OpenAI API · Sol 6.1' })).toBeInTheDocument();
 });
 
+test('current budget progress clamps the bar but keeps the full amount and distinguishes a missing estimate from zero', async () => {
+  renderApp(
+    <App
+      api={mockApi({
+        getUsage: vi.fn().mockResolvedValue({
+          ...usage,
+          budget_month: '2026-10',
+          provider_budgets: [{ key: 'openai', cap_microusd: 5000000, estimated_cost_microusd: 5300000 }],
+          caller_budgets: [
+            { key: 'console', cap_microusd: 2000000, estimated_cost_microusd: 0 },
+            { key: 'demo', cap_microusd: 3000000 },
+          ],
+        }),
+      })}
+    />,
+  );
+  const section = within(await screen.findByRole('region', { name: '本月 API 预算' }));
+  expect(section.getByText('2026-10 · UTC')).toBeInTheDocument();
+  const bar = section.getByRole('progressbar', { name: '供应商 OpenAI API' });
+  expect(bar).toHaveAttribute('aria-valuenow', '5000000');
+  expect(bar).toHaveAttribute('aria-valuetext', '5.30 / 5.00 美元');
+  expect(section.getByRole('progressbar', { name: '调用方 console' })).toHaveAttribute('aria-valuenow', '0');
+  expect(section.getByText('未提供 / 3.00')).toBeInTheDocument();
+  expect(section.queryByRole('progressbar', { name: '调用方 demo' })).toBeNull();
+});
+
 test('overview keeps known API and subscription subtotals visible with request-level missing coverage', async () => {
   const apiBucket = usage.buckets![0]!;
   const subscriptionBucket = usage.buckets![1]!;
