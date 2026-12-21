@@ -2,7 +2,7 @@
 # sign, pack and publish it as a GitHub Release `tasks-mac-v<version>` (never marked latest) and refresh the Sparkle
 # update feed on the fixed release `tasks-mac-appcast`, as the Recall extension publishes its zips (ci.yml).
 # A separate workflow because Bazel's Linux runners cannot run Xcode; the paths below are the inputs that
-# tasks/mac/scripts/generate.sh and build.sh read, and tasks/parity/check_features.py checks they stay complete.
+# tasks/mac/scripts/generate.sh and build.sh read. Only the Buf pin in the pnpm catalog affects generation.
 # The release signing identity and Sparkle key are used on main only; branch builds are signed ad hoc.
 name: Tasks Mac app
 
@@ -34,9 +34,36 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  inputs:
+    name: Check native build inputs
+    runs-on: ubuntu-24.04
+    outputs:
+      catalog_only: ${{ steps.filter.outputs.catalog_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        name: Exclude catalog-only updates that leave Buf unchanged
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$BEFORE"
+          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base="$(git merge-base HEAD origin/main)" || exit 0
+          fi
+          if [ -n "$base" ] &&
+             git diff --quiet "$base" HEAD -- . ':!pnpm-workspace.yaml' ':!pnpm-lock.yaml' &&
+             git diff --quiet -G'@bufbuild/buf' "$base" HEAD -- pnpm-workspace.yaml; then
+            echo "catalog_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build and test
-    runs-on: macos-latest
+    needs: inputs
+    if: needs.inputs.outputs.catalog_only != 'true'
+    runs-on: macos-26
     timeout-minutes: 40
     permissions:
       contents: read # checks out the commit; nothing here writes
