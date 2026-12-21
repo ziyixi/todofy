@@ -376,6 +376,117 @@ def _extract_row_kinds(
     return out
 
 
+def _observed_segments(s_row: int, e_row: int, avail_ns: np.ndarray, seq: np.ndarray) -> list[tuple[int, int]]:
+    # Build monotone sequence segments [seg_low, seg_high)
+    timed_rows = [r for r in range(s_row, e_row) if int(avail_ns[r]) != NAT]
+    if not timed_rows:
+        return []
+    timed_rows.sort(key=lambda r: (int(avail_ns[r]), int(seq[r])))
+    segments: list[tuple[int, int]] = []
+    max_seq = -1
+    for r in timed_rows:
+        if int(seq[r]) > max_seq:
+            max_seq = int(seq[r])
+            segments.append((r, int(avail_ns[r])))
+    return segments
+
+
+def _asset_associations(
+    segments: Sequence[tuple[int, int]],
+    uid: str,
+    *,
+    links_col: np.ndarray,
+    first_seen_col: np.ndarray,
+    selected_assets: set[str],
+    by_pair_clock: Mapping[tuple[str, str], int],
+) -> tuple[dict[str, int], list[tuple[int, int, int]]]:
+    # Earliest association clock per asset across the chain
+    first_assoc_by_asset: dict[str, int] = {}
+    seg_bounds: list[tuple[int, int, int]] = []
+    for seg_i, (r, low_ns) in enumerate(segments):
+        high_ns = segments[seg_i + 1][1] if seg_i + 1 < len(segments) else NEVER
+        if low_ns >= high_ns:
+            continue
+        seg_bounds.append((r, low_ns, high_ns))
+        raw_assets = links_col[r]
+        if not isinstance(raw_assets, (list, tuple, np.ndarray)):
+            continue
+        fs_map = _clocks.mapping(first_seen_col[r])
+        for raw_a in dict.fromkeys(str(x) for x in raw_assets if x is not None):
+            if raw_a not in selected_assets:
+                continue
+            pair_override = by_pair_clock.get((raw_a, uid))
+            if pair_override is not None:
+                assoc = pair_override
+            else:
+                fs_ts = _clocks.clock(fs_map.get(raw_a)) if fs_map else None
+                assoc = max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS) if fs_ts is not None else low_ns
+            prev = first_assoc_by_asset.get(raw_a)
+            first_assoc_by_asset[raw_a] = assoc if prev is None else min(prev, assoc)
+    return first_assoc_by_asset, seg_bounds
+
+
+def _observed_kind_spans(
+    seg_bounds: Sequence[tuple[int, int, int]],
+    uid: str,
+    *,
+    row_kinds: Sequence[tuple[str, ...]],
+    wanted_kinds: set[str],
+    links_col: np.ndarray,
+    first_seen_col: np.ndarray,
+    selected_assets: set[str],
+    by_pair_clock: Mapping[tuple[str, str], int],
+) -> dict[tuple[str, str], list[list[int]]]:
+    # Merge contiguous visibility spans per (asset, kind)
+    active_spans: dict[tuple[str, str], list[list[int]]] = {}
+    for r, low_ns, high_ns in seg_bounds:
+        kinds_here = [k for k in row_kinds[r] if k in wanted_kinds]
+        if not kinds_here:
+            continue
+        raw_assets = links_col[r]
+        if not isinstance(raw_assets, (list, tuple, np.ndarray)):
+            continue
+        fs_map = _clocks.mapping(first_seen_col[r])
+        for raw_a in dict.fromkeys(str(x) for x in raw_assets if x is not None):
+            if raw_a not in selected_assets:
+                continue
+            pair_override = by_pair_clock.get((raw_a, uid))
+            if pair_override is not None:
+                eff_low = max(low_ns, pair_override)
+            elif first_seen_col[r] is not None:
+                fs_ts = _clocks.clock(fs_map.get(raw_a))
+                if fs_ts is None:
+                    continue
+                eff_low = max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS)
+            else:
+                eff_low = low_ns
+            if eff_low >= high_ns:
+                continue
+            for k in kinds_here:
+                spans = active_spans.setdefault((raw_a, k), [])
+                if spans and spans[-1][1] == eff_low:
+                    spans[-1][1] = high_ns
+                elif spans and spans[-1][1] >= eff_low:
+                    spans[-1][1] = max(spans[-1][1], high_ns)
+                else:
+                    spans.append([eff_low, high_ns])
+    return active_spans
+
+
+def _observed_clocks(frame: pd.DataFrame, public_ns: np.ndarray, invalid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    captures: list[np.ndarray] = []
+    for cap_name in ("content_first_seen_at", "observation_recorded_at"):
+        if cap_name in frame.columns:
+            captures.append(_clocks.instants(object_cells(frame[cap_name])))
+    avail_ns = _clocks.available_at(public_ns, invalid, "observed_content", captures) if captures else public_ns.copy()
+    first_seen_col = (
+        object_cells(frame["asset_first_seen_at"])
+        if "asset_first_seen_at" in frame.columns
+        else np.full(len(frame), None, dtype=object)
+    )
+    return avail_ns, first_seen_col
+
+
 def _sec_event_intervals(
     observations: pd.DataFrame,
     selected_assets: set[str],
@@ -459,89 +570,31 @@ def _sec_event_intervals(
                 for k in kinds_here:
                     perm_lists.setdefault((raw_a, k), []).append(int(ev_clock))
     else:
-        captures: list[np.ndarray] = []
-        for cap_name in ("content_first_seen_at", "observation_recorded_at"):
-            if cap_name in frame.columns:
-                captures.append(_clocks.instants(object_cells(frame[cap_name])))
-        avail_ns = (
-            _clocks.available_at(public_ns, invalid, "observed_content", captures) if captures else public_ns.copy()
-        )
-        first_seen_col = (
-            object_cells(frame["asset_first_seen_at"])
-            if "asset_first_seen_at" in frame.columns
-            else np.full(len(frame), None, dtype=object)
-        )
+        avail_ns, first_seen_col = _observed_clocks(frame, public_ns, invalid)
         for ch_idx, s_row in enumerate(starts.tolist()):
             e_row = int(latest[ch_idx]) + 1
             uid = str(uid_arr[s_row])
-            # Build monotone sequence segments [seg_low, seg_high)
-            timed_rows = [r for r in range(s_row, e_row) if int(avail_ns[r]) != NAT]
-            if not timed_rows:
+            segments = _observed_segments(s_row, e_row, avail_ns, seq)
+            if not segments:
                 continue
-            timed_rows.sort(key=lambda r: (int(avail_ns[r]), int(seq[r])))
-            segments: list[tuple[int, int]] = []
-            max_seq = -1
-            for r in timed_rows:
-                if int(seq[r]) > max_seq:
-                    max_seq = int(seq[r])
-                    segments.append((r, int(avail_ns[r])))
-            # Earliest association clock per asset across the chain
-            first_assoc_by_asset: dict[str, int] = {}
-            seg_bounds: list[tuple[int, int, int]] = []
-            for seg_i, (r, low_ns) in enumerate(segments):
-                high_ns = segments[seg_i + 1][1] if seg_i + 1 < len(segments) else NEVER
-                if low_ns >= high_ns:
-                    continue
-                seg_bounds.append((r, low_ns, high_ns))
-                raw_assets = links_col[r]
-                if not isinstance(raw_assets, (list, tuple, np.ndarray)):
-                    continue
-                fs_map = _clocks.mapping(first_seen_col[r])
-                for raw_a in dict.fromkeys(str(x) for x in raw_assets if x is not None):
-                    if raw_a not in selected_assets:
-                        continue
-                    pair_override = by_pair_clock.get((raw_a, uid))
-                    if pair_override is not None:
-                        assoc = pair_override
-                    else:
-                        fs_ts = _clocks.clock(fs_map.get(raw_a)) if fs_map else None
-                        assoc = max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS) if fs_ts is not None else low_ns
-                    prev = first_assoc_by_asset.get(raw_a)
-                    first_assoc_by_asset[raw_a] = assoc if prev is None else min(prev, assoc)
-
-            # Merge contiguous visibility spans per (asset, kind)
-            active_spans: dict[tuple[str, str], list[list[int]]] = {}
-            for r, low_ns, high_ns in seg_bounds:
-                kinds_here = [k for k in row_kinds[r] if k in wanted_kinds]
-                if not kinds_here:
-                    continue
-                raw_assets = links_col[r]
-                if not isinstance(raw_assets, (list, tuple, np.ndarray)):
-                    continue
-                fs_map = _clocks.mapping(first_seen_col[r])
-                for raw_a in dict.fromkeys(str(x) for x in raw_assets if x is not None):
-                    if raw_a not in selected_assets:
-                        continue
-                    pair_override = by_pair_clock.get((raw_a, uid))
-                    if pair_override is not None:
-                        eff_low = max(low_ns, pair_override)
-                    elif first_seen_col[r] is not None:
-                        fs_ts = _clocks.clock(fs_map.get(raw_a))
-                        if fs_ts is None:
-                            continue
-                        eff_low = max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS)
-                    else:
-                        eff_low = low_ns
-                    if eff_low >= high_ns:
-                        continue
-                    for k in kinds_here:
-                        spans = active_spans.setdefault((raw_a, k), [])
-                        if spans and spans[-1][1] == eff_low:
-                            spans[-1][1] = high_ns
-                        elif spans and spans[-1][1] >= eff_low:
-                            spans[-1][1] = max(spans[-1][1], high_ns)
-                        else:
-                            spans.append([eff_low, high_ns])
+            first_assoc_by_asset, seg_bounds = _asset_associations(
+                segments,
+                uid,
+                links_col=links_col,
+                first_seen_col=first_seen_col,
+                selected_assets=selected_assets,
+                by_pair_clock=by_pair_clock,
+            )
+            active_spans = _observed_kind_spans(
+                seg_bounds,
+                uid,
+                row_kinds=row_kinds,
+                wanted_kinds=wanted_kinds,
+                links_col=links_col,
+                first_seen_col=first_seen_col,
+                selected_assets=selected_assets,
+                by_pair_clock=by_pair_clock,
+            )
 
             for (a_id, k_name), spans in active_spans.items():
                 ev_clock = first_assoc_by_asset[a_id]
@@ -1212,31 +1265,16 @@ def _calendar_next_ordinals_per_sample(
     return out
 
 
-def earnings_features(
+def _earnings_candidates(
     announcements: pd.DataFrame,
-    samples: pd.DataFrame,
+    selected_assets: list[str],
+    cal: _clocks.Calendar,
     *,
-    calendar: _clocks.Calendar | Sequence[Any],
-    adjusted: pd.DataFrame | None = None,
-    benchmark_id: str | None = None,
-    daily_returns: pd.DataFrame | None = None,
-    time_policy: str = "public_reconstructed",
-    calendar_rows: pd.DataFrame | None = None,
-    event_observations: pd.DataFrame | None = None,
-    earnings_observations: pd.DataFrame | None = None,
-    horizons: int | Iterable[int] = DEFAULT_HORIZONS,
-) -> pd.DataFrame:
-    """Point-in-time earnings timing, abnormal volume, EAR, and next-announcement features."""
-    _clocks.policy(time_policy)
-    cal = _ensure_calendar(calendar)
-    horizon_list, _ = _labels.horizons(horizons)
-
-    sig_pos, dec_ns, ref_ord = _sample_decisions_and_positions(samples, cal)
-    cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
-    n = len(samples)
-    assets_col = object_cells(samples["asset_id"].astype(str))
-    selected_assets = list(dict.fromkeys(assets_col.tolist()))
-
+    adjusted: pd.DataFrame | None,
+    benchmark_id: str | None,
+    daily_returns: pd.DataFrame | None,
+    time_policy: str,
+) -> dict[str, list[_CandRow]]:
     # Price matrix for EAR
     price_assets = [
         *selected_assets,
@@ -1375,6 +1413,70 @@ def earnings_features(
                         ear_val=ear_val,
                     )
                 )
+    return cands_by_asset
+
+
+def _earnings_windows(
+    cal: _clocks.Calendar,
+    horizon_list: Sequence[int],
+    sig_pos: np.ndarray,
+    *,
+    has_next: np.ndarray,
+    chosen_next_ord: np.ndarray,
+    ref_ord: np.ndarray,
+    cov_ok: np.ndarray,
+) -> dict[str, np.ndarray]:
+    cal_ordinals = np.fromiter((d.toordinal() for d in cal.days), dtype=np.int64, count=len(cal.days))
+    within_cols: dict[str, np.ndarray] = {}
+    for h in horizon_list:
+        exit_pos = sig_pos + h
+        # Inside frozen calendar use exact exit session ordinal; past calendar end approximate ~7/5 calendar days
+        in_cal = exit_pos < len(cal_ordinals)
+        clipped = np.minimum(exit_pos, len(cal_ordinals) - 1)
+        extra_sessions = np.maximum(0, exit_pos - (len(cal_ordinals) - 1))
+        extra_days = (extra_sessions * 7 + 4) // 5
+        horizon_end_ord = np.where(in_cal, cal_ordinals[clipped], cal_ordinals[-1] + extra_days)
+        within_cols[f"earn_next_within_{h}s"] = pd.arrays.BooleanArray(
+            has_next & (chosen_next_ord >= ref_ord) & (chosen_next_ord <= horizon_end_ord),
+            ~cov_ok,
+        )
+    return within_cols
+
+
+def earnings_features(
+    announcements: pd.DataFrame,
+    samples: pd.DataFrame,
+    *,
+    calendar: _clocks.Calendar | Sequence[Any],
+    adjusted: pd.DataFrame | None = None,
+    benchmark_id: str | None = None,
+    daily_returns: pd.DataFrame | None = None,
+    time_policy: str = "public_reconstructed",
+    calendar_rows: pd.DataFrame | None = None,
+    event_observations: pd.DataFrame | None = None,
+    earnings_observations: pd.DataFrame | None = None,
+    horizons: int | Iterable[int] = DEFAULT_HORIZONS,
+) -> pd.DataFrame:
+    """Point-in-time earnings timing, abnormal volume, EAR, and next-announcement features."""
+    _clocks.policy(time_policy)
+    cal = _ensure_calendar(calendar)
+    horizon_list, _ = _labels.horizons(horizons)
+
+    sig_pos, dec_ns, ref_ord = _sample_decisions_and_positions(samples, cal)
+    cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
+    n = len(samples)
+    assets_col = object_cells(samples["asset_id"].astype(str))
+    selected_assets = list(dict.fromkeys(assets_col.tolist()))
+
+    cands_by_asset = _earnings_candidates(
+        announcements,
+        selected_assets,
+        cal,
+        adjusted=adjusted,
+        benchmark_id=benchmark_id,
+        daily_returns=daily_returns,
+        time_policy=time_policy,
+    )
 
     days_since = np.full(n, np.nan, dtype=np.float64)
     sessions_since = np.full(n, np.nan, dtype=np.float64)
@@ -1455,20 +1557,9 @@ def earnings_features(
     next_basis[use_lag] = "prior_year_lag"
     next_overdue = has_next & (chosen_next_ord < ref_ord)
 
-    cal_ordinals = np.fromiter((d.toordinal() for d in cal.days), dtype=np.int64, count=len(cal.days))
-    within_cols: dict[str, np.ndarray] = {}
-    for h in horizon_list:
-        exit_pos = sig_pos + h
-        # Inside frozen calendar use exact exit session ordinal; past calendar end approximate ~7/5 calendar days
-        in_cal = exit_pos < len(cal_ordinals)
-        clipped = np.minimum(exit_pos, len(cal_ordinals) - 1)
-        extra_sessions = np.maximum(0, exit_pos - (len(cal_ordinals) - 1))
-        extra_days = (extra_sessions * 7 + 4) // 5
-        horizon_end_ord = np.where(in_cal, cal_ordinals[clipped], cal_ordinals[-1] + extra_days)
-        within_cols[f"earn_next_within_{h}s"] = pd.arrays.BooleanArray(
-            has_next & (chosen_next_ord >= ref_ord) & (chosen_next_ord <= horizon_end_ord),
-            ~cov_ok,
-        )
+    within_cols = _earnings_windows(
+        cal, horizon_list, sig_pos, has_next=has_next, chosen_next_ord=chosen_next_ord, ref_ord=ref_ord, cov_ok=cov_ok
+    )
 
     out = pd.DataFrame(
         {

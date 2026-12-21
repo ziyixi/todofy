@@ -264,25 +264,11 @@ def _normalize_unit(concept: Concept, unit_raw: Any, currency_raw: Any) -> tuple
     return None
 
 
-def normalize_facts(
+def _fact_clock_inputs(
     facts: pd.DataFrame,
-    *,
     time_policy: str,
-    source_timezones: Mapping[str, str] | None = None,
-    concepts: Collection[str] | None = None,
-) -> tuple[list[FactVersion], dict[str, int]]:
-    """Normalize raw ``fundamentals`` rows into clock-filtered ``FactVersion`` items."""
-    clocks.policy(time_policy)
-    stats = {
-        "dropped_unknown_clock_versions": 0,
-        "dropped_invalid_clock_versions": 0,
-        "dropped_unmapped_tags": 0,
-        "dropped_unit_mismatch": 0,
-    }
-    if facts is None or facts.empty:
-        return [], stats
-
-    allowed_concepts = None if concepts is None else set(concepts)
+    source_timezones: Mapping[str, str] | None,
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
     work = facts
     if "source" not in work.columns:
         work = work.assign(source="sec")
@@ -304,6 +290,97 @@ def normalize_facts(
         declared_invalid_arr,
         time_policy,
         (observed_ns_arr,),
+    )
+    return work, public_ns_arr, declared_invalid_arr, available_ns_arr
+
+
+def _fact_decimal(raw_val: Any, retracted: bool) -> tuple[Decimal | None, str | None]:
+    dec_val: Decimal | None = None
+    raw_str: str | None = None
+    if not retracted:
+        if isinstance(raw_val, str):
+            raw_str = raw_val
+            try:
+                parsed = Decimal(raw_val)
+                if parsed.is_finite():
+                    dec_val = parsed
+            except (InvalidOperation, ValueError):
+                dec_val = None
+        elif isinstance(raw_val, (int, np.integer)) and not isinstance(raw_val, bool):
+            raw_str = str(int(raw_val))
+            dec_val = Decimal(int(raw_val))
+    return dec_val, raw_str
+
+
+def _fact_dates(
+    concept: Concept,
+    p_end: date | None,
+    filed: Any,
+    public_date: Any,
+    *,
+    pub_ns: int,
+    retracted: bool,
+) -> tuple[date | None, date, date] | None:
+    filed_d = _parse_iso_date(filed) or _parse_iso_date(public_date)
+    if filed_d is None and pub_ns != clocks.NAT:
+        filed_d = pd.Timestamp(pub_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
+    if not retracted and p_end is not None and filed_d is not None:
+        max_future = 100 if concept.name == "dps_declared" else 7
+        if (p_end - filed_d).days > max_future:
+            return None
+    effective_end = p_end if p_end is not None else date(1970, 1, 1)
+    if concept.name != "shares_outstanding_cover" and concept.unit_kind in {
+        "shares",
+        "per_share",
+    }:
+        ref_date = filed_d if filed_d is not None else effective_end
+    else:
+        ref_date = effective_end
+    return filed_d, effective_end, ref_date
+
+
+def _ordered_fact_versions(chains: Mapping[tuple[str, str], list[FactVersion]], time_policy: str) -> list[FactVersion]:
+    normalized: list[FactVersion] = []
+    for versions in chains.values():
+        versions.sort(key=lambda v: v.observation_sequence)
+        if len({v.observation_sequence for v in versions}) != len(versions):
+            raise ValueError("Duplicate observation_sequence for one fact")
+        if time_policy == "public_reconstructed":
+            seen_public: set[int] = set()
+            for v in versions:
+                if v.public_ns == clocks.NAT:
+                    continue
+                if v.public_ns not in seen_public:
+                    seen_public.add(v.public_ns)
+                    normalized.append(v)
+        else:
+            normalized.extend(versions)
+
+    normalized.sort(key=lambda v: (v.cik, v.available_ns, v.observation_sequence))
+    return normalized
+
+
+def normalize_facts(
+    facts: pd.DataFrame,
+    *,
+    time_policy: str,
+    source_timezones: Mapping[str, str] | None = None,
+    concepts: Collection[str] | None = None,
+) -> tuple[list[FactVersion], dict[str, int]]:
+    """Normalize raw ``fundamentals`` rows into clock-filtered ``FactVersion`` items."""
+    clocks.policy(time_policy)
+    stats = {
+        "dropped_unknown_clock_versions": 0,
+        "dropped_invalid_clock_versions": 0,
+        "dropped_unmapped_tags": 0,
+        "dropped_unit_mismatch": 0,
+    }
+    if facts is None or facts.empty:
+        return [], stats
+
+    allowed_concepts = None if concepts is None else set(concepts)
+    work, public_ns_arr, declared_invalid_arr, available_ns_arr = _fact_clock_inputs(
+        facts, time_policy, source_timezones
     )
 
     n_rows = len(work)
@@ -372,34 +449,17 @@ def normalize_facts(
             stats["dropped_unknown_clock_versions"] += 1
             continue
 
-        raw_val = values[idx]
-        dec_val: Decimal | None = None
-        raw_str: str | None = None
-        if not retracted:
-            if isinstance(raw_val, str):
-                raw_str = raw_val
-                try:
-                    parsed = Decimal(raw_val)
-                    if parsed.is_finite():
-                        dec_val = parsed
-                except (InvalidOperation, ValueError):
-                    dec_val = None
-            elif isinstance(raw_val, (int, np.integer)) and not isinstance(raw_val, bool):
-                raw_str = str(int(raw_val))
-                dec_val = Decimal(int(raw_val))
+        dec_val, raw_str = _fact_decimal(values[idx], retracted)
 
         form_raw = forms[idx].strip() if isinstance(forms[idx], str) else ""
         form_base = form_raw.removesuffix("/A")
         p_kind_hint = p_kinds[idx].strip() if isinstance(p_kinds[idx], str) else ""
         accession_s = accessions[idx].strip() if isinstance(accessions[idx], str) else ""
 
-        filed_d = _parse_iso_date(fileds[idx]) or _parse_iso_date(pub_dates[idx])
-        if filed_d is None and pub_ns != clocks.NAT:
-            filed_d = pd.Timestamp(pub_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
-        if not retracted and p_end is not None and filed_d is not None:
-            max_future = 100 if concept.name == "dps_declared" else 7
-            if (p_end - filed_d).days > max_future:
-                continue
+        dates = _fact_dates(concept, p_end, fileds[idx], pub_dates[idx], pub_ns=pub_ns, retracted=retracted)
+        if dates is None:
+            continue
+        filed_d, effective_end, ref_date = dates
         if (
             not retracted
             and concept.name in {"dividends_paid", "repurchases", "capex"}
@@ -408,14 +468,6 @@ def normalize_facts(
         ):
             dec_val = abs(dec_val)
             raw_str = _format_decimal(dec_val)
-        effective_end = p_end if p_end is not None else date(1970, 1, 1)
-        if concept.name != "shares_outstanding_cover" and concept.unit_kind in {
-            "shares",
-            "per_share",
-        }:
-            ref_date = filed_d if filed_d is not None else effective_end
-        else:
-            ref_date = effective_end
 
         order_key = pub_ns if pub_ns != clocks.NAT else avail_ns
         version = FactVersion(
@@ -444,24 +496,7 @@ def normalize_facts(
         )
         chains.setdefault((cik, fact_id), []).append(version)
 
-    normalized: list[FactVersion] = []
-    for versions in chains.values():
-        versions.sort(key=lambda v: v.observation_sequence)
-        if len({v.observation_sequence for v in versions}) != len(versions):
-            raise ValueError("Duplicate observation_sequence for one fact")
-        if time_policy == "public_reconstructed":
-            seen_public: set[int] = set()
-            for v in versions:
-                if v.public_ns == clocks.NAT:
-                    continue
-                if v.public_ns not in seen_public:
-                    seen_public.add(v.public_ns)
-                    normalized.append(v)
-        else:
-            normalized.extend(versions)
-
-    normalized.sort(key=lambda v: (v.cik, v.available_ns, v.observation_sequence))
-    return normalized, stats
+    return _ordered_fact_versions(chains, time_policy), stats
 
 
 @dataclass(frozen=True)
@@ -598,107 +633,57 @@ def _rescale_period_value(pv: PeriodValue, mult: Decimal, suffix: str) -> Period
     )
 
 
-def _sanitize_unit_scales(
+def _nearest_share_reference(
+    pv: PeriodValue,
+    refs_by_ord: Mapping[int, list[tuple[int, float, date]]],
+    sorted_ref_ords: Sequence[int],
+    ref_seq: int,
+    split_factor_fn: Callable[[date | None, date | None], float] | None,
+) -> float | None:
+    """Search outward by date, breaking equal-distance ties by the original observation order."""
+    n_ref_ords = len(sorted_ref_ords)
+    ref_val: float | None = None
+    if n_ref_ords:
+        pe_ord = pv.period_end.toordinal()
+        best_dist = 401
+        best_seq = ref_seq + 1
+        pos = bisect_left(sorted_ref_ords, pe_ord)
+        left = pos - 1
+        right = pos
+        while left >= 0 or right < n_ref_ords:
+            dl = pe_ord - sorted_ref_ords[left] if left >= 0 else 9999
+            dr = sorted_ref_ords[right] - pe_ord if right < n_ref_ords else 9999
+            d_min = min(dl, dr)
+            if d_min > 400 or d_min > best_dist:
+                break
+            check_ords: list[int] = []
+            if dl == d_min:
+                check_ords.append(sorted_ref_ords[left])
+                left -= 1
+            if dr == d_min:
+                check_ords.append(sorted_ref_ords[right])
+                right += 1
+            for r_ord in check_ords:
+                for r_seq, r_flt, r_ref in refs_by_ord[r_ord]:
+                    if d_min == best_dist and r_seq >= best_seq:
+                        continue
+                    f = split_factor_fn(r_ref, pv.reference_date) if split_factor_fn is not None else 1.0
+                    if f <= 0 or not math.isfinite(f):
+                        f = 1.0
+                    cand = r_flt * f
+                    if cand >= 100_000.0:
+                        best_dist = d_min
+                        best_seq = r_seq
+                        ref_val = cand
+                        if split_factor_fn is None:
+                            break
+    return ref_val
+
+
+def _rescale_eps(
     concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]],
     split_factor_fn: Callable[[date | None, date | None], float] | None = None,
 ) -> None:
-    """Correct 1e3 / 1e6 filer unit errors on shares and EPS values."""
-    share_concepts = (
-        "shares_outstanding_cover",
-        "shares_outstanding_bs",
-        "shares_weighted_diluted",
-        "shares_weighted_basic",
-    )
-    refs_by_ord: dict[int, list[tuple[int, float, date]]] = {}
-    ref_seq = 0
-    for c_name in share_concepts:
-        for pv in concept_periods.get(c_name, {}).values():
-            if pv.usable and pv.decimal_value is not None and pv.decimal_value >= Decimal(100000):
-                refs_by_ord.setdefault(pv.period_end.toordinal(), []).append(
-                    (ref_seq, float(pv.decimal_value), pv.reference_date)
-                )
-                ref_seq += 1
-    sorted_ref_ords = sorted(refs_by_ord)
-    n_ref_ords = len(sorted_ref_ords)
-
-    for c_name in share_concepts:
-        p_map = concept_periods.get(c_name)
-        if not p_map:
-            continue
-        for key, pv in list(p_map.items()):
-            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value > 0):
-                continue
-            ref_val: float | None = None
-            if n_ref_ords:
-                pe_ord = pv.period_end.toordinal()
-                best_dist = 401
-                best_seq = ref_seq + 1
-                pos = bisect_left(sorted_ref_ords, pe_ord)
-                left = pos - 1
-                right = pos
-                while left >= 0 or right < n_ref_ords:
-                    dl = pe_ord - sorted_ref_ords[left] if left >= 0 else 9999
-                    dr = sorted_ref_ords[right] - pe_ord if right < n_ref_ords else 9999
-                    d_min = min(dl, dr)
-                    if d_min > 400 or d_min > best_dist:
-                        break
-                    check_ords: list[int] = []
-                    if dl == d_min:
-                        check_ords.append(sorted_ref_ords[left])
-                        left -= 1
-                    if dr == d_min:
-                        check_ords.append(sorted_ref_ords[right])
-                        right += 1
-                    for r_ord in check_ords:
-                        for r_seq, r_flt, r_ref in refs_by_ord[r_ord]:
-                            if d_min == best_dist and r_seq >= best_seq:
-                                continue
-                            f = split_factor_fn(r_ref, pv.reference_date) if split_factor_fn is not None else 1.0
-                            if f <= 0 or not math.isfinite(f):
-                                f = 1.0
-                            cand = r_flt * f
-                            if cand >= 100_000.0:
-                                best_dist = d_min
-                                best_seq = r_seq
-                                ref_val = cand
-                                if split_factor_fn is None:
-                                    break
-            val_f = float(pv.decimal_value)
-            if ref_val is None and 0.0 < val_f < 50_000.0:
-                ni_pv = concept_periods.get("net_income", {}).get(key)
-                eps_pv = concept_periods.get("eps_diluted", {}).get(key) or concept_periods.get("eps_basic", {}).get(
-                    key
-                )
-                if (
-                    ni_pv is not None
-                    and eps_pv is not None
-                    and ni_pv.usable
-                    and eps_pv.usable
-                    and ni_pv.decimal_value
-                    and eps_pv.decimal_value
-                ):
-                    ref_val = abs(float(ni_pv.decimal_value) / float(eps_pv.decimal_value))
-            if ref_val is None or ref_val <= 0.0 or val_f <= 0.0:
-                continue
-            ratio = ref_val / val_f
-            if 500.0 <= ratio <= 2000.0:
-                p_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
-            elif 500_000.0 <= ratio <= 2_000_000.0:
-                p_map[key] = _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
-
-    # Rescale shares_outstanding composite too if cover/bs changed
-    cov_map = concept_periods.get("shares_outstanding_cover", {})
-    bs_map = concept_periods.get("shares_outstanding_bs", {})
-    so_map = concept_periods.get("shares_outstanding")
-    if so_map is not None:
-        for key in list(so_map):
-            cov = cov_map.get(key)
-            bs = bs_map.get(key)
-            if cov is not None:
-                so_map[key] = _relabel_period(cov, "cover")
-            elif bs is not None:
-                so_map[key] = _relabel_period(bs, "balance_sheet")
-
     # Rescale EPS when eps * shares / net_income is off by ~1e3 or ~1e6
     ni_map = concept_periods.get("net_income", {})
     for eps_name, sh_pref in (
@@ -735,6 +720,75 @@ def _sanitize_unit_scales(
                 eps_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
             elif 5e-7 <= ratio <= 2e-6:
                 eps_map[key] = _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
+
+
+def _sanitize_unit_scales(
+    concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]],
+    split_factor_fn: Callable[[date | None, date | None], float] | None = None,
+) -> None:
+    """Correct 1e3 / 1e6 filer unit errors on shares and EPS values."""
+    share_concepts = (
+        "shares_outstanding_cover",
+        "shares_outstanding_bs",
+        "shares_weighted_diluted",
+        "shares_weighted_basic",
+    )
+    refs_by_ord: dict[int, list[tuple[int, float, date]]] = {}
+    ref_seq = 0
+    for c_name in share_concepts:
+        for pv in concept_periods.get(c_name, {}).values():
+            if pv.usable and pv.decimal_value is not None and pv.decimal_value >= Decimal(100000):
+                refs_by_ord.setdefault(pv.period_end.toordinal(), []).append(
+                    (ref_seq, float(pv.decimal_value), pv.reference_date)
+                )
+                ref_seq += 1
+    sorted_ref_ords = sorted(refs_by_ord)
+
+    for c_name in share_concepts:
+        p_map = concept_periods.get(c_name)
+        if not p_map:
+            continue
+        for key, pv in list(p_map.items()):
+            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value > 0):
+                continue
+            ref_val = _nearest_share_reference(pv, refs_by_ord, sorted_ref_ords, ref_seq, split_factor_fn)
+            val_f = float(pv.decimal_value)
+            if ref_val is None and 0.0 < val_f < 50_000.0:
+                ni_pv = concept_periods.get("net_income", {}).get(key)
+                eps_pv = concept_periods.get("eps_diluted", {}).get(key) or concept_periods.get("eps_basic", {}).get(
+                    key
+                )
+                if (
+                    ni_pv is not None
+                    and eps_pv is not None
+                    and ni_pv.usable
+                    and eps_pv.usable
+                    and ni_pv.decimal_value
+                    and eps_pv.decimal_value
+                ):
+                    ref_val = abs(float(ni_pv.decimal_value) / float(eps_pv.decimal_value))
+            if ref_val is None or ref_val <= 0.0 or val_f <= 0.0:
+                continue
+            ratio = ref_val / val_f
+            if 500.0 <= ratio <= 2000.0:
+                p_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
+            elif 500_000.0 <= ratio <= 2_000_000.0:
+                p_map[key] = _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
+
+    # Rescale shares_outstanding composite too if cover/bs changed
+    cov_map = concept_periods.get("shares_outstanding_cover", {})
+    bs_map = concept_periods.get("shares_outstanding_bs", {})
+    so_map = concept_periods.get("shares_outstanding")
+    if so_map is not None:
+        for key in list(so_map):
+            cov = cov_map.get(key)
+            bs = bs_map.get(key)
+            if cov is not None:
+                so_map[key] = _relabel_period(cov, "cover")
+            elif bs is not None:
+                so_map[key] = _relabel_period(bs, "balance_sheet")
+
+    _rescale_eps(concept_periods, split_factor_fn)
 
 
 def _scale_decimal_to_ref(
@@ -774,6 +828,61 @@ def _split_ratio_between(
         if d_to < ex_d <= d_from:
             prod *= ratio
     return 1.0 / prod if prod > 0.0 else 1.0
+
+
+def _splits_from_actions(ca_df: pd.DataFrame, aids: list[str]) -> dict[str, list[tuple[date, float]]]:
+    from .valuation import _is_share_changing_split
+
+    out: dict[str, list[tuple[date, float]]] = {}
+    work = ca_df
+    id_col = "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
+    if id_col is not None and "observation_sequence" in work.columns:
+        role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
+        work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
+    if "is_retracted" in work.columns:
+        work = work[~work["is_retracted"].fillna(False).astype(bool)]
+    if "status" in work.columns:
+        work = work[work["status"].astype(str) != "withdrawn"]
+    date_col = next(
+        (c for c in ("effect_date", "ex_date", "date") if c in work.columns),
+        None,
+    )
+    ratio_col = next(
+        (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
+        None,
+    )
+    if date_col is not None and ratio_col is not None:
+        aids_filter = set(aids) if aids else None
+        for rec in work.to_dict("records"):
+            aid = str(rec.get("asset_id") or "")
+            if not aid or (aids_filter is not None and aid not in aids_filter):
+                continue
+            if str(rec.get("role") or "subject") != "subject":
+                continue
+            kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
+            if kind and kind not in {
+                "split",
+                "forward_split",
+                "reverse_split",
+                "stock_dividend",
+            }:
+                continue
+            r_raw = pd.to_numeric(rec.get(ratio_col), errors="coerce")
+            r = float(r_raw) if pd.notna(r_raw) and math.isfinite(float(r_raw)) else 0.0
+            if r <= 0.0 or r == 1.0:
+                continue
+            old_raw = pd.to_numeric(rec.get("old_rate"), errors="coerce")
+            new_raw = pd.to_numeric(rec.get("new_rate"), errors="coerce")
+            old_r = float(old_raw) if pd.notna(old_raw) else None
+            new_r = float(new_raw) if pd.notna(new_raw) else None
+            if not _is_share_changing_split(kind, r, old_r, new_r):
+                continue
+            ex_d = _parse_iso_date(rec.get(date_col))
+            if ex_d is not None:
+                out.setdefault(aid, []).append((ex_d, r))
+    for evs in out.values():
+        evs.sort(key=lambda item: item[0])
+    return out
 
 
 def _extract_split_events(
@@ -820,57 +929,7 @@ def _extract_split_events(
 
     out: dict[str, list[tuple[date, float]]] = {}
     if has_ca and not ca_df.empty and "asset_id" in ca_df.columns:
-        work = ca_df
-        id_col = (
-            "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
-        )
-        if id_col is not None and "observation_sequence" in work.columns:
-            role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
-            work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
-        if "is_retracted" in work.columns:
-            work = work[~work["is_retracted"].fillna(False).astype(bool)]
-        if "status" in work.columns:
-            work = work[work["status"].astype(str) != "withdrawn"]
-        date_col = next(
-            (c for c in ("effect_date", "ex_date", "date") if c in work.columns),
-            None,
-        )
-        ratio_col = next(
-            (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
-            None,
-        )
-        if date_col is not None and ratio_col is not None:
-            aids_filter = set(aids) if aids else None
-            for rec in work.to_dict("records"):
-                aid = str(rec.get("asset_id") or "")
-                if not aid or (aids_filter is not None and aid not in aids_filter):
-                    continue
-                if str(rec.get("role") or "subject") != "subject":
-                    continue
-                kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
-                if kind and kind not in {
-                    "split",
-                    "forward_split",
-                    "reverse_split",
-                    "stock_dividend",
-                }:
-                    continue
-                r_raw = pd.to_numeric(rec.get(ratio_col), errors="coerce")
-                r = float(r_raw) if pd.notna(r_raw) and math.isfinite(float(r_raw)) else 0.0
-                if r <= 0.0 or r == 1.0:
-                    continue
-                old_raw = pd.to_numeric(rec.get("old_rate"), errors="coerce")
-                new_raw = pd.to_numeric(rec.get("new_rate"), errors="coerce")
-                old_r = float(old_raw) if pd.notna(old_raw) else None
-                new_r = float(new_raw) if pd.notna(new_raw) else None
-                if not _is_share_changing_split(kind, r, old_r, new_r):
-                    continue
-                ex_d = _parse_iso_date(rec.get(date_col))
-                if ex_d is not None:
-                    out.setdefault(aid, []).append((ex_d, r))
-        for evs in out.values():
-            evs.sort(key=lambda item: item[0])
-        return out
+        return _splits_from_actions(ca_df, aids)
 
     if has_dr and not dr_df.empty and {"asset_id", "date", "split_index"}.issubset(dr_df.columns):
         work = dr_df
@@ -945,6 +1004,321 @@ def _cik_split_events(
         return {}
     asset_splits = _extract_split_events(version_or_material, list(dict.fromkeys(asset_of_cik.values())))
     return {cik: asset_splits[aid] for cik, aid in asset_of_cik.items() if aid in asset_splits}
+
+
+def _net_income_for_period(
+    get: Callable[[str], PeriodValue | None], start: date | None, end: date, has_nci: bool
+) -> PeriodValue | None:
+    par = get("net_income_parent")
+    if par is not None:
+        return _relabel_period(par, "parent")
+    tot = get("net_income_total")
+    nci = get("net_income_nci")
+    if tot is not None and nci is not None:
+        return _combine_period_add(tot, nci, -1, "total_minus_nci", start=start, end=end)
+    if tot is not None and not has_nci:
+        return _relabel_period(tot, "total_no_nci")
+    com = get("net_income_common")
+    if com is not None:
+        return _relabel_period(com, "common_approx", force_approximate=True)
+    if tot is not None:
+        return _relabel_period(tot, "total_approx", force_approximate=True)
+    return None
+
+
+def _equity_for_period(
+    get: Callable[[str], PeriodValue | None], start: date | None, end: date, has_nci: bool
+) -> PeriodValue | None:
+    par = get("equity_parent")
+    if par is not None:
+        return _relabel_period(par, "parent")
+    tot = get("equity_total")
+    mi = get("minority_interest")
+    if tot is not None and mi is not None:
+        return _combine_period_add(tot, mi, -1, "total_minus_nci", start=start, end=end)
+    if tot is not None and not has_nci:
+        return _relabel_period(tot, "total_no_nci")
+    if tot is not None:
+        return _relabel_period(tot, "total_approx", force_approximate=True)
+    return None
+
+
+def _total_debt_for_period(
+    get: Callable[[str], PeriodValue | None], start: date | None, end: date
+) -> PeriodValue | None:
+    dc = get("debt_current")
+    ltd_nc = get("long_term_debt_noncurrent")
+    ltd = get("long_term_debt")
+    stb = get("short_term_borrowings")
+    ltd_c = get("long_term_debt_current")
+    if dc is not None and ltd_nc is not None:
+        return _combine_period_add(dc, ltd_nc, 1, "dc_ltdnc", start=start, end=end)
+    if ltd is not None and stb is not None:
+        return _combine_period_add(ltd, stb, 1, "ltd_stb", start=start, end=end)
+    if ltd_c is not None and ltd_nc is not None:
+        pair = _combine_period_add(ltd_c, ltd_nc, 1, "ltdc_ltdnc", start=start, end=end)
+        if pair is not None and stb is not None and pair.usable:
+            return _combine_period_add(pair, stb, 1, "ltdc_ltdnc", start=start, end=end)
+        return pair
+    if ltd is not None and dc is None and (ltd_c is None or ltd_nc is None):
+        return _relabel_period(ltd, "ltd_stb")
+    if ltd_nc is not None and dc is None and ltd_c is None:
+        if stb is not None:
+            return _combine_period_add(ltd_nc, stb, 1, "dc_ltdnc", start=start, end=end)
+        return _relabel_period(ltd_nc, "dc_ltdnc")
+    if dc is not None and ltd_nc is None and ltd is None and ltd_c is None:
+        return _relabel_period(dc, "dc_ltdnc")
+    return None
+
+
+def _fiscal_year_starts(
+    fy_periods: set[tuple[date, date]], ytd_starts: set[date], q3m_periods: Sequence[tuple[date, date]]
+) -> list[date]:
+    # Candidate FY starts: (start, priority) where 0=FY, 1=YTD 6M/9M, 2=prior FY end + 1d
+    raw_starts: list[tuple[date, int]] = []
+    for s, e in fy_periods:
+        raw_starts.append((s, 0))
+        raw_starts.append((e + timedelta(days=1), 2))
+    for s in ytd_starts:
+        raw_starts.append((s, 1))
+
+    raw_starts.sort(key=lambda item: (item[0], item[1]))
+    clusters: list[list[tuple[date, int]]] = []
+    for s, prio in raw_starts:
+        if clusters and (s - clusters[-1][0][0]).days <= 3:
+            clusters[-1].append((s, prio))
+        else:
+            clusters.append([(s, prio)])
+
+    fy_starts = [min(cluster, key=lambda item: (item[1], item[0]))[0] for cluster in clusters]
+
+    # Add standalone 3M starts only if not covered by an existing fiscal year window.
+    # When an earlier comparative 3M period precedes an established FY start, infer
+    # the prior fiscal year start by stepping back whole years first.
+    for qs, qe in q3m_periods:
+        if any(-3 <= (qs - s).days <= 349 for s in fy_starts):
+            continue
+        inferred: date | None = None
+        for anchor in fy_starts:
+            if anchor <= qs:
+                continue
+            cand = anchor
+            while (cand - qs).days > 3:
+                cand = _prev_year_date(cand)
+            if -3 <= (qs - cand).days <= 349 and qe < anchor:
+                inferred = cand
+                break
+        fy_starts.append(inferred if inferred is not None else qs)
+        fy_starts.sort()
+    return fy_starts
+
+
+def _calendar_slots(
+    fy_starts: Sequence[date],
+    duration_periods: set[tuple[date, date]],
+    fy_periods: set[tuple[date, date]],
+    q3m_periods: Sequence[tuple[date, date]],
+    interim_lengths: Mapping[date, set[int]],
+) -> list[_FiscalYearSlots]:
+    ordered_periods = sorted(duration_periods)
+    start_days = [start.toordinal() for start, _ in ordered_periods]
+    slots_list: list[_FiscalYearSlots] = []
+    for idx, s in enumerate(fy_starts):
+        next_s = fy_starts[idx + 1] if idx + 1 < len(fy_starts) else None
+        e1 = e2 = e3 = e4 = None
+        start_day = s.toordinal()
+        first = bisect_left(start_days, start_day - 3)
+        last = bisect_right(start_days, start_day + 3)
+        for ps, pe in ordered_periods[first:last]:
+            days = _inclusive_days(ps, pe)
+            if 77 <= days <= 105:
+                e1 = pe if e1 is None or pe > e1 else e1
+            elif 168 <= days <= 196:
+                e2 = pe if e2 is None or pe > e2 else e2
+            elif 259 <= days <= 287:
+                e3 = pe if e3 is None or pe > e3 else e3
+            elif 350 <= days <= 380 and (ps, pe) in fy_periods:
+                e4 = pe if e4 is None or pe > e4 else e4
+
+        for qs, qe in q3m_periods:
+            if None not in (e1, e2, e3, e4) or (next_s is not None and qs >= next_s):
+                break
+            if next_s is not None and qe >= next_s:
+                continue
+            offset = (qs - s).days
+            if e1 is None and -3 <= offset <= 15:
+                e1 = qe
+            elif e2 is None and (
+                (e1 is not None and abs((qs - (e1 + timedelta(days=1))).days) <= 3) or (74 <= offset <= 108)
+            ):
+                e2 = qe
+            elif e3 is None and (
+                (e2 is not None and abs((qs - (e2 + timedelta(days=1))).days) <= 3) or (165 <= offset <= 199)
+            ):
+                e3 = qe
+            elif e4 is None and (
+                (e3 is not None and abs((qs - (e3 + timedelta(days=1))).days) <= 3) or (256 <= offset <= 290)
+            ):
+                e4 = qe
+
+        # Require all three same-start interims and preserve conflicting fiscal slots.
+        twelve_week_interims = (
+            (e3 is None or _inclusive_days(s, e3) == 252)
+            and {84, 168, 252}.issubset(interim_lengths.get(s, ()))
+            and (e4 is None or _inclusive_days(s, e4) in {364, 371})
+        )
+        slots_list.append(_FiscalYearSlots(s, e1, e2, e3, e4, twelve_week_interims))
+    return slots_list
+
+
+def _pick_direct_3m(
+    start_days: Sequence[int],
+    dur_entries: Sequence[tuple[int, date, int, PeriodValue]],
+    expected_start: date | None,
+    fy_start: date,
+    slot_range: tuple[int, int],
+    *,
+    expected_end: date | None,
+    upper_end: date | None,
+) -> PeriodValue | None:
+    fy_day = fy_start.toordinal()
+    slot_first, slot_last = fy_day + slot_range[0], fy_day + slot_range[1]
+    first, last = slot_first, slot_last
+    expected_day = expected_start.toordinal() if expected_start else None
+    if expected_day is not None:
+        margin = 5 if expected_end is not None else 3
+        first = min(first, expected_day - margin)
+        last = max(last, expected_day + margin)
+
+    lo = bisect_left(start_days, first)
+    hi = bisect_right(start_days, last)
+    best: tuple[date, int] | None = None
+    match: PeriodValue | None = None
+    for ps, pe, days, pv in dur_entries[lo:hi]:
+        if not (77 <= days <= 105):
+            continue
+        if upper_end is not None and pe >= upper_end:
+            continue
+        start_matches = expected_day is not None and (
+            abs(ps - expected_day) <= 3
+            or (abs(ps - expected_day) <= 5 and expected_end is not None and abs((pe - expected_end).days) <= 3)
+        )
+        if slot_first <= ps <= slot_last or start_matches:
+            key = (pe, ps)
+            if best is None or key > best:
+                best, match = key, pv
+    return match
+
+
+def _pick_ytd(
+    start_days: Sequence[int],
+    dur_entries: Sequence[tuple[int, date, int, PeriodValue]],
+    fy_start: date,
+    min_days: int,
+    max_days: int,
+    *,
+    fy_periods: set[tuple[date, date]] | None = None,
+) -> PeriodValue | None:
+    fy_day = fy_start.toordinal()
+    lo = bisect_left(start_days, fy_day - 3)
+    hi = bisect_right(start_days, fy_day + 3)
+    best: tuple[date, int] | None = None
+    match: PeriodValue | None = None
+    for ps, pe, days, pv in dur_entries[lo:hi]:
+        if not (min_days <= days <= max_days):
+            continue
+        if fy_periods is not None and (date.fromordinal(ps), pe) not in fy_periods:
+            continue
+        key = (pe, ps)
+        if best is None or key > best:
+            best, match = key, pv
+    return match
+
+
+def _ttm_bridge(
+    e: date,
+    current_periods: Sequence[PeriodValue],
+    annual_ends: Sequence[int],
+    fy_by_end: Mapping[date, PeriodValue],
+    periods_by_start: Mapping[int, list[tuple[int, int, PeriodValue]]],
+) -> PeriodValue | None:
+    for ytd_cur in current_periods:
+        assert ytd_cur.period_start is not None
+        s_cur = ytd_cur.period_start
+        len_cur = _inclusive_days(s_cur, e)
+        expected_annual_end = s_cur.toordinal() - 1
+        annual_first = bisect_left(annual_ends, expected_annual_end - 5)
+        annual_last = bisect_right(annual_ends, expected_annual_end + 5)
+        fy_prev = None
+        for end in reversed(annual_ends[annual_first:annual_last]):
+            annual = fy_by_end[date.fromordinal(end)]
+            if annual.usable and annual.period_start is not None and annual.currency == ytd_cur.currency:
+                fy_prev = annual
+                break
+        if fy_prev is None:
+            continue
+        assert fy_prev.period_start is not None
+        prior_start = fy_prev.period_start.toordinal()
+        expected_prior_end = _prev_year_date(e)
+        matches = []
+        for start in range(prior_start - 3, prior_start + 4):
+            for order, days, period in periods_by_start.get(start, ()):
+                distance = abs((period.period_end - expected_prior_end).days)
+                if period.currency == ytd_cur.currency and distance <= 7 and abs(days - len_cur) <= 7:
+                    matches.append((distance, order, period))
+        if not matches:
+            continue
+        # Equal-distance periods keep the order of the original period map.
+        ytd_prev = min(matches)[2]
+        ttm_start = ytd_prev.period_end + timedelta(days=1)
+        if not (350 <= _inclusive_days(ttm_start, e) <= 380):
+            continue
+        assert (
+            fy_prev.decimal_value is not None
+            and ytd_cur.decimal_value is not None
+            and ytd_prev.decimal_value is not None
+        )
+        val = fy_prev.decimal_value + ytd_cur.decimal_value - ytd_prev.decimal_value
+        st = "approximate" if "approximate" in {fy_prev.status, ytd_cur.status, ytd_prev.status} else "ok"
+        return PeriodValue(
+            status=st,
+            decimal_value=val,
+            raw_value=_format_decimal(val),
+            available_ns=max(
+                fy_prev.available_ns,
+                ytd_cur.available_ns,
+                ytd_prev.available_ns,
+            ),
+            period_start=ttm_start,
+            period_end=e,
+            basis="ytd_bridge",
+            accessions=_join_accessions(
+                fy_prev.accessions,
+                ytd_cur.accessions,
+                ytd_prev.accessions,
+            ),
+            tag=ytd_cur.tag,
+            currency=ytd_cur.currency,
+            reference_date=max(
+                fy_prev.reference_date,
+                ytd_cur.reference_date,
+                ytd_prev.reference_date,
+            ),
+        )
+    return None
+
+
+def _annual_values_by_end(
+    fy_periods: set[tuple[date, date]], period_map: Mapping[tuple[date | None, date], PeriodValue]
+) -> dict[date, PeriodValue]:
+    fy_by_end: dict[date, PeriodValue] = {}
+    for fy_start, fy_end in sorted(fy_periods):
+        pv = period_map.get((fy_start, fy_end))
+        if pv is not None:
+            prev = fy_by_end.get(fy_end)
+            if prev is None or (pv.period_start or date.min) >= (prev.period_start or date.min):
+                fy_by_end[fy_end] = pv
+    return fy_by_end
 
 
 class IssuerStateMachine:
@@ -1129,35 +1503,10 @@ class IssuerStateMachine:
             return None
 
         if name == "net_income":
-            par = get("net_income_parent")
-            if par is not None:
-                return _relabel_period(par, "parent")
-            tot = get("net_income_total")
-            nci = get("net_income_nci")
-            if tot is not None and nci is not None:
-                return _combine_period_add(tot, nci, -1, "total_minus_nci", start=start, end=end)
-            if tot is not None and not has_nci:
-                return _relabel_period(tot, "total_no_nci")
-            com = get("net_income_common")
-            if com is not None:
-                return _relabel_period(com, "common_approx", force_approximate=True)
-            if tot is not None:
-                return _relabel_period(tot, "total_approx", force_approximate=True)
-            return None
+            return _net_income_for_period(get, start, end, has_nci)
 
         if name == "equity":
-            par = get("equity_parent")
-            if par is not None:
-                return _relabel_period(par, "parent")
-            tot = get("equity_total")
-            mi = get("minority_interest")
-            if tot is not None and mi is not None:
-                return _combine_period_add(tot, mi, -1, "total_minus_nci", start=start, end=end)
-            if tot is not None and not has_nci:
-                return _relabel_period(tot, "total_no_nci")
-            if tot is not None:
-                return _relabel_period(tot, "total_approx", force_approximate=True)
-            return None
+            return _equity_for_period(get, start, end, has_nci)
 
         if name == "shares_outstanding":
             cov = get("shares_outstanding_cover")
@@ -1183,29 +1532,7 @@ class IssuerStateMachine:
             return None
 
         if name == "total_debt":
-            dc = get("debt_current")
-            ltd_nc = get("long_term_debt_noncurrent")
-            ltd = get("long_term_debt")
-            stb = get("short_term_borrowings")
-            ltd_c = get("long_term_debt_current")
-            if dc is not None and ltd_nc is not None:
-                return _combine_period_add(dc, ltd_nc, 1, "dc_ltdnc", start=start, end=end)
-            if ltd is not None and stb is not None:
-                return _combine_period_add(ltd, stb, 1, "ltd_stb", start=start, end=end)
-            if ltd_c is not None and ltd_nc is not None:
-                pair = _combine_period_add(ltd_c, ltd_nc, 1, "ltdc_ltdnc", start=start, end=end)
-                if pair is not None and stb is not None and pair.usable:
-                    return _combine_period_add(pair, stb, 1, "ltdc_ltdnc", start=start, end=end)
-                return pair
-            if ltd is not None and dc is None and (ltd_c is None or ltd_nc is None):
-                return _relabel_period(ltd, "ltd_stb")
-            if ltd_nc is not None and dc is None and ltd_c is None:
-                if stb is not None:
-                    return _combine_period_add(ltd_nc, stb, 1, "dc_ltdnc", start=start, end=end)
-                return _relabel_period(ltd_nc, "dc_ltdnc")
-            if dc is not None and ltd_nc is None and ltd is None and ltd_c is None:
-                return _relabel_period(dc, "dc_ltdnc")
-            return None
+            return _total_debt_for_period(get, start, end)
 
         return None
 
@@ -1246,93 +1573,177 @@ class IssuerStateMachine:
 
         q3m_periods = sorted(quarter_periods)
 
-        # Candidate FY starts: (start, priority) where 0=FY, 1=YTD 6M/9M, 2=prior FY end + 1d
-        raw_starts: list[tuple[date, int]] = []
-        for s, e in fy_periods:
-            raw_starts.append((s, 0))
-            raw_starts.append((e + timedelta(days=1), 2))
-        for s in ytd_starts:
-            raw_starts.append((s, 1))
+        fy_starts = _fiscal_year_starts(fy_periods, ytd_starts, q3m_periods)
+        slots = _calendar_slots(fy_starts, duration_periods, fy_periods, q3m_periods, interim_lengths)
+        return slots, fy_periods
 
-        raw_starts.sort(key=lambda item: (item[0], item[1]))
-        clusters: list[list[tuple[date, int]]] = []
-        for s, prio in raw_starts:
-            if clusters and (s - clusters[-1][0][0]).days <= 3:
-                clusters[-1].append((s, prio))
-            else:
-                clusters.append([(s, prio)])
-
-        fy_starts = [min(cluster, key=lambda item: (item[1], item[0]))[0] for cluster in clusters]
-
-        # Add standalone 3M starts only if not covered by an existing fiscal year window.
-        # When an earlier comparative 3M period precedes an established FY start, infer
-        # the prior fiscal year start by stepping back whole years first.
-        for qs, qe in q3m_periods:
-            if any(-3 <= (qs - s).days <= 349 for s in fy_starts):
-                continue
-            inferred: date | None = None
-            for anchor in fy_starts:
-                if anchor <= qs:
-                    continue
-                cand = anchor
-                while (cand - qs).days > 3:
-                    cand = _prev_year_date(cand)
-                if -3 <= (qs - cand).days <= 349 and qe < anchor:
-                    inferred = cand
-                    break
-            fy_starts.append(inferred if inferred is not None else qs)
-            fy_starts.sort()
-
-        ordered_periods = sorted(duration_periods)
-        start_days = [start.toordinal() for start, _ in ordered_periods]
-        slots_list: list[_FiscalYearSlots] = []
-        for idx, s in enumerate(fy_starts):
-            next_s = fy_starts[idx + 1] if idx + 1 < len(fy_starts) else None
-            e1 = e2 = e3 = e4 = None
-            start_day = s.toordinal()
-            first = bisect_left(start_days, start_day - 3)
-            last = bisect_right(start_days, start_day + 3)
-            for ps, pe in ordered_periods[first:last]:
-                days = _inclusive_days(ps, pe)
-                if 77 <= days <= 105:
-                    e1 = pe if e1 is None or pe > e1 else e1
-                elif 168 <= days <= 196:
-                    e2 = pe if e2 is None or pe > e2 else e2
-                elif 259 <= days <= 287:
-                    e3 = pe if e3 is None or pe > e3 else e3
-                elif 350 <= days <= 380 and (ps, pe) in fy_periods:
-                    e4 = pe if e4 is None or pe > e4 else e4
-
-            for qs, qe in q3m_periods:
-                if None not in (e1, e2, e3, e4) or (next_s is not None and qs >= next_s):
-                    break
-                if next_s is not None and qe >= next_s:
-                    continue
-                offset = (qs - s).days
-                if e1 is None and -3 <= offset <= 15:
-                    e1 = qe
-                elif e2 is None and (
-                    (e1 is not None and abs((qs - (e1 + timedelta(days=1))).days) <= 3) or (74 <= offset <= 108)
-                ):
-                    e2 = qe
-                elif e3 is None and (
-                    (e2 is not None and abs((qs - (e2 + timedelta(days=1))).days) <= 3) or (165 <= offset <= 199)
-                ):
-                    e3 = qe
-                elif e4 is None and (
-                    (e3 is not None and abs((qs - (e3 + timedelta(days=1))).days) <= 3) or (256 <= offset <= 290)
-                ):
-                    e4 = qe
-
-            # Require all three same-start interims and preserve conflicting fiscal slots.
-            twelve_week_interims = (
-                (e3 is None or _inclusive_days(s, e3) == 252)
-                and {84, 168, 252}.issubset(interim_lengths.get(s, ()))
-                and (e4 is None or _inclusive_days(s, e4) in {364, 371})
+    def _subtract_ytd(
+        self,
+        spec: Concept | CompositeSpec,
+        cur_ytd: PeriodValue,
+        prev_ytd: PeriodValue,
+        basis: str,
+        *,
+        approx: bool = False,
+        long_q4: bool = False,
+    ) -> PeriodValue | None:
+        assert cur_ytd.period_start is not None and prev_ytd.period_start is not None
+        if abs((cur_ytd.period_start - prev_ytd.period_start).days) > 3:
+            return None
+        d_start = prev_ytd.period_end + timedelta(days=1)
+        d_end = cur_ytd.period_end
+        days = _inclusive_days(d_start, d_end)
+        if not (77 <= days <= 105 or (long_q4 and days in {112, 119})):
+            return None
+        if not cur_ytd.usable:
+            return PeriodValue(
+                status=cur_ytd.status,
+                decimal_value=None,
+                raw_value=None,
+                available_ns=cur_ytd.available_ns,
+                period_start=d_start,
+                period_end=d_end,
+                basis=basis,
+                accessions=cur_ytd.accessions,
+                tag=cur_ytd.tag,
+                currency=cur_ytd.currency,
+                reference_date=cur_ytd.reference_date,
             )
-            slots_list.append(_FiscalYearSlots(s, e1, e2, e3, e4, twelve_week_interims))
+        if not prev_ytd.usable:
+            return PeriodValue(
+                status=prev_ytd.status,
+                decimal_value=None,
+                raw_value=None,
+                available_ns=prev_ytd.available_ns,
+                period_start=d_start,
+                period_end=d_end,
+                basis=basis,
+                accessions=prev_ytd.accessions,
+                tag=prev_ytd.tag,
+                currency=prev_ytd.currency,
+                reference_date=prev_ytd.reference_date,
+            )
+        if cur_ytd.currency != prev_ytd.currency:
+            return None
+        assert cur_ytd.decimal_value is not None and prev_ytd.decimal_value is not None
+        target_ref = max(cur_ytd.reference_date, prev_ytd.reference_date)
+        cur_val = _scale_decimal_to_ref(cur_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
+        prev_val = _scale_decimal_to_ref(prev_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
+        val = cur_val - prev_val
+        status = "approximate" if approx or "approximate" in {cur_ytd.status, prev_ytd.status} else "ok"
+        return PeriodValue(
+            status=status,
+            decimal_value=val,
+            raw_value=_format_decimal(val),
+            available_ns=max(cur_ytd.available_ns, prev_ytd.available_ns),
+            period_start=d_start,
+            period_end=d_end,
+            basis=basis,
+            accessions=_join_accessions(cur_ytd.accessions, prev_ytd.accessions),
+            tag=cur_ytd.tag,
+            currency=cur_ytd.currency,
+            reference_date=target_ref,
+        )
 
-        return slots_list, fy_periods
+    def _ttm_from_quarters(
+        self,
+        spec: Concept | CompositeSpec,
+        e: date,
+        usable_quarters_by_end: Mapping[date, PeriodValue],
+        quarter_ends: Sequence[int],
+    ) -> PeriodValue | None:
+        def prev_quarter(current: PeriodValue) -> PeriodValue | None:
+            assert current.period_start is not None
+            expected_end = current.period_start.toordinal() - 1
+            earliest = expected_end - 5
+            latest = min(expected_end + 5, current.period_end.toordinal() - 1)
+            position = bisect_right(quarter_ends, latest)
+            while position and quarter_ends[position - 1] >= earliest:
+                position -= 1
+                previous = usable_quarters_by_end[date.fromordinal(quarter_ends[position])]
+                if previous.currency == current.currency:
+                    return previous
+            return None
+
+        is_eps = spec.name in {"eps_diluted", "eps_basic"}
+        q4 = usable_quarters_by_end.get(e)
+        if q4 is not None and q4.period_start is not None:
+            q3 = prev_quarter(q4)
+            q2 = prev_quarter(q3) if q3 is not None and q3.period_start is not None else None
+            q1 = prev_quarter(q2) if q2 is not None and q2.period_start is not None else None
+            if (
+                q1 is not None
+                and q2 is not None
+                and q3 is not None
+                and q1.period_start is not None
+                and 350 <= _inclusive_days(q1.period_start, q4.period_end) <= 380
+            ):
+                assert (
+                    q1.decimal_value is not None
+                    and q2.decimal_value is not None
+                    and q3.decimal_value is not None
+                    and q4.decimal_value is not None
+                )
+                target_ref = max(q.reference_date for q in (q1, q2, q3, q4))
+                val = (
+                    _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
+                    + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
+                    + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
+                    + _scale_decimal_to_ref(q4, spec.unit_kind, target_ref, self._split_factor_fn)
+                )
+                st = "approximate" if (is_eps or any(q.status == "approximate" for q in (q1, q2, q3, q4))) else "ok"
+                return PeriodValue(
+                    status=st,
+                    decimal_value=val,
+                    raw_value=_format_decimal(val),
+                    available_ns=max(
+                        q1.available_ns,
+                        q2.available_ns,
+                        q3.available_ns,
+                        q4.available_ns,
+                    ),
+                    period_start=q1.period_start,
+                    period_end=q4.period_end,
+                    basis="quarter_sum",
+                    accessions=_join_accessions(
+                        q1.accessions,
+                        q2.accessions,
+                        q3.accessions,
+                        q4.accessions,
+                    ),
+                    tag=q4.tag,
+                    currency=q4.currency,
+                    reference_date=target_ref,
+                )
+        return None
+
+    def _fill_twelve_week_interims(
+        self,
+        spec: Concept | CompositeSpec,
+        s: date,
+        q3: PeriodValue | None,
+        q4: PeriodValue | None,
+        *,
+        period_map: Mapping[tuple[date | None, date], PeriodValue],
+        start_days: Sequence[int],
+        dur_entries: Sequence[tuple[int, date, int, PeriodValue]],
+        fy_periods: set[tuple[date, date]],
+    ) -> tuple[PeriodValue | None, PeriodValue | None]:
+        ytd36 = period_map.get((s, s + timedelta(days=251)))
+        if ytd36 is not None:
+            if q3 is None or not q3.usable:
+                ytd24 = period_map.get((s, s + timedelta(days=167)))
+                if ytd24 is not None:
+                    weekly_q3 = self._subtract_ytd(spec, ytd36, ytd24, "ytd_difference")
+                    if weekly_q3 is not None and weekly_q3.usable:
+                        q3 = weekly_q3
+            if q4 is None or not q4.usable:
+                fy_pv = _pick_ytd(start_days, dur_entries, s, 350, 380, fy_periods=fy_periods)
+                if fy_pv is not None and fy_pv.period_start == s and _inclusive_days(s, fy_pv.period_end) in {364, 371}:
+                    weekly_q4 = self._subtract_ytd(spec, fy_pv, ytd36, "fy_minus_ytd", long_q4=True)
+                    if weekly_q4 is not None and weekly_q4.usable:
+                        q4 = weekly_q4
+        return q3, q4
 
     def _derive_quarters_for_concept(
         self,
@@ -1354,175 +1765,66 @@ class IssuerStateMachine:
         dur_entries.sort(key=lambda item: item[0])
         start_days = [entry[0] for entry in dur_entries]
 
-        def pick_direct_3m(
-            expected_start: date | None,
-            fy_start: date,
-            slot_range: tuple[int, int],
-            expected_end: date | None,
-            upper_end: date | None,
-        ) -> PeriodValue | None:
-            fy_day = fy_start.toordinal()
-            slot_first, slot_last = fy_day + slot_range[0], fy_day + slot_range[1]
-            first, last = slot_first, slot_last
-            expected_day = expected_start.toordinal() if expected_start else None
-            if expected_day is not None:
-                margin = 5 if expected_end is not None else 3
-                first = min(first, expected_day - margin)
-                last = max(last, expected_day + margin)
-
-            lo = bisect_left(start_days, first)
-            hi = bisect_right(start_days, last)
-            best: tuple[date, int] | None = None
-            match: PeriodValue | None = None
-            for ps, pe, days, pv in dur_entries[lo:hi]:
-                if not (77 <= days <= 105):
-                    continue
-                if upper_end is not None and pe >= upper_end:
-                    continue
-                start_matches = expected_day is not None and (
-                    abs(ps - expected_day) <= 3
-                    or (abs(ps - expected_day) <= 5 and expected_end is not None and abs((pe - expected_end).days) <= 3)
-                )
-                if slot_first <= ps <= slot_last or start_matches:
-                    key = (pe, ps)
-                    if best is None or key > best:
-                        best, match = key, pv
-            return match
-
-        def pick_ytd(fy_start: date, min_days: int, max_days: int, require_fy: bool = False) -> PeriodValue | None:
-            fy_day = fy_start.toordinal()
-            lo = bisect_left(start_days, fy_day - 3)
-            hi = bisect_right(start_days, fy_day + 3)
-            best: tuple[date, int] | None = None
-            match: PeriodValue | None = None
-            for ps, pe, days, pv in dur_entries[lo:hi]:
-                if not (min_days <= days <= max_days):
-                    continue
-                if require_fy and (date.fromordinal(ps), pe) not in fy_periods:
-                    continue
-                key = (pe, ps)
-                if best is None or key > best:
-                    best, match = key, pv
-            return match
-
-        def subtract_ytd(
-            cur_ytd: PeriodValue,
-            prev_ytd: PeriodValue,
-            basis: str,
-            approx: bool = False,
-            long_q4: bool = False,
-        ) -> PeriodValue | None:
-            assert cur_ytd.period_start is not None and prev_ytd.period_start is not None
-            if abs((cur_ytd.period_start - prev_ytd.period_start).days) > 3:
-                return None
-            d_start = prev_ytd.period_end + timedelta(days=1)
-            d_end = cur_ytd.period_end
-            days = _inclusive_days(d_start, d_end)
-            if not (77 <= days <= 105 or (long_q4 and days in {112, 119})):
-                return None
-            if not cur_ytd.usable:
-                return PeriodValue(
-                    status=cur_ytd.status,
-                    decimal_value=None,
-                    raw_value=None,
-                    available_ns=cur_ytd.available_ns,
-                    period_start=d_start,
-                    period_end=d_end,
-                    basis=basis,
-                    accessions=cur_ytd.accessions,
-                    tag=cur_ytd.tag,
-                    currency=cur_ytd.currency,
-                    reference_date=cur_ytd.reference_date,
-                )
-            if not prev_ytd.usable:
-                return PeriodValue(
-                    status=prev_ytd.status,
-                    decimal_value=None,
-                    raw_value=None,
-                    available_ns=prev_ytd.available_ns,
-                    period_start=d_start,
-                    period_end=d_end,
-                    basis=basis,
-                    accessions=prev_ytd.accessions,
-                    tag=prev_ytd.tag,
-                    currency=prev_ytd.currency,
-                    reference_date=prev_ytd.reference_date,
-                )
-            if cur_ytd.currency != prev_ytd.currency:
-                return None
-            assert cur_ytd.decimal_value is not None and prev_ytd.decimal_value is not None
-            target_ref = max(cur_ytd.reference_date, prev_ytd.reference_date)
-            cur_val = _scale_decimal_to_ref(cur_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
-            prev_val = _scale_decimal_to_ref(prev_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
-            val = cur_val - prev_val
-            status = "approximate" if approx or "approximate" in {cur_ytd.status, prev_ytd.status} else "ok"
-            return PeriodValue(
-                status=status,
-                decimal_value=val,
-                raw_value=_format_decimal(val),
-                available_ns=max(cur_ytd.available_ns, prev_ytd.available_ns),
-                period_start=d_start,
-                period_end=d_end,
-                basis=basis,
-                accessions=_join_accessions(cur_ytd.accessions, prev_ytd.accessions),
-                tag=cur_ytd.tag,
-                currency=cur_ytd.currency,
-                reference_date=target_ref,
-            )
-
         is_eps = spec.name in {"eps_diluted", "eps_basic"}
 
         for idx, slots in enumerate(slots_list):
             s = slots.start
             upper_end = slots_list[idx + 1].start if idx + 1 < len(slots_list) else None
 
-            q1 = pick_direct_3m(s, s, (-3, 15), slots.e1, upper_end)
+            q1 = _pick_direct_3m(start_days, dur_entries, s, s, (-3, 15), expected_end=slots.e1, upper_end=upper_end)
             if q1 is not None:
                 result[(s, 1)] = q1
 
             e1_ref = q1.period_end if q1 is not None else slots.e1
-            q2 = pick_direct_3m(
+            q2 = _pick_direct_3m(
+                start_days,
+                dur_entries,
                 e1_ref + timedelta(days=1) if e1_ref is not None else None,
                 s,
                 (74, 108),
-                slots.e2,
-                upper_end,
+                expected_end=slots.e2,
+                upper_end=upper_end,
             )
             if q2 is None and spec.additive:
-                ytd6 = pick_ytd(s, 168, 196)
-                ytd3 = pick_ytd(s, 77, 105)
+                ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
+                ytd3 = _pick_ytd(start_days, dur_entries, s, 77, 105)
                 if ytd6 is not None and ytd3 is not None:
-                    q2 = subtract_ytd(ytd6, ytd3, "ytd_difference")
+                    q2 = self._subtract_ytd(spec, ytd6, ytd3, "ytd_difference")
             if q2 is not None:
                 result[(s, 2)] = q2
 
             e2_ref = q2.period_end if q2 is not None else slots.e2
-            q3 = pick_direct_3m(
+            q3 = _pick_direct_3m(
+                start_days,
+                dur_entries,
                 e2_ref + timedelta(days=1) if e2_ref is not None else None,
                 s,
                 (165, 199),
-                slots.e3,
-                upper_end,
+                expected_end=slots.e3,
+                upper_end=upper_end,
             )
             if q3 is None and spec.additive:
-                ytd9 = pick_ytd(s, 259, 287)
-                ytd6 = pick_ytd(s, 168, 196)
+                ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
+                ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
                 if ytd9 is not None and ytd6 is not None:
-                    q3 = subtract_ytd(ytd9, ytd6, "ytd_difference")
+                    q3 = self._subtract_ytd(spec, ytd9, ytd6, "ytd_difference")
 
             e3_ref = q3.period_end if q3 is not None else slots.e3
-            q4 = pick_direct_3m(
+            q4 = _pick_direct_3m(
+                start_days,
+                dur_entries,
                 e3_ref + timedelta(days=1) if e3_ref is not None else None,
                 s,
                 (256, 290),
-                slots.e4,
-                upper_end,
+                expected_end=slots.e4,
+                upper_end=upper_end,
             )
             if q4 is None and (spec.additive or is_eps):
-                fy_pv = pick_ytd(s, 350, 380, require_fy=True)
-                ytd9 = pick_ytd(s, 259, 287)
+                fy_pv = _pick_ytd(start_days, dur_entries, s, 350, 380, fy_periods=fy_periods)
+                ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
                 if fy_pv is not None and ytd9 is not None:
-                    q4 = subtract_ytd(
+                    q4 = self._subtract_ytd(
+                        spec,
                         fy_pv,
                         ytd9,
                         "fy_minus_ytd_approx" if is_eps else "fy_minus_ytd",
@@ -1586,24 +1888,16 @@ class IssuerStateMachine:
             # Preserve the existing concept-specific choices, including Q4's original Q3
             # reference. Use the inferred weekly calendar only for missing usable quarters.
             if spec.additive and slots.twelve_week_interims:
-                ytd36 = period_map.get((s, s + timedelta(days=251)))
-                if ytd36 is not None:
-                    if q3 is None or not q3.usable:
-                        ytd24 = period_map.get((s, s + timedelta(days=167)))
-                        if ytd24 is not None:
-                            weekly_q3 = subtract_ytd(ytd36, ytd24, "ytd_difference")
-                            if weekly_q3 is not None and weekly_q3.usable:
-                                q3 = weekly_q3
-                    if q4 is None or not q4.usable:
-                        fy_pv = pick_ytd(s, 350, 380, require_fy=True)
-                        if (
-                            fy_pv is not None
-                            and fy_pv.period_start == s
-                            and _inclusive_days(s, fy_pv.period_end) in {364, 371}
-                        ):
-                            weekly_q4 = subtract_ytd(fy_pv, ytd36, "fy_minus_ytd", long_q4=True)
-                            if weekly_q4 is not None and weekly_q4.usable:
-                                q4 = weekly_q4
+                q3, q4 = self._fill_twelve_week_interims(
+                    spec,
+                    s,
+                    q3,
+                    q4,
+                    period_map=period_map,
+                    start_days=start_days,
+                    dur_entries=dur_entries,
+                    fy_periods=fy_periods,
+                )
             if q3 is not None:
                 result[(s, 3)] = q3
             if q4 is not None:
@@ -1623,15 +1917,7 @@ class IssuerStateMachine:
         if not period_map and not quarters_map:
             return result
 
-        is_eps = spec.name in {"eps_diluted", "eps_basic"}
-
-        fy_by_end: dict[date, PeriodValue] = {}
-        for fy_start, fy_end in sorted(fy_periods):
-            pv = period_map.get((fy_start, fy_end))
-            if pv is not None:
-                prev = fy_by_end.get(fy_end)
-                if prev is None or (pv.period_start or date.min) >= (prev.period_start or date.min):
-                    fy_by_end[fy_end] = pv
+        fy_by_end = _annual_values_by_end(fy_periods, period_map)
 
         usable_quarters_by_end: dict[date, PeriodValue] = {}
         for (ps, pe), pv in period_map.items():
@@ -1641,19 +1927,6 @@ class IssuerStateMachine:
             if pv.usable:
                 usable_quarters_by_end[pv.period_end] = pv
         quarter_ends = sorted(end.toordinal() for end in usable_quarters_by_end)
-
-        def prev_quarter(current: PeriodValue) -> PeriodValue | None:
-            assert current.period_start is not None
-            expected_end = current.period_start.toordinal() - 1
-            earliest = expected_end - 5
-            latest = min(expected_end + 5, current.period_end.toordinal() - 1)
-            position = bisect_right(quarter_ends, latest)
-            while position and quarter_ends[position - 1] >= earliest:
-                position -= 1
-                previous = usable_quarters_by_end[date.fromordinal(quarter_ends[position])]
-                if previous.currency == current.currency:
-                    return previous
-            return None
 
         candidate_ends: set[date] = set(fy_by_end) | {pv.period_end for pv in quarters_map.values()}
         if spec.additive:
@@ -1699,126 +1972,16 @@ class IssuerStateMachine:
 
             # 2. YTD bridge: FY_prev + YTD_cur(S, e) - YTD_prev(S_prev, e - 1y +-7d).
             if spec.additive:
-                bridged: PeriodValue | None = None
-                for ytd_cur in ytd_by_end.get(e, ()):
-                    assert ytd_cur.period_start is not None
-                    s_cur = ytd_cur.period_start
-                    len_cur = _inclusive_days(s_cur, e)
-                    expected_annual_end = s_cur.toordinal() - 1
-                    annual_first = bisect_left(annual_ends, expected_annual_end - 5)
-                    annual_last = bisect_right(annual_ends, expected_annual_end + 5)
-                    fy_prev = None
-                    for end in reversed(annual_ends[annual_first:annual_last]):
-                        annual = fy_by_end[date.fromordinal(end)]
-                        if annual.usable and annual.period_start is not None and annual.currency == ytd_cur.currency:
-                            fy_prev = annual
-                            break
-                    if fy_prev is None:
-                        continue
-                    assert fy_prev.period_start is not None
-                    prior_start = fy_prev.period_start.toordinal()
-                    expected_prior_end = _prev_year_date(e)
-                    matches = []
-                    for start in range(prior_start - 3, prior_start + 4):
-                        for order, days, period in periods_by_start.get(start, ()):
-                            distance = abs((period.period_end - expected_prior_end).days)
-                            if period.currency == ytd_cur.currency and distance <= 7 and abs(days - len_cur) <= 7:
-                                matches.append((distance, order, period))
-                    if not matches:
-                        continue
-                    # Equal-distance periods keep the order of the original period map.
-                    ytd_prev = min(matches)[2]
-                    ttm_start = ytd_prev.period_end + timedelta(days=1)
-                    if not (350 <= _inclusive_days(ttm_start, e) <= 380):
-                        continue
-                    assert (
-                        fy_prev.decimal_value is not None
-                        and ytd_cur.decimal_value is not None
-                        and ytd_prev.decimal_value is not None
-                    )
-                    val = fy_prev.decimal_value + ytd_cur.decimal_value - ytd_prev.decimal_value
-                    st = "approximate" if "approximate" in {fy_prev.status, ytd_cur.status, ytd_prev.status} else "ok"
-                    bridged = PeriodValue(
-                        status=st,
-                        decimal_value=val,
-                        raw_value=_format_decimal(val),
-                        available_ns=max(
-                            fy_prev.available_ns,
-                            ytd_cur.available_ns,
-                            ytd_prev.available_ns,
-                        ),
-                        period_start=ttm_start,
-                        period_end=e,
-                        basis="ytd_bridge",
-                        accessions=_join_accessions(
-                            fy_prev.accessions,
-                            ytd_cur.accessions,
-                            ytd_prev.accessions,
-                        ),
-                        tag=ytd_cur.tag,
-                        currency=ytd_cur.currency,
-                        reference_date=max(
-                            fy_prev.reference_date,
-                            ytd_cur.reference_date,
-                            ytd_prev.reference_date,
-                        ),
-                    )
-                    break
+                bridged = _ttm_bridge(e, ytd_by_end.get(e, ()), annual_ends, fy_by_end, periods_by_start)
                 if bridged is not None:
                     result[e] = bridged
                     continue
 
             # 3. Sum of 4 contiguous quarters spanning 350..380 days.
-            q4 = usable_quarters_by_end.get(e)
-            if q4 is not None and q4.period_start is not None:
-                q3 = prev_quarter(q4)
-                q2 = prev_quarter(q3) if q3 is not None and q3.period_start is not None else None
-                q1 = prev_quarter(q2) if q2 is not None and q2.period_start is not None else None
-                if (
-                    q1 is not None
-                    and q2 is not None
-                    and q3 is not None
-                    and q1.period_start is not None
-                    and 350 <= _inclusive_days(q1.period_start, q4.period_end) <= 380
-                ):
-                    assert (
-                        q1.decimal_value is not None
-                        and q2.decimal_value is not None
-                        and q3.decimal_value is not None
-                        and q4.decimal_value is not None
-                    )
-                    target_ref = max(q.reference_date for q in (q1, q2, q3, q4))
-                    val = (
-                        _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
-                        + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
-                        + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
-                        + _scale_decimal_to_ref(q4, spec.unit_kind, target_ref, self._split_factor_fn)
-                    )
-                    st = "approximate" if (is_eps or any(q.status == "approximate" for q in (q1, q2, q3, q4))) else "ok"
-                    result[e] = PeriodValue(
-                        status=st,
-                        decimal_value=val,
-                        raw_value=_format_decimal(val),
-                        available_ns=max(
-                            q1.available_ns,
-                            q2.available_ns,
-                            q3.available_ns,
-                            q4.available_ns,
-                        ),
-                        period_start=q1.period_start,
-                        period_end=q4.period_end,
-                        basis="quarter_sum",
-                        accessions=_join_accessions(
-                            q1.accessions,
-                            q2.accessions,
-                            q3.accessions,
-                            q4.accessions,
-                        ),
-                        tag=q4.tag,
-                        currency=q4.currency,
-                        reference_date=target_ref,
-                    )
-                    continue
+            quarter_sum = self._ttm_from_quarters(spec, e, usable_quarters_by_end, quarter_ends)
+            if quarter_sum is not None:
+                result[e] = quarter_sum
+                continue
 
             if fy_pv is not None:
                 result[e] = PeriodValue(
@@ -1944,11 +2107,7 @@ class IssuerStateMachine:
                     has_annual = True
         return has_annual
 
-    def _refresh_views(self, batch_clock: int) -> None:
-        is_annual_only = self._is_currently_annual_only()
-        if not self.annual_only_steps or self.annual_only_steps[-1][1] != is_annual_only:
-            self.annual_only_steps.append((batch_clock, is_annual_only))
-
+    def _period_values(self) -> dict[str, dict[tuple[date | None, date], PeriodValue]]:
         concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]] = {}
         for key in self.by_period:
             pv = self._base_values.get(key)
@@ -1980,25 +2139,15 @@ class IssuerStateMachine:
                 concept_periods[comp_name] = comp_map
         _fill_derived_fallbacks(concept_periods, all_duration_keys, all_instant_keys, has_nci)
         _sanitize_unit_scales(concept_periods, self._split_factor_fn)
+        return concept_periods
 
-        slots_list, fy_periods = self._build_fiscal_calendar() if self._needs_fiscal_calendar else ([], set())
-
-        needed_ttm = {c_name for _, c_name, suffix in self._parsed_views if suffix in {"ttm", "ttm_yoy"}}
-        if "fcf" in needed_ttm:
-            needed_ttm.update({"operating_cash_flow", "capex"})
-        if "ebitda" in needed_ttm:
-            needed_ttm.update({"operating_income", "d_and_a"})
-
-        needed_quarters = (
-            {c_name for _, c_name, suffix in self._parsed_views if suffix in {"q", "q_yoy", "ttm", "ttm_yoy"}}
-            | set(self.record_quarters)
-            | needed_ttm
-        )
-        if "fcf" in needed_quarters:
-            needed_quarters.update({"operating_cash_flow", "capex"})
-        if "ebitda" in needed_quarters:
-            needed_quarters.update({"operating_income", "d_and_a"})
-
+    def _quarter_views(
+        self,
+        needed_quarters: set[str],
+        slots_list: Sequence[_FiscalYearSlots],
+        fy_periods: set[tuple[date, date]],
+        concept_periods: Mapping[str, dict[tuple[date | None, date], PeriodValue]],
+    ) -> dict[str, dict[tuple[date, int], PeriodValue]]:
         quarters_by_concept: dict[str, dict[tuple[date, int], PeriodValue]] = {}
         for c_name in needed_quarters:
             if c_name in CONCEPTS:
@@ -2054,13 +2203,15 @@ class IssuerStateMachine:
                                 reference_date=max(pa_v.reference_date, pb_v.reference_date),
                             )
                 quarters_by_concept[c_name] = comp_q
+        return quarters_by_concept
 
-        if self._snapshot_callback is not None:
-            self._snapshot_callback(batch_clock, quarters_by_concept, concept_periods)
-
-        if self._update_ledger:
-            self._update_quarter_ledger(batch_clock, slots_list, concept_periods, quarters_by_concept)
-
+    def _trailing_views(
+        self,
+        needed_ttm: set[str],
+        fy_periods: set[tuple[date, date]],
+        concept_periods: Mapping[str, dict[tuple[date | None, date], PeriodValue]],
+        quarters_by_concept: Mapping[str, dict[tuple[date, int], PeriodValue]],
+    ) -> dict[str, dict[date, PeriodValue]]:
         ttm_by_concept: dict[str, dict[date, PeriodValue]] = {}
         for c_name in needed_ttm:
             if c_name in CONCEPTS:
@@ -2121,6 +2272,42 @@ class IssuerStateMachine:
                                 reference_date=max(pa_v.reference_date, pb_v.reference_date),
                             )
                 ttm_by_concept[c_name] = comp_ttm
+        return ttm_by_concept
+
+    def _refresh_views(self, batch_clock: int) -> None:
+        is_annual_only = self._is_currently_annual_only()
+        if not self.annual_only_steps or self.annual_only_steps[-1][1] != is_annual_only:
+            self.annual_only_steps.append((batch_clock, is_annual_only))
+
+        concept_periods = self._period_values()
+
+        slots_list, fy_periods = self._build_fiscal_calendar() if self._needs_fiscal_calendar else ([], set())
+
+        needed_ttm = {c_name for _, c_name, suffix in self._parsed_views if suffix in {"ttm", "ttm_yoy"}}
+        if "fcf" in needed_ttm:
+            needed_ttm.update({"operating_cash_flow", "capex"})
+        if "ebitda" in needed_ttm:
+            needed_ttm.update({"operating_income", "d_and_a"})
+
+        needed_quarters = (
+            {c_name for _, c_name, suffix in self._parsed_views if suffix in {"q", "q_yoy", "ttm", "ttm_yoy"}}
+            | set(self.record_quarters)
+            | needed_ttm
+        )
+        if "fcf" in needed_quarters:
+            needed_quarters.update({"operating_cash_flow", "capex"})
+        if "ebitda" in needed_quarters:
+            needed_quarters.update({"operating_income", "d_and_a"})
+
+        quarters_by_concept = self._quarter_views(needed_quarters, slots_list, fy_periods, concept_periods)
+
+        if self._snapshot_callback is not None:
+            self._snapshot_callback(batch_clock, quarters_by_concept, concept_periods)
+
+        if self._update_ledger:
+            self._update_quarter_ledger(batch_clock, slots_list, concept_periods, quarters_by_concept)
+
+        ttm_by_concept = self._trailing_views(needed_ttm, fy_periods, concept_periods, quarters_by_concept)
 
         for view_name, c_name, suffix in self._parsed_views:
             chosen = self._select_view_state(
@@ -3161,6 +3348,101 @@ def _is_annual_only_at(steps: Sequence[Sequence[Any]] | None, decision_ns_val: i
     return flag
 
 
+def _empty_fundamental_views(
+    out: pd.DataFrame, selected_views: Sequence[str], thresholds: Mapping[str, int], time_policy: str, provenance: bool
+) -> pd.DataFrame:
+    for view in selected_views:
+        out[f"{view}_value"] = pd.Series(dtype="float64", index=out.index)
+        out[f"{view}_status"] = pd.Series(
+            pd.Categorical([], categories=list(FUNDAMENTAL_STATUSES)),
+            index=out.index,
+        )
+        out[f"{view}_age_days"] = pd.Series(dtype="float64", index=out.index)
+        if provenance:
+            out[f"{view}_period_end"] = pd.Series(dtype="object", index=out.index)
+            out[f"{view}_available_at"] = pd.Series(dtype="datetime64[ns, UTC]", index=out.index)
+            out[f"{view}_basis"] = pd.Series(dtype="object", index=out.index)
+            out[f"{view}_accessions"] = pd.Series(dtype="object", index=out.index)
+            out[f"{view}_tag"] = pd.Series(dtype="object", index=out.index)
+            out[f"{view}_currency"] = pd.Series(dtype="object", index=out.index)
+            out[f"{view}_reference_date"] = pd.Series(dtype="object", index=out.index)
+    out.attrs.update(
+        parameters={
+            "views": list(selected_views),
+            "stale_after_days": thresholds,
+            "time_policy": time_policy,
+            "provenance": provenance,
+        },
+        derivation_version=DERIVATION_VERSION,
+    )
+    return out
+
+
+def _adjust_view_for_splits(
+    vals: np.ndarray,
+    final_status: np.ndarray,
+    joined: pd.DataFrame,
+    *,
+    asset_split_events: Mapping[str, list[tuple[date, float]]],
+    asset_list: Sequence[str],
+    signal_days: Sequence[date],
+    spec_obj: Concept | CompositeSpec,
+) -> None:
+    refs_col = joined["reference_date"].tolist()
+    for r_i in range(len(vals)):
+        if final_status[r_i] not in {"ok", "approximate"} or not np.isfinite(vals[r_i]):
+            continue
+        evs = asset_split_events.get(asset_list[r_i])
+        if not evs:
+            continue
+        ref_d = _parse_iso_date(refs_col[r_i])
+        f = _split_ratio_between(evs, ref_d, signal_days[r_i])
+        if f != 1.0 and math.isfinite(f) and f > 0.0:
+            vals[r_i] = vals[r_i] / f if spec_obj.unit_kind == "per_share" else vals[r_i] * f
+
+
+def _add_view_provenance(
+    new_cols: dict[str, Any], view: str, joined: pd.DataFrame, final_status: np.ndarray, samples: pd.DataFrame
+) -> None:
+    cleared = {
+        i
+        for i, st_val in enumerate(final_status)
+        if st_val in {"mapping_missing", "invalid_value", "issuer_not_sec_filer"}
+    }
+    pe_vals = [
+        None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
+        for i, v in enumerate(joined["period_end"].tolist())
+    ]
+    avail_series = pd.to_datetime(joined["available_at"], utc=True).dt.as_unit("ns")
+    if cleared:
+        avail_series = avail_series.copy()
+        avail_series.iloc[list(cleared)] = pd.NaT
+    basis_vals = [
+        None if i in cleared or pd.isna(v) else str(v) for i, v in enumerate(joined["basis"].astype(object).tolist())
+    ]
+    acc_vals = [
+        None if i in cleared or not isinstance(v, (list, tuple)) else list(v)
+        for i, v in enumerate(joined["accessions"].tolist())
+    ]
+    tag_vals = [
+        None if i in cleared or pd.isna(v) else str(v) for i, v in enumerate(joined["tag"].astype(object).tolist())
+    ]
+    cur_vals = [
+        None if i in cleared or pd.isna(v) else str(v) for i, v in enumerate(joined["currency"].astype(object).tolist())
+    ]
+    ref_vals = [
+        None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
+        for i, v in enumerate(joined["reference_date"].tolist())
+    ]
+    new_cols[f"{view}_period_end"] = pd.Series(pe_vals, index=samples.index, dtype="object")
+    new_cols[f"{view}_available_at"] = avail_series
+    new_cols[f"{view}_basis"] = pd.Series(basis_vals, index=samples.index, dtype="object")
+    new_cols[f"{view}_accessions"] = pd.Series(acc_vals, index=samples.index, dtype="object")
+    new_cols[f"{view}_tag"] = pd.Series(tag_vals, index=samples.index, dtype="object")
+    new_cols[f"{view}_currency"] = pd.Series(cur_vals, index=samples.index, dtype="object")
+    new_cols[f"{view}_reference_date"] = pd.Series(ref_vals, index=samples.index, dtype="object")
+
+
 def derived_fundamentals(
     version_or_material: Any,
     samples: pd.DataFrame,
@@ -3191,31 +3473,7 @@ def derived_fundamentals(
 
     out = samples[KEYS].copy()
     if samples.empty:
-        for view in selected_views:
-            out[f"{view}_value"] = pd.Series(dtype="float64", index=samples.index)
-            out[f"{view}_status"] = pd.Series(
-                pd.Categorical([], categories=list(FUNDAMENTAL_STATUSES)),
-                index=samples.index,
-            )
-            out[f"{view}_age_days"] = pd.Series(dtype="float64", index=samples.index)
-            if provenance:
-                out[f"{view}_period_end"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_available_at"] = pd.Series(dtype="datetime64[ns, UTC]", index=samples.index)
-                out[f"{view}_basis"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_accessions"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_tag"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_currency"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_reference_date"] = pd.Series(dtype="object", index=samples.index)
-        out.attrs.update(
-            parameters={
-                "views": list(selected_views),
-                "stale_after_days": thresholds,
-                "time_policy": time_policy,
-                "provenance": provenance,
-            },
-            derivation_version=DERIVATION_VERSION,
-        )
-        return out
+        return _empty_fundamental_views(out, selected_views, thresholds, time_policy, provenance)
 
     asset_list = samples["asset_id"].astype(str).tolist()
     unique_assets = list(dict.fromkeys(asset_list))
@@ -3344,62 +3602,21 @@ def derived_fundamentals(
             and not suffix.endswith("_yoy")
             and asset_split_events
         ):
-            refs_col = joined["reference_date"].tolist()
-            for r_i in range(len(vals)):
-                if final_status[r_i] not in {"ok", "approximate"} or not np.isfinite(vals[r_i]):
-                    continue
-                evs = asset_split_events.get(asset_list[r_i])
-                if not evs:
-                    continue
-                ref_d = _parse_iso_date(refs_col[r_i])
-                f = _split_ratio_between(evs, ref_d, signal_days[r_i])
-                if f != 1.0 and math.isfinite(f) and f > 0.0:
-                    vals[r_i] = vals[r_i] / f if spec_obj.unit_kind == "per_share" else vals[r_i] * f
+            _adjust_view_for_splits(
+                vals,
+                final_status,
+                joined,
+                asset_split_events=asset_split_events,
+                asset_list=asset_list,
+                signal_days=signal_days,
+                spec_obj=spec_obj,
+            )
 
         new_cols[f"{view}_value"] = vals
         new_cols[f"{view}_status"] = pd.Categorical(final_status, categories=list(FUNDAMENTAL_STATUSES))
         new_cols[f"{view}_age_days"] = ages
         if provenance:
-            cleared = {
-                i
-                for i, st_val in enumerate(final_status)
-                if st_val in {"mapping_missing", "invalid_value", "issuer_not_sec_filer"}
-            }
-            pe_vals = [
-                None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
-                for i, v in enumerate(joined["period_end"].tolist())
-            ]
-            avail_series = pd.to_datetime(joined["available_at"], utc=True).dt.as_unit("ns")
-            if cleared:
-                avail_series = avail_series.copy()
-                avail_series.iloc[list(cleared)] = pd.NaT
-            basis_vals = [
-                None if i in cleared or pd.isna(v) else str(v)
-                for i, v in enumerate(joined["basis"].astype(object).tolist())
-            ]
-            acc_vals = [
-                None if i in cleared or not isinstance(v, (list, tuple)) else list(v)
-                for i, v in enumerate(joined["accessions"].tolist())
-            ]
-            tag_vals = [
-                None if i in cleared or pd.isna(v) else str(v)
-                for i, v in enumerate(joined["tag"].astype(object).tolist())
-            ]
-            cur_vals = [
-                None if i in cleared or pd.isna(v) else str(v)
-                for i, v in enumerate(joined["currency"].astype(object).tolist())
-            ]
-            ref_vals = [
-                None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
-                for i, v in enumerate(joined["reference_date"].tolist())
-            ]
-            new_cols[f"{view}_period_end"] = pd.Series(pe_vals, index=samples.index, dtype="object")
-            new_cols[f"{view}_available_at"] = avail_series
-            new_cols[f"{view}_basis"] = pd.Series(basis_vals, index=samples.index, dtype="object")
-            new_cols[f"{view}_accessions"] = pd.Series(acc_vals, index=samples.index, dtype="object")
-            new_cols[f"{view}_tag"] = pd.Series(tag_vals, index=samples.index, dtype="object")
-            new_cols[f"{view}_currency"] = pd.Series(cur_vals, index=samples.index, dtype="object")
-            new_cols[f"{view}_reference_date"] = pd.Series(ref_vals, index=samples.index, dtype="object")
+            _add_view_provenance(new_cols, view, joined, final_status, samples)
 
     result = pd.concat(
         [out, pd.DataFrame(new_cols, index=samples.index)],

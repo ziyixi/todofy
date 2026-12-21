@@ -936,6 +936,132 @@ def gauss_rank_cross_section(
     return out
 
 
+def _excess_return_prefixes(
+    ret: np.ndarray, mkt_ret: np.ndarray, rf_arr: np.ndarray, bad_mask: np.ndarray, chunk: int
+) -> tuple[np.ndarray, ...]:
+    n_assets, n_sess = ret.shape
+    # Prefix sums of daily excess returns & market excess returns (chunked to limit peak RAM)
+    rm = mkt_ret - rf_arr
+    rm_fin = np.isfinite(rm)[None, :]
+    rm_row = np.where(rm_fin, rm[None, :], 0.0)
+    rc_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
+    rx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    ry_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    rxx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    ryy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    rxy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    for a0 in range(0, n_assets, chunk):
+        a1 = min(n_assets, a0 + chunk)
+        ri = np.where(bad_mask[a0:a1], np.nan, ret[a0:a1] - rf_arr[None, :])
+        rv_ok = np.isfinite(ri) & rm_fin
+        rx = np.where(rv_ok, rm_row, 0.0)
+        ry = np.where(rv_ok, ri, 0.0)
+        np.cumsum(rv_ok.astype(np.int32), axis=1, out=rc_csum[a0:a1, 1:])
+        np.cumsum(rx, axis=1, out=rx_csum[a0:a1, 1:])
+        np.cumsum(ry, axis=1, out=ry_csum[a0:a1, 1:])
+        np.cumsum(rx * rx, axis=1, out=rxx_csum[a0:a1, 1:])
+        np.cumsum(ry * ry, axis=1, out=ryy_csum[a0:a1, 1:])
+        np.cumsum(rx * ry, axis=1, out=rxy_csum[a0:a1, 1:])
+    return rc_csum, rx_csum, ry_csum, rxx_csum, ryy_csum, rxy_csum
+
+
+def _volume_and_levels(price_store: Any, bad_mask: np.ndarray, chunk: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    n_assets, n_sess = bad_mask.shape
+    # Trailing 21d mean dollar volume & prefix sums (chunked)
+    dv_cnt_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
+    dv_sum_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
+    close_ch = price_store.channel("close_raw")
+    vol_ch = price_store.channel("volume_raw")
+    for a0 in range(0, n_assets, chunk):
+        a1 = min(n_assets, a0 + chunk)
+        c_sub = close_ch[a0:a1].astype(np.float64)
+        v_sub = vol_ch[a0:a1].astype(np.float64)
+        ok_dv = ~bad_mask[a0:a1] & np.isfinite(c_sub) & (c_sub > 0.0) & np.isfinite(v_sub) & (v_sub >= 0.0)
+        dvol = np.where(ok_dv, c_sub * v_sub, 0.0)
+        np.cumsum(ok_dv.astype(np.int32), axis=1, out=dv_cnt_csum[a0:a1, 1:])
+        np.cumsum(dvol, axis=1, out=dv_sum_csum[a0:a1, 1:])
+
+    # Clean level matrix (float32 suffices for drawdown ratios, 50% smaller)
+    tr_ch = price_store.channel("tr_index")
+    adj_ch = price_store.channel("close_adj")
+    lvl = np.full((n_assets, n_sess), np.nan, dtype=np.float32)
+    for a0 in range(0, n_assets, chunk):
+        a1 = min(n_assets, a0 + chunk)
+        tr_sub = tr_ch[a0:a1]
+        adj_sub = adj_ch[a0:a1]
+        has_tr = np.any(np.isfinite(tr_sub) & (tr_sub > 0.0), axis=1, keepdims=True)
+        sub_l = np.where(has_tr, tr_sub, adj_sub)
+        bad_l = bad_mask[a0:a1] | ~(np.isfinite(sub_l) & (sub_l > 0.0))
+        lvl[a0:a1] = np.where(bad_l, np.nan, sub_l).astype(np.float32)
+    return dv_cnt_csum, dv_sum_csum, lvl
+
+
+def _forward_risk_targets(
+    h_int: int,
+    ai: np.ndarray,
+    si: np.ndarray,
+    beta_row: np.ndarray,
+    *,
+    entry: np.ndarray,
+    end: np.ndarray,
+    in_cut: np.ndarray,
+    excess_prefixes: tuple[np.ndarray, ...],
+    volume_and_levels: tuple[np.ndarray, np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    n_rows = len(in_cut)
+    rc_csum, rx_csum, ry_csum, rxx_csum, ryy_csum, rxy_csum = excess_prefixes
+    dv_cnt_csum, dv_sum_csum, lvl = volume_and_levels
+    # Cutoff-clamped dense forward risk targets over [entry .. end]
+    fwd_rvol = np.full(n_rows, np.nan, dtype=np.float64)
+    fwd_rel_dvol = np.full(n_rows, np.nan, dtype=np.float64)
+    fwd_max_dd = np.full(n_rows, np.nan, dtype=np.float64)
+
+    req_days = max(3, int(0.75 * h_int))
+    if in_cut.any():
+        ic_pos = np.flatnonzero(in_cut)
+        a_ic = ai[ic_pos]
+        e_ic = entry[ic_pos]
+        x_ic = end[ic_pos]
+        s_ic = si[ic_pos]
+        b_ic = beta_row[ic_pos]
+
+        c_w = (rc_csum[a_ic, x_ic + 1] - rc_csum[a_ic, e_ic]).astype(np.float64)
+        sx_w = rx_csum[a_ic, x_ic + 1] - rx_csum[a_ic, e_ic]
+        sy_w = ry_csum[a_ic, x_ic + 1] - ry_csum[a_ic, e_ic]
+        sxx_w = rxx_csum[a_ic, x_ic + 1] - rxx_csum[a_ic, e_ic]
+        syy_w = ryy_csum[a_ic, x_ic + 1] - ryy_csum[a_ic, e_ic]
+        sxy_w = rxy_csum[a_ic, x_ic + 1] - rxy_csum[a_ic, e_ic]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            dof_w = c_w - 1.0
+            vxx_w = (sxx_w - (sx_w * sx_w) / c_w) / dof_w
+            vyy_w = (syy_w - (sy_w * sy_w) / c_w) / dof_w
+            cxy_w = (sxy_w - (sx_w * sy_w) / c_w) / dof_w
+            ok_rv = (c_w >= req_days) & np.isfinite(b_ic)
+            rvar_w = np.maximum(0.0, vyy_w - 2.0 * b_ic * cxy_w + (b_ic**2) * vxx_w)
+            fwd_rvol[ic_pos[ok_rv]] = np.sqrt(rvar_w[ok_rv])
+
+        # Forward mean dollar volume vs trailing 21d mean dollar volume
+        f_cnt = dv_cnt_csum[a_ic, x_ic + 1] - dv_cnt_csum[a_ic, e_ic]
+        f_sum = dv_sum_csum[a_ic, x_ic + 1] - dv_sum_csum[a_ic, e_ic]
+        t_lo = np.maximum(0, s_ic - 20)
+        t_cnt = dv_cnt_csum[a_ic, s_ic + 1] - dv_cnt_csum[a_ic, t_lo]
+        t_sum = dv_sum_csum[a_ic, s_ic + 1] - dv_sum_csum[a_ic, t_lo]
+        ok_dv_h = (f_cnt >= req_days) & (t_cnt >= 15) & (f_sum > 0.0) & (t_sum > 0.0)
+        if ok_dv_h.any():
+            f_mean = f_sum[ok_dv_h] / f_cnt[ok_dv_h]
+            t_mean = t_sum[ok_dv_h] / t_cnt[ok_dv_h]
+            fwd_rel_dvol[ic_pos[ok_dv_h]] = np.log(f_mean / t_mean)
+
+        # Max peak-to-trough drawdown over [entry .. end]
+        for j in range(len(ic_pos)):
+            seg = lvl[a_ic[j], e_ic[j] : x_ic[j] + 1]
+            fin = seg[np.isfinite(seg) & (seg > 0.0)]
+            if len(fin) >= 2:
+                run_max = np.maximum.accumulate(fin)
+                fwd_max_dd[ic_pos[j]] = float(np.min(fin / run_max - 1.0))
+    return fwd_rvol, fwd_rel_dvol, fwd_max_dd
+
+
 def attach_risk_adjusted_labels(
     labels_df: pd.DataFrame,
     anchors_frame: pd.DataFrame,
@@ -1007,57 +1133,10 @@ def attach_risk_adjusted_labels(
     log_rf_csum = np.zeros(n_sess + 1, dtype=np.float64)
     np.cumsum(np.log1p(np.clip(rf_arr, -0.5, 1.0)), out=log_rf_csum[1:])
 
-    # Prefix sums of daily excess returns & market excess returns (chunked to limit peak RAM)
-    rm = mkt_ret - rf_arr
-    rm_fin = np.isfinite(rm)[None, :]
-    rm_row = np.where(rm_fin, rm[None, :], 0.0)
-    rc_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
-    rx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    ry_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    rxx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    ryy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    rxy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
     chunk = 256
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        ri = np.where(bad_mask[a0:a1], np.nan, ret[a0:a1] - rf_arr[None, :])
-        rv_ok = np.isfinite(ri) & rm_fin
-        rx = np.where(rv_ok, rm_row, 0.0)
-        ry = np.where(rv_ok, ri, 0.0)
-        np.cumsum(rv_ok.astype(np.int32), axis=1, out=rc_csum[a0:a1, 1:])
-        np.cumsum(rx, axis=1, out=rx_csum[a0:a1, 1:])
-        np.cumsum(ry, axis=1, out=ry_csum[a0:a1, 1:])
-        np.cumsum(rx * rx, axis=1, out=rxx_csum[a0:a1, 1:])
-        np.cumsum(ry * ry, axis=1, out=ryy_csum[a0:a1, 1:])
-        np.cumsum(rx * ry, axis=1, out=rxy_csum[a0:a1, 1:])
+    excess_prefixes = _excess_return_prefixes(ret, mkt_ret, rf_arr, bad_mask, chunk)
     del ret, bar_inv
-
-    # Trailing 21d mean dollar volume & prefix sums (chunked)
-    dv_cnt_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
-    dv_sum_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    close_ch = price_store.channel("close_raw")
-    vol_ch = price_store.channel("volume_raw")
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        c_sub = close_ch[a0:a1].astype(np.float64)
-        v_sub = vol_ch[a0:a1].astype(np.float64)
-        ok_dv = ~bad_mask[a0:a1] & np.isfinite(c_sub) & (c_sub > 0.0) & np.isfinite(v_sub) & (v_sub >= 0.0)
-        dvol = np.where(ok_dv, c_sub * v_sub, 0.0)
-        np.cumsum(ok_dv.astype(np.int32), axis=1, out=dv_cnt_csum[a0:a1, 1:])
-        np.cumsum(dvol, axis=1, out=dv_sum_csum[a0:a1, 1:])
-
-    # Clean level matrix (float32 suffices for drawdown ratios, 50% smaller)
-    tr_ch = price_store.channel("tr_index")
-    adj_ch = price_store.channel("close_adj")
-    lvl = np.full((n_assets, n_sess), np.nan, dtype=np.float32)
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        tr_sub = tr_ch[a0:a1]
-        adj_sub = adj_ch[a0:a1]
-        has_tr = np.any(np.isfinite(tr_sub) & (tr_sub > 0.0), axis=1, keepdims=True)
-        sub_l = np.where(has_tr, tr_sub, adj_sub)
-        bad_l = bad_mask[a0:a1] | ~(np.isfinite(sub_l) & (sub_l > 0.0))
-        lvl[a0:a1] = np.where(bad_l, np.nan, sub_l).astype(np.float32)
+    volume_and_levels = _volume_and_levels(price_store, bad_mask, chunk)
     del bad_mask
 
     is_bench = (
@@ -1106,54 +1185,17 @@ def attach_risk_adjusted_labels(
         )
         gr_rank = gauss_rank_cross_section(ir_ret, sessions_col, trainable & ~is_bench & in_cut)
 
-        # Cutoff-clamped dense forward risk targets over [entry .. end]
-        fwd_rvol = np.full(n_rows, np.nan, dtype=np.float64)
-        fwd_rel_dvol = np.full(n_rows, np.nan, dtype=np.float64)
-        fwd_max_dd = np.full(n_rows, np.nan, dtype=np.float64)
-
-        req_days = max(3, int(0.75 * h_int))
-        if in_cut.any():
-            ic_pos = np.flatnonzero(in_cut)
-            a_ic = ai[ic_pos]
-            e_ic = entry[ic_pos]
-            x_ic = end[ic_pos]
-            s_ic = si[ic_pos]
-            b_ic = beta_row[ic_pos]
-
-            c_w = (rc_csum[a_ic, x_ic + 1] - rc_csum[a_ic, e_ic]).astype(np.float64)
-            sx_w = rx_csum[a_ic, x_ic + 1] - rx_csum[a_ic, e_ic]
-            sy_w = ry_csum[a_ic, x_ic + 1] - ry_csum[a_ic, e_ic]
-            sxx_w = rxx_csum[a_ic, x_ic + 1] - rxx_csum[a_ic, e_ic]
-            syy_w = ryy_csum[a_ic, x_ic + 1] - ryy_csum[a_ic, e_ic]
-            sxy_w = rxy_csum[a_ic, x_ic + 1] - rxy_csum[a_ic, e_ic]
-            with np.errstate(invalid="ignore", divide="ignore"):
-                dof_w = c_w - 1.0
-                vxx_w = (sxx_w - (sx_w * sx_w) / c_w) / dof_w
-                vyy_w = (syy_w - (sy_w * sy_w) / c_w) / dof_w
-                cxy_w = (sxy_w - (sx_w * sy_w) / c_w) / dof_w
-                ok_rv = (c_w >= req_days) & np.isfinite(b_ic)
-                rvar_w = np.maximum(0.0, vyy_w - 2.0 * b_ic * cxy_w + (b_ic**2) * vxx_w)
-                fwd_rvol[ic_pos[ok_rv]] = np.sqrt(rvar_w[ok_rv])
-
-            # Forward mean dollar volume vs trailing 21d mean dollar volume
-            f_cnt = dv_cnt_csum[a_ic, x_ic + 1] - dv_cnt_csum[a_ic, e_ic]
-            f_sum = dv_sum_csum[a_ic, x_ic + 1] - dv_sum_csum[a_ic, e_ic]
-            t_lo = np.maximum(0, s_ic - 20)
-            t_cnt = dv_cnt_csum[a_ic, s_ic + 1] - dv_cnt_csum[a_ic, t_lo]
-            t_sum = dv_sum_csum[a_ic, s_ic + 1] - dv_sum_csum[a_ic, t_lo]
-            ok_dv_h = (f_cnt >= req_days) & (t_cnt >= 15) & (f_sum > 0.0) & (t_sum > 0.0)
-            if ok_dv_h.any():
-                f_mean = f_sum[ok_dv_h] / f_cnt[ok_dv_h]
-                t_mean = t_sum[ok_dv_h] / t_cnt[ok_dv_h]
-                fwd_rel_dvol[ic_pos[ok_dv_h]] = np.log(f_mean / t_mean)
-
-            # Max peak-to-trough drawdown over [entry .. end]
-            for j in range(len(ic_pos)):
-                seg = lvl[a_ic[j], e_ic[j] : x_ic[j] + 1]
-                fin = seg[np.isfinite(seg) & (seg > 0.0)]
-                if len(fin) >= 2:
-                    run_max = np.maximum.accumulate(fin)
-                    fwd_max_dd[ic_pos[j]] = float(np.min(fin / run_max - 1.0))
+        fwd_rvol, fwd_rel_dvol, fwd_max_dd = _forward_risk_targets(
+            h_int,
+            ai,
+            si,
+            beta_row,
+            entry=entry,
+            end=end,
+            in_cut=in_cut,
+            excess_prefixes=excess_prefixes,
+            volume_and_levels=volume_and_levels,
+        )
 
         result[f"h{h_int}_rf_return"] = rf_h
         result[f"h{h_int}_beta_adj_return"] = beta_adj

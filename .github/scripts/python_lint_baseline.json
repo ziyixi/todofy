@@ -1,16 +1,5 @@
 {
-  "packages/research-datasets/src/research_datasets/extra_features.py": {
-    "C901": 2,
-    "PLR0915": 2
-  },
-  "packages/research-datasets/src/research_datasets/fundamentals_derived.py": {
-    "C901": 8,
-    "PLR0915": 7
-  },
   "packages/research-datasets/src/research_datasets/industry.py": {
-    "PLR0915": 1
-  },
-  "packages/research-datasets/src/research_datasets/labels.py": {
     "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/materialize.py": {
@@ -24,18 +13,6 @@
   "packages/research-datasets/src/research_datasets/release_features.py": {
     "C901": 1,
     "PLR0915": 1
-  },
-  "packages/research-datasets/src/research_datasets/sec_events.py": {
-    "C901": 1,
-    "PLR0915": 2
-  },
-  "packages/research-datasets/src/research_datasets/stores.py": {
-    "C901": 3,
-    "PLR0915": 2
-  },
-  "packages/research-datasets/src/research_datasets/training.py": {
-    "C901": 3,
-    "PLR0915": 4
   },
   "packages/research-datasets/src/research_datasets/valuation.py": {
     "C901": 2,
