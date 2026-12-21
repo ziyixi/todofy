@@ -1,7 +1,9 @@
 """Dependency-free scheduler client, also runnable as a standalone Python file.
 
 By default only enqueue a run. --wait observes it; --send authorizes its frozen
-ready edition. Never repeat a POST whose outcome is uncertain within one
+ready edition. A date whose run ended without an edition gets a new run under
+its next daily key, at most one new run per invocation and RUNS_PER_DATE per
+date. Never repeat a POST whose outcome is uncertain within one
 invocation. After uncertainty, resume with the same issue date/request key: the
 server's durable records and one-delivery-attempt-per-date guard are
 authoritative. Two outcomes are certain to have changed nothing and wait out a
@@ -49,6 +51,16 @@ _INTERNAL_ORIGIN = "http://newsletter:8080"
 _GATE_CLOSED = {"error": "deployment_draining"}
 _MAX_ERROR_BYTES = 1024
 _MAX_PAUSE_SECONDS = 60
+# How many runs one issue date may take: its first and the replacements of a
+# run that ended without an edition.
+RUNS_PER_DATE = 5
+# What the date's daily keys add to ``daily-<issue date>``, in order.
+DAILY_SUFFIXES = ("", *(f"-{n}" for n in range(2, RUNS_PER_DATE + 1)))
+
+
+def daily_keys(issue_date: str) -> tuple[str, ...]:
+    """The request keys of a date's scheduled runs, in the order used."""
+    return tuple(f"daily-{issue_date}{suffix}" for suffix in DAILY_SUFFIXES)
 
 
 class TriggerError(Exception):
@@ -87,7 +99,8 @@ class Config:
     editor_token: str = dataclasses.field(repr=False)
     send_token: str = dataclasses.field(repr=False)
     issue_date: str
-    request_key: str
+    # In the order used; one explicit key has no replacement.
+    request_keys: tuple[str, ...]
     wait: bool
     send: bool
     timeout: int
@@ -155,7 +168,9 @@ class Config:
             raise TriggerError(
                 "Configure a valid issue date and IANA time zone"
             ) from None
-        key = os.environ.get("NEWSLETTER_REQUEST_KEY") or "daily-" + issue_date
+        explicit = os.environ.get("NEWSLETTER_REQUEST_KEY")
+        keys = (explicit,) if explicit else daily_keys(issue_date)
+        key = keys[0]
         if (
             not 1 <= len(key) <= 128
             or key != key.strip()
@@ -173,7 +188,7 @@ class Config:
             editor_token,
             send_token,
             issue_date,
-            key,
+            keys,
             args.wait or args.send,
             args.send,
             args.timeout,
@@ -393,23 +408,47 @@ def _gate_closed(exc: error.HTTPError) -> bool:
         return False
 
 
+def _ended_empty(run: dict[str, object]) -> bool:
+    """Whether a real run is over and left no edition to send."""
+    return (
+        run.get("state") in {"blocked", "failed"}
+        and run.get("is_fixture") is False
+        and not run.get("edition_id")
+    )
+
+
+def _start(
+    transport: _Transport, config: Config
+) -> tuple[str, dict[str, object], dict[str, str]]:
+    """Start or resume the date's run, past those that ended without one.
+
+    A repeated key answers its existing run, so only a key never used before
+    starts one: queued, it ends the search. The keys are tried in order, and
+    the last one's run is the answer even when it ended empty too.
+    """
+    for request_key in config.request_keys:
+        raw_run = transport.call(
+            "/v1/runs",
+            payload={
+                "request_key": request_key,
+                "issue_date": config.issue_date,
+            },
+        )
+        try:
+            result = _run(raw_run, config)
+        except ValueError:
+            raise TriggerError(
+                "Trigger outcome unknown; retry only with the same request key"
+            ) from None
+        if not _ended_empty(raw_run):
+            break
+    return request_key, raw_run, result
+
+
 def execute(config: Config) -> dict[str, str]:
     """Enqueue once, optionally observe, and authorize at most one send."""
     transport = _Transport(config)
-
-    raw_run = transport.call(
-        "/v1/runs",
-        payload={
-            "request_key": config.request_key,
-            "issue_date": config.issue_date,
-        },
-    )
-    try:
-        result = _run(raw_run, config)
-    except ValueError:
-        raise TriggerError(
-            "Trigger outcome unknown; retry only with the same request key"
-        ) from None
+    request_key, raw_run, result = _start(transport, config)
     if not config.wait:
         return result
     run_id, instructions_hash = result["id"], result["instructions_hash"]
@@ -420,8 +459,8 @@ def execute(config: Config) -> dict[str, str]:
             )
         if result["state"] in {"blocked", "failed"}:
             raise TriggerError(
-                f"Run {result['state']}; "
-                "not sending or creating a replacement run"
+                f"Run {result['state']}; not sending. A later invocation "
+                "starts the date's next run while one is left"
             )
         if result["state"] == "ready":
             break
@@ -454,7 +493,7 @@ def execute(config: Config) -> dict[str, str]:
         key = (
             "trigger-send-"
             + hashlib.sha256(
-                json.dumps([config.issue_date, config.request_key]).encode()
+                json.dumps([config.issue_date, request_key]).encode()
             ).hexdigest()
         )
         sent = transport.call(
