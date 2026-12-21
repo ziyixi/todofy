@@ -13,8 +13,10 @@ Check: owner: check a natural edition and the next delivery that overlaps a rele
 - Confirm the delivered edition reaches `newsletter_today`. Check for `reader_feedback` in inputs frozen after
   feedback was added. Keep published and delivered evidence separate.
 - On a release overlap, check that the next eligible hourly trigger delivers once and Fleet returns to ready.
-  A normal 06:00 PT delivery should leave later morning invocations with nothing to send. Verify one
+  A normal 06:00 PT delivery should leave later invocations with nothing to send. Verify one
   `provider_accepted` per date. Do not replay a real delivery.
+- After a run that ended without an edition, check that the next hour starts the date's next run (`daily-<date>-2`),
+  that the console shows it as the date's scheduled run, and that it delivers once.
 
 ## Retrieval
 
