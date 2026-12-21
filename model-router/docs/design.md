@@ -68,8 +68,8 @@ UTC 月与生效额度，复用准入时的月度读数，包含已登记的批�
 owner 的模型预算是每月一个总额，唯一的声明在 `settings/budget.json`，改额度只改这一处。它是数据，不编进 Worker：合入 main 后
 Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`settings.ts` 每 30 秒至多读一次，不需要发布：
 
-- `providers`：每家供应商的月度停止线（基础 OpenAI $100、Anthropic $10、Gemini $5；2026-12 月 Anthropic $115、OpenAI $60）。当前 UTC 月该供应商已记录的估价
-  到线即停接新调用，答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
+- `providers`：每家供应商的月度停止线，金额只看这个文件（改金额不改文档）。当前 UTC 月该供应商已记录的估价到线即停接新调用，
+  答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
 - `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
   `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
   （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复。调用方可写 `counted_from`：该 UTC 月只计这一时刻之后的
@@ -86,8 +86,9 @@ Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`setting
 改数值只需要 `//model-router:settings_check`：`budget_gate_test` 由 Lean 证明各调用方的上界之和不超过 `total_usd`，`months`
 里每个月按它自己的额度各证一次；`settings.test.ts` 用 Worker 自己的读取函数读这个文件，并核对它恰好列出 Router 接受的
 调用方。写入 D1 前 `tools/push-settings.ts` 再用同一个读取函数检查一次；Worker 读到坏的一行时沿用上一份好的，没有上一份的
-isolate 拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
-（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
+isolate 拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
+
+在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
 供应商没报用量（或没有价格）的调用按该次请求的预留额度计入供应商和调用方的估价（参数错误、授权和限额拒绝这类没开始
 计费的除外）；读不到本月账本时拒绝新请求（`UNAVAILABLE`，`MODEL_STORAGE_UNAVAILABLE`），私有路由的新 isolate 也不按零
 放行。估价不等于账单：在途调用仍可能产生差额，Console 的月度花费上限仍是账单硬上限。

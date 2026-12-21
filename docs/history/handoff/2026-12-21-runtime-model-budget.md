@@ -18,8 +18,15 @@ Second step of pushing settings apart from code (owner, 2026-12-21), after Newsl
   `model-router/tools/push-settings.ts`, which refuses what the Worker's own reader refuses.
 - `//model-router:settings_check` holds the tests that read the values: the Lean gate and the Worker's reader. The
   runtime tests bring a synthetic budget of their own, so a changed amount no longer runs them.
+- Home names the workflow and its failure. The private ops policy names the same code, so this change pins the private
+  commit that adds it.
+- `infra/storage.tf` declares Home's own D1 database, which the next step (the ops policy as a setting) needs. Nothing
+  binds it yet.
 
 ## After the merge
 
 The Settings run of the merge answers `waiting`, since the release that creates the table comes later. The next hourly run
 (or a dispatch) after that release answers `unchanged` or `written`.
+
+Infra auto apply creates Home's database and prints the line to record in `config/resources.toml`. The next change
+records it, binds it and pushes the ops policy there.
