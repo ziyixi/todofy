@@ -10,6 +10,7 @@ import logging
 
 import pytest
 
+import newsletter.collection.repository as collection_repository
 import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
 import newsletter.editor as editor
@@ -914,6 +915,21 @@ def test_material_aliases_and_notion_journal_methods(store):
     assert journal.pending_candidates() == []
     assert journal.pending_research() == []
     assert journal.is_daily_run("r1", "2026-09-07") is True
+    collection_repository.RunRepository(store)
+    with store.transaction():
+        for run_id, key in (
+            ("r1", "daily-2026-09-07"),
+            ("r2", "daily-2026-09-07-2"),
+            ("r3", "manual"),
+        ):
+            store.db.execute(
+                "INSERT INTO collection_runs VALUES (?,?,'','ready','{}','')",
+                (run_id, key),
+            )
+    assert [
+        journal.is_daily_run(run_id, "2026-09-07")
+        for run_id in ("r1", "r2", "r3", "r4")
+    ] == [True, True, False, False]
 
     # Candidate & identity methods
     cand = notion_content.candidate()
