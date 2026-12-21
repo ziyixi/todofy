@@ -1,6 +1,6 @@
 # Codex gateway
 
-The private executor runs only `gpt-6.2-sol` (the Newsletter's model) and `gpt-6.1-sol` through `openai-codex==0.177.3` and
+The private executor runs only `gpt-6.2-sol` (the Newsletter's model) and `gpt-6.1-sol` through `openai-codex==0.179.0` and
 the matching bundled CLI.
 It uses the existing subscription login at `CODEX_HOME`; there is no provider API key or model fallback.
 Provider details stay here. Applications call the Router's generated `modelrouter.inference.v1` API.
