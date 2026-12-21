@@ -12,7 +12,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** The compatibility date of the harnesses' Workers and their fixture Workers. */
-export const COMPATIBILITY_DATE = '2026-09-08';
+export const COMPATIBILITY_DATE = '2026-12-16';
 
 /** esbuild's `build` (its options typed by esbuild itself), as much of its result as bundling a Worker reads. */
 export type Build = (options: never) => Promise<{ readonly outputFiles?: readonly { readonly text: string }[] }>;

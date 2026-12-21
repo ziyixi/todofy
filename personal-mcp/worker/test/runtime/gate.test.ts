@@ -79,7 +79,7 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
           serviceBindings: {
@@ -117,14 +117,14 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
         {
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default { async fetch(request, env) { return Response.json(await env.OPS.status()); } }`,
           serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
         },
         {
           name: 'home-fixture',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         export class HomeApi extends WorkerEntrypoint {
           async readHome(input) {

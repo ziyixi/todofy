@@ -190,7 +190,7 @@ beforeAll(async () => {
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
           serviceBindings: {
@@ -227,7 +227,7 @@ beforeAll(async () => {
           // method's synthetic answer, or throws what the test names.
           name: 'home-ops',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         const ANSWERS = ${JSON.stringify(OPS_ANSWERS)};
         export class OpsAgentApi extends WorkerEntrypoint {

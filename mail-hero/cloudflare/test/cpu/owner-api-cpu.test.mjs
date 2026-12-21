@@ -117,7 +117,7 @@ function start(script, outbound, keys) {
   const common = {
     modules: true,
     script,
-    compatibilityDate: '2026-09-07',
+    compatibilityDate: '2026-12-16',
     d1Databases: { DB: 'owner-cpu' },
     r2Buckets: ['MAIL_STORE'],
     bindings: ENV,

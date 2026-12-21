@@ -75,7 +75,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
           name: 'newsletter-console',
           modules: true,
           script,
-          compatibilityDate: '2026-09-29',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           bindings: vars,
           serviceBindings: { ASSETS: (request: Request) => assets(request) },
@@ -90,7 +90,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
           // Home's view: GET / answers Ops.status(), GET /guard its setGuard, through the entrypoint.
           name: 'console-ops',
           modules: true,
-          compatibilityDate: '2026-09-29',
+          compatibilityDate: '2026-12-16',
           script: `export default {async fetch(request,env){try{return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'newsletter-console', entrypoint: 'Ops' } },
         },

@@ -134,7 +134,7 @@ beforeAll(async () => {
           name: 'probe',
           modules: true,
           script: bundle.outputFiles[0]?.text ?? '',
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           r2Buckets: ['BACKUPS', 'EVIDENCE_STORE'],
           durableObjects: { PROBE: { className: 'BackupProbe', useSQLite: true } },

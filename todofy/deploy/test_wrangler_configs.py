@@ -85,7 +85,7 @@ def test_both_workers_share_account_date_and_public_host() -> None:
 
 def test_core_shape() -> None:
     assert CONFIGS["core"] == ROOT / "wrangler.toml"
-    assert CORE["compatibility_date"] == "2026-09-08"
+    assert CORE["compatibility_date"] == "2026-12-16"
     assert "compatibility_flags" not in CORE and "base_dir" not in CORE
     assert (ROOT / CORE["main"]).is_file()
     assert CORE["migrations"] == [
