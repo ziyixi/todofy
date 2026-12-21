@@ -70,7 +70,7 @@ filegroup(
         "//todofy/tests/runtime:python_sources",
         "//todofy/tests/unit:python_sources",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy:__pkg__"],
 )
 
 source_audit_files(
@@ -87,5 +87,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )

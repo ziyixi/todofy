@@ -78,7 +78,7 @@ py_library(
 filegroup(
     name = "python_lint_inputs",
     srcs = glob(["*.py"]),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy:__pkg__"],
 )
 
 [py_test(

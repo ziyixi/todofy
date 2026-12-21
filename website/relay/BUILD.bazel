@@ -24,7 +24,7 @@ wrangler.wrangler_binary(
 js_library(
     name = "config",
     srcs = [":wrangler.toml"],
-    visibility = ["//visibility:public"],
+    visibility = ["//tools/cloud-config/tests:__pkg__"],
 )
 
 copied_source_files(

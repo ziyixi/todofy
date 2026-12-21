@@ -829,7 +829,7 @@ filegroup(
         "//newsletter/src/newsletter/collection:python_sources",
         "//newsletter/src/newsletter/workflow:python_sources",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//newsletter:__pkg__"],
 )
 
 source_audit_files(
@@ -845,5 +845,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//newsletter:__pkg__"],
 )

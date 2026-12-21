@@ -209,7 +209,7 @@ ts_project(
 js_library(
     name = "config",
     srcs = [":wrangler.toml"],
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy:__pkg__", "//todofy/gateway/test:__pkg__"],
 )
 
 eslint_test(
@@ -265,7 +265,7 @@ filegroup(
         ":proto_types_link",
         "//todofy/gateway/src:lib",
     ] + glob(["wrangler.test*.toml"]),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy/deploy:__pkg__", "//todofy/tests/runtime:__pkg__"],
 )
 
 test_suite(

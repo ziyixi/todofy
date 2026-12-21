@@ -17,7 +17,7 @@ exports_files(
 js_library(
     name = "vars",
     srcs = [":deploy-vars.mjs"],
-    visibility = ["//visibility:public"],
+    visibility = ["//tools/cloud-config/tests:__pkg__", "//website:__pkg__"],
     deps = [
         "//tools/cloud-config/secrets:ziyixi-notion-publish",
     ],
@@ -25,7 +25,7 @@ js_library(
 
 exports_files(
     ["retire-secrets.py"],
-    visibility = ["//visibility:public"],
+    visibility = ["//tools:__pkg__", "//website:__pkg__"],
 )
 
 website_sources()

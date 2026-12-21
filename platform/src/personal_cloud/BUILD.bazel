@@ -46,7 +46,11 @@ filegroup(
         "//platform/src/personal_cloud/observer:python_sources",
         "//platform/src/personal_cloud/status_daemon:python_sources",
     ],
-    visibility = ["//visibility:public"],
+    visibility = [
+        "//platform:__pkg__",
+        "//tools/vps-bootstrap/drill:__pkg__",
+        "//tools/vps-bootstrap/drill/tests:__pkg__",
+    ],
 )
 
 source_audit_files(
@@ -64,5 +68,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )

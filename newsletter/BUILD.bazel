@@ -7,7 +7,7 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/images:images.bzl", "newsletter_healthcheck", "newsletter_image_identity", "python_runtime_tree")
 load("//tools/bazel/python:container_test.bzl", "container_image_test")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//newsletter:__subpackages__"])
 
 filegroup(
     name = "release",
@@ -21,7 +21,7 @@ filegroup(
         "artifact://newsletter:newsletter",
         "release:image:newsletter",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//:__pkg__"],
 )
 
 filegroup(
@@ -31,6 +31,7 @@ filegroup(
         "//newsletter/src/newsletter:python_sources",
         "//newsletter/tests:python_sources",
     ],
+    visibility = ["//newsletter/tests:__pkg__", "//tools:__pkg__"],
 )
 
 filegroup(
@@ -395,6 +396,7 @@ test_suite(
         ":wheel_smoke_test",
         "//tools/container-release:build_identity_test",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 # The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
@@ -414,6 +416,7 @@ filegroup(
         "//config:cloud.toml",
         "//config:resources.toml",
     ] + glob(["content-config/**"]),
+    visibility = ["//tools:__pkg__"],
 )
 
 source_audit_files(

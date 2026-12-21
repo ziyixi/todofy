@@ -13,7 +13,7 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )
 
 js_library(

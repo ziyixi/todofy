@@ -93,7 +93,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ) + ["//todofy/tools/legacy_migration:python_sources"],
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy:__pkg__"],
 )
 
 source_audit_files(
@@ -106,5 +106,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//visibility:private"],
 )

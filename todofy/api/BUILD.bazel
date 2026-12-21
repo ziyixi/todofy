@@ -26,7 +26,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//todofy:__pkg__"],
 )
 
 source_audit_files(
@@ -38,5 +38,5 @@ exports_files(
         ["**"],
         exclude = SOURCE_AUDIT_EXCLUDES,
     ),
-    visibility = ["//visibility:public"],
+    visibility = ["//proto/tools:__pkg__"],
 )

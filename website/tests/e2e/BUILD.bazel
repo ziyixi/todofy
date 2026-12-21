@@ -69,7 +69,7 @@ test_suite(
         ":fixture_site_browser_test",
         ":fixture_translations_browser_test",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//website:__pkg__"],
 )
 
 website_sources()

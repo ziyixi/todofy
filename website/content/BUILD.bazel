@@ -36,7 +36,7 @@ copied_source_files(
 
 exports_files(
     ["site.config.ts"],
-    visibility = ["//visibility:public"],
+    visibility = ["//tools:__pkg__"],
 )
 
 website_sources()
