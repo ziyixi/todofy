@@ -199,8 +199,13 @@ pass, and the service keeps its last good values when a published one is refused
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
 
-To add a group, add its directory, target and workflow to this table; the full plan runs the target through the
-application's `check`.
+A branch push that changes only files in these directories takes the settings lane
+([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
+plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
+handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. The lane
+uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run after the merge checks
+everything the values reach. To add a group, add its directory and target to `LANES`, and both with its workflow to
+this table; the full plan runs the same target through the application's `check`.
 
 ## Private checks
 

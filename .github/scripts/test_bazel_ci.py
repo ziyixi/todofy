@@ -309,14 +309,15 @@ class BazelCI(unittest.TestCase):
                     "steps",
                     "Compare proto compatibility against the actual Git base",
                     "if",
-                    "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+                    "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'"
+                    " && " + self.SETTINGS_SKIP,
                 ),
                 (
                     "changes",
                     "steps",
                     "Check the admission policy against the base's platform workloads",
                     "if",
-                    "steps.baseline.outputs.reuse_scope != 'full'",
+                    "steps.baseline.outputs.reuse_scope != 'full' && " + self.SETTINGS_SKIP,
                 ),
                 (
                     "gate",
@@ -771,6 +772,8 @@ class BazelCI(unittest.TestCase):
                 )
 
     FAST_LANE_SKIP = "steps.baseline.outputs.fast_lane != 'true'"
+    # The settings lane runs only its own checks; the step that decides it leaves `targets` empty for any other run.
+    SETTINGS_SKIP = "steps.settings.outputs.targets == ''"
     # The plan step's script as #246 (f26e4160) released it, before the fast lane: with fast_lane anything but true
     # the current script must hand plan.py exactly these arguments.
     PLAN_SCRIPT_BEFORE_FAST_LANE = """args=()
@@ -853,8 +856,9 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(start["if"], save["if"])
         self.assertEqual(prune["if"], save["if"])
-        for step in (setup, install, restore, tools):
-            self.assertEqual(step["if"], self.FAST_LANE_SKIP)
+        self.assertEqual(setup["if"], self.FAST_LANE_SKIP)
+        for step in (install, restore, tools):
+            self.assertEqual(step["if"], f"{self.FAST_LANE_SKIP} && {self.SETTINGS_SKIP}")
         self.assertEqual(
             save["if"],
             "github.event_name == 'push' && github.ref == 'refs/heads/main' "
@@ -996,6 +1000,84 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                             )
                             self.assertNotIn("--fast-lane", after[1] or [])
 
+    def test_the_settings_lane_runs_only_the_changed_settings_checks(self):
+        """A branch that changes only settings runs their Bazel targets in Changes and nothing else: no plan, whose
+        artifact would let main reuse the run, no other check, no archive and no private job. Any other run skips the
+        lane's step and keeps every other one. A failing check fails Changes, which the gate requires."""
+        decision = 'python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"'
+        steps = self.jobs["changes"]["steps"]
+        for name in ("changes", "private-prep"):
+            job = self.jobs[name]
+            self.assertEqual(job["steps"][0]["with"]["fetch-depth"], "0", "the merge base needs main's history")
+            step = next(item for item in job["steps"] if item.get("id") == "settings")
+            self.assertEqual({key: step[key] for key in step if key not in ("name", "id")}, {"run": decision})
+        decided = next(index for index, item in enumerate(steps) if item.get("id") == "settings")
+        branch = {
+            "github.event_name": "push",
+            "github.ref": "refs/heads/claude/x",
+            "steps.baseline.outputs.fast_lane": "false",
+            "steps.baseline.outputs.reuse_scope": "none",
+            "steps.baseline.outputs.proto_breaking": "true",
+        }
+        lane = {**branch, "steps.settings.outputs.targets": "//app:settings_check"}
+
+        def running(context):
+            return [
+                step.get("name") or step["uses"].split("@")[0]
+                for step in steps[decided + 1 :]
+                if "if" not in step or self.condition(step["if"], context)
+            ]
+
+        check = "Run the changed settings' own checks"
+        slots = "Decide whether this branch's jobs share runners"  # one read, and every run decides it
+        self.assertEqual(running(lane), ["./.github/actions/setup-bazel", slots, check])
+        self.assertEqual(steps[-1]["name"], check)
+        self.assertNotIn(check, running(branch))
+        self.assertIn("Select affected checks and release targets", running(branch))
+        self.assertIn("actions/upload-artifact", running(branch))
+        self.assertEqual(steps[-1]["env"], {"TARGETS": "${{ steps.settings.outputs.targets }}"})
+        with tempfile.TemporaryDirectory() as temporary:
+            stub = Path(temporary, "bazel")
+            stub.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@"\nexit "$STATUS"\n')
+            stub.chmod(0o755)
+            for status in (0, 3):
+                done = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", steps[-1]["run"]],
+                    env={
+                        "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                        "TARGETS": "//a:settings_check //b:settings_check",
+                        "STATUS": str(status),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, status, done.stderr)
+                self.assertEqual(
+                    done.stdout.split(),
+                    ["test", "--build_tests_only", "--", "//a:settings_check", "//b:settings_check"],
+                )
+        # Without the plan's outputs no check, archive or private job runs, and the gate asks for none.
+        prepared = self.jobs["private-prep"]["outputs"]["private_sha"]
+        pinned = {"steps.private.outputs.sha": "a" * 40}
+        self.assertEqual(evaluate(prepared, {**pinned, "steps.settings.outputs.targets": "//app:settings_check"}), "")
+        self.assertEqual(evaluate(prepared, {**pinned, "steps.settings.outputs.targets": ""}), "a" * 40)
+        run = {
+            "github.event_name": "push",
+            "github.ref": "refs/heads/claude/x",
+            "github.repository": "ziyixi/todofy",
+            "needs.changes.result": "success",
+            "needs.changes.outputs.reuse_scope": "none",
+            "needs.private-prep.result": "success",
+            "needs.private-prep.outputs.order": "false",
+        }
+        started = {name for name, job in self.jobs.items() if "if" not in job or evaluate(job["if"], run)}
+        self.assertEqual(started, {"changes", "private-prep", "supersede", "gate"})
+        skipped = {"CHECKS": "skipped", "ARTIFACTS": "skipped", "PRIVATE": "skipped", "PRIVATE_ORDER": "skipped"}
+        lane_gate = {**skipped, "HAS_CHECKS": "", "HAS_ARTIFACTS": "", "HAS_PRIVATE": "false"}
+        self.assertEqual(self.run_gate(**lane_gate), 0)
+        self.assertNotEqual(self.run_gate(**lane_gate, CHANGES="failure"), 0)
+
     def test_proto_compatibility_is_skipped_only_in_full_scope(self):
         step = next(
             step
@@ -1004,14 +1086,15 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(
             step["if"],
-            "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+            "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full' && "
+            + self.SETTINGS_SKIP,
         )
         self.assertEqual(step["env"], {"BASE": "${{ steps.baseline.outputs.base }}"})
 
     def test_admission_history_runs_on_main_and_on_branches_that_change_the_platform(self):
         name = "Check the admission policy against the base's platform workloads"
         step, script = self.step_script(name)
-        self.assertEqual(step["if"], "steps.baseline.outputs.reuse_scope != 'full'")
+        self.assertEqual(step["if"], "steps.baseline.outputs.reuse_scope != 'full' && " + self.SETTINGS_SKIP)
         self.assertEqual(
             step["env"],
             {"BASE": "${{ steps.baseline.outputs.base }}", "MAIN": "${{ github.ref == 'refs/heads/main' }}"},
