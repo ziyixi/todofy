@@ -20,7 +20,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
-| `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
+| `worker/src/registry.ts`, `registry-operations.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
@@ -637,7 +637,7 @@ way, counted.
 ## 12. Operation catalog
 
 The apps declare their runtime operations in `app.toml` `[[operations]]` ([service catalog](../../docs/service-catalog.md#operations));
-the catalog generates them into `REGISTRY.operations` (`registry.ts`, region `operations`), and `registry-check.ts`
+the catalog generates them into `REGISTRY.operations` (`registry-operations.ts`, region `operations`), and `registry-check.ts`
 validates them again with the IDL's own formats (ops.catalog.v1's `Code`, `RunOpInput.via`) and ops-v1's guard bound
 (`OPS_LIMITS.guardMaxAheadSeconds`). Each row names its entry, id, Chinese title and description, method (`run_op`,
 `set_guard`, `home` or `platform_op`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the

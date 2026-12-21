@@ -84,6 +84,7 @@ copied_source_files(
         "probe.ts",
         "private-catalog.ts",
         "registry.ts",
+        "registry-operations.ts",
         "registry-check.ts",
         "registry-types.ts",
         "release-ledger.ts",
@@ -116,6 +117,7 @@ copied_source_files(
         "api-types.ts",
         "attention-rollup.ts",
         "registry.ts",
+        "registry-operations.ts",
         "registry-types.ts",
         "resource-identities.ts",
     ],
@@ -147,6 +149,7 @@ copied_source_files(
         ":account-inventory.json",
         ":api-types.ts",
         ":registry.ts",
+        ":registry-operations.ts",
         ":resource-identities.ts",
     ],
     visibility = ["//visibility:public"],
@@ -190,7 +193,7 @@ ts_source_library(
 
 ts_source_library(
     name = "registry",
-    srcs = [":registry.ts"],
+    srcs = [":registry.ts", ":registry-operations.ts"],
     deps = [
         ":api-types",
         ":registry-types",
@@ -1188,6 +1191,7 @@ js_library(
     name = "registry_web",
     srcs = [
         ":registry.ts",
+        ":registry-operations.ts",
         ":registry-types.ts",
         ":resource-identities.ts",
     ],

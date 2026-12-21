@@ -1,7 +1,2 @@
 {
-  "src/registry.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  }
 }

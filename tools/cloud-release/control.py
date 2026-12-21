@@ -73,20 +73,13 @@ def read_toml(path: Path) -> dict:
 
 
 def secret_manifest(source: Path, worker: object) -> dict:
-    """The Worker's declared secret names in the release source: its own manifest,
-    tools/cloud-config/secrets/<worker>.json. A source older than the per-Worker manifests (an app's last_good
-    tree, which the daily reconcile still checks or repairs with this code) has only the shared
-    tools/cloud-config/worker-secrets.json, read for that Worker's entry."""
+    """Read only the declaration of the selected Worker from the verified release source."""
     if not isinstance(worker, str) or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", worker) is None:
         raise ReleaseError("WORKER_SECRETS_UNDECLARED")
     manifest = source / "tools/cloud-config/secrets" / (worker + ".json")
-    if manifest.is_file():
-        return json.loads(manifest.read_text())
-    legacy = source / "tools/cloud-config/worker-secrets.json"
-    specs = json.loads(legacy.read_text()) if legacy.is_file() else {}
-    if worker not in specs:
+    if not manifest.is_file():
         raise ReleaseError("WORKER_SECRETS_UNDECLARED")
-    return specs[worker]
+    return json.loads(manifest.read_text())
 
 
 def release_inputs(source: Path, app: str) -> tuple[dict, dict, list[dict], dict]:
