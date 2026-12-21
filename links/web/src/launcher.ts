@@ -71,7 +71,7 @@ export function shortPath(key: string, rest = ''): string {
  */
 export function rank(links: readonly Link[], text: string): Link[] {
   const query = parseQuery(text);
-  if (query.key === '') return [...links].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  if (query.key === '') return links.toSorted((a, b) => keyOf(a).localeCompare(keyOf(b)));
   const needle = asciiLower(text.trim()).split(/\s+/)[0] ?? '';
   const scored: { link: Link; score: number }[] = [];
   for (const link of links) {

@@ -285,7 +285,7 @@ export const editorialLimit = (key: string): string => EDITORIAL_LIMITS[key] ?? 
 export function editorialOrder<T>(entries: readonly (readonly [string, T])[]): (readonly [string, T])[] {
   const known = Object.keys(EDITORIAL_LIMITS);
   const rank = (key: string): number => (known.includes(key) ? known.indexOf(key) : known.length);
-  return [...entries].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+  return entries.toSorted((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
 
 // ---- Retrieval funnel and reference -------------------------------------------------------------------------------

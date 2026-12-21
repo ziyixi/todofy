@@ -70,14 +70,14 @@ export function stageScripts(reg: Reg, stage: StageDef): readonly string[] {
 
 /** Groups sorted by order; `hidden` launcher entries have no tile. */
 export function sortedByOrder<T extends { readonly order: number }>(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => a.order - b.order);
+  return items.toSorted((a, b) => a.order - b.order);
 }
 
 /** Flows an entry takes part in, business-group order. */
 export function flowsOfEntry(reg: Reg, entry: string): FlowDef[] {
   const groupOrder = (flow: FlowDef) => reg.flow_groups.find((group) => group.id === flow.group)?.order ?? 99;
-  return [...reg.flows]
-    .sort((a, b) => groupOrder(a) - groupOrder(b) || a.order - b.order)
+  return reg.flows
+    .toSorted((a, b) => groupOrder(a) - groupOrder(b) || a.order - b.order)
     .filter((flow) => flow.stages.some((stage) => stage.entry === entry));
 }
 

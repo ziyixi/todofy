@@ -287,7 +287,7 @@ export function QuotaGroups({
   };
   // The longest group spans the row and its rows flow in columns; the other two share the next row, each as wide as its
   // number of rows asks, so neither is left half empty beside the other (styles/app.css).
-  const longest = [...groups].sort((a, b) => b.rows.length - a.rows.length)[0]?.period;
+  const longest = groups.toSorted((a, b) => b.rows.length - a.rows.length)[0]?.period;
   const side = groups
     .filter((group) => group.period !== longest)
     .map((group) => `${String(group.rows.length)}fr`)

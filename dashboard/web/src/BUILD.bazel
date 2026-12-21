@@ -351,7 +351,9 @@ ts_source_library(
     name = "src__router",
     srcs = [":router.ts"],
     deps = [
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
         "//dashboard/web:node_modules/react",
+        "//dashboard/web:node_modules/react-dom",
         "//dashboard/worker/src:api_types_web",
     ],
 )

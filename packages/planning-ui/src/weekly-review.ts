@@ -37,7 +37,7 @@ export function untouchedText(task: PlanningTask, language: Language): string {
 /** Tasks untouched the longest first; unknown ages come last. */
 export function byUntouched(tasks: readonly PlanningTask[]): PlanningTask[] {
   const changed = (task: PlanningTask) => (task.updatedAt ? Date.parse(task.updatedAt) : Infinity);
-  return [...tasks].sort((a, b) => changed(a) - changed(b) || 0);
+  return tasks.toSorted((a, b) => changed(a) - changed(b) || 0);
 }
 
 /** Tasks carrying any of the labels, untouched the longest first; unknown ages come last. */

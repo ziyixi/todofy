@@ -765,7 +765,8 @@
   box-shadow: var(--pc-ring);
 }
 
-.pc-field[data-invalid] {
+.pc-field[data-invalid],
+.pc-field:has(> :user-invalid) {
   border-color: var(--pc-danger-mark);
 }
 

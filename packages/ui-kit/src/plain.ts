@@ -9,3 +9,4 @@ export { dayLabel, dayOf, dayWords, monthDays, shiftDay, shiftMonth, stepDay, we
 export { moveIndex, typeahead } from './keys.ts';
 export { KIT_ICON_PATHS, type KitIconName } from './glyphs.ts';
 export { TOAST_ACTION_MS, TOAST_MS } from './toast.ts';
+export { withViewTransition } from './viewTransition.ts';

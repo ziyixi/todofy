@@ -39,7 +39,7 @@ export function orderRoles(roles: readonly string[]): string[] {
     const index = FILESYSTEM_ROLES.indexOf(role);
     return index < 0 ? FILESYSTEM_ROLES.length : index;
   };
-  return [...roles].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return roles.toSorted((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
 /** A summary on a fixed step grid: every series is an array over the steps, null where the step has no data. */

@@ -936,3 +936,24 @@ svg {
     padding: 24px 16px;
   }
 }
+
+@supports (interpolate-size: allow-keywords) {
+  details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  details:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      transition:
+        block-size var(--pc-motion) ease-in-out,
+        content-visibility var(--pc-motion) allow-discrete,
+        display var(--pc-motion) allow-discrete;
+    }
+  }
+}

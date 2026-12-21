@@ -79,7 +79,7 @@ export function daySpans(visits: readonly Visit[], start: number, end: number): 
 /** The union of spans as sorted, disjoint [start, end) pairs. */
 function union(spans: readonly { readonly start: number; readonly end: number }[]): [number, number][] {
   const out: [number, number][] = [];
-  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+  for (const span of spans.toSorted((a, b) => a.start - b.start)) {
     const last = out[out.length - 1];
     if (last !== undefined && span.start <= last[1]) last[1] = Math.max(last[1], span.end);
     else out.push([span.start, span.end]);

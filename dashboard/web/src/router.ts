@@ -4,7 +4,9 @@
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
+import { withViewTransition } from '@ziyixi/ui-kit';
 import { useEffect, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { ViewId } from '../../worker/src/api-types.ts';
 
 export type Route =
@@ -130,8 +132,9 @@ export function canonicalHash(hash: string): string | null {
 }
 
 function subscribe(onChange: () => void): () => void {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
+  const handle = () => withViewTransition(onChange, flushSync);
+  window.addEventListener('hashchange', handle);
+  return () => window.removeEventListener('hashchange', handle);
 }
 
 /** The current route, following hashchange. An earlier route is replaced by its canonical hash in place. */

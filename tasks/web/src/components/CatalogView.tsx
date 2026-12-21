@@ -20,14 +20,14 @@ export function CatalogView({
     {
       kind: 'filter' as const,
       title: 'Filters',
-      items: [...catalog.filters].sort((a, b) => a.sortOrder - b.sortOrder),
+      items: catalog.filters.toSorted((a, b) => a.sortOrder - b.sortOrder),
       icon: ListFilter,
       empty: 'No saved filters yet.',
     },
     {
       kind: 'label' as const,
       title: 'Labels',
-      items: [...catalog.labels].sort((a, b) => a.sortOrder - b.sortOrder),
+      items: catalog.labels.toSorted((a, b) => a.sortOrder - b.sortOrder),
       icon: Tag,
       empty: 'No labels yet.',
     },

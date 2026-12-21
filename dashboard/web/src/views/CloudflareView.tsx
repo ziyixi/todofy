@@ -211,7 +211,7 @@ const SORT_VALUE: Readonly<Record<SortKey, (row: WorkerRow) => number>> = {
 export function sortWorkers(rows: readonly WorkerRow[], key: SortKey, descending: boolean): WorkerRow[] {
   const value = SORT_VALUE[key];
   const sign = descending ? -1 : 1;
-  return [...rows].sort(
+  return rows.toSorted(
     (a, b) => sign * (value(a) - value(b)) || b.requests - a.requests || a.script.localeCompare(b.script),
   );
 }

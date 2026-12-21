@@ -133,7 +133,7 @@ function dayDetail(day: DayStatus): string {
 }
 
 function DayStrip({ days }: { days: readonly DayStatus[] }) {
-  const ordered = [...days].reverse();
+  const ordered = days.toReversed();
   return (
     <section className="card strip-card" aria-labelledby="strip-title">
       <header className="card-head">
