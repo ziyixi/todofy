@@ -2,13 +2,13 @@
   "format": "vps-rollout-v1",
   "releases": {
     "codex-gateway": {
-      "issued_at": "2026-12-21T07:05:59Z",
-      "mac": "a830f8163d1410373eb8701736ae78c32902bec6fb6c6e6dad9be1e532496198",
-      "release_id": "a04504f0-665d-4f49-987f-74479ec19ce0",
-      "run": "50747157714",
-      "source_sha": "a1e5fd491e7a8e3d21472a2e512b74c444222318",
+      "issued_at": "2026-12-21T11:03:10Z",
+      "mac": "b00cd85c801f7eee557d67f453a5d34592edf6589a6f724b708f24f1b9b8c973",
+      "release_id": "b29ba700-eb1a-4bf6-b65a-d309d087e126",
+      "run": "50786078745",
+      "source_sha": "ed77394847f001ef121d50cf0a713fbbd0e3eca9",
       "targets": {
-        "codex-gateway": "sha256:1a37a6ef2834271217221d28934340340f9be12ea0285dbfe9edd12d33153bc1"
+        "codex-gateway": "sha256:575576d8606d14c480936d8ac752b9b492a29c3e927ba6972920f06439bb2f1b"
       }
     },
     "kv-store": {
