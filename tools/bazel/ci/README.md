@@ -105,7 +105,7 @@ long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB 
 One copy is worth its size: the Go repository tools, which Gazelle compiles in a repository rule, so no action cache
 holds them and every job that reaches a Go module waited 20 to 40 s for them. On a `main` push without an exact entry,
 `repository_cache.py go-tools` removes the other copies and the run saves this one (22 MB) under its own key, the module
-lockfiles; planning and test jobs restore it over the repository entry, and Bazel uses it only while the inputs it
+lockfiles; planning and test jobs (the new-account drill's too) restore it over the repository entry, and Bazel uses it only while the inputs it
 recorded still match. It has its own key because release jobs restore the repository entry and accept only archives
 checked against a recorded hash. The pinned Lean toolchain is marked reproducible, so a job that compares two
 checkouts extracts it once.

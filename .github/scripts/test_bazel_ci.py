@@ -3202,7 +3202,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertLess(paths.index(repository), paths.index(tools))
         self.assertNotIn(tools, [step["with"]["path"] for step in steps["artifacts"]])
         for path in sorted((ROOT / ".github").rglob("*.yml")):
-            if path.name not in {"ci.yml", "private-check.yml"}:
+            if path.name not in {"ci.yml", "private-check.yml", "account-drill.yml"}:
                 self.assertNotIn("-go-tools-", path.read_text(), path)
         producer = restore("checks", actions)
         for family in ("node", "python", "workerd", "check"):

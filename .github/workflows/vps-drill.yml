@@ -43,8 +43,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # GitHub's filter above also starts this on a branch that only merged main's changes to these paths, which main's own
+  # run checks. Then the branch's drill is skipped.
+  inputs:
+    name: Check whether the branch changes the install path
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      own_changes: ${{ steps.own.outputs.own_changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the branch with its merge base on the paths above
+        id: own
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: python3 .github/scripts/own_changes.py --workflow .github/workflows/vps-drill.yml --github-output "$GITHUB_OUTPUT"
+
   drill:
     name: Install a clean host and restore
+    needs: inputs
+    if: needs.inputs.outputs.own_changes != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:

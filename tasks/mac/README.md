@@ -37,7 +37,8 @@ The version is `VERSION` plus the commit count, which is also the build number S
 
 [`.github/workflows/tasks-mac.yml`](../../.github/workflows/tasks-mac.yml) builds and tests the app on macOS 26.
 A Linux job checks pushes that touch the pnpm catalog. If only the catalog and lockfile changed and the
-`@bufbuild/buf` pin stayed the same, no Mac runner is needed. Manual runs always build.
+`@bufbuild/buf` pin stayed the same, or the branch only merged `main`'s changes to the app's inputs, no Mac runner is
+needed. Manual runs always build.
 On `main` it signs the app with the release identity, publishes `Tasks-<version>.zip` as the GitHub
 Release `tasks-mac-v<version>` (never marked latest) and replaces `appcast.xml` on the release `tasks-mac-appcast`,
 Sparkle's update feed. The identity and Sparkle's key are repository secrets; without them the build is signed ad hoc
