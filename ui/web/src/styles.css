@@ -64,9 +64,10 @@ svg {
   position: sticky;
   top: 57px;
   align-self: start;
-  height: calc(100vh - 57px);
+  height: calc(100dvh - 57px);
   padding: 16px 12px 40px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-right: 1px solid var(--pc-line);
 }
 
@@ -911,8 +912,8 @@ svg {
     left: 0;
     z-index: 15;
     display: none;
-    width: min(320px, 100vw);
-    height: calc(100vh - 57px);
+    width: min(320px, 100dvw);
+    height: calc(100dvh - 57px);
     border-right: 1px solid var(--pc-border);
     background: var(--pc-surface);
     box-shadow: var(--pc-shadow-pop);

@@ -3,9 +3,10 @@
 }
 .task-menu-popup {
   width: 256px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
+  max-width: calc(100dvw - 24px);
+  max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--pc-line);
   border-radius: 8px;

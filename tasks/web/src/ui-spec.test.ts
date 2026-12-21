@@ -57,9 +57,9 @@ it('keeps the notice times, dialog sizes and orders of the shared screens', () =
 it('draws the dialogs at the shared sizes', () => {
   const css = readFileSync(join(import.meta.dirname, 'components/task-dialog.css'), 'utf8');
   const { task, step, margin } = ui.dialog;
-  expect(css).toContain(`width: min(${task.width}px, calc(100vw - ${margin.x}px))`);
+  expect(css).toContain(`width: min(${task.width}px, calc(100dvw - ${margin.x}px))`);
   expect(css).toContain(`height: min(${task.height}px, calc(100dvh - ${margin.y}px))`);
-  expect(css).toContain(`width: min(${step.width}px, calc(100vw - ${margin.x}px))`);
+  expect(css).toContain(`width: min(${step.width}px, calc(100dvw - ${margin.x}px))`);
   expect(css).toContain(`max-height: min(${step.height}px, calc(100dvh - ${margin.y}px))`);
 });
 

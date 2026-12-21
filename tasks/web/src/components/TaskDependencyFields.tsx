@@ -37,6 +37,7 @@ function DependencyPicker({
         maxLength={200}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();

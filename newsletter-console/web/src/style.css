@@ -1526,7 +1526,7 @@ tbody tr:last-child th {
 .mail-frame {
   display: block;
   width: 100%;
-  height: min(80vh, 1200px);
+  height: min(80dvh, 1200px);
   border: 1px solid var(--border);
   border-radius: var(--pc-radius-l);
   background: var(--light-content);
@@ -2258,7 +2258,7 @@ footer {
     border-top: 1px solid var(--line);
   }
   .mail-frame {
-    height: 75vh;
+    height: 75dvh;
   }
   .mail-text {
     padding: 18px 16px;

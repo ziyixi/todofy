@@ -883,10 +883,11 @@
   position: fixed;
   z-index: 1000;
   box-sizing: border-box;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
+  max-width: calc(100dvw - 16px);
+  max-height: calc(100dvh - 16px);
   padding: 6px;
   overflow: auto;
+  overscroll-behavior: contain;
   color: var(--pc-fg);
   animation: pc-pop-in var(--pc-motion-fast) ease-out;
 }
@@ -1016,8 +1017,8 @@
 /* A modal <dialog>: paper with a soft lift over a light scrim; a confirmation is a small glass card. */
 .pc-dialog {
   box-sizing: border-box;
-  width: min(560px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
+  width: min(560px, calc(100dvw - 32px));
+  max-height: calc(100dvh - 48px);
   padding: 0;
   border: 1px solid var(--pc-line);
   border-radius: var(--pc-radius-pop);
@@ -1025,6 +1026,7 @@
   box-shadow: var(--pc-shadow-pop);
   color: var(--pc-fg);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .pc-dialog[open] {
@@ -1036,7 +1038,7 @@
 }
 
 .pc-dialog[data-size='l'] {
-  width: min(820px, calc(100vw - 32px));
+  width: min(820px, calc(100dvw - 32px));
 }
 
 .pc-dialog-head {
@@ -1068,7 +1070,7 @@
 }
 
 .pc-dialog[data-variant='confirm'] {
-  width: min(340px, calc(100vw - 32px));
+  width: min(340px, calc(100dvw - 32px));
   border-color: var(--pc-glass-edge);
   background: var(--pc-glass);
   backdrop-filter: var(--pc-glass-blur);
@@ -1104,7 +1106,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(480px, calc(100vw - 32px));
+  max-width: min(480px, calc(100dvw - 32px));
   padding: 10px 16px;
   color: var(--pc-fg);
   font-size: var(--pc-text-s);

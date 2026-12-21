@@ -31,7 +31,7 @@
   z-index: 5;
   display: none;
   width: max-content;
-  max-width: min(320px, calc(100vw - 32px));
+  max-width: min(320px, calc(100dvw - 32px));
   /* The 6px / 8px inset is a transparent border, not padding: the clamp's overflow is cut at the
      padding edge, so a seventh line never peeks out under the sixth. The outline is the 1px edge. */
   padding: 0;

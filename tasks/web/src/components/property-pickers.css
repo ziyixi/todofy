@@ -70,9 +70,10 @@
 }
 .property-popup {
   width: 250px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100dvw - 32px);
   max-height: var(--available-height);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   background: var(--pc-white);
   color: var(--pc-fg-2);

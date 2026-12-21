@@ -82,6 +82,6 @@
 }
 @media (min-width: 761px) {
   .dialog.notifications-dialog {
-    width: min(480px, calc(100vw - 32px));
+    width: min(480px, calc(100dvw - 32px));
   }
 }

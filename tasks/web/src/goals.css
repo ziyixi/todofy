@@ -532,7 +532,7 @@
   font-size: var(--type-page-text);
 }
 .goal-editor {
-  width: min(540px, calc(100vw - 30px));
+  width: min(540px, calc(100dvw - 30px));
 }
 .goal-form {
   display: grid;

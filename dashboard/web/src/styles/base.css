@@ -1560,8 +1560,9 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
 
 .modal {
   width: min(520px, 100%);
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

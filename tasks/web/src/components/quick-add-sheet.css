@@ -1,6 +1,6 @@
 /* Quick add on a phone (QuickAddSheet): a short sheet that stays above the on-screen keyboard. */
 .quick-add-sheet {
-  width: min(560px, calc(100vw - 36px));
+  width: min(560px, calc(100dvw - 36px));
 }
 .quick-add-sheet .dialog-header {
   padding: 10px 16px 6px;
@@ -33,7 +33,7 @@
   line-height: 1.45;
   resize: none;
   field-sizing: content;
-  max-height: 30vh;
+  max-height: 30dvh;
 }
 .quick-add-title:focus-visible,
 .quick-add-description:focus-visible {

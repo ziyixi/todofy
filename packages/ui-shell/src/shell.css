@@ -121,9 +121,11 @@ summary.pc-switcher-button::-webkit-details-marker {
   top: calc(100% + 6px);
   left: calc(-1 * var(--pc-space-2));
   z-index: 1000;
-  width: min(300px, calc(100vw - 2 * var(--pc-space-3)));
-  max-height: min(80vh, 640px);
+  width: min(300px, calc(100dvw - 2 * var(--pc-space-3)));
+  max-height: min(80dvh, 640px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: var(--pc-space-2);
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-l);

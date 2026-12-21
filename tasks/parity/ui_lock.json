@@ -1,27 +1,27 @@
 {
-  "catalog": {"web": "e9c10344faa072d9", "mac": "6674f1b39a9fa60d"},
+  "catalog": {"web": "d7a729f97e189b97", "mac": "6674f1b39a9fa60d", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
   "date.panel": {"web": "1d1bb634401c8d95", "mac": "2a43b71ec4db6cb7", "one_sided": "mac: The Mac's date field takes its text size from the shared type table (details-text in the details column, kit-s elsewhere), the sizes the web already draws."},
 
-  "focus": {"web": "252f8a24aac73888", "mac": "bdc42d79751baba3", "one_sided": "mac: The Mac Focus page is laid out again as the web's (header, quiet toggle, adjust plan, summary, sections, cards); the web is the reference and did not change"},
+  "focus": {"web": "1b20c3c1048742f5", "mac": "bdc42d79751baba3", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "goals": {"web": "aad0883ef2ffc514", "mac": "602dad956337ee4b"},
+  "goals": {"web": "4321e98af233e3af", "mac": "602dad956337ee4b", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "61ae515b4545acc8", "mac": "1bd4e263c0c8a7c9", "one_sided": "mac: KitSelect gains the small size that the web ui-kit Select already has (size s)"},
+  "kit": {"web": "77af9b3af5aa6ba6", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "lists": {"web": "75415c5c16619cc2", "mac": "25cd137180f33d7d"},
+  "lists": {"web": "c574b8bf01b66ff0", "mac": "25cd137180f33d7d", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
-  "plan": {"web": "9878cf9538caf04b", "mac": "b06d1a9939f37b75", "one_sided": "web: Reorder CSS selectors in review-board.css for stylelint no-descending-specificity"},
+  "plan": {"web": "e16eb96185ae0821", "mac": "b06d1a9939f37b75", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "settings": {"web": "5f252142f8e7b7c5", "mac": "04688ce762f99700", "one_sided": "web: a surface marker only: notifications is web-only in fixtures/surfaces.json"},
+  "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "shell": {"web": "37a354bb55925519", "mac": "3be8f790c46dc8f7", "one_sided": "web: Only a ui marker comment for the web-only mini timer window toggle (focus/mini-timer.window); nothing drawn changed"},
+  "shell": {"web": "080375cdecccbb4a", "mac": "3be8f790c46dc8f7", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "task.details": {"web": "9978b81f7af3f10d", "mac": "391a723f18bb5d58"},
+  "task.details": {"web": "1cde43b1aedc45f3", "mac": "391a723f18bb5d58", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "task.menu": {"web": "40ca2865a0324c8d", "mac": "9fa2cdc3d8b390c1", "one_sided": "mac: The Mac's Move to opens the project list as a select list, as the web's menu does, in place of its own submenu."}
+  "task.menu": {"web": "81a9b1344773a54b", "mac": "9fa2cdc3d8b390c1", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"}
 }
