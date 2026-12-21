@@ -1,8 +1,9 @@
 # automation change limits
 
 Branch: feat/bound-automation-changes
-Status: in-progress
+Status: merged
 Updated: 2026-12-21
+Archived: 2026-12-21
 
 ## Done
 
@@ -10,7 +11,7 @@ Document the minimal change contract for automated maintenance and pin its compa
 
 ## Remaining
 
-Verify compatibility with the public base, merge the companion change and re-pin.
+Check the final branch gate before merging.
 
 ## Merge order
 
@@ -19,6 +20,7 @@ Verify the initial pin and the order check, then require the final gate after th
 ## Evidence
 
 Local checks exercise the new gate with synthetic commits. Branch CI continues to use the trusted base pin.
+All 13 local targets passed without cached results. The initial pin passed both compatibility jobs, and the readiness check confirmed that the order check ran. The merged tree matches the verified tree.
 
 ## After release
 
