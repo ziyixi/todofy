@@ -121,8 +121,14 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn("allow_any_on_localhost = false", block)
         self.assertIn("allow_any_on_loopback  = false", block)
         allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
-        # Claude's hosted callback alone while the ChatGPT App is frozen (EVENTS_FROZEN, docs/connection.md).
-        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
+        # Exact hosted callbacks for Claude and ChatGPT connectors (EVENTS_FROZEN keeps webhook push off).
+        self.assertEqual(
+            re.findall(r'"([^"\n]+)"', allowed),
+            [
+                "https://claude.ai/api/mcp/auth_callback",
+                "https://chatgpt.com/connector_platform_oauth_redirect",
+            ],
+        )
         self.assertEqual(
             tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())["vars"]["EVENTS_FROZEN"], "true"
         )
@@ -130,10 +136,10 @@ class PersonalMcpIntegration(unittest.TestCase):
         # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
         self.assertEqual(source.count("oauth_configuration"), 2)
 
-    def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_only_claudes_callback(self):
+    def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_hosted_callbacks(self):
         """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
-        (and audience) with the shared GitHub owner policy, Managed OAuth with the same grant as the private MCP, and
-        only Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
+        (and audience) with the shared GitHub owner policy (plus the operations service token on personal-mcp-ops only),
+        Managed OAuth with the same grant as the private MCP, and exact hosted callbacks (no localhost/loopback)."""
         source = (ROOT / "infra/access.tf").read_text()
         apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.DOTALL | re.MULTILINE).group(1)
         rows = re.findall(
@@ -174,16 +180,22 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn("allow_any_on_localhost = false", block)
         self.assertIn("allow_any_on_loopback  = false", block)
         allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
-        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
+        self.assertEqual(
+            re.findall(r'"([^"\n]+)"', allowed),
+            [
+                "https://claude.ai/api/mcp/auth_callback",
+                "https://chatgpt.com/connector_platform_oauth_redirect",
+            ],
+        )
         self.assertIn('access_token_lifetime = "2h"', block)
-        # A year: the owner's scheduled reads and rounds run in claude.ai, which cannot sign in again unattended. The
-        # private MCP's grant is the same.
+        # A year: the owner's scheduled reads and rounds connect through hosted OAuth, which cannot sign in again
+        # unattended. The private MCP's grant is the same.
         self.assertIn('session_duration = "8760h"', block)
         private = re.search(
             r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.DOTALL
         )
         self.assertIn('access_token_lifetime = "2h"', private.group(1))
         self.assertIn('session_duration = "8760h"', private.group(1))
-        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner", "personal_mcp_ops"])
         self.assertIn("allowed_idps               = [local.github_idp]", application)
         self.assertIn("prevent_destroy = true", application)

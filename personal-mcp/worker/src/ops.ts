@@ -125,6 +125,7 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
 export const VAULT_CREDENTIALS = {
   app: 'personal-mcp',
   names: [
+    'AUTOMATION_ACCESS_SERVICE_TOKENS',
     'OPS_ACCESS_SERVICE_TOKENS',
   ],
 } as const;

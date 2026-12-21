@@ -46,6 +46,11 @@ export interface Env
   OPS_OWNER_ACCESS_AUDIENCE?: string;
   /** The Access service tokens (comma-separated client IDs) the agent's connection accepts beside the owner; a secret. */
   OPS_ACCESS_SERVICE_TOKENS?: string;
+  /**
+   * The Access service tokens (comma-separated client IDs) allowed on the main host for narrow unattended maintenance
+   * runs (`run_report`, `inbox_*`, `graph_review_*`, `cloud_status` / `cloud_app_status` only); a secret.
+   */
+  AUTOMATION_ACCESS_SERVICE_TOKENS?: string;
   BUILD_SHA?: string;
   CALLBACK_HOSTS: string;
   /**

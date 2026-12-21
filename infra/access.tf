@@ -86,33 +86,36 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   options_preflight_bypass   = false
   session_duration           = each.value.session
 
-  # Private MCP only; existing applications retain null. Claude's hosted apps (web, Desktop, mobile) share one
-  # documented callback; Claude Code reaches the same connector through the claude.ai account, so no loopback client
-  # is allowed. No redirect wildcard. The ChatGPT App is frozen (personal-mcp/docs/connection.md), so its redirects
-  # are not listed; reopening it adds its exact redirects back.
+  # Private MCP only; existing applications retain null. Exact hosted OAuth callbacks for Claude and ChatGPT
+  # connectors only; no localhost, loopback, or wildcard redirects.
   oauth_configuration = each.key == "personal-mcp" ? {
     enabled = true
     dynamic_client_registration = {
       enabled                = true
       allow_any_on_localhost = false
       allow_any_on_loopback  = false
-      allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
+      allowed_uris = [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+      ]
     }
     grant = {
       access_token_lifetime = "2h"
-      # The owner's scheduled Duet reads and ops rounds connect through claude.ai, which cannot re-authenticate
-      # unattended. Access evaluates the application's policies again at every refresh.
+      # The owner's scheduled assistant reads and ops rounds connect through hosted OAuth, which cannot
+      # re-authenticate unattended. Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
     }
   } : null
 
   # The shared GitHub owner policy: a GitHub login of the owner's address (the shared email policy stays declared above
-  # for the applications outside this repository); Tasks also admits its Mac app's own service token (below).
+  # for the applications outside this repository); Tasks also admits its Mac app's own service token, and Personal MCP
+  # admits its narrow unattended automation service token (below).
   policies = concat(
     [
       { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
     ],
     each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 2 }] : [],
+    each.key == "personal-mcp" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_automation.id, precedence = 2 }] : [],
   )
 
   lifecycle {
@@ -158,6 +161,43 @@ output "tasks_mac_bootstrap" {
   }
 }
 
+# Personal MCP's unattended maintenance runner identity: admitted on the main Personal MCP application only, where the
+# Worker restricts any listed AUTOMATION_ACCESS_SERVICE_TOKENS caller to run_report, inbox_*, graph_review_*, and
+# read-only cloud status (never Mail, Tasks, Notes, Watch, Recall, Work, or /owner/restore).
+resource "cloudflare_zero_trust_access_service_token" "personal_mcp_automation" {
+  account_id = var.account_id
+  name       = "Personal MCP automation runner"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "personal_mcp_automation" {
+  account_id = var.account_id
+  name       = "Personal MCP automation runner only"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.personal_mcp_automation.id
+  } }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Never print this output. The private exporter encrypts it to a one-time owner certificate.
+output "personal_mcp_automation_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.personal_mcp_automation.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.personal_mcp_automation.client_secret
+    app_id        = cloudflare_zero_trust_access_application.owner["personal-mcp"].id
+    audience      = cloudflare_zero_trust_access_application.owner["personal-mcp"].aud
+  }
+}
+
 # --- Personal MCP operations connections -------------------------------------------------------------
 # Two more hosts of the personal MCP Worker, one whole-host application each, so every connection has its own audience
 # and grant and the Worker can match each by its exact audience: the operations agent's connection and the owner's.
@@ -197,20 +237,27 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
       enabled                = true
       allow_any_on_localhost = false
       allow_any_on_loopback  = false
-      allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
+      allowed_uris = [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+      ]
     }
     grant = {
       access_token_lifetime = "2h"
-      # As the personal-mcp application's grant: the owner's scheduled reads and rounds connect through claude.ai.
+      # As the personal-mcp application's grant: scheduled reads and rounds connect through hosted OAuth.
       # Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
     }
   }
 
-  # The shared GitHub owner policy on both, as on the owner applications. Both connections are the owner's.
-  policies = [
-    { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
-  ]
+  # The shared GitHub owner policy on both; personal-mcp-ops also admits the operations agent's own service token
+  # (never personal-mcp-ops-owner, which stays owner-only).
+  policies = concat(
+    [
+      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
+    ],
+    each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, precedence = 2 }] : [],
+  )
 
   lifecycle {
     prevent_destroy = true
@@ -218,8 +265,8 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
 }
 
 # The operations agent's machine identity, as the Codex inference token is (platform.tf): its credentials live only in
-# the encrypted state and the encrypted one-time handoff (personal_mcp_ops_bootstrap), never an owner identity. The
-# token and its policy stay declared for a runner of the agent's own; no application attaches the policy today.
+# the encrypted state and the encrypted one-time handoff (personal_mcp_ops_bootstrap), never an owner identity. Attached
+# to personal-mcp-ops only (never personal-mcp-ops-owner) so unattended fix runs authenticate without interactive OAuth.
 resource "cloudflare_zero_trust_access_service_token" "personal_mcp_ops" {
   account_id = var.account_id
   name       = "Personal MCP operations agent"

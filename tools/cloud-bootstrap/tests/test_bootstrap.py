@@ -295,6 +295,10 @@ class GitHub(unittest.TestCase):
         tokens = {
             "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
             "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
+            "personal_mcp_automation_bootstrap": {
+                "client_id": "mcp-auto-id.access",
+                "client_secret": "synthetic-mcp-auto-secret",
+            },
             "codex_gateway_bootstrap": {"client_id": "codex-id.access", "client_secret": "synthetic-codex-secret"},
             "k3s_api_bootstrap": {"client_id": "k3s-id.access", "client_secret": "synthetic-k3s-secret"},
         }
@@ -309,6 +313,7 @@ class GitHub(unittest.TestCase):
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
                 "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
+                "PERSONAL_MCP_AUTOMATION_ACCESS_SERVICE_TOKENS": "mcp-auto-id.access",
                 "K3S_ACCESS_CLIENT_ID": "k3s-id.access",
                 "K3S_ACCESS_CLIENT_SECRET": "synthetic-k3s-secret",
             },
@@ -341,6 +346,7 @@ class GitHub(unittest.TestCase):
         )
         mcp = json.loads(maps[specs["personal-mcp"]["github_secret"]])
         self.assertEqual(mcp["OPS_ACCESS_SERVICE_TOKENS"], "mcp-id.access")
+        self.assertEqual(mcp["AUTOMATION_ACCESS_SERVICE_TOKENS"], "mcp-auto-id.access")
         self.assertNotIn("synthetic-codex-secret", json.dumps(maps))
         private["github_secrets"] = {**fresh, "DASHBOARD_PLATFORM_OPS_TOKEN": "another-operations-bearer-0002"}
         with self.assertRaisesRegex(BootstrapError, "WORKER_SECRET_CONSUMER_MISMATCH"):

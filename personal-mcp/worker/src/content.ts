@@ -213,7 +213,7 @@ function registerMailDismiss(server: McpServer, { mail }: ContentTools): void {
 }
 
 /** Home's cached reads: every entry's state, and one app's whole status. */
-function registerCloudReads(server: McpServer, env: ContentToolEnv): void {
+export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 'HOME'>): void {
   server.registerTool(
     'cloud_status',
     {

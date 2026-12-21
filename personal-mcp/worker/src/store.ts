@@ -5,6 +5,7 @@ import { authenticate } from './auth.ts';
 import { connectionFor, type OpsRole } from './connections.ts';
 import { createOpsServer } from './ops-server.ts';
 import {
+  createAutomationServer,
   createServer,
   EVENT_NAMES,
   TEST_EVENT_NAME,
@@ -47,6 +48,7 @@ import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts'
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
 import { RunReportStore } from './run-reports.ts';
+import { AgentInboxStore } from './agent-inbox.ts';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
   DRILL_OBJECT,
@@ -96,6 +98,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
   readonly runReports: RunReportStore;
+  readonly inbox: AgentInboxStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -157,6 +160,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.actions = new ActionNoticeStore(ctx.storage);
     this.newsletter = new NewsletterNotesStore(ctx.storage);
     this.runReports = new RunReportStore(ctx.storage);
+    this.inbox = new AgentInboxStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(
       ctx.storage,
@@ -204,13 +208,18 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
           },
         ),
       );
-    if (url.pathname === OWNER_RESTORE_PATH) return withPrivateHeaders(await this.ownerRestore(request));
+    if (url.pathname === OWNER_RESTORE_PATH) {
+      if (auth.serviceToken !== undefined)
+        return withPrivateHeaders(Response.json({ error: 'owner_required' }, { status: 403 }));
+      return withPrivateHeaders(await this.ownerRestore(request));
+    }
     // Until a restore is done the store answers nothing else: no write, and no read of half a store.
     if (restoreUnfinished(this.ctx.storage))
       return withPrivateHeaders(
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
     if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
+    if (auth.serviceToken !== undefined) return withPrivateHeaders(await this.serveAutomation(request));
     return await this.serveMcp(request);
   }
 
@@ -245,6 +254,19 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
           reason: 'handler_failed',
         });
       throw error;
+    } finally {
+      await handler.close();
+    }
+  }
+
+  /** Narrow MCP endpoint for unattended automation service tokens on the main host. */
+  private async serveAutomation(request: Request): Promise<Response> {
+    const handler = createMcpHandler(() => createAutomationServer(this, this.env), {
+      legacy: 'reject',
+      responseMode: 'auto',
+    });
+    try {
+      return await handler.fetch(request);
     } finally {
       await handler.close();
     }

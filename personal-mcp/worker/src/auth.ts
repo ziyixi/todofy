@@ -27,6 +27,7 @@ export async function authenticate(request: Request, env: Env, role: ConnectionR
     return verifier.verify(assertion, {
       ...owner,
       audience: env.ACCESS_AUDIENCE,
+      serviceTokens: env.AUTOMATION_ACCESS_SERVICE_TOKENS,
       devBypass: {
         enabled: env.DEV_AUTH_BYPASS === 'true',
         hosts: 'loopback-http',
