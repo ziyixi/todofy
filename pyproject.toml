@@ -38,7 +38,7 @@ package = false
 required-version = "==0.13.17"
 constraint-dependencies = [
   "cryptography==51.0.1",
-  "fastapi==0.168.1",
+  "fastapi==0.168.3",
   "httpx==0.29.0",
   "jeepney==0.9.0",
   "jinja2==3.1.6",
@@ -59,7 +59,7 @@ constraint-dependencies = [
   "ruff==0.17.8",
   "shellcheck-py==0.12.0.1",
   "types-protobuf==7.35.1.20261215",
-  "types-pyyaml==6.0.12.20261216",
+  "types-pyyaml==6.0.12.20261217",
   "uvicorn==0.58.0",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
