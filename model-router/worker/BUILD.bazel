@@ -8,6 +8,7 @@ package(default_visibility = ["//model-router:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 worker_code(
+    checks = [":backup_types_typecheck_test"],
     deps = [
         "//model-router/tools:restore_types",
         "//tools/backup-contract:types",
