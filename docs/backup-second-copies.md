@@ -215,7 +215,7 @@ bytes from Storage's console (its scan) to check.
 An application that keeps its backups in its own namespace, beside data that stays, retires the old ones itself once
 the owner switched that namespace's cleanup on
 ([an app's own backups](../storage/README.md#an-apps-own-backups)); its size then follows its live data and about a
-month of changes, not its age.
+month of changes, not its age. No application does this yet.
 
 ## Rolling retention
 

@@ -91,10 +91,10 @@ watch = "personal-cloud-reconcile.yml"
 file = "private-ops.yml"
 repository = "public"
 name = "private_ops"
-purpose = "Twice-monthly off-site restore check of the private application; agents dispatch its other operations."
-schedule = ["41 9 3,18 * *"]
+purpose = "Monthly off-site restore check of the private application; agents dispatch its other operations."
+schedule = ["41 19 3 * *"]
 watch = "home"
-overdue_hours = 480
+overdue_hours = 840
 events = "schedule"
 
 [[workflow]]

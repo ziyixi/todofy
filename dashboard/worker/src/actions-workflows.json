@@ -40,7 +40,7 @@
       "file": "private-ops.yml",
       "code": "actions_private_ops_failed",
       "name": "private_ops",
-      "overdue_hours": 480,
+      "overdue_hours": 840,
       "event": "schedule"
     },
     {
