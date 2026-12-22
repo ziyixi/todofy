@@ -57,6 +57,26 @@ describe('a ledger of two weeks', () => {
     ]);
   });
 
+  it('does not take the everyday account for a card when a payment comes in now and then', () => {
+    const friend = row('2026-01-08', -4_000, 'transfer', 'Zelle payment from A Friend', 'Main');
+    const shop = row('2026-01-08', 2_000, 'spending', '超市', 'Main');
+    expect(accountUses([...passing, friend, shop]).get('Main')).toBe('daily');
+    expect(placed(moves([...passing, friend, shop]))).toEqual(placed(moves(passing)));
+    // Nor when the ledger shows no card it pays: it is paid into more often than it is paid off.
+    const pays = ['2026-01-16', '2026-01-30'].map((day) => row(day, -400_000, 'income', 'Payroll', 'Main'));
+    const shops = ['02', '03', '04'].map((day) => row(`2026-01-${day}`, 2_000, 'spending', '超市', 'Main'));
+    expect(accountUses([...pays, ...shops, friend]).get('Main')).toBe('daily');
+  });
+
+  it('knows a card that gives cash back', () => {
+    const months = ['01', '02', '03'].flatMap((at) => [
+      row(`2026-${at}-10`, 5_000, 'spending', '超市', 'Blue'),
+      row(`2026-${at}-20`, -5_000, 'transfer', 'Payment Thank You', 'Blue'),
+      row(`2026-${at}-28`, -50, 'income', 'Cash Back', 'Blue'),
+    ]);
+    expect(accountUses(months).get('Blue')).toBe('card');
+  });
+
   it('keeps a savings account one that has a fee now and then', () => {
     const interest = Array.from({ length: 12 }, (_, month) =>
       row(`2026-${String(month + 1).padStart(2, '0')}-28`, -100, 'income', 'Interest', 'Reserve'),
