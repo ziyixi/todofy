@@ -18,6 +18,8 @@ Archived: 2026-12-22
   move onto them in their own changes.
 - Columns far above the rest are cut and written out (`cut`, `figures`); `timeline` takes named groups of lanes,
   `systemMap` narrower stops, `Steps` the one shown now; a phone's page row starts at the current page.
+- The new app of the money group has its own mark, not the console's; the console's trace page is called 请求追踪, since the
+  model page's requests are 请求 in the same suite; the short links stand on one surface, a row's words clear of its edge.
 
 ## Checked
 

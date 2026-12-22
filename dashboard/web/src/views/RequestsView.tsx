@@ -102,7 +102,7 @@ export function RequestsView({ registry, now }: { registry: Reg; now: Date }) {
   const shown = { reg: registry, view, open };
   return (
     <div className="view view-charts">
-      <h1 className="visually-hidden">请求</h1>
+      <h1 className="visually-hidden">请求追踪</h1>
       <Facts items={facts(registry, view, day)} />
       <Steps label="一次请求怎么记下来" items={pipeline(view, now)} />
       <Board>
