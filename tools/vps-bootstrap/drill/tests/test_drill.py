@@ -279,7 +279,7 @@ class DrillTests(unittest.TestCase):
             taken = clean_host.where(OSError(errno.EADDRINUSE, "in use"))
             refused = clean_host.where(PermissionError(errno.EACCES, "refused"))
         self.assertEqual(taken["errno"], "EADDRINUSE")
-        self.assertEqual(taken["listeners"], ["22 sshd", "443 some-server", "53 ?"])
+        self.assertEqual(taken["listeners"], ["0.0.0.0:443 some-server", "127.0.0.1:53 ?", "[::]:22 sshd"])
         self.assertEqual((refused["errno"], "listeners" in refused), ("EACCES", False))
         with patch.object(clean_host.subprocess, "run", side_effect=FileNotFoundError):
             self.assertEqual(clean_host.listeners(), [])
@@ -455,7 +455,12 @@ class DrillTests(unittest.TestCase):
         storage = fake_storage.Storage(storage_root, key)
         server = fake_storage.serve(storage, 0, (paths["certificate"], paths["key"]))
         self.addCleanup(server.shutdown)
-        self.assertEqual(server.server_address[0], "0.0.0.0")
+        # On its own address only, beside a program that has the port on another one; the address may come later.
+        port = server.server_address[1]
+        beside = fake_storage.serve(storage, port, (paths["certificate"], paths["key"]), "192.0.2.1")
+        self.addCleanup(beside.server_close)
+        self.addCleanup(beside.shutdown)
+        self.assertEqual((server.server_address, beside.server_address), (("127.0.0.1", port), ("192.0.2.1", port)))
         url = "https://127.0.0.1:" + str(server.server_address[1]) + "/api/storage/v1/list"
         body = json.dumps({"prefix": "backups/", "cursor": "", "page_size": 10}).encode()
         request = urllib.request.Request(url, data=body, method="POST", headers={"authorization": "Bearer " + key})

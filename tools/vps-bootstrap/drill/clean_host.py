@@ -453,7 +453,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     router, router_server = start_router(paths, settings)
     servers = [
         registry.serve(layouts, REGISTRY_PORT, pulls),
-        fake_storage.serve(storage, STORAGE_PORT, (paths["certificate"], paths["key"])),
+        fake_storage.serve(storage, STORAGE_PORT, (paths["certificate"], paths["key"]), address),
         router_server,
     ]
     namespace = manifest["profile"]["namespace"]
@@ -533,8 +533,8 @@ def where(error: BaseException) -> dict:
 
 
 def listeners() -> list[str]:
-    """`port program` for every listening TCP socket of the drill's machine, as `ss` names them (root sees them all).
-    A hosted runner now and then has port 443 taken before the drill starts; this says by what."""
+    """`address:port program` for every listening TCP socket of the drill's machine, as `ss` names them (root sees them
+    all): a hosted runner may have a port taken before the drill starts, and this says where and by what."""
     try:
         result = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -544,7 +544,7 @@ def listeners() -> list[str]:
         fields = line.split()
         if len(fields) >= 4:
             program = re.search(r'\(\("([^"]+)"', line)
-            found.add(f"{fields[3].rsplit(':', 1)[-1]} {program.group(1) if program else '?'}")
+            found.add(f"{fields[3]} {program.group(1) if program else '?'}")
     return sorted(found)[:40]
 
 
