@@ -130,8 +130,10 @@ them with `declared.<Name>.Open(key)`, and a backup its Storage client with `Ope
 GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer; the wait doubles from
 100 ms or is what `Retry-After` asks for; nothing outlives the deadline or the caller's own request. A binding that takes
 no signal (D1, R2, another Worker's entrypoint) is called through `within`; `limited` puts the same limit on every call
-of a binding. A Durable Object's alarm needs that most: while it waits for a binding that never answers, no other alarm
-of the object runs, so a queue it works through stands still without an error.
+of a binding, `limitedD1` on every statement and batch of a database. A Durable Object's alarm needs that most: while it
+waits for a binding that never answers, no other alarm of the object runs, so a queue it works through stands still
+without an error. A write that was given up on may be stored all the same: test the retry with
+`blackhole({ after: callReal() })`.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
@@ -179,6 +181,7 @@ moment after it answered.
 | `reply(answer)` | Answers; a proto method takes the message or a function of the request |
 | `replyError(code)`, `replyHttp(status)`, `fail(message)` | Refuses |
 | `blackhole()` | Takes the call and never answers |
+| `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |
 | `delay(ms, action)` | Answers late |
 | `garbage()`, `cutAfter(bytes)`, `resetConnection()` | Answers nonsense, half an answer, or drops the line |
 | `crash({ after })` | The service itself is killed while it waits |

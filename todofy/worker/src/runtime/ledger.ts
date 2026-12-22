@@ -269,11 +269,23 @@ export async function transition(
   return updatedRow(row, to, { version, now, terminal, cols, code });
 }
 
-export async function recoverInterrupted(db: D1Database, now: number, held: string | null = null): Promise<void> {
+export interface Interruption {
+  /** The mail of a catalog operation, which goes back to where the operation found it. */
+  readonly held: string | null;
+  /** The mail whose last write D1 did not confirm: D1 failed and not the mail, so it does not count as a crash. */
+  readonly unconfirmed: string | null;
+}
+
+/** Takes back every summary that was begun and has no end. */
+export async function recoverInterrupted(
+  db: D1Database,
+  now: number,
+  { held, unconfirmed }: Interruption,
+): Promise<void> {
   const rows = (await db.prepare(sql.INTERRUPTED.sql).all()).results;
   for (const raw of rows) {
     const row = eventRowFromD1(raw);
-    const crashes = row.crashes + 1;
+    const crashes = row.eventId === unconfirmed ? row.crashes : row.crashes + 1;
     if (crashes >= SUMMARY_CRASH_LIMIT) {
       await transition(db, row, row.canary ? EventState.IGNORED : EventState.FAILED_SUMMARY, {
         actor: WORKER,
