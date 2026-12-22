@@ -134,6 +134,17 @@ describe('a run', () => {
     expect(task).toMatchObject({ watched_since: '2030-01-05T15:30:00.000Z', runs: [] });
   });
 
+  it('that was done last stays known after its run left the view', () => {
+    const { store } = setup();
+    const lastDone = (now: string) => store.view(at(now)).tasks.find((entry) => entry.task === 'check')?.last_done_at;
+    expect(lastDone('2030-01-01T12:00:00Z')).toBeNull();
+    store.start('check', at('2030-01-02T16:21:00Z'));
+    store.finish('check', 'done', null, at('2030-01-02T16:25:00Z'));
+    store.start('check', at('2030-01-03T16:21:00Z'));
+    store.finish('check', 'failed', 'source_unavailable', at('2030-01-03T16:22:00Z'));
+    expect(lastDone('2030-02-20T00:00:00Z')).toBe('2030-01-02T16:25:00.000Z');
+  });
+
   it('that failed or never said it was done is started once more, then stands', () => {
     const { store, run } = setup();
     const due = '2030-01-02T16:21:00Z';

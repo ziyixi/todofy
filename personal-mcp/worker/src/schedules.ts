@@ -302,6 +302,7 @@ export class ScheduleStore {
               finished_at: isoOrNull(run.finished_at),
               code: run.code,
             })),
+            last_done_at: isoOrNull(this.lastDone(row.task)),
           };
         }),
       };
@@ -475,6 +476,16 @@ export class ScheduleStore {
     return this.storage.sql
       .exec<RunRow>('SELECT * FROM scheduled_runs WHERE task=? AND due_at>=? ORDER BY due_at', task, since)
       .toArray();
+  }
+
+  private lastDone(task: string): number | null {
+    const last = this.storage.sql
+      .exec<{ at: number | null }>(
+        "SELECT MAX(finished_at) AS at FROM scheduled_runs WHERE task=? AND outcome='done'",
+        task,
+      )
+      .toArray()[0];
+    return last?.at ?? null;
   }
 
   private newest(task: string): RunRow | undefined {

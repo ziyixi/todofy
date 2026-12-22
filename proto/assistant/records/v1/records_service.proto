@@ -177,6 +177,12 @@ message ScheduledTask {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 700
   ];
+  // When a run of it last said it was done, also one from before the runs above (120 days are kept); null when none
+  // did.
+  optional string last_done_at = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
 }
 
 // One time a task was due.
