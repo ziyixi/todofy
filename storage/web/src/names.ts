@@ -22,6 +22,7 @@ const APPS: Readonly<Record<string, string>> = {
   storage: '存储自己',
   tasks: '任务',
   todofy: '邮件摘要',
+  traces: '请求追踪',
   vps: '服务器',
   watch: '网页监视',
 };
