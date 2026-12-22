@@ -8,13 +8,13 @@
     },
     "books": {
       "desired": "af788a7ec184509db1963dbbe64710d0c9262d2e",
-      "observed": "4de81bfee84d5581589972f5661bbe7a14388e71",
-      "state": "due"
+      "observed": "af788a7ec184509db1963dbbe64710d0c9262d2e",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "af788a7ec184509db1963dbbe64710d0c9262d2e",
-      "observed": "2632245e7417b271aea26956966a12b75abbac3e",
-      "state": "due"
+      "observed": "af788a7ec184509db1963dbbe64710d0c9262d2e",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "2632245e7417b271aea26956966a12b75abbac3e",
@@ -152,7 +152,7 @@
     "tree": "40fe2dae66adc767cc1e070c987cc506a5e640cb"
   },
   "holds": [],
-  "run": 51177483238,
+  "run": 51177957534,
   "units": {
     "books": {
       "kind": "worker",
