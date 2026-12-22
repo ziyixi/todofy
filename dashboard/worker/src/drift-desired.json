@@ -56,7 +56,17 @@
           "source": "deploy"
         },
         {
+          "name": "PROGRAMS_FLEET",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROGRAMS_LINKS",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_STORAGE",
           "type": "service",
           "source": "config"
         },

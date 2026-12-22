@@ -32,6 +32,9 @@ every method its page calls can then be called by a program the owner gave a key
 5. `python3 tools/service-catalog/catalog.py`, which writes the entry's binding into `api/wrangler.toml`, then
    `python3 .github/scripts/drift_desired.py`, which tells Home to expect it.
 
+6. In the app's fault tests, the plugin's ready one: `programsFaults('WatchApi', WatchUiService, { read, change })` of
+   `@ziyixi/service-test/programs`.
+
 It is open once the app and `api` are released, to nobody: the owner gives a program an app, or one method, on the page of
 程序入口. To close it again, remove the directory and the app's own lines, and run the two once more.
 

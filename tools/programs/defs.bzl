@@ -113,6 +113,7 @@ def programs_api(protos, page = None, name = "programs"):
     service_plugin(
         name = name,
         checks = [":" + name + "_table_test"],
+        fakes = "//tools/programs/testing",
         needs = ":" + name + ".needs.json",
         visibility = own,
         without_proto = "the app calls nothing; its table is an api.catalog.v1.App, which the app `api` reads",

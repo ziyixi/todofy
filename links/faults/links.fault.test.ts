@@ -12,6 +12,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -62,20 +63,15 @@ linksTest('serves the launcher without the switcher while Home is silent', async
   expect(await answer.text()).toContain('<div id="app">');
 });
 
-linksTest(
-  'opens its API to another Worker as far as the binding says, and to none that says nothing',
-  async ({ start }) => {
-    const service = await start();
-    const over = (props: { access?: string }) =>
-      service.client(LinksUiService, { binding: { entrypoint: 'LinksApi', props } });
-    const link = { target: 'https://example.com/docs' };
-    await over({ access: 'read-write' }).createLink({ linkId: 'docs', link });
-    expect((await over({ access: 'read' }).listLinks({})).links).toMatchObject([{ name: 'links/docs' }]);
-    await expect(over({ access: 'read' }).createLink({ linkId: 'more', link })).rejects.toThrow('reads only');
-    await expect(over({}).listLinks({})).rejects.toThrow('opens nothing');
-  },
-);
-
 loginFaults('/_/api/v1/links', storage);
+programsFaults(
+  'LinksApi',
+  LinksUiService,
+  {
+    read: (api) => api.listLinks({}),
+    change: (api) => api.createLink({ linkId: 'docs', link: { target: 'https://example.com/docs' } }),
+  },
+  storage,
+);
 statusFaults('links', ['DB'], storage);
 backupFaults();

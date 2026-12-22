@@ -15,6 +15,7 @@ import {
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { fakeTaskInbox, reminderFaults } from '@ziyixi/service-test/notify';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -42,18 +43,19 @@ function changingSite({ mockHost }: ServiceTestContext, host: string) {
   return { page, uri: `${origin}/` };
 }
 
+const newWatch = (watchId: string, uri: string) => ({
+  watchId,
+  requestId: crypto.randomUUID(),
+  watch: {
+    displayName: `Synthetic ${watchId}`,
+    uri,
+    checkIntervalMinutes: 60,
+    notifyPolicy: Watch_NotifyPolicy.URGENT,
+    stability: { skipConfirmation: true },
+  },
+});
 const createWatch = (service: RunningService, watchId: string, uri: string) =>
-  service.client(WatchUiService).createWatch({
-    watchId,
-    requestId: crypto.randomUUID(),
-    watch: {
-      displayName: `Synthetic ${watchId}`,
-      uri,
-      checkIntervalMinutes: 60,
-      notifyPolicy: Watch_NotifyPolicy.URGENT,
-      stability: { skipConfirmation: true },
-    },
-  });
+  service.client(WatchUiService).createWatch(newWatch(watchId, uri));
 
 /** Moves the clock and waits until `count` passes in all have checked a watch. */
 async function checked(service: RunningService, ms: number, count: number): Promise<void> {
@@ -144,9 +146,19 @@ async function change(service: RunningService): Promise<void> {
   await checked(service, HOUR, 2);
 }
 
-reminderFaults('/api/v1/watches', change, (test) => {
+const others = (test: ServiceTestContext): void => {
   fakeBackupCopies(test.binding('BACKUP_COPIES'));
   changingSite(test, 'news.example.com');
-});
+};
+reminderFaults('/api/v1/watches', change, others);
+programsFaults(
+  'WatchApi',
+  WatchUiService,
+  {
+    read: (api) => api.listWatches({}),
+    change: (api) => api.createWatch(newWatch('news', 'https://news.example.com/')),
+  },
+  others,
+);
 loginFaults('/api/v1/watches');
 statusFaults('watch', []);

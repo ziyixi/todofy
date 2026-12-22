@@ -155,7 +155,11 @@ API_PACKAGES = {
     "storage/objects/v1": _api(files = ["objects"], imports = ["common/wire/v1"], python = True, go = True),
     "storage/ui/v1": _api(
         files = ["client", "errors", "history", "overview", "storage_ui_service"],
-        imports = ["common/backup/v1", "common/wire/v1"],
+        imports = [
+            "common/backup/v1",
+            "common/effect/v1",
+            "common/wire/v1",
+        ],
     ),
     "tasks/inbox/v1": _api(files = ["task_inbox"], imports = ["common/wire/v1"], wire = True),
     "tasks/ui/v1": _api(files = ["focus", "goals", "gtd", "mail", "plan", "task", "tasks_ui_service"]),

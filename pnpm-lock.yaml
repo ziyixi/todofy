@@ -790,6 +790,9 @@ importers:
       '@ziyixi/worker-jobs':
         specifier: workspace:*
         version: link:../../packages/worker-jobs
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

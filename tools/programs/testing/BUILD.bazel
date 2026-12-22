@@ -1,0 +1,4 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# The ready fault test of an app that programs may use: `@ziyixi/service-test/programs`.
+service_fakes()

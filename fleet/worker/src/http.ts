@@ -20,6 +20,7 @@ interface OwnerContext {
 }
 /** The owner checks (edge-auth's owner-app preset), with one verifier per isolate. */
 const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
+export const DOMAIN = 'fleet.ziyixi.science';
 function error(code: Code, reason: string): RpcError {
   return new RpcError(code, reason, 'Fleet request failed.');
 }
@@ -97,7 +98,7 @@ const api = new HttpTranscoder<typeof FleetUiService.method, OwnerContext>(
     },
   },
   {
-    domain: 'fleet.ziyixi.science',
+    domain: DOMAIN,
     maxBodyBytes: 1024,
     authorize: (_request, route) => {
       // There are no owner mutations. A future mutation must add Origin and CSRF validation here first.
@@ -106,6 +107,12 @@ const api = new HttpTranscoder<typeof FleetUiService.method, OwnerContext>(
     },
   },
 );
+
+/** The owner API for another Worker of the account, whose binding has said what it opens (index.ts FleetApi). */
+export async function answerApi(request: Request, env: Env): Promise<Response> {
+  const result = await api.handle(request, { env, at: Date.now() }, 'fleet-request');
+  return result?.response ?? api.errorResponse(error(Code.NOT_FOUND, 'NOT_FOUND'), 'fleet-request');
+}
 
 function localRequest(request: Request, env: Env, url: URL): boolean {
   return (
