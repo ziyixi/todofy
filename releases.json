@@ -3,13 +3,13 @@
   "units": {
     "codex-gateway": {
       "images": {
-        "codex-gateway": "sha256:c46d1d1c2438f5ee0442ed0244c23e0fa167d500c5cb8e074e7e17c572bfc6a5"
+        "codex-gateway": "sha256:b349452f51d22cdcc25e2fb5a66431ba757e921dc812c41bf8d00256f5baac13"
       },
       "kind": "vps",
-      "release": "releases/288cdce8-c2b0-482d-a95f-af5bdc70413c",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51013110877",
-      "source": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
-      "verified_at": "2026-12-22T08:47:32Z"
+      "release": "releases/daca56dd-a9a1-4818-a5be-4cd09f85b571",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51024286387",
+      "source": "5693ff08b58ee8eb07e8bd98f3455e1606fdc1d4",
+      "verified_at": "2026-12-22T09:42:51Z"
     },
     "dashboard": {
       "kind": "worker",
@@ -31,13 +31,13 @@
     },
     "kv-store": {
       "images": {
-        "kv-store": "sha256:730a8a3c1222b18be5efd13a9503960eb47308edc7d7a1fc353403dad1582714"
+        "kv-store": "sha256:e38f3424580e6a0220ecdbff2d849e835464166805c681321d9923774451d4db"
       },
       "kind": "vps",
-      "release": "releases/a68f1e78-7a0c-4ad6-98a1-86a8eb6009cd",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51013110877",
-      "source": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
-      "verified_at": "2026-12-22T08:47:01Z"
+      "release": "releases/1ff3b8d5-30d6-4444-a40f-73ffb8350d3c",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51024286387",
+      "source": "5693ff08b58ee8eb07e8bd98f3455e1606fdc1d4",
+      "verified_at": "2026-12-22T09:44:08Z"
     },
     "links": {
       "kind": "worker",
@@ -80,13 +80,13 @@
     },
     "newsletter": {
       "images": {
-        "newsletter": "sha256:fa456598eff88ad62b98c8d7b6e6b5dfa8d84dfd523f91800ff2adb4a352a853"
+        "newsletter": "sha256:aec7fc9f923453655460531821a0033dd88bae764b731f604e1ae7a6cd169cf3"
       },
       "kind": "vps",
-      "release": "releases/b0148db5-69c1-4eb0-bc50-36cb9c16f7e3",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51013110877",
-      "source": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
-      "verified_at": "2026-12-22T08:55:53Z"
+      "release": "releases/0da9d47f-687b-4354-9188-c4789fe150a2",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51024286387",
+      "source": "5693ff08b58ee8eb07e8bd98f3455e1606fdc1d4",
+      "verified_at": "2026-12-22T09:45:13Z"
     },
     "newsletter-console": {
       "kind": "worker",
