@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//tools/bazel:js.bzl", "ts_source_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
@@ -7,7 +8,10 @@ load(":defs.bzl", "rebuild_drill")
 # The private repository's drill has the same account and its own apps beside it.
 package(default_visibility = ["@private//rebuild:__pkg__"])
 
-exports_files(["vitest.config.mjs"])
+js_library(
+    name = "vitest_config",
+    srcs = ["vitest.config.mjs"],
+)
 
 # Every Worker of the account, as its own fault tests run it.
 SERVICES = ["//%s/faults:service" % app for app in [

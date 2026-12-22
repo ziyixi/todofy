@@ -29,11 +29,11 @@ def rebuild_drill(name, services, apps, data = [], env = {}, **kwargs):
         args = [
             "run",
             "--config",
-            "$(rootpath {})".format(Label(":vitest.config.mjs")),
+            "$(rootpath {})".format(Label(":vitest_config")),
         ],
         data = data + apps + services + [
             Label(":lib"),
-            Label(":vitest.config.mjs"),
+            Label(":vitest_config"),
             Label("//tools/bazel/js-deps:node_modules/miniflare"),
             Label("//tools/bazel/js-deps:node_modules/vitest"),
             Label("//tools/service-kit/testing:vitest_config"),

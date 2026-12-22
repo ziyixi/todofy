@@ -30,7 +30,7 @@ const only = (process.env['REBUILD_ONLY'] ?? '').split(',').filter((name) => nam
 const files = (variable: string): string[] => (process.env[variable] ?? '').split(' ').filter((path) => path !== '');
 const workers = files('REBUILD_LAUNCHES').map(
   (path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker,
-);
+).filter(({ name }) => (process.env['TEMP_WORKERS'] ?? name).split(',').includes(name));
 // Storage first, whose address the VPS programs get.
 const launches = [...workers].sort((a, b) => Number(b.name === 'storage') - Number(a.name === 'storage'));
 const modules = await Promise.all(
