@@ -171,6 +171,16 @@ describe('planRetention', () => {
     expect(parsed).toMatchObject({ roots: result.roots, entries: result.entries });
     // The oldest folders go first.
     expect(result.retired[0]).toBe(prefix(399));
+    // Large files and long keys meet the bounds of the bytes and of the manifest's own size before that many entries.
+    const wide = daily(8).concat(...Array.from({ length: 900 }, (_, n) => file(`${prefix(9)}${'x'.repeat(400)}${n}`)));
+    const large = daily(8).concat(...Array.from({ length: 9 }, (_, n) => file(`${prefix(9)}${n}`, NOW, 30 * 10 ** 9)));
+    for (const backups of [wide, large]) {
+      const bounded = plan(backups, prefix(5));
+      expect(bounded).toMatchObject({ cut: true, retired: [prefix(9)] });
+      const text = manifestBody(NS, id, NOW, bounded);
+      expect(text.byteLength).toBeLessThanOrEqual(MAX_MANIFEST_BYTES);
+      expect(parseManifest(JSON.parse(new TextDecoder().decode(text)), NS, id)).not.toBeTypeOf('string');
+    }
   });
 
   it('groups only backup folders it can date, and reads their job start', () => {
@@ -378,13 +388,38 @@ describe('retentionStep', () => {
         .sort(),
     );
     expect([...dropbox.files.keys()]).toEqual(files);
-    // On hold (no drill passed) nothing is deleted.
+    // A folder that cannot be deleted is left to the next plan; the plan itself stands.
     dropbox.folders.add(name(prefix(30)));
-    await retentionStep({ ...tasks, proven: () => undefined }, NOW + 2 * INTERVAL_MS);
+    const json: MemoryDropbox['json'] = (method, args) =>
+      method === 'files/delete_v2'
+        ? Promise.reject(new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'busy'))
+        : dropbox.json(method, args);
+    await retentionStep({ ...tasks, dropbox: { json, download: dropbox.download } }, NOW + 2 * INTERVAL_MS);
+    expect(retentionState(kv).namespaces['tasks-copies']).toMatchObject({ code: '', errors: 0, retired: 3 });
+    // On hold (no drill passed) nothing is deleted.
+    await retentionStep({ ...tasks, proven: () => undefined }, NOW + 3 * INTERVAL_MS);
     expect(dropbox.folders.has(name(prefix(30)))).toBe(true);
   });
 
-  it('writes nothing on hold, follows a cut plan an hour later, retries a failure an hour later and forgets old names', async () => {
+  it('starts no cleanup whose manifest was not written, and follows a cut plan an hour later', async () => {
+    const dropbox = new MemoryDropbox();
+    for (const listed of Array.from({ length: 400 }, (_, day) => backup(prefix(day))).flat())
+      dropbox.add('tasks-copies', listed);
+    const kv = new MemoryKv();
+    const { value, written, started } = deps(dropbox, kv, { tasks: prefix(5) });
+    const tasks = { ...value, namespaces: new Map([['tasks-copies', 'tasks']]) };
+    const state = () => retentionState(kv).namespaces['tasks-copies'];
+    const write = () => Promise.reject(new RpcError(Code.RESOURCE_EXHAUSTED, 'QUOTA_EXCEEDED', 'full'));
+    await retentionStep({ ...tasks, write }, NOW);
+    expect(started).toEqual([]);
+    expect(state()).toMatchObject({ due: NOW + RETRY_MS, code: 'quota_exceeded', errors: 1 });
+    await retentionStep(tasks, NOW + RETRY_MS);
+    expect(started).toHaveLength(1);
+    expect(written).toHaveLength(1);
+    expect(state()).toMatchObject({ due: NOW + 2 * RETRY_MS, code: 'cut', errors: 0 });
+  });
+
+  it('writes nothing on hold, retries a failure an hour later and forgets old names', async () => {
     const dropbox = new MemoryDropbox();
     dropbox.page = 7;
     for (const listed of daily(12)) dropbox.add('tasks-copies', listed);
