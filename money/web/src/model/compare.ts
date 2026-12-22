@@ -19,17 +19,17 @@ export interface Pair {
   readonly known: boolean;
 }
 
-/** From this amount on, a payment that does not come every month stands apart. */
+/** From this amount on, a payment that does not come every month stands apart, and its refund with it. */
 export const LARGE = 40_000;
 /** A merchant with a large payment in this many months in a row is a regular one (the rent). */
 const REGULAR_MONTHS = 3;
 
-const isLarge = (row: Row) => row.kind === 'spending' && row.cents >= LARGE;
+const isLarge = (row: Row) => row.kind === 'spending' && Math.abs(row.cents) >= LARGE;
 
 /** The merchants whose large payments come month after month. */
 export function regulars(rows: readonly Row[]): Set<string> {
   const months = new Map<string, Set<number>>();
-  for (const row of rows.filter(isLarge)) {
+  for (const row of rows.filter((each) => isLarge(each) && each.cents > 0)) {
     const seen = months.get(row.merchant) ?? new Set<number>();
     months.set(row.merchant, seen.add(row.month));
   }

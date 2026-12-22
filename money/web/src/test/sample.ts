@@ -247,4 +247,4 @@ function worthOf(rows: readonly SampleRow[]): SampleWorth[] {
 }
 
 export const SAMPLE_WORTH: readonly SampleWorth[] = worthOf(SAMPLE_ROWS);
-export const SAMPLE_BOOK = makeBook(SAMPLE_ROWS, { start: FIRST, end: LAST });
+export const SAMPLE_BOOK = makeBook(SAMPLE_ROWS, { start: FIRST, end: LAST, missing: [] });

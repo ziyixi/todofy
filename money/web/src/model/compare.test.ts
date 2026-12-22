@@ -56,6 +56,28 @@ describe('reasonsOf', () => {
     expect(oneOff).not.toContain('公寓房租');
   });
 
+  it('sets the refund of a large one-off apart too, but not one of a regular payment', () => {
+    const on = (day: string, merchant: string, cents: number): Row => ({
+      ...(payments(1, cents)[0] as Row),
+      day,
+      month: monthOf(day),
+      merchant,
+    });
+    const rent = ['01', '02', '03'].map((at) => on(`2026-${at}-01`, '房东', 90_000));
+    const rows = [
+      ...rent,
+      on('2026-02-10', '航空公司', 126_000),
+      on('2026-03-10', '航空公司', -126_000),
+      on('2026-03-11', '房东', -50_000),
+    ];
+    const refunded = { ...book, rows, groups: [{ name: '吃', colour: 1 as const }] };
+    const march = reasonsOf(refunded, pairOf(refunded, month('2026-03-01'), 'before'));
+    expect(march.changes).toEqual([
+      { group: '吃', cents: -50_000 },
+      { group: null, cents: -252_000 },
+    ]);
+  });
+
   it('splits a category so that both halves are its whole change', () => {
     for (const { then, now, byCount, byPrice } of halvesOf(book, pair, reasons, '吃'))
       expect(byCount + byPrice).toBe(now.cents - then.cents);

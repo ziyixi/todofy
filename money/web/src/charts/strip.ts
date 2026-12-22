@@ -10,6 +10,8 @@ import { monthNumber, within, type MonthRange } from '../model/months.ts';
 export interface StripMonth {
   readonly month: number;
   readonly income: number;
+  /** What was spent, less refunds: what the page says about the month. */
+  readonly total: number;
   /** What was spent, by category, in the order it is stacked from the bottom. */
   readonly spent: readonly { readonly name: string; readonly cents: number; readonly colour: Colour }[];
 }
@@ -30,7 +32,8 @@ export function monthAt(x: number, width: number, count: number): number {
   return Math.max(0, Math.min(count - 1, Math.floor((x - LEFT) / step)));
 }
 
-const spentIn = (month: StripMonth) => month.spent.reduce((sum, part) => sum + Math.max(0, part.cents), 0);
+/** How high the bar of the spending is; a category that got back more than it cost has no part in it. */
+const stacked = (month: StripMonth) => month.spent.reduce((sum, part) => sum + Math.max(0, part.cents), 0);
 
 export function strip({ months, chosen, pick }: StripOptions): Drawing {
   return {
@@ -38,7 +41,7 @@ export function strip({ months, chosen, pick }: StripOptions): Drawing {
     paint: (frame) => {
       const svg = frame.svg(HEIGHT);
       const bottom = HEIGHT - LABEL_ROW;
-      const most = Math.max(1, ...months.map((month) => Math.max(month.income, spentIn(month))));
+      const most = Math.max(1, ...months.map((month) => Math.max(month.income, stacked(month))));
       const y = scaleLinear([0, most], [bottom, TOP]).nice(4);
       const step = (frame.width - LEFT) / Math.max(1, months.length);
       const thick = Math.min(18, step * 0.3);
@@ -75,14 +78,14 @@ export function strip({ months, chosen, pick }: StripOptions): Drawing {
           bar(base, base + part.cents, middle + 1, part.colour);
           base += part.cents;
         }
-        const spent = spentIn(each);
+        const saved = each.income - each.total;
         frame.marks.add(group, {
           tip: {
             title: `${monthNumber(each.month)} 月`,
             rows: [
               { name: '收入', value: usd(each.income) },
-              { name: '花掉', value: usd(spent) },
-              { name: each.income >= spent ? '存下' : '多花', value: usd(Math.abs(each.income - spent)) },
+              { name: '花掉', value: usd(each.total) },
+              { name: saved >= 0 ? '存下' : '多花', value: usd(Math.abs(saved)) },
             ],
           },
           pick: () => pick(each.month),
