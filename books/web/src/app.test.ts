@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app.ts';
+import { keep } from './device.ts';
+import { network } from './network.ts';
+import { withCaches } from './test/caches.ts';
 import { HILL, LAKE, lake, manifest, shelf } from './test/library.ts';
 import { refusal, serve, type Answer, type Asked } from './test/server.ts';
 
@@ -31,10 +34,12 @@ async function open(at: string, text: string, answers: Record<string, Answer> = 
   history.replaceState(null, '', `/${at}`);
   const root = document.createElement('div');
   document.body.append(root);
-  void new App(root).start();
+  page = new App(root);
+  void page.start();
   await shows(text);
   return asked;
 }
+let page: App;
 const shows = (text: string): Promise<void> =>
   vi.waitFor(() => {
     expect(document.body.textContent).toContain(text);
@@ -45,6 +50,8 @@ const field = (): HTMLInputElement =>
 beforeEach(() => {
   vi.setSystemTime(Date.UTC(2026, 11, 22, 18));
   vi.stubGlobal('scrollTo', () => undefined);
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  network.state = 'here';
 });
 
 describe('the page', () => {
@@ -100,5 +107,80 @@ describe('the page', () => {
     await open('#settings', '每天自动备份', { 'GET /api/v1/shelf': { ...shelf, books: [...shelf.books, gone] } });
     expect(document.querySelector('.bin b')?.textContent).toBe('旧书');
     expect(document.querySelector('.bin')?.textContent).toContain('放回书架');
+  });
+});
+
+describe('without a network', () => {
+  const shelved = { 'GET /api/v1/shelf': shelf, [DAYS]: ANSWERS[DAYS] ?? {} };
+  const without = (...paths: string[]): Record<string, Answer> =>
+    Object.fromEntries(paths.map((path) => [path, () => Promise.reject(new TypeError('no network'))]));
+  const openable = (title: string): boolean | undefined =>
+    document.querySelector<HTMLButtonElement>(`[aria-label="打开《${title}》"].tile-open`)?.disabled === false;
+
+  it('shows the shelf as it was, and opens the books on this device only', async () => {
+    withCaches();
+    const other = { ...lake, name: 'books/b-7', title: 'Afar' };
+    const both = { ...shelf, items: [{ book: lake.name }, { book: other.name }], books: [lake, other] };
+    await open('', '每天读了多久', { 'GET /api/v1/shelf': both });
+    document.body.replaceChildren();
+    keep('files', [{ id: LAKE, revision: 2, bytes: 5, used: 1 }]);
+    await open('', '这是上次的样子', without(...Object.keys(shelved)));
+    expect([openable('The Lake'), openable('Afar')]).toEqual([true, false]);
+    expect(document.body.textContent).toContain('连上网才能打开');
+    await shows('25 分钟');
+  });
+
+  it('shows how far this device has read, which the service does not know yet', async () => {
+    withCaches();
+    await open('', '读到 Two，第 7 页');
+    document.body.replaceChildren();
+    const place = { block: 'b0', offset: 0, chapter: 0, page: 4, letter: 20, finished: false, device: 'iPhone·2' };
+    keep('files', [{ id: LAKE, revision: 2, bytes: 5, used: 1 }]);
+    keep('outbox', [
+      { kind: 'read', book: LAKE, day: '2026-12-22', place: { ...place, at: Date.now() }, spans: [], seconds: 9 },
+    ]);
+    await open('', '读到 One，第 2 页', without('GET /api/v1/shelf'));
+    expect(document.querySelector('.tile small')?.textContent).toBe('20%');
+  });
+
+  it('goes to renew a login that ran out, and offers it when that did not help', async () => {
+    withCaches();
+    await open('', '每天读了多久');
+    document.body.replaceChildren();
+    const left = vi.fn();
+    network.leave = left;
+    await open('', '登录过期了', { 'GET /api/v1/shelf': refusal(401, 'UNAUTHORIZED') });
+    expect(left).toHaveBeenCalledOnce();
+    document.querySelector<HTMLButtonElement>('.notice button')?.click();
+    expect(left).toHaveBeenCalledTimes(2);
+  });
+
+  it('says in the settings which books are on this device, and takes one away', async () => {
+    withCaches().all.set(`books-text-${LAKE}-2`, new Map());
+    keep('files', [{ id: LAKE, revision: 2, bytes: 4_200_000, used: 1 }]);
+    await open('#settings', '这台设备上有 1 本，4.2 MB');
+    document.querySelector<HTMLButtonElement>('[aria-label="从这台设备拿掉《The Lake》"]')?.click();
+    await vi.waitFor(() => expect(document.querySelector('.here')).toBeNull());
+  });
+});
+
+describe('a newer version of the page', () => {
+  const look = (state: DocumentVisibilityState): void => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('takes over while nobody looks, and not in the middle of a word', async () => {
+    await open('', '每天读了多久');
+    const apply = vi.fn();
+    page.renew(apply);
+    expect(apply).not.toHaveBeenCalled();
+    field().focus();
+    look('hidden');
+    expect(apply).not.toHaveBeenCalled();
+    field().blur();
+    look('visible');
+    look('hidden');
+    expect(apply).toHaveBeenCalledOnce();
   });
 });

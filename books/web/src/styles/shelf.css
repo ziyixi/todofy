@@ -53,6 +53,17 @@ p {
   padding: 16px var(--pc-space-4) calc(48px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Over the books while the service does not answer. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--pc-space-3);
+  max-width: var(--pc-content);
+  margin: 0 auto;
+  padding: 14px var(--pc-space-4) 0;
+  color: var(--pc-fg-2);
+}
+
 .add {
   display: flex;
   align-items: center;
@@ -214,6 +225,11 @@ button.tile-open {
 button.tile-open:disabled {
   cursor: default;
   opacity: 0.72;
+}
+
+/* A book that cannot be opened now. */
+.tile:not(.folder, [data-ready]) .cover {
+  opacity: 0.5;
 }
 
 .tile .cover,
@@ -463,6 +479,24 @@ mark {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 0;
+}
+
+/* A book on this device: its title, its size and what takes it away. */
+.here {
+  margin-top: 8px;
+}
+
+.here li {
+  align-items: center;
+  padding: 2px 0;
+}
+
+.here b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bin {

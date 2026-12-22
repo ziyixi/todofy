@@ -7,7 +7,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **The books are private.** Titles, authors, words, marks and notes never go into a log line, an error, the Ops status,
   a test, a mock, a commit or this repository's documents. Tests use invented books. Home sees counts.
 - **Reading never waits for the network.** A page turn, a mark or a note is kept on the device first (`web/src/reading.ts`)
-  and sent later. Another device's newer place is offered, never jumped to.
+  and sent later. Another device's newer place is offered, never jumped to. A book once opened stays on the device
+  (`web/src/kept.ts`), so a file a page of text needs must be among those that are kept.
 - **A converted file is a stranger's text.** `web/src/clean.ts` lets through only the elements, classes and addresses the
   converter writes. A new one is added there and in the converter in the same change; HTML is never assigned as a string.
 - **Files are immutable under their address.** A new conversion writes a new revision; the old one stays a day for the

@@ -4,8 +4,10 @@ import { openDetail } from '@ziyixi/ui-charts';
 import { create } from '@ziyixi/proto/protobuf';
 import { BookSchema, type Book } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { api } from '../api.ts';
+import { possible } from '../kept.ts';
 import { FOLDER, folderOf, fold, isFolder, moveInto } from './arrange.ts';
 import { idOf, readable, type Library } from './library.ts';
+import { sizeWords } from './words.ts';
 
 const KEPT_DAYS = 30;
 
@@ -55,10 +57,18 @@ function naming(library: Library, book: Book): void {
   title.focus();
 }
 
+/** Keeps a book on this device before it was ever opened here. */
+async function store(library: Library, book: Book): Promise<void> {
+  toast('正在存到这台设备', { tone: 'info' });
+  const done = await library.kept.keep(book);
+  toast(done ? `《${book.title}》没有网络也能读了` : '没有存下来，连上网再试一次', { tone: done ? 'info' : 'danger' });
+}
+
 /** Opens the menu of a book beside its ⋯; `inFolder` shows a folder that was just made. */
 export function bookMenu(library: Library, book: Book, anchor: HTMLElement, inFolder: (id: string) => void): void {
   const id = idOf(book);
   const inside = folderOf(library.items, id);
+  const here = library.kept.find(id);
   let open: Popover | null = null;
   const row = (label: string, run: () => void, danger = false): HTMLElement =>
     button(
@@ -92,6 +102,9 @@ export function bookMenu(library: Library, book: Book, anchor: HTMLElement, inFo
     inside === null ? null : row('移出文件夹', () => void library.arrange(moveInto(library.items, id, null))),
     row('放进新文件夹', make),
     el('hr', { class: 'pc-menu-sep' }),
+    here === undefined
+      ? possible() && readable(book) && row('存到这台设备', () => void store(library, book))
+      : row(`从这台设备拿掉（${sizeWords(here.bytes)}）`, () => void library.kept.drop(id)),
     readable(book) || book.failure !== 0 ? row('重新转一次', again) : null,
     row('下载原来的 PDF', () => location.assign(`/originals/${id}`)),
     row('删掉', () => void remove(library, book), true),

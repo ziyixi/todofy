@@ -332,6 +332,9 @@ importers:
 
   books/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client

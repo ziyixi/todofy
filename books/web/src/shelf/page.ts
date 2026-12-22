@@ -8,7 +8,7 @@ import { fold, FOLDER, isFolder, moveInto, putBefore, putInside, rename, type Fo
 import { daysChart, secondsOf } from './days.ts';
 import { dragging, type Drop } from './drag.ts';
 import { hero } from './hero.ts';
-import { idOf, lastPlace, readable, type Library } from './library.ts';
+import { idOf, lastPlace, type Library } from './library.ts';
 import { bookMenu, newFolder } from './menu.ts';
 import { bookTile, folderTile, type TileActions } from './tiles.ts';
 import { timeWords } from './words.ts';
@@ -115,6 +115,7 @@ export class ShelfPage {
     if (folder === null) this.drawTop(Date.now());
     this.drawFolder(folder);
     const actions: TileActions = {
+      opens: (book) => library.opens(book),
       open: (id) => (id.startsWith(FOLDER) ? this.showFolder(id) : this.open(id)),
       menu: (id, anchor) => {
         const book = library.books.get(id);
@@ -150,7 +151,7 @@ export class ShelfPage {
     this.top.replaceChildren(
       facts(factsOf(library, now)),
       board(
-        current === null || !readable(current)
+        current === null
           ? null
           : panel(
               { title: lastPlace(current) === null ? '可以开始读' : '接着读', span: 7 },

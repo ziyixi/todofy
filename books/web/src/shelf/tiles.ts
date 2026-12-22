@@ -23,6 +23,8 @@ export function cover(book: Book, kind: 'cover' | 'mini' = 'cover'): HTMLElement
 }
 
 export interface TileActions {
+  /** Whether a book can be opened now. */
+  readonly opens: (book: Book) => boolean;
   readonly open: (id: string) => void;
   readonly menu: (id: string, anchor: HTMLElement) => void;
 }
@@ -37,16 +39,17 @@ function more(id: string, title: string, { menu }: TileActions): HTMLButtonEleme
 
 export function bookTile(book: Book, actions: TileActions): HTMLElement {
   const id = idOf(book);
-  const words = bookWords(book);
+  const opens = actions.opens(book);
+  const words = readable(book) && !opens ? '连上网才能打开' : bookWords(book);
   const open = button(cover(book), () => actions.open(id), {
     class: 'tile-open',
     'aria-label': `打开《${book.title}》`,
-    disabled: !readable(book),
+    disabled: !opens,
   });
   const part = readable(book) ? progress(book) : book.progressPercent / 100;
   return el(
     'li',
-    { class: 'tile', 'data-id': id, 'data-ready': readable(book) },
+    { class: 'tile', 'data-id': id, 'data-ready': opens },
     open,
     meter(Math.round(part * 100), 100, `${book.title}：${words}`),
     el(

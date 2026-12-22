@@ -81,6 +81,27 @@ Plain TypeScript with the shared kit and D3. A chapter is one long column box cu
 moves the box. The device keeps its type settings; paper, marks and places come from the service. What is read is sent five
 seconds after the last page turn, a mark at once, and what could not be sent waits in the browser's storage.
 
+## Without a network
+
+The page is an app a phone can put on its home screen (`web/public/`). Three things stay on the device:
+
+| What | Where | Until |
+| --- | --- | --- |
+| The page | A cache of the service worker ([`packages/offline-shell`](../../packages/offline-shell)) | The next version, which takes over while nobody looks at the page |
+| The shelf and the reading days | The last answer of each call (`web/src/network.ts`) | The next answer |
+| A book's text, figures and cover | A cache a book (`web/src/kept.ts`), from which the worker answers `/files/` | The book leaves the shelf, a newer revision is here, or 1 GB is full and it was opened longest ago |
+
+A book is kept when it is opened, or from its menu; the pictures of its original pages are not, being most of its bytes (a
+book of 417 pages takes 11 MB without them). A kept book opens from the device also with a network. While the service does
+not answer, the shelf says so, shows what it knew last, and opens only kept books; what is read and marked waits as it
+always does. Everything else (adding, moving, the search over all books) needs the service.
+
+When only the login has run out, the page goes to renew it at an address the worker leaves to the network, at most once a
+minute by itself; an open book is not interrupted. Whoever can unlock the device can read the books kept on it without
+that login; taking a book off the shelf takes it off each device the next time the shelf is read there.
+
+A page may be older than the Worker that answers it, by the time one device was not used: the APIs stay compatible.
+
 ## Signals
 
 | Code | Means |

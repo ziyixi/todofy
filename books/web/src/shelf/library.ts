@@ -1,9 +1,10 @@
 /** The shelf as the page knows it: every book and the order they stand in, changed here first and then on the server. */
 import { create } from '@ziyixi/proto/protobuf';
-import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromMs, timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import {
   Book_State,
   FolderSchema,
+  PlaceSchema,
   ShelfItemSchema,
   ShelfSchema,
   type Book,
@@ -11,12 +12,16 @@ import {
 } from '@ziyixi/proto/books/ui/v1/library_pb';
 import type { ReadingDay } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { api, ApiError } from '../api.ts';
-import { dayOf, placeOf, type Place } from '../reading.ts';
+import { KeptBooks } from '../kept.ts';
+import { network } from '../network.ts';
+import { dayOf, placeOf, type Outbox, type Place } from '../reading.ts';
 import { bookId, share } from '../text.ts';
 import { isFolder, type Item } from './arrange.ts';
 
 /** While a book is on its way to a text, the shelf looks this often; an upload tells its own page how far it is. */
 const WATCH_MS = 4000;
+/** And while the service does not answer, whether it does again. */
+const AWAY_MS = 30_000;
 const WORKING: readonly Book_State[] = [Book_State.WAITING, Book_State.CONVERTING];
 /** The days the shelf's chart shows. */
 export const DAYS = 30;
@@ -62,6 +67,9 @@ export class Library {
   items: readonly Item[] = [];
   books: ReadonlyMap<string, Book> = new Map();
   days: readonly ReadingDay[] = [];
+  /** The books whose text is on this device. */
+  readonly kept = new KeptBooks();
+  private readonly unsent: Pick<Outbox, 'place'> | undefined;
   private etag = '';
   /** The order that waits to be sent, and whether one is on its way: two at once would refuse each other. */
   private waiting: readonly Item[] | null = null;
@@ -71,6 +79,16 @@ export class Library {
   onChange: () => void = () => undefined;
   /** Told why a change did not hold. */
   onError: (error: unknown) => void = () => undefined;
+
+  /** `unsent` knows the places this device could not send yet. */
+  constructor(unsent?: Pick<Outbox, 'place'>) {
+    this.unsent = unsent;
+  }
+
+  /** Whether a book can be opened now: without the service, only one that is on this device. */
+  opens(book: Book): boolean {
+    return readable(book) && (network.state === 'here' || this.kept.find(idOf(book)) !== undefined);
+  }
 
   /** The books on the shelf, the one read last first. */
   get shelved(): readonly Book[] {
@@ -89,17 +107,25 @@ export class Library {
       return place.finished ? 0 : 2;
     };
     const time = (book: Book): number => lastPlace(book)?.at ?? at(book.createTime);
-    const readables = this.shelved.filter(readable);
-    return readables.sort((a, b) => rank(b) - rank(a) || time(b) - time(a))[0] ?? null;
+    const open = this.shelved.filter((book) => this.opens(book));
+    return open.sort((a, b) => rank(b) - rank(a) || time(b) - time(a))[0] ?? null;
   }
 
   private take(shelf: Shelf): void {
     this.etag = shelf.etag;
     // A newer order of this page's own is on its way: it stays on the screen.
     if (this.waiting === null) this.items = itemsOf(shelf);
-    this.books = new Map(shelf.books.map((book) => [idOf(book), book]));
+    this.books = new Map(shelf.books.map((book) => [idOf(book), this.placed(book)]));
     this.onChange();
     this.watch();
+  }
+
+  /** The book at the place this device turned to last, when the service has not heard of it. */
+  private placed(book: Book): Book {
+    const mine = this.unsent?.place(idOf(book)) ?? null;
+    if (mine === null || mine.at <= (lastPlace(book)?.at ?? 0)) return book;
+    const { at: time, ...place } = mine;
+    return { ...book, place: create(PlaceSchema, { ...place, readTime: timestampFromMs(time) }) };
   }
 
   async load(): Promise<void> {
@@ -119,14 +145,18 @@ export class Library {
     this.onChange();
   }
 
-  /** Looks again while a book is on its way to a text and somebody is there to see it. */
+  /** Looks again while a book is on its way to a text, or the service away, and somebody is there to see it. */
   private watch(): void {
     clearTimeout(this.watching);
-    if (!this.shelved.some(({ state }) => WORKING.includes(state))) return;
-    this.watching = setTimeout(() => {
-      if (document.visibilityState === 'visible') void this.load().catch(() => this.watch());
-      else this.watch();
-    }, WATCH_MS);
+    const away = network.state !== 'here';
+    if (!away && !this.shelved.some(({ state }) => WORKING.includes(state))) return;
+    this.watching = setTimeout(
+      () => {
+        if (document.visibilityState === 'visible') void this.load().catch(() => this.watch());
+        else this.watch();
+      },
+      away ? AWAY_MS : WATCH_MS,
+    );
   }
 
   /** Puts one book's new state on the shelf. */
