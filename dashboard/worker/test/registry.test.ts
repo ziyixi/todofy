@@ -43,8 +43,7 @@ function contractSignals(): Record<string, string[]> {
   const workloads = row('Newsletter, Codex gateway');
   return {
     'mail-hero': [...every, ...row('Mail Hero')],
-    // The shared row excepts Todofy from this one.
-    todofy: [...every, ...row('Todofy'), ...copies.filter((code) => code !== 'second_copy_missing')],
+    todofy: [...every, ...row('Todofy'), ...copies],
     watch: [...every, ...row('watch'), ...copies, ...drills],
     fleet: row('Fleet'),
     newsletter: [...row('Newsletter'), ...workloads],

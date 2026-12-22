@@ -1,4 +1,5 @@
 import { readCapped } from '@ziyixi/proto/read-capped';
+import { ScheduledJob, type Job, type Progress as JobProgress, type Slot } from '@ziyixi/worker-jobs';
 import type { Env } from './types.ts';
 import { BackupState } from './backup-state.ts';
 import { canonicalJSON } from './backup.ts';
@@ -17,6 +18,18 @@ import type {
   NativeBackupObject,
 } from './native-backup-format.ts';
 
+/** Mail Hero's `[[jobs]]` (app.toml), which `python3 tools/service-catalog/catalog.py` writes here; docs/jobs.md. */
+// prettier-ignore
+export const JOBS = {
+  // BEGIN service-catalog jobs
+  'mail-hero-backup': { id: 'mail-hero-backup', schedule: '17 4 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 120, giveUpHours: 24 },
+  // END service-catalog jobs
+} as const satisfies Readonly<Record<string, Job>>;
+/** Snapshots one scheduled time may start. Each pauses parsing and delivery for up to its lease, so after a second
+ * failure the next day's is waited for. */
+const SLOT_TRIES = 2;
+/** How soon an Alarm's steps are done again whose checkpoint could not be saved. */
+const CHECKPOINT_RETRY_MS = 30_000;
 const MIB = 1024 * 1024;
 const SOURCE_LIMIT = 32 * MIB;
 const MANIFEST_LIMIT = 4 * MIB;
@@ -103,8 +116,9 @@ interface Run {
   manual_required?: boolean;
   /** The backup_now run (ops-catalog.ts) this snapshot belongs to, set by startManual: a manual snapshot. */
   op_run_id?: string;
-  /** A manual snapshot's: when the scheduled snapshot was due as it started, and is due again once it ends. */
-  scheduled_at?: number;
+  /** A scheduled snapshot's: its time (JOBS) and which try of it this is; none for a manual or requested one. */
+  slot?: number;
+  try?: number;
   id?: string;
   prefix?: string;
   date?: string;
@@ -159,14 +173,10 @@ function present<T>(value: T | null | undefined, name: string): T {
 /** An R2 body's stream: R2 yields bytes, which the Workers types leave as any. */
 const r2Bytes = (object: R2ObjectBody): ReadableStream<Uint8Array> => object.body as ReadableStream<Uint8Array>;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-export function nextNativeBackupAt(now: number, schedule = '04:17'): number {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) throw new Error('native_backup_schedule_invalid');
-  const hour = Number(schedule.slice(0, 2)),
-    minute = Number(schedule.slice(3)),
-    next = new Date(now);
-  next.setUTCHours(hour, minute, 0, 0);
-  if (next.getTime() <= now) next.setUTCDate(next.getUTCDate() + 1);
-  return next.getTime();
+/** What a finished snapshot is to its scheduled time. */
+function outcome(run: Run): JobProgress {
+  if (run.phase !== 'complete') return { failed: run.error ?? 'native_backup_failed' };
+  return { done: { files: run.marker?.object_count ?? 0, bytes: run.marker?.size_bytes ?? 0 } };
 }
 
 /** The existing Alarm makes an ordinary private R2 snapshot. A file is recorded
@@ -227,27 +237,29 @@ export class NativeBackupRunner {
   private enabled(): boolean {
     return this.env.NATIVE_BACKUP_ENABLED === 'true';
   }
-  private nextDaily(): number {
-    const schedule = this.env.NATIVE_BACKUP_AT_UTC ?? '04:17';
-    return nextNativeBackupAt(Date.now(), /^([01]\d|2[0-3]):[0-5]\d$/.test(schedule) ? schedule : '04:17');
+  /** The scheduled times and how each went, in the object's key-value storage: outside every table a snapshot exports. */
+  private job(): ScheduledJob {
+    return new ScheduledJob(JOBS['mail-hero-backup'], this.storage.kv);
   }
-  /** When the next scheduled snapshot is due once this run ends: the next day's time, or for a manual snapshot the
-   * schedule it found (at once if that time passed while it ran), so it never takes the place of a day's scheduled one. */
-  private nextScheduled(run: Run): number {
-    return run.scheduled_at ?? this.nextDaily();
+  /** Whether a manual or requested snapshot runs. The schedule waits for its end, and is due where it was. */
+  private unscheduled(run: Run): boolean {
+    return this.active(run) && run.slot === undefined;
   }
+  /** When the next tick has work; null while nothing is to come: automatic snapshots are off, or the owner must look. */
   nextWake(): number | null {
     const run = this.read();
     if (run.phase === 'failed' && run.manual_required) return null;
-    return this.active(run) || this.enabled() ? run.next_at : null;
+    if (this.unscheduled(run)) return run.next_at;
+    return this.active(run) || this.enabled() ? this.job().due() : null;
   }
   status() {
-    const run = this.read();
+    const run = this.read(),
+      wake = this.nextWake();
     return {
       build_sha: this.env.BUILD_SHA ?? null,
       enabled: this.enabled(),
       phase: run.phase,
-      next_at: run.phase === 'failed' && run.manual_required ? null : new Date(run.next_at).toISOString(),
+      next_at: wake === null ? null : new Date(Math.max(wake, Date.now())).toISOString(),
       backup_id: run.id ?? null,
       error: run.error,
       manual_required: !!run.manual_required,
@@ -277,8 +289,7 @@ export class NativeBackupRunner {
     const run = this.read();
     return { active: this.active(run), manualRequired: run.phase === 'failed' && !!run.manual_required };
   }
-  /** Starts the snapshot of the backup_now run `opRunID` as requestRun does, marked manual, keeping the daily schedule
-   * where it was. Its caller found the runner neither active nor stopped for the owner (manualState) in the same
+  /** Starts the snapshot of the backup_now run `opRunID` as requestRun does, marked manual. Its caller found the runner neither active nor stopped for the owner (manualState) in the same
    * transaction: this never clears that stop. */
   startManual(opRunID: string): void {
     const run = this.read();
@@ -291,7 +302,6 @@ export class NativeBackupRunner {
       files: 0,
       bytes: 0,
       op_run_id: opRunID,
-      scheduled_at: run.next_at,
     });
   }
   /** The snapshot this runner completed while none has started since: its marker's manifest key and verified time, which
@@ -748,7 +758,6 @@ export class NativeBackupRunner {
   }
   private async beginStep(run: Run): Promise<StepResult> {
     if (!this.env.BACKUP_STORE) fail('native_backup_store_unconfigured');
-    nextNativeBackupAt(Date.now(), this.env.NATIVE_BACKUP_AT_UTC);
     run.max_bytes ??= this.limit(run);
     if (this.backup.paused()) {
       if (!run.id && this.backup.current()?.executor === 'native') this.adopt(run);
@@ -870,7 +879,6 @@ export class NativeBackupRunner {
       this.clearCopies();
       run.phase = 'complete';
       run.error = null;
-      run.next_at = this.nextScheduled(run);
     }
   }
   /** Moves the next old journal entries this snapshot holds into the archive; true once none is left. The snapshot is
@@ -894,15 +902,7 @@ export class NativeBackupRunner {
     if (!run.id || (await abandonNativeBackupStep(this.env, run.id, present(run.date, 'snapshot date')))) {
       this.clearCopies();
       run.phase = 'failed';
-      run.next_at = this.nextScheduled(run);
     }
-  }
-  /** Whether a tick has work: a running snapshot, or a scheduled one that is due, outside maintenance. */
-  private due(run: Run, now: number): boolean {
-    if (run.phase === 'failed' && run.manual_required) return false;
-    if (!this.active(run) && !this.enabled()) return false;
-    if (run.next_at > now || this.env.MAINTENANCE_MODE === 'true') return false;
-    return true;
   }
   /** Whether another step fits in this tick's time, bytes, subrequests and queries. */
   private hasBudget(started: number): boolean {
@@ -947,23 +947,44 @@ export class NativeBackupRunner {
     run.error = code;
     run.phase = run.id ? 'cleanup' : 'failed';
     run.manual_required ||= known && code !== 'native_backup_lease_expired';
-    run.next_at = run.id ? Date.now() + 60_000 : this.nextScheduled(run);
+    run.next_at = Date.now() + 60_000;
   }
-  async tick(now = Date.now()): Promise<boolean> {
-    let run = this.read();
-    if (!this.due(run, now)) return false;
+  /** One Alarm's steps of a running snapshot. Only an unsaved checkpoint is thrown: the steps are then done again. */
+  private async advance(run: Run): Promise<void> {
     try {
-      if (!this.active(run)) {
-        this.clearCopies();
-        run = { phase: 'begin', next_at: now, error: null, files: 0, bytes: 0 };
-        this.save(run);
-      }
       await this.storage.setAlarm(Date.now() + 60_000);
       await this.runSteps(run);
     } catch (error) {
       await this.recover(run, error);
     }
     await this.checkpoint(run);
+  }
+  /** One look's work for a scheduled time. A complete snapshot the owner requested since then counts as its own. */
+  private async scheduled(slot: Slot): Promise<JobProgress> {
+    let run = this.read();
+    const ended = run.slot === slot.at && run.try === slot.tries;
+    if (!this.active(run) && !ended) {
+      const since = run.phase === 'complete' && !run.op_run_id && Date.parse(run.marker?.verified_at ?? '') >= slot.at;
+      if (since) return outcome(run);
+      if (slot.tries > SLOT_TRIES) return { failed: run.error ?? 'native_backup_failed' };
+      this.clearCopies();
+      run = { phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, slot: slot.at, try: slot.tries };
+      this.save(run);
+    }
+    try {
+      if (this.active(run)) await this.advance(run);
+    } catch {
+      return { next: Date.now() + CHECKPOINT_RETRY_MS };
+    }
+    return this.active(run) ? { next: run.next_at } : outcome(run);
+  }
+  /** The Alarm's turn: a step of the running snapshot, or a look at the schedule. Answers whether it had work. */
+  async tick(now = Date.now()): Promise<boolean> {
+    const wake = this.nextWake();
+    if (wake === null || wake > now || this.env.MAINTENANCE_MODE === 'true') return false;
+    const run = this.read();
+    if (this.unscheduled(run)) await this.advance(run);
+    else await this.job().look(now, (slot) => this.scheduled(slot));
     return true;
   }
 }

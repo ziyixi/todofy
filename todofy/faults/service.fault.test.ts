@@ -77,19 +77,22 @@ serviceTest('goes on with the mail while the notes application is silent', async
   await summedUp(service);
 });
 
-serviceTest('goes on with the mail while the backup and its second copy fail', async (context) => {
-  modelWell(context);
-  neighbours(context);
-  onCall(context.binding('BACKUPS')).willByDefault(fail('synthetic R2 outage'));
-  onCall(context.binding('BACKUP_COPIES')).willByDefault(blackhole());
-  const service = await context.start({ timeScale: 0.1 });
-  await mailArrives(service);
-  // The mail waits for three tries of the backup, a minute apart.
-  for (let tries = 1; tries < 3; tries++) {
-    await service.logged(new RegExp(`"step":"\\w+","errors":${String(tries)}`, 'u'));
-    await pass(service, undefined, 2 * MINUTE);
-  }
-  await service.logged(/"backup":\{"failed":"storage_error"/u);
-  await summedUp(service);
-  await unharmed(service);
-});
+for (const [what, outage] of [
+  ['fails', fail('synthetic R2 outage')],
+  ['never answers', blackhole()],
+] as const)
+  serviceTest(`goes on with the mail while the backup's bucket ${what}`, async (context) => {
+    modelWell(context);
+    neighbours(context);
+    onCall(context.binding('BACKUPS')).willByDefault(outage);
+    const service = await context.start({ timeScale: 0.1 });
+    await mailArrives(service);
+    // The mail waits for three tries of the backup, a minute apart.
+    for (let tries = 1; tries < 3; tries++) {
+      await service.logged(new RegExp(`"step":"\\w+","errors":${String(tries)}`, 'u'));
+      await pass(service, undefined, 2 * MINUTE);
+    }
+    await service.logged(/"backup":\{"failed":"storage_error"/u);
+    await summedUp(service);
+    await unharmed(service);
+  });

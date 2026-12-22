@@ -2,7 +2,7 @@
  * ops-v1 rules for Todofy (contracts/ops-v1, proto/ops/v1/ops.proto): inputs, guard and status signals. The status is
  * written by `@ziyixi/ops-kit`; here is what Todofy says of itself.
  */
-import { copySignals, type CopyFacts } from '@ziyixi/backup-copy';
+import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
 import { InvalidInput, statusTime, writeStatus, type SignalFacts, type StatusFrame } from '@ziyixi/ops-kit';
 import { create } from '@ziyixi/proto/protobuf';
 import {
@@ -36,7 +36,6 @@ export const JOB_BOUND: Readonly<Record<string, number>> = {
   [Job.RETENTION]: 72 * 3600,
   [Job.METRICS_ROLLUP]: 72 * 3600,
 };
-export const BACKUP_STALE = 3 * 86_400;
 export const BACKUP_BOUND = 36 * 3600;
 export const DUE_BACKLOG = 3600;
 
@@ -193,27 +192,10 @@ export interface OpsFacts {
   readonly geminiReserved: number;
   readonly geminiBudget: number;
   readonly geminiCalls: number;
-  readonly backupBound: boolean;
-  readonly backupActive: boolean;
-  readonly backupStatus: string;
-  readonly lastBackupAt: number | null;
+  readonly backup: BackupReport;
   readonly guard: Guard;
   readonly publicHost: string;
   readonly opPause?: readonly [number, number] | null;
-  readonly secondCopy?: CopyFacts;
-}
-
-function backupSignals(facts: OpsFacts, backupAge: number | null): SignalFacts[] {
-  if (!facts.backupBound) return [{ code: 'backup_disabled', severity: Severity.INFO }];
-  const out: SignalFacts[] = [];
-  if (backupAge === null) out.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } });
-  else if (backupAge > BACKUP_STALE) {
-    const metrics = { age_seconds: backupAge, has_backup: 1 };
-    out.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics });
-  }
-  if (facts.backupStatus === 'failed') out.push({ code: 'backup_failed', severity: Severity.WARNING });
-  if (facts.backupActive) out.push({ code: 'backup_active', severity: Severity.INFO });
-  return out;
 }
 
 function budgetSignals(facts: OpsFacts): SignalFacts[] {
@@ -271,18 +253,20 @@ function frame(now: number, switches: Pick<Switches, 'maintenance' | 'processing
 export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
   const { now } = facts;
   const oldestAge = facts.oldestDueAt !== null ? Math.max(now - facts.oldestDueAt, 0) : 0;
-  const backupAge = facts.lastBackupAt === null ? null : Math.max(now - facts.lastBackupAt, 0);
-  const copy = copySignals(facts.secondCopy, now * 1000, BACKUP_STALE * 1000, Severity.WARNING);
+  const kept = backupReport(facts.backup, now * 1000);
+  const { backup } = facts.backup;
+  const backupActive = backup?.status === 'running';
   const known = frame(now, facts, facts.publicHost);
   return writeStatus(known, () => ({
     down: facts.maintenance,
-    modes: { ...known.knownModes, backup_active: facts.backupActive },
+    modes: { ...known.knownModes, backup_active: backupActive },
     guard: guardMessage(facts.guard, now * 1000),
     signals: [
       ...mailSignals(facts, oldestAge),
       ...budgetSignals(facts),
-      ...backupSignals(facts, backupAge),
-      ...copy.signals,
+      ...kept.signals,
+      ...(backup === null ? [{ code: 'backup_disabled', severity: Severity.INFO }] : []),
+      ...(backupActive ? [{ code: 'backup_active', severity: Severity.INFO }] : []),
       ...holdSignals(facts),
     ],
     counters: {
@@ -295,10 +279,9 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
       gemini_token_budget: facts.geminiBudget,
       gemini_calls: facts.geminiCalls,
       carryover_open: facts.carryoverOpen,
-      ...(backupAge === null ? {} : { backup_age_seconds: backupAge }),
-      ...copy.counters,
+      ...kept.counters,
     },
-    lastBackupAt: facts.lastBackupAt === null ? null : statusTime(facts.lastBackupAt * 1000),
+    lastBackupAt: kept.lastBackupAt,
   }));
 }
 

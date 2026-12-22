@@ -9,7 +9,6 @@ npm_link_all_packages(name = "node_modules")
 worker_code(
     types_npm = ["smol-toml"],
     wrangler = wrangler.wrangler_binary,
-    deps = ["//tools/backup-contract:types"],
 )
 
 # What the tests in Python start this Worker from (//todofy/tests/runtime).

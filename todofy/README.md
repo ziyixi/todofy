@@ -48,7 +48,7 @@ still taken over and stored; an `until` at or before now ends it at once. The ho
 SQLite, adds to the switch and never lifts it; the status reports it as `op_paused`. See the
 [adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (sections 1 and 3).
 
-A daily backup copies D1 and keeps the 7 newest and one for each of the last 6 weeks; the newest also goes to Dropbox
+A daily backup (the declared job `todofy-backup`) copies D1 and is kept for six weeks; the newest also goes to Dropbox
 through Storage's `BackupObjects`. Restore into a new empty database, verify it, then change bindings under
 maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
 

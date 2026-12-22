@@ -27,6 +27,7 @@ COMMON = [
     "//mail-hero/worker:proto_types_link",
     "//mail-hero/worker:tracing_types_link",
     "//mail-hero/worker:ui_shell_types_link",
+    "//mail-hero/worker:worker_jobs_types_link",
     "//mail-hero/worker:worker_kit_types_link",
     "//mail-hero/worker/src:lib",
     "//tools/worker-test:lib",
