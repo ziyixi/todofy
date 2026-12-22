@@ -10,3 +10,6 @@ this night cannot restart it in the hours it must run undisturbed. Every other u
 Private lane run after that time releases it again; nothing else has to be done.
 
 The entry has no effect once it has expired. The next change that touches the file removes it.
+
+The owner lifted the hold on the same night, before it expired: releases no longer wait for quiet hours, and what a
+release interrupts is run again.
