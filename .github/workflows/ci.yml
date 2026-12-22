@@ -429,22 +429,15 @@ jobs:
         env:
           BAZEL_GROUP: ${{ matrix.group }}
         run: python3 tools/bazel/ci/browser_host.py --plan bazel-plan.json --group "$BAZEL_GROUP" >> "$GITHUB_OUTPUT"
-      # Some runners get 70 KB/s from Ubuntu's mirror, so main keeps the packages it downloaded and every later run
-      # installs those.
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
-        id: browser-packages
-        # A package mirror that crawls ends this job, not half an hour of it.
+        # Without a kept set, a package mirror that crawls ends this job, not half an hour of it.
         timeout-minutes: 10
         uses: ./.github/actions/browser-packages
         with:
           browsers: ${{ steps.browsers.outputs.browsers }}
           disk-cache: ~/.cache/personal-cloud-bazel/actions
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.browser-packages.outputs.cache-hit != 'true' && matrix.cache == 'browser'
-        with:
-          path: ~/.cache/browser-packages
-          key: ${{ steps.browser-packages.outputs.cache-primary-key }}
+          keep: false
       - name: Run selected leaf checks
         env:
           BAZEL_GROUP: ${{ matrix.group }}

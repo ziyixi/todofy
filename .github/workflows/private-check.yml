@@ -470,6 +470,7 @@ jobs:
         with:
           browsers: chromium
           disk-cache: ${{ runner.temp }}/private-bazel-actions
+          keep: false
       - name: Build and test private targets
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
@@ -684,6 +685,7 @@ jobs:
         with:
           browsers: chromium
           disk-cache: ${{ runner.temp }}/private-bazel-actions
+          keep: false
       - name: Build and test private targets shard
         env:
           SHARD_INDEX: ${{ matrix.shard }}

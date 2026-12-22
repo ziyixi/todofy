@@ -74,12 +74,12 @@ leaves deal round-robin. The matrix starts the groups in `GROUPS` order, longest
 `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit
 CI step, the composite action `browser-packages`: Chromium's OS libraries for every browser group (about 15 seconds),
 WebKit's 222 MB of packages only for a group with a test tagged `webkit` (`browser_host.py` says which); owner browser
-profiles are never used. `main` keeps the packages it downloaded in the Actions cache for one runner image, and every
-later run installs those, or another image's when they give every library asked for, without asking Ubuntu's mirror,
-which some runners read at 70 KB/s; otherwise they are downloaded. `run.py --keep-going` adds Bazel's `--keep_going`,
-so a target that fails to build does not stop the group's other targets from being built and tested; the new-account
-drill's groups use it, CI's don't. A failing test never stops a group either way: Bazel runs every test of the group
-(`--test_keep_going` is on by default).
+profiles are never used. A job of the drill's workflow keeps both sets in the Actions cache on `main`, one for each
+runner image. Every other run installs its image's set, or another image's when that gives every library asked for,
+without asking Ubuntu's mirror, which some runners read at 55 KB/s; otherwise the packages are downloaded. `run.py
+--keep-going` adds Bazel's `--keep_going`, so a target that fails to build does not stop the group's other targets
+from being built and tested; the new-account drill's groups use it, CI's don't. A failing test never stops a group
+either way: Bazel runs every test of the group (`--test_keep_going` is on by default).
 
 The [new-account drill](../../../.github/workflows/account-drill.yml) runs the tests a synthetic account's rebuild changes
 in these same groups. Its plan job rebuilds the checkout once (`tools/cloud-bootstrap/account_drill.py`), queries the

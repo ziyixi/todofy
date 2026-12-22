@@ -204,6 +204,18 @@ class CompositeActions(unittest.TestCase):
                     expected += [f"bazel run {operators}{operator} {cache}", f"kept={packages}"]
                 self.assertEqual((home / "log").read_text().splitlines(), expected)
 
+    def test_browser_packages_are_saved_only_where_they_are_kept(self):
+        action = workflow_data(ROOT / ".github/actions/browser-packages/action.yml")
+        restore, install, save = action["runs"]["steps"][1:]
+        self.assertTrue(restore["uses"].startswith("actions/cache/restore@"))
+        self.assertTrue(save["uses"].startswith("actions/cache/save@"))
+        self.assertEqual(save["with"]["path"], restore["with"]["path"])
+        self.assertEqual(save["with"]["key"], "${{ steps.kept.outputs.cache-primary-key }}")
+        self.assertEqual(save["if"], "inputs.keep == 'true' && steps.kept.outputs.cache-hit != 'true'")
+        # The keeping job reads no older set, so what it saves is what this image needed today.
+        self.assertEqual(restore["with"]["lookup-only"], "${{ inputs.keep == 'true' }}")
+        self.assertEqual(install["if"], "inputs.keep != 'true' || steps.kept.outputs.cache-hit != 'true'")
+
     def test_private_checks_prepare_a_browser_only_for_a_private_browser_test(self):
         for job, listing in (("plan", "private-targets.txt"), ("shards", "private-shard-targets.txt")):
             steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"][job]["steps"]
@@ -214,7 +226,7 @@ class CompositeActions(unittest.TestCase):
             # Private outputs stay in the job's own directory, never in the one main saves.
             self.assertEqual(
                 prepare["with"],
-                {"browsers": "chromium", "disk-cache": "${{ runner.temp }}/private-bazel-actions"},
+                {"browsers": "chromium", "disk-cache": "${{ runner.temp }}/private-bazel-actions", "keep": "false"},
             )
             for targets, output in (("//a:t0_test\n//a:x_browser_test\n", "starts=true\n"), ("//a:t0_test\n", "")):
                 with self.subTest(job=job, targets=targets), tempfile.TemporaryDirectory() as temporary:

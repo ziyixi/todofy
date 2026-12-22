@@ -1,9 +1,8 @@
 name: browser-packages
 description: >-
   Install the OS libraries the pinned browsers need, from the packages main kept in the Actions cache when it has a set
-  that fits this runner image, otherwise from Ubuntu's mirror (some runners read it at 70 KB/s). It never saves: only
-  ci.yml and account-drill.yml do, on main. No job with production secrets uses it, since a cached package carries no
-  signature.
+  that fits this runner image, otherwise from Ubuntu's mirror (some runners read it at 55 KB/s). Only account-drill.yml
+  keeps them, on main. No job with production secrets uses it, since a cached package carries no signature.
 inputs:
   browsers:
     description: chromium, or chromium-webkit when a test starts WebKit too.
@@ -11,13 +10,9 @@ inputs:
   disk-cache:
     description: The directory of this job's Bazel action cache.
     required: true
-outputs:
-  cache-primary-key:
-    description: The entry for exactly these browsers and this runner image.
-    value: ${{ steps.kept.outputs.cache-primary-key }}
-  cache-hit:
-    description: Whether that entry exists.
-    value: ${{ steps.kept.outputs.cache-hit }}
+  keep:
+    description: true downloads and keeps the set of this runner image unless there is one, and installs no kept set.
+    required: true
 runs:
   using: composite
   steps:
@@ -35,7 +30,9 @@ runs:
         key: browser-packages-${{ inputs.browsers }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-${{ steps.image.outputs.version }}
         restore-keys: |
           browser-packages-${{ inputs.browsers }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-
+        lookup-only: ${{ inputs.keep == 'true' }}
     - name: Install the browsers' OS libraries
+      if: inputs.keep != 'true' || steps.kept.outputs.cache-hit != 'true'
       working-directory: .
       shell: bash -e {0}
       env:
@@ -53,3 +50,8 @@ runs:
         BROWSER_PACKAGES="$packages" bazel run "//tools/bazel/browser:$operator" \
           "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" \
           "--disk_cache=${DISK_CACHE/#\~/$HOME}"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.keep == 'true' && steps.kept.outputs.cache-hit != 'true'
+      with:
+        path: ~/.cache/browser-packages
+        key: ${{ steps.kept.outputs.cache-primary-key }}
