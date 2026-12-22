@@ -45,7 +45,7 @@ message Registry {
   // Every flow.
   repeated Flow flows = 8 [(google.api.field_behavior) = REQUIRED];
   // The groups the owner manages the apps by, in the order every page shows them.
-  repeated Domain domains = 9 [(google.api.field_behavior) = REQUIRED];
+  repeated Domain domains = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One of the owner's groups of apps (docs/service-catalog.md "Domains"): what the apps in it do for them.
@@ -191,7 +191,7 @@ message RegistryEntry {
   repeated string scripts = 14 [(google.api.field_behavior) = REQUIRED];
   // The owner's group its app is in (Domain.id).
   string domain = 15 [
-    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field) = {
       allowed: [
         "work",

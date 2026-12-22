@@ -283,10 +283,18 @@ jobs:
         if: ${{ !inputs.verified }}
         run: python3 tools/service-catalog/completeness.py --private private
       # The private applications' domains and what crosses them (tools/service-catalog/domains.py, rule ISOLATION), read
-      # together with the public applications they call. The log prints finding codes only.
+      # together with the public applications they call. The log prints finding codes only. A `Private order` run has the
+      # merge base's tools, and a base from before this check has none; the pinned run of the same push always does.
       - name: Check the private applications' domains
         if: ${{ !inputs.verified }}
-        run: python3 tools/service-catalog/domains.py --private private
+        env:
+          ORDER: ${{ inputs.order }}
+        run: |
+          if [ "$ORDER" = true ] && [ ! -f tools/service-catalog/domains.py ]; then
+            echo "The merge base has no domain check."
+            exit 0
+          fi
+          python3 tools/service-catalog/domains.py --private private
       # From here to the selection: skipped in a verified run whose caller does not read `release_required`.
       - uses: ./.github/actions/setup-bazel
         if: ${{ !inputs.verified || inputs.release }}
