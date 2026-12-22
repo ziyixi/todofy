@@ -39,6 +39,8 @@
 	<string>Personal Cloud</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRequiresAquaSystemAppearance</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/ziyixi/todofy/releases/download/tasks-mac-appcast/appcast.xml</string>
 	<key>SUPublicEDKey</key>
