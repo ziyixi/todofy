@@ -8,14 +8,8 @@ export default defineConfig({
   plugins: [react(), offlineShell({ waits: false })],
   // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the site's own.
   resolve: { dedupe: ['react', 'react-dom'] },
-  build: {
-    // Served by the Worker "ui" as static assets (../wrangler.toml [assets]).
-    outDir: 'dist',
-    emptyOutDir: true,
-    // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
-    assetsInlineLimit: 0,
-    sourcemap: false,
-  },
+  // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
+  build: { assetsInlineLimit: 0 },
   test: {
     environment: 'jsdom',
     globals: true,

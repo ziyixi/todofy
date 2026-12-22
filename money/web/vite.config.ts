@@ -8,14 +8,8 @@ export default defineConfig({
   plugins: [react(), offlineShell({ waits: false })],
   // One React for the page and the shared packages' components.
   resolve: { dedupe: ['react', 'react-dom'] },
-  build: {
-    // Served by the Worker "money" as static assets (../wrangler.toml [assets]).
-    outDir: 'dist',
-    emptyOutDir: true,
-    // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
-    assetsInlineLimit: 0,
-    sourcemap: false,
-  },
+  // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
+  build: { assetsInlineLimit: 0 },
   server: {
     // Local owner API stays on a loopback origin; production JWT cannot be bypassed remotely.
     proxy: {
