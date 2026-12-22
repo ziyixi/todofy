@@ -488,7 +488,7 @@ class Quarantine(unittest.TestCase):
     """A release whose check failed (and whose Workers went back) is not tried again from the same commit until its
     backoff ends; a newer desired commit, or a successful release, ends it."""
 
-    STARTED = "2026-12-15T10:17:00Z"
+    ENDED = "2026-12-15T10:17:00Z"
 
     def previous(self, failures: dict | None = None) -> dict:
         return {
@@ -503,7 +503,7 @@ class Quarantine(unittest.TestCase):
     def jobs_api(self, jobs: list[tuple[str, str]], status: str = "completed") -> FakeApi:
         return FakeApi(
             {
-                f"{BASE}/actions/runs/500": {"id": 500, "status": status, "run_started_at": self.STARTED},
+                f"{BASE}/actions/runs/500": {"id": 500, "status": status, "updated_at": self.ENDED},
                 f"{BASE}/actions/runs/500/jobs?per_page=100": {
                     "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs]
                 },
@@ -513,22 +513,22 @@ class Quarantine(unittest.TestCase):
     def test_the_previous_records_run_tells_each_units_release_job(self):
         api = self.jobs_api([("tasks deploy", "success"), ("tasks deploy / tasks production release", "failure")])
         found = desired.last_attempts(api, REPO, self.previous(), {"tasks", "todofy"})
-        self.assertEqual(found, (500, self.STARTED, {"tasks": "failure"}))
+        self.assertEqual(found, (500, self.ENDED, {"tasks": "failure"}))
         self.assertEqual(desired.last_attempts(api, REPO, {}, {"tasks"}), (None, None, {}))
         running = self.jobs_api([], status="in_progress")
         self.assertEqual(desired.last_attempts(running, REPO, self.previous(), {"tasks"}), (None, None, {}))
 
     def test_failures_count_per_commit_once_per_run_and_end_with_a_success(self):
-        first = desired.failures(self.previous(), 500, self.STARTED, {"tasks": "failure", "todofy": "skipped"})
-        self.assertEqual(first, {"tasks": {"source": S2, "count": 1, "at": self.STARTED, "run": 500}})
-        again = desired.failures(self.previous(first), 500, self.STARTED, {"tasks": "failure"})
+        first = desired.failures(self.previous(), 500, self.ENDED, {"tasks": "failure", "todofy": "skipped"})
+        self.assertEqual(first, {"tasks": {"source": S2, "count": 1, "at": self.ENDED, "run": 500}})
+        again = desired.failures(self.previous(first), 500, self.ENDED, {"tasks": "failure"})
         self.assertEqual(again["tasks"]["count"], 1)
         second = desired.failures(self.previous(first), 501, "2026-12-15T11:17:00Z", {"tasks": "timed_out"})
         self.assertEqual(second["tasks"] | {}, {"source": S2, "count": 2, "at": "2026-12-15T11:17:00Z", "run": 501})
-        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "skipped"}), second)
-        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "cancelled"}), second)
-        self.assertEqual(desired.failures(self.previous(second), 502, self.STARTED, {"tasks": "success"}), {})
-        broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.STARTED, "run": 1}}
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "skipped"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "cancelled"}), second)
+        self.assertEqual(desired.failures(self.previous(second), 502, self.ENDED, {"tasks": "success"}), {})
+        broken = {"tasks": {"source": "not a commit", "count": 1, "at": self.ENDED, "run": 1}}
         self.assertEqual(desired.failures(self.previous(broken), None, None, {}), {})
 
     def test_each_failed_private_lane_run_counts_once_per_source(self):

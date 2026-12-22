@@ -223,6 +223,7 @@ func TestAReleaseIsReadyOnlyWhenItRunsAsWanted(t *testing.T) {
 	running := pods(engineApp)
 	two := fakes.With(running, "items", []any{running["items"].([]any)[0], running["items"].([]any)[0]})
 	other := strings.Replace(image, "b", "c", 1)
+	ended := fakes.With(fakes.With(running, container+"restartCount", 3), container+"state", fakes.Object{"waiting": fakes.Object{"reason": "CrashLoopBackOff"}})
 	healthy(t).check(t, engineApp, map[string]change{
 		"being installed":         {configMap(engineApp), release("applying"), cluster("running", "pending"), true},
 		"only wanted":             {configMap(engineApp), release("target"), cluster("running", "pending"), true},
@@ -244,6 +245,9 @@ func TestAReleaseIsReadyOnlyWhenItRunsAsWanted(t *testing.T) {
 		"not ready":               {podsOf(engineApp), fakes.With(running, "items.0.status.conditions.0.status", "False"), cluster("starting", "degraded"), false},
 		"ended":                   {podsOf(engineApp), fakes.With(running, "items.0.status.phase", "Failed"), cluster("stopped", "degraded"), false},
 		"waiting":                 {podsOf(engineApp), fakes.With(running, container+"state", fakes.Object{"waiting": fakes.Object{}}), cluster("starting", "degraded"), false},
+		"ends again and again":    {podsOf(engineApp), ended, cluster("stopped", "degraded"), false},
+		"ended and went":          {podsOf(engineApp), fakes.With(ended, "items.0.metadata.deletionTimestamp", "2026-10-02T12:00:00Z"), cluster("starting", "degraded"), false},
+		"runs again":              {podsOf(engineApp), fakes.With(fakes.With(running, container+"restartCount", 3), "items.0.status.conditions.0.status", "False"), cluster("starting", "degraded"), false},
 		"only containerd's ID":    {podsOf(engineApp), fakes.With(running, container+"imageID", "containerd://"+imageHash), cluster("starting", "degraded"), false},
 		"another image runs":      {podsOf(engineApp), fakes.With(running, container+"imageID", other), cluster("starting", "degraded"), false},
 	})

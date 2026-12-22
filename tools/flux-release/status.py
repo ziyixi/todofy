@@ -73,6 +73,18 @@ def running(node: pb.NodeStatus, target: pb.ReleaseTarget, now: datetime) -> boo
     )
 
 
+def stopped(node: pb.NodeStatus, target: pb.ReleaseTarget, now: datetime) -> bool:
+    """The target is what the workload should run, and its Pod has ended rather than being on its way."""
+    item = current(node, now).get(target.workload_key)
+    return (
+        item is not None
+        and item.process_state == "stopped"
+        and item.release is not None
+        and item.release.desired is not None
+        and _identity(item.release.desired) == _identity(target)
+    )
+
+
 class Status:
     """Reads the node's status until a deadline; the API restarts with its own release, so a lost answer is asked
     for again."""

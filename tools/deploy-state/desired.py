@@ -100,8 +100,8 @@ PRIVATE_HOLD_UNIT = re.compile(r"private:[0-9a-f]{16}")
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 # A unit whose release of its desired commit failed (a check after the deploy failed and the Workers went back,
 # tools/cloud-release/worker_rollback.py) is not released from that commit again until 1, 2, 4, … hours, at most a day,
-# after the failed run started; the hourly run a few minutes short of that already retries. A newer desired commit
-# releases at once.
+# after the failed run ended; the hourly run a few minutes short of that already retries. A newer desired commit
+# releases at once. (Not after its start: a release may wait most of an hour for its Pod.)
 BACKOFF_FIRST = timedelta(hours=1)
 BACKOFF_MAX = timedelta(hours=24)
 BACKOFF_SLACK = timedelta(minutes=10)
@@ -533,21 +533,21 @@ def last_attempts(
     api: Reader, repository: str, previous: Mapping[str, object] | None, known: set[str]
 ) -> tuple[int | None, str | None, dict[str, str]]:
     """The Deploy run that wrote the previous record and released from it (`run`; runs on main take turns, so it has
-    finished): its id, when it started and each unit's release job conclusion in it; nothing without one."""
+    finished): its id, when it ended and each unit's release job conclusion in it; nothing without one."""
     identifier = (previous or {}).get("run")
     if type(identifier) is not int:
         return None, None, {}
     found = api.call(f"/repos/{repository}/actions/runs/{identifier}")
-    started = found.get("run_started_at") or found.get("created_at") if isinstance(found, dict) else None
-    if not isinstance(found, dict) or found.get("status") != "completed" or not isinstance(started, str):
+    ended = found.get("updated_at") if isinstance(found, dict) else None
+    if not isinstance(found, dict) or found.get("status") != "completed" or not isinstance(ended, str):
         return None, None, {}
-    if not INSTANT.fullmatch(started):
+    if not INSTANT.fullmatch(ended):
         return None, None, {}
-    return identifier, started, state.deploy_jobs(api, repository, found, known)
+    return identifier, ended, state.deploy_jobs(api, repository, found, known)
 
 
 def failures(
-    previous: Mapping[str, object] | None, identifier: int | None, started: str | None, jobs: Mapping[str, str]
+    previous: Mapping[str, object] | None, identifier: int | None, ended: str | None, jobs: Mapping[str, str]
 ) -> dict[str, dict]:
     """Per unit, the failed releases of one desired commit: carried over while no release job ran it, counted once
     for each failed job (a run read twice counts once), dropped after a successful one."""
@@ -571,7 +571,7 @@ def failures(
         if before is not None and before["run"] == identifier:
             continue
         count = before["count"] + 1 if before is not None and before["source"] == source else 1
-        found[unit] = {"source": source, "count": count, "at": started, "run": identifier}
+        found[unit] = {"source": source, "count": count, "at": ended, "run": identifier}
     return found
 
 
@@ -669,8 +669,8 @@ def record(
     events.extend(attach_images(desired, images or registry_images(repository)))
     desired["units"][PRIVATE] = private_unit(desired, lambda tree: private_gitlink(api, repository, tree))
     verdicts = judge(desired, observed, config.holds, ancestor, now)
-    identifier, started, jobs = last_attempts(api, repository, previous, set(verdicts))
-    found = lane_failure(failures(previous, identifier, started, jobs), observed.get(PRIVATE, {}))
+    identifier, ended, jobs = last_attempts(api, repository, previous, set(verdicts))
+    found = lane_failure(failures(previous, identifier, ended, jobs), observed.get(PRIVATE, {}))
     verdicts, failed, waits = quarantine(verdicts, found, now)
     desired = {
         "format": FORMAT,
