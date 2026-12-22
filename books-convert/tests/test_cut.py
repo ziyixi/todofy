@@ -113,8 +113,9 @@ class Cuts(unittest.TestCase):
         formulas = ["y = a + b + c + d + f + g", "x = u - v - w - s - t", "z = p + q + r + s + t + u"]
         spots = [(78, 108, 185, 122), (249, 109, 329, 119), (149, 135, 253, 147)]
         boxes = [[round(x0 / 0.42), round(y0 / 0.595), round(x1 / 0.42), round(y1 / 0.595)] for x0, y0, x1, y1 in spots]
+        nowhere: list[list[int]] = [[], [], []]
         # The model gives their places, that of the formula before, that of the one after, or none.
-        for places in (boxes, [boxes[0], *boxes[:2]], [*boxes[1:], boxes[2]], [[], [], []]):
+        for places in (boxes, [boxes[0], *boxes[:2]], [*boxes[1:], boxes[2]], nowhere):
             cut = [scans.block(Kind.FORMULA, words, box=box) for words, box in zip(formulas, places, strict=True)]
             shown = convert_scan(beside().parent, lambda _, cut=cut: pb.PageReading(blocks=[text, *cut, text]))
             with self.subTest(places=places):
