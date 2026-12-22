@@ -63,10 +63,10 @@ class DeployOrderTest(unittest.TestCase):
         failure = {"source": NEW, "count": 1, "at": FAILED_AT, "run": 500}
         for waiting in ("personal-mcp", "dashboard"):
             with self.subTest(waiting=waiting):
-                verdicts = {"money": dict(first), waiting: dict(due)}
+                verdicts: dict[str, dict] = {"money": dict(first), waiting: dict(due)}
                 self.assertEqual(self.released(verdicts, {"money": failure}), {waiting})
                 self.assertEqual(self.released(verdicts, {}), {waiting, "money"})
-        gateway = {"codex-gateway": dict(first), "model-router": dict(due)}
+        gateway: dict[str, dict] = {"codex-gateway": dict(first), "model-router": dict(due)}
         self.assertNotIn("model-router", self.released(gateway, {"codex-gateway": failure}))
 
     def test_a_failed_release_holds_the_units_that_wait_for_it_until_its_retry(self) -> None:
