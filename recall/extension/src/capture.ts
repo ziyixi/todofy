@@ -5,7 +5,7 @@
  * excluded before taking screenshots, and their document and focus are checked again before anything is queued.
  */
 import type { IngestItem } from '@ziyixi/proto/recall/ingest/v1/ingest_wire';
-import { scrubText } from '../../shared/scrub.ts';
+import { scrubText, scrubTitle } from '../../shared/scrub.ts';
 import { cutText, cutUtf8, DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 import type { Context } from './context.ts';
 import { captureViewport, executeFile, getTab, probePage, readInstalledPage } from './browser.ts';
@@ -204,7 +204,7 @@ function documentItem(capture: {
       page_id: job.page.pageId,
       url: job.page.url,
       ...(job.page.urlTruncated ? { url_truncated: true } : {}),
-      title: cutText(scrubText(text.title)),
+      title: cutText(scrubTitle(text.title, job.page.url)),
       description: cutText(scrubText(text.description)),
       capture_time: isoTime(at),
       text: body.text,

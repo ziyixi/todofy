@@ -132,10 +132,13 @@ bounds for older clients.
 ### 3.6 Scrub
 
 `shared/scrub.ts` owns linear secret patterns and URL rules. Recognized tokens, private keys, credentials, card/SSN
-shapes, user-info and secret assignments become `[redacted]`. Query names are normalized for case, hyphens and
-underscores; secret/capability parameters are redacted. `t` and `k` are redacted only for token-shaped values so video
-timestamps survive. High-entropy capability paths are scrubbed; approved Google Docs/Drive links keep document IDs.
-The synthetic corpus and hostile-input tests protect these rules. Notices remain in `shared/NOTICE`.
+shapes, user-info and secret assignments become `[redacted]`. A number that starts with 2 is a card only with a
+Mastercard or Mir prefix and 16 digits, so post IDs and `YYYYMMDD…` times in URLs survive. A title that is its page's
+own address (what a browser shows for a page without one) is recorded as empty, and the UI shows the scrubbed URL.
+Query names are normalized for case, hyphens and underscores; secret/capability parameters are redacted. `t` and `k`
+are redacted only for token-shaped values so video timestamps survive. High-entropy capability paths are scrubbed;
+approved Google Docs/Drive links keep document IDs. The synthetic corpus and hostile-input tests protect these rules.
+Notices remain in `shared/NOTICE`.
 
 ### 3.7 Denylist
 

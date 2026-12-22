@@ -9,6 +9,7 @@ import {
   luhn,
   REDACTED,
   scrubText,
+  scrubTitle,
   scrubUrl,
   SECRET_PARAMETERS,
 } from '../../shared/scrub.ts';
@@ -117,6 +118,32 @@ describe('card and social security numbers', () => {
     expect(scrubText(`amex ${amex.slice(0, 4)} ${amex.slice(4, 10)} ${amex.slice(10)}`)).toBe(`amex ${REDACTED}`);
   });
 
+  it('redacts a card that starts with 2, and keeps the IDs and times that do and pass the Luhn check too', () => {
+    // Mastercard's published test number, a synthetic one at the end of its range and a synthetic Mir number.
+    for (const card of [
+      join('2223', '0031', '2200', '3222'),
+      join('2720', '1234', '5678', '9010'),
+      join('2201', '1234', '5678', '9018'),
+    ]) {
+      expect(luhn(card)).toBe(true);
+      expect(scrubText(`card ${card} ok`), card).toBe(`card ${REDACTED} ok`);
+    }
+    for (const id of [
+      join('200456', '7890123456781'),
+      join('20261222', '0930001231'),
+      join('20261222', '093019'),
+      join('2720', '1234', '5678', '9010').replace('2720', '2721').replace('9010', '9019'),
+    ]) {
+      expect(luhn(id)).toBe(true);
+      expect(scrubText(id), id).toBe(id);
+      for (const url of [
+        `https://x.com/synthetic/status/${id}`,
+        `https://web.archive.org/web/${id}/https://example.com/`,
+      ])
+        expect(scrubUrl(url), url).toBe(url);
+    }
+  });
+
   it('keeps numbers that only look like one: a failed Luhn check, a date pair, an ID starting with 1, other groupings', () => {
     for (const plain of [
       join('4111', '1111', '1111', '1112'),
@@ -143,6 +170,34 @@ describe('card and social security numbers', () => {
     ]) {
       expect(scrubText(plain), plain).toBe(plain);
     }
+  });
+});
+
+describe('titles', () => {
+  const url = 'https://www.files.example.com:8443/raw/config.yml?token=[redacted]';
+
+  it("drops one that is the page's own address, as a browser shows a page without a title", () => {
+    for (const title of [
+      'files.example.com:8443/raw/config.yml?token=synthetic42',
+      'www.files.example.com/reset/synthetic code',
+      'https://files.example.com/raw/config.yml?token=synthetic42',
+      'Files.Example.com/#id_token=synthetic42',
+    ])
+      expect(scrubTitle(title, url), title).toBe('');
+    expect(scrubTitle('例え.jp/鍵?code=synthetic42', 'https://xn--r8jz45g.jp/%E9%8D%B5?code=[redacted]')).toBe('');
+  });
+
+  it('keeps every other title, scrubbed as text', () => {
+    for (const title of [
+      '',
+      'files.example.com',
+      'files.example.com: Synthetic files',
+      'config.yml - files.example.com/raw',
+      'example.org/raw/config.yml',
+      '24/7 support',
+    ])
+      expect(scrubTitle(title, url), title).toBe(title);
+    expect(scrubTitle('Deploy password=Synthetic-Pa55word', url)).toBe(`Deploy password=${REDACTED}`);
   });
 });
 

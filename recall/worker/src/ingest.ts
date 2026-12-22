@@ -41,7 +41,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { fieldRules, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { denyLevel, routePaths, type DenyLevel, type OwnerPatterns } from '../../shared/denylist.ts';
-import { scrubText, scrubUrl } from '../../shared/scrub.ts';
+import { scrubText, scrubTitle, scrubUrl } from '../../shared/scrub.ts';
 import { cutText, cutUrl, cutUtf8, DOCUMENT_MAX_BYTES, pageIdOf, rootUrl, siteOf } from '../../shared/url.ts';
 import { machineError, machineJson, type MachineAnswer } from './answers.ts';
 import { blobKey, deleteBlobs, putText, sha256Hex, storedText, textBlobPath, type StoredText } from './blobs.ts';
@@ -405,7 +405,7 @@ export async function planVisit(item: VisitItem, { envelope, patterns, ownHosts,
       pageId: item.pageId,
       url: url.url,
       urlTruncated: item.urlTruncated || url.truncated,
-      title: cutText(scrubText(item.title)),
+      title: cutText(scrubTitle(item.title, item.url)),
     };
   }
   const row = visitRow(plan, 1, 0, 0, envelope.device);
@@ -467,7 +467,7 @@ export async function planDocument(
     pageId: item.pageId,
     url: url.url,
     urlTruncated: item.urlTruncated || url.truncated,
-    title: cutText(scrubText(item.title)),
+    title: cutText(scrubTitle(item.title, item.url)),
     description: cutText(scrubText(item.description)),
     site: siteOf(parsed.host),
     captureMs,
