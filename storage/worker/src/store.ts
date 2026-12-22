@@ -55,6 +55,31 @@ export interface FailureRow extends Failure, Record<string, SqlStorageValue> {
   namespace: string;
 }
 
+/** A row whose credential may be a fixed machine client's, which `clients` has no namespace for. */
+type Unnamed<Row extends { namespace: string }> = Omit<Row, 'namespace'> & {
+  readonly client_id: string;
+  readonly namespace: string | null;
+};
+
+/** One UTC day's writes of one credential. */
+export interface WrittenDay extends Record<string, SqlStorageValue> {
+  day: string;
+  client_id: string;
+  namespace: string | null;
+  objects: number;
+  bytes: number;
+  failures: number;
+}
+
+/** The row with its namespace, a fixed client's from `fixed`; none for an id neither knows. */
+function named<Row extends { namespace: string; client_id: string }>(
+  row: Unnamed<Row>,
+  fixed: ReadonlyMap<string, string>,
+): Row[] {
+  const namespace = row.namespace ?? fixed.get(row.client_id);
+  return namespace === undefined ? [] : [{ ...row, namespace } as unknown as Row];
+}
+
 /** Counts accumulated in memory since the last flush. */
 export interface PendingUsage {
   readonly cells: readonly UsageCell[];
@@ -238,25 +263,39 @@ export class Store {
     if (pending.pruneBefore !== '') this.sql.exec('DELETE FROM usage_daily WHERE day < ?', pending.pruneBefore);
   }
 
-  /** Daily counts from a UTC day on, the newest day first, with each credential's namespace. */
-  usage(fromDay: string, limit: number): UsageRow[] {
+  /** Daily counts from a UTC day on, the newest day first, with each credential's namespace (`fixed`: FIXED_NAMESPACES). */
+  usage(fromDay: string, limit: number, fixed: ReadonlyMap<string, string>): UsageRow[] {
     return this.sql
-      .exec<UsageRow>(
+      .exec<Unnamed<UsageRow>>(
         `SELECT u.day, u.client_id, c.namespace, u.operation, u.outcome, u.requests, u.objects,
-      u.upload_bytes, u.download_bytes, u.max_batch FROM usage_daily u JOIN clients c ON c.id = u.client_id
+      u.upload_bytes, u.download_bytes, u.max_batch FROM usage_daily u LEFT JOIN clients c ON c.id = u.client_id
       WHERE u.day >= ? ORDER BY u.day DESC, u.client_id, u.operation, u.outcome LIMIT ?`,
         fromDay,
         limit,
       )
-      .toArray();
+      .toArray()
+      .flatMap((row) => named(row, fixed));
   }
 
-  /** The newest failures first, at most FAILURE_SLOTS. */
-  failures(): FailureRow[] {
+  /** The newest failures first, at most FAILURE_SLOTS (`fixed`: FIXED_NAMESPACES). */
+  failures(fixed: ReadonlyMap<string, string>): FailureRow[] {
     return this.sql
-      .exec<FailureRow>(
+      .exec<Unnamed<FailureRow>>(
         `SELECT f.time, f.client_id, c.namespace, f.operation, f.reason, f.http_status, f.retry_after
-      FROM recent_failures f JOIN clients c ON c.id = f.client_id ORDER BY f.time DESC, f.slot DESC`,
+      FROM recent_failures f LEFT JOIN clients c ON c.id = f.client_id ORDER BY f.time DESC, f.slot DESC`,
+      )
+      .toArray()
+      .flatMap((row) => named(row, fixed));
+  }
+
+  /** Every kept day's writes by credential, for write-days.ts: what succeeded, and how many did not go through. */
+  writesByDay(): WrittenDay[] {
+    return this.sql
+      .exec<WrittenDay>(
+        `SELECT u.day, u.client_id, c.namespace, sum(u.objects) AS objects, sum(u.upload_bytes) AS bytes,
+      sum(CASE WHEN u.outcome IN ('rate_limited', 'failed') THEN u.requests ELSE 0 END) AS failures
+      FROM usage_daily u LEFT JOIN clients c ON c.id = u.client_id WHERE u.operation IN ('put', 'batch_create')
+      GROUP BY u.day, u.client_id`,
       )
       .toArray();
   }

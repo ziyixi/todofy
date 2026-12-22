@@ -19,7 +19,7 @@ object's next request, and one set later than a job already due is moved up. The
 app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespace_days`, `namespaces`,
-  `op_runs`, `recent_failures` and `usage_daily`, in primary-key order. A table added later is backed up without a change to the
+  `op_runs`, `recent_failures`, `usage_daily` and `write_days`, in primary-key order. A table added later is backed up without a change to the
   backup; it needs a primary key.
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the
@@ -58,8 +58,9 @@ A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `
 [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty StorageState:
 no row in any table a backup holds, its own cursor-signing key aside. What others leave in the new object before the
 restore, while Dropbox is not connected yet, is no data either, and the restore's start deletes it: an operation run Ops
-refused, the counts and recent failures of a backup client's failed calls, and the empty tier-A namespace row an
-upload's start makes, with that day's zero total. The owner starts it with one call; the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
+refused, the counts and recent failures of a backup client's failed calls, a day of failures alone in the daily history,
+and the empty tier-A namespace row an upload's start makes, with that day's zero total. The owner starts it with one
+call; the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
 read, checked against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the
 cursor moves, in one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail
 the restore; the same call resumes it.

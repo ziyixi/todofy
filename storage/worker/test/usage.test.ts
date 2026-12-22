@@ -4,6 +4,7 @@ import { ListClientsResponseSchema, type ListClientsResponse } from '@ziyixi/pro
 import { toWire } from '@ziyixi/proto/wire-json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Dropbox, Space } from '../src/dropbox.ts';
+import { FIXED_NAMESPACES } from '../src/fixed-clients.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
 import { DAY_MS, outcomeOf, Usage } from '../src/usage.ts';
@@ -231,7 +232,7 @@ describe('in-memory counters', () => {
     for (let index = 0; index < 60; index++)
       usage.failed(OTHER, 'list', refused('PROVIDER_RESPONSE_INVALID', 503), NOW + (index + 1) * 61_000);
     usage.flush(store, transaction, NOW + 61 * 61_000);
-    const kept = store.failures();
+    const kept = store.failures(FIXED_NAMESPACES);
     expect(kept).toHaveLength(50);
     expect(kept[0]?.time).toBe(NOW + 60 * 61_000);
     expect(kept.at(-1)?.time).toBe(NOW + 11 * 61_000);

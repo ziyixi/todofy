@@ -15,3 +15,14 @@ export const endpointsQuery = {
   queryKey: ['endpoints'],
   queryFn: async () => (await api.listEndpoints({ pageSize: 100 })).endpoints,
 } as const;
+/**
+ * What Mailsort and Todofy know of these messages (their tier, their one sentence): each half says when its app did not
+ * answer, so a failure of the whole read is shown as neither being known.
+ */
+export const notesQuery = (names: readonly string[]) => ({
+  queryKey: ['message-notes', ...names],
+  queryFn: () => api.annotateMessages({ names: [...names] }),
+  enabled: names.length > 0,
+  staleTime: 60_000,
+  retry: false,
+});

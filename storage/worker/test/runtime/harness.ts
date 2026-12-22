@@ -431,7 +431,7 @@ export class FakeDropbox {
 /** What the Ops caller Worker answers: a method's value, or its rejection's message. */
 export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
 
-const workerBundle = workerBundler(build, ROOT, { loader: { '.css': 'text' }, preserveSymlinks: true });
+const workerBundle = workerBundler(build, ROOT, { preserveSymlinks: true });
 
 /** `drills`: RESTORE_DRILLS is on (drill.ts), which every other suite leaves off so its Alarm runs only its own jobs. */
 export async function harness(
@@ -506,6 +506,8 @@ export async function harness(
               ...(options.codeKey === undefined ? {} : { CODE_BACKUP_KEY: options.codeKey }),
               ...(options.retention === undefined ? {} : { BACKUP_ROLLING_RETENTION: options.retention }),
             },
+            // The console is static files (storage/web); this runtime has none.
+            serviceBindings: { ASSETS: () => new Response('', { status: 404 }) },
             outboundService: (request) => provider.fetch(request as unknown as Request),
           },
           {

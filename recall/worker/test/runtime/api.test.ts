@@ -4,6 +4,7 @@
 // reaches the owner API), and ops-v1's signals.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { readDetail } from '@ziyixi/proto/rpc-status';
 import { SettingsSchema } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { DAILY_READ_BUDGET, FEED_READ_LIMIT } from '../../src/limits.ts';
@@ -334,6 +335,15 @@ describe('the owner API', () => {
         ),
       ),
     ).toBe('BAD_REQUEST');
+  });
+
+  it('answers the focus by the hour since a start within the last 15 days, and refuses any other', async () => {
+    const since = (ms: number) => h.api.getActivity({ name: 'activity', startTime: timestampFromMs(ms) });
+    const activity = await since(T0 - DAY);
+    expect(activity.focusSeconds).toHaveLength(24);
+    expect(reasonOf(await rejection(since(T0 - 16 * DAY)))).toBe('BAD_REQUEST');
+    expect(reasonOf(await rejection(since(T0 + HOUR)))).toBe('BAD_REQUEST');
+    expect((await h.api.getActivity({ name: 'activity' })).focusSeconds).toHaveLength(14 * 24);
   });
 
   it('needs Origin and the CSRF token for a mutation', async () => {

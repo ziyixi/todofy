@@ -93,7 +93,7 @@ describe('tier 2: HTML text', () => {
     expect(pending?.state).toBe(Change_State.PENDING_CONFIRMATION);
     expect((await health('html')).health?.pendingConfirmation).toBe(true);
 
-    // The confirmation fetch, about 15 minutes later, sees the same text.
+    // The confirmation fetch, a minute or more later, sees the same text.
     clock += 20 * MINUTE;
     await h.clock(clock);
     await h.run(clock);
@@ -500,7 +500,8 @@ describe('pages that are hard to read', () => {
     for (const path of ['bom', 'header', 'meta']) {
       expect((await health(`u16-${path}`)).health?.lastFailure, path).toBe(FailureReason.UNSPECIFIED);
     }
-    await h.clock(clock + 15 * MINUTE);
+    // A new watch's page was read a second time a minute later: a preview waits for that read's 15 minutes.
+    await h.clock(clock + 20 * MINUTE);
     const preview = await h.api.previewWatch({ watch: { displayName: 'p', uri: 'https://utf16.example.com/bom' } });
     expect(preview.normalizedLines).toEqual(['公告:本店营业时间为每天上午九点到下午六点,周末与节假日休息。']);
   });
@@ -523,8 +524,8 @@ describe('pages that are hard to read', () => {
         watch: { displayName: path, uri: `https://nohead.example.com/${path}` },
       });
     await h.run(clock);
-    // The second page was checked 30 s after the first (one host): previews wait for both URLs' 15 minutes.
-    await h.clock(clock + 16 * MINUTE);
+    // Each page was read twice (the host 30 s apart): previews wait for the last read's 15 minutes.
+    await h.clock(clock + 20 * MINUTE);
     for (const path of ['a', 'b']) {
       expect((await health(`nohead-${path}`)).health?.lastFailure, path).toBe(FailureReason.UNSPECIFIED);
       const preview = await h.api.previewWatch({
@@ -855,9 +856,10 @@ describe('stage 6: the confirmation fetch', () => {
 
   it('a third version within the window is evaluated again; the third new version in a row is confirmed as it stands', async () => {
     const url = 'https://third.example.com/p';
-    const version = (n: number) => page('P', `<p>Draft revision number ${String(n)} of the synthetic notice.</p>`);
+    const version = (n: number) =>
+      page('P', `<p>${n === 1 ? 'Closed' : 'Open'}: revision ${String(n)} of the synthetic notice.</p>`);
     h.sites.html(url, version(1));
-    await watchOf('third', { uri: url });
+    await watchOf('third', { uri: url, trigger: { textAppears: { text: 'open' } } });
     for (let n = 2; n <= 5; n++) {
       h.sites.html(url, version(n));
       clock += n === 2 ? 8 * HOUR : 20 * MINUTE;
@@ -866,8 +868,8 @@ describe('stage 6: the confirmation fetch', () => {
     }
     const [confirmed] = await changes('third', 'state = NEW');
     expect(confirmed?.diffLines.map((line) => line.text)).toEqual([
-      'Draft revision number 1 of the synthetic notice.',
-      'Draft revision number 5 of the synthetic notice.',
+      'Closed: revision 1 of the synthetic notice.',
+      'Open: revision 5 of the synthetic notice.',
     ]);
   });
 });

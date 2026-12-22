@@ -107,6 +107,7 @@ copied_source_files(
         "settings.test.ts",
         "smoke/tsconfig.json",
         "store.test.ts",
+        "tier-match.test.ts",
         "validate.d.ts",
     ],
 )
@@ -541,6 +542,30 @@ proto_vitest_test(
         "//mailsort/worker/src:mask",
         "//mailsort/worker/src:module_group_6",
         "//mailsort/worker/src:paths",
+    ],
+)
+
+proto_vitest_test(
+    name = "tier-match_test",
+    config = "//mailsort/worker:test_config",
+    data = [
+        ":fakes/sql.ts",
+        ":worker_kit_link",
+        "//mailsort/worker:node_modules/vitest",
+        "//mailsort/worker:package_json",
+    ],
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":tier-match.test.ts"],
+    deps = [
+        "//mailsort/worker/src:limits",
+        "//mailsort/worker/src:mask",
+        "//mailsort/worker/src:module_group_6",
+        "//mailsort/worker/src:tier-match",
+        "//proto/mailsort/tiers/v1:ts",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
     ],
 )
 

@@ -6,20 +6,16 @@ import { describe, expect, it } from 'vitest';
 
 // The design tokens (tokens.css, each a reference to the shared @ziyixi/ui-tokens) measured as WCAG 2.1 contrast:
 // every word colour reaches 4.5:1 on each ground it is written on, every status shape 3:1 (a non-text mark, always
-// beside its word), in the light scheme and in the shared night scheme the page opts in to.
+// beside its word).
 const here = import.meta.dirname;
 const tokens = readFileSync(join(here, 'tokens.css'), 'utf8');
 const home = parseTokens(tokens);
 const shared = readFileSync(createRequire(import.meta.url).resolve('@ziyixi/ui-tokens/tokens.css'), 'utf8');
-const light = parseTokens(shared);
-const SCHEMES = [
-  ['light', light],
-  ['night', { ...light, ...parseTokens(shared, ":root[data-color-scheme='auto']") }],
-] as const;
+const pc = parseTokens(shared);
 
 const GROUNDS = ['surface', 'bg', 'surface-2'];
 
-describe.each(SCHEMES)('design tokens (%s)', (_scheme, pc) => {
+describe('design tokens', () => {
   function contrast(foreground: string, background: string): number {
     return ratio(resolveToken(foreground, home, pc), resolveToken(background, home, pc));
   }
@@ -72,14 +68,14 @@ describe.each(SCHEMES)('design tokens (%s)', (_scheme, pc) => {
   });
 });
 
-describe('schemes', () => {
-  it('follow the system through the shared night scheme, with no dark values of their own', () => {
+describe('the page', () => {
+  it('is light whatever the system is set to', () => {
     expect(tokens).not.toMatch(/^\s*color-scheme:/m);
     for (const file of ['tokens.css', 'base.css', 'app.css']) {
       expect(readFileSync(join(here, file), 'utf8'), file).not.toMatch(/prefers-color-scheme/);
     }
     const page = readFileSync(join(here, '..', '..', 'index.html'), 'utf8');
-    expect(page).toMatch(/<html lang="zh-CN" data-color-scheme="auto">/);
-    expect(page).toMatch(/<meta name="color-scheme" content="light dark" \/>/);
+    expect(page).toContain('<html lang="zh-CN">');
+    expect(page).toContain('<meta name="color-scheme" content="light" />');
   });
 });

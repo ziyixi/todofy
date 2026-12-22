@@ -12,6 +12,7 @@ import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/prot
 import { clone, create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, errorDetail, RpcError } from '@ziyixi/proto/rpc-status';
+import { ActivitySchema, type Activity } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import {
   SnapshotSchema,
@@ -30,11 +31,14 @@ import {
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import {
+  CapturePageResponseSchema,
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
   PreviewWatchResponseSchema,
   ServiceStatusSchema,
   WatchUiService,
+  type CapturePageRequest,
+  type CapturePageResponse,
   type PreviewWatchResponse,
   type ServiceStatus,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -97,8 +101,12 @@ export class FakeServer {
   readonly changes: Change[] = [];
   readonly snapshots = new Map<string, Snapshot>();
   readonly images = new Map<string, SnapshotImage>();
+  /** What GetActivity answers: nothing counted yet, until a test sets it; null fails. */
+  activity: Activity | null = create(ActivitySchema, { name: 'activity', recordStartTime: timestampFromMs(NOW) });
   /** What PreviewWatch answers (a function of the request's watch). */
   preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {});
+  /** What CapturePage answers. */
+  capture: (request: CapturePageRequest) => CapturePageResponse = () => create(CapturePageResponseSchema, {});
   /** The next request whose path (before the query) ends with this is handled, and its response lost. */
   loseNextResponse: string | null = null;
   private readonly created = new Map<string, Watch>();
@@ -132,6 +140,13 @@ export class FakeServer {
 
   existing(name: string): Watch {
     return this.watches.get(name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND');
+  }
+
+  /** The watch, for an action on the version the client read. */
+  private current(request: { readonly name: string; readonly etag: string }): Watch {
+    const watch = this.existing(request.name);
+    if (request.etag !== '' && request.etag !== watch.etag) fail(Code.ABORTED, 'ETAG_MISMATCH', watch);
+    return watch;
   }
 
   write(next: Watch): Watch {
@@ -195,21 +210,18 @@ export class FakeServer {
         return Promise.resolve(server.write(fromWire(WatchSchema, wire).message));
       },
       deleteWatch: (request) => {
-        server.existing(request.name);
+        server.current(request);
         server.watches.delete(request.name);
         return Promise.resolve(create(EmptySchema));
       },
       pauseWatch: (request) =>
-        Promise.resolve(
-          server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.PAUSED })),
-        ),
+        Promise.resolve(server.write(create(WatchSchema, { ...server.current(request), state: Watch_State.PAUSED }))),
       resumeWatch: (request) =>
-        Promise.resolve(
-          server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.ACTIVE })),
-        ),
+        Promise.resolve(server.write(create(WatchSchema, { ...server.current(request), state: Watch_State.ACTIVE }))),
       checkWatch: (request) => Promise.resolve(clone(WatchSchema, server.existing(request.name))),
       previewWatch: (request) =>
         Promise.resolve(server.preview(request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST'))),
+      capturePage: (request) => Promise.resolve(server.capture(request)),
       getChange: (request) =>
         Promise.resolve(server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
       listChanges: (request) => {
@@ -219,15 +231,24 @@ export class FakeServer {
             ? Change_State.CONFIRMED
             : state === 'SUPPRESSED'
               ? Change_State.SUPPRESSED
-              : state === 'PENDING_CONFIRMATION'
-                ? Change_State.PENDING_CONFIRMATION
-                : null;
+              : state === 'ACKNOWLEDGED'
+                ? Change_State.ACKNOWLEDGED
+                : state === 'PENDING_CONFIRMATION'
+                  ? Change_State.PENDING_CONFIRMATION
+                  : null;
         const items = server.changes.filter(
           (item) =>
             (request.parent === 'watches/-' || item.name.startsWith(`${request.parent}/`)) &&
             (wanted === null || item.state === wanted),
         );
-        return Promise.resolve(create(ListChangesResponseSchema, { changes: items }));
+        const from = Number(request.pageToken);
+        const next = from + (request.pageSize || items.length);
+        return Promise.resolve(
+          create(ListChangesResponseSchema, {
+            changes: items.slice(from, next),
+            nextPageToken: next < items.length ? String(next) : '',
+          }),
+        );
       },
       acknowledgeChange: (request) => {
         const found = server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND');
@@ -237,6 +258,10 @@ export class FakeServer {
         return Promise.resolve(clone(ChangeSchema, found));
       },
       getServiceStatus: () => Promise.resolve(server.status()),
+      getActivity: () =>
+        server.activity === null
+          ? fail(Code.INTERNAL, 'INTERNAL')
+          : Promise.resolve(clone(ActivitySchema, server.activity)),
     };
   }
 
@@ -281,6 +306,7 @@ export class FakeServer {
     return create(ServiceStatusSchema, {
       name: 'serviceStatus',
       activeWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.ACTIVE).length,
+      newChangeCount: this.changes.filter((item) => item.state === Change_State.CONFIRMED).length,
       brokenWatchCount: [...this.watches.values()].filter((item) => item.state === Watch_State.BROKEN).length,
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,

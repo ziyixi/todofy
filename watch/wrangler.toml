@@ -30,6 +30,12 @@ preview_urls = false
 # it before every deploy). vars.PUBLIC_HOST names the same host.
 routes = [{ pattern = "watch.ziyixi.science", custom_domain = true }]
 
+# worker/page/page.txt, the program the Worker runs inside a rendered page (built by worker/page/build.mjs).
+[[rules]]
+type = "Text"
+globs = ["**/*.txt"]
+fallthrough = false
+
 # The Worker's own log lines (a refusal: request ID, status, reason; an alarm: counts) are kept; the invocation logs,
 # which record every request's URL, are off, and so are traces. The Worker never logs a watched URL, page text or a
 # diff.

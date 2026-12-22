@@ -1,0 +1,92 @@
+// What the watches did over the last weeks, for the charts of the UI's first page: counts, times and codes only,
+// never a watched URL or a page's text.
+
+syntax = "proto3";
+
+package watch.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ActivityProto";
+option java_package = "science.ziyixi.watch.ui.v1";
+
+// The hourly counts of every watch since `start_time`. A singleton. Hours, not days: the Worker has no time zone, and
+// the UI adds them up to the owner's own days.
+message Activity {
+  option (google.api.resource) = {
+    type: "watch.ziyixi.science/Activity"
+    pattern: "activity"
+    singular: "activity"
+    plural: "activities"
+  };
+
+  // Always `activity`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The start of hour 0, a whole UTC hour about 29 days ago.
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Checks and failures are recorded since this time; before it their counts say nothing. Changes found earlier are
+  // counted from the changes still kept.
+  google.protobuf.Timestamp record_start_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The watches something happened to: a change decided or a check failed. A watch left out was quiet.
+  repeated WatchActivity watches = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The checks, one entry for each way of reading a page.
+  repeated ReadActivity reads = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One watch's hours.
+message WatchActivity {
+  // The watch, `watches/{watch}`.
+  string watch = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Watch"
+  ];
+  // The hours with something to tell, oldest first.
+  repeated ActiveHour hours = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An hour in which a watch's changes were found or its checks failed.
+message ActiveHour {
+  // Whole hours after `Activity.start_time`.
+  int32 hour_offset = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes found in this hour and confirmed for the owner, acknowledged since or not.
+  int32 confirmed_change_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes found in this hour and dropped by a rule.
+  int32 suppressed_change_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Failed checks.
+  int32 failed_check_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the checks that failed while the watch was broken (3 or more in a row): the page could not be read, not
+  // one request that went wrong.
+  int32 broken_check_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The checks that read their page one way. The four lists have one number for each hour since `Activity.start_time`,
+// the running hour last.
+message ReadActivity {
+  // How the page is read.
+  enum Method {
+    // Not set.
+    METHOD_UNSPECIFIED = 0;
+    // A plain request for an HTML page or a feed.
+    METHOD_DIRECT = 1;
+    // A page opened in a browser.
+    METHOD_BROWSER = 2;
+    // A plain request for JSON.
+    METHOD_API = 3;
+  }
+
+  // This entry's way of reading.
+  Method method = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Checks that ended, read or failed.
+  repeated int32 check_counts = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the checks that failed.
+  repeated int32 failed_check_counts = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Pages that answered, "not modified" included.
+  repeated int32 answer_counts = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The milliseconds those answers took in all, from the request to the page's last byte.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: a duration; the wire JSON profile has no google.protobuf.Duration. --)
+  repeated int32 answer_duration_ms = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

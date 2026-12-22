@@ -290,7 +290,7 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/clou
   reports `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, `hold_days_left`) until 60 days after
   the hold began. Then it retires as before. Two manifest reads a day, only while a snapshot is to be retired.
 - Each kept snapshot restores from the copy as above. Retired files stay in the trash for the grace
-  period, and the owner can restore its batch from Storage's console.
+  period, and the owner can restore its batch from Home (`restore_trash`).
 - Left open: a key that reappears in a snapshot copied while Storage is still moving a batch that retires its object
   file (the copy finds the file there and does not create it again). Mail Hero's keys are new for each mail, and a
   batch moves within minutes, while the next copy waits for the next day's snapshot.

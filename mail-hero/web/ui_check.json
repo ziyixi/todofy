@@ -2,13 +2,38 @@
   "origin": "https://mailhero.test",
   "now": "2026-11-03T20:00:00Z",
   "pages": [
-    {"name": "dashboard", "path": "/dashboard"},
-    {"name": "inbox", "path": "/inbox"},
-    {"name": "message", "path": "/messages/0b6b4c3e-1111-4222-8333-444455556666"},
-    {"name": "deliveries", "path": "/deliveries"},
-    {"name": "endpoints", "path": "/endpoints"},
-    {"name": "settings", "path": "/settings"},
-    {"name": "setup", "path": "/setup"}
+    {
+      "name": "dashboard",
+      "path": "/dashboard"
+    },
+    {
+      "name": "dashboard-day",
+      "path": "/dashboard?day=2026-11-02"
+    },
+    {
+      "name": "inbox",
+      "path": "/inbox"
+    },
+    {
+      "name": "message",
+      "path": "/messages/0b6b4c3e-1111-4222-8333-444455556666"
+    },
+    {
+      "name": "deliveries",
+      "path": "/deliveries"
+    },
+    {
+      "name": "endpoints",
+      "path": "/endpoints"
+    },
+    {
+      "name": "settings",
+      "path": "/settings"
+    },
+    {
+      "name": "setup",
+      "path": "/setup"
+    }
   ],
   "api": {
     "GET /api/v2/overview": {
@@ -17,10 +42,10 @@
         "name": "overview",
         "logical_limit_bytes": 5368709120,
         "receive_address": "hero@example.test",
-        "message_count": 128,
+        "message_count": 2310,
         "pending_delivery_count": 1,
         "failed_delivery_count": 1,
-        "delivered_count": 126,
+        "delivered_count": 2308,
         "parse_failed_count": 0,
         "logical_bytes": 734003200,
         "database_bytes": 9437184,
@@ -40,38 +65,14 @@
         "ledger_retention_days": 180,
         "resolved_retention_days": 60,
         "logical_limit_bytes": 5368709120,
-        "etag": "1"
+        "etag": "1",
+        "current_endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444"
       }
     },
     "GET /api/v2/setupStatus": {
       "status": 200,
-      "body": {"name": "setupStatus"}
-    },
-    "GET /api/v2/messages?page_size=50": {
-      "status": 200,
       "body": {
-        "messages": [
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
-            "subject": "Synthetic subject",
-            "sender": "sender@example.test",
-            "receive_time": "2026-09-26T00:00:00Z",
-            "parse_state": "ready",
-            "delivery_state": "unarranged",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455550002",
-            "subject": "Synthetic invoice",
-            "sender": "sender@example.test",
-            "receive_time": "2026-11-03T18:10:00Z",
-            "parse_state": "ready",
-            "delivery_state": "unarranged",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
-            "etag": "1"
-          }
-        ]
+        "name": "setupStatus"
       }
     },
     "GET /api/v2/deliveries?page_size=50": {
@@ -107,73 +108,37 @@
         "endpoints": [
           {
             "name": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
-            "display_name": "Synthetic consumer",
+            "display_name": "摘要",
             "uri": "https://consumer.example.test/hooks/mail",
+            "auth_type": "bearer",
+            "credential_configured": true,
+            "rate_per_minute": 30,
+            "timeout_seconds": 20,
+            "etag": "4"
+          },
+          {
+            "name": "endpoints/3a2b1c0d-9999-4888-9777-666655554445",
+            "display_name": "测试接收方",
+            "uri": "https://probe.example.test/hooks/mail",
             "auth_type": "bearer",
             "credential_configured": true,
             "rate_per_minute": 2,
             "timeout_seconds": 20,
-            "etag": "4"
+            "etag": "4",
+            "paused": true
           }
         ]
-      }
-    },
-    "GET /api/v2/deliveries/-/attempts:summarize?start_time=2026-10-28T07%3A00%3A00Z&end_time=2026-11-03T20%3A00%3A00Z&granularity=day&time_zone=America%2FLos_Angeles": {
-      "status": 200,
-      "body": {
-        "start_time": "2026-10-28T07:00:00Z",
-        "end_time": "2026-11-03T20:00:00Z",
-        "granularity": "day",
-        "time_zone": "America/Los_Angeles",
-        "buckets": [
-          {
-            "start_time": "2026-10-28T07:00:00Z",
-            "end_time": "2026-10-29T07:00:00Z",
-            "counts": {"succeeded_count": 18, "retried_count": 1, "failed_count": 0, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-10-29T07:00:00Z",
-            "end_time": "2026-10-30T07:00:00Z",
-            "counts": {"succeeded_count": 22, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-10-30T07:00:00Z",
-            "end_time": "2026-10-31T07:00:00Z",
-            "counts": {"succeeded_count": 15, "retried_count": 2, "failed_count": 1, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-10-31T07:00:00Z",
-            "end_time": "2026-11-01T07:00:00Z",
-            "counts": {"succeeded_count": 9, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-11-01T07:00:00Z",
-            "end_time": "2026-11-02T08:00:00Z",
-            "counts": {"succeeded_count": 11, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-11-02T08:00:00Z",
-            "end_time": "2026-11-03T08:00:00Z",
-            "counts": {"succeeded_count": 24, "retried_count": 1, "failed_count": 0, "unknown_count": 0}
-          },
-          {
-            "start_time": "2026-11-03T08:00:00Z",
-            "end_time": "2026-11-03T20:00:00Z",
-            "counts": {"succeeded_count": 12, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
-          }
-        ],
-        "totals": {"succeeded_count": 111, "retried_count": 4, "failed_count": 1, "unknown_count": 0}
       }
     },
     "GET /api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666": {
       "status": 200,
       "body": {
         "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
-        "subject": "Synthetic subject",
-        "sender": "sender@example.test",
-        "receive_time": "2026-09-26T00:00:00Z",
+        "subject": "续租确认",
+        "sender": "租房管理处 <s0@example.test>",
+        "receive_time": "2026-11-03T18:36:00Z",
         "parse_state": "ready",
-        "delivery_state": "unarranged",
+        "delivery_state": "delivered",
         "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
         "etag": "1"
       }
@@ -183,14 +148,22 @@
       "body": {
         "name": "messages/0b6b4c3e-1111-4222-8333-444455556666/content",
         "recipients": [
-          {"address": "hero@example.test"}
+          {
+            "address": "hero@example.test"
+          }
         ],
-        "send_time": "2026-09-25T23:59:58Z",
+        "send_time": "2026-11-03T18:35:56Z",
         "rfc_message_id": "<synthetic-1@example.test>",
-        "text": "Synthetic body.\n\nA second synthetic paragraph for the reader.",
+        "text": "您好：\n\n您的租约将在 12 月 31 日到期。新一年的租金是每月 2,448 美元，比现在多 48 美元，其他条款不变。\n\n如果决定续租，请在本周四之前回复这封邮件，我们会把电子合同发给您签字。如果打算搬走，也请在同一天之前告诉我们，方便安排看房。\n\n十二月中旬会更换楼道的门禁，新门卡会放进各家的信箱，旧卡用到月底。\n\n有问题可以直接回信，或者在工作日上午九点到下午五点来一楼办公室。\n\n租房管理处",
         "headers": [
-          {"key": "From", "value": "sender@example.test"},
-          {"key": "Subject", "value": "Synthetic subject"}
+          {
+            "key": "From",
+            "value": "租房管理处 <s0@example.test>"
+          },
+          {
+            "key": "Subject",
+            "value": "续租确认"
+          }
         ]
       }
     },
@@ -219,6 +192,2385 @@
             "create_time": "2026-09-29T00:00:00Z"
           }
         ]
+      }
+    },
+    "GET /api/v2/messages?page_size=100": {
+      "status": 200,
+      "body": {
+        "messages": [
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500023",
+            "subject": "周日大扫除",
+            "sender": "邻居群 <s23@example.test>",
+            "receive_time": "2026-11-03T19:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500023/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500024",
+            "subject": "读表通知",
+            "sender": "水务公司 <s24@example.test>",
+            "receive_time": "2026-11-03T19:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "failed",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500024/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500013",
+            "subject": "构建通过",
+            "sender": "代码仓库 <s13@example.test>",
+            "receive_time": "2026-11-03T19:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500013/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500002",
+            "subject": "付款收据",
+            "sender": "贝宝 <s2@example.test>",
+            "receive_time": "2026-11-03T19:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500002/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500014",
+            "subject": "包裹已签收",
+            "sender": "快递通知 <s14@example.test>",
+            "receive_time": "2026-11-03T19:06:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500014/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500007",
+            "subject": "十一月书单",
+            "sender": "读书会 <s7@example.test>",
+            "receive_time": "2026-11-03T18:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500007/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "subject": "续租确认",
+            "sender": "租房管理处 <s0@example.test>",
+            "receive_time": "2026-11-03T18:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500015",
+            "subject": "有新的评论",
+            "sender": "代码仓库 <s15@example.test>",
+            "receive_time": "2026-11-03T18:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500015/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
+            "subject": "十月账单",
+            "sender": "合成银行 <s3@example.test>",
+            "receive_time": "2026-11-03T17:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500003/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500016",
+            "subject": "订单已发货",
+            "sender": "购物网站 <s16@example.test>",
+            "receive_time": "2026-11-03T17:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500016/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500001",
+            "subject": "复诊时间",
+            "sender": "牙科诊所 <s1@example.test>",
+            "receive_time": "2026-11-03T16:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500001/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500004",
+            "subject": "航班变更",
+            "sender": "航空公司 <s4@example.test>",
+            "receive_time": "2026-11-03T15:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500004/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500017",
+            "subject": "正在派送",
+            "sender": "快递通知 <s17@example.test>",
+            "receive_time": "2026-11-03T14:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500017/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500008",
+            "subject": "周末活动",
+            "sender": "社区中心 <s8@example.test>",
+            "receive_time": "2026-11-03T14:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500008/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500005",
+            "subject": "家长会",
+            "sender": "学校办公室 <s5@example.test>",
+            "receive_time": "2026-11-03T13:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500005/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500018",
+            "subject": "用量报告",
+            "sender": "云服务 <s18@example.test>",
+            "receive_time": "2026-11-03T12:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500018/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500009",
+            "subject": "到货通知",
+            "sender": "旧书店 <s9@example.test>",
+            "receive_time": "2026-11-03T11:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500009/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500019",
+            "subject": "依赖更新",
+            "sender": "代码仓库 <s19@example.test>",
+            "receive_time": "2026-11-03T11:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500019/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500006",
+            "subject": "续保报价",
+            "sender": "保险公司 <s6@example.test>",
+            "receive_time": "2026-11-03T10:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500006/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500020",
+            "subject": "续费成功",
+            "sender": "订阅服务 <s20@example.test>",
+            "receive_time": "2026-11-03T09:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500020/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500010",
+            "subject": "第 218 期",
+            "sender": "摄影周刊 <s10@example.test>",
+            "receive_time": "2026-11-03T08:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500010/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500021",
+            "subject": "电子收据",
+            "sender": "停车场 <s21@example.test>",
+            "receive_time": "2026-11-03T07:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500021/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500011",
+            "subject": "观测预报",
+            "sender": "天文台 <s11@example.test>",
+            "receive_time": "2026-11-03T06:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500011/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500012",
+            "subject": "一周晚饭",
+            "sender": "菜谱来信 <s12@example.test>",
+            "receive_time": "2026-11-03T05:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500012/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500022",
+            "subject": "评价邀请",
+            "sender": "购物网站 <s22@example.test>",
+            "receive_time": "2026-11-03T04:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500022/raw",
+            "etag": "1"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/messages:annotate?names=messages%2F0b6b4c3e-1111-4222-8333-444455500023&names=messages%2F0b6b4c3e-1111-4222-8333-444455500024&names=messages%2F0b6b4c3e-1111-4222-8333-444455500013&names=messages%2F0b6b4c3e-1111-4222-8333-444455500002&names=messages%2F0b6b4c3e-1111-4222-8333-444455500014&names=messages%2F0b6b4c3e-1111-4222-8333-444455500007&names=messages%2F0b6b4c3e-1111-4222-8333-444455556666&names=messages%2F0b6b4c3e-1111-4222-8333-444455500015&names=messages%2F0b6b4c3e-1111-4222-8333-444455500003&names=messages%2F0b6b4c3e-1111-4222-8333-444455500016&names=messages%2F0b6b4c3e-1111-4222-8333-444455500001&names=messages%2F0b6b4c3e-1111-4222-8333-444455500004&names=messages%2F0b6b4c3e-1111-4222-8333-444455500017&names=messages%2F0b6b4c3e-1111-4222-8333-444455500008&names=messages%2F0b6b4c3e-1111-4222-8333-444455500005&names=messages%2F0b6b4c3e-1111-4222-8333-444455500018&names=messages%2F0b6b4c3e-1111-4222-8333-444455500009&names=messages%2F0b6b4c3e-1111-4222-8333-444455500019&names=messages%2F0b6b4c3e-1111-4222-8333-444455500006&names=messages%2F0b6b4c3e-1111-4222-8333-444455500020&names=messages%2F0b6b4c3e-1111-4222-8333-444455500010&names=messages%2F0b6b4c3e-1111-4222-8333-444455500021&names=messages%2F0b6b4c3e-1111-4222-8333-444455500011&names=messages%2F0b6b4c3e-1111-4222-8333-444455500012&names=messages%2F0b6b4c3e-1111-4222-8333-444455500022": {
+      "status": 200,
+      "body": {
+        "notes": [
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500013",
+            "tier": "p4",
+            "archived": true,
+            "brief": "主分支构建通过，用了 6 分钟。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500002",
+            "tier": "p2",
+            "brief": "付给旧书店 42 美元，已经扣款。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500014",
+            "tier": "p4",
+            "archived": true,
+            "brief": "包裹放在前台，今天 14:05 签收。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500007",
+            "tier": "p3",
+            "archived": true,
+            "brief": "这个月读两本短篇集，附了购书链接。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "tier": "p1",
+            "brief": "续租合同要在周四前回复，租金涨 2%。",
+            "has_task": true
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500015",
+            "tier": "p4",
+            "archived": true,
+            "brief": "有人在合并请求下留了一条评论。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500003",
+            "tier": "p2",
+            "brief": "十月账单 318.20 美元，周日到期。",
+            "has_task": true
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500016",
+            "tier": "p4",
+            "archived": true,
+            "brief": "订单预计周五送到。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500001",
+            "tier": "p1",
+            "brief": "周五下午三点的复诊改到了四点。",
+            "has_task": true
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500004",
+            "tier": "p2",
+            "brief": "去程提前 25 分钟起飞，座位不变。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500017",
+            "tier": "p4",
+            "archived": true,
+            "brief": "今天下午送到。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500008",
+            "tier": "p3",
+            "archived": true,
+            "brief": "周六上午有修理咖啡馆，可以带小家电。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500005",
+            "tier": "p2",
+            "brief": "家长会定在 11 月 12 日晚上六点。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500018",
+            "tier": "p4",
+            "archived": true,
+            "brief": "上周用量比前一周少 8%。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500009",
+            "tier": "p3",
+            "archived": true,
+            "brief": "订的两本绝版书到了，留到下周三。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500019",
+            "tier": "p4",
+            "archived": true,
+            "brief": "两个依赖有新的小版本。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500006",
+            "tier": "p2",
+            "brief": "新报价比去年高 4%，月底前有效。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500020",
+            "tier": "p4",
+            "archived": true,
+            "brief": "年费已续到明年十一月。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500010",
+            "tier": "p3",
+            "archived": true,
+            "brief": "本期讲冬天怎么拍雪。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500021",
+            "tier": "p4",
+            "archived": true,
+            "brief": "停车 2 小时 10 分，8 美元。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500011",
+            "tier": "p3",
+            "archived": true,
+            "brief": "周日夜里有流星雨，凌晨两点最多。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500012",
+            "tier": "p3",
+            "archived": true,
+            "brief": "五道半小时能做完的晚饭。"
+          },
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455500022",
+            "tier": "p4",
+            "archived": true,
+            "brief": "邀请给上周的订单写评价。"
+          }
+        ],
+        "tiers_known": true,
+        "briefs_known": true
+      }
+    },
+    "GET /api/v2/messages:annotate?names=messages%2F0b6b4c3e-1111-4222-8333-444455556666": {
+      "status": 200,
+      "body": {
+        "notes": [
+          {
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "tier": "p1",
+            "brief": "续租合同要在周四前回复，租金涨 2%。",
+            "has_task": true
+          }
+        ],
+        "tiers_known": true,
+        "briefs_known": true
+      }
+    },
+    "GET /api/v2/deliveries?page_size=1&filter=message%20%3D%20%22messages%2F0b6b4c3e-1111-4222-8333-444455556666%22": {
+      "status": 200,
+      "body": {
+        "deliveries": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "Synthetic consumer",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T18:36:00Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries/-/attempts:summarize?start_time=2026-10-28T07%3A00%3A00Z&end_time=2026-11-03T20%3A00%3A00Z&granularity=day&time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-10-28T07:00:00Z",
+        "end_time": "2026-11-03T20:00:00Z",
+        "granularity": "day",
+        "time_zone": "America/Los_Angeles",
+        "buckets": [
+          {
+            "start_time": "2026-10-28T07:00:00Z",
+            "end_time": "2026-10-29T07:00:00Z",
+            "counts": {
+              "succeeded_count": 76,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T07:00:00Z",
+            "end_time": "2026-10-30T07:00:00Z",
+            "counts": {
+              "succeeded_count": 74,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T07:00:00Z",
+            "end_time": "2026-10-31T07:00:00Z",
+            "counts": {
+              "succeeded_count": 74,
+              "retried_count": 2,
+              "failed_count": 1,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T07:00:00Z",
+            "end_time": "2026-11-01T07:00:00Z",
+            "counts": {
+              "succeeded_count": 30,
+              "retried_count": 2,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T07:00:00Z",
+            "end_time": "2026-11-02T08:00:00Z",
+            "counts": {
+              "succeeded_count": 32,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T08:00:00Z",
+            "end_time": "2026-11-03T08:00:00Z",
+            "counts": {
+              "succeeded_count": 77,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T08:00:00Z",
+            "end_time": "2026-11-03T20:00:00Z",
+            "counts": {
+              "succeeded_count": 28,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          }
+        ],
+        "totals": {
+          "succeeded_count": 391,
+          "retried_count": 7,
+          "failed_count": 1,
+          "unknown_count": 0
+        }
+      }
+    },
+    "GET /api/v2/deliveries/-/attempts:summarize?start_time=2026-10-28T07%3A00%3A00Z&end_time=2026-11-03T20%3A00%3A00Z&granularity=hour&time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-10-28T07:00:00Z",
+        "end_time": "2026-11-03T20:00:00Z",
+        "granularity": "hour",
+        "time_zone": "America/Los_Angeles",
+        "buckets": [
+          {
+            "start_time": "2026-10-28T07:00:00Z",
+            "end_time": "2026-10-28T08:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T08:00:00Z",
+            "end_time": "2026-10-28T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T09:00:00Z",
+            "end_time": "2026-10-28T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T10:00:00Z",
+            "end_time": "2026-10-28T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T11:00:00Z",
+            "end_time": "2026-10-28T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T12:00:00Z",
+            "end_time": "2026-10-28T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T13:00:00Z",
+            "end_time": "2026-10-28T14:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T14:00:00Z",
+            "end_time": "2026-10-28T15:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T15:00:00Z",
+            "end_time": "2026-10-28T16:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T16:00:00Z",
+            "end_time": "2026-10-28T17:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T17:00:00Z",
+            "end_time": "2026-10-28T18:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T18:00:00Z",
+            "end_time": "2026-10-28T19:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T19:00:00Z",
+            "end_time": "2026-10-28T20:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T20:00:00Z",
+            "end_time": "2026-10-28T21:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T21:00:00Z",
+            "end_time": "2026-10-28T22:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T22:00:00Z",
+            "end_time": "2026-10-28T23:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-28T23:00:00Z",
+            "end_time": "2026-10-29T00:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T00:00:00Z",
+            "end_time": "2026-10-29T01:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T01:00:00Z",
+            "end_time": "2026-10-29T02:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T02:00:00Z",
+            "end_time": "2026-10-29T03:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T03:00:00Z",
+            "end_time": "2026-10-29T04:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T04:00:00Z",
+            "end_time": "2026-10-29T05:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T05:00:00Z",
+            "end_time": "2026-10-29T06:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T06:00:00Z",
+            "end_time": "2026-10-29T07:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T07:00:00Z",
+            "end_time": "2026-10-29T08:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T08:00:00Z",
+            "end_time": "2026-10-29T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T09:00:00Z",
+            "end_time": "2026-10-29T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T10:00:00Z",
+            "end_time": "2026-10-29T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T11:00:00Z",
+            "end_time": "2026-10-29T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T12:00:00Z",
+            "end_time": "2026-10-29T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T13:00:00Z",
+            "end_time": "2026-10-29T14:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T14:00:00Z",
+            "end_time": "2026-10-29T15:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T15:00:00Z",
+            "end_time": "2026-10-29T16:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T16:00:00Z",
+            "end_time": "2026-10-29T17:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T17:00:00Z",
+            "end_time": "2026-10-29T18:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T18:00:00Z",
+            "end_time": "2026-10-29T19:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T19:00:00Z",
+            "end_time": "2026-10-29T20:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T20:00:00Z",
+            "end_time": "2026-10-29T21:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T21:00:00Z",
+            "end_time": "2026-10-29T22:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T22:00:00Z",
+            "end_time": "2026-10-29T23:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-29T23:00:00Z",
+            "end_time": "2026-10-30T00:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T00:00:00Z",
+            "end_time": "2026-10-30T01:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T01:00:00Z",
+            "end_time": "2026-10-30T02:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T02:00:00Z",
+            "end_time": "2026-10-30T03:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T03:00:00Z",
+            "end_time": "2026-10-30T04:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T04:00:00Z",
+            "end_time": "2026-10-30T05:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T05:00:00Z",
+            "end_time": "2026-10-30T06:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T06:00:00Z",
+            "end_time": "2026-10-30T07:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T07:00:00Z",
+            "end_time": "2026-10-30T08:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T08:00:00Z",
+            "end_time": "2026-10-30T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T09:00:00Z",
+            "end_time": "2026-10-30T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T10:00:00Z",
+            "end_time": "2026-10-30T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T11:00:00Z",
+            "end_time": "2026-10-30T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T12:00:00Z",
+            "end_time": "2026-10-30T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T13:00:00Z",
+            "end_time": "2026-10-30T14:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T14:00:00Z",
+            "end_time": "2026-10-30T15:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T15:00:00Z",
+            "end_time": "2026-10-30T16:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T16:00:00Z",
+            "end_time": "2026-10-30T17:00:00Z",
+            "counts": {
+              "succeeded_count": 8,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T17:00:00Z",
+            "end_time": "2026-10-30T18:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T18:00:00Z",
+            "end_time": "2026-10-30T19:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T19:00:00Z",
+            "end_time": "2026-10-30T20:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T20:00:00Z",
+            "end_time": "2026-10-30T21:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T21:00:00Z",
+            "end_time": "2026-10-30T22:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T22:00:00Z",
+            "end_time": "2026-10-30T23:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 1,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-30T23:00:00Z",
+            "end_time": "2026-10-31T00:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T00:00:00Z",
+            "end_time": "2026-10-31T01:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T01:00:00Z",
+            "end_time": "2026-10-31T02:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T02:00:00Z",
+            "end_time": "2026-10-31T03:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T03:00:00Z",
+            "end_time": "2026-10-31T04:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T04:00:00Z",
+            "end_time": "2026-10-31T05:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T05:00:00Z",
+            "end_time": "2026-10-31T06:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T06:00:00Z",
+            "end_time": "2026-10-31T07:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T07:00:00Z",
+            "end_time": "2026-10-31T08:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T08:00:00Z",
+            "end_time": "2026-10-31T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T09:00:00Z",
+            "end_time": "2026-10-31T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T10:00:00Z",
+            "end_time": "2026-10-31T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T11:00:00Z",
+            "end_time": "2026-10-31T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T12:00:00Z",
+            "end_time": "2026-10-31T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T13:00:00Z",
+            "end_time": "2026-10-31T14:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T14:00:00Z",
+            "end_time": "2026-10-31T15:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T15:00:00Z",
+            "end_time": "2026-10-31T16:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T16:00:00Z",
+            "end_time": "2026-10-31T17:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T17:00:00Z",
+            "end_time": "2026-10-31T18:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T18:00:00Z",
+            "end_time": "2026-10-31T19:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T19:00:00Z",
+            "end_time": "2026-10-31T20:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T20:00:00Z",
+            "end_time": "2026-10-31T21:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T21:00:00Z",
+            "end_time": "2026-10-31T22:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T22:00:00Z",
+            "end_time": "2026-10-31T23:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-10-31T23:00:00Z",
+            "end_time": "2026-11-01T00:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T00:00:00Z",
+            "end_time": "2026-11-01T01:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T01:00:00Z",
+            "end_time": "2026-11-01T02:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T02:00:00Z",
+            "end_time": "2026-11-01T03:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T03:00:00Z",
+            "end_time": "2026-11-01T04:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T04:00:00Z",
+            "end_time": "2026-11-01T05:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T05:00:00Z",
+            "end_time": "2026-11-01T06:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T06:00:00Z",
+            "end_time": "2026-11-01T07:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T07:00:00Z",
+            "end_time": "2026-11-01T08:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T08:00:00Z",
+            "end_time": "2026-11-01T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T09:00:00Z",
+            "end_time": "2026-11-01T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T10:00:00Z",
+            "end_time": "2026-11-01T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T11:00:00Z",
+            "end_time": "2026-11-01T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T12:00:00Z",
+            "end_time": "2026-11-01T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T13:00:00Z",
+            "end_time": "2026-11-01T14:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T14:00:00Z",
+            "end_time": "2026-11-01T15:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T15:00:00Z",
+            "end_time": "2026-11-01T16:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T16:00:00Z",
+            "end_time": "2026-11-01T17:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T17:00:00Z",
+            "end_time": "2026-11-01T18:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T18:00:00Z",
+            "end_time": "2026-11-01T19:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T19:00:00Z",
+            "end_time": "2026-11-01T20:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T20:00:00Z",
+            "end_time": "2026-11-01T21:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T21:00:00Z",
+            "end_time": "2026-11-01T22:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T22:00:00Z",
+            "end_time": "2026-11-01T23:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-01T23:00:00Z",
+            "end_time": "2026-11-02T00:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T00:00:00Z",
+            "end_time": "2026-11-02T01:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T01:00:00Z",
+            "end_time": "2026-11-02T02:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T02:00:00Z",
+            "end_time": "2026-11-02T03:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T03:00:00Z",
+            "end_time": "2026-11-02T04:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T04:00:00Z",
+            "end_time": "2026-11-02T05:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T05:00:00Z",
+            "end_time": "2026-11-02T06:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T06:00:00Z",
+            "end_time": "2026-11-02T07:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T07:00:00Z",
+            "end_time": "2026-11-02T08:00:00Z",
+            "counts": {
+              "succeeded_count": 1,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T08:00:00Z",
+            "end_time": "2026-11-02T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T09:00:00Z",
+            "end_time": "2026-11-02T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T10:00:00Z",
+            "end_time": "2026-11-02T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T11:00:00Z",
+            "end_time": "2026-11-02T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T12:00:00Z",
+            "end_time": "2026-11-02T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T13:00:00Z",
+            "end_time": "2026-11-02T14:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T14:00:00Z",
+            "end_time": "2026-11-02T15:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T15:00:00Z",
+            "end_time": "2026-11-02T16:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T16:00:00Z",
+            "end_time": "2026-11-02T17:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T17:00:00Z",
+            "end_time": "2026-11-02T18:00:00Z",
+            "counts": {
+              "succeeded_count": 8,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T18:00:00Z",
+            "end_time": "2026-11-02T19:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T19:00:00Z",
+            "end_time": "2026-11-02T20:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T20:00:00Z",
+            "end_time": "2026-11-02T21:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T21:00:00Z",
+            "end_time": "2026-11-02T22:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T22:00:00Z",
+            "end_time": "2026-11-02T23:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T23:00:00Z",
+            "end_time": "2026-11-03T00:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T00:00:00Z",
+            "end_time": "2026-11-03T01:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T01:00:00Z",
+            "end_time": "2026-11-03T02:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T02:00:00Z",
+            "end_time": "2026-11-03T03:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T03:00:00Z",
+            "end_time": "2026-11-03T04:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T04:00:00Z",
+            "end_time": "2026-11-03T05:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T05:00:00Z",
+            "end_time": "2026-11-03T06:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T06:00:00Z",
+            "end_time": "2026-11-03T07:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T07:00:00Z",
+            "end_time": "2026-11-03T08:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T08:00:00Z",
+            "end_time": "2026-11-03T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T09:00:00Z",
+            "end_time": "2026-11-03T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T10:00:00Z",
+            "end_time": "2026-11-03T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T11:00:00Z",
+            "end_time": "2026-11-03T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T12:00:00Z",
+            "end_time": "2026-11-03T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T13:00:00Z",
+            "end_time": "2026-11-03T14:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T14:00:00Z",
+            "end_time": "2026-11-03T15:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T15:00:00Z",
+            "end_time": "2026-11-03T16:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T16:00:00Z",
+            "end_time": "2026-11-03T17:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T17:00:00Z",
+            "end_time": "2026-11-03T18:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T18:00:00Z",
+            "end_time": "2026-11-03T19:00:00Z",
+            "counts": {
+              "succeeded_count": 9,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T19:00:00Z",
+            "end_time": "2026-11-03T20:00:00Z",
+            "counts": {
+              "succeeded_count": 5,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          }
+        ],
+        "totals": {
+          "succeeded_count": 391,
+          "retried_count": 7,
+          "failed_count": 1,
+          "unknown_count": 0
+        }
+      }
+    },
+    "GET /api/v2/deliveries/-/attempts:summarize?start_time=2026-11-02T08%3A00%3A00Z&end_time=2026-11-03T08%3A00%3A00Z&granularity=hour&time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-11-02T08:00:00Z",
+        "end_time": "2026-11-03T08:00:00Z",
+        "granularity": "hour",
+        "time_zone": "America/Los_Angeles",
+        "buckets": [
+          {
+            "start_time": "2026-11-02T08:00:00Z",
+            "end_time": "2026-11-02T09:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T09:00:00Z",
+            "end_time": "2026-11-02T10:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T10:00:00Z",
+            "end_time": "2026-11-02T11:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T11:00:00Z",
+            "end_time": "2026-11-02T12:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T12:00:00Z",
+            "end_time": "2026-11-02T13:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T13:00:00Z",
+            "end_time": "2026-11-02T14:00:00Z",
+            "counts": {
+              "succeeded_count": 0,
+              "retried_count": 1,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T14:00:00Z",
+            "end_time": "2026-11-02T15:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T15:00:00Z",
+            "end_time": "2026-11-02T16:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T16:00:00Z",
+            "end_time": "2026-11-02T17:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T17:00:00Z",
+            "end_time": "2026-11-02T18:00:00Z",
+            "counts": {
+              "succeeded_count": 8,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T18:00:00Z",
+            "end_time": "2026-11-02T19:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T19:00:00Z",
+            "end_time": "2026-11-02T20:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T20:00:00Z",
+            "end_time": "2026-11-02T21:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T21:00:00Z",
+            "end_time": "2026-11-02T22:00:00Z",
+            "counts": {
+              "succeeded_count": 4,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T22:00:00Z",
+            "end_time": "2026-11-02T23:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-02T23:00:00Z",
+            "end_time": "2026-11-03T00:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T00:00:00Z",
+            "end_time": "2026-11-03T01:00:00Z",
+            "counts": {
+              "succeeded_count": 7,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T01:00:00Z",
+            "end_time": "2026-11-03T02:00:00Z",
+            "counts": {
+              "succeeded_count": 6,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T02:00:00Z",
+            "end_time": "2026-11-03T03:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T03:00:00Z",
+            "end_time": "2026-11-03T04:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T04:00:00Z",
+            "end_time": "2026-11-03T05:00:00Z",
+            "counts": {
+              "succeeded_count": 2,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T05:00:00Z",
+            "end_time": "2026-11-03T06:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T06:00:00Z",
+            "end_time": "2026-11-03T07:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          },
+          {
+            "start_time": "2026-11-03T07:00:00Z",
+            "end_time": "2026-11-03T08:00:00Z",
+            "counts": {
+              "succeeded_count": 3,
+              "retried_count": 0,
+              "failed_count": 0,
+              "unknown_count": 0
+            }
+          }
+        ],
+        "totals": {
+          "succeeded_count": 77,
+          "retried_count": 1,
+          "failed_count": 0,
+          "unknown_count": 0
+        }
       }
     }
   },

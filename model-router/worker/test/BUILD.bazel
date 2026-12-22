@@ -33,6 +33,7 @@ copied_source_files(
     srcs = [
         "backup.test.ts",
         "budget.test.ts",
+        "caller-names.test.ts",
         "claude-turns.test.ts",
         "executor.test.ts",
         "openai.test.ts",
@@ -50,6 +51,7 @@ copied_source_files(
         "runtime-left-calls.test.ts",
         "runtime-ops-catalog.test.ts",
         "runtime-spend.test.ts",
+        "runtime-usage.test.ts",
         "schema.test.ts",
         "settings.test.ts",
     ],
@@ -91,6 +93,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [
         ":backup.test.ts",
+        ":caller-names.test.ts",
         ":claude-turns.test.ts",
         ":executor.test.ts",
         ":openai.test.ts",
@@ -103,6 +106,7 @@ proto_vitest_test(
     deps = [
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:backup",
+        "//model-router/worker/src:caller-names",
         "//model-router/worker/src:errors",
         "//model-router/worker/src:executor",
         "//model-router/worker/src:module_group_2",
@@ -181,6 +185,7 @@ proto_vitest_test(
         ":runtime-left-calls.test.ts",
         ":runtime-ops-catalog.test.ts",
         ":runtime-spend.test.ts",
+        ":runtime-usage.test.ts",
         ":runtime.test.ts",
     ],
     deps = [
@@ -189,6 +194,7 @@ proto_vitest_test(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
     ],
 )

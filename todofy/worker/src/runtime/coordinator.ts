@@ -493,6 +493,7 @@ export class TodofyCore extends DurableObject<Env> {
       readonly calls: number;
       readonly models: readonly string[];
       readonly email_models: readonly string[];
+      readonly summary_token_limit: number;
     };
   }> {
     const now = nowS();
@@ -509,6 +510,7 @@ export class TodofyCore extends DurableObject<Env> {
         calls: usage.calls,
         models: [selected.reportModel],
         email_models: [selected.emailModel],
+        summary_token_limit: this.summaryTokenLimit(),
       },
     };
   }

@@ -1,292 +1,147 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
   FleetStatusSchema,
+  ListJobRunsResponseSchema,
   ListNodesResponseSchema,
+  SummarizeNodeMetricsRequest_Range as Range,
   SummarizeNodeMetricsResponseSchema,
 } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import { App } from './App.tsx';
 import { client } from './api.ts';
-import { daySummary, NODE } from './test/nodes.ts';
+import { daySummary, INVENTORY, JOB_RUNS, NODE } from './test/nodes.ts';
 
-const BASE = {
+const REPORT = { ...fixture, workload_inventory: INVENTORY };
+const STATUS = {
   name: 'fleetStatus',
-  generate_time: '2026-10-03T00:00:00Z',
-  freshness: 'never_seen',
+  generate_time: '2026-10-03T00:06:00Z',
+  receive_time: '2026-10-03T00:05:02Z',
+  freshness: 'fresh',
   changes: [],
   build_sha: '1'.repeat(40),
+  report: REPORT,
 };
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-10-03T00:06:00Z'), shouldAdvanceTime: true });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   window.location.hash = '';
 });
-function show(value: unknown, nodes: unknown[] = []): void {
-  vi.spyOn(client, 'getFleetStatus').mockResolvedValue(fromWire(FleetStatusSchema, value).message);
-  vi.spyOn(client, 'listNodes').mockResolvedValue(
-    fromWire(ListNodesResponseSchema, nodes.length ? { nodes } : {}).message,
-  );
-  vi.spyOn(client, 'summarizeNodeMetrics').mockResolvedValue(
-    fromWire(SummarizeNodeMetricsResponseSchema, daySummary()).message,
-  );
+
+function mock({ status = STATUS, nodes = [NODE], runs = JOB_RUNS }: Record<string, unknown> = {}) {
+  vi.spyOn(client, 'getFleetStatus').mockResolvedValue(fromWire(FleetStatusSchema, status).message);
+  vi.spyOn(client, 'listNodes').mockResolvedValue(fromWire(ListNodesResponseSchema, { nodes }).message);
+  const summarize = vi
+    .spyOn(client, 'summarizeNodeMetrics')
+    .mockResolvedValue(fromWire(SummarizeNodeMetricsResponseSchema, daySummary()).message);
+  const list = vi
+    .spyOn(client, 'listJobRuns')
+    .mockResolvedValue(fromWire(ListJobRunsResponseSchema, { job_runs: runs }).message);
+  return { summarize, list };
+}
+
+function show(): ReturnType<typeof userEvent.setup> {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={query}>
       <App />
     </QueryClientProvider>,
   );
+  return userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
 }
 
-describe('Fleet owner page', () => {
-  it('shows truthful never-seen state and no invented healthy service', async () => {
-    show(BASE);
-    expect(await screen.findByRole('heading', { name: '尚未接入' })).toBeVisible();
-    expect(screen.getByRole('button', { name: '刷新状态' })).toBeVisible();
-    expect(screen.queryByText('进程健康')).toBeNull();
+const figure = (name: string): HTMLElement => screen.getByRole('region', { name });
+
+describe('the server page', () => {
+  it('says nothing ran yet instead of drawing an empty page', async () => {
+    const { report: _report, receive_time: _time, ...silent } = STATUS;
+    mock({ status: { ...silent, freshness: 'never_seen' }, nodes: [] });
+    show();
+    expect(await screen.findByRole('heading', { name: '服务器还没有上报过' })).toBeVisible();
+    expect(screen.queryByRole('list', { name: '服务器各部分' })).toBeNull();
   });
-  it('shows discovered readiness before independent release evidence', async () => {
-    const inventory = {
-      state: 'observed',
-      workloads: [
-        {
-          workload_key: 'sample-api',
-          state: 'ready',
-          desired_count: 1,
-          ready_count: 1,
-          restart_count: 0,
-          readiness_probe: false,
-        },
-      ],
-    };
-    show({
-      ...BASE,
-      freshness: 'fresh',
-      report: { ...fixture, workload_inventory: inventory, runtime: null },
-      receive_time: '2026-10-03T00:00:00Z',
-    });
-    const heading = await screen.findByRole('heading', { name: '工作负载就绪' });
-    const section = heading.closest('section') as HTMLElement;
-    expect(within(section).getByRole('rowheader', { name: 'sample-api' })).toBeVisible();
-    expect(within(section).getByText('未声明就绪探针')).toBeVisible();
-    expect(section.nextElementSibling).toContainElement(screen.getByRole('heading', { name: '发布与运行时' }));
-    expect(section.nextElementSibling).toHaveTextContent('运行时核验：未知');
+  it('puts the facts, the strip, the load, the memory and four figures on the first screen', async () => {
+    mock();
+    show();
+    const strip = await screen.findByRole('list', { name: '服务器各部分' });
+    expect(within(strip).getAllByRole('button')).toHaveLength(6);
+    expect(within(strip).getByRole('button', { name: /k3s/ })).toHaveTextContent('3 个服务都在跑');
+    expect(screen.getByText('配置').lastElementChild).toHaveTextContent('4 核 16.0 GB');
+    expect(figure('最近 24 小时')).toBeVisible();
+    expect(figure('内存用在哪')).toHaveTextContent('Newsletter 引擎');
+    expect(figure('CPU')).toHaveTextContent('13%');
+    expect(figure('内存')).toHaveTextContent('6.00 / 16.0 GB');
+    expect(figure('磁盘')).toHaveTextContent('45.0 / 500 GB');
+    expect(figure('网络')).toHaveTextContent('现在每秒收 1.50 MB');
+    // The page starts at the facts: no heading of its own.
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
-  it('marks old observations and shows desired and actual identities separately', async () => {
-    const report = structuredClone(fixture);
-    const workload = report.runtime.workloads[0];
-    if (!workload) throw new Error('missing fixture workload');
-    workload.release.actual.source_sha = '2'.repeat(40);
-    show({ ...BASE, freshness: 'stale', report, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByRole('heading', { name: '观测延迟' })).toBeVisible();
-    expect(screen.getByText('以下是历史观测，不能代表当前服务健康。')).toBeVisible();
-    expect(screen.getByText('2'.repeat(40))).toBeVisible();
-    const commit = screen.getByText('提交').closest('.compare-row') as HTMLElement;
-    expect(within(commit).getByText('目标').nextElementSibling).toHaveTextContent('1'.repeat(40));
-    expect(within(commit).getByText('实际').nextElementSibling).toHaveTextContent('2'.repeat(40));
-    expect(within(commit).getByText('不一致')).toBeVisible();
-    const image = screen.getByText('镜像').closest('.compare-row') as HTMLElement;
-    expect(within(image).queryByText('不一致')).toBeNull();
+  it('shows an old report as history: every step unknown, and a line that says so', async () => {
+    mock({ status: { ...STATUS, freshness: 'missing', receive_time: '2026-10-02T20:00:00Z' } });
+    show();
+    expect(await screen.findByText(/不代表现在/)).toBeVisible();
+    const marks = within(screen.getByRole('list', { name: '服务器各部分' })).getAllByRole('img');
+    expect(new Set(marks.map((mark) => mark.dataset['state']))).toEqual(new Set(['unknown']));
   });
-  it('shows a held release independently of healthy workload observations', async () => {
-    const report = {
-      ...fixture,
-      runtime: {
-        ...fixture.runtime,
-        current_release: {
-          name: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
-          request_id: '6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
-          phase: 'held',
-          etag: 'version-3',
-          update_time: '2026-10-03T00:00:00Z',
-          error_code: 'BUSINESS_OUTCOME_UNKNOWN',
-        },
-      },
-    };
-    show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByRole('heading', { name: '当前发布操作' })).toBeVisible();
-    expect(screen.getByText('BUSINESS_OUTCOME_UNKNOWN')).toBeVisible();
-    expect(screen.getByText(/暂停待处理/)).toBeVisible();
+  it("falls back to an older observer's two percentages", async () => {
+    mock({ nodes: [] });
+    show();
+    await screen.findByRole('list', { name: '服务器各部分' });
+    expect(figure('内存')).toHaveTextContent('30.0%');
+    expect(figure('磁盘')).toHaveTextContent('较满的一个，只有百分比');
+    expect(figure('CPU')).toHaveTextContent('未知');
   });
-  it('explains the unknown aggregate independently of process health and links to configured Home', async () => {
-    const report = structuredClone(fixture);
-    report.newsletter.unknown_count = 32;
-    show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByRole('heading', { name: 'Newsletter' })).toBeVisible();
-    expect(screen.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('32');
-    expect(screen.getByText(/后台进程：健康/)).toBeVisible();
-    expect(screen.getByText(/合计并非失败邮件数/)).toBeVisible();
-    expect(screen.queryByText(/关闭提醒/)).toBeNull();
-    expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
-    // Fleet counts; the Newsletter console reads the runs, issues and Notion backup behind those counts.
-    expect(screen.getByRole('link', { name: '运行、期刊与备份详情 →' })).toHaveAttribute(
-      'href',
-      import.meta.env.VITE_NEWSLETTER_URL,
-    );
-    expect(import.meta.env.VITE_NEWSLETTER_URL).toMatch(/^https:\/\/[a-z0-9.-]+\/$/);
+  it('asks for seven days of load and runs when that is chosen', async () => {
+    const { summarize, list } = mock();
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: '7 天' }));
+    expect(await screen.findByRole('region', { name: '最近 7 天' })).toBeVisible();
+    await waitFor(() => expect(summarize).toHaveBeenCalledWith(expect.objectContaining({ range: Range.WEEK })));
+    const last = list.mock.lastCall?.[0];
+    expect(Number(last?.startTime?.seconds) * 1000).toBe(Date.parse('2026-09-26T00:05:00Z'));
   });
-  it('does not turn missing Newsletter observations into zero or a healthy process', async () => {
-    const report = { ...fixture, newsletter: { state: 'unavailable', drain_state: 'unknown' } };
-    show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByRole('heading', { name: 'Newsletter' })).toBeVisible();
-    expect(screen.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('未知');
-    expect(screen.getByText(/后台进程：未知/)).toBeVisible();
+  it('opens a step, then a job inside the same window, and closes back to the page', async () => {
+    mock();
+    const user = show();
+    const strip = await screen.findByRole('list', { name: '服务器各部分' });
+    await user.click(within(strip).getByRole('button', { name: /数据备份/ }));
+    const dialog = await screen.findByRole('dialog', { name: '备份和恢复演练' });
+    const list = within(dialog).getByRole('list', { name: '上次跑得怎么样' });
+    await user.click(within(list).getByRole('button', { name: 'Newsletter 引擎 · 备份' }));
+    expect(await screen.findByRole('dialog', { name: 'Newsletter 引擎 · 备份' })).toBeVisible();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(window.location.hash).toBe('#/job/newsletter-backup');
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#/');
   });
-  it.each([
-    ['provider_accepted', '邮件服务已接收'],
-    ['rejected', '邮件服务拒绝'],
-    ['unknown', '结果尚未确认'],
-  ])(
-    'shows the latest %s outcome independently of a healthy process and historical records',
-    async (state, outcome) => {
-      const report = {
-        ...fixture,
-        newsletter: {
-          ...fixture.newsletter,
-          unknown_count: 4,
-          unknown_revision: 7,
-          unknown_by_kind: {
-            interrupted_activities: 2,
-            packets: 1,
-            workflow_attempts: 0,
-            notion_entities: 0,
-            notion_versions: 0,
-            delivery: 1,
-          },
-          latest_delivery_state: state,
-          latest_delivery_time: '2026-10-02T23:30:00.000Z',
-        },
-      };
-      show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
-      expect(await screen.findByRole('heading', { name: 'Newsletter' })).toBeVisible();
-      expect(screen.getByText(/后台进程：健康/)).toBeVisible();
-      expect(screen.getByText(new RegExp(`最近投递记录：${outcome}`)).querySelector('time')).toHaveAttribute(
-        'datetime',
-        '2026-10-02T23:30:00Z',
-      );
-      expect(screen.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('4');
-      expect(screen.getByText('运行中断').nextElementSibling).toHaveTextContent('2');
-      expect(screen.getByText('邮件投递').nextElementSibling).toHaveTextContent('1');
-      // Notion is Newsletter's backup copy, never a destination of its own.
-      expect(screen.getByText('Notion 备份·创建').nextElementSibling).toHaveTextContent('0');
-      expect(screen.getByText('Notion 备份·更新').nextElementSibling).toHaveTextContent('0');
-      expect(screen.getByText(/需要核对/)).toBeVisible();
-    },
-  );
-  it('keeps absent legacy delivery metadata visibly unobserved', async () => {
-    show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByText('最近投递记录：暂未取得')).toBeVisible();
-    expect(screen.queryByText('运行中断')).toBeNull();
+  it('keeps the page when the metrics cannot be read, and says which part is missing', async () => {
+    mock();
+    vi.spyOn(client, 'summarizeNodeMetrics').mockRejectedValue(new Error('denied'));
+    show();
+    expect(await screen.findByText(/负载曲线暂时读不到/)).toBeVisible();
+    expect(figure('CPU')).toHaveTextContent('13%');
   });
-  it('summarises each node from its latest sample', async () => {
-    show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:05:02Z' }, [NODE]);
-    const node = await screen.findByRole('article', { name: '节点 vps' });
-    const tile = (name: string): HTMLElement => within(node).getByText(name).parentElement as HTMLElement;
-    expect(tile('CPU 使用率')).toHaveTextContent('12.5%');
-    expect(tile('CPU 使用率')).toHaveTextContent('4 核 · I/O 等待 0.4%');
-    expect(tile('内存')).toHaveTextContent('6.00 / 16.0 GiB');
-    expect(tile('内存')).toHaveTextContent('37.5%');
-    expect(tile('磁盘')).toHaveTextContent('k3s 数据9.0% · 45.0 / 500 GiB');
-    expect(tile('网络')).toHaveTextContent('↓ 1.50 MiB/s');
-    expect(tile('负载')).toHaveTextContent('0.42');
-    expect(within(node).getByText(/运行时间：/)).toHaveTextContent('开机于');
+  it('goes from the apps on the map to their windows', async () => {
+    mock();
+    const user = show();
+    const map = await screen.findByRole('region', { name: '服务器里面现在怎么转' });
+    await user.click(within(map).getByRole('button', { name: /^Newsletter 引擎/ }));
+    expect(await screen.findByRole('dialog', { name: 'Newsletter 引擎' })).toBeVisible();
   });
-  it("keeps an older observer's report visibly unknown apart from its two percentages", async () => {
-    show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
-    const node = await screen.findByRole('article', { name: '节点 vps' });
-    const tile = (name: string): HTMLElement => within(node).getByText(name).parentElement as HTMLElement;
-    expect(within(node).getByText('未上报指标')).toBeVisible();
-    expect(tile('CPU 使用率')).toHaveTextContent('未知');
-    expect(tile('内存')).toHaveTextContent('30.0%');
-    expect(tile('磁盘')).toHaveTextContent('20.0%');
-    expect(tile('网络')).toHaveTextContent('未知');
-    expect(within(node).getByText(/运行时间：/)).toHaveTextContent('运行时间：未知');
-  });
-  it("keeps an older observer's percentages as current as the host report", async () => {
-    show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
-    const node = await screen.findByRole('article', { name: '节点 vps' });
-    expect(node).not.toHaveClass('dated');
-    expect(screen.queryByText(/报告百分比/)).toBeNull();
-  });
-  it("waits for the node list before falling back to the report's percentages", async () => {
-    vi.spyOn(client, 'getFleetStatus').mockResolvedValue(
-      fromWire(FleetStatusSchema, {
-        ...BASE,
-        freshness: 'fresh',
-        report: fixture,
-        receive_time: '2026-10-03T00:00:00Z',
-      }).message,
-    );
-    vi.spyOn(client, 'listNodes').mockReturnValue(new Promise(() => undefined));
-    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={query}>
-        <App />
-      </QueryClientProvider>,
-    );
-    expect(await screen.findByRole('heading', { name: '系统 daemon' })).toBeVisible();
-    expect(screen.queryByText('未上报指标')).toBeNull();
-  });
-  it('says node metrics are unreadable rather than unreported when the node list fails', async () => {
-    vi.spyOn(client, 'getFleetStatus').mockResolvedValue(
-      fromWire(FleetStatusSchema, {
-        ...BASE,
-        freshness: 'fresh',
-        report: fixture,
-        receive_time: '2026-10-03T00:00:00Z',
-      }).message,
-    );
-    vi.spyOn(client, 'listNodes').mockRejectedValue(new Error('denied'));
-    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={query}>
-        <App />
-      </QueryClientProvider>,
-    );
-    const node = await screen.findByRole('article', { name: '节点 vps' });
-    expect(within(node).getByText('指标暂时无法读取')).toBeVisible();
-    expect(within(node).queryByText('未上报指标')).toBeNull();
-    expect(within(node).getByText('内存').parentElement).toHaveTextContent('30.0%');
-  });
-  it('states uptime only as far as a late sample proves it', async () => {
-    show({ ...BASE, freshness: 'stale', report: fixture, receive_time: '2026-10-03T00:05:02Z' }, [
-      { ...NODE, receive_time: '2026-10-02T00:05:02Z', sample_time: '2026-10-02T00:05:00Z' },
-    ]);
-    const node = await screen.findByRole('article', { name: '节点 vps' });
-    expect(within(node).getByText(/运行时间：/)).toHaveTextContent('截至最近样本已运行 1 天');
-  });
-  it('opens resources in its own tab', async () => {
-    const user = userEvent.setup();
-    show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' }, [NODE]);
-    expect(await screen.findByRole('link', { name: '概览' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('link', { name: '资源' }));
-    expect(await screen.findByRole('button', { name: '24 小时' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('link', { name: '资源' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('heading', { name: 'Newsletter' })).toBeNull();
-  });
-  it('renders recent state change entries when view.changes is non-empty', async () => {
-    show({
-      ...BASE,
-      freshness: 'fresh',
-      report: fixture,
-      receive_time: '2026-10-03T00:00:00Z',
-      changes: [
-        { observation_time: '2026-10-03T00:00:00Z', code: 'resolved_daemon_ssh_failed' },
-        { observation_time: '2026-10-02T23:55:00Z', code: 'daemon_ssh_failed' },
-        { observation_time: '2026-10-02T23:50:00Z', code: 'first_receipt' },
-      ],
-    });
-    const heading = await screen.findByRole('heading', { name: '最近状态变化' });
-    const section = heading.closest('section') as HTMLElement;
-    const items = within(section).getAllByRole('listitem');
-    expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent('resolved_daemon_ssh_failed');
-    expect(items[0]?.querySelector('time')).toHaveAttribute('datetime', '2026-10-03T00:00:00Z');
-    expect(items[1]).toHaveTextContent('daemon_ssh_failed');
-    expect(items[2]).toHaveTextContent('first_receipt');
-    expect(within(section).queryByText('暂无记录')).toBeNull();
+  it('opens the longer history on its own page', async () => {
+    mock();
+    window.location.hash = '#/resources';
+    show();
+    expect(await screen.findByRole('region', { name: '各应用的内存' })).toBeVisible();
+    expect(screen.queryByRole('list', { name: '服务器各部分' })).toBeNull();
   });
 });

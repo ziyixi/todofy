@@ -1,6 +1,11 @@
 import { vi } from 'vitest';
 import type { Generation, Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
-import type { RequestRecord, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type {
+  RequestRecord,
+  UsageBucket,
+  UsageDetail,
+  UsageSummary,
+} from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 import type { RouterApi } from '../api';
 
 export const models: Model[] = [
@@ -74,32 +79,65 @@ export const summary: RequestRecord = {
   content_available: false,
   generation: { ...generation, output: undefined },
 };
+const bucket: UsageBucket = {
+  time: '2026-10-26T00:00:00Z',
+  app: 'todofy',
+  model: 'claude-opus-5-5',
+  provider: 'anthropic',
+  billing_kind: 'api',
+  request_count: 10,
+  success_count: 9,
+  failure_count: 1,
+  input_tokens: 1000,
+  output_tokens: 200,
+  cached_input_tokens: 600,
+  usage_available_count: 10,
+  estimated_cost_microusd: 2_000_000,
+  cost_available_count: 10,
+};
+/** 2026-10-26: two callers through the API and one through the subscription; todofy has a budget. */
 export const usage: UsageSummary = {
   buckets: [
+    { ...bucket, time: '2026-10-25T00:00:00Z', estimated_cost_microusd: 3_000_000 },
+    bucket,
+    { ...bucket, app: 'private-jobs', request_count: 40, success_count: 39, estimated_cost_microusd: 9_000_000 },
     {
       time: '2026-10-26T00:00:00Z',
-      model: 'claude-opus-5-5',
-      provider: 'anthropic',
-      billing_kind: 'api',
-      request_count: 1,
-      success_count: 1,
-      input_tokens: 100,
-      output_tokens: 20,
-      cached_input_tokens: 60,
-      usage_available_count: 1,
-      estimated_cost_microusd: 220,
-      cost_available_count: 1,
-    },
-    {
-      time: '2026-10-26T00:00:00Z',
+      app: 'newsletter',
       model: 'gpt-6.1-sol',
       provider: 'codex',
       billing_kind: 'subscription',
-      request_count: 1,
-      failure_count: 1,
-      usage_available_count: 0,
+      request_count: 4,
+      success_count: 4,
+      estimated_cost_microusd: 700_000,
+      cost_available_count: 4,
     },
   ],
+  budget_month: '2026-10',
+  total_cap_microusd: 62_000_000,
+  caller_budgets: [
+    { key: 'todofy', cap_microusd: 10_000_000, estimated_cost_microusd: 5_000_000 },
+    { key: 'private-jobs', cap_microusd: 40_000_000, estimated_cost_microusd: 9_000_000 },
+    { key: 'console', cap_microusd: 2_000_000, estimated_cost_microusd: 0 },
+  ],
+  provider_budgets: [{ key: 'anthropic', cap_microusd: 50_000_000, estimated_cost_microusd: 14_000_000 }],
+  speeds: [
+    {
+      app: 'todofy',
+      request_count: 20,
+      failure_count: 2,
+      median_ms: 1100,
+      slow_ms: 4200,
+      last_start_time: '2026-10-26T11:58:00Z',
+    },
+    { app: 'private-jobs', request_count: 40, failure_count: 1, batch_count: 40 },
+  ],
+};
+export const detail: UsageDetail = {
+  costliest: [{ ...summary, app: 'todofy' }],
+  failures: [{ reason: 'MODEL_TIMEOUT', failure_count: 2 }],
+  speeds: [{ time: '2026-10-26T00:00:00Z', request_count: 10, failure_count: 1, median_ms: 1100, slow_ms: 4200 }],
+  buckets: [{ ...bucket, time: '2026-10-26T09:00:00Z' }],
 };
 export function mockApi(overrides: Partial<RouterApi> = {}): RouterApi {
   return {
@@ -107,6 +145,7 @@ export function mockApi(overrides: Partial<RouterApi> = {}): RouterApi {
     listRequests: vi.fn().mockResolvedValue({ requests: [summary] }),
     getRequest: vi.fn().mockResolvedValue(record),
     getUsage: vi.fn().mockResolvedValue(usage),
+    getUsageDetail: vi.fn().mockResolvedValue(detail),
     generate: vi.fn().mockResolvedValue(generation),
     ...overrides,
   };

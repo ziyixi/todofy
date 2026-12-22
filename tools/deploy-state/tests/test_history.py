@@ -108,16 +108,8 @@ class History(unittest.TestCase):
             broken = {"content": base64.b64encode(content.encode()).decode()}
             self.assertEqual(history.read(FakeApi({blob: broken}), REPO, held), {})
 
-    def test_the_first_record_takes_over_the_seed(self):
-        seed = history.read(FakeApi({}), REPO, {})
-        self.assertGreater(len(seed), 100)
-        for source, row in seed.items():
-            self.assertRegex(source, history.SHA)
-            self.assertLessEqual(set(row), {"merged_at", "checked_at", "units", "attempts"})
-            for unit, released in row["units"].items():
-                self.assertRegex(unit, history.UNIT)
-                self.assertRegex(released, history.INSTANT)
-                self.assertGreater(released, row["merged_at"])
+    def test_a_branch_without_the_file_starts_empty(self):
+        self.assertEqual(history.read(FakeApi({}), REPO, {}), {})
 
 
 if __name__ == "__main__":

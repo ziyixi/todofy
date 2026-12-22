@@ -2,6 +2,7 @@
 import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, constantTimeEqual } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
+import { withCallerNames } from './caller-names.ts';
 import { Code, RpcError } from './errors.ts';
 import { handlePrivateInference } from './engine.ts';
 import { privateCaller } from './catalog.ts';
@@ -76,7 +77,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname.startsWith('/api/')) return new Response(null, { status: 404 });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
-  return withShellApps(await env.ASSETS.fetch(request), env.SHELL);
+  return withCallerNames(await withShellApps(await env.ASSETS.fetch(request), env.SHELL), env.SHELL);
 }
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   try {

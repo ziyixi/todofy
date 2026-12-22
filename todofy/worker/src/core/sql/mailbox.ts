@@ -1,6 +1,6 @@
 /** D1 statements of the Mail entry (runtime/mail.ts; proto/todofy/mail/v1/mail_service.proto). */
 import { BRIEF_SOURCE_CHARS, NO_ACTION, NO_ACTION_ENDS, NO_ACTION_TRAILING } from '../mailbox.ts';
-import type { Query } from './index.ts';
+import { ACTIVE, REAL_MAIL, type Query } from './index.ts';
 
 export const NATIVE_PENDING = 'imported = 0 AND triaged_at IS NULL';
 
@@ -56,6 +56,33 @@ export const ITEM: Query = {
     `SELECT ${ITEM_COLUMNS},s.summary FROM summaries s LEFT JOIN mail_events e ON e.source_id=? AND e.event_id=s.event_id` +
     ' WHERE s.event_id=?',
   indexName: 'sqlite_autoindex_summaries_1',
+};
+
+/** The mail of a JSON array of event IDs, pending or not, without its summary. */
+export const ITEMS_BY_ID: Query = {
+  sql:
+    `SELECT ${ITEM_COLUMNS}` +
+    ' FROM summaries s LEFT JOIN mail_events e ON e.source_id=? AND e.event_id=s.event_id' +
+    ' WHERE s.event_id IN (SELECT value FROM json_each(?))',
+  indexName: 'sqlite_autoindex_summaries_1',
+};
+
+/** The mail received since a moment, by what its summary came to. */
+export const DAY_COUNTS: Query = {
+  sql:
+    "SELECT count(*) AS received,coalesce(sum(state='complete'),0) AS summarized," +
+    `coalesce(sum(state='failed_summary'),0) AS failed,coalesce(sum(${ACTIVE} AND state<>'failed_summary'),0) AS waiting` +
+    ` FROM mail_events WHERE source_id=? AND created_at>=? AND ${REAL_MAIL}`,
+  indexName: 'mail_events_recent',
+};
+
+/** How long each of those summaries took, and whether a task was made from the mail; newest first. */
+export const DAY_SUMMARIES: Query = {
+  sql:
+    "SELECT s.created_at-e.created_at AS seconds,s.triaged_at IS NOT NULL AND s.task_id<>'' AS converted" +
+    ' FROM mail_events e JOIN summaries s ON s.event_id=e.event_id' +
+    ` WHERE e.source_id=? AND e.created_at>=? AND e.${REAL_MAIL} ORDER BY e.created_at DESC,e.event_id DESC LIMIT ?`,
+  indexName: 'mail_events_recent',
 };
 
 export const NATIVE_COUNT: Query = {

@@ -18,20 +18,24 @@
  * - the page itself, by the watch's fetcher: a plain GET (fetcher.ts) or a browser render (browser.ts, its ledger);
  * - every external request counts against the caller's budget (an alarm's ALARM_FETCH_BUDGET) and the day's ledger,
  *   and the watched URL's fetch time is kept (`url_fetches`): the same URL is never fetched again within
- *   URL_MIN_SPACING_MS, by a check or a preview.
+ *   URL_MIN_SPACING_MS, by a check or a preview, but for the one second read of a page that differs (or of a new
+ *   watch's first text), REREAD_SPACING_MS later (record.ts confirmRead).
  *
  * Whether a check may start now (the host's spacing and backoff, the page's own 15 minutes) is asked first by the
  * caller (etiquette.ts earliestFetch); the gate asks again for every hop, because time passes and lanes run side by
  * side.
  */
 import { browserAllowed, type BrowserRenderer, type RenderResult } from './browser.ts';
-import { acceptFor, type WatchConfig } from './config.ts';
+import type { BlockReading, CaptureRequest, PageCapture } from './browser-page.ts';
+import { acceptFor, type ReadConfig } from './config.ts';
 import { backoffMs, hostNextAt, nextUtcMidnight, retryAfterMs, utcDay } from './etiquette.ts';
 import { fetchPage, type FetchFn, type HopGate, type HopRefusal } from './fetcher.ts';
 import { isChallenge, statusFailure, type FailureCode } from './health.ts';
 import type { HostLocks } from './host-locks.ts';
 import {
+  BLOCK_EXTRA_MS,
   BROWSER_SPACING_MS,
+  CAPTURE_EXTRA_MS,
   FETCH_MAX_BYTES,
   MAX_REDIRECTS,
   ROBOTS_ERROR_TTL_MS,
@@ -80,6 +84,11 @@ export interface AnswerMeta {
   readonly fetchedAt: number | null;
 }
 
+/** How the browser found and read a watched block, and the page's own bytes with their content type. */
+export interface FoundInPage extends Pick<BlockReading, 'found' | 'raw' | 'difference'> {
+  readonly rawType: string | null;
+}
+
 export type Obtained =
   | (AnswerMeta & {
       readonly kind: 'answer';
@@ -88,6 +97,10 @@ export type Obtained =
       readonly lastModified: string | null;
       readonly body: Uint8Array;
       readonly evidence?: CaptureDocument;
+      /** The watched block, which `body` is then. */
+      readonly block?: FoundInPage;
+      /** obtainCapture's: absent when the page is no HTML (`body` is then its bytes). */
+      readonly capture?: PageCapture;
     })
   | (AnswerMeta & { readonly kind: 'not_modified' })
   | (AnswerMeta & { readonly kind: 'failed'; readonly failure: FailureCode; readonly retryAfter: number | null })
@@ -135,7 +148,7 @@ interface RobotsAllowance {
 async function robotsVerdict(
   deps: ObtainDeps,
   url: URL,
-  config: WatchConfig,
+  config: ReadConfig,
   budget: Budget,
   allowance: RobotsAllowance,
 ): Promise<RobotsVerdict | null> {
@@ -199,7 +212,7 @@ interface GateState {
  * The gate of every request of a page fetch: the host's robots.txt (unless the watch ignores it), its backoff and
  * spacing (unless it is the same host as the request before), then its lock and a reservation.
  */
-function pageGate(deps: ObtainDeps, config: WatchConfig, budget: Budget, state: GateState): HopGate {
+function pageGate(deps: ObtainDeps, config: ReadConfig, budget: Budget, state: GateState): HopGate {
   const allowance: RobotsAllowance = { left: ROBOTS_REQUESTS_PER_CHECK };
   let release: (() => void) | null = null;
   return {
@@ -261,28 +274,38 @@ export function browserNextAt(store: Store): number {
   return Number(store.getMeta('browser_next_at') ?? '0');
 }
 
+type Failing = (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained;
+
+/** A failure of a fetch of `uri`. */
+export function failing(uri: string): Failing {
+  return (failure, meta = {}, retryAfter = null) => ({
+    ...blankAnswer({ finalUrl: uri, ...meta }),
+    kind: 'failed',
+    failure,
+    retryAfter,
+  });
+}
+
+/** Opens `config`'s page in the browser for its blocks and picture (CapturePage), with every rule of a check. */
+export function obtainCapture(
+  deps: ObtainDeps,
+  config: ReadConfig,
+  budget: Budget,
+  capture: CaptureRequest,
+): Promise<Obtained> {
+  return render(deps, config, budget, capture);
+}
+
 /** Stage 0 for `config`. Never throws for a site's behaviour; a storage failure propagates. */
 export async function obtain(
   deps: ObtainDeps,
-  config: WatchConfig,
+  config: ReadConfig,
   budget: Budget,
   conditional: { etag: string | null; lastModified: string | null } | null,
   accept: string = acceptFor(config.source),
 ): Promise<Obtained> {
-  const blank: AnswerMeta = {
-    status: 0,
-    finalUrl: config.uri,
-    redirects: 0,
-    robotsAllowed: true,
-    fetched: false,
-    fetchedAt: null,
-  };
-  const failed = (
-    failure: FailureCode,
-    meta: Partial<AnswerMeta> = {},
-    retryAfter: number | null = null,
-  ): Obtained => ({ ...blank, ...meta, kind: 'failed', failure, retryAfter });
-  if (config.fetcher === 'browser') return render(deps, config, budget, failed);
+  if (config.fetcher === 'browser') return render(deps, config, budget);
+  const failed = failing(config.uri);
 
   const state: GateState = { robotsAllowed: true, firstAt: null, starts: new Map() };
   const answer = await fetchPage(deps.fetch, {
@@ -307,12 +330,7 @@ export async function obtain(
     fetched: state.firstAt !== null,
     fetchedAt: state.firstAt,
   };
-  if (answer.kind === 'refused') {
-    const { refusal } = answer;
-    if (refusal.kind === 'robots') return failed('ROBOTS_DISALLOWED', meta);
-    if (refusal.kind === 'budget') return failed('REDIRECT_REFUSED', meta);
-    return { ...meta, kind: 'deferred', until: refusal.until };
-  }
+  if (answer.kind === 'refused') return refusedAnswer(answer.refusal, meta, failed);
   if (answer.kind === 'failed') return failed(answer.failure, meta);
   const retryAfter = retryAfterMs(answer.headers.get('retry-after'), state.firstAt ?? deps.now());
   if (isChallenge(answer.status, answer.headers, answer.body)) return failed('CHALLENGE_PAGE', meta);
@@ -329,31 +347,9 @@ export async function obtain(
   };
 }
 
-/**
- * Stage 0 by the browser: the day's ledger, then one render whose navigations pass the HTTP gate (robots, host locks,
- * budget and Retry-After).
- */
-async function render(
-  deps: ObtainDeps,
-  config: WatchConfig,
-  budget: Budget,
-  failed: (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained,
-): Promise<Obtained> {
-  const browser = deps.browser;
-  if (browser === null) return failed('BROWSER_UNAVAILABLE');
-  if (!browserAllowed(deps.store.ledger(utcDay(deps.now())))) return failed('JS_QUOTA_EXHAUSTED');
-  // Check the initial host before allocating a metered browser. Navigation checks it again under the shared lock.
-  const target = new URL(config.uri);
-  const busy = hostRefusal(deps.store.host(target.hostname.toLowerCase()), deps.now());
-  if (busy?.kind === 'host') return { ...blankAnswer({ finalUrl: config.uri }), kind: 'deferred', until: busy.until };
-  if (!config.ignoreRobots) {
-    const verdict = await robotsVerdict(deps, target, config, budget, { left: ROBOTS_REQUESTS_PER_CHECK });
-    if (verdict === null || !robotsAllows(verdict, `${target.pathname}${target.search}`))
-      return failed('ROBOTS_DISALLOWED', { robotsAllowed: false });
-  }
-  const state: GateState = { robotsAllowed: true, firstAt: null, starts: new Map() };
-  const page = pageGate(deps, config, budget, state);
-  const gate: HopGate = {
+/** The gate of a render's navigations: a page's, which also takes each of them from the check's requests. */
+function browserGate(page: HopGate, budget: Budget): HopGate {
+  return {
     async enter(url, hop, previous) {
       if (budget.requests <= 0) return { kind: 'budget' };
       const denied = await page.enter(url, hop, previous);
@@ -370,17 +366,64 @@ async function render(
       page.leave(url, status, headers);
     },
   };
+}
+
+/** The part of the page a render reads, and the time it may take for it. */
+function partOf(block: ReadConfig['block'], capture: CaptureRequest | undefined) {
+  if (capture !== undefined) return { part: { capture }, extraMs: CAPTURE_EXTRA_MS };
+  return block === undefined ? { part: {}, extraMs: 0 } : { part: { block }, extraMs: BLOCK_EXTRA_MS };
+}
+
+/** Why the page may not be opened now, or null: the host asked to wait, or its robots.txt says no. */
+async function notNow(deps: ObtainDeps, config: ReadConfig, budget: Budget): Promise<Obtained | null> {
+  const target = new URL(config.uri);
+  const busy = hostRefusal(deps.store.host(target.hostname.toLowerCase()), deps.now());
+  if (busy?.kind === 'host') return { ...blankAnswer({ finalUrl: config.uri }), kind: 'deferred', until: busy.until };
+  if (config.ignoreRobots) return null;
+  const verdict = await robotsVerdict(deps, target, config, budget, { left: ROBOTS_REQUESTS_PER_CHECK });
+  return verdict !== null && robotsAllows(verdict, `${target.pathname}${target.search}`)
+    ? null
+    : failing(config.uri)('ROBOTS_DISALLOWED', { robotsAllowed: false });
+}
+
+/** A navigation the gate refused, as the check's answer. */
+function refusedAnswer(refusal: HopRefusal, sent: Partial<AnswerMeta>, failed: Failing): Obtained {
+  if (refusal.kind === 'robots') return failed('ROBOTS_DISALLOWED', sent);
+  if (refusal.kind === 'budget') return failed('REDIRECT_REFUSED', sent);
+  return { ...blankAnswer(sent), kind: 'deferred', until: refusal.until };
+}
+
+/**
+ * Stage 0 by the browser: the day's ledger, then one render whose navigations pass the HTTP gate (robots, host locks,
+ * budget and Retry-After).
+ */
+async function render(
+  deps: ObtainDeps,
+  config: ReadConfig,
+  budget: Budget,
+  capture?: CaptureRequest,
+): Promise<Obtained> {
+  const failed = failing(config.uri);
+  const browser = deps.browser;
+  if (browser === null) return failed('BROWSER_UNAVAILABLE');
+  if (!browserAllowed(deps.store.ledger(utcDay(deps.now())))) return failed('JS_QUOTA_EXHAUSTED');
+  // Check the initial host before allocating a metered browser. Navigation checks it again under the shared lock.
+  const denied = await notNow(deps, config, budget);
+  if (denied !== null) return denied;
+  const state: GateState = { robotsAllowed: true, firstAt: null, starts: new Map() };
   const started = deps.now();
   const availableAt = browserNextAt(deps.store);
   if (availableAt > started) return { ...blankAnswer({ finalUrl: config.uri }), kind: 'deferred', until: availableAt };
   deps.store.setMeta('browser_next_at', String(started + BROWSER_SPACING_MS));
+  const { part, extraMs } = partOf(config.block, capture);
   const rendered = await browser.render({
     url: config.uri,
     locale: config.locale,
-    timeoutMs: deps.timeoutMs,
+    timeoutMs: deps.timeoutMs + extraMs,
     allowHttp: config.allowHttp,
     source: config.source,
-    gate,
+    gate: browserGate(pageGate(deps, config, budget, state), budget),
+    ...part,
   });
   const sent: Partial<AnswerMeta> = {
     robotsAllowed: state.robotsAllowed,
@@ -396,12 +439,11 @@ async function render(
     if (rendered.error) throw rendered.error;
     return failed(rendered.failure, sent);
   }
-  if (rendered.kind === 'refused') {
-    if (rendered.refusal.kind === 'robots') return failed('ROBOTS_DISALLOWED', sent);
-    if (rendered.refusal.kind === 'budget') return failed('REDIRECT_REFUSED', sent);
-    return { ...blankAnswer(sent), kind: 'deferred', until: rendered.refusal.until };
-  }
-  budget.bytes += rendered.html.byteLength + (rendered.evidence?.screenshot?.bytes.byteLength ?? 0);
+  if (rendered.kind === 'refused') return refusedAnswer(rendered.refusal, sent, failed);
+  budget.bytes +=
+    rendered.html.byteLength +
+    (rendered.block?.raw?.byteLength ?? 0) +
+    (rendered.evidence?.screenshot?.bytes.byteLength ?? 0);
   return pageAnswer(rendered, sent, config, failed, state.firstAt ?? started);
 }
 
@@ -412,8 +454,8 @@ async function render(
 function pageAnswer(
   rendered: Extract<RenderResult, { kind: 'rendered' }>,
   sent: Partial<AnswerMeta>,
-  config: WatchConfig,
-  failed: (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained,
+  config: ReadConfig,
+  failed: Failing,
   requestedAt: number,
 ): Obtained {
   const meta = {
@@ -422,8 +464,7 @@ function pageAnswer(
     finalUrl: rendered.finalUrl ?? '',
     redirects: rendered.redirects ?? 0,
   };
-  if (rendered.finalUrl === null || checkUri(rendered.finalUrl, { allowHttp: config.allowHttp }) === null)
-    return failed('REDIRECT_REFUSED', meta);
+  if (checkUri(meta.finalUrl, { allowHttp: config.allowHttp }) === null) return failed('REDIRECT_REFUSED', meta);
   const headers = rendered.headers ?? new Headers();
   if (isChallenge(rendered.status, headers, rendered.html)) return failed('CHALLENGE_PAGE', meta);
   const failure = statusFailure(rendered.status);
@@ -433,14 +474,18 @@ function pageAnswer(
       meta,
       failure === 'RATE_LIMITED' ? retryAfterMs(headers.get('retry-after'), requestedAt) : null,
     );
+  const { block, capture, evidence, plain } = rendered;
+  if (block !== undefined && block.found.block === null) return failed('BLOCK_LOST', meta);
   return {
     ...blankAnswer(meta),
     kind: 'answer',
-    contentType: 'text/html; charset=utf-8',
+    contentType: plain === true ? headers.get('content-type') : 'text/html; charset=utf-8',
     etag: null,
     lastModified: null,
     body: rendered.html,
-    ...(rendered.evidence ? { evidence: rendered.evidence } : {}),
+    ...(evidence ? { evidence } : {}),
+    ...(block ? { block: { ...block, rawType: headers.get('content-type') } } : {}),
+    ...(capture ? { capture } : {}),
   };
 }
 

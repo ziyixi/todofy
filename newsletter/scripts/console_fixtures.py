@@ -41,6 +41,7 @@ def answers(reader: console_read.ConsoleReader) -> dict[str, bytes]:
         "run-ready": reader.get_run(
             service_pb.GetRunRequest(name="runs/" + world.RUN_27)
         ),
+        "recent-days": reader.summarize_recent_days(),
         "model-calls": reader.list_model_calls(
             service_pb.ListModelCallsRequest(parent="runs/" + world.RUN_27)
         ),

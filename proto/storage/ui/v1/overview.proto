@@ -13,6 +13,7 @@ import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
 import "storage/ui/v1/client.proto";
+import "storage/ui/v1/history.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "OverviewProto";
@@ -89,6 +90,24 @@ message Overview {
   // (-- api-linter: core::0215::foreign-type-reference=disabled
   //     aip.dev/not-precedent: the backup status every app answers alike is common.backup.v1's own (AIP-213). --)
   common.backup.v1.BackupStatus backup = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What is kept of the last 28 UTC days, today included: every namespace's days with a record, the oldest day first.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
+  repeated NamespaceDay days = 16 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 1792
+  ];
+  // The first UTC day on which every namespace's writes were counted as they came; `days` before it hold only what the
+  // keys' own counts and the copies still in Dropbox show. Absent before the first counted write.
+  optional string first_counted_day = 17 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // Every second copy Storage holds, in app order, then Storage's own backup.
+  repeated BackupCopy copies = 18 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 32
+  ];
 
   reserved 13;
   reserved "backup_status";
@@ -440,7 +459,8 @@ message UsageCount {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "Day"
   ];
-  // The credential, revoked ones included.
+  // The credential, revoked ones included. The three keys the deployment derives are in no list of clients and are
+  // named `clients/vps-backup`, `clients/kv-backup` and `clients/code-backup`.
   string client = 2 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "storage.ziyixi.science/Client"
@@ -483,7 +503,7 @@ message UsageCount {
 message RequestFailure {
   // When it failed.
   google.protobuf.Timestamp failure_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The credential.
+  // The credential, named as in UsageCount.
   string client = 2 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "storage.ziyixi.science/Client"

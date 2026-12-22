@@ -10,7 +10,7 @@
  * save. The watch page saves with SAVE_MASK, the fields the form edits, and never the ignored lines (the drawer and
  * 取消忽略 write those on their own).
  */
-import { clone, create } from '@ziyixi/proto/protobuf';
+import { clone, create, equals } from '@ziyixi/proto/protobuf';
 import {
   AnyChangeTriggerSchema,
   AvailabilityTriggerSchema,
@@ -56,7 +56,15 @@ export const SAVE_MASK: readonly string[] = [
 ];
 
 export type SourceKind = 'html' | 'feed' | 'json' | 'embedded';
-export type TriggerKind = 'any_change' | 'text_appears' | 'text_disappears' | 'new_item' | 'number' | 'availability';
+export type TriggerKind =
+  | 'any_change'
+  | 'text_appears'
+  | 'text_disappears'
+  | 'new_item'
+  | 'number'
+  | 'availability'
+  /** Set elsewhere: shown, and kept as it is. */
+  | 'date';
 
 export interface Draft {
   name: string;
@@ -144,6 +152,7 @@ const TRIGGER_KINDS = [
   ['newItem', 'new_item'],
   ['number', 'number'],
   ['availability', 'availability'],
+  ['date', 'date'],
 ] as const;
 
 /** The draft's HTML source fields. */
@@ -196,7 +205,8 @@ function triggerDraft(trigger: Watch['trigger']) {
 function policyDraft(watch: Watch) {
   return {
     skipConfirmation: watch.stability?.skipConfirmation ?? false,
-    interval: watch.checkIntervalMinutes === 0 ? 360 : watch.checkIntervalMinutes,
+    // 0 is the Worker's default (limits.ts INTERVAL): a browser's daily seconds are scarce.
+    interval: watch.checkIntervalMinutes || (watch.fetcher === Watch_Fetcher.BROWSER ? 1440 : 360),
     urgent: watch.notifyPolicy === Watch_NotifyPolicy.URGENT,
     digest: watch.notifyPolicy === Watch_NotifyPolicy.DIGEST || watch.notifyPolicy === Watch_NotifyPolicy.UNSPECIFIED,
     shadow: watch.shadowMode,
@@ -226,6 +236,8 @@ const number = (text: string): number | undefined =>
 
 /** The source a Draft writes; a source of the stored kind keeps its other fields. */
 function sourceOf(draft: Draft, stored: Source): Source {
+  // A picked block has its own settings (views/block.ts): this form knows nothing of it.
+  if (stored.block !== undefined) return stored;
   const source = create(WatchSourceSchema);
   if (draft.source === 'feed') source.feed = stored.feed ?? create(FeedSourceSchema);
   else if (draft.source === 'json')
@@ -259,6 +271,7 @@ function numberOf(draft: Draft, stored: Trigger['number']) {
 
 /** The trigger a Draft writes; a trigger of the stored kind keeps its other fields. */
 function triggerOf(draft: Draft, stored: Trigger): Trigger {
+  if (draft.trigger === 'date') return stored;
   const trigger = create(TriggerSchema);
   if (draft.trigger === 'text_appears')
     trigger.textAppears = Object.assign(stored.textAppears ?? create(TextTriggerSchema), { text: draft.text.trim() });
@@ -321,6 +334,12 @@ export function watchOf(draft: Draft): Watch {
   out.updateTime = undefined;
   out.newChangeCount = 0;
   return out;
+}
+
+/** Whether both hold the same settings; the etag, the ignored lines and what the Worker sets do not count. */
+export function sameSettings(a: Watch, b: Watch): boolean {
+  const [one, other] = [a, b].map((watch) => watchOf({ ...draftOf(watch), etag: '', ignoredLines: [] }));
+  return one !== undefined && other !== undefined && equals(WatchSchema, one, other);
 }
 
 type Field = keyof Draft;
@@ -432,6 +451,7 @@ function kindSelects({ draft, changed }: Controls) {
       ['new_item', '出现新条目'],
       ['number', '数值越过阈值或变动'],
       ['availability', '供货状态变化'],
+      ...(draft.base?.trigger?.date === undefined ? [] : [['date', '日期（按原来的条件）'] as const]),
     ],
     changed,
   );
@@ -540,7 +560,10 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
       ),
     ),
     draft.source === 'html'
-      ? check(box('skipConfirmation', '不等待二次确认'), '默认约 15 分钟后再抓一次，确认变化不是一闪而过')
+      ? check(
+          box('skipConfirmation', '不等待二次确认'),
+          '默认约 1 分钟后再打开一次，只报两次都在的变化；关掉后，自己在变的内容也会报',
+        )
       : null,
     check(box('urgent', '紧急提醒'), '每次确认的变化立即建一个 Tasks 任务'),
     draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和助理的晨报里出现'),

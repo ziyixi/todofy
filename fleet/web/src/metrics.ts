@@ -89,6 +89,15 @@ export function filesystemPercent(grid: Grid, role: string): (number | null)[] {
   });
 }
 
+/** Used memory as a share of the total, step by step. */
+export function memoryPercent(grid: Grid): (number | null)[] {
+  const total = grid.mean.get('memory_total_bytes') ?? [];
+  return (grid.mean.get('memory_used_bytes') ?? []).map((used, index) => {
+    const all = total[index];
+    return used === null || !all ? null : (100 * used) / all;
+  });
+}
+
 export const lastValue = (values: readonly (number | null)[] | undefined): number | null => {
   for (let i = (values?.length ?? 0) - 1; i >= 0; i -= 1) {
     const value = values?.[i];
@@ -96,3 +105,14 @@ export const lastValue = (values: readonly (number | null)[] | undefined): numbe
   }
   return null;
 };
+
+/** The fullest of the reported filesystems: the one that runs out first. */
+export function fullest(values: ReadonlyMap<string, number>): { role: string; used: number; free: number } | null {
+  const all = labelsOf(values.keys(), 'filesystem_used_bytes').map((role) => ({
+    role,
+    used: values.get(`filesystem_used_bytes:${role}`) ?? 0,
+    free: values.get(`filesystem_available_bytes:${role}`) ?? 0,
+  }));
+  const taken = (each: { used: number; free: number }): number => each.used / (each.used + each.free || 1);
+  return all.toSorted((a, b) => taken(b) - taken(a))[0] ?? null;
+}

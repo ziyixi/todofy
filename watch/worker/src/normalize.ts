@@ -134,6 +134,18 @@ export function maskLine(
   return { text, masked };
 }
 
+/** Query values made anew for a request, never for an item: nonces, signatures, sessions, cache busters. */
+const REQUEST_VALUE =
+  /([?&;](?:nonce|token|sig|signature|csrf|_|ts|cb|sid|phpsessid|jsessionid)=)[^?&#\s>"']+|([?&;](?:v|ver|t)=)1\d{9}(?:\d{3})?(?![^&#])/gi;
+
+/**
+ * A clean key that an item's source gave it (an id, a guid, a link). Its UUID, hash or `?v=` value is what tells it from
+ * another item, so only the query values of a request are masked.
+ */
+export function maskKey(key: string): string {
+  return key.replace(REQUEST_VALUE, (_, name?: string, stamp?: string) => `${name ?? stamp ?? ''}${MASK.token}`);
+}
+
 /** Stage 3: the lines as compared. */
 export function normalizeLines(lines: readonly string[], options: NormalizeOptions): Normalized {
   const ignored = new Set(options.ignoredLines);

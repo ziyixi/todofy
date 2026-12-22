@@ -1,6 +1,6 @@
 import { TONES } from '@ziyixi/ui-tokens';
 import type { CSSProperties } from 'react';
-import { dayValue, nightValue, ratio } from '../tokens.ts';
+import { ratio, tokenValue } from '../tokens.ts';
 
 interface ColorGroup {
   title: string;
@@ -74,15 +74,8 @@ function swatch(name: string): CSSProperties {
 }
 
 function Contrast({ name }: { name: string }) {
-  const day = ratio(dayValue(name), dayValue('bg'));
-  const night = ratio(nightValue(name), nightValue('bg'));
-  if (day === null && night === null) return <>—</>;
-  const show = (value: number | null) => (value === null ? '—' : `${value.toFixed(1)} : 1`);
-  return (
-    <>
-      {show(day)} / {show(night)}
-    </>
-  );
+  const value = ratio(tokenValue(name), tokenValue('bg'));
+  return <>{value === null ? '—' : `${value.toFixed(1)} : 1`}</>;
 }
 
 function Group({ group }: { group: ColorGroup }) {
@@ -96,9 +89,8 @@ function Group({ group }: { group: ColorGroup }) {
             <tr>
               <th scope="col">颜色</th>
               <th scope="col">令牌</th>
-              <th scope="col">白天</th>
-              <th scope="col">夜间</th>
-              {group.text === true ? <th scope="col">对比（白天 / 夜间）</th> : null}
+              <th scope="col">值</th>
+              {group.text === true ? <th scope="col">和页面底色的对比</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -110,8 +102,7 @@ function Group({ group }: { group: ColorGroup }) {
                 <td>
                   <code>--pc-{name}</code>
                 </td>
-                <td className="mono">{dayValue(name) ?? '—'}</td>
-                <td className="mono">{nightValue(name) ?? '—'}</td>
+                <td className="mono">{tokenValue(name) ?? '—'}</td>
                 {group.text === true ? (
                   <td className="mono">{measured(name) ? <Contrast name={name} /> : '—'}</td>
                 ) : null}
@@ -148,7 +139,7 @@ function Hues() {
   );
 }
 
-/** Every colour token with its day and night value, and the contrast of the word colours. */
+/** Every colour token with its value, and the contrast of the word colours. */
 export function Colors() {
   return (
     <>

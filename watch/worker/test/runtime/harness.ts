@@ -27,6 +27,7 @@ import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { FakeSites } from '../fake-sites.ts';
+import type { FakeParts } from '../stubs/fake-page.ts';
 import { FakeNet } from './fake-net.ts';
 import {
   COMPATIBILITY_DATE,
@@ -75,12 +76,16 @@ export const TEST_PAGE =
 const workerBundle = workerBundler(build, ROOT, {
   platform: 'browser',
   mainFields: ['browser', 'module', 'main'],
+  loader: { '.txt': 'text' },
   external: ['cloudflare:workers', 'node:buffer', 'node:fs', 'node:path'],
 });
 
 /** What the fake browser answers: the HTML of a URL, the milliseconds it reports, where it ended up, or a 429. */
 export interface FakeBrowser {
+  /** The page as its site sends it (a block is read from `parts`). */
   pages: Map<string, string>;
+  /** What the program inside the page (../../page) answers about it. */
+  parts: Map<string, FakeParts>;
   /** The URL the render ended on (`x-final-url`), when it is not the one asked for. */
   finalUrls: Map<string, string>;
   msUsed: number;
@@ -188,7 +193,14 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const script = await workerBundle(options.browser === true ? 'test/stubs/browser-state.ts' : 'src/index.ts');
   const tasksScript = options.tasks === true ? await workerBundle('test/stubs/tasks-stub.ts') : '';
   const sites = new FakeSites();
-  const browser: FakeBrowser = { pages: new Map(), finalUrls: new Map(), msUsed: 20_000, quota: false, calls: [] };
+  const browser: FakeBrowser = {
+    pages: new Map(),
+    parts: new Map(),
+    finalUrls: new Map(),
+    msUsed: 20_000,
+    quota: false,
+    calls: [],
+  };
   const { logs, handleStructuredLogs } = logCapture();
   const outbound = new FakeNet(async (request) => options.routes?.get(request.url)?.() ?? sites.handle(request));
   const fakeBrowser = new FakeNet(async (request) => {
@@ -205,6 +217,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     return new Response(html, {
       headers: {
         'content-type': 'text/html; charset=utf-8',
+        // As text: a header holds ASCII only.
+        'x-page-parts': encodeURIComponent(JSON.stringify(browser.parts.get(url) ?? {})),
         'x-page-status': '200',
         'x-browser-ms-used': String(browser.msUsed),
         ...(finalUrl === undefined ? {} : { 'x-final-url': finalUrl }),
@@ -480,7 +494,7 @@ export async function dump(h: Pick<Harness, 'sql'>): Promise<Record<string, stri
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB '__cf_*' ORDER BY name`,
   );
   for (const { name } of names) {
-    if (name === 'backup_evidence' || name === 'previews') continue;
+    if (name === 'backup_evidence' || name === 'captures' || name === 'previews') continue;
     const columns = (await h.sql<{ name: string }>(`PRAGMA table_info("${name}")`)).map((row) => row.name);
     const rows = await h.sql(
       `SELECT ${columns.map((column) => `quote("${column}") AS "${column}"`).join(', ')} FROM "${name}"`,

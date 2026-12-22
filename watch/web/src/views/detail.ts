@@ -2,18 +2,20 @@
  * One watch (`/watches/<id>`): its health (the last and next check, what failed, the failures in a row, the masked
  * changes, a pending confirmation, the site's backoff, shadow mode), its actions (check now, pause or resume, delete),
  * its settings (saved with SAVE_MASK and the etag: only what the form edits is written, and an edit made elsewhere
- * meanwhile is refused and the latest is loaded), its ignored lines with 取消忽略, and its changes, with the
- * suppressed ones and their "忽略这一行" (or 取消忽略 for a line already ignored).
+ * meanwhile is refused and the latest is loaded; what is typed and not saved stays while another button is used), its ignored lines with 取消忽略, and its changes, with the
+ * suppressed ones and their "忽略这一行" (or 取消忽略 for a line already ignored). A watch of a picked block shows its
+ * picture and 重新选, and has its own short settings (block.ts).
  */
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { el, emptyState, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
+import { el, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
-import { draftOf, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
+import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
-import { changeCard, setIgnored } from './changes.ts';
+import { blockOf, blockPicture, blockSettings, blockText, pickAgain } from './block.ts';
+import { changeCard, listPages, setIgnored } from './changes.ts';
 import { lastCheck } from './watches.ts';
 
 const FILTERS: readonly (readonly [string, string])[] = [
@@ -36,8 +38,10 @@ function failureFact(health: Watch['health']): readonly [string, string] | null 
 /** The watch's facts: its URL, the last and next check, the failures in a row, backoff, masked changes, shadow mode. */
 function healthFacts(watch: Watch, now: number): (readonly [string, string])[] {
   const health = watch.health;
+  const block = blockOf(watch);
   const facts: (readonly [string, string])[] = [
     ['网址', watch.uri],
+    ...(block === null ? [] : [['盯的是', blockText(block)] as const]),
     ['上次检查', lastCheck(watch, now)],
     [
       '下次检查',
@@ -55,6 +59,12 @@ function healthFacts(watch: Watch, now: number): (readonly [string, string])[] {
   return facts;
 }
 
+/** Says why an action failed; one refused because the watch changed elsewhere loads the latest, as its message says. */
+function failed(error: unknown, reload: () => void): void {
+  toast(errorMessage(error), { tone: 'danger' });
+  if (conflictWatch(error) !== null) reload();
+}
+
 /** A button that runs one of the watch's actions, then says it is done and loads the page again. */
 function actButton(
   label: string,
@@ -70,7 +80,7 @@ function actButton(
           toast(done);
           reload();
         },
-        (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
+        (error: unknown) => failed(error, reload),
       );
     },
     { size: 's' },
@@ -97,6 +107,7 @@ function watchActions(
           done: '已暂停',
           reload,
         }),
+    blockOf(watch) === null ? null : pickAgain(ctx, watch),
     kitButton(
       '删除',
       () => {
@@ -114,7 +125,7 @@ function watchActions(
               toast('已删除');
               ctx.go('/watches');
             },
-            (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
+            (error: unknown) => failed(error, reload),
           );
         });
       },
@@ -123,45 +134,63 @@ function watchActions(
   );
 }
 
+/** The settings section while it is shown. */
+interface SettingsSection {
+  /**
+   * Takes the watch as it is stored now under what the owner typed and has not saved; false when nothing was typed (the
+   * section is drawn again). Settings changed elsewhere meanwhile are not taken: saving is refused then, and loads them.
+   */
+  readonly take: (watch: Watch) => boolean;
+}
+
 /** The settings section: the URL and the form, saved with SAVE_MASK; a conflict loads the latest. */
 function renderSettings(
   settings: HTMLElement,
   watch: Watch,
-  { name, reload }: { readonly name: string; readonly reload: () => Promise<void> },
-): void {
+  { name, reload }: { readonly name: string; readonly reload: (saved: boolean) => Promise<void> },
+): SettingsSection {
   const draft = draftOf(watch);
+  let edited = false;
+  const edit = () => {
+    edited = true;
+  };
   const unignore = async (line: string) => {
     try {
       await setIgnored(name, line, false);
       toast('已取消忽略这一行');
-      await reload();
+      await reload(false);
     } catch (error) {
       toast(errorMessage(error), { tone: 'danger' });
     }
   };
-  const form = settingsForm(draft, () => undefined, { onUnignore: unignore });
+  const form = settingsForm(draft, edit, { onUnignore: unignore });
   const uri = el('input', { type: 'url', 'aria-label': '网址', autocapitalize: 'none', spellcheck: 'false' });
   uri.value = draft.uri;
   uri.addEventListener('input', () => {
     draft.uri = uri.value.trim();
+    edit();
   });
-  const requestId = newRequestId();
+  const store = async () => {
+    // An ID per save (its own retry repeats it): another save is another request.
+    const requestId = newRequestId();
+    // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
+    const update = { watch: watchOf(draft), updateMask: { paths: [...SAVE_MASK] }, requestId };
+    try {
+      await withRetry(() => api.updateWatch(update));
+      toast('已保存');
+      await reload(true);
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+      if (conflictWatch(error) !== null) await reload(true);
+    }
+  };
   const save = kitButton(
     '保存设置',
     () => {
-      // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
-      void withRetry(() =>
-        api.updateWatch({ watch: watchOf(draft), updateMask: { paths: [...SAVE_MASK] }, requestId }),
-      ).then(
-        () => {
-          toast('已保存');
-          void reload();
-        },
-        (error: unknown) => {
-          toast(errorMessage(error), { tone: 'danger' });
-          if (conflictWatch(error) !== null) void reload();
-        },
-      );
+      save.disabled = true;
+      void store().finally(() => {
+        save.disabled = false;
+      });
     },
     { kind: 'primary' },
   );
@@ -171,6 +200,15 @@ function renderSettings(
     form.element,
     el('div', { class: 'actions' }, save),
   );
+  return {
+    take: (stored) => {
+      if (!edited) return false;
+      if (!sameSettings(draft.base ?? stored, stored)) return true;
+      Object.assign(draft, { base: stored, etag: stored.etag, ignoredLines: draftOf(stored).ignoredLines });
+      form.sync();
+      return true;
+    },
+  };
 }
 
 export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
@@ -191,22 +229,16 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
         void loadChanges();
       }),
     );
-    try {
-      const page = await api.listChanges({ parent: name, filter, pageSize: 50 });
-      changes.replaceChildren(
-        ...page.changes.map((change) =>
-          changeCard(ctx, change, {
-            showWatch: false,
-            ignorable: change.state === Change_State.SUPPRESSED || change.shadow,
-            ignoredLines,
-            onChange: () => void load(),
-          }),
-        ),
-      );
-      if (page.changes.length === 0) changes.append(emptyState('没有变化'));
-    } catch (error) {
-      changes.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
-    }
+    await listPages(changes, (pageToken) => api.listChanges({ parent: name, filter, pageSize: 50, pageToken }), {
+      none: '没有变化',
+      card: (change) =>
+        changeCard(ctx, change, {
+          showWatch: false,
+          ignorable: change.state === Change_State.SUPPRESSED || change.shadow,
+          ignoredLines,
+          onChange: () => void load(),
+        }),
+    });
   };
 
   const renderHead = (watch: Watch) => {
@@ -222,18 +254,27 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       ),
       el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])),
       watch.health?.pendingConfirmation === true
-        ? el('p', { class: 'hint' }, '有一个变化等待约 15 分钟后的二次确认。')
+        ? el('p', { class: 'hint' }, '有一个变化，约 1 分钟后再打开一次确认。')
         : null,
+      blockOf(watch) === null ? null : blockPicture(watch),
       watchActions(ctx, watch, { name, reload: () => void load() }),
     );
   };
 
-  const load = async () => {
+  let section: SettingsSection | null = null;
+  /** Reads the watch again; `saved` draws its settings afresh, any other action keeps what is typed there. */
+  const load = async (saved = false) => {
     try {
       const watch = await api.getWatch({ name });
       ignoredLines = watch.normalize?.ignoredLines ?? [];
       renderHead(watch);
-      renderSettings(settings, watch, { name, reload: load });
+      if (saved || section?.take(watch) !== true) {
+        const block = blockOf(watch);
+        section =
+          block === null
+            ? renderSettings(settings, watch, { name, reload: load })
+            : blockSettings(settings, [watch, block], load);
+      }
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();
     } catch (error) {

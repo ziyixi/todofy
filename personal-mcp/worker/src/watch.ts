@@ -9,7 +9,7 @@ import {
   UpdateWatchRequestSchema,
   WatchUiService,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { WatchSchema, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { WatchSchema, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { SnapshotSchema, SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
 import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
@@ -97,6 +97,12 @@ function changeEvidence(change: Change) {
   };
 }
 
+/** The watch without a picked block's fingerprint: up to 4,000 characters that only Watch itself can read. */
+function withoutPrint(watch: Watch): Watch {
+  if (watch.source?.block !== undefined) watch.source.block.fingerprint = '';
+  return watch;
+}
+
 /** What the watch tools share: the Watch client, the work store and the hook a create waits on. */
 interface WatchTools {
   readonly client: ReturnType<typeof createWatchClient>;
@@ -120,12 +126,15 @@ function registerWatchReads(server: McpServer, { client }: WatchTools): void {
       annotations: readOnly,
     },
     (input) =>
-      answer('WATCH', async () =>
-        toWire(
-          ListWatchesResponseSchema,
-          await client.listWatches({ filter: input.filter, pageSize: input.page_size, pageToken: input.page_token }),
-        ),
-      ),
+      answer('WATCH', async () => {
+        const page = await client.listWatches({
+          filter: input.filter,
+          pageSize: input.page_size,
+          pageToken: input.page_token,
+        });
+        page.watches.forEach(withoutPrint);
+        return toWire(ListWatchesResponseSchema, page);
+      }),
   );
 
   server.registerTool(
@@ -137,7 +146,7 @@ function registerWatchReads(server: McpServer, { client }: WatchTools): void {
       inputSchema: z.strictObject({ name }),
       annotations: readOnly,
     },
-    (input) => answer('WATCH', async () => toWire(WatchSchema, await client.getWatch(input))),
+    (input) => answer('WATCH', async () => toWire(WatchSchema, withoutPrint(await client.getWatch(input)))),
   );
 
   server.registerTool(
@@ -237,16 +246,18 @@ function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: 
       answer('WATCH', async () =>
         toWire(
           WatchSchema,
-          await client.updateWatch(
-            fromWire(
-              UpdateWatchRequestSchema,
-              {
-                watch: { ...input.changes, name: input.name, etag: input.etag },
-                update_mask: [...Object.keys(input.changes), 'etag'].join(','),
-                request_id: input.request_id,
-              },
-              { strict: true, partial: 'watch' },
-            ).message,
+          withoutPrint(
+            await client.updateWatch(
+              fromWire(
+                UpdateWatchRequestSchema,
+                {
+                  watch: { ...input.changes, name: input.name, etag: input.etag },
+                  update_mask: [...Object.keys(input.changes), 'etag'].join(','),
+                  request_id: input.request_id,
+                },
+                { strict: true, partial: 'watch' },
+              ).message,
+            ),
           ),
         ),
       ),
@@ -314,7 +325,7 @@ function registerWatchControl(server: McpServer, { client, work }: WatchTools): 
               changes: { links },
             });
           }
-        return toWire(WatchSchema, saved);
+        return toWire(WatchSchema, withoutPrint(saved));
       }),
   );
 

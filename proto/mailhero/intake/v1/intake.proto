@@ -1,0 +1,56 @@
+// Mail Hero's intake in numbers: the MailIntake Workers entrypoint, through a service binding, for the 邮件 suite's
+// overview (Mailsort). Counts and times only: no sender, subject, address or ID leaves it, and it changes nothing. It has
+// no HTTP route. A refused call throws an Error whose message is an ErrorCode's wire name.
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
+syntax = "proto3";
+
+package mailhero.intake.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "IntakeProto";
+option java_package = "science.ziyixi.mailhero.intake.v1";
+
+// What Mail Hero took in and passed on.
+service MailIntakeService {
+  // The mail received since a moment, by how far each has come. Test and canary mail is left out.
+  rpc CountIntake(CountIntakeRequest) returns (CountIntakeResponse);
+}
+
+// The moment to count from.
+message CountIntakeRequest {
+  // The first moment counted: the caller's local midnight, or up to 8 days ago.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The mail received since start_time.
+message CountIntakeResponse {
+  // Mail received.
+  int32 received_count = 1 [(google.api.field_behavior) = REQUIRED];
+  // Of those, the mail read into text.
+  int32 parsed_count = 2 [(google.api.field_behavior) = REQUIRED];
+  // Of those, the mail that could not be read; the original is kept.
+  int32 parse_failed_count = 3 [(google.api.field_behavior) = REQUIRED];
+  // Of the mail received, what has reached its consumer.
+  int32 delivered_count = 4 [(google.api.field_behavior) = REQUIRED];
+  // Of the mail received, what waits to be sent or sent again.
+  int32 delivery_waiting_count = 5 [(google.api.field_behavior) = REQUIRED];
+  // Of the mail received, what was given up after every retry.
+  int32 delivery_failed_count = 6 [(google.api.field_behavior) = REQUIRED];
+  // When the newest mail came, whatever start_time says; absent before the first.
+  google.protobuf.Timestamp last_receive_time = 7 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Why CountIntake refused a call: the thrown Error's message is the value's wire name (`invalid_input`).
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // start_time is missing, in the future or more than 8 days ago. A retry fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // The storage did not answer. Ask again later.
+  ERROR_CODE_UNAVAILABLE = 2;
+}

@@ -515,7 +515,9 @@ never enter that file: `.github/scripts/private_catalog.py` adds each entry's `d
 order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
 the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps` entrypoint), and every owner page's
 Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)),
-so every app's switcher lists the same apps. Home's binding to each `ops_v1` entry's Ops
+so every app's switcher lists the same apps. The same script adds the catalogue's `callers`: the app behind each private
+caller of the Model Router (`props.app` of its `model-router` binding), which `ShellApps` names to the Router's Worker
+for its own page. Home's binding to each `ops_v1` entry's Ops
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). The plain
 Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),
 all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-deploys` and `controlled-outputs`,

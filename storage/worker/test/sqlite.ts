@@ -2,11 +2,13 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Dropbox } from '../src/dropbox.ts';
 import type { Env } from '../src/env.ts';
 import type { OwnerContext, OwnerDropbox } from '../src/owner.ts';
+import { FIXED_NAMESPACES } from '../src/fixed-clients.ts';
 import { Quota } from '../src/quota.ts';
 import { beginScan } from '../src/scan.ts';
 import { Store, type ClientRow, type Connection } from '../src/store.ts';
+import { WriteDays } from '../src/write-days.ts';
 
-export const TEST_ENV: Omit<Env, 'STORAGE'> = {
+export const TEST_ENV: Omit<Env, 'STORAGE' | 'ASSETS'> = {
   PUBLIC_HOST: 'storage.example.test',
   ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
   ACCESS_AUDIENCE: 'a'.repeat(64),
@@ -40,9 +42,11 @@ export function sqliteStore(database = new DatabaseSync(':memory:')): {
 export function ownerParts(
   store: Store,
   quota = new Quota(sqliteSql(store), store),
-): Pick<OwnerContext, 'quota' | 'cleanup' | 'beginScan' | 'backup' | 'restoreBackup'> {
+): Pick<OwnerContext, 'quota' | 'writes' | 'copies' | 'cleanup' | 'beginScan' | 'backup' | 'restoreBackup'> {
   return {
     quota,
+    writes: new WriteDays(sqliteSql(store), store, FIXED_NAMESPACES),
+    copies: () => [],
     cleanup: { batches: () => [] },
     beginScan: () =>
       Promise.resolve(
@@ -62,7 +66,7 @@ export function unreachedDropbox(): OwnerDropbox {
 }
 
 /** The SQL a store of sqliteStore runs on (Store keeps it private). */
-function sqliteSql(store: Store): SqlStorage {
+export function sqliteSql(store: Store): SqlStorage {
   return (store as unknown as { readonly sql: SqlStorage }).sql;
 }
 

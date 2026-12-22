@@ -61,6 +61,20 @@ const KINDS: readonly Kind[] = [
     }),
   },
   {
+    id: 'columns-cursor',
+    name: '上下两个方向，加游标',
+    use: '开始的往上，结束的往下，共用一条零线。拖动竖线（或用左右键）一格一格走，每到一格就告诉页面。',
+    drawing: columns({
+      label: '每年开始和结束的',
+      at: Array.from({ length: 16 }, (_, index) => String(2011 + index)),
+      series: [
+        { name: '开始', values: [1, 0, 2, 1, 3, 2, 4, 3, 5, 6, 4, 7, 5, 8, 9, 6] },
+        { name: '结束', values: [0, 0, 0, 1, 0, 1, 1, 0, 2, 1, 3, 1, 2, 1, 3, 2], colour: 7, down: true },
+      ],
+      cursor: { at: 12, label: '看哪一年', onMove: () => undefined },
+    }),
+  },
+  {
     id: 'timeline',
     name: '时间轴 timeline',
     use: '上面是连续的数值，下面是谁在什么时候跑，共用一条时间轴。可以放大：点左下角的按钮、双指张开，或按住 ⌘ / ctrl 滚动。',

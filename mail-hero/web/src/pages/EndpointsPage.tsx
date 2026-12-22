@@ -116,7 +116,7 @@ function fieldsOf(draft: EndpointDraft) {
   };
 }
 
-/** UpdateEndpoint with the form's fields, and the credential only when one was typed. */
+/** UpdateEndpoint with the form's fields, and the credential unless it is empty. */
 function updateRequest(endpoint: Endpoint, fields: ReturnType<typeof fieldsOf>, credential: string) {
   return {
     endpoint: { name: endpoint.name, etag: endpoint.etag, ...fields, credential },
@@ -222,10 +222,11 @@ export default function EndpointsPage() {
         () => api.createEndpoint({ endpoint: { ...fields, credential: draft.credential }, requestId }),
         '目标已创建。',
       );
-    // The form's fields, and the credential only when one was typed (a new origin or authentication type needs it).
+    // The form's fields, and the credential only while a new origin or authentication type asks for one: one typed
+    // before the old address was put back belongs to another service.
     else if (selected)
       void perform(
-        () => api.updateEndpoint(updateRequest(selected, fields, draft.credential)),
+        () => api.updateEndpoint(updateRequest(selected, fields, needsNewCredential ? draft.credential : '')),
         '目标已更新。新 URL 只影响之后的邮件。',
       );
   }

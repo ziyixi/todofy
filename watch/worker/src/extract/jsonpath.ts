@@ -3,7 +3,8 @@
  * `.name`, `['name']` (or `["name"]`), `[n]` (a non-negative index) or `[*]` / `.*` (every element or value). No
  * filters, slices, recursion or scripts: anything else is refused at save time (INVALID_SOURCE), never guessed.
  */
-import { ITEMS_MAX, JSON_PATH_STEPS_MAX, LINE_MAX } from '../limits.ts';
+import { ITEMS_MAX, JSON_PATH_STEPS_MAX, LINE_MAX, LINES_MAX } from '../limits.ts';
+import { longLines } from './long.ts';
 
 export type PathStep =
   | { readonly kind: 'name'; readonly name: string }
@@ -37,9 +38,13 @@ export function parsePath(path: string): PathStep[] | null {
   return steps;
 }
 
-/** The values at `steps` in `document`, in document order, at most ITEMS_MAX. */
-export function evaluatePath(document: unknown, steps: readonly PathStep[]): unknown[] {
+/** The values at `steps` in `document`, in document order, at most ITEMS_MAX (`truncated`: there are more). */
+export function evaluatePath(
+  document: unknown,
+  steps: readonly PathStep[],
+): { readonly values: unknown[]; readonly truncated: boolean } {
   let current: unknown[] = [document];
+  let truncated = false;
   for (const step of steps) {
     const next: unknown[] = [];
     for (const value of current) {
@@ -55,9 +60,10 @@ export function evaluatePath(document: unknown, steps: readonly PathStep[]): unk
       }
       if (next.length > ITEMS_MAX) break;
     }
+    truncated ||= next.length > ITEMS_MAX;
     current = next.slice(0, ITEMS_MAX);
   }
-  return current;
+  return { values: current, truncated };
 }
 
 /** Compact JSON with object keys sorted, so the same value always reads the same. */
@@ -73,20 +79,39 @@ export function canonicalJson(value: unknown): string {
   return value === undefined ? 'null' : JSON.stringify(value);
 }
 
-/** A value as one line: a string as itself, any other value as canonical JSON. */
-export function valueLine(value: unknown): string {
-  const text = typeof value === 'string' ? value : canonicalJson(value);
-  return text.length > LINE_MAX ? text.slice(0, LINE_MAX) : text;
+/** The members of a value too long for one line, as `path: value` lines (a list's elements share the path `name[]`). */
+function memberLines(value: unknown, path: string, lines: string[]): void {
+  if (lines.length > LINES_MAX) return;
+  const whole = typeof value === 'string' ? value : canonicalJson(value);
+  const line = path === '' ? whole : `${path}: ${whole}`;
+  if (line.length <= LINE_MAX) lines.push(line);
+  else if (Array.isArray(value)) for (const element of value) memberLines(element, `${path}[]`, lines);
+  else if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>;
+    for (const name of Object.keys(record).sort())
+      memberLines(record[name], path === '' ? name : `${path}.${name}`, lines);
+  } else for (const part of longLines(whole)) lines.push(path === '' ? part : `${path}: ${part}`);
 }
 
-/** A value's item key: an object's `id`, `url`, `key` or `slug` when it has one, else its line. */
-export function valueKey(value: unknown): string {
+/** A value as lines: a string as itself, any other value as canonical JSON; by its members when that is too long. */
+export function valueLines(value: unknown): string[] {
+  const lines: string[] = [];
+  memberLines(value, '', lines);
+  return lines;
+}
+
+/**
+ * A value's item key: an object's `id`, `url`, `key` or `slug` when it has one, else its text. A string without a space
+ * (an id, a link) names itself too.
+ */
+export function valueKey(value: unknown): { readonly key: string; readonly named: boolean } {
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
     for (const name of ['id', 'url', 'key', 'slug']) {
       const key = record[name];
-      if (typeof key === 'string' || typeof key === 'number') return `${name}:${String(key)}`.slice(0, LINE_MAX);
+      if (typeof key === 'string' || typeof key === 'number')
+        return { key: `${name}:${String(key)}`.slice(0, LINE_MAX), named: true };
     }
   }
-  return valueLine(value);
+  return { key: valueLines(value).join(' '), named: typeof value === 'string' && !/\s/.test(value) };
 }

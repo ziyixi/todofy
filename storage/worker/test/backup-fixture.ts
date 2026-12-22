@@ -1,6 +1,6 @@
 /**
  * Node stand-ins for the backup's storage and bucket (src/backup.ts, src/restore.ts), copied from Home's: StorageState's
- * SQL on node:sqlite (its tables made by the real Store, Quota, op ledger and cleanup) with a KV map and savepoint
+ * SQL on node:sqlite (its tables made by the real Store, Quota, daily writes, op ledger and cleanup) with a KV map and savepoint
  * transactions, and an R2 bucket in memory that can fail chosen calls. Synthetic rows and credentials only.
  */
 import { createHash } from 'node:crypto';
@@ -16,9 +16,11 @@ import {
   type BackupStorage,
 } from '../src/backup.ts';
 import { Cleanup } from '../src/cleanup.ts';
+import { FIXED_NAMESPACES } from '../src/fixed-clients.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import { Quota } from '../src/quota.ts';
 import { Store } from '../src/store.ts';
+import { WriteDays } from '../src/write-days.ts';
 
 export interface StateStore {
   readonly database: DatabaseSync;
@@ -26,6 +28,7 @@ export interface StateStore {
   readonly kv: Map<string, unknown>;
   readonly store: Store;
   readonly quota: Quota;
+  readonly writes: WriteDays;
 }
 
 /** Blobs as ArrayBuffer, as SqlStorage gives them. */
@@ -107,10 +110,11 @@ export function stateStore(): StateStore {
   };
   const store = new Store(sql);
   const quota = new Quota(sql, store);
+  const writes = new WriteDays(sql, store, FIXED_NAMESPACES);
   new OpRunStore(storage, {});
   new Cleanup(storage);
   store.set('cursor_key', createHash('sha256').update(String(stores.length)).digest('hex'));
-  const created = { database, storage, kv, store, quota };
+  const created = { database, storage, kv, store, quota, writes };
   stores.push(created);
   return created;
 }

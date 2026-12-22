@@ -369,6 +369,7 @@ class AppIsolation(unittest.TestCase):
             "dashboard/deploy/bundle-size.mjs",
             "watch/worker/test/runtime/cpu.test.ts",
             "watch/deploy/bundle-size.mjs",
+            "storage/web/scripts/finish-dist.mjs",
             "watch/web/scripts/finish-dist.mjs",
         ):
             self.assertTrue(importers.get(name), name)

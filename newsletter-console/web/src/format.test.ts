@@ -9,6 +9,7 @@ import {
   deliveryState,
   dependency,
   dependencyState,
+  directionName,
   disposition,
   drainState,
   dropReason,
@@ -39,10 +40,11 @@ import {
   sectionKind,
   SHAPES,
   short,
+  shortDate,
   sourceCode,
   sourceKind,
   stopReason,
-  stripDay,
+  storyResult,
   time,
   trigger,
   UNKNOWN_CATEGORIES,
@@ -251,14 +253,27 @@ describe('the vocabulary', () => {
   });
 });
 
+describe('directions and stories', () => {
+  it('names each direction, and one it does not know by its ID without the number', () => {
+    expect(directionName('07-search-ads-recs')).toBe('搜广推');
+    expect(directionName('09-new-field')).toBe('new-field');
+    expect(directionName(undefined)).toBe('未命名方向');
+  });
+
+  it('says what the review made of a story', () => {
+    expect(storyResult('repaired')).toBe('已修订');
+    expect(storyResult('brand_new')).toBe('brand_new');
+    expect(storyResult(undefined)).toBe('没有结果');
+  });
+});
+
 describe('dates and numbers', () => {
   it('reads an issue date as the service calendar day, never shifted', () => {
     expect(issueDate('2026-10-28')).toBe('10月28日');
     expect(issueDate('2026-10-28', true)).toBe('10月28日 周三');
     expect(issueDate(undefined)).toBe('日期未记录');
-    expect(stripDay('2026-10-29')).toEqual({ day: '29', weekday: '四' });
-    expect(stripDay(undefined)).toEqual({ day: '?', weekday: '' });
-    expect(stripDay('garbage')).toEqual({ day: '?', weekday: '' });
+    expect(shortDate('2026-10-09')).toBe('10/9');
+    expect(shortDate(undefined)).toBe('');
     expect(month('2026-10')).toBe('2026年10月');
     expect(month('garbage')).toBe('garbage');
     expect(month(undefined)).toBe('');

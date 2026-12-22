@@ -84,6 +84,73 @@ describe('columns', () => {
     const gaps = feet.slice(1).map((at, index) => at - (feet[index] ?? 0));
     expect(Math.min(...gaps)).toBeGreaterThan(textWidth('10/69', 11) + 5);
   });
+
+  it('hangs what ended under the zero line, counted without a sign and never summed with what began', () => {
+    const series = [
+      { name: '开始', values: [3, 0, null] },
+      { name: '结束', values: [0, 2, null], down: true },
+    ];
+    const { host } = paint(columns({ label: '每年', at, series }));
+    expect(names(host)).toEqual(['12/9，开始 3，结束 0', '12/10，开始 0，结束 2', '12/11，没有记录']);
+    const ticks = [...host.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent);
+    expect(ticks.every((tick) => !tick?.includes('-'))).toBe(true);
+    const zero = Number(host.querySelector('.pc-chart-gap')?.getAttribute('y1')) + 1;
+    const ends = [...host.querySelectorAll('path')].map((bar) =>
+      /,([\d.]+)V([\d.]+)/
+        .exec(bar.getAttribute('d') ?? '')
+        ?.slice(1)
+        .map(Number),
+    );
+    expect(ends.map((end) => end?.[0])).toEqual([zero, zero]);
+    expect(ends[0]?.[1]).toBeLessThan(zero);
+    expect(ends[1]?.[1]).toBeGreaterThan(zero);
+  });
+});
+
+describe('a cursor over columns', () => {
+  const at = ['2019', '2020', '2021'];
+  const series = [{ name: '条', values: [1, 2, 3] }];
+  const dragged = (onMove: (index: number) => void, start = 2) =>
+    columns({ label: '每年', at, series, cursor: { at: start, label: '看哪一年', onMove } });
+  const place = (host: Element) => host.querySelector('.pc-chart-cursor')?.getAttribute('transform');
+
+  it('is one slider the arrow keys move, telling the page every column once', () => {
+    const onMove = vi.fn();
+    const { host } = paint(dragged(onMove));
+    const slider = host.querySelector('[role="slider"]');
+    expect(slider?.getAttribute('aria-label')).toBe('看哪一年');
+    expect(host.querySelectorAll('[tabindex]')).toHaveLength(1);
+    press(slider, 'ArrowLeft');
+    press(slider, 'ArrowLeft');
+    press(slider, 'ArrowLeft');
+    expect(onMove.mock.calls).toEqual([[1], [0]]);
+    expect(slider?.getAttribute('aria-valuetext')).toBe('2019，1');
+  });
+
+  it('follows the pointer until it is let go, through a repaint in between', () => {
+    const onMove = vi.fn();
+    const { host, view } = paint(dragged(onMove));
+    const hit = host.querySelector('[role="slider"]');
+    const send = (target: EventTarget | null, type: string, clientX: number) =>
+      target?.dispatchEvent(new MouseEvent(type, { clientX, buttons: 1, bubbles: true }));
+    send(hit, 'pointerdown', 700);
+    send(window, 'pointermove', 380);
+    view.update(dragged(onMove));
+    send(window, 'pointermove', 40);
+    send(window, 'pointerup', 40);
+    send(window, 'pointermove', 700);
+    expect(onMove.mock.calls).toEqual([[1], [0]]);
+  });
+
+  it('keeps its place when the chart is painted again, and goes where the page puts it', () => {
+    const { host, view } = paint(dragged(() => undefined));
+    press(host.querySelector('[role="slider"]'), 'ArrowLeft');
+    const moved = place(host);
+    view.update(dragged(() => undefined));
+    expect(place(host)).toBe(moved);
+    view.update(dragged(() => undefined, 0));
+    expect(place(host)).not.toBe(moved);
+  });
 });
 
 describe('the keyboard', () => {

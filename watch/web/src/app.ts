@@ -7,9 +7,11 @@
  *   /watches/<id>     one watch: its health, settings and changes
  *   /status           运行, the health view: the scheduler, the browser ledger and every watch that is not well (the
  *                     Worker's own /health is its liveness probe)
- *   /new              adding a watch from a preview (`/new#u=<encoded url>` from the phone's share sheet or a bookmarklet)
+ *   /new              picking what to watch on a page (`/new#u=<encoded url>` from the phone's share sheet or a
+ *                     bookmarklet), or a watch's block again (`/new?watch=<id>`)
+ *   /new/whole        watching a whole page, a feed or a data interface, from a preview
  *
- * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
+ * Mobile first, plain DOM (no framework), and nothing but the page's own API.
  */
 import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { confirmDialog, type ConfirmOptions, el, emptyState, toastRegion } from '@ziyixi/ui-dom';
@@ -18,6 +20,7 @@ import { renderDetail } from './views/detail.ts';
 import { renderHealth } from './views/health.ts';
 import { renderInbox } from './views/inbox.ts';
 import { renderWatches } from './views/watches.ts';
+import { renderWhole } from './views/whole.ts';
 
 /** What the views need from the browser, replaceable in tests. */
 export interface Host {
@@ -46,6 +49,7 @@ const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/watches\/([a-z][a-z0-9-]{0,39})$/, renderDetail],
   [/^\/status$/, renderHealth],
   [/^\/new$/, renderAdd],
+  [/^\/new\/whole$/, renderWhole],
 ];
 
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
@@ -68,7 +72,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     const path = window.location.pathname;
     bar.paint();
     // 添加 is a link drawn as the kit's primary button.
-    const add = link('/new', '添加', path === '/new', 'pc-btn add');
+    const add = link('/new', '添加', path.startsWith('/new'), 'pc-btn add');
     add.dataset.kind = 'primary';
     bar.end.replaceChildren(add);
     const route = ROUTES.map(([pattern, view]) => [pattern.exec(path), view] as const).find(

@@ -7,6 +7,7 @@ import {
   ListRunsResponseSchema,
   NewsletterUiService,
   SummarizeModelUsageResponseSchema,
+  SummarizeRecentDaysResponseSchema,
 } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_pb';
 import { OverviewSchema } from '@ziyixi/proto/newsletter/ui/v1/overview_pb';
 import { RunSchema } from '@ziyixi/proto/newsletter/ui/v1/run_pb';
@@ -18,6 +19,7 @@ import type {
   ListModelCallsResponse,
   ListRunsResponse,
   SummarizeModelUsageResponse,
+  SummarizeRecentDaysResponse,
 } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_wire';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
@@ -38,6 +40,9 @@ export const read = {
   runs: async (monthValue: string): Promise<ListRunsResponse> =>
     toWire(ListRunsResponseSchema, await client.listRuns({ month: monthValue })),
   run: async (name: string): Promise<Run> => toWire(RunSchema, await client.getRun({ name })),
+  /** The run of each day of the overview's 14, with what the charts over days need. */
+  recentDays: async (): Promise<SummarizeRecentDaysResponse> =>
+    toWire(SummarizeRecentDaysResponseSchema, await client.summarizeRecentDays({})),
   modelCalls: async (parent: string): Promise<ListModelCallsResponse> =>
     toWire(ListModelCallsResponseSchema, await client.listModelCalls({ parent, pageSize: 200 })),
   modelUsage: async (dayCount: number): Promise<SummarizeModelUsageResponse> =>
@@ -57,11 +62,39 @@ export const read = {
 /** While a run is queued or running, every page that shows it reads it again this often, until it ends. */
 export const RUNNING_REFETCH_MS = 30_000;
 
-/** One run's read, the same wherever it is shown (the overview's flow and the run's page share it). */
+/** How often an open page reads what it shows again, with no run in progress. */
+export const REFETCH_MS = 120_000;
+
+const inProgress = (run: Run | undefined): boolean => run?.state === 'running' || run?.state === 'queued';
+
+/** The runs behind the first screen's charts and their windows. */
+export const recentDaysQuery = queryOptions({
+  queryKey: ['recentDays'],
+  queryFn: read.recentDays,
+  refetchInterval: (query) => (inProgress(query.state.data?.runs?.[0]) ? RUNNING_REFETCH_MS : REFETCH_MS),
+  refetchOnWindowFocus: true,
+});
+
+/** The sources and their recent outcomes, on 来源 and in the first screen's windows about them. */
+export const sourceCatalogQuery = queryOptions({ queryKey: ['sourceCatalog'], queryFn: () => read.sourceCatalog() });
+
+/** One run's read, on its own page. */
 export const runQuery = (name: string) =>
   queryOptions({
     queryKey: ['run', name],
     queryFn: () => read.run(name),
-    refetchInterval: (query) =>
-      query.state.data?.state === 'running' || query.state.data?.state === 'queued' ? RUNNING_REFETCH_MS : false,
+    refetchInterval: (query) => (inProgress(query.state.data) ? RUNNING_REFETCH_MS : false),
+  });
+
+/**
+ * A run's model calls: read again while it runs, and once more under a key of their own when it has ended, so the
+ * table never stops at what an earlier read found.
+ */
+export const callsQuery = (run: Run | undefined) =>
+  queryOptions({
+    queryKey: ['modelCalls', run?.name, inProgress(run)],
+    queryFn: () => read.modelCalls(run?.name ?? ''),
+    enabled: run !== undefined,
+    refetchInterval: inProgress(run) ? RUNNING_REFETCH_MS : false,
+    placeholderData: (earlier, query) => (query?.queryKey[1] === run?.name ? earlier : undefined),
   });

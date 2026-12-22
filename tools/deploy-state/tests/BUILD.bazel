@@ -15,7 +15,7 @@ unittest_test(
     deps = ["//tools/deploy-state:state"],
 )
 
-# test_state.py's fake API, and the seed the first record takes over.
+# On test_state.py's fake API.
 unittest_test(
     name = "test_history",
     srcs = [

@@ -102,23 +102,21 @@ function visitsCard(
   const more = el('div', { class: 'actions' });
   const add = (visits: readonly Visit[], next: string) => {
     list.append(...visits.map((visit) => visitRow(ctx, visit, now)));
-    fill(
-      more,
-      next === ''
-        ? null
-        : kitButton('更多', () => {
-            void api
-              .listVisits({ parent: page.name, orderBy: 'start_time desc', pageSize: VISITS_PAGE, pageToken: next })
-              .then(
-                (answer) => add(answer.visits, answer.nextPageToken),
-                (error: unknown) =>
-                  fill(
-                    more,
-                    errorLine(errorMessage(error), () => add([], next)),
-                  ),
-              );
-          }),
-    );
+    const button = kitButton('更多', () => {
+      // Once per answer: a second click would append the same visits again.
+      button.disabled = true;
+      void api
+        .listVisits({ parent: page.name, orderBy: 'start_time desc', pageSize: VISITS_PAGE, pageToken: next })
+        .then(
+          (answer) => add(answer.visits, answer.nextPageToken),
+          (error: unknown) =>
+            fill(
+              more,
+              errorLine(errorMessage(error), () => add([], next)),
+            ),
+        );
+    });
+    fill(more, next === '' ? null : button);
   };
   add(first, firstToken);
   return card('访问', `${String(page.visitCount)} 次`, list, more);
@@ -182,6 +180,6 @@ async function deletePage(ctx: ViewContext, page: Page): Promise<void> {
   await act(
     (requestId) => api.deletePage({ name: page.name, requestId }),
     '已删除这个页面的记录',
-    () => ctx.back(),
+    () => ctx.back(true),
   );
 }

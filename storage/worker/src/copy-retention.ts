@@ -38,6 +38,7 @@ import { readBounded, MANIFEST, MAX_MANIFEST_BYTES as MAX_BACKUP_MANIFEST_BYTES 
 import type { Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { objectMetadata } from './objects.ts';
+import type { ListedCopy } from './write-days.ts';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -126,6 +127,22 @@ export function folders(backups: readonly ListedFile[]): Map<string, ListedFile[
     byFolder.set(prefix, [...(byFolder.get(prefix) ?? []), file]);
   }
   return byFolder;
+}
+
+/** Each complete backup's UTC day, files and bytes, as write-days.ts keeps them. */
+export function listedCopies(byFolder: ReadonlyMap<string, readonly ListedFile[]>): ListedCopy[] {
+  return [...byFolder].flatMap(([prefix, files]) => {
+    if (!files.some((file) => file.key === prefix + MANIFEST)) return [];
+    const times = files.map((file) => file.modified_at).filter(Number.isFinite);
+    return [
+      {
+        day: new Date(folderTime(prefix)).toISOString().slice(0, 10),
+        objects: files.length,
+        bytes: files.reduce((sum, file) => sum + file.size_bytes, 0),
+        time: Math.max(0, ...times),
+      },
+    ];
+  });
 }
 
 /** The kept backups: the newest `keep` complete ones and the drill-proven one, newest first; or why none is retired. */
@@ -311,6 +328,8 @@ export interface RetentionDeps {
   readonly write: (namespace: string, key: string, body: Uint8Array) => Promise<void>;
   /** Starts the manifest cleanup of the manifest with this id, switching the namespace's cleanup on. */
   readonly start: (namespace: string, id: string, now: number) => void;
+  /** Told every backup folder a plan listed, by prefix: the days the copies arrived (write-days.ts). */
+  readonly listed?: (namespace: string, folders: ReadonlyMap<string, readonly ListedFile[]>) => void;
   /** Another layout's planner for `namespace` (code-retention.ts for the code backup's); absent, the folders' one. */
   readonly planner?: (namespace: string) => Planner | undefined;
 }
@@ -454,6 +473,7 @@ async function planNamespace(deps: RetentionDeps, namespace: string, app: string
   const evidence = await listFiles(deps.dropbox, namespace, 'evidence');
   const proven = deps.proven(app);
   const byFolder = folders(backups);
+  deps.listed?.(namespace, byFolder);
   const { kept, hold } = keptBackups(byFolder, proven, KEEP);
   // Every complete backup that stays must keep the evidence its manifest names, not only the kept ones.
   const stays = staying(byFolder, retiring(byFolder, kept, proven, now));

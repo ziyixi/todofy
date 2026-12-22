@@ -77,6 +77,19 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "mail-hero", namespace = "mail-hero-copies" }
 
+# The inbox's notes (cloudflare/src/native/api-notes.ts): the tier Mailsort gave a letter, and Todofy's sentence about it.
+# Both read-only: MailTiers has one method that changes nothing, and Todofy's Mail entry refuses writes with these props.
+[[services]]
+binding = "TIERS"
+service = "mailsort"
+entrypoint = "MailTiers"
+
+[[services]]
+binding = "MAIL"
+service = "todofy"
+entrypoint = "Mail"
+props = { access = "read" }
+
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
 # into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
 [[services]]

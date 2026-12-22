@@ -53,6 +53,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "activity.test.ts",
         "archive.test.ts",
         "denylist.test.ts",
         "dropbox.test.ts",
@@ -139,6 +140,7 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [
+        ":activity.test.ts",
         ":archive.test.ts",
         ":denylist.test.ts",
         ":dropbox.test.ts",

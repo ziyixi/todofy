@@ -146,7 +146,7 @@ def ui_check(name = "ui_check", config = "ui_check.json", bundle = ":bundle", ta
 
     Runs tools/ui-check/ui.spec.mjs in the declared Chromium over the pages `config` names, serving `bundle` (the
     web_package's Vite output directory) and the config's synthetic API answers: axe, sideways scroll, page and console
-    errors and unanswered requests, at 1440 px, 390 px and 390 px dark. ui.spec.mjs documents the config's fields.
+    errors and unanswered requests, at 1440 px and 390 px. ui.spec.mjs documents the config's fields.
 
     Args:
       name: the test's name.

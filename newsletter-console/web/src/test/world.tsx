@@ -14,6 +14,7 @@ const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', 'contracts', 
 export const BLOCKED_RUN = 'runs/00000000-0000-4000-8000-000000002800';
 /** The 10-27 daily edition, the one fixtures/edition.json answers in full. */
 export const EDITION = 'editions/00000000-0000-4000-8000-000000000027';
+export const RECENT_DAYS = '/api/v1/runs:summarizeRecentDays';
 export const USAGE = '/api/v1/runs:summarizeModelUsage';
 export const READY_RUN = 'runs/00000000-0000-4000-8000-000000002700';
 export const LATEST_RUN = 'runs/00000000-0000-4000-8000-000000002900';
@@ -52,6 +53,7 @@ export function world(overrides: Record<string, Answer> = {}): Record<string, An
   return {
     '/api/v1/overview': fixture('overview'),
     '/api/v1/runs': fixture('runs'),
+    [RECENT_DAYS]: fixture('recent-days'),
     [`/api/v1/${BLOCKED_RUN}`]: fixture('run-blocked-selection-timeout'),
     [`/api/v1/${READY_RUN}`]: fixture('run-ready'),
     [`/api/v1/${LATEST_RUN}`]: fixture('run-ready'),

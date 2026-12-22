@@ -6,7 +6,7 @@
  * binding in workerd. Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
@@ -32,6 +32,7 @@ import {
 } from '../src/op-runs.ts';
 import { WATCH_CAPABILITIES } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
+import { sqlStorage } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -45,18 +46,7 @@ const path = (relative: string): string => decodeURIComponent(new URL(relative, 
 /** A migrated Store on real SQLite, and a transaction over the same database (a savepoint). */
 function database(): { store: Store; transact: <T>(fn: () => T) => T } {
   const db = new DatabaseSync(':memory:');
-  const sql = {
-    exec(query: string, ...params: SQLInputValue[]) {
-      const statement = db.prepare(query);
-      if (statement.columns().length > 0) {
-        const rows = statement.all(...params).map((row) => ({ ...row }));
-        return { toArray: () => rows, rowsRead: rows.length, rowsWritten: 0 };
-      }
-      const { changes } = statement.run(...params);
-      return { toArray: () => [], rowsRead: 0, rowsWritten: Number(changes) };
-    },
-  } as unknown as SqlStorage;
-  const store = new Store(sql);
+  const store = new Store(sqlStorage(db));
   store.migrate();
   let savepoint = 0;
   const transact = <T>(fn: () => T): T => {

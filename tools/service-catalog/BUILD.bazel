@@ -62,6 +62,17 @@ py_library(
     imports = ["."],
 )
 
+# The private apps' callers of the Model Router, by app, for the same catalogue.
+py_library(
+    name = "model_callers",
+    srcs = ["model_callers.py"],
+    imports = ["."],
+    deps = [
+        ":catalog",
+        ":completeness",
+    ],
+)
+
 py_binary(
     name = "completeness_cli",
     srcs = ["completeness.py"],

@@ -101,8 +101,13 @@ class PrivateCatalogue(unittest.TestCase):
         catalogue = {
             "registry": {
                 "entries": [
-                    {"id": "synthetic", "status": {"type": "link_only"}},
-                    {"id": "synthetic-ops", "status": {**status, "body": "ops_v1"}},
+                    {
+                        "id": "synthetic",
+                        "group": "apps",
+                        "url": "https://synthetic.example/",
+                        "status": {"type": "link_only"},
+                    },
+                    {"id": "synthetic-ops", "group": "services", "status": {**status, "body": "ops_v1"}},
                 ]
             },
             "desired": {},
@@ -115,11 +120,15 @@ class PrivateCatalogue(unittest.TestCase):
         manifest = (
             'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "synthetic-snapshot"\n[platform.restore_drill]\nby = "self"\n'
+            '[platform.switcher]\ngroup = "research"\norder = 1\n'
         )
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, script)
             (root / "private/synthetic").mkdir()
             (root / "private/synthetic/app.toml").write_text(manifest)
+            (root / "private/synthetic/wrangler.toml").write_text(
+                '[[services]]\nservice = "model-router"\nprops = { app = "synthetic-caller" }\n'
+            )
             output = Path(directory) / "catalogue.json"
             stdout, stderr = io.StringIO(), io.StringIO()
             with self.pinned(root), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -146,6 +155,10 @@ class PrivateCatalogue(unittest.TestCase):
                     {"entry": "synthetic", "root": "private/synthetic"},
                     {"entry": "synthetic-ops", "root": "private/synthetic"},
                 ],
+            )
+            # The Model Router's page may name its private caller by the app's own page.
+            self.assertEqual(
+                json.loads(output.read_text())["callers"], [{"caller": "synthetic-caller", "entry": "synthetic"}]
             )
             # Without the private ops policy no directory is split (tools/service-catalog/fix_splits.py), so Home
             # approves nothing in one a guarded path touches.

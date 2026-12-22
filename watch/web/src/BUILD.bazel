@@ -6,22 +6,26 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 package(default_visibility = ["//watch:__subpackages__"])
 
 COMMON_TEST_DATA = [
+    "//watch/web:node_modules/@ziyixi/ui-charts",
     "//watch/web:node_modules/@ziyixi/ui-kit",
     "//watch/web:package_json",
     "//watch/web/src/test:source_fakeServer_ts",
     "//watch/web/src/test:source_setup_ts",
     "//watch/web:test_config",
+    "//watch/web:ui_charts_links",
     "//watch/web:node_modules/jsdom",
     "//watch/web:node_modules/vite",
 ]
 
 COMMON_TEST_DEPS = [
     "//watch/web:node_modules/vitest",
+    ":src__activity",
     ":src__api",
     ":src__app",
     "//watch/web:node_modules/@ziyixi/ui-dom",
     ":src__evidence",
     ":src__format",
+    ":src__picker",
     ":src__settings",
     "//proto/ts:field-mask",
     "//proto/ts:http-transcoder",
@@ -52,6 +56,8 @@ copied_source_files(
 copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
+        "activity.test.ts",
+        "activity.ts",
         "api.test.ts",
         "api.ts",
         "app.test.ts",
@@ -61,14 +67,28 @@ copied_source_files(
         "format.test.ts",
         "format.ts",
         "main.ts",
+        "overview.test.ts",
         "owner-flows.test.ts",
+        "picker.test.ts",
+        "picker/conditions.ts",
+        "picker/crop.ts",
+        "picker/fields.ts",
+        "picker/geometry.ts",
+        "picker/glass.ts",
+        "picker/panel.ts",
+        "picker/picks.ts",
         "settings.ts",
         "views/add.ts",
+        "views/block.ts",
         "views/changes.ts",
         "views/detail.ts",
         "views/health.ts",
         "views/inbox.ts",
+        "views/overview.ts",
         "views/watches.ts",
+        "views/whole.ts",
+        "views/windows.ts",
+        "watch-page.test.ts",
     ] + ["//watch/web/src/test:typecheck_project_srcs"],
 )
 
@@ -112,6 +132,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__activity",
+    srcs = [":activity.ts"],
+    deps = [
+        ":src__format",
+        "//proto/ts:protobuf-wkt",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__settings",
     srcs = [":settings.ts"],
     deps = [
@@ -134,23 +164,50 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__picker",
+    srcs = [
+        ":picker/conditions.ts",
+        ":picker/crop.ts",
+        ":picker/fields.ts",
+        ":picker/geometry.ts",
+        ":picker/glass.ts",
+        ":picker/panel.ts",
+        ":picker/picks.ts",
+    ],
+    deps = [
+        "//watch/web:node_modules/@ziyixi/ui-charts",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
+        "//proto/ts:protobuf",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__app",
     srcs = [
         ":app.ts",
         ":views/add.ts",
+        ":views/block.ts",
         ":views/changes.ts",
         ":views/detail.ts",
         ":views/health.ts",
         ":views/inbox.ts",
+        ":views/overview.ts",
         ":views/watches.ts",
+        ":views/whole.ts",
+        ":views/windows.ts",
     ],
     deps = [
+        ":src__activity",
         ":src__api",
+        "//watch/web:node_modules/@ziyixi/ui-charts",
         "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
+        ":src__picker",
         ":src__settings",
         "//proto/ts:filter",
+        "//proto/ts:protobuf",
         "//proto/watch/ui/v1:ts",
         "//watch/web:node_modules/@ziyixi/ui-shell",
     ],
@@ -160,11 +217,13 @@ js_library(
     name = "src__main",
     srcs = [
         ":main.ts",
+        ":picker/picker.css",
         ":styles.css",
     ],
     types = [":main.ts"],
     deps = [
         ":src__app",
+        "//watch/web:node_modules/@ziyixi/ui-charts",
         "//watch/web:node_modules/@ziyixi/ui-kit",
         "//watch/web:node_modules/@ziyixi/ui-shell",
         "//watch/web:node_modules/@ziyixi/ui-tokens",
@@ -174,14 +233,27 @@ js_library(
 js_library(
     name = "lib",
     deps = [
+        ":src__activity",
         ":src__api",
         ":src__app",
         "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
         ":src__main",
+        ":src__picker",
         ":src__settings",
     ],
+)
+
+proto_vitest_test(
+    name = "src__activity_test",
+    config = "//watch/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "watch/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":activity.test.ts"],
+    deps = COMMON_TEST_DEPS,
 )
 
 proto_vitest_test(
@@ -239,6 +311,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__overview_test",
+    config = "//watch/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "watch/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":overview.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
     name = "src__owner-flows_test",
     config = "//watch/web:test_config",
     data = COMMON_TEST_DATA,
@@ -246,6 +329,28 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":owner-flows.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__picker_test",
+    config = "//watch/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "watch/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":picker.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__watch-page_test",
+    config = "//watch/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "watch/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":watch-page.test.ts"],
     deps = COMMON_TEST_DEPS,
 )
 
@@ -258,11 +363,15 @@ source_audit_files(
 test_suite(
     name = "check",
     tests = [
+        ":src__activity_test",
         ":src__api_test",
         ":src__app_test",
         ":src__evidence_test",
         ":src__format_test",
+        ":src__overview_test",
         ":src__owner-flows_test",
+        ":src__picker_test",
+        ":src__watch-page_test",
         "//watch/web/src/test:check",
     ],
 )
@@ -271,11 +380,15 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":src__activity_test",
         ":src__api_test",
         ":src__app_test",
         ":src__evidence_test",
         ":src__format_test",
+        ":src__overview_test",
         ":src__owner-flows_test",
+        ":src__picker_test",
+        ":src__watch-page_test",
         "//watch/web/src/test:unit_tests",
     ],
 )

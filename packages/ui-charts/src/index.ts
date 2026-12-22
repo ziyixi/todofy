@@ -6,6 +6,7 @@
 export { clock, count, footLabel, LABEL_ROW, moment, monthDay, PLOT_TOP, valueLines, type ValueAxis } from './axis.ts';
 export { mountChart, type ChartView, type Drawing, type Frame } from './chart.ts';
 export { columns, type ColumnSeries, type ColumnsOptions } from './columns.ts';
+export type { Cursor } from './cursor.ts';
 export { flow, type FlowLink, type FlowOptions, type FlowStop } from './flow.ts';
 export {
   heat,

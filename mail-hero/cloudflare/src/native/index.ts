@@ -9,6 +9,7 @@ import { AccessRefused, authenticate, HttpError, json, privateResponse } from '.
 
 export { MailCoordinator } from './coordinator';
 export { Ops } from './ops';
+export { MailIntake } from './mail-intake-entry';
 
 export async function fetchHandler(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;

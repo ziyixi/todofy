@@ -337,6 +337,8 @@ export interface OverviewDict {
     readonly calls: number;
     readonly models: readonly string[];
     readonly email_models: readonly string[];
+    readonly summary_token_limit: number;
+    readonly held_summaries: number;
   };
   readonly backup: {
     readonly status: string;
@@ -387,6 +389,8 @@ export function serviceStatus(overview: OverviewDict): ServiceStatus {
       callCount: gemini.calls,
       models: [...gemini.models],
       emailModels: [...gemini.email_models],
+      summaryTokenLimit: int32(gemini.summary_token_limit),
+      heldSummaryCount: gemini.held_summaries,
     }),
     backup: create(BackupStatusSchema, {
       state: BACKUP_STATE_ENUM.value(backup.status) ?? BackupStatus_State.UNSPECIFIED,

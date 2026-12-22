@@ -20,6 +20,7 @@ worker_package(
         "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
         "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
         "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
+        "//contracts:newsletter-ui-v1/fixtures/recent-days.json_data",
         "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
         "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
         "//contracts:newsletter-ui-v1/fixtures/runs.json_data",

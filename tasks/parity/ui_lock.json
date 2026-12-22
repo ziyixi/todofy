@@ -19,9 +19,9 @@
 
   "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "shell": {"web": "23b42813d96c5061", "mac": "48e70d81c47f3795"},
+  "shell": {"web": "c913edc183972a18", "mac": "48e70d81c47f3795", "one_sided": "web: The web's dark colours are gone; the Mac app's went in its own change (owner 2026-12-22)"},
 
-  "task.details": {"web": "49871944439a9bd4", "mac": "f33c82acc1fa4a05"},
+  "task.details": {"web": "cc354319f5c5d50f", "mac": "f33c82acc1fa4a05", "one_sided": "web: Only a comment changed on the web; both clients are light only (owner 2026-12-22)"},
 
   "task.menu": {"web": "bb13de46432bd32a", "mac": "b69ab16011a4b3bb"}
 }

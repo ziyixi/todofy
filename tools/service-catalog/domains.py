@@ -60,6 +60,8 @@ INTERFACES = {
     "Inference": "modelrouter.inference.v1.ModelService",
     "LedgerFeed": "money.feed.v1.LedgerFeedService",
     "Mail": "todofy.mail.v1.MailService",
+    "MailIntake": "mailhero.intake.v1.MailIntakeService",
+    "MailTiers": "mailsort.tiers.v1.MailTiersService",
     "NotesApi": "notes.v1.NotesService",
     "Ops": "ops.v1.OpsService",
     "OpsAgentApi": "dashboard.ops.v1.OpsAgentService",

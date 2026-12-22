@@ -1,7 +1,7 @@
 # UI shell
 
 The parts of the Personal Cloud frame every owner UI shares: the plain-TS apps mount them, the React apps draw them
-(`@ziyixi/ui-shell/react`), a Worker writes them as HTML (`@ziyixi/ui-shell/markup`), all from the same data. Draws only with [`@ziyixi/ui-tokens`](../ui-tokens/README.md).
+(`@ziyixi/ui-shell/react`), all from the same data. Draws only with [`@ziyixi/ui-tokens`](../ui-tokens/README.md).
 
 ```tsx
 import '@ziyixi/ui-tokens/tokens.css'
@@ -21,18 +21,14 @@ import { hashRoute } from '@ziyixi/ui-shell'
   each tab and, for a tab of several pages, the pages; `suiteNav(app, route, location)` marks where an address belongs
   and gives the browser tab's title (`页 · 页签 · 套件`). Each app's tests check that it serves every page listed on it.
 - **The suite's bar** (`SuiteBar` in React; `mountSuiteBar({ app, route, go })` for a plain DOM app, whose `paint()`
-  moves the marks after a route change; `suiteBarHtml` in a Worker's page): the switcher, the tabs, the page's own
-  status and actions at the right end, and the current tab's pages in a slim row under the bar. The marks move without
-  redrawing the links, so a tab chosen by keyboard keeps the focus. On a phone the tabs are a bar at the bottom.
+  moves the marks after a route change): the switcher, the tabs, the page's own status and actions at the right end, and
+  the current tab's pages in a slim row under the bar. The marks move without redrawing the links, so a tab chosen by
+  keyboard keeps the focus. On a phone the tabs are a bar at the bottom.
 - **App switcher** (`mountAppSwitcher`, `AppSwitcher` in React; an app outside the suites mounts it in its own bar):
   the name of the current suite, or of the app itself, as a button. It opens one row for each suite and each app outside
   them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's
   name only spoken, with the current one marked; Enter, Space or the arrows open it, the arrows and
   Home/End move, Escape and Tab out close it. The component site is opened from 个人控制台 and has no row.
-- **Server-written switcher** (`switcherHtml`, also `@ziyixi/ui-shell/markup`, which needs no DOM): the same switcher
-  as HTML inside a `<details>` element, for a page a Worker writes without a framework (Storage's bar, which passes the
-  private rows as `extra`). It opens and closes without a script; the page's script adds Escape and an outside press. Links are built from the request's
-  host. A test keeps its names, links and order equal to `mountAppSwitcher`'s.
 - **App list** (`src/apps.ts`): one name per app (the name Home uses), its group, icon and hue
   (equal to its app.toml `domain` and its entry's `icon` and `accent`) and its subdomain and owner path. A page builds the link from
   its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
@@ -43,12 +39,13 @@ import { hashRoute } from '@ziyixi/ui-shell'
   bundle. Home makes their rows from the private catalogue (its `ShellApps` entrypoint); every owner page's Worker
   binds it as `SHELL` and writes the answer into the page it serves, one `<meta name="pc-shell-apps">` before
   `</head>` (`withShellApps(response, env.SHELL)`, or `shellAssets(env.ASSETS, env.SHELL)` for a front door that takes
-  an assets binding, or `privateShellApps(env.SHELL)` as `switcherHtml`'s `extra`). The page checks every field
+  an assets binding). The page checks every field
   (`shellAppRows`: known group, icon and hue, a subdomain and a path, no public id or name, all or nothing), keeps the
   last list it saw for a load without one, and `mountAppSwitcher` merges it with the public list. A private app's own
   page passes its generated rows as `extra`. The Worker keeps Home's answer five minutes per isolate and serves the
   page unchanged when Home is slow or fails. `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker
-  does not bind or write the rows, or when Home allows an icon or accent the switcher cannot draw.
+  does not bind or write the rows, or when Home allows an icon or accent the switcher cannot draw. A Worker whose page
+  needs another of Home's answers keeps it and writes it the same way (`keptAnswer`, `withPageMeta`).
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
   `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
   `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.

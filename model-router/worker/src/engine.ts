@@ -32,7 +32,8 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, millis, pendingPrivateCost, timestamp } from './store.ts';
-import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from './budget.ts';
+import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, monthTotal, providerStop } from './budget.ts';
+import { usageDetail, usageSummary } from './console-usage.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   callerModels,
@@ -534,6 +535,7 @@ const consoleApi = new HttpTranscoder(
     listRequests: (req, ctx: ApiContext) => ctx.engine.store.list(req),
     getRequest: (req, ctx) => ctx.engine.store.detail(resourceId(req.name, 'requests')),
     getUsage: (req, ctx) => ctx.engine.usage(req),
+    getUsageDetail: (req, ctx) => usageDetail(ctx.engine.environment.DB, req),
   },
   {
     domain: 'modelrouter.inference.v1',
@@ -688,10 +690,11 @@ export class RouterEngine extends DurableObject<Env> {
   async usage(request: GetUsageRequest) {
     const now = Date.now();
     const month = budgetMonth(now);
-    const summary = await this.store.usage(request);
+    const summary = await usageSummary(this.environment.DB, request, now);
     const budget = await this.store.budget();
     const account = this.spendHooks('console');
     summary.budgetMonth = month;
+    summary.totalCapMicrousd = monthTotal(budget, now);
     summary.providerBudgets = await Promise.all(
       SPEND_PROVIDERS.map(async (provider) =>
         create(MonthlyBudgetSchema, {

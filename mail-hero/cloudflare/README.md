@@ -18,6 +18,8 @@ The Cloudflare Email Routing limit is 25 MiB. This is an accepted raw-size ceili
 | --- | --- | --- |
 | `DB` | D1 binding | Business metadata and status database. Native migrations are in `cloudflare/migrations/`. |
 | `MAIL_STORE` | private R2 binding | Raw and derived sensitive content. Standard storage; no public bucket URLs. |
+| `TIERS` | service binding, Mailsort `MailTiers` | Read-only: the tier Mailsort gave a letter, matched by sender and time ([proto](../../proto/mailsort/tiers/v1/tiers.proto)). |
+| `MAIL` | service binding, Todofy `Mail` with `access = "read"` | Read-only: the one-sentence brief of a delivered letter and whether it became a task ([Mail API](../../todofy/docs/mail-api.md)). |
 | `COORDINATOR` | SQLite Durable Object binding | `MailCoordinator`, singleton `inbox-v1`; persistent scheduling and alarms. |
 | `ASSETS` | Static Assets binding | Built React files in `../uiassets/dist`. |
 | `RECEIVE_ADDRESS` | secret, added at deploy (`--secrets-file`) | One exact full recipient; no catch-all. Personal: GitHub secret `MAIL_HERO_RECEIVE_ADDRESS`, never committed. |
@@ -51,6 +53,20 @@ bazel build //mail-hero
 `../wrangler.toml` is production, so local work always uses local bindings: never `--remote`, and every D1 command passes `--local`. Its route would also become every local request's URL (wrangler dev takes the first route as the origin), which the loopback-only `DEV_AUTH_BYPASS` refuses, so `npm run dev` pins the origin with `--ip 127.0.0.1 --port 8787 --local-upstream 127.0.0.1:8787`; to use another port, change `--port` and `--local-upstream` together, and never run a bare `wrangler dev` of this config. Copy `../.dev.vars.example` to `mail-hero/.dev.vars` (wrangler reads the `.dev.vars` next to the config; it is gitignored): it holds the values CI adds at deploy (`RECEIVE_ADDRESS`, `ACCESS_OWNER`, `ACCESS_OWNER_ALIASES`, Worker secrets in production, and `FORCE_SEND_PAUSED`, `MAINTENANCE_MODE`), a disposable `CREDENTIAL_KEY` and, if needed, `DEV_AUTH_BYPASS=true`, all synthetic. Wrangler local D1, R2 and DO data are synthetic test state. Local success does not prove account-level Free quotas, Email Routing failure behavior, or real SMTP arrival.
 
 For deployment and the budget/backup procedure, follow [the setup guide](../docs/cloudflare-setup.md). Formal releases use [GitHub Actions](../docs/ci-cd.md). Local Wrangler commands use `--config ../wrangler.toml` and local bindings. Production Actions verifies and promotes the compiled archive with `--no-bundle`; manual recovery must preserve that same artifact/configuration and the deploy-vars contract. Source-based emergency publication is not a second release path.
+
+## The other mail apps
+
+Mail Hero, Todofy and Mailsort are one suite (邮件) of three apps, and what one shows of another it reads Worker to
+Worker, never in the browser and never stored.
+
+- The inbox lists its own letters first, then asks `AnnotateMessages` (`GET /api/v2/messages:annotate`, 1 to 100
+  letters) for their notes: Mailsort's tier and Todofy's brief. Both neighbours are asked at once, for three seconds at
+  most; one that does not answer leaves its half unknown (`tiers_known`, `briefs_known`) and the inbox works without it.
+  A brief is model text about untrusted mail: the page shows it as plain text.
+- `index.ts` also exports the named `WorkerEntrypoint` `MailIntake` (`src/native/mail-intake-entry.ts`,
+  [proto](../../proto/mailhero/intake/v1/intake.proto)) for Mailsort's overview: how many letters came since a time, how
+  many were read, passed on, wait or failed, and when the newest came. Counts only, in two indexed D1 reads; no HTTP
+  route leads to it and it changes nothing.
 
 ## Ops entrypoint (contracts/ops-v1)
 

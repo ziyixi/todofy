@@ -167,7 +167,7 @@ All external dependency versions and toolchains are pinned at the repository roo
 bazel build //tasks
 bazel test //tasks:check
 
-# Run Playwright Chromium accessibility & responsive UI checks (1440 / 390 / 390 dark)
+# Run Playwright Chromium accessibility & responsive UI checks (1440 / 390)
 bazel test //ui/web:ui_check
 
 # Verify a Lean 4 formal contract and its exported cases

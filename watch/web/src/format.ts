@@ -11,6 +11,7 @@ import {
   type Change,
 } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { FailureReason, Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 
 const FAILURES: Readonly<Record<number, string>> = {
@@ -29,6 +30,7 @@ const FAILURES: Readonly<Record<number, string>> = {
   [FailureReason.REDIRECT_REFUSED]: '跳转到了不允许的地址',
   [FailureReason.PARSE_ERROR]: '无法解析内容',
   [FailureReason.VALUE_MISSING]: '找不到要监视的数值',
+  [FailureReason.BLOCK_LOST]: '页面改版了，找不到要盯的那一块，请重新选',
   [FailureReason.BROWSER_UNAVAILABLE]: '浏览器抓取尚未开放',
   [FailureReason.EVIDENCE_UNAVAILABLE]: '页面证据暂时无法保存，稍后会再检查',
   [FailureReason.INTERNAL_ERROR]: '检查出错（会逐渐拉长间隔重试）',
@@ -44,6 +46,9 @@ export const SUPPRESSION: Readonly<Record<number, string>> = {
   [Change_SuppressionReason.BELOW_THRESHOLD]: '变化太小',
   [Change_SuppressionReason.TRIGGER_NOT_MET]: '未满足触发条件',
   [Change_SuppressionReason.FLICKER]: '很快又恢复了（闪变）',
+  [Change_SuppressionReason.SELF_CHANGING]: '自己在变的部分',
+  [Change_SuppressionReason.WORDING_ONLY]: '只换了说法',
+  [Change_SuppressionReason.FORMAT_ONLY]: '只换了写法或排列',
 };
 
 export const TRIGGERS: Readonly<Record<number, string>> = {
@@ -53,6 +58,8 @@ export const TRIGGERS: Readonly<Record<number, string>> = {
   [Change_TriggerKind.NEW_ITEM]: '新条目',
   [Change_TriggerKind.NUMBER]: '数值',
   [Change_TriggerKind.AVAILABILITY]: '供货状态',
+  [Change_TriggerKind.DATE]: '日期',
+  [Change_TriggerKind.PICTURE]: '画面',
 };
 
 export const CHANGE_STATES: Readonly<Record<number, string>> = {
@@ -165,6 +172,24 @@ export const INTERVALS: readonly (readonly [number, string])[] = [
   [4320, '每 3 天'],
   [10080, '每周'],
 ];
+
+/** 每 6 小时: how often a page is checked. */
+export function intervalText(minutes: number): string {
+  return INTERVALS.find(([value]) => value === minutes)?.[1] ?? `每 ${String(minutes)} 分钟`;
+}
+
+/** The ways of reading a page. */
+export const METHODS: Readonly<Record<number, string>> = {
+  [ReadActivity_Method.DIRECT]: '直接读取',
+  [ReadActivity_Method.BROWSER]: '浏览器打开',
+  [ReadActivity_Method.API]: '接口',
+};
+
+/** 0.4 秒: how long something took. */
+export function secondsText(seconds: number): string {
+  if (seconds > 0 && seconds < 0.05) return '不到 0.1 秒';
+  return `${seconds >= 10 ? seconds.toFixed(0) : seconds.toFixed(1).replace(/\.0$/, '')} 秒`;
+}
 
 /** The URL of an add-from-phone link's fragment (`/new#u=<encoded url>`), or ''. The fragment never reaches a server. */
 export function sharedUrl(hash: string): string {

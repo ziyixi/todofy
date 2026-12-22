@@ -1,3 +1,5 @@
+import type { State } from '@ziyixi/ui-charts';
+
 /** Fixed vocabulary only. Observation data never supplies HTML or UI commands. */
 const LABELS: Readonly<Record<string, string>> = {
   never_seen: '尚未接入',
@@ -42,11 +44,7 @@ const LABELS: Readonly<Record<string, string>> = {
 };
 export const label = (value: string): string => LABELS[value] ?? value;
 
-/** A systemd unit the observer could not find is not a missing host report. */
-export const daemonLabel = (state: string): string => (state === 'missing' ? '未找到' : label(state));
-
-export type Tone = 'ok' | 'warn' | 'bad' | 'unknown';
-const TONES: Readonly<Record<string, Tone>> = {
+const STATES: Readonly<Record<string, State>> = {
   fresh: 'ok',
   active: 'ok',
   running: 'ok',
@@ -57,31 +55,32 @@ const TONES: Readonly<Record<string, Tone>> = {
   current: 'ok',
   converged: 'ok',
   already_converged: 'ok',
-  failed: 'bad',
-  unhealthy: 'bad',
-  unavailable: 'bad',
-  missing: 'bad',
-  stopped: 'bad',
-  manual_required: 'bad',
-  rolled_back: 'bad',
-  refused: 'bad',
+  failed: 'danger',
+  unhealthy: 'danger',
+  unavailable: 'danger',
+  missing: 'danger',
+  stopped: 'danger',
+  manual_required: 'danger',
+  rolled_back: 'danger',
+  refused: 'danger',
   unknown: 'unknown',
   never_seen: 'unknown',
   unsupported: 'unknown',
 };
-/** Severity of a state word; anything not listed is "needs attention", never silently healthy. */
-export const tone = (value: string): Tone => TONES[value] ?? 'warn';
-/** Shape that carries the tone beside its word, so state is never colour alone. */
-export const SHAPES: Readonly<Record<Tone, string>> = { ok: '●', warn: '▲', bad: '■', unknown: '◆' };
+/** How bad a state word is; anything not listed is "needs attention", never silently healthy. */
+export const stateOf = (value: string): State => STATES[value] ?? 'warn';
 
+const MOMENT = { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false } as const;
+/** "12/21 14:05" in the reader's clock. */
 export function time(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString('zh-CN') : '暂无观测';
+  return value ? new Date(value).toLocaleString('zh-CN', MOMENT) : '暂无观测';
 }
 export function percent(value: number | null | undefined): string {
   return value == null ? '未知' : `${value.toFixed(1)}%`;
 }
 
-const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+/** Binary steps under their everyday names: 16 GB of memory is 16 × 1024³ bytes. */
+const BINARY = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 /** The binary unit a value reads best in: its exponent and divisor. */
 export function byteUnit(value: number): { name: string; divisor: number } {
   let exponent = 0;
@@ -114,6 +113,14 @@ export function cores(value: number | null | undefined): string {
   if (value == null) return '未知';
   if (value === 0) return '0 核';
   return `${value >= 1 ? value.toFixed(2) : String(Number(value.toPrecision(2)))} 核`;
+}
+
+/** How long a run took: "45 秒", "7 分", "1 小时 9 分", "2 天 3 小时". */
+export function span(milliseconds: number): string {
+  const seconds = Math.round(milliseconds / 1000);
+  if (seconds < 60) return `${String(Math.max(0, seconds))} 秒`;
+  if (seconds < 3_600) return `${String(Math.round(seconds / 60))} 分`;
+  return duration(seconds).replace(' 分钟', ' 分').replace(' 0 分', '');
 }
 
 /** "3 天 4 小时", "5 小时 12 分钟", "8 分钟": two units at most. */

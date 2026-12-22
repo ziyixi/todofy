@@ -12,11 +12,8 @@ import {
 import {
   RequestRecordSchema,
   ListRequestsResponseSchema,
-  UsageBucketSchema,
-  UsageSummarySchema,
   type RequestRecord,
   type ListRequestsRequest,
-  type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
 import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
@@ -103,7 +100,7 @@ function metadata(value: RequestRecord): string {
     }),
   );
 }
-function record(row: RequestRow): RequestRecord {
+export function record(row: RequestRow): RequestRecord {
   const raw = JSON.parse(row.generation_json) as Record<string, unknown>;
   if (raw.generation) {
     const value = fromWire(RequestRecordSchema, raw).message;
@@ -500,6 +497,7 @@ export class Store {
     const seed = metadata(
       create(RequestRecordSchema, {
         ...stored,
+        callCount: entry.pendingCalls,
         startedAt: timestamp(entry.hourMs),
         completedAt: timestamp(entry.maxCompletedMs),
         generation: {
@@ -526,6 +524,8 @@ export class Store {
            completed_ms = MAX(COALESCE(requests.completed_ms, 0), excluded.completed_ms),
            generation_json = json_set(
              requests.generation_json,
+             '$.call_count',
+             COALESCE(json_extract(requests.generation_json, '$.call_count'), 0) + ?15,
              '$.generation.usage.input_tokens',
              COALESCE(json_extract(requests.generation_json, '$.generation.usage.input_tokens'), 0) + ?10,
              '$.generation.usage.output_tokens',
@@ -553,6 +553,7 @@ export class Store {
           entry.cachedInputTokens,
           entry.cacheWriteTokens,
           entry.costMicrousd,
+          entry.pendingCalls,
         )
         .run();
       return true;
@@ -584,7 +585,7 @@ export class Store {
         startedMs,
         `requests/${value.app}/${id}.json`,
         millis(value.contentExpireTime),
-        metadata(value),
+        metadata({ ...value, callCount: entryCount }),
       ),
     ]);
   }
@@ -701,76 +702,6 @@ export class Store {
       requests: rows.map((row) => ({ ...record(row), contentAvailable: false })),
       nextPageToken:
         result.results.length > size && last ? btoa(JSON.stringify({ time: last.started_ms, id: last.id })) : '',
-    });
-  }
-  async usage(query: GetUsageRequest) {
-    const days = query.days || 7;
-    if (!Number.isInteger(days) || days < 1 || days > METADATA_DAYS)
-      invalid('INVALID_RANGE', 'Choose between 1 and 90 days.');
-    const where = ['started_ms >= ?'];
-    const values: (string | number)[] = [Math.floor(Date.now() / DAY) * DAY - (days - 1) * DAY];
-    if (query.app) {
-      where.push('app = ?');
-      values.push(query.app);
-    }
-    if (query.model) {
-      where.push('model = ?');
-      values.push(query.model);
-    }
-    const unit = days === 1 ? 3_600_000 : DAY;
-    const count = (key: string) => `sum(COALESCE(json_extract(result,'$.usage.${key}'),0))`;
-    const tokenSums = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_write_tokens']
-      .map((key) => `${count(key)} AS ${key}`)
-      .join(',');
-    interface Bucket {
-      time: number;
-      model: string;
-      billing_kind: string;
-      request_count: number;
-      success_count: number;
-      failure_count: number;
-      input_tokens: number;
-      output_tokens: number;
-      cached_input_tokens: number;
-      cache_write_tokens: number;
-      estimated_cost_microusd: number | null;
-      usage_available_count: number;
-      cost_available_count: number;
-    }
-    const rows = await this.env.DB.prepare(
-      `WITH selected AS (
-      SELECT *, COALESCE(json_extract(generation_json,'$.generation'),generation_json) AS result FROM requests WHERE ${where.join(' AND ')}
-    ) SELECT (started_ms / ${unit}) * ${unit} AS time, model,
-      COALESCE(json_extract(result,'$.usage.billing_kind'),'') AS billing_kind,
-      count(*) AS request_count, sum(state = 'succeeded') AS success_count,
-      sum(state IN ('failed','cancelled','interrupted')) AS failure_count,
-      ${tokenSums},
-      CASE WHEN count(json_extract(result,'$.usage.estimated_cost_microusd')) > 0 THEN ${count('estimated_cost_microusd')} ELSE NULL END AS estimated_cost_microusd,
-      count(json_extract(result,'$.usage.estimated_cost_microusd')) AS cost_available_count,
-      ${count('available')} AS usage_available_count
-      FROM selected GROUP BY time,model,billing_kind ORDER BY time,model,billing_kind`,
-    )
-      .bind(...values)
-      .all<Bucket>();
-    return create(UsageSummarySchema, {
-      buckets: rows.results.map((row) =>
-        create(UsageBucketSchema, {
-          time: timestamp(row.time),
-          model: row.model,
-          provider: providerFor(row.model),
-          billingKind: row.billing_kind,
-          requestCount: row.request_count,
-          successCount: row.success_count,
-          failureCount: row.failure_count,
-          inputTokens: row.input_tokens,
-          outputTokens: row.output_tokens,
-          cachedInputTokens: row.cached_input_tokens,
-          cacheWriteTokens: row.cache_write_tokens,
-          ...(row.estimated_cost_microusd !== null ? { estimatedCostMicrousd: row.estimated_cost_microusd } : {}),
-          usageAvailableCount: row.usage_available_count,
-          costAvailableCount: row.cost_available_count,
-        }),
-      ),
     });
   }
   async cleanup(now = Date.now()): Promise<void> {

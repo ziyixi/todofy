@@ -421,6 +421,15 @@ test('reparse, attempts, payload and the message filter of ListDeliveries', asyn
   });
   assert.equal((await api('GET', `/deliveries/${eventID}/attempts/9`)).status, 404);
   assert.equal((await api('GET', `/deliveries/${crypto.randomUUID()}/attempts`)).status, 404);
+  // The row keeps the time its last attempt computed; only a delivery that still waits has a next attempt.
+  const nextAttempt = async (state) => {
+    await env.DB.prepare("UPDATE deliveries SET state=?,next_attempt_at='2026-09-30T00:05:00.000Z' WHERE event_id=?")
+      .bind(state, eventID)
+      .run();
+    return (await api('GET', `/deliveries/${eventID}`)).data.next_attempt_time;
+  };
+  for (const state of ['delivered', 'failed', 'cancelled']) assert.equal(await nextAttempt(state), undefined, state);
+  for (const state of ['pending', 'retry_wait']) assert.equal(await nextAttempt(state), '2026-09-30T00:05:00Z', state);
   const byMessage = await api('GET', `/deliveries${query({ filter: `message = ${quote(`messages/${id}`)}` })}`);
   assert.deepEqual(
     byMessage.data.deliveries.map((item) => item.name),

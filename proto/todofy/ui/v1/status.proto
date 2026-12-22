@@ -54,7 +54,7 @@ message ServiceStatus {
   GeminiBudget gemini = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Retired with Todoist: always unset. Tasks has no rate window or auth block.
   TodoistBudget todoist = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The weekly D1 backup.
+  // The daily D1 backup.
   BackupStatus backup = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -105,6 +105,10 @@ message GeminiBudget {
   repeated string models = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The models for individual email summaries and canaries, in fallback order.
   repeated string email_models = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What email summaries may take of token_budget; the rest is kept for the day's reports.
+  int32 summary_token_limit = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Mails whose summary waits for the next UTC day because nothing of summary_token_limit is left for it.
+  int32 held_summary_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Retired: Todoist's rate window and auth block, which nothing reports since Tasks replaced Todoist.
@@ -119,8 +123,8 @@ message TodoistBudget {
   int32 window_call_limit = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The weekly D1 backup to the private R2 bucket (Sunday 10:00 UTC), every table of Todofy's and of the Tasks
-// app's D1 in each one. While a backup runs (a few minutes, never over 30) the ledger waits and owner writes are
+// The daily D1 backup to the private R2 bucket (10:00 UTC), every table of Todofy's and of the Tasks app's D1 in
+// each one; the 7 newest stay, and one of each of the last 6 weeks. While a backup runs (a few minutes, never over 30) the ledger waits and owner writes are
 // UNAVAILABLE.
 message BackupStatus {
   // The running job or the last outcome.

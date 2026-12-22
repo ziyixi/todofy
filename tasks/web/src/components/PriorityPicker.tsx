@@ -4,7 +4,7 @@ import { Check, ChevronDown, Flag } from 'lucide-react';
 import { Segmented } from '@ziyixi/ui-kit';
 import './property-pickers.css';
 
-/** Todoist's flag colours (styles.css --tasks-*, lifted at night); a flag is filled except for priority 4. */
+/** Todoist's flag colours (styles.css --tasks-*); a flag is filled except for priority 4. */
 const PRIORITIES = [
   { value: 1, label: 'Priority 1', color: 'var(--tasks-red)' },
   { value: 2, label: 'Priority 2', color: 'var(--tasks-orange)' },

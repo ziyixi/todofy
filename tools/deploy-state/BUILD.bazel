@@ -21,7 +21,6 @@ py_library(
 py_library(
     name = "history",
     srcs = ["history.py"],
-    data = ["history-seed.json"],
     imports = ["."],
     deps = ["//tools/cloud-release:api"],
 )

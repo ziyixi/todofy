@@ -12,6 +12,8 @@ const value = (number: string | null, availability: string | null = null): Conte
   availability,
 });
 
+const T = Date.parse('2026-10-01T10:00:00Z');
+
 describe('AnyChangeTrigger (against the notified state)', () => {
   const trigger: TriggerConfig = { kind: 'any_change', minLines: 3, minPercent: 50 };
 
@@ -61,6 +63,46 @@ describe('edges between the previous check and this one', () => {
       current: '99',
     });
     expect(evaluate(share, value('200'), value('150'), value('120')).fired).toBe(false);
+  });
+
+  it('NumberTrigger: a direction fires on any move that way, from its share of the notified value on if it has one', () => {
+    const base = { kind: 'number', upper: null, lower: null, changePercent: 0, label: '' } as const;
+    const down: TriggerConfig = { ...base, direction: 'down' };
+    expect(evaluate(down, value('120'), value('120'), value('119'))).toMatchObject({
+      fired: true,
+      previous: '120',
+      current: '119',
+      summary: '数值变小了',
+    });
+    expect(evaluate(down, value('120'), value('120'), value('130')).fired).toBe(false);
+    const up: TriggerConfig = { ...base, direction: 'up' };
+    expect(evaluate(up, value('120'), value('120'), value('121')).summary).toBe('数值变大了');
+    const farDown: TriggerConfig = { ...down, changePercent: 10 };
+    expect(evaluate(farDown, value('100'), value('95'), value('94')).fired).toBe(false);
+    expect(evaluate(farDown, value('100'), value('95'), value('90')).fired).toBe(true);
+    expect(evaluate(farDown, value('100'), value('105'), value('120')).fired).toBe(false);
+  });
+
+  it('DateTrigger: an earlier day than before, or one that comes before a given day', () => {
+    const day = (date?: string): Content => ({ ...text(date ?? 'none'), ...(date === undefined ? {} : { date }) });
+    const earlier: TriggerConfig = { kind: 'date', earlier: true, before: null };
+    const march = day('2027-03-18');
+    expect(evaluate(earlier, march, march, day('2027-03-17'))).toMatchObject({
+      fired: true,
+      previous: '2027-03-18',
+      current: '2027-03-17',
+      summary: '日期提前了',
+    });
+    expect(evaluate(earlier, march, march, day('2027-04-01'))).toMatchObject({
+      fired: false,
+      summary: '日期有变化，未达条件',
+    });
+    const before: TriggerConfig = { kind: 'date', earlier: false, before: '2027-02-01' };
+    expect(evaluate(before, march, march, day('2027-02-01')).fired).toBe(false);
+    expect(evaluate(before, march, march, day('2027-01-31')).summary).toBe('日期早于 2027-02-01 了');
+    // Told already: the day only moves on this side of the given one.
+    expect(evaluate(before, march, day('2027-01-31'), day('2027-01-20')).fired).toBe(false);
+    expect(evaluate(earlier, march, march, day()).fired).toBe(false);
   });
 
   it('AvailabilityTrigger: any change, or only becoming buyable', () => {
@@ -116,16 +158,21 @@ describe('the kept diff and stage 3 for triggers', () => {
   it('reads the number from unmasked lines, and a missing value is VALUE_MISSING', () => {
     const raw = { lines: ['Visitors 1,234', 'Price: 99.50'], items: null, availability: null, truncated: false };
     const normalize = { ignoredLines: [], defaultMasks: true, maskNumbers: true };
-    const built = buildContent(raw, normalize, {
-      kind: 'number',
-      upper: null,
-      lower: 50,
-      changePercent: 0,
-      label: 'Price:',
-    });
+    const built = buildContent(
+      raw,
+      normalize,
+      {
+        kind: 'number',
+        upper: null,
+        lower: 50,
+        changePercent: 0,
+        label: 'Price:',
+      },
+      T,
+    );
     expect(built.ok && built.content.number).toBe('99.5');
     expect(built.ok && built.content.lines).toEqual(['Visitors ⟨数字⟩', 'Price: ⟨数字⟩']);
-    expect(buildContent(raw, normalize, { kind: 'availability', onlyWhenAvailable: false })).toEqual({
+    expect(buildContent(raw, normalize, { kind: 'availability', onlyWhenAvailable: false }, T)).toEqual({
       ok: false,
       failure: 'VALUE_MISSING',
     });

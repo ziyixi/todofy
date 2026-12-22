@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanLine, MASK, maskLine, normalizeLines } from '../src/normalize.ts';
+import { cleanLine, MASK, maskKey, maskLine, normalizeLines } from '../src/normalize.ts';
 
 const masked = (line: string, maskNumbers = false) => maskLine(cleanLine(line), maskNumbers).text;
 const defaults = { ignoredLines: [], defaultMasks: true, maskNumbers: false };
@@ -130,5 +130,25 @@ describe('normalizeLines', () => {
   it('is deterministic: the same input gives the same output', () => {
     const lines = ['刚刚', '© 2026', 'x 12:00:01'];
     expect(normalizeLines(lines, defaults)).toEqual(normalizeLines(lines, defaults));
+  });
+});
+
+describe('maskKey', () => {
+  it.each([
+    ['urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a', 'urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6b'],
+    ['tag:git.example.com:Commit/6ecf0ef2c2dffb796033', 'tag:git.example.com:Commit/6ecf0ef2c2dffb796034'],
+    ['https://video.example.com/watch?v=dQw4w9WgXcQ', 'https://video.example.com/watch?v=9bZkp7q19f0'],
+    ['https://forum.example.com/showthread.php?t=101', 'https://forum.example.com/showthread.php?t=102'],
+  ])('keeps the items %s and %s apart', (a, b) => {
+    expect(maskKey(a)).toBe(a);
+    expect(maskKey(b)).toBe(b);
+  });
+
+  it.each([
+    ['https://e.example/1?token=abc&page=2', 'https://e.example/1?token=def&page=2'],
+    ['https://e.example/1;jsessionid=0A1B?id=7', 'https://e.example/1;jsessionid=2C3D?id=7'],
+    ['https://e.example/1?v=1790812800000', 'https://e.example/1?v=1790812811111'],
+  ])('reads %s and %s as one item', (a, b) => {
+    expect(maskKey(a)).toBe(maskKey(b));
   });
 });
