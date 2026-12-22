@@ -8,6 +8,7 @@ worker_sources(
         "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/ops-kit",
+        "//packages/worker-jobs",
     ],
     protos = [
         "//proto/books/convert/v1:ts",

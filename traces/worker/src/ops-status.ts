@@ -6,10 +6,10 @@
  * ingest_silent (warning: exports came before and stopped), archive_late (warning: a closed day waits for the archive),
  * maintenance_mode (critical: the archive's index is being restored) and the backup's and its second copy's.
  */
-import { statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { storeReport } from '@ziyixi/backup-kit/store';
+import { joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { backupSignals } from './backup.ts';
 import type { StateReport } from './state.ts';
 
 const HOUR_MS = 3_600_000;
@@ -33,25 +33,20 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   return writeStatus(
     { app: 'traces', now, host: null, capabilities: [], knownModes: { maintenance: facts.restoring } },
     () => {
-      const backup = backupSignals(facts, now);
-      return {
-        modes: { maintenance: facts.restoring },
-        lastBackupAt: backup.lastBackupAt,
+      const app = {
         counters: {
           requests_24h: facts.requests,
           failed_requests_24h: facts.failed,
           archived_days: facts.archivedDays,
-          ...backup.counters,
         },
         signals: [
-          ...backup.signals.map(({ code, severity, metrics }) => statusSignal(code, severity, metrics)),
           ...ingestSignals(facts, now),
-          ...(facts.restoring ? [statusSignal('maintenance_mode', Severity.CRITICAL, {})] : []),
           ...(facts.lateDays >= LATE_DAYS
             ? [statusSignal('archive_late', Severity.WARNING, { days: facts.lateDays })]
             : []),
         ],
       };
+      return { modes: { maintenance: facts.restoring }, ...joinParts(app, storeReport(facts, now)) };
     },
   );
 }

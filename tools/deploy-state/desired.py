@@ -10,9 +10,9 @@ for a rebuild) names the Workers it built archives for: each should be released 
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
 one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
-commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or its own tag in the platform's package), pinned by digest and kept only when its build provenance says
-main's CI built it from that commit, so a release (tools/flux-release) never runs an image another run pushed under
-that tag.
+commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or `<unit>-<commit>` in the platform's package), pinned by
+digest and kept only when its build provenance says main's CI built it from that commit, so a release
+(tools/flux-release) never runs an image another run pushed under that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:

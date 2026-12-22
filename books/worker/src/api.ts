@@ -3,6 +3,7 @@
  * BooksState (state.ts), after the Worker's checks (index.ts). Text the owner or a file wrote never reaches a log.
  */
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
 import type { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import {
   QueryReadingDaysResponseSchema,
@@ -25,7 +26,6 @@ import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { arranged, rearranged, type Item } from './arrangement.ts';
-import type { ShelfBackup } from './backup.ts';
 import {
   AGE_SECONDS_MAX,
   BLOCK_MAX,
@@ -61,7 +61,7 @@ import { lettersIn, merged, type Span } from './stretches.ts';
 export interface ApiState {
   readonly store: Store;
   readonly transact: <T>(fn: () => T) => T;
-  readonly backup: ShelfBackup;
+  readonly backup: StoreHost;
   /** The converted books' bucket. */
   readonly files: R2Bucket;
   /** Sets the Alarm for work a call left. */
@@ -453,18 +453,11 @@ export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers };
 
 const backupMessage = ({ env, now }: Call) => fromWire(BackupStatusSchema, env.backup.status(now)).message;
 
-function backupName(name: string): void {
-  if (name !== 'backupStatus') throw booksError('NOT_FOUND');
-}
-
+/** The route names the one status there is, so neither method has a name to check. */
 export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
-  getBackupStatus(request, call) {
-    backupName(request.name);
-    return Promise.resolve(backupMessage(call));
-  },
+  getBackupStatus: (_request, call) => Promise.resolve(backupMessage(call)),
 
   async restoreBackup(request, call) {
-    backupName(request.name);
     const started = await call.env.backup.start(request.backup, call.now);
     if (!started.ok) throw booksError(RESTORE_REFUSALS[started.code].reason);
     await call.env.arm();

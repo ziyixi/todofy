@@ -126,6 +126,11 @@ class Prepare(unittest.TestCase):
         ):
             with self.subTest(image=image), self.assertRaises(ValueError):
                 verified_image(ROOT, "kv-store", image)
+        # The converter's images are in the platform's package (its app.toml), and only there.
+        shared = "ghcr.io/ziyixi/todofy-platform@sha256:" + "d" * 64
+        self.assertEqual(verified_image(ROOT, "books-convert", shared)[1], "sha256:" + "d" * 64)
+        with self.assertRaises(ValueError):
+            verified_image(ROOT, "books-convert", shared.replace("todofy-platform", "todofy-books-convert"))
         requests = {release_id(SOURCE, unit) for unit in UNITS}
         self.assertEqual(len(requests), len(UNITS))
         self.assertEqual(release_id(SOURCE, "kv-store"), release_id(SOURCE, "kv-store"))

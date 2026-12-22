@@ -21,6 +21,7 @@
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*",
     "@ziyixi/worker-kit": "workspace:*"
   },
   "devDependencies": {

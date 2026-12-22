@@ -20,6 +20,7 @@ import {
   copyFacts,
   copySignals,
   evidenceSource,
+  newestOf,
   partObjects,
   runCopy,
   type BackupObjects,
@@ -87,8 +88,25 @@ export interface BackupHost {
   getOpRun(runId: unknown, now: number): OpRunOutcome;
 }
 
+/** The second copy's inputs now: the newest complete backup, as its manifest names its parts and files. */
+export function copyDeps(storage: BackupStorage, { job, bucket, copies }: BackupHostConfig): CopyDeps {
+  const objects = (manifest: string, prefix: string) =>
+    partObjects(manifestParts(manifest, prefix, job.format, job.families));
+  return {
+    kv: storage.kv,
+    copies,
+    source: {
+      bucket,
+      ...(job.evidence ? evidenceSource(job.format) : { objects }),
+      pullRoot: BACKUP_ROOT,
+      pullLatest: LATEST,
+    },
+    newest: newestOf(job.backupStatus(storage, bucket).facts),
+  };
+}
+
 export function backupHost(storage: BackupStorage, config: BackupHostConfig): BackupHost {
-  const { job, bucket, copies, operations = {} } = config;
+  const { job, bucket, operations = {} } = config;
   const facts = (): BackupFacts | null => job.backupStatus(storage, bucket).facts;
 
   const hosts: Record<string, OpHost> = { ...config.hosts };
@@ -135,26 +153,7 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
     hosts,
   });
 
-  /** The second copy's inputs now: the newest complete backup, as its manifest names its parts. */
-  function copy(): CopyDeps {
-    const backup = facts();
-    return {
-      kv: storage.kv,
-      copies,
-      source: {
-        bucket,
-        ...(job.evidence
-          ? evidenceSource(job.format)
-          : {
-              objects: (manifest: string, prefix: string) =>
-                partObjects(manifestParts(manifest, prefix, job.format, job.families)),
-            }),
-        pullRoot: BACKUP_ROOT,
-        pullLatest: LATEST,
-      },
-      newest: backup?.last_backup_at ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null,
-    };
-  }
+  const copy = () => copyDeps(storage, config);
   const running = () => facts()?.status === 'running';
 
   return {

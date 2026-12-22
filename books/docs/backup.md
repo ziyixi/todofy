@@ -8,7 +8,7 @@ backup holds both; the converted books are in none, because the converter makes 
 ## Daily backup
 
 `BooksState`'s Alarm writes every table but `jobs` and `passages` into the private bucket `books-backups` (binding
-`BACKUPS`) at 07:29 UTC. The newest 30 complete backups stay
+`BACKUPS`) at 07:29 UTC (the `books-backup` job in `app.toml`, [docs/jobs.md](../../docs/jobs.md)). The newest 30 complete backups stay
 ([retention contract](../../contracts/backup-retention-v1/README.md)).
 
 - Format `books-backup-v1`: `backups/<job start>/tables/<table>/<n>.ndjson.gz`, the manifest last, then `latest.json`.

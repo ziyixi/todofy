@@ -7,10 +7,11 @@
  * the current day, which no backup holds.
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { StoreHost, StoreReport } from '@ziyixi/backup-kit/store';
 import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { limited } from '@ziyixi/worker-kit/dependency';
 import { Archive } from './archive.ts';
-import { IndexBackup, type BackupReport } from './backup.ts';
+import { indexBackup } from './backup.ts';
 import type { Env } from './env.ts';
 import { countRequests, getWork, listRequests, type Answer } from './query.ts';
 import type { Chunk } from './rows.ts';
@@ -26,7 +27,7 @@ const BUCKET_WAIT_MS = 30_000;
 const RECEIVED_KEY = 'received_at';
 
 /** What the Ops status reads (ops-status.ts). */
-export interface StateReport extends BackupReport {
+export interface StateReport extends StoreReport {
   /** When the last export arrived (ms), or null before the first. */
   readonly receivedAt: number | null;
   readonly requests: number;
@@ -39,14 +40,14 @@ export interface StateReport extends BackupReport {
 export class TracesState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly archive: Archive;
-  private readonly backup: IndexBackup;
+  private readonly backup: StoreHost;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage);
     const bucket = env.BACKUPS && limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
     this.archive = new Archive(ctx.storage, bucket, this.store);
-    this.backup = new IndexBackup(ctx.storage, bucket, env.BACKUP_COPIES);
+    this.backup = indexBackup(ctx.storage, bucket, env.BACKUP_COPIES);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
       // The first Alarm, and one that was lost: a running object always has its next one set.

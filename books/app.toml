@@ -69,9 +69,21 @@ attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
+[plugins.jobs]
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 07:29 UTC is clear of the other apps'
+# daily backups.
+[[jobs]]
+id = "books-backup"
+title = "书架备份"
+schedule = "29 7 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). The owner's files exist nowhere else once
 # they are deleted from the device they came from, and marks and notes never do.

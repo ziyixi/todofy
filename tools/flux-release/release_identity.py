@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "cloud-config"))
-from cloud_profile import image_package, image_repository, load_profile
+from cloud_profile import SHARED_PACKAGE, image_repository, load_profile
 
 ROOT = Path(__file__).absolute().parents[2]
 # Every service Flux releases: a directory under platform/k3s with the file a release fills in.
@@ -28,6 +28,14 @@ def release_id(sha: str, unit: str) -> str:
     name = f"personal-cloud-{REQUEST_NAMES.get(unit, unit)}-release-v1:"
     digest = hashlib.sha256((name + sha).encode()).digest()
     return str(UUID(bytes=digest[:16], version=4))
+
+
+def image_package(root: Path, unit: str) -> str:
+    """The app in whose package the unit's images are (tools/cloud-config/cloud_profile.py): its release file names it,
+    and unlike app.toml that file is in the bootstrap bundle too."""
+    text = (root / "platform/k3s" / unit / "release.properties").read_text()
+    image = re.search(r"^image=([^@\n]+)@", text, re.MULTILINE)
+    return SHARED_PACKAGE if image is not None and image[1].endswith("-" + SHARED_PACKAGE) else unit
 
 
 def verified_image(root: Path, unit: str, image: str) -> tuple[dict, str]:

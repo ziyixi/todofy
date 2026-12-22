@@ -21,6 +21,7 @@ const READY: AppFacts = {
   waitedMs: 0,
   backup: BACKUP,
   copy: COPY,
+  verify: null,
 };
 
 function status(facts: Partial<AppFacts> = {}) {

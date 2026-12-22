@@ -11,13 +11,14 @@
  * backup. While a restore is unfinished every call answers RESTORE_RUNNING, but for the backup's status and the restore.
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { StoreHost, StoreReport } from '@ziyixi/backup-kit/store';
 import { BooksConvertService } from '@ziyixi/proto/books/convert/v1/books_convert_service_pb';
 import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { objectApi, ownerApi, type OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, expectedPart, handlers, type ApiState } from './api.ts';
-import { ShelfBackup, type BackupReport } from './backup.ts';
+import { shelfBackup } from './backup.ts';
 import { Chores } from './chores.ts';
 import { convertHandlers, leasedBook } from './convert.ts';
 import type { Env } from './env.ts';
@@ -41,7 +42,7 @@ const answer = objectApi<ApiState>(
 export type Answer<T> = { readonly ok: T } | { readonly refused: Reason };
 
 /** What the Ops status reads (ops-status.ts). */
-export interface StateReport extends BackupReport {
+export interface StateReport extends StoreReport {
   readonly books: number;
   /** The books that wait for the converter or are being converted. */
   readonly waiting: number;
@@ -51,13 +52,13 @@ export interface StateReport extends BackupReport {
 
 export class BooksState extends DurableObject<Env> {
   private readonly store: Store;
-  private readonly backup: ShelfBackup;
+  private readonly backup: StoreHost;
   private readonly chores: Chores;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    this.backup = new ShelfBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
+    this.backup = shelfBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
     this.chores = new Chores(this.store, env.FILES, env.BACKUPS, this.transact);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();

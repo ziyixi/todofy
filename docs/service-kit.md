@@ -292,7 +292,16 @@ go_service_image(
 )
 ```
 
-That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
+```starlark
+python_service_image(
+    name = "notes",
+    library = "//notes/src/notes:library",  # its __main__.py takes serve, identity and probe
+    module = "notes",
+    sources = ["notes/src"],
+)
+```
+
+That makes the image of the program, the commit and the Access policy baked into it, the release target CI and
 Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
 without a network.
 
@@ -300,6 +309,10 @@ without a network.
 its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
 user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
 `probe_sources`. An image made in another way is handed to `service_image`.
+
+`image` in `app.toml` is the package of the registry the image goes to: the service's own, or `ghcr.io/ziyixi/todofy-platform`,
+where its tags begin with its name. **A new service takes the platform's.** The registry makes every new package private,
+k3s pulls without a login, and only the owner can open a package, by hand in a browser; the platform's is open.
 
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
