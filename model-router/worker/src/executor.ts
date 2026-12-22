@@ -80,7 +80,9 @@ export function executorClient(env: Env, signal?: AbortSignal, fetcher: typeof f
       headers,
       ...(call.body === undefined ? {} : { body: call.body }),
     }).catch(() => unavailable('MODEL_EXECUTOR_UNAVAILABLE', 'The model executor could not be reached.'));
-    return finalResponse(reached(response));
+    const answer = await finalResponse(reached(response));
+    // Read here: one that breaks off, or is not there when `signal` fires, comes from an executor that is away.
+    return answer.body === null ? answer : new Response(await answer.text().catch(interrupted), answer);
   });
 }
 

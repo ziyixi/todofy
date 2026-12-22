@@ -353,6 +353,8 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("vars.VPS_DEPLOY_ENABLED == 'true'", block)
         self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
         self.assertIn("run: bazel run //tools/flux-release:compare_cli\n", block)
+        self.assertIn('git show FETCH_HEAD:releases.json > "$RUNNER_TEMP/releases.json"\n', block)
+        self.assertIn("DEPLOY_RELEASES: ${{ runner.temp }}/releases.json\n", block)
         self.assertEqual(
             set(re.findall(r"secrets\.([A-Z0-9_]+)", block)),
             {"PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET"},

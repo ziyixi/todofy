@@ -35,7 +35,7 @@ import {
 } from './cleanup.ts';
 import type { Entry, Root } from './cleanup.ts';
 import { readBounded, MANIFEST, MAX_MANIFEST_BYTES as MAX_BACKUP_MANIFEST_BYTES } from './drill.ts';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { objectMetadata } from './objects.ts';
 import type { ListedCopy } from './write-days.ts';
@@ -433,7 +433,7 @@ async function referencedEvidence(
       return null;
     }
     const named = namedEvidence(
-      await readBounded(download.response.body as ReadableStream<Uint8Array>, MAX_BACKUP_MANIFEST_BYTES).catch(
+      await readBounded(inTime(download) as ReadableStream<Uint8Array>, MAX_BACKUP_MANIFEST_BYTES).catch(
         () => new Uint8Array(),
       ),
     );

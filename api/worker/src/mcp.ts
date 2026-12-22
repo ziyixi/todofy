@@ -13,6 +13,7 @@ import { parseTemplate } from '@ziyixi/proto/http-path';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { z } from 'zod';
 import { perform, type ProgramCall } from './call.ts';
@@ -21,7 +22,7 @@ import { summaryOf } from './directory.ts';
 import type { Env } from './env.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
 import type { Caller } from './keys.ts';
-import { CALL_BODY_BYTES, FOUND_MAX, TOOL_ANSWER_BYTES } from './limits.ts';
+import { CALL_BODY_BYTES, CALL_FILE_MS, FOUND_MAX, TOOL_ANSWER_BYTES } from './limits.ts';
 import { effectName, messageSchema, pathOf } from './openapi.ts';
 import { API, apiError } from './reasons.ts';
 
@@ -170,7 +171,9 @@ async function resultOf(found: Found, response: Response, origin: string): Promi
     await response.body?.cancel();
     return text(`A file of the type ${type}. Fetch it: ${overHttp(found, origin)}.`);
   }
-  const bytes = await readCapped(response.body, TOOL_ANSWER_BYTES);
+  const bytes = await within(found.app.app, CALL_FILE_MS, readCapped(response.body, TOOL_ANSWER_BYTES)).catch(() => {
+    throw apiError('UNAVAILABLE');
+  });
   if (bytes === null && isFile) return text(`A longer file. Fetch it: ${overHttp(found, origin)}.`);
   if (bytes === null) return { ...text(tooLarge(method)), isError: isError || method.effect === Effect.READ };
   return { ...text(bytes.byteLength === 0 ? '{}' : new TextDecoder().decode(bytes)), isError };
