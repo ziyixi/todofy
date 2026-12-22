@@ -10,6 +10,7 @@ import { conditionOf, KIND_WORDS, missing, triggerOf } from '../picker/condition
 import { conditionFields, PaceNote, routineFields } from '../picker/fields.ts';
 import { kindOf } from '../picker/geometry.ts';
 import { maskOf, routineInit, routineOf } from '../picker/picks.ts';
+import { wordsOf } from '../words.ts';
 
 export const blockOf = (watch: Watch): BlockSource | null => watch.source?.block ?? null;
 
@@ -89,11 +90,11 @@ export function pickAgain(ctx: ViewContext, watch: Watch): HTMLElement {
   });
 }
 
-/** The block's text as it was last read; null: that is not known. */
+/** The block's words as they were last read; null: that is not known. */
 async function latestText({ latestSnapshot }: Watch): Promise<string | null> {
   if (latestSnapshot === '') return null;
   const snapshot = await api.getSnapshot({ name: latestSnapshot }).catch(() => null);
-  return snapshot === null || snapshot.markdown === '' ? null : snapshot.markdown;
+  return wordsOf(snapshot?.markdown ?? '') || null;
 }
 
 /** Whether both hold the same settings of this form. */
