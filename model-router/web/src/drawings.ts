@@ -81,6 +81,15 @@ function budgetBar({ cap, used, forecast }: Budget): Pick<Share, 'fill' | 'forec
   };
 }
 
+/**
+ * The words beside a caller's amount: its limit, or how much of the month's cost counts toward it when that is another
+ * amount (a limit can start to count in the middle of a month), which is what the bar then shows.
+ */
+function limitText({ cap, used }: Budget, cost: number): string {
+  if (used === undefined || dollars(used) === dollars(cost)) return `上限 ${dollars(cap)}`;
+  return `计入 ${dollars(used)} / ${dollars(cap)}`;
+}
+
 function moneyText(counts: Counts): string {
   return counts.cost === 0 && counts.subscriptionCalls > 0 ? '订阅' : dollars(counts.cost);
 }
@@ -110,7 +119,7 @@ function spendShares(view: View, split: Split): Share[] {
       name: view.nameOf(split, part.id),
       value: part.cost,
       text: moneyText(part),
-      sub: budget ? `上限 ${dollars(budget.cap)}` : callsBeside(part),
+      sub: budget ? limitText(budget, part.cost) : callsBeside(part),
       colour: view.colourOf(split, part.id),
       ...bar,
       rows: [

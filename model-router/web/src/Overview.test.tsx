@@ -29,6 +29,13 @@ test('the first screen adds up the month and keeps subscription calls out of the
   expect(screen.getByText('4 次，不另外付费')).toBeInTheDocument();
 });
 
+test('a caller whose limit counts only a part of the month says how much of it', async () => {
+  const budget = { key: 'todofy', cap_microusd: 10_000_000 };
+  show(answering({ caller_budgets: [{ ...budget, estimated_cost_microusd: 1_300_000 }] }));
+  const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
+  expect(spend.getByRole('button', { name: /邮件摘要.*\$5\.0.*计入 \$1\.3 \/ \$10\.0/ })).toBeInTheDocument();
+});
+
 test('the same charts split by model', async () => {
   const user = userEvent.setup();
   show();
