@@ -7,7 +7,6 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
-import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
@@ -16,7 +15,7 @@ import { buildSha, publicHost } from './config.ts';
 import { withLimits } from './dependencies.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
-import { secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import { homeBackup, type BackupHost } from './backup.ts';
 import { DRILL_OBJECT, homeDrillDue, RESTORE_RUNNING, restoreUnfinished } from './restore.ts';
 import { NO_META, NO_STATUS, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
@@ -300,6 +299,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
   protected readonly guardSwitches: Switches;
 
+  /** The daily backup, its second copy and its check (backup.ts), which the Alarm steps. */
+  protected readonly backup: BackupHost;
+
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
   protected readonly queue: OpQueue;
 
@@ -382,6 +384,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.inbox = new ItemStore(ctx.storage, readRows, () => this.policyBounds);
     this.guardSwitches = new Switches(docs);
     this.platformKey = new PlatformOpsKey(ctx.storage);
+    this.backup = homeBackup(ctx.storage, this.env);
     this.queue = new OpQueue({
       storage: ctx.storage,
       readRows,
@@ -556,16 +559,6 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** When the main object's next drill call is due (restore.ts homeDrillDue): Infinity before its first backup. */
   protected drillDue(now: number): number {
     return homeDrillDue(this.ctx.storage, this.env.BACKUPS, now, buildSha(this.env));
-  }
-
-  /** When the second copy's next step is due (second-copy.ts): Infinity without its binding or with nothing to copy. */
-  protected secondCopyDue(): number {
-    return secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES);
-  }
-
-  /** The second copy's facts (second-copy.ts): `not_configured` without its binding or the bucket. */
-  protected secondCopyFacts(): CopyFacts {
-    return secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES);
   }
 
   /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */

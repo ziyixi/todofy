@@ -75,6 +75,12 @@ function log(fields: Record<string, unknown>): void {
 /** Whether a run goes on: a manual backup waits for it, since its cleanup could delete the backup it checks. */
 export const checking = (storage: Kv): boolean => !!stateOf(storage)?.job;
 
+/** When the newest run started, for an app that counts its runs itself; null before one. */
+export const checkStarted = (storage: Kv): number | null => {
+  const state = stateOf(storage);
+  return state?.job?.started_at ?? state?.last?.started_at ?? null;
+};
+
 /** The last run that ended, or null before one. */
 export const lastCheck = (storage: Kv): CheckResult | null => stateOf(storage)?.last ?? null;
 

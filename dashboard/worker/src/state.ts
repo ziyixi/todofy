@@ -13,7 +13,7 @@
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
- * within MAX_OUTBOUND_PER_ALARM) or one backup, verification, second-copy or restore step; a v2 view reads at most
+ * within MAX_OUTBOUND_PER_ALARM) or the backup's steps due (a job's, else a check's and a copy's) or one restore step; a v2 view reads at most
  * viewRowsRead(view) rows (registry.ts; tested in workerd).
  */
 
@@ -32,9 +32,7 @@ import {
 import type { ViewId } from './api-types.ts';
 import { CANARY_RETENTION_MS, manualRunId, newRun, runView } from './canary.ts';
 import { buildSha, canaryEnabled } from './config.ts';
-import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
-import { runVerify, verifyDue } from './backup-verify.ts';
-import { runSecondCopy } from './second-copy.ts';
+import { CONTINUE_MS } from './backup.ts';
 import { backupOverview } from './backup-overview.ts';
 import {
   backupStatusView,
@@ -259,15 +257,14 @@ export class HomeState extends HomeTick {
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
    * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
-   * armed later than a run waiting in the queue, a second copy due (the first after the release that bound it) or a
-   * restore drill due (the first after the first backup), never runs the queue, calls R2 or copies itself, and does
-   * nothing while a restore is unfinished.
+   * armed later than a run waiting in the queue, a backup, check or second copy due (the first copy after the release
+   * that bound it) or a restore drill due (the first after the first backup), never runs the queue, calls R2 or copies
+   * itself, and does nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.holdingDocs(async () => {
       const armed = await this.ctx.storage.getAlarm();
-      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue(), this.drillDue(Date.now())) < armed)
-        await this.scheduleAlarm();
+      if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
       if (restoreUnfinished(this.ctx.storage)) {
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
         return { ran: false };
@@ -784,7 +781,7 @@ export class HomeState extends HomeTick {
    * state at `at` (the request's pinned instant, else now); answers while a restore runs.
    */
   backupStatus(at: number | null = null): BackupStatus {
-    return backupStatusView(this.ctx.storage, this.env.BACKUPS, this.secondCopyFacts(), at ?? Date.now());
+    return backupStatusView(this.ctx.storage, this.backup.report(), at ?? Date.now());
   }
 
   /**
@@ -798,7 +795,7 @@ export class HomeState extends HomeTick {
     return backupOverview(
       this.registry,
       this.statusDocs(),
-      backupStatusView(this.ctx.storage, this.env.BACKUPS, this.secondCopyFacts(), now, { restore: false }),
+      backupStatusView(this.ctx.storage, this.backup.report(), now, { restore: false }),
     );
   }
 
@@ -910,8 +907,8 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * The Alarm runs the backup, its verification (backup-verify.ts), its second copy (second-copy.ts), its restore drill,
-   * a restore and the operation queue, one bounded step per invocation, through the serialized chain, so it never
+   * The Alarm runs the backup with its check and its second copy (backup.ts), its restore drill, a restore and the
+   * operation queue, in bounded steps, through the serialized chain, so it never
    * interleaves with a tick or a write; it arms itself for the next step, the next daily job or the next run due,
    * whichever comes first. The drill's scratch (DRILL_OBJECT) runs only the drill's restore steps. An object the Worker
    * no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
@@ -938,10 +935,9 @@ export class HomeState extends HomeTick {
 
   /**
    * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
-   * store being filled); else the retention, then a backup step when one is due, or else a step of its verification
-   * when one is due (never while a backup job runs: backup-verify.ts verifyDue), or else a step of its second copy when
-   * one is due (never while a backup job runs: second-copy.ts), or else the restore drill's call to its scratch when one
-   * is due, or else the queue's step, so an invocation's calls are one of their bounds, never two.
+   * store being filled); else the retention, then the backup's steps when one is due (its host: a job's step, else the
+   * check's and the second copy's), or else the restore drill's call to its scratch when one is due, or else the queue's
+   * step, so the queue's calls never share an invocation with theirs.
    */
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
@@ -958,12 +954,7 @@ export class HomeState extends HomeTick {
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
       this.statusDays.prune(now);
-      if (backupStatus(this.ctx.storage, this.env.BACKUPS).due <= now)
-        await runBackup(this.ctx.storage, this.env.BACKUPS, now);
-      else if (verifyDue(this.ctx.storage, this.env.BACKUPS) <= now)
-        await runVerify(this.ctx.storage, this.env.BACKUPS, now);
-      else if (this.secondCopyDue() <= now)
-        await runSecondCopy(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, now);
+      if (this.backup.due() <= now) await this.backup.step(now);
       else if (this.drillDue(now) <= now) await this.drillStep(now);
       else {
         const step = await this.queue.step(now);
@@ -974,20 +965,20 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * Arms the Alarm for the next backup, verification, second-copy, drill or restore step or the next run due, the only
-   * work it does; without one, disarms it. While a restore is unfinished no run is due.
+   * When the Alarm is next needed, a step from now at the soonest: for the backup's next step, the next drill or restore
+   * step or the next run due, the only work it does; Infinity without one. While a restore is unfinished no run is due.
    */
-  private async scheduleAlarm(): Promise<void> {
+  private nextAlarm(): number {
+    const now = Date.now();
     const due =
-      restoreDue(this.ctx.storage, Date.now()) ??
-      Math.min(
-        backupStatus(this.ctx.storage, this.env.BACKUPS).due,
-        verifyDue(this.ctx.storage, this.env.BACKUPS),
-        this.secondCopyDue(),
-        this.drillDue(Date.now()),
-        this.queue.nextDue(),
-      );
-    if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
+      restoreDue(this.ctx.storage, now) ?? Math.min(this.backup.due(), this.drillDue(now), this.queue.nextDue());
+    return Math.max(due, now + CONTINUE_MS);
+  }
+
+  /** Arms the Alarm for the next work, or disarms it without any. */
+  private async scheduleAlarm(): Promise<void> {
+    const next = this.nextAlarm();
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
     else await this.ctx.storage.deleteAlarm();
   }
 }

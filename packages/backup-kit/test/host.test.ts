@@ -7,7 +7,15 @@ import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import type { OperationFacts, OpRunOutcome } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, it, vi } from 'vitest';
-import { backupHost, backupReport, type BackupHost } from '../src/host.ts';
+import {
+  backupHost,
+  backupReport,
+  checkProgress,
+  checkStarted,
+  lastCheck,
+  startCheck,
+  type BackupHost,
+} from '../src/host.ts';
 import { d1Backup, MANIFEST, VERIFY_ERRORS, VERIFY_RETRY_MS } from '../src/index.ts';
 import { Bucket, database, NOW, objectStorage, PREFIX } from './helpers.ts';
 
@@ -41,7 +49,7 @@ function app({ bucket = new Bucket(), copies = new FakeBackupObjects() } = {}) {
       storage,
       bound ? { job, bucket: bucket.bucket, copies, operations } : { job, bucket: undefined, operations },
     );
-  return { bucket, copies, host, storage };
+  return { bucket, copies, host, job, storage };
 }
 
 /** The object's Alarm from `now` on, until nothing is due within the hour; answers the last step's time. */
@@ -197,4 +205,19 @@ it('without its bucket does nothing, says nothing and ends the runs that waited'
   expect(backupReport(unbound.report(), later)).toMatchObject({ counters: {}, signals: [] });
   for (const op of ['backup_now', 'backup_verify'])
     expect(runOf(start(unbound, op, later)).code).toBe('backup_unconfigured');
+});
+
+it('keeps no ledger for an app that keeps its runs itself, whose check runs all the same', async () => {
+  const { bucket, job, storage } = app();
+  const backup = backupHost(storage, { job, bucket: bucket.bucket });
+  const done = await run(backup, NOW);
+  expect(checkStarted(storage)).toBeNull();
+  startCheck(storage, 'run-1', done);
+  expect(checkProgress(storage, 'run-1')).toBe('queued');
+  expect(checkStarted(storage)).toBe(done);
+  await run(backup, done);
+  expect(checkProgress(storage, 'run-1')).toBeNull();
+  expect(lastCheck(storage)).toMatchObject({ run_id: 'run-1', code: null });
+  expect(checkStarted(storage)).toBe(done);
+  expect([...storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'op_runs'")]).toEqual([]);
 });

@@ -9,7 +9,9 @@
  *   });
  *
  * One of the three takes a step at a time: the check and the copy wait while a job runs. Every state is in the object's
- * KV and the ledger in its SQLite (`op_runs`), so no D1 backup holds them.
+ * KV and the ledger in its SQLite (`op_runs`), so no D1 backup holds them. An app that keeps the runs itself (Home, whose
+ * operation queue does) names no operations: there is no ledger then, and it starts and reads a check with `startCheck`,
+ * `checkProgress` and `lastCheck`.
  *
  * Its own module, because it needs @ziyixi/backup-copy, @ziyixi/ops-kit and the protos, and the rest of the kit nothing.
  */
@@ -50,6 +52,8 @@ import {
 } from './job.ts';
 import { manifestParts, verifyOps } from './verify.ts';
 
+export { checking, checkProgress, checkStarted, lastCheck, startCheck, type CheckResult } from './check.ts';
+
 export interface BackupHostConfig {
   /** What is backed up, and when: `d1Backup` or `sqlBackup`. */
   readonly job: BackupJob;
@@ -57,7 +61,7 @@ export interface BackupHostConfig {
   readonly bucket: R2Bucket | undefined;
   /** Storage's BackupObjects: without it there is no second copy, and the status does not name one. */
   readonly copies?: BackupObjects | undefined;
-  /** The app's generated operation table: `backup_now` and `backup_verify` run when it names them. */
+  /** The app's generated operation table: `backup_now` and `backup_verify` run when it names them; without it no ledger. */
   readonly operations?: Readonly<Record<string, OperationFacts>>;
 }
 
@@ -119,7 +123,8 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
       },
       backupVerifyFactsRefusal(verify.perUtcDay ?? Infinity),
     );
-  for (const statement of OP_RUNS_SCHEMA) storage.sql.exec(statement);
+  const recorded = config.operations !== undefined;
+  if (recorded) for (const statement of OP_RUNS_SCHEMA) storage.sql.exec(statement);
   const ledger = new OpLedger({
     sql: durableSql(storage.sql),
     transact: (fn) => storage.transactionSync(fn),
@@ -148,7 +153,7 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
     due: () => Math.min(job.backupStatus(storage, bucket).due, checkDue(storage, bucket), copyDue(copy(), running())),
     async step(time) {
       const ended = (end: Parameters<OpLedger['finish']>[0]) => {
-        ledger.finish(end, time);
+        if (recorded) ledger.finish(end, time);
       };
       await job.runBackup(storage, bucket, time, ended);
       await runCheck(storage, bucket, job, time, ended);
@@ -162,11 +167,20 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
 
 const SEVERITY = { critical: Severity.CRITICAL, warning: Severity.WARNING };
 
+/** What each part of the backup says, with the app's own severities: its counters and its conditions. */
+export function backupParts<S>(
+  { backup, verify, copy }: BackupReport,
+  now: number,
+  severity: { critical: S; warning: S },
+) {
+  return [
+    backupOps(backup, now, severity),
+    verifyOps(verify, severity.warning),
+    copySignals(copy, now, BACKUP_STALE_MS, severity.warning),
+  ] as const;
+}
+
 /** A status's part about the backup (@ziyixi/ops-kit `joinParts`): its counters, its signals and the last backup's time. */
-export function backupReport({ backup, verify, copy }: BackupReport, now: number) {
-  return joinParts(
-    backupOps(backup, now, SEVERITY),
-    verifyOps(verify, Severity.WARNING),
-    copySignals(copy, now, BACKUP_STALE_MS, Severity.WARNING),
-  );
+export function backupReport(report: BackupReport, now: number) {
+  return joinParts(...backupParts(report, now, SEVERITY));
 }

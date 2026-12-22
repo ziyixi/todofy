@@ -28,7 +28,9 @@ this.backup = backupHost(ctx.storage, {
 
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
-code stopped. Links, Personal MCP and Tasks use it.
+code stopped. Home, Links, Personal MCP and Tasks use it. Home's operation queue keeps the runs, so it names no
+`operations`: the host then keeps no ledger, and Home starts and reads a check with `startCheck`, `checkProgress` and
+`lastCheck`. `backupParts(report, now, severity)` gives the same counters and conditions with severities of the app's own.
 
 ## The daily backup
 
@@ -121,7 +123,7 @@ of a day later, so a fix is proved when it ships.
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
-manifest. Every app on the host runs it, and Home. It creates and deletes nothing, and it reports only
+manifest. Every app on the host runs it. It creates and deletes nothing, and it reports only
 counts and codes, never content.
 
 - `readParts(bucket, prefix, format, families)` reads the manifest and checks its own sums. It reads at most

@@ -6,6 +6,7 @@ import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { DIGEST_ITEMS_MAX } from '../src/idl.ts';
 import { METRICS_MAX_KEYS, OPS_APPS } from '../src/ops-client.ts';
 import type { OpsApp, QuotaRow } from '../src/api-types.ts';
+import type { BackupReport } from '../src/backup.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
 import {
@@ -296,21 +297,31 @@ describe('digest items', () => {
     expect(items({ lastTickAt: null }).map(itemKey)).toEqual(['dashboard:tick_stale']);
   });
 
-  it("reports Home's own backup: stale (critical) and a failed last job (warning), nothing without its bucket", () => {
+  /** The report of Home's backup host (src/backup.ts), nothing of it said unless given. */
+  const backup = (report: Partial<BackupReport>) => ({ backup: { backup: null, verify: null, copy: null, ...report } });
+
+  it("reports Home's own backup: stale (critical), a failed last job and verification (warnings), nothing without its bucket", () => {
     const day = 86_400_000;
-    expect(items({ backup: null })).toEqual([]);
+    expect(items(backup({}))).toEqual([]);
     const ok = {
       status: 'ok' as const,
       last_backup_at: NOW - day,
       last_key: 'backups/2026-09-28T054700Z/',
       since: NOW - 9 * day,
-      failed_jobs: 0,
     };
-    expect(items({ backup: ok })).toEqual([]);
-    expect(items({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day, failed_jobs: 2 } })).toEqual([
+    expect(items(backup({ backup: ok }))).toEqual([]);
+    const failed = raised('backup_failed', {});
+    expect(items(backup({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day } }))).toEqual([
       raised('backup_stale', { age_seconds: 4 * 86_400, has_backup: 1 }, { severity: 'critical' }),
-      raised('backup_failed', {}),
+      failed,
     ]);
+    // Through the retry jobs too, so a retry does not close the reminder and open a new one.
+    expect(items(backup({ backup: { ...ok, status: 'running', retrying: true } }))).toEqual([failed]);
+    const checked = { run_id: 'op-2026-09-29-h0000001', prefix: ok.last_key, backup_at: NOW - day, started_at: NOW };
+    const counters = { parts: 8, rows: 90, bytes: 900, failed_parts: 1 };
+    const verify = { ...checked, counters, failures: { part_missing: 1 }, code: 'part_missing', finished_at: NOW };
+    expect(items(backup({ backup: ok, verify }))).toEqual([raised('backup_verify_failed', { part_missing: 1 })]);
+    expect(items(backup({ backup: ok, verify: { ...verify, failures: {}, code: null } }))).toEqual([]);
   });
 
   it("reports Home's own second copy: failed and stale (warnings), nothing without its binding", () => {
@@ -322,23 +333,19 @@ describe('digest items', () => {
       code: null,
       since: NOW - 9 * day,
     };
-    expect(items({ secondCopy: null })).toEqual([]);
+    const none = { status: 'not_configured' as const, copied_at: null, backup_at: null, code: null, since: null };
+    expect(items(backup({ copy: none }))).toEqual([]);
+    expect(items(backup({ copy }))).toEqual([]);
     expect(
-      items({ secondCopy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null } }),
-    ).toEqual([]);
-    expect(items({ secondCopy: copy })).toEqual([]);
-    expect(
-      items({ secondCopy: { ...copy, status: 'failed', code: 'caller_not_allowed', backup_at: NOW - 4 * day } }),
+      items(backup({ copy: { ...copy, status: 'failed', code: 'caller_not_allowed', backup_at: NOW - 4 * day } })),
     ).toEqual([
       raised('second_copy_failed', { caller_not_allowed: 1 }),
       raised('second_copy_stale', { age_seconds: 4 * 86_400, has_copy: 1 }),
     ]);
     // No copy three days after the copy found its binding.
-    expect(
-      items({
-        secondCopy: { status: 'waiting', copied_at: null, backup_at: null, code: null, since: NOW - 4 * day },
-      }).map(itemKey),
-    ).toEqual(['dashboard:second_copy_stale']);
+    expect(items(backup({ copy: { ...none, status: 'waiting', since: NOW - 4 * day } })).map(itemKey)).toEqual([
+      'dashboard:second_copy_stale',
+    ]);
   });
 
   it("reports Home's own restore drill: the newest failed by its code, and none passed for 35 days (warnings)", () => {
