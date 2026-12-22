@@ -39,6 +39,7 @@ ts_source_library(
     srcs = SOURCES,
     deps = [
         "//proto/common/backup/v1:ts",
+        "//proto/mailhero/ui/v2:ts",
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
