@@ -367,7 +367,7 @@ recall recorded and every change recall still holds for that day one of its line
 again from its recorded seq range); and four blobs of this connection at random, each with its recorded content hash.
 A finding (`version_mismatch`, `state_mismatch`, `file_missing`, `day_mismatch`, `record_missing`, `blob_mismatch`) is
 ops-v1's `restore_drill_failed` until a read-back passes, and comes again a day later; `provider_error` (Dropbox failed
-or the budget ran out) is no finding and also comes again a day later. No pass for 35 days, counted from that first
+or the budget ran out) is no finding, does not clear one, and also comes again a day later. No pass for 35 days, counted from that first
 complete pass, is `restore_drill_stale`; counter `restore_drill_age_hours` is the age of the last pass. Its record is
 the meta row `archive_drill`; logs carry the outcome only.
 
