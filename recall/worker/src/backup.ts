@@ -45,7 +45,7 @@ import {
   type DayBlob,
   type DayRow,
 } from './archive.ts';
-import { blobKey, sha256Hex } from './blobs.ts';
+import { blobKey, readBlob, sha256Hex } from './blobs.ts';
 import {
   accountName,
   authorizeUrl,
@@ -433,8 +433,7 @@ async function writeBlobs(pass: Pass, blobs: readonly DayBlob[]): Promise<'ok' |
     budget.spend();
     let bytes: Uint8Array | null;
     try {
-      const object = await ctx.bucket.get(blobKey(blob.path));
-      bytes = object === null ? null : new Uint8Array(await object.arrayBuffer());
+      bytes = await readBlob(ctx.bucket, blob.path);
     } catch {
       throw new PassFailure('r2_unavailable');
     }

@@ -45,7 +45,7 @@ import type { DayBlob } from './archive.ts';
 import { DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 import { base64Of } from './screenshot.ts';
 import { APP_KEY, backupMessage, startConnect } from './backup.ts';
-import { blobKey, readText, sha256Hex } from './blobs.ts';
+import { readBlob, readText, sha256Hex } from './blobs.ts';
 import { DropboxError, pkceChallenge, randomText, type DropboxEndpoints } from './dropbox.ts';
 import {
   ACTIVITY_DEFAULT_MS,
@@ -266,15 +266,14 @@ async function snippets(
 /** Reads only a record's fixed blob, from R2 or the already confirmed Dropbox archive. */
 async function readContent(ctx: ApiContext, blob: DayBlob, archived: boolean): Promise<Uint8Array> {
   if (archived) return ctx.readArchive(blob);
-  let object: R2ObjectBody | null;
+  let bytes: Uint8Array | null;
   try {
-    object = await ctx.bucket.get(blobKey(blob.path));
+    bytes = await readBlob(ctx.bucket, blob.path);
   } catch {
     throw new DropboxError('r2_unavailable');
   }
-  if (object === null) return ctx.readArchive(blob);
-  const bytes = await readCapped(object.body, blob.size).catch(() => null);
-  if (bytes?.length !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) throw new DropboxError('blob_corrupt');
+  if (bytes === null) return ctx.readArchive(blob);
+  if (bytes.length !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) throw new DropboxError('blob_corrupt');
   return bytes;
 }
 
