@@ -66,7 +66,22 @@
           "source": "config"
         },
         {
+          "name": "PROGRAMS_MAILSORT",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROGRAMS_MODEL_ROUTER",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_MONEY",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_RECALL",
           "type": "service",
           "source": "config"
         },

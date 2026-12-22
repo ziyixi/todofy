@@ -12,14 +12,19 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { apiEntrypoint } from '../src/entrypoint.ts';
+import { apiEntrypoint, type ApiEntrypointOptions } from '../src/entrypoint.ts';
 import type { FetchTarget } from '../src/front-door.ts';
 
 const URL_OF_IT = 'https://demo.internal/api/v1/things';
 
 /** The answer of an entrypoint bound with `access`, whose object is `target`; its status, reason and body. */
-async function ask(access: unknown, request: Request, target: FetchTarget): Promise<[number, unknown]> {
-  const Api = apiEntrypoint<FetchTarget>({ domain: 'demo.example.com', object: (env) => env });
+async function ask(
+  access: unknown,
+  request: Request,
+  target: FetchTarget,
+  options: Partial<ApiEntrypointOptions<FetchTarget>> = {},
+): Promise<[number, unknown]> {
+  const Api = apiEntrypoint<FetchTarget>({ domain: 'demo.example.com', object: (env) => env, ...options });
   const context = { props: { access } } as unknown as ExecutionContext;
   const response = await new Api(context, target).fetch(request);
   expect(response.headers.get('cache-control')).toContain('no-store');
@@ -53,6 +58,14 @@ describe('an API behind a binding', () => {
     for (const access of [undefined, 'admin', true])
       expect(await ask(access, get(), object)).toEqual([401, 'UNAUTHORIZED']);
     expect(await ask('read', get('https://demo.internal/files/one'), object)).toEqual([404, 'NOT_FOUND']);
+  });
+
+  it('opens a shared resource outside the prefix, and names the request as its object reads it', async () => {
+    const options = { prefix: '/api/v2/', mixins: ['/api/v1/things'], requestIdHeader: 'x-demo-id' };
+    const named: FetchTarget = { fetch: ({ headers }) => Promise.resolve(Response.json(headers.get('x-demo-id'))) };
+    expect(await ask('read', get(), named, options)).toEqual([200, expect.stringMatching(/^[0-9a-f]{16}$/)]);
+    expect((await ask('read', get(`${URL_OF_IT}:count`), named, options))[0]).toBe(200);
+    expect((await ask('read', get(`${URL_OF_IT}/one`), named, options))[0]).toBe(404);
   });
 
   it('is unavailable while the object does not answer', async () => {

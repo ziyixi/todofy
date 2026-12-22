@@ -51,6 +51,23 @@ class CompileProgramsTest(unittest.TestCase):
         for used in re.findall(r'"#/\$defs/([^"]+)"', json.dumps(schemas)):
             self.assertIn(used, schemas)
 
+    def test_a_message_declared_in_another_is_written_under_both_names(self) -> None:
+        image = copy.deepcopy(IMAGE)
+        watch = next(
+            message
+            for file in image["file"]
+            if file.get("package") == "watch.ui.v1"
+            for message in file.get("messageType", [])
+            if message["name"] == "Watch"
+        )
+        text = {"name": "text", "number": 1, "label": "LABEL_OPTIONAL", "type": "TYPE_STRING"}
+        watch.setdefault("nestedType", []).append({"name": "Part", "field": [text]})
+        part = {"type": "TYPE_MESSAGE", "typeName": ".watch.ui.v1.Watch.Part"}
+        watch["field"].append({"name": "part", "number": 999, "label": "LABEL_OPTIONAL", **part})
+        schemas = json.loads(table(image=image)["schemas"])
+        self.assertIn("#/$defs/watch.ui.v1.Watch_Part", json.dumps(schemas["watch.ui.v1.Watch"]["properties"]["part"]))
+        self.assertEqual(schemas["watch.ui.v1.Watch_Part"]["properties"], {"text": {"type": "string"}})
+
     def test_a_method_that_changes_something_must_say_what_it_does(self) -> None:
         image = copy.deepcopy(IMAGE)
         for file in image["file"]:

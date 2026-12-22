@@ -118,6 +118,12 @@ attempts = 1
 [plugins.status]
 [plugins.tracing]
 
+# Programs call this entrypoint with this access: whatever the page can do (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "MailsortUiApi"
+access = "read-write"
+personal = true
+
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 11:41 UTC: apart from Home's half hours
 # and the other apps' backups.
 [[jobs]]

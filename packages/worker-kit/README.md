@@ -20,7 +20,8 @@ Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and thro
 
 `@ziyixi/worker-kit/entrypoint` (`src/entrypoint.ts`): `apiEntrypoint({ ...API, object })` is the class such an app exports
 to let another Worker of the account, such as the owner's assistant's ([tools/assistant](../../tools/assistant/README.md))
-or the one programs call ([tools/programs](../../tools/programs/README.md)), call its API over a binding: "read" in the binding's `props.access` opens every GET, "read-write" every method.
+or the one programs call ([tools/programs](../../tools/programs/README.md)), call its API over a binding: "read" in the
+binding's `props.access` opens every GET, "read-write" every method.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
 declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `limitedD1`

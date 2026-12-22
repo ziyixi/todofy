@@ -1016,7 +1016,7 @@ Every release unit, as generated:
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
 | `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
 | `piano` | `piano-deploy`, generated | `storage`, `ui` |
-| `api` | `api-deploy`, generated | `links`, `watch`, `fleet`, `model-router`, `storage`, `ui` |
+| `api` | `api-deploy`, generated | `links`, `watch`, `fleet`, `mailsort`, `recall`, `model-router`, `storage`, `ui`, `money` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published, while the repository variable `VPS_DEPLOY_ENABLED` is
 `true`. Website keeps its own content/publication lock.

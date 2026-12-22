@@ -152,6 +152,10 @@ export interface FrontDoorOptions<E> {
   readonly devClock?: (env: E) => DevClock | null;
 }
 
+/** Whether a path is one of the mixins' resources, or a custom method of one. */
+export const isMixin = (mixins: readonly string[] | undefined, pathname: string): boolean =>
+  mixins?.some((path) => pathname === path || pathname.startsWith(`${path}:`)) === true;
+
 /** The RpcError of a front-door reason. */
 export function frontDoorError<E>(
   options: Pick<FrontDoorOptions<E>, 'reasons'>,
@@ -216,8 +220,7 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     }
     return refuse(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED');
   }
-  if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true)
-    return api(options, context, auth.bypassed);
+  if (isMixin(options.api.mixins, url.pathname)) return api(options, context, auth.bypassed);
   const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
   if (owned !== undefined) return owned;
   return afterOwner(options, context, auth.bypassed);

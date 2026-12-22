@@ -74,9 +74,27 @@ entrypoint = "LinksApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "PROGRAMS_MAILSORT"
+service = "mailsort"
+entrypoint = "MailsortUiApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_MODEL_ROUTER"
 service = "model-router"
 entrypoint = "ModelsApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_MONEY"
+service = "money"
+entrypoint = "MoneyUiApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_RECALL"
+service = "recall"
+entrypoint = "RecallUiApi"
 props = { access = "read-write" }
 
 [[services]]
