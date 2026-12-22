@@ -125,8 +125,8 @@ Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_li
 
 `S` is 0 on a day without a failure, except for Watch's first copy in an object (below). A failed step adds at most one
 `stat` and one more step (a failed listing call one more `list` call: the listing goes on from the page it stopped at);
-a copy that ended failed and is tried again (an hour later, at most three times for a backup) resumes where it stopped
-with one `stat`, and an unfinished listing from its first page.
+a copy that ended failed and is tried again (an hour later three times for a backup, then every 3 hours while Storage
+is what failed) resumes where it stopped with one `stat`, and an unfinished listing from its first page.
 
 ## Pull-back on a new account
 

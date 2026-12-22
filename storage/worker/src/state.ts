@@ -82,10 +82,14 @@ import {
   vpsState,
 } from './vps-backup.ts';
 import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
+import type { Lane } from './write-queue.ts';
 
 /** The deployment's fixed machine clients (VPS, KV and code backups): create, stat, list and read only. */
 const fixed = (client: ClientRow): boolean =>
   client.id === VPS_CLIENT_ID || client.id === CODE_CLIENT_ID || client.id === KV_CLIENT_ID;
+
+/** Every write waits its turn (write-queue.ts) but an application key's, which goes straight to Dropbox. */
+const laneOf = (client: ClientRow): Lane => (fixed(client) ? 'queue' : 'direct');
 
 const OWNER_OPTIONS = {
   domain: DOMAIN,
@@ -250,7 +254,7 @@ export class StorageState extends DurableObject<Env> {
       // A successful write consumed exactly its declared Content-Length, and adds its bytes to the namespace's total.
       case 'put': {
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const written = await writeContent(request, client, this.dropbox);
+        const written = await writeContent(request, client, this.dropbox, laneOf(client));
         this.quota.add(client.namespace, written.addedBytes);
         const plan = committedPlan(request.url);
         if (plan !== null && this.plansItself(client.namespace))
@@ -261,7 +265,7 @@ export class StorageState extends DurableObject<Env> {
         // Fixed backup copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
         if (fixed(client)) this.quota.startTier(client.namespace, 'a');
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const result = await batchCreate(request, client, this.dropbox);
+        const result = await batchCreate(request, client, this.dropbox, laneOf(client));
         this.quota.add(client.namespace, result.createdBytes);
         if (result.response.ok) await this.noteFixedBatchCommit(client, request.headers.get('x-storage-batch'));
         return {

@@ -97,5 +97,12 @@ profile = "owner-app"
 state = "stateless"
 note = "只存最近一次上报和指标，下次上报即重建"
 
+[[platform.data]]
+name = "服务器最近上报与指标"
+kind = "table"
+where = "do:FleetState"
+loss = "rebuildable"
+max_gb = 0.2
+
 [platform.switcher]
 order = 2

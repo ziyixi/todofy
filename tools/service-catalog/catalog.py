@@ -33,6 +33,7 @@ from cloud_profile import (  # noqa: E402
     load_profile,
     worker_secret_specs,
 )
+from stores import LOSSES, STORE_TYPES, configured_stores, store_type  # noqa: E402
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
 # The Workers whose further Access connections infra/access.tf declares: Personal MCP's two operations connections,
@@ -459,6 +460,58 @@ def capability(raw: object, name: str, app: str) -> dict:
     return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
 
 
+DATA_NAME_MAX = 24
+
+
+def data_stores(raw: object, field: str) -> list[dict]:
+    """The `[[platform.data]]` entries, in file order: what each store holds, where it is (stores.py), what losing it
+    costs and the size it should stay under. completeness.py compares them with the app's configuration."""
+    if not isinstance(raw, list):
+        fail(field)
+    rows: list[dict] = []
+    for item in raw:
+        item = fields(
+            item, {"name", "kind", "where", "loss", "max_gb"}, {"name", "kind", "where", "loss", "max_gb"}, field
+        )
+        name = chinese(item["name"], DATA_NAME_MAX, f"{field} name")
+        where = text(item["where"], f"{field} where")
+        store = store_type(where)
+        if store is None:
+            fail(f"{field} where")
+        require(all(row["where"] != where for row in rows), f"{field} where")
+        require(all(row["name"] != name for row in rows), f"{field} name")
+        require(isinstance(item["kind"], str) and item["kind"] in store.kinds, f"{field} kind")
+        require(isinstance(item["loss"], str) and item["loss"] in LOSSES, f"{field} loss")
+        size = item["max_gb"]
+        require(type(size) in {int, float} and 0 < size <= store.max_gb, f"{field} max_gb")
+        rows.append({"name": name, "kind": item["kind"], "where": where, "loss": item["loss"], "max_gb": size})
+    return rows
+
+
+def vps_block(raw: object, stores: list[dict] | None, profile: str, field: str) -> dict | None:
+    """The app's side of the VPS: that it has k3s workloads, and the volume claims its data lives in. An app that
+    declares its stores names the claims there; one that does not yet (a private application) lists them here."""
+    volumes = [row["where"].removeprefix("volume:") for row in stores or [] if row["where"].startswith("volume:")]
+    if raw is None:
+        if not volumes and (stores is None or profile != "vps-service"):
+            return None
+        raw = {}
+    raw = fields(raw, {"namespace", "volumes"}, {"volumes"} if stores is None else set(), field)
+    if stores is None:
+        volumes = raw["volumes"]
+        require(
+            isinstance(volumes, list)
+            and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
+            and len(set(volumes)) == len(volumes),
+            f"{field} volumes",
+        )
+    require(stores is None or "volumes" not in raw, f"{field} volumes")
+    namespace = raw.get("namespace")
+    if namespace is not None:
+        identifier(namespace, f"{field} namespace")
+    return {"namespace": namespace, "volumes": sorted(volumes)}
+
+
 def platform_block(data: dict, app: str) -> dict | None:
     """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses
     that)."""
@@ -467,7 +520,10 @@ def platform_block(data: dict, app: str) -> dict | None:
         return None
     field = f"{app}.platform"
     raw = fields(
-        raw, {"profile", "state", "note", *CAPABILITIES, "vps", "held_credentials"}, {"profile", "state"}, field
+        raw,
+        {"profile", "state", "note", *CAPABILITIES, "data", "vps", "held_credentials"},
+        {"profile", "state"},
+        field,
     )
     require(isinstance(raw["profile"], str) and raw["profile"] in PROFILES, f"{field} profile")
     # A VPS application is a vps-service, and only a VPS application is.
@@ -477,22 +533,8 @@ def platform_block(data: dict, app: str) -> dict | None:
     if note is not None:
         note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
     capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
-    # The k3s volume claims the app's data lives in: a VPS application's, or a Worker application's whose runtime also
-    # runs on the VPS.
-    vps = raw.get("vps")
-    if vps is not None:
-        vps = fields(vps, {"namespace", "volumes"}, {"volumes"}, f"{field}.vps")
-        volumes = vps["volumes"]
-        require(
-            isinstance(volumes, list)
-            and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
-            and len(set(volumes)) == len(volumes),
-            f"{field}.vps volumes",
-        )
-        namespace = vps.get("namespace")
-        if namespace is not None:
-            identifier(namespace, f"{field}.vps namespace")
-        vps = {"namespace": namespace, "volumes": sorted(volumes)}
+    stores = data_stores(raw["data"], f"{field}.data") if "data" in raw else None
+    vps = vps_block(raw.get("vps"), stores, raw["profile"], f"{field}.vps")
     held = raw.get("held_credentials", [])
     require(isinstance(held, list), f"{field}.held_credentials")
     credentials: list[dict] = []
@@ -525,6 +567,8 @@ def platform_block(data: dict, app: str) -> dict | None:
         "state": raw["state"],
         "note": note,
         "capabilities": capabilities,
+        # None while the app declares no store: completeness.py then asks for each one it finds.
+        "data": stores,
         "vps": vps,
         "held_credentials": credentials,
     }
@@ -1360,6 +1404,43 @@ def platform_table_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def data_table_region(catalog: Catalog) -> str:
+    """docs/service-catalog.md's list of what every public app stores and where, and the declared sizes by type."""
+    rows = ["| App | Data | Store | If lost | At most |", "| --- | --- | --- | --- | --- |"]
+    totals: dict[str, list[float]] = {name: [] for name in STORE_TYPES}
+    for app, block in sorted(catalog.platform.items()):
+        if block is None or not block["data"]:
+            continue
+        resources = configured_stores(app_worker_configs(catalog, app), (block["vps"] or {}).get("volumes", []))
+        for row in block["data"]:
+            prefix = row["where"].split(":", 1)[0]
+            resource = resources.get(row["where"], row["where"]).split(":", 1)[1].rsplit("/", 1)[-1]
+            totals[prefix].append(row["max_gb"])
+            store = f"{STORE_TYPES[prefix].label} `{resource}`"
+            rows.append(f"| `{app}` | {cell(row['name'])} | {store} | {row['loss']} | {row['max_gb']:g} GB |")
+    sums = "; ".join(
+        f"{STORE_TYPES[name].label} {sum(sizes):g} GB in {len(sizes)}" for name, sizes in totals.items() if sizes
+    )
+    return "\n".join([*rows, "", f"Declared sizes by type of store: {sums}."])
+
+
+def store_limits_region(catalog: Catalog) -> str:
+    """The size each public app's D1 database and R2 bucket may reach (dashboard/worker/src/store-limits.ts), in GB, by
+    the name Home's registry knows it by: a database's row there is `<database name>-db`, a bucket's is its name."""
+    limits = {}
+    for app, block in catalog.platform.items():
+        resources = configured_stores(app_worker_configs(catalog, app), [])
+        for row in (block or {}).get("data") or []:
+            kind, _, name = resources.get(row["where"], "").partition(":")
+            if kind in {"d1", "r2"}:
+                limits[f"{kind}:{name}-db" if kind == "d1" else f"{kind}:{name}"] = row["max_gb"]
+    return "\n".join(f"  {ts(key)}: {limit:g}," for key, limit in sorted(limits.items()))
+
+
+def app_worker_configs(catalog: Catalog, app: str) -> list[dict]:
+    return [catalog.configs[worker["script"]] for worker in catalog.workers if worker["app"] == app]
+
+
 def cell(value: str) -> str:
     """Text for a Markdown table cell."""
     return value.replace("|", "\\|")
@@ -1736,6 +1817,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     reports = replace_region(
         (catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION, capability_reports_region(catalog), "  //"
     )
+    limits_path = "dashboard/worker/src/store-limits.ts"
+    limits = replace_region(
+        (catalog.root / limits_path).read_text(), "store-limits", store_limits_region(catalog), "  //"
+    )
     import ci_jobs  # here, not at the top: it imports this module
 
     ci_path = ".github/workflows/ci.yml"
@@ -1780,6 +1865,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         home_path: home,
         types_path: types,
         reports_path: reports,
+        limits_path: limits,
         fleet_path: fleet,
         status_apps_path: status_apps,
         ci_path: ci,
@@ -1802,15 +1888,21 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     check is //tools/service-catalog/tests:test_completeness, which has the documents)."""
     import ci_jobs  # here, not at the top: it imports this module
 
-    documents = {path: (catalog.root / path).read_text() for path in GENERATED_DOCS}
-    for path, name, body in (
-        ("README.md", "app-table", app_table_region(catalog)),
-        ("docs/backup-second-copies.md", "second-copy-table", second_copy_table_region(catalog)),
-        ("docs/ci-cd.md", "release-table", ci_jobs.release_table_region(catalog)),
-        ("docs/service-catalog.md", "domain-table", domain_table_region(catalog)),
-        ("docs/service-catalog.md", "platform-table", platform_table_region(catalog)),
-    ):
-        documents[path] = replace_markdown_region(documents[path], name, body)
+    regions = {
+        "README.md": {"app-table": app_table_region(catalog)},
+        "docs/backup-second-copies.md": {"second-copy-table": second_copy_table_region(catalog)},
+        "docs/ci-cd.md": {"release-table": ci_jobs.release_table_region(catalog)},
+        "docs/service-catalog.md": {
+            "domain-table": domain_table_region(catalog),
+            "platform-table": platform_table_region(catalog),
+            "data-table": data_table_region(catalog),
+        },
+    }
+    documents = {}
+    for path in GENERATED_DOCS:
+        documents[path] = (catalog.root / path).read_text()
+        for name, body in regions[path].items():
+            documents[path] = replace_markdown_region(documents[path], name, body)
     return documents
 
 

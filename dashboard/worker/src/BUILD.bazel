@@ -105,6 +105,7 @@ copied_source_files(
         "state-tick.ts",
         "state-views.ts",
         "status-days.ts",
+        "store-limits.ts",
         "system-map.ts",
         "system-overview.ts",
         "time.ts",
@@ -307,6 +308,16 @@ ts_source_library(
         ":api-types",
         ":docs",
         ":time",
+        ":usage",
+    ],
+)
+
+ts_source_library(
+    name = "store-limits",
+    srcs = [":store-limits.ts"],
+    deps = [
+        ":registry",
+        ":registry-types",
         ":usage",
     ],
 )
@@ -972,6 +983,7 @@ ts_source_library(
         ":second-copy",
         ":settings",
         ":status-days",
+        ":store-limits",
         ":system-map",
         ":system-overview",
         ":time",

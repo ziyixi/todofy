@@ -167,7 +167,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
-  不适用的写明豁免 [规则 PLATFORM]。
+  不适用的写明豁免；每个 D1、R2 桶、Durable Object 类和 VPS 卷用 `[[platform.data]]` 登记它存什么、丢了会怎样、
+  最多多大（[Data stores](docs/service-catalog.md#data-stores)）[规则 PLATFORM]。
 
 ## IDL 与合同
 

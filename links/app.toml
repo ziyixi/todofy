@@ -72,6 +72,27 @@ cost = { source_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "links 短链接库"
+kind = "table"
+where = "d1:DB"
+loss = "irreplaceable"
+max_gb = 0.1
+
+[[platform.data]]
+name = "links 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.1
+
+[[platform.data]]
+name = "links 备份进度"
+kind = "table"
+where = "do:LinksBackup"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 

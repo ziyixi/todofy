@@ -11,6 +11,7 @@ py_library(
         "catalog.py",
         "ci_jobs.py",
         "rebuild_order.py",
+        "stores.py",
     ],
     imports = ["."],
     deps = ["//tools/cloud-config:cloud_profile"],

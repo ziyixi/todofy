@@ -93,6 +93,27 @@ expected_signals = [{ source = "watch", code = "op_paused" }]
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Watch 监视与变化"
+kind = "table"
+where = "do:WatchState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Watch 页面证据与截图"
+kind = "files"
+where = "r2:EVIDENCE_STORE"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Watch 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.3
+
 [platform.backup]
 binding = "BACKUPS"
 

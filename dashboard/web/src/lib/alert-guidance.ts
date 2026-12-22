@@ -267,6 +267,12 @@ function patternGuidance(code: string, source?: string): AlertGuidance | null {
       '打开「用量」页查看主要来源与账期余量，先暂停或限速批量任务，确保日常服务留有余量。',
     );
   }
+  if (source === 'cloudflare' && code.endsWith('_storage_high')) {
+    return guide(
+      '这类存储用掉了套餐含量的 80% 以上，或者某个应用的数据超过了它在 app.toml 登记的上限。',
+      '打开「用量」的资源表看哪一份最大：该清理就改它的保留规则，确实需要更多就调高登记的上限。',
+    );
+  }
   if (source === 'cloudflare' && code.endsWith('_high')) {
     return guide(
       '该项配额已用达到或超过 80%（95% 为严重）。Workers Paid 下若超出套餐包含量，Workers / Durable Objects 会被消费上限全部拦截到账期结束；Workers Free 下日常配额超 80% 会触发自动降载。',

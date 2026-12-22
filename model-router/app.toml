@@ -78,6 +78,34 @@ expected_signals = [{ source = "model-router", code = "op_paused" }]
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Model Router 请求元数据"
+kind = "table"
+where = "d1:DB"
+loss = "expires"
+max_gb = 1
+
+[[platform.data]]
+name = "Model Router 七天请求内容"
+kind = "files"
+where = "r2:REQUEST_BODIES"
+loss = "expires"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Model Router 每日备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Model Router 任务进度"
+kind = "table"
+where = "do:RouterEngine"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 

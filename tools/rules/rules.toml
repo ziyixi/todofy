@@ -147,7 +147,7 @@ fix = "Move the setting to the top level, or into the deploy wrapper's validated
 
 [[rule]]
 id = "PLATFORM"
-rule = "每个应用的 app.toml [platform] 写全横切能力（备份、第二副本、恢复演练、监控等），或写明豁免。"
+rule = "每个应用的 app.toml [platform] 写全横切能力（备份、第二副本、恢复演练、监控等）或写明豁免，并用 [[platform.data]] 登记每份数据。"
 check = ["tools/service-catalog/completeness.py"]
 fix = "Fill the app.toml [platform] block; python3 tools/service-catalog/completeness.py --names lists what is missing."
 

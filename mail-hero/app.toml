@@ -102,6 +102,34 @@ expected_signals = [{ source = "mail-hero", code = "op_paused" }, { source = "ma
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "mail-hero 主库"
+kind = "table"
+where = "d1:DB"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "mail-hero 邮件存储"
+kind = "files"
+where = "r2:MAIL_STORE"
+loss = "irreplaceable"
+max_gb = 2
+
+[[platform.data]]
+name = "mail-hero 备份"
+kind = "files"
+where = "r2:BACKUP_STORE"
+loss = "rebuildable"
+max_gb = 1
+
+[[platform.data]]
+name = "mail-hero 调度状态"
+kind = "table"
+where = "do:MailCoordinator"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUP_STORE"
 
