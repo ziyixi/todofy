@@ -110,6 +110,9 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # The groups take about 40 runner minutes and nobody waits for them, so they leave the account's other runners to
+      # CI and the releases.
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,6 +125,12 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"

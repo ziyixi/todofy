@@ -6,6 +6,11 @@ start. Bazel refreshes an archive's modification time each time it reads it from
 save and removes every archive the run did not read: older dependency versions, which a prefix restore carries
 forward, stop accumulating. Main's planning job analyzes the whole graph at its base and head, so what it read is
 what any check needs; a later job that wants a removed archive downloads it again against its recorded hash.
+
+`go-tools` runs between the two when main's own entry of the Go repository tools is missing. Gazelle compiles them in
+a repository rule, so no action cache holds them and every job that reaches a Go module waits 20 to 40 s for them.
+It removes every other extracted copy, for a save of `contents/` under a separate key: the repository entry stays
+archives only, since release jobs restore it and accept nothing that is not checked against a recorded hash.
 """
 
 from __future__ import annotations
@@ -17,6 +22,9 @@ from pathlib import Path
 
 CONTENTS = "contents"
 ARCHIVES = "content_addressable"
+# A copy is contents/<digest>/<id>/ with what it was made from beside it, in <id>.recorded_inputs.
+RECORD = ".recorded_inputs"
+GO_TOOLS = ("bin/gazelle", "bin/fetch_repo")
 MIB = 1024 * 1024
 
 
@@ -57,12 +65,43 @@ def prune(cache: Path, stamp: Path) -> tuple[int, int, int, int]:
     return len(used), len(unused), kept_bytes, removed_bytes
 
 
+def keep_go_tools(cache: Path) -> int:
+    """Remove every extracted copy except the compiled Go repository tools; returns how many copies stay."""
+    contents = cache / CONTENTS
+    kept = 0
+    for digest in sorted(contents.iterdir()) if contents.is_dir() else ():
+        copies = [
+            record.with_name(record.name.removesuffix(RECORD))
+            for record in digest.glob("*" + RECORD)
+            if all((record.with_name(record.name.removesuffix(RECORD)) / tool).is_file() for tool in GO_TOOLS)
+        ]
+        kept += len(copies)
+        if copies:
+            continue
+        if digest.is_dir():
+            shutil.rmtree(digest)
+        else:
+            digest.unlink()
+    return kept
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("start", "prune"))
-    parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--stamp", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("start", "go-tools", "prune"):
+        command = commands.add_parser(name)
+        command.add_argument("--cache", type=Path, required=True)
+        if name == "go-tools":
+            command.add_argument("--github-output", type=Path, required=True)
+        else:
+            command.add_argument("--stamp", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "go-tools":
+        kept = keep_go_tools(args.cache)
+        with args.github_output.open("a", encoding="utf-8") as output:
+            output.write(f"found={str(kept > 0).lower()}\n")
+        print(f"REPOSITORY_CACHE_GO_TOOLS kept={kept}")
+        return 0
     if args.command == "start":
         start(args.cache, args.stamp)
         print("REPOSITORY_CACHE_START: extracted copies dropped")
