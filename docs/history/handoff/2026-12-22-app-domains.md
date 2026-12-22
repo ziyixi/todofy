@@ -6,7 +6,8 @@ Updated: 2026-12-22
 Archived: 2026-12-22
 
 The owner approved on 2026-12-22 that the applications are managed as five groups, named for what they do for them:
-做事, 邮件, 信息, 钱 and 平台. How it works is in [the service catalog](../../service-catalog.md#domains).
+做事, 邮件, 信息, 钱 and 平台. How it works is in [the service catalog](../../service-catalog.md#domains) and
+[Home's design](../../../dashboard/docs/design.md).
 
 ## Done
 
@@ -18,17 +19,39 @@ The owner approved on 2026-12-22 that the applications are managed as five group
   private applications together with the public ones and prints codes only.
 - Six older cases are frozen in `tools/service-catalog/domain_baseline.json`, which only shrinks. The catalog's table
   says what removes each.
-- No address, directory, data or behaviour changed. `app.toml` is an input of the public Workers' releases, so each of
-  them is released once with unchanged code; no VPS service is.
+- The switcher's groups are the domains (region `domains` of `packages/ui-shell/src/apps.ts`), one list per group with a
+  line between them and no visible heading. `[platform.switcher]` keeps only `order`.
+- `dashboard.ui.v1`: `Registry.domains`, `RegistryEntry.domain`, `ListOpsItemsRequest.domain`; additive only.
+- Home: 总览's grid and 应用 by group with each group's standing, 事项 filtered by group (`#/items/group/<domain>`), 用量's
+  requests by group or by application. The system map keeps its positions and names the group on hover.
+- `packages/ui-charts`: a matrix row may name a group; a matrix without groups is drawn as before.
+- No address, directory or data changed, and nothing outside the switcher and Home's pages behaves differently.
+
+## Order
+
+The pinned private commit is valid under the parent before and after this change, and is merged first. Home's release
+waits by itself until that commit is released, because its private catalogue is made from the released one and needs
+`domain` in every private `app.toml`.
+
+An application or a contract between two groups that another open branch adds needs, once this is merged: `domain` in
+its `app.toml`, `[platform.switcher]` with `order` only, the contract in `INTERFACES` of `domains.py`, and a run of
+`catalog.py`.
+
+## Known for one release
+
+A page released before Home's release leaves the private rows out of its switcher until Home sends the new groups, and
+the other way round. It ends with the last release of the commit.
 
 ## Not in this change
 
-- Showing Home's overview, usage, items and the switcher by group: a later pull request, after the console's new pages.
 - Merging services within a group was only looked into. The three mail services stay apart, and so do Newsletter and its
   console.
 - Calls to a public host that a secret configures are in no file the check reads. The service framework's
   `[[dependencies]]` will declare them; `domains.py` then reads that list instead of its own `INTERFACES`.
+- Model spend by group, on the Model Router's page.
 
 ## Checks after the merge
 
-- The Workers released by the merged commit pass their own verification, and the reconcile of the same commit is green.
+- Every Worker of the merged commit is released, the reconcile of the same commit is green, and Home's next check has
+  run.
+- The switcher shows the same groups on a public page, on Home and on a private page.
