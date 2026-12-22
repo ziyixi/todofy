@@ -400,6 +400,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | --- | --- | --- | --- | --- |
 | `codex-gateway` | Codex 登录 | volume `newsletter-auth` | rebuildable | 1 GB |
 | `dashboard` | Home 巡检与运维状态 | Durable Object `HomeState` | irreplaceable | 0.5 GB |
+| `dashboard` | Home 运行时设置 | D1 `home` | rebuildable | 0.1 GB |
 | `dashboard` | Home 备份 | R2 `home-backups` | rebuildable | 0.2 GB |
 | `fleet` | 服务器最近上报与指标 | Durable Object `FleetState` | rebuildable | 0.2 GB |
 | `kv-store` | KV、文件与全文索引 | volume `kv-store-data` | irreplaceable | 20 GB |
@@ -438,7 +439,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.1 GB in 5; Durable Object 4.7 GB in 13; R2 10.3 GB in 15; volume 43.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 4.7 GB in 13; R2 10.3 GB in 15; volume 43.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### What the check compares

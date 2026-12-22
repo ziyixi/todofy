@@ -162,6 +162,13 @@ loss = "irreplaceable"
 max_gb = 0.5
 
 [[platform.data]]
+name = "Home 运行时设置"
+kind = "table"
+where = "d1:DB"
+loss = "rebuildable"
+max_gb = 0.1
+
+[[platform.data]]
 name = "Home 备份"
 kind = "files"
 where = "r2:HOME_BACKUPS"

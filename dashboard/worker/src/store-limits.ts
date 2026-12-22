@@ -11,6 +11,7 @@ import type { ResourceUsage } from './usage.ts';
 /** GB by `d1:<registry id>` and `r2:<bucket>`: the public apps' declarations. */
 export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   // BEGIN service-catalog store-limits
+  'd1:home-db': 0.1,
   'd1:links-db': 0.1,
   'd1:mail-hero-db': 1,
   'd1:model-router-db': 1,
