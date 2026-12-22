@@ -6,7 +6,7 @@ export function missing(): never {
   throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'Resource does not exist');
 }
 export function conflict(): never {
-  throw new RpcError(Code.ABORTED, 'ETAG_MISMATCH', 'Resource changed; refresh before editing');
+  throw new RpcError(Code.ABORTED, 'ETAG_MISMATCH', 'This was changed on another device. Refresh and try again.');
 }
 export function precondition(message: string): never {
   throw new RpcError(Code.FAILED_PRECONDITION, 'PRECONDITION_FAILED', message);

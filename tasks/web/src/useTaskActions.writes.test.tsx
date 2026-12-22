@@ -10,6 +10,7 @@ import { api, EMPTY_CATALOG, type Task } from './api';
 import { newDraft } from './task-draft';
 import { useTaskActions } from './useTaskActions';
 import { useTaskView } from './useTaskView';
+import { outdatedWrite, refusal } from '../test/refusal';
 
 afterEach(() => {
   cleanup();
@@ -260,19 +261,6 @@ it('completes the rest of a selection when some of it is gone or was completed e
   expect(result.current.actions.canUndo).toBe(true);
 });
 
-const refusal = (code: number, status: string, message: string, reason = status) => {
-  const parsed = parseStatus(code, {
-    error: {
-      code,
-      status,
-      message,
-      details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'tasks.example.test' }],
-    },
-  });
-  if (!parsed) throw new Error('Synthetic refusal is invalid');
-  return new RpcStatusError(parsed);
-};
-
 it('says that a selection was gone or done already, and offers no Undo for it', async () => {
   vi.spyOn(api, 'getTask').mockRejectedValue(refusal(404, 'NOT_FOUND', 'Task not found'));
   const complete = vi.spyOn(api, 'completeTask');
@@ -288,16 +276,13 @@ it('says that a selection was gone or done already, and offers no Undo for it', 
 async function served(task: Task) {
   const server = { task };
   const write = (etag: string | undefined, change: Partial<Task>) => {
-    if (etag !== server.task.etag)
-      return Promise.reject(refusal(409, 'ABORTED', 'Synthetic conflict', 'ETAG_MISMATCH'));
+    if (etag !== server.task.etag) return Promise.reject(outdatedWrite());
     server.task = create(TaskSchema, { ...server.task, ...change, etag: String(Number(server.task.etag) + 1) });
     return Promise.resolve(server.task);
   };
   const values = (sent: { planningFlags?: string[]; priority?: number } | undefined): Partial<Task> =>
     sent?.planningFlags ? { planningFlags: sent.planningFlags } : { priority: sent?.priority ?? 4 };
-  vi.spyOn(api, 'updateTask').mockImplementation((request) =>
-    write(request?.etag, values(request?.task)),
-  );
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => write(request?.etag, values(request?.task)));
   vi.spyOn(api, 'completeTask').mockImplementation((request) => write(request?.etag, { completed: true }));
   const result = await listed([task]);
   vi.spyOn(api, 'listTasks').mockImplementation(() =>

@@ -324,7 +324,7 @@ test('dragging custom order persists and selected tasks complete as a group', as
   await expect(page.getByText('Synthetic ordered Beta', { exact: true })).not.toBeVisible();
 });
 
-test('a completion that fails shows its reason inside the open editor', async ({ page, request }) => {
+test('a completion of a task that changed elsewhere says so inside the open editor, and works the next time', async ({ page, request }) => {
   const task = await createTask(request, 'Synthetic task changed elsewhere');
   await page.goto(`/?task=${task.id}#/inbox`);
   const dialog = page.getByRole('dialog', { name: 'Task details' });
@@ -343,10 +343,12 @@ test('a completion that fails shows its reason inside the open editor', async ({
   );
   expect(changed.status()).toBe(200);
   await complete.click();
-  await expect(dialog.getByRole('alert').filter({ hasText: 'Resource changed' })).toBeVisible();
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert').filter({ hasText: 'changed on another device' })).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Task name' })).toHaveValue('Synthetic title changed elsewhere');
   const saved = await request.get(`/api/tasks/v1/tasks/${task.id}`);
   expect((await jsonBody<WireTask>(saved)).completed ?? false).toBe(false);
+  await complete.click();
+  await expect(dialog).toBeHidden();
 });
 
 test('task descriptions render Markdown, edit and persist without loading remote images', async ({ page, request }) => {

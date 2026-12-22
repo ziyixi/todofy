@@ -3,6 +3,7 @@ import { describeError, type Catalog, type Task, type TaskDraft } from './api';
 import type { ChildDraft } from './useChildDraft';
 import { planningChanges, planningDraft, type PlanningDraft } from './task-planning';
 import { sameContent, taskDraft, type KeptDraft, type TaskForm } from './task-draft';
+import { readMerged, writeMerged } from './task-merge';
 import { useRetriedWrite } from './useRetriedWrite';
 
 /** The dialog's busy flag and error line, which every write shares. */
@@ -76,15 +77,27 @@ function useTaskWrite(state: SaveState) {
   const changed = Boolean(
     task && currentTask && (changes.paths.length || !sameContent(content, taskDraft(currentTask))),
   );
+  const form: TaskForm = {
+    draft: { ...content, dueTimezone: draftTimezone(draft, catalog.timeZone) },
+    planning: planning.draft,
+  };
+  /** The task as it was read again, which the next write goes over, with the form that goes over it. */
+  function hold(now: Task, merged: TaskForm) {
+    retried.forget();
+    state.setCurrentTask(now);
+    state.setDraft(merged.draft);
+    planning.setDraft(merged.planning ?? planningDraft(now));
+    if (merged.draft.keyResultId !== draft.keyResultId) state.setGoalTitle(now.keyResultTitle);
+  }
+  const put = (values: TaskForm, over: Task | undefined) =>
+    retried.write(values, over, (sent, original, requestId) =>
+      props.onSave(sent.draft, original, requestId, formPlanning(sent, original)),
+    );
   async function send(): Promise<Written | undefined> {
     work.setBusy(true);
     work.setError('');
     try {
-      const saved = await retried.write(
-        { draft: { ...content, dueTimezone: draftTimezone(draft, catalog.timeZone) }, planning: planning.draft },
-        currentTask,
-        (form, original, requestId) => props.onSave(form.draft, original, requestId, formPlanning(form, original)),
-      );
+      const saved = await (currentTask ? writeMerged(form, currentTask, put, hold) : put(form, undefined));
       const next = { saved, content: taskDraft(saved), planning: planningDraft(saved) };
       if (task) {
         // What was saved is the form's new baseline.
@@ -114,6 +127,8 @@ function useTaskWrite(state: SaveState) {
     /** The write that is on its way, if there is one. */
     pending: () => writing.current,
     changed,
+    /** After a refusal of something else than a save, since `base` changed elsewhere: answers what to tell the owner. */
+    readAgain: (base: Task) => readMerged(form, base, hold).then(({ refusal }) => refusal.message, describeError),
     /** A new task's form as it stands, for the next Add task. */
     kept: (): KeptDraft => ({
       draft,
@@ -137,7 +152,7 @@ export function useTaskSave(state: SaveState) {
   const { props, draft, setDraft, planning, work, child } = state;
   const { task, onClose } = props;
   const onSaveComplete: () => void | Promise<void> = props.onSaveComplete ?? onClose;
-  const { write, pending, changed, kept } = useTaskWrite(state);
+  const { write, pending, changed, readAgain, kept } = useTaskWrite(state);
   const [savedDraft, setSavedDraft] = useState<{ content: TaskDraft; planning: PlanningDraft }>();
   const [added, setAdded] = useState(0);
   const leaving = useRef(false);
@@ -192,5 +207,5 @@ export function useTaskSave(state: SaveState) {
       leaving.current = false;
     }
   }
-  return { save, saveAndClose, leave, write, saveComplete, changed: changed || child.typed, added };
+  return { save, saveAndClose, leave, write, readAgain, saveComplete, changed: changed || child.typed, added };
 }

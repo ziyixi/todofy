@@ -154,6 +154,10 @@ click outside. A new task's form is kept in memory (never on disk) until the nex
 task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
 changes (a saved one, Close while nothing changed) give the form up.
 
+A task that another device changed since it was opened is saved all the same: the form's own changes go over what the
+task is now (`web/src/task-merge.ts`). When both changed the same thing, nothing is written yet: the form keeps what was
+typed, the message says what the other device made of it, and the next save keeps the form's.
+
 Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
 checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
 keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.

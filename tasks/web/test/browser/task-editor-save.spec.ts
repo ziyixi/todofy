@@ -485,7 +485,7 @@ async function open(page: Page, title: string) {
   return dialog;
 }
 
-test('the dialog opens on the full GetTask reply, each open reads the task again, and an edited draft outlives an external change until its save is refused', async ({
+test('the dialog opens on the full GetTask reply, each open reads the task again, and an edited draft outlives an external change, which its save shows first', async ({
   page,
   request,
 }) => {
@@ -533,11 +533,14 @@ test('the dialog opens on the full GetTask reply, each open reads the task again
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(unsaved);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Resource changed');
+  await expect(dialog.getByRole('alert')).toContainText(`${title} newer external`.slice(0, 80));
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(unsaved);
   const current = (await readTask(request, task.id)) as SeededResource;
   expect(current.title).toBe(`${title} newer external`);
-  expect(reads).toBe(2);
+  expect(reads).toBe(3);
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(((await readTask(request, task.id)) as SeededResource).title).toBe(unsaved);
 });
 
 test('a slower earlier task read cannot replace the task opened most recently', async ({ page, request }) => {

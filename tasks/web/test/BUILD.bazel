@@ -20,7 +20,10 @@ js_library(
 
 js_library(
     name = "react_helpers_ts",
-    srcs = ["react.ts"],
+    srcs = [
+        "react.ts",
+        "refusal.ts",
+    ],
 )
 
 copied_source_files(

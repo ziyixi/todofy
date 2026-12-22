@@ -3,6 +3,8 @@ import { Maximize2 } from 'lucide-react';
 import { api, describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { scheduledDate, scheduledTime } from '../task-schedule';
 import { typedSchedule } from '../task-date-actions';
+import { taskDraft } from '../task-draft';
+import { writeMerged } from '../task-merge';
 import { isSchedulable, standaloneChanges, type planningChanges } from '../task-planning';
 import { useTypedTime } from '../useTypedTime';
 import { LabelPicker } from './LabelPicker';
@@ -11,29 +13,9 @@ import { ProjectPicker } from './ProjectPicker';
 import { SchedulePicker } from './SchedulePicker';
 import './task-quick-edit.css';
 
-/** The fields the quick editor writes back: the whole editable task, as the details editor sends it. */
-export function draftOf(task: Task): TaskDraft {
-  return {
-    title: task.title,
-    description: task.description,
-    projectId: task.projectId,
-    sectionId: task.sectionId,
-    parentId: task.parentId,
-    labelIds: [...task.labelIds],
-    priority: task.priority,
-    dueDate: task.dueDate,
-    dueDatetime: task.dueDatetime,
-    dueTimezone: task.dueTimezone,
-    deadline: task.deadline,
-    durationMinutes: task.durationMinutes,
-    recurrence: task.recurrence,
-    kind: task.kind,
-    effort: task.effort,
-    keyResultId: task.keyResultId,
-  };
-}
-
 type Property = 'date' | 'deadline' | 'priority' | 'labels' | 'project';
+/** One write of the edited task, after which the list is read again. */
+type SaveQuickEdit = (draft: TaskDraft, original: Task, planning?: ReturnType<typeof planningChanges>) => Promise<Task>;
 type Patch = (values: Partial<TaskDraft>) => void;
 type OpenChange = (property: Property) => (next: boolean) => void;
 
@@ -43,7 +25,7 @@ type OpenChange = (property: Property) => (next: boolean) => void;
  */
 function useQuickEditDraft(task: Task) {
   const [original, setOriginal] = useState<Task>();
-  const [draft, setDraft] = useState<TaskDraft>(() => draftOf(task));
+  const [draft, setDraft] = useState<TaskDraft>(() => taskDraft(task));
   const [error, setError] = useState('');
   /** Made Standalone to keep a typed time. */
   const [standalone, setStandalone] = useState(false);
@@ -57,7 +39,7 @@ function useQuickEditDraft(task: Task) {
         setOriginal(full);
         // What the owner already changed stays; everything else comes from the fresh read.
         setDraft((current) => {
-          const fresh = draftOf(full);
+          const fresh = taskDraft(full);
           for (const key of touched.current) (fresh as Record<string, unknown>)[key] = current[key];
           return fresh;
         });
@@ -73,10 +55,23 @@ function useQuickEditDraft(task: Task) {
     for (const key of Object.keys(values) as (keyof TaskDraft)[]) touched.current.add(key);
     setDraft((current) => ({ ...current, ...values }));
   }
-  /** What the save adds for a task made Standalone here, unless its time was taken out again. */
-  const planning = original && standalone && draft.dueDatetime ? standaloneChanges(original) : undefined;
+  /** One save over the task as it was read, or as it is now when it changed elsewhere since. */
+  function write(send: SaveQuickEdit) {
+    if (!original) return Promise.reject(new Error('Not read yet'));
+    return writeMerged(
+      { draft: { ...draft, title: draft.title.trim() } },
+      original,
+      // A task made Standalone here is saved so, unless its time was taken out again.
+      (form, base) =>
+        send(form.draft, base, standalone && form.draft.dueDatetime ? standaloneChanges(base) : undefined),
+      (now, form) => {
+        setOriginal(now);
+        setDraft(form.draft);
+      },
+    );
+  }
   const keeps = standalone || isSchedulable(original ?? task);
-  return { original, draft, error, setError, patch, keeps, setStandalone, planning };
+  return { ready: Boolean(original), draft, error, setError, patch, keeps, setStandalone, write };
 }
 
 /** Date (typed or picked), deadline, priority and labels. */
@@ -239,11 +234,11 @@ export function TaskQuickEdit({
 }: {
   task: Task;
   catalog: Catalog;
-  onSave: (draft: TaskDraft, original: Task, planning?: ReturnType<typeof planningChanges>) => Promise<unknown>;
+  onSave: SaveQuickEdit;
   onClose: () => void;
   onOpenDetails: () => void;
 }) {
-  const { original, draft, error, setError, patch, keeps, setStandalone, planning } = useQuickEditDraft(task);
+  const { ready, draft, error, setError, patch, keeps, setStandalone, write } = useQuickEditDraft(task);
   const [open, setOpen] = useState<Property | null>(null);
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLInputElement>(null);
@@ -252,9 +247,9 @@ export function TaskQuickEdit({
     title.current?.focus();
     title.current?.select();
   }, []);
-  const busy = saving || !original;
+  const busy = saving || !ready;
   async function save() {
-    if (!original || saving) return;
+    if (busy) return;
     if (!draft.title.trim()) {
       setError('Add a task name.');
       title.current?.focus();
@@ -263,7 +258,7 @@ export function TaskQuickEdit({
     setSaving(true);
     setError('');
     try {
-      await onSave({ ...draft, title: draft.title.trim() }, original, planning);
+      await write(onSave);
       onClose();
     } catch (reason) {
       setError(describeError(reason));
@@ -296,7 +291,7 @@ export function TaskQuickEdit({
       className="task-quick-edit"
       role="group"
       aria-label={`Edit ${task.title}`}
-      aria-busy={!original || saving}
+      aria-busy={busy}
       onKeyDown={onKeyDown}
     >
       <input
@@ -312,8 +307,8 @@ export function TaskQuickEdit({
       <textarea
         className="quick-edit-description"
         aria-label="Description"
-        placeholder={original ? 'Description' : 'Loading description…'}
-        value={original ? draft.description : ''}
+        placeholder={ready ? 'Description' : 'Loading description…'}
+        value={ready ? draft.description : ''}
         rows={2}
         disabled={busy}
         onChange={(event) => patch({ description: event.target.value })}
